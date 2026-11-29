@@ -59,7 +59,6 @@ export type JessErrorCode =
   | 'eval/ruleset-on-property'
   | 'eval/uncalled-mixin-reference'
   | 'eval/async-in-sync-position'
-  | 'eval/recursive-reference'
   | 'eval/expose-not-a-value'
   | 'eval/expose-not-top-level'
   | 'eval/expose-not-declared'
@@ -555,14 +554,6 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: 'A mixin reference is not a value',
       reason: '${name} writes out a mixin reference, which is neither called nor looked up, so it has no value.',
       fix: 'Call the mixin in statement position, or look up one of its members (`@ref[name]`), instead of writing the reference into a value.'
-    }
-  ],
-  [
-    'eval/recursive-reference',
-    {
-      summary: 'Recursive reference',
-      reason: '${kind} ${symbol} refers to itself while it is being evaluated.',
-      fix: 'Break the cycle by assigning through an earlier value or a different name.'
     }
   ],
   [

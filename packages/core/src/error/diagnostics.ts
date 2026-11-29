@@ -1041,15 +1041,6 @@ export const ERR = {
       ...args
     });
   },
-  recursiveReference(
-    args: Common & { meta: { kind: 'Variable' | 'Property'; symbol: string } }
-  ) {
-    return makeJessError({
-      code: 'eval/recursive-reference',
-      phase: 'eval',
-      ...args
-    });
-  },
 
   /**
    * A `$while` whose condition never settled false. The limit is a TERMINATION
