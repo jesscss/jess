@@ -250,10 +250,13 @@ describe('a ruleset resolves where it was written, in either projection', () => 
 /*
  * A param default is written in the definition, so a ruleset default resolves
  * its free variables where a plain default does: the definition scope plus the
- * params, never the body's own declarations (ledger R16). The caller is read
- * only by the legacy second pass (`allowCallerScope: true`), and only when the
- * definition chain has no binding. A ruleset passed at the call site is written
- * there and reads the caller in either mode.
+ * params (ledger R16). In hermetic mode (`allowCallerScope: false`) that is all
+ * it reads, never the body's own declarations. The legacy second pass
+ * (`allowCallerScope: true`) runs only when the definition chain has no binding,
+ * and it reads from where each was evaluated: a plain default is a value, read
+ * from the mixin's caller; a ruleset default is a detached ruleset, read from
+ * where it is called, the body. A ruleset passed at the call site, or reached
+ * through a default that names it, keeps the frame it was written in.
  */
 describe('a ruleset param default resolves where a plain default does', () => {
   const renderIn = (allowCallerScope: boolean, collapseNesting: boolean, source: string): Promise<string> =>
@@ -266,7 +269,12 @@ describe('a ruleset param default resolves where a plain default does', () => {
     ['a ruleset default does not read the body', '@x: 0; .m(@d: { v: @x; }) { @x: 2; @d(); } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
     ['a ruleset default reads an earlier param', '.m(@a: 5; @d: { v: @a; }) { @d(); } .y { @a: 1; .m(); }', '.y {\n  v: 5;\n}\n'],
     ['a ruleset default under a namespace reads the namespace', '#ns { @x: 0; .m(@d: { v: @x; }) { @d(); } } .y { @x: 1; #ns.m(); }', '.y {\n  v: 0;\n}\n'],
-    ['a passed ruleset reads the caller', '@x: 0; .m(@d) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n']
+    ['a passed ruleset reads the caller', '@x: 0; .m(@d) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a plain default naming a passed ruleset reads the caller', '@x: 0; .m(@e; @a: @e) { @a(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a passed ruleset reads the caller', '@x: 0; .m(@e; @d: { @e(); }) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a ruleset passed by name reads the caller', '@x: 0; .m(@e: {}; @d: { @e(); }) { @d(); } .y { @x: 1; .m(@e: { v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a passed ruleset reads the caller, not the body', '@x: 0; .m(@e; @d: { @e(); }) { @x: 2; @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a default naming a ruleset reads where the ruleset was written', '#ns { @x: 0; @r: { v: @x; }; .m(@d: @r) { @d(); } } .y { @x: 1; #ns.m(); }', '.y {\n  v: 0;\n}\n']
   ] as const)('%s, legacy and hermetic', async (_label, source, css) => {
     for (const allowCallerScope of [true, false]) {
       for (const collapseNesting of [true, false]) {
@@ -281,6 +289,14 @@ describe('a ruleset param default resolves where a plain default does', () => {
   ] as const)('%s with no definition binding reads the caller when legacy, and is unbound when hermetic', async (_label, source) => {
     for (const collapseNesting of [true, false]) {
       await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 1;\n}\n');
+      await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
+    }
+  });
+
+  it('a ruleset default with no definition binding reads the body that calls it when legacy, and is unbound when hermetic', async () => {
+    const source = '.m(@d: { v: @x; }) { @x: 2; @d(); } .y { @x: 1; .m(); }';
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 2;\n}\n');
       await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
     }
   });

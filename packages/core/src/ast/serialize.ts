@@ -234,7 +234,7 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -17311,6 +17311,11 @@ function expandNestedReferenceAncestorFor(node: For, frame: Frame, at: Placement
   e.depth--;
 }
 
+/** A frame of params alone over `parent`, its index holding the `cells`' own declarations. */
+function paramOverlay(parent: Frame | null, bindings: Map<string, Binding> | null, cells: Map<string, BindingCell> | null): Frame {
+  return makeFrame(parent, undefined, null, collectDeclIndex([], bindings, cells), cells);
+}
+
 /** A frame for `rules` whose params are `cells`: its declaration index holds each cell's declaration, so a read of a param reaches the cell and the frame its value is read in. */
 function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Binding> | null, cells: Map<string, BindingCell> | null): Frame {
   return makeFrame(parent, rules, collectMixins(rules), collectDeclIndex(rules, bindings, cells), cells);
@@ -17663,22 +17668,16 @@ function finishDefaultMixinValues(
   selected: Selection[],
   byBindings: Map<Map<string, CallValue>, Binding[]> | null,
   forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<Frame | undefined> } | null,
-  definitionOverlay: (def: MixinDefinition, bindings: Map<string, CallValue> | null) => Frame,
+  defaultFrames: DefaultFrames<Frame> | null,
   e: Lane
 ): Selection[] {
   for (const selection of selected) {
-    selection.closureFrames = closureParams(selection.def, selection.bindings, forwarded, definitionOverlay);
-  }
-  if (byBindings === null) {
-    return selected;
-  }
-  for (let index = 0; index < selected.length; index++) {
-    const selection = selected[index]!;
-    const keys = selection.bindings === null ? undefined : byBindings.get(selection.bindings);
+    selection.closureFrames = closureParams(selection.def, forwarded, defaultFrames, selection.bindings);
+    const keys = selection.bindings === null ? undefined : byBindings?.get(selection.bindings);
     if (keys === undefined) {
       continue;
     }
-    byBindings.delete(selection.bindings!);
+    byBindings?.delete(selection.bindings!);
     selection.boundSourceKeys = selection.boundSourceKeys === null
       ? keys
       : [...selection.boundSourceKeys, ...keys];
@@ -18081,7 +18080,10 @@ function bindSyntheticCall(
  */
 function syntheticDefault(defFrame: Frame | null, e: Lane, syncWhere: string | null): DefaultResolver {
   return (v, boundSoFar) => {
-    const overlay = makeFrame(defFrame, undefined, null, collectDeclIndex([], boundSoFar), cellsForParams(boundSoFar));
+    if (!isValueSlotArray(v) && isValueBlock(v)) {
+      return v;
+    }
+    const overlay = paramOverlay(defFrame, boundSoFar, cellsForParams(boundSoFar));
     const b = eagerSnapshot(v, overlay, e);
     return syncWhere === null ? b : settled(b, syncWhere, v, e);
   };
@@ -18616,10 +18618,14 @@ function dispatch(
    * [closure] the frame a guard, a param default and a ruleset param default all
    * resolve in: the mixin's DEFINITION scope with `bindings` overlaid, and the
    * call site only as the `allowCallerScope` fallback (ledger R16). Absent a home
-   * (detached call) the definition scope is the caller frame.
+   * (detached call) the definition scope is the caller frame. Its param cells are
+   * built as the body's are, so a ruleset param closes over the same frame
+   * wherever it is read, and the index shares the cells' declarations.
    */
+  let forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<Frame | undefined> } | null = null;
+  let defaultFrames: DefaultFrames<Frame> | null = null;
   const definitionOverlay = (def: MixinDefinition, bindings: Map<string, CallValue> | null): Frame =>
-    calledFrom(makeFrame(homes?.get(def) ?? frame, undefined, null, collectDeclIndex([], bindings), cellsForParams(bindings)), frame, frame.callDepth + 1);
+    calledFrom(paramOverlay(homes?.get(def) ?? frame, bindings, cellsForParams(bindings, closureParams(def, forwarded, defaultFrames, bindings) ?? undefined, frame)), frame, frame.callDepth + 1);
 
   /*
    * [closure] a guard resolves free variables in the mixin's DEFINITION scope, with
@@ -18634,7 +18640,6 @@ function dispatch(
     bindings: Map<string, CallValue> | null,
     isDefault: () => boolean
   ): GuardEvalDeps => {
-    const home = homes?.get(def);
     const overlay = definitionOverlay(def, bindings);
 
     /*
@@ -18644,7 +18649,7 @@ function dispatch(
      * never drives the async Emit machinery.
      */
     const guardCtx = deriveLane(e, 'guard', undefined, isDefault);
-    const owner = e.s.context?.mixedPolicies === true ? definitionOwner(def.rules, home ?? frame, e) : null;
+    const owner = e.s.context?.mixedPolicies === true ? definitionOwner(def.rules, homes?.get(def) ?? frame, e) : null;
     if (owner instanceof DocumentContext && changesPolicy(guardCtx, owner)) {
       enterPolicy(guardCtx, owner);
     }
@@ -18660,21 +18665,19 @@ function dispatch(
    * same-name variable redeclared in the caller (`scope` fixture #allAreUsedHere).
    */
   let defaultValueKeys: Map<Map<string, CallValue>, Binding[]> | null = null;
-  const resolveDefault: DefaultResolver = (v, boundSoFar, def) => {
+  const resolveDefault: DefaultResolver = (v, boundSoFar, def, name) => {
     const overlay = definitionOverlay(def, boundSoFar);
-    let lookup: Lookup | undefined;
-    let lookupName: string | undefined;
-    if (!isValueSlotArray(v) && v.type === 'Lookup'
-      && v.kind === 'var' && typeof v.name === 'string') {
-      lookup = v;
-      lookupName = v.name;
-    }
-    const hit = lookup === undefined
-      ? undefined
+    const lookup = !isValueSlotArray(v) && v.type === 'Lookup' && v.kind === 'var' && typeof v.name === 'string' ? v : undefined;
+    const lookupName = lookup === undefined ? undefined : literalName(lookup);
+
+    /* A literal ruleset default is bound where it was written, this overlay, as a variable's ruleset is where it is declared (ledger R16). */
+    const hit: BindingHit | undefined = lookup === undefined
+      ? !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null } : undefined
       : resolveVarRef(overlay, lookupName!, lookup.scope, e, READS_EXPORT);
     const hitValue = hit?.value;
     if (hitValue !== undefined && !isValueSlotArray(hitValue)
       && !isMixinCallValue(hitValue) && (isValueBlock(hitValue) || isMixinReference(hitValue))) {
+      defaultFrames = isValueBlock(hitValue) ? recordDefaultFrame(defaultFrames, boundSoFar, name, hit!.frame) : defaultFrames;
       return hitValue;
     }
     const mode = lookup !== undefined
@@ -18734,9 +18737,9 @@ function dispatch(
      * eager byte-resolver never tries to serialize a ruleset as a value.
      */
     const prepared = substituteClosureVarArgs(call1, frame, e, true, valueSpread ? expanded.valueBindings : undefined);
-    const forwarded = e.s.forwardedFrames;
     const valueBearing = isValueBearingMixinCall(prepared);
     const call2 = valueBearing ? prepared.call : prepared;
+    forwarded = e.s.forwardedFrames === null ? null : { args: call2.args, frames: e.s.forwardedFrames };
     const trackValue = valueSpread || valueBearing || e.s.compressedBindings !== undefined;
     const trackMode = (trackPlugin ? TRACK_PLUGIN_SOURCE : 0)
       | (trackValue ? TRACK_VALUE_SOURCE : 0);
@@ -18789,13 +18792,13 @@ function dispatch(
        */
       return isThenable(selected)
         ? selected.then(
-            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, definitionOverlay, e),
+            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded, defaultFrames, e),
             (error) => {
               cleanupDefaultMixinValues(defaultValueKeys, e);
               return ambiguity(error);
             }
           )
-        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, definitionOverlay, e);
+        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded, defaultFrames, e);
     } catch (error) {
       cleanupDefaultMixinValues(defaultValueKeys, e);
       return ambiguity(error);
