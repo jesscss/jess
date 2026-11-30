@@ -150,12 +150,13 @@ export interface ContextOptions {
 
   /**
    * Whether a mixin-call / detached-ruleset / value-lambda BODY may resolve a
-   * free variable in the ambient CALL SITE (the legacy Less dynamic caller-read,
-   * R16). `true` = legacy caller-read; `false` (default) = lexical/hermetic — a
-   * body resolves free variables in its definition scope + params only. `strict`
-   * sets it `false`.
+   * free variable in the ambient CALL SITE when its definition scope has none
+   * (the legacy Less dynamic caller-read, R16). `true` = legacy caller-read;
+   * `false` = lexical/hermetic. Unset, the document's dialect decides: a legacy
+   * `.less` document reads from the caller and a modern one does not (R19);
+   * every other dialect is hermetic. `strict` sets it `false`.
    *
-   * @default false
+   * @default undefined
    */
   allowCallerScope?: boolean;
 

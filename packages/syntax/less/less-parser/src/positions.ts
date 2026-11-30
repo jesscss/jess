@@ -8,13 +8,12 @@
  * statically imported module: a single `parse` that named both tables would
  * cost every caller both, and the tables are multiple megabytes each.
  */
-import type { ISafeParseResult } from '@jesscss/core';
 import type { Stylesheet } from '@jesscss/core/ast';
 import { lessPositionsGrammar } from './grammar/ast/positions.js';
-import { parseWith, safeParseWith, type LessParseOptions } from './parse-with.js';
+import { parseWith, safeParseWith, type LessParseOptions, type LessSafeParseResult } from './parse-with.js';
 
 export { createLessParseState, recoveredProblemsOf, type LessRunState } from './parse-with.js';
-export type { LessParseOptions } from './parse-with.js';
+export type { LessParseOptions, LessSafeParseResult } from './parse-with.js';
 
 export {
   LessAmbiguousNotError,
@@ -46,6 +45,6 @@ export function safeParse(
   filePath: string,
   input: string,
   options: LessParseOptions = {}
-): ISafeParseResult {
+): LessSafeParseResult {
   return safeParseWith(lessPositionsGrammar, filePath, input, options);
 }

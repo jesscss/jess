@@ -42,7 +42,13 @@ export const lessPluginDefaults = {
   mathMode: 'parens-division' as MathMode,
   unitMode: 'preserve' as UnitMode,
   allowLeakyScope: true,
-  allowCallerScope: false,
+
+  /*
+   * Unset by default: a legacy document reads its caller's variables when its
+   * own definition chain has none, and a modern one (`@use`, `@compose`,
+   * `@expose`, or `moduleMode: 'modern'`) does not ({@link lessPolicy}).
+   */
+  allowCallerScope: undefined,
   bubbleRootAtRules: true,
   processImports: true,
   moduleMode: 'auto' as ModuleMode
@@ -380,9 +386,14 @@ function escapeUnquotedUrlPath(pathValue: string): string {
   return escaped;
 }
 
-/** A Less source's policy: the modes its settings name over the Less defaults. */
+/**
+ * A Less source's policy: the modes its settings name over the Less defaults.
+ * A legacy and a modern document (ledger P36) differ only in an unset
+ * `allowCallerScope` (R19), so the parse picks one of the two.
+ */
 type LessPolicy = {
   readonly dialectDefaults: LessDialectDefaults;
+  readonly modernDefaults: LessDialectDefaults;
   readonly moduleMode: ModuleMode;
 };
 
@@ -458,15 +469,19 @@ function lessModeSettings(opts: LessModeInput, warn: (message: string) => void):
 
 /** The policy `source`'s settings over `own` over the Less defaults ({@link LessPlugin}). */
 function lessPolicy(own: LessModeSettings, source: LessModeSettings = {}): LessPolicy {
+  const dialectDefaults = {
+    mathMode: source.mathMode ?? own.mathMode ?? lessPluginDefaults.mathMode,
+    unitMode: source.unitMode ?? own.unitMode ?? lessPluginDefaults.unitMode,
+    allowLeakyScope: source.allowLeakyScope ?? own.allowLeakyScope ?? lessPluginDefaults.allowLeakyScope,
+    bubbleRootAtRules: source.bubbleRootAtRules ?? own.bubbleRootAtRules ?? lessPluginDefaults.bubbleRootAtRules,
+    processImports: source.processImports ?? own.processImports ?? lessPluginDefaults.processImports
+  };
+
+  /* An explicit value wins; unset, only a legacy document reads its caller (R19). */
+  const allowCallerScope = source.allowCallerScope ?? own.allowCallerScope ?? lessPluginDefaults.allowCallerScope;
   return {
-    dialectDefaults: Object.freeze({
-      mathMode: source.mathMode ?? own.mathMode ?? lessPluginDefaults.mathMode,
-      unitMode: source.unitMode ?? own.unitMode ?? lessPluginDefaults.unitMode,
-      allowLeakyScope: source.allowLeakyScope ?? own.allowLeakyScope ?? lessPluginDefaults.allowLeakyScope,
-      allowCallerScope: source.allowCallerScope ?? own.allowCallerScope ?? lessPluginDefaults.allowCallerScope,
-      bubbleRootAtRules: source.bubbleRootAtRules ?? own.bubbleRootAtRules ?? lessPluginDefaults.bubbleRootAtRules,
-      processImports: source.processImports ?? own.processImports ?? lessPluginDefaults.processImports
-    }),
+    dialectDefaults: Object.freeze({ ...dialectDefaults, allowCallerScope: allowCallerScope ?? true }),
+    modernDefaults: Object.freeze({ ...dialectDefaults, allowCallerScope: allowCallerScope ?? false }),
     moduleMode: source.moduleMode ?? own.moduleMode ?? lessPluginDefaults.moduleMode
   };
 }
@@ -751,7 +766,8 @@ export class LessPlugin extends AbstractPlugin {
    * `moduleMode` reaches the grammar for the same reason: whether the Less
    * built-ins are ambient is decided per document, where the grammar sees its
    * `@use`/`@compose` directives, and every call node carries the answer
-   * (ledger P36).
+   * (ledger P36). The parse reports that answer, and an unset
+   * `allowCallerScope` follows it (R19).
    */
   safeParse(filePath: string, source: string, parseOptions?: SafeParseOptions): ISafeParseResult {
     const settings = parseOptions?.sourceOptions;
@@ -762,7 +778,7 @@ export class LessPlugin extends AbstractPlugin {
       moduleMode: policy.moduleMode
     });
     if (result.document) {
-      result.dialectDefaults = policy.dialectDefaults;
+      result.dialectDefaults = result.modern ? policy.modernDefaults : policy.dialectDefaults;
     }
     return result;
   }

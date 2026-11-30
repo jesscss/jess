@@ -277,7 +277,8 @@ export interface LessOptions {
    * following left `undefined` (individual options always win):
    * - `unitMode: 'strict'`
    * - `allowLeakyScope: false`
-   * - `allowCallerScope: false`
+   * - `allowCallerScope: false` (an explicit `false`, so a legacy `.less` file
+   *   no longer reads from the caller)
    * - `allowOverloadedImport: false`
    *
    * Modeled after `tsconfig` `strict`: it only *sets* semantic options, it is not
@@ -313,11 +314,16 @@ export interface LessOptions {
   leakyScope?: boolean;
 
   /**
-   * Legacy Less dynamic caller-read (R16). Whether a mixin-call / detached-ruleset
-   * / value-lambda BODY may resolve a free variable in the ambient CALL SITE.
-   * `true` = legacy caller-read; `false` (default) = lexical/hermetic. `strict`
-   * sets it `false`.
-   * @default false
+   * Whether a mixin-call / detached-ruleset / value-lambda BODY may read a
+   * variable from the place it is called, when its own definition chain has
+   * none (the legacy Less caller read).
+   *
+   * Unset, a `.less` file decides for itself: a legacy file (no `@use`,
+   * `@compose` or `@expose`) reads from the caller, and a file with any of them,
+   * or any file under `moduleMode: 'modern'`, does not. The file that defines the
+   * body decides. An explicit `true` or `false` wins, and `strict` counts as an
+   * explicit `false`. `.scss` and `.jess` bodies never read from the caller.
+   * @default undefined
    */
   allowCallerScope?: boolean;
 
