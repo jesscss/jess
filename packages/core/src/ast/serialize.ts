@@ -218,7 +218,7 @@ import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKin
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
-import { MAX_MIXIN_DEPTH, mixinRecursionLimit, runawayMixinError } from './mixin-recursion.js';
+import { expanding, type RecursiveCall } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
 import { UnitArithmeticError, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
@@ -3951,10 +3951,11 @@ function withExcluded<T>(e: Lane, node: Binding, frame: Frame | null, run: () =>
  * in its frame while `run` evaluates it, as {@link withExcluded} excludes a
  * variable's value: a member that reads itself back reaches nothing.
  */
-function withMemberExcluded<T>(e: Lane, reached: ReachedValue, run: () => T, reader: object): T {
+function withMemberExcluded<T>(e: Lane, reached: ReferenceResult, run: () => MaybePromise<T>, reader: object): MaybePromise<T> {
   exclude(e.excluded, reached.value, reached.frame);
   try {
-    return whileReachedFrom(e, reached.value, reached.sourceOwner, run, reader);
+    const read = (): MaybePromise<T> => whileReachedFrom(e, reached.value, reached.sourceOwner, run, reader);
+    return reached.call === null ? read() : expanding(e.s, reached.call, read);
   } finally {
     release(e.excluded, reached.value, reached.frame);
   }
@@ -3973,6 +3974,18 @@ function following<V extends Binding, R>(value: V, frame: Frame | null, e: Lane,
   } finally {
     release(e.excluded, value, frame);
   }
+}
+
+/**
+ * {@link following} of a value a reference reached, which `call` yielded when it
+ * is set. That value is read inside the call's expansion ({@link expanding}), so
+ * a call whose value reads the call again is a runaway, as a mixin that expands
+ * itself is.
+ */
+function followingReached<V extends Binding, R>(call: RecursiveCall | null, value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R): R {
+  return call === null
+    ? following(value, frame, e, next)
+    : settled(expanding(e.s, call, () => following(value, frame, e, next)), 'reference read', call, e);
 }
 
 /**
@@ -4361,6 +4374,12 @@ interface EvalSession {
 
   /** The last lookup step that read nothing, for its error (`stepMissed`). */
   missedStep: StepMiss | undefined;
+
+  /**
+   * [recursion-backstop] The expansions open in this render, statement and value
+   * calls alike (`expanding`, `mixin-recursion.ts`).
+   */
+  mixinDepth: number;
 
   /** Compile-loaded script/data modules keyed by their canonical import fact. */
   plannedModuleImports: Map<ModuleImport, PreparedModule> | null | undefined;
@@ -6980,13 +6999,20 @@ function resolveBaseDeclMap(
   return following(base, frame, e, readBaseDeclMap);
 }
 
+/** {@link resolveBaseDeclMap} of `base` as an expansion of the call `node` makes ({@link expanding}). */
+function expandingDeclMap(node: Reference, base: Binding, frame: Frame | null, e: Lane, evaluated: ValueGroup | null): DeclMap | null {
+  return settled(expanding(e.s, node, () => resolveBaseDeclMap(base, frame, e, evaluated)), 'mixin call member', node, e);
+}
+
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
   if (base.type === 'Reference') {
     const resolved = resolveReferenceResult(base, frame, e);
     return resolved === null
       ? null
-      : resolveBaseDeclMap(resolved.value, resolved.frame, e, resolved.evaluated);
+      : resolved.call === null
+        ? resolveBaseDeclMap(resolved.value, resolved.frame, e, resolved.evaluated)
+        : expandingDeclMap(base, resolved.value, resolved.frame, e, resolved.evaluated);
   }
   if (base.type === 'Collection') {
     return memoPureDeclMap(base, frame, e, () => {
@@ -7151,8 +7177,8 @@ function declMapFromMixinCall(
  * the SAME rules as a MixinDefinition call (positional/named/default/rest, via
  * {@link bindArgs}) — args resolve in the CALLER frame, param defaults in the
  * lambda's DEFINITION frame — then runs the body and returns the value of its
- * `result:` entry, evaluated later in the activation frame. Returns `null` when the
- * args cannot bind or the body yields no `result:` (caller falls back to `raw`).
+ * `result:` entry, evaluated later in the activation frame. Args that cannot bind
+ * and a body that yields no `result:` are errors.
  */
 function invokeValueLambda(
   lambda: AnonymousMixin,
@@ -7160,7 +7186,7 @@ function invokeValueLambda(
   defFrame: Frame | null,
   callerFrame: Frame | null,
   e: Lane
-): { value: ValueSlot; frame: Frame } | null {
+): { value: ValueSlot; frame: Frame } {
   /*
    * TODO(maybe-promise-sync-islands): a value lambda is invoked from a
    * synchronous value position; neither a parameter default nor binding its
@@ -7265,16 +7291,12 @@ function resolveReferenceResult(
   frame: Frame | null,
   e: Lane,
   statementCall = false
-): {
-  value: ValueSlot | MixinCall;
-  frame: Frame | null;
-  evaluated: ValueGroup | null;
-  sourceOwner: object | null;
-} | null {
+): ReferenceResult | null {
   let value: ValueSlot | MixinCall = node.base;
   let valueFrame = frame;
   let evaluated: ValueGroup | null = null;
   let sourceOwner = frame?.sourceOwner ?? null;
+  let call: RecursiveCall | null = null;
   let stepIndex = 0;
 
   if (
@@ -7360,10 +7382,10 @@ function resolveReferenceResult(
          * the STATEMENT level (`expandReferenceCall`), never a value. Invoking it
          * as a lambda threw `invalidFunction` (its body assigns no `result:`).
          */
-        const invoked = invokeValueLambda(value, step.args, valueFrame, frame, e);
-        if (invoked === null) {
-          return null;
-        }
+        const lambda = value;
+        const lambdaFrame = valueFrame;
+        const invoked = settled(expanding(e.s, node, () => invokeValueLambda(lambda, step.args, lambdaFrame, frame, e)), 'value-lambda body', node, e);
+        call = node;
         value = invoked.value;
         valueFrame = invoked.frame;
         evaluated = null;
@@ -7414,11 +7436,15 @@ function resolveReferenceResult(
     if (isValueSlotArray(value)) {
       return stepMissed(e.s, node, stepIndex);
     }
-    const map = resolveBaseDeclMap(value, valueFrame, e, evaluated);
+    const calleeMember = value.type === 'MixinCall';
+
+    /* A mixin call expands where the reference is written, as does reading what a call yielded; a runaway is reported there. */
+    const map = calleeMember || call !== null
+      ? expandingDeclMap(node, value, valueFrame, e, evaluated)
+      : resolveBaseDeclMap(value, valueFrame, e, evaluated);
     if (!map) {
       return receiverMissed({ node, frame, lookup: resolveVarRef, optional: e.optional }, stepIndex, e);
     }
-    const calleeMember = value.type === 'MixinCall';
 
     /*
      * Ledger A8: `.name(args)` on a `@compose` namespace in STATEMENT position is
@@ -7595,12 +7621,13 @@ function resolveReferenceResult(
     valueFrame = matched.frame;
     evaluated = matched.evaluated;
 
-    /* A mixin call's member is written in the file that defines the mixin. */
+    /* A mixin call's member is written in the file that defines the mixin, and read as part of that call. */
     if (calleeMember && valueFrame) {
+      call = node;
       sourceOwner = frameOwner(valueFrame, e);
     }
   }
-  return { value, frame: valueFrame, evaluated, sourceOwner };
+  return { value, frame: valueFrame, evaluated, sourceOwner, call };
 }
 
 /** A value a reference step reaches, in the frame that owns it. */
@@ -7609,6 +7636,11 @@ interface ReachedValue {
   frame: Frame | null;
   evaluated: ValueGroup | null;
   sourceOwner: object | null;
+}
+
+/** The value a reference reaches, and the call whose activation yielded it, which is still expanding while the value is read. */
+interface ReferenceResult extends ReachedValue {
+  call: RecursiveCall | null;
 }
 
 /** Whether a call step's callee is bound to another binding it names: a variable or a reference. */
@@ -8935,21 +8967,22 @@ function evalLambdaCall(
   if (lambda.params === undefined && lambdaResultValue(lambda.rules) === undefined) {
     return undefined;
   }
-  const invoked = invokeValueLambda(lambda, node.args, hit.frame, frame, e);
-  if (invoked === null) {
-    return undefined;
-  }
 
-  /* [P47/P48] A function's result is checked where it is written, as a variable's value is. */
-  reportReached(e, e.checks === undefined ? undefined : reachedValueSyntax(invoked.value, e.s));
+  /* The call expands until its result is read: the body runs, then the result is evaluated. */
+  return expanding<EvalValue>(e.s, node, () => {
+    const invoked = invokeValueLambda(lambda, node.args, hit.frame, frame, e);
 
-  /*
-   * A typed consumer reads the result typed, as it reads any value: a result
-   * written as a paren group around one value (`@return ($x)`) is that value
-   * to math, a comparison or a callable, and keeps its parens only where it is
-   * written out.
-   */
-  return demanded ? evalTypedSlot(invoked.value, invoked.frame, e) : evalValueSlot(invoked.value, invoked.frame, e);
+    /* [P47/P48] A function's result is checked where it is written, as a variable's value is. */
+    reportReached(e, e.checks === undefined ? undefined : reachedValueSyntax(invoked.value, e.s));
+
+    /*
+     * A typed consumer reads the result typed, as it reads any value: a result
+     * written as a paren group around one value (`@return ($x)`) is that value
+     * to math, a comparison or a callable, and keeps its parens only where it is
+     * written out.
+     */
+    return demanded ? evalTypedSlot(invoked.value, invoked.frame, e) : evalValueSlot(invoked.value, invoked.frame, e);
+  });
 }
 
 function evalCall(
@@ -10860,15 +10893,6 @@ interface Emit extends Lane {
    */
   lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean };
 
-  /*
-   * [recursion-backstop] current NESTED mixin-expansion depth (0 at the top of a
-   * document walk). `expandCall` bumps it around each expansion and reports
-   * `eval/mixin-recursion-limit` once it reaches `MAX_MIXIN_DEPTH`, or when a
-   * runaway overflows the native stack first (`mixin-recursion.ts`). Threaded
-   * through `scratchEmit`.
-   */
-  mixinDepth: number;
-
   /**
    * Emit-once registry of loaded module identities, filled as each import or
    * compose renders: `null` for a module an `@import` folded in, the activation
@@ -10997,6 +11021,7 @@ function scratchEmit(e: Lane): Emit {
       moduleReferenceValues: e.s.moduleReferenceValues,
       namespaceImports: e.s.namespaceImports,
       missedStep: undefined,
+      mixinDepth: 0, // [recursion-backstop] a scratch walk is synchronous: a runaway in it overflows the native stack
       plannedModuleImports: e.s.plannedModuleImports,
       pendingPlannedModuleImports: undefined,
       preparedImportsOwnedByCaller: false,
@@ -11046,7 +11071,6 @@ function scratchEmit(e: Lane): Emit {
     importPlacement: undefined,
     hoistMode: false,
     lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
-    mixinDepth: 0, // [recursion-backstop] fresh scratch walk; own runaway backstop
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
@@ -14108,6 +14132,7 @@ function createRenderSession(
       moduleReferenceValues: undefined,
       namespaceImports: undefined,
       missedStep: undefined,
+      mixinDepth: 0,
       plannedModuleImports: entry.plannedModuleImports,
       pendingPlannedModuleImports: entry.pendingPlannedModuleImports,
       preparedImportsOwnedByCaller: entry.preparedImportsOwnedByCaller,
@@ -14160,7 +14185,6 @@ function createRenderSession(
     importPlacement: undefined,
     hoistMode: false, // [extend]
     lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
-    mixinDepth: 0, // [recursion-backstop] runaway mixin-expansion depth guard
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
@@ -17336,19 +17360,6 @@ function expandCall(
         return;
       }
 
-      /*
-       * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
-       * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
-       * Each nested expansion adds one level here, and `MAX_MIXIN_DEPTH` stops a
-       * runaway whose levels await. A synchronous one usually overflows the native
-       * stack first; the catch below reports that as the same error at this call
-       * (`runawayMixinError`). This is NOT the parent-exclusion skip above and NOT a
-       * low cap: guarded recursion runs unaffected below the limit.
-       */
-      if (e.mixinDepth >= MAX_MIXIN_DEPTH) {
-        throw mixinRecursionLimit(call, e.s);
-      }
-      e.mixinDepth++;
       const run = (start: number): MaybePromise<void> => {
         for (let index = start; index < selected.length; index++) {
           const { def, bindings, boundSourceKeys } = selected[index]!;
@@ -17459,25 +17470,16 @@ function expandCall(
           }
         }
       };
-      try {
-        const expanded = run(0);
-        if (isThenable(expanded)) {
-          return expanded.then(
-            () => {
-              e.mixinDepth--;
-            },
-            (error) => {
-              e.mixinDepth--;
-              throw error;
-            }
-          );
-        }
-        e.mixinDepth--;
-        return expanded;
-      } catch (error) {
-        e.mixinDepth--;
-        throw runawayMixinError(error, call, e.s);
-      }
+
+      /*
+       * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
+       * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
+       * Each nested expansion adds one level (`expanding`), which stops a runaway at
+       * `MAX_MIXIN_DEPTH` or when it overflows the native stack first. This is NOT
+       * the parent-exclusion skip above and NOT a low cap: guarded recursion runs
+       * unaffected below the limit.
+       */
+      return expanding(e.s, call, () => run(0));
     });
     return runDispatch();
   });
@@ -17832,7 +17834,7 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
       return undefined;
     }
     const resolved = resolveReferenceResult(node, frame, e);
-    return resolved === null ? undefined : following(resolved.value, resolved.frame ?? frame, e, resolveValueBlock);
+    return resolved === null ? undefined : followingReached(resolved.call, resolved.value, resolved.frame ?? frame, e, resolveValueBlock);
   }
   if (node.type === 'IfValue') {
     if (unloweredCall(node) !== null) {
@@ -18129,7 +18131,7 @@ function resolveForRuleset(
     const resolved = resolveReferenceResult(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
       ? null
-      : following(resolved.value, resolved.frame, e, resolveForRuleset);
+      : followingReached(resolved.call, resolved.value, resolved.frame, e, resolveForRuleset);
   }
   return null;
 }

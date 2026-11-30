@@ -67,6 +67,13 @@ frame per body and activation (`mapBodyFrame`), whatever is excluded, so a
 member is one binding however many reads build the map and a cycle through
 members ends without the DeclMap memo, which is only a cache.
 
+A call in a value (`.m()[r]`, `$f()`, a Sass function) gives each call a fresh
+activation, so exclusion does not end a call whose value calls it again with
+nothing changed. Such a call is a mixin expansion until the value it yields is
+read, and a runaway one ends as R8's does: the depth backstop or a native stack
+overflow is `eval/mixin-recursion-limit` at the call (`mixin-recursion.ts`
+`expanding`).
+
 ## Live lookup
 
 A live read (`$foo`) walks only `cells` from the current frame outward and reads

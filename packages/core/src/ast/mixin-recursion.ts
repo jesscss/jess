@@ -1,8 +1,23 @@
+import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
-import type { JessError } from '../error/jess-error.js';
+import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
-import type { MixinCall } from './nodes.js';
+import { sourceSpanOf } from './provenance.js';
+import type { FunctionCall, MixinCall, Reference } from './nodes.js';
+
+/**
+ * A call that expands a body: a mixin call, in a statement or as a value
+ * (`.m()[r]`), or a call of a function the stylesheet defines (`$f()`, a Sass
+ * `@function`), whose result is read where the call is written.
+ */
+export type RecursiveCall = MixinCall | FunctionCall | Reference;
+
+/** The render-wide count of expansions open ({@link expanding}). */
+interface ExpansionSession {
+  readonly context: Context | undefined;
+  mixinDepth: number;
+}
 
 /**
  * [recursion-backstop] Maximum depth of NESTED mixin expansions. Parametric
@@ -14,20 +29,64 @@ import type { MixinCall } from './nodes.js';
  * overflow is reported as this same error ({@link runawayMixinError}). It is a
  * runaway BACKSTOP, not a recursion cap.
  */
-export const MAX_MIXIN_DEPTH = 500;
+const MAX_MIXIN_DEPTH = 500;
 
 /** The error for a mixin call that never stops expanding itself, at that call. */
-export function mixinRecursionLimit(call: MixinCall, s: { readonly context: Context | undefined }): JessError {
+function mixinRecursionLimit(call: RecursiveCall, s: { readonly context: Context | undefined }): JessError {
   return ERR.mixinRecursionLimit({
     node: call,
     ...callSiteLocation(call, s),
-    meta: { name: call.name, limit: MAX_MIXIN_DEPTH }
+    meta: { name: callName(call), limit: MAX_MIXIN_DEPTH }
   });
+}
+
+/** The name a call is written with: `.m` of `.m()[r]`, `$f` of `$f()`. */
+function callName(call: RecursiveCall): string {
+  if (call.type !== 'Reference') {
+    return call.name;
+  }
+  const base = call.base;
+  return base.type === 'MixinCall' ? base.name : base.type === 'Lookup' ? base.raw : call.raw;
+}
+
+/**
+ * `run`, one expansion of `call` deeper. A nested expansion past
+ * {@link MAX_MIXIN_DEPTH}, or a native stack overflow inside `run`, is
+ * {@link mixinRecursionLimit} at `call`. A value-position call counts until the
+ * value it yields is read, since that read is where it recurses.
+ */
+export function expanding<T>(s: ExpansionSession, call: RecursiveCall, run: () => MaybePromise<T>): MaybePromise<T> {
+  if (s.mixinDepth >= MAX_MIXIN_DEPTH) {
+    throw mixinRecursionLimit(call, s);
+  }
+  s.mixinDepth++;
+  try {
+    const expanded = run();
+    if (isThenable(expanded)) {
+      return expanded.then(
+        (value) => {
+          s.mixinDepth--;
+          return value;
+        },
+        (error: unknown) => {
+          s.mixinDepth--;
+          throw error;
+        }
+      );
+    }
+    s.mixinDepth--;
+    return expanded;
+  } catch (error) {
+    s.mixinDepth--;
+    throw runawayMixinError(error, call, s);
+  }
 }
 
 /**
  * The error a mixin expansion rethrows: a native stack overflow becomes the
- * recursion error at `call`, and anything else passes through unchanged.
+ * recursion error at `call`, as does that error raised at a call the source
+ * does not place (a mixin a reference or a variable names, `.m()[r]`, carries no
+ * span of its own) when `call` is placed. Anything else passes through unchanged.
  *
  * The depth limit cannot stand in for this. The native stack is measured in
  * bytes, and what a level costs depends on the path through the walker (about
@@ -38,13 +97,23 @@ export function mixinRecursionLimit(call: MixinCall, s: { readonly context: Cont
  * renders today. The innermost expansion with room to build the error reports
  * it; one without room overflows again, and the next one out does.
  */
-export function runawayMixinError(error: unknown, call: MixinCall, s: { readonly context: Context | undefined }): unknown {
-  return isStackOverflow(error) ? mixinRecursionLimit(call, s) : error;
+function runawayMixinError(error: unknown, call: RecursiveCall, s: { readonly context: Context | undefined }): unknown {
+  return isStackOverflow(error) || (isUnplacedRunaway(error) && sourceSpanOf(call) !== undefined) ? mixinRecursionLimit(call, s) : error;
 }
 
-/** V8 and JavaScriptCore raise a `RangeError`, SpiderMonkey an `InternalError`. */
+function isUnplacedRunaway(error: unknown): boolean {
+  return error instanceof JessError && error.code === 'eval/mixin-recursion-limit' && (error.node === undefined || sourceSpanOf(error.node) === undefined);
+}
+
+/**
+ * V8 and JavaScriptCore raise a `RangeError`, SpiderMonkey an `InternalError`.
+ * V8 raises a `SyntaxError` for a regular expression it runs out of stack
+ * compiling, as building the error's message can.
+ */
 function isStackOverflow(error: unknown): boolean {
   return error instanceof RangeError
     ? error.message.startsWith('Maximum call stack size exceeded')
-    : error instanceof Error && error.name === 'InternalError' && error.message === 'too much recursion';
+    : error instanceof SyntaxError
+      ? error.message.startsWith('Invalid regular expression: ') && error.message.endsWith(': Stack overflow')
+      : error instanceof Error && error.name === 'InternalError' && error.message === 'too much recursion';
 }
