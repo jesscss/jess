@@ -234,7 +234,7 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, forwardedParams, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -1309,14 +1309,15 @@ export function makeFrame(
 
 /**
  * Makes `frame`, the body of a call evaluated in `caller`, `depth` calls deep,
- * with `caller` as its fallback when it is not already its parent.
+ * with `caller` as its fallback when it is not already its parent. Returns `frame`.
  */
-function calledFrom(frame: Frame, caller: Frame | null, depth: number): void {
+function calledFrom(frame: Frame, caller: Frame | null, depth: number): Frame {
   frame.callDepth = depth;
   if (caller !== null && frame.parent !== caller) {
     frame.fallback = caller;
     frame.callerFallback = true;
   }
+  return frame;
 }
 
 /** The frame's {@link FrameActivation}, built on first use. */
@@ -17657,17 +17658,16 @@ function cleanupDefaultMixinValues(
   }
 }
 
-/** Attach selected typed-default keys, and the frames of the rulesets the call forwarded, to the Selection that owns their activation. */
+/** Attach selected typed-default keys, and the frames of the rulesets the call forwarded or the definition defaulted, to the Selection that owns their activation. */
 function finishDefaultMixinValues(
   selected: Selection[],
   byBindings: Map<Map<string, CallValue>, Binding[]> | null,
   forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<Frame | undefined> } | null,
+  definitionOverlay: (def: MixinDefinition, bindings: Map<string, CallValue> | null) => Frame,
   e: Lane
 ): Selection[] {
-  if (forwarded !== null) {
-    for (const selection of selected) {
-      selection.closureFrames = forwardedParams(selection.def, forwarded.args, forwarded.frames);
-    }
+  for (const selection of selected) {
+    selection.closureFrames = closureParams(selection.def, selection.bindings, forwarded, definitionOverlay);
   }
   if (byBindings === null) {
     return selected;
@@ -18613,6 +18613,15 @@ function dispatch(
     && (e.s.scopedFunctionNames?.size ?? 0) > 0;
 
   /*
+   * [closure] the frame a guard, a param default and a ruleset param default all
+   * resolve in: the mixin's DEFINITION scope with `bindings` overlaid, and the
+   * call site only as the `allowCallerScope` fallback (ledger R16). Absent a home
+   * (detached call) the definition scope is the caller frame.
+   */
+  const definitionOverlay = (def: MixinDefinition, bindings: Map<string, CallValue> | null): Frame =>
+    calledFrom(makeFrame(homes?.get(def) ?? frame, undefined, null, collectDeclIndex([], bindings), cellsForParams(bindings)), frame, frame.callDepth + 1);
+
+  /*
    * [closure] a guard resolves free variables in the mixin's DEFINITION scope, with
    * the params overlaid and the call site as a fallback — the same frame layering
    * `expandCall` builds for the body. Absent a home (detached call)
@@ -18626,8 +18635,7 @@ function dispatch(
     isDefault: () => boolean
   ): GuardEvalDeps => {
     const home = homes?.get(def);
-    const overlay = makeFrame(home && home !== frame ? home : frame, undefined, null, collectDeclIndex([], bindings), cellsForParams(bindings));
-    calledFrom(overlay, frame, frame.callDepth + 1);
+    const overlay = definitionOverlay(def, bindings);
 
     /*
      * [default-fn] thread the dispatch decision into the operand-resolution ctx so a
@@ -18653,9 +18661,7 @@ function dispatch(
    */
   let defaultValueKeys: Map<Map<string, CallValue>, Binding[]> | null = null;
   const resolveDefault: DefaultResolver = (v, boundSoFar, def) => {
-    const home = homes?.get(def);
-    const overlay = makeFrame(home && home !== frame ? home : frame, undefined, null, collectDeclIndex([], boundSoFar), cellsForParams(boundSoFar));
-    calledFrom(overlay, frame, frame.callDepth + 1);
+    const overlay = definitionOverlay(def, boundSoFar);
     let lookup: Lookup | undefined;
     let lookupName: string | undefined;
     if (!isValueSlotArray(v) && v.type === 'Lookup'
@@ -18783,13 +18789,13 @@ function dispatch(
        */
       return isThenable(selected)
         ? selected.then(
-            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, e),
+            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, definitionOverlay, e),
             (error) => {
               cleanupDefaultMixinValues(defaultValueKeys, e);
               return ambiguity(error);
             }
           )
-        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, e);
+        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, definitionOverlay, e);
     } catch (error) {
       cleanupDefaultMixinValues(defaultValueKeys, e);
       return ambiguity(error);

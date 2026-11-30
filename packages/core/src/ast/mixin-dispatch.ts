@@ -35,7 +35,8 @@ export type { CallArg, CallValue } from './nodes.js';
  * A selected definition plus the variable bindings its body reads. `F` is the
  * caller's frame type: `closureFrames` maps each param the call passed a
  * ruleset it forwarded from one of its own bindings to the frame that binding
- * values it in ({@link forwardedParams}).
+ * values it in, and each param its own ruleset default binds to the
+ * definition frame ({@link closureParams}).
  */
 export interface Selection<F = never> {
   def: MixinDefinition;
@@ -128,13 +129,27 @@ interface BindState {
   pi: number;
 }
 
+const NO_ARGS: readonly CallArg[] = [];
+
 /**
- * Each param of `def` bound to an arg `byArg` gives a frame for, by `args`
- * index, to that frame: a named arg binds its param, and the positional args
- * fill the other fixed params in order, as {@link bindArgs} binds them. Keyed
- * by param, so one ruleset passed in two args keeps each arg's frame.
+ * The frame each ruleset param of `def` closes over. A param bound to an arg the
+ * call `forwarded` a frame for, by `args` index, takes that frame: a named arg
+ * binds its param, and the positional args fill the other fixed params in order,
+ * as {@link bindArgs} binds them. Keyed by param, so one ruleset passed in two
+ * args keeps each arg's frame. A param `bindings` holds at its own ruleset
+ * default was written in the definition, so it takes the frame a plain default
+ * resolves in, `definitionFrame(def, bindings)` (ledger R16).
  */
-export function forwardedParams<F>(def: MixinDefinition, args: readonly CallArg[], byArg: ReadonlyArray<F | undefined>): Map<string, F> | null {
+export function closureParams<F>(
+  def: MixinDefinition,
+  bindings: Map<string, CallValue> | null,
+  forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<F | undefined> } | null,
+  definitionFrame: (def: MixinDefinition, bindings: Map<string, CallValue> | null) => F
+): Map<string, F> | null {
+  if (forwarded === null && !def.params.some(isRulesetDefault)) {
+    return null;
+  }
+  const args = forwarded?.args ?? NO_ARGS;
   let named: Map<string, number> | null = null;
   for (let at = 0; at < args.length; at++) {
     const name = args[at]!.name;
@@ -143,6 +158,7 @@ export function forwardedParams<F>(def: MixinDefinition, args: readonly CallArg[
     }
   }
   let out: Map<string, F> | null = null;
+  let overlay: F | undefined;
   let positional = 0;
   for (const p of def.params) {
     if (p.rest) {
@@ -155,12 +171,21 @@ export function forwardedParams<F>(def: MixinDefinition, args: readonly CallArg[
       }
       at = positional++;
     }
-    const frame = byArg[at];
-    if (frame !== undefined && p.name !== undefined) {
+    if (p.name === undefined) {
+      continue;
+    }
+    const frame = forwarded?.frames[at]
+      ?? (isRulesetDefault(p) && bindings?.get(p.name) === p.default ? overlay ??= definitionFrame(def, bindings) : undefined);
+    if (frame !== undefined) {
       (out ??= new Map()).set(p.name, frame);
     }
   }
   return out;
+}
+
+/** Whether a param defaults to a ruleset, which binds by reference rather than by value. */
+function isRulesetDefault(p: MixinDefinition['params'][number]): boolean {
+  return p.default !== undefined && 'type' in p.default && isValueBlock(p.default);
 }
 
 export function bindArgs(

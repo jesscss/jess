@@ -246,3 +246,42 @@ describe('a ruleset resolves where it was written, in either projection', () => 
     }
   });
 });
+
+/*
+ * A param default is written in the definition, so a ruleset default resolves
+ * its free variables where a plain default does: the definition scope plus the
+ * params, never the body's own declarations (ledger R16). The caller is read
+ * only by the legacy second pass (`allowCallerScope: true`), and only when the
+ * definition chain has no binding. A ruleset passed at the call site is written
+ * there and reads the caller in either mode.
+ */
+describe('a ruleset param default resolves where a plain default does', () => {
+  const renderIn = (allowCallerScope: boolean, collapseNesting: boolean, source: string): Promise<string> =>
+    new Compiler({ compile: { allowCallerScope }, output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' });
+
+  it.each([
+    ['a plain default reads the definition scope', '@x: 0; .m(@a: @x) { v: @a; } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a plain default does not read the body', '@x: 0; .m(@a: @x) { @x: 2; v: @a; } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default reads the definition scope', '@x: 0; .m(@d: { v: @x; }) { @d(); } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default does not read the body', '@x: 0; .m(@d: { v: @x; }) { @x: 2; @d(); } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default reads an earlier param', '.m(@a: 5; @d: { v: @a; }) { @d(); } .y { @a: 1; .m(); }', '.y {\n  v: 5;\n}\n'],
+    ['a ruleset default under a namespace reads the namespace', '#ns { @x: 0; .m(@d: { v: @x; }) { @d(); } } .y { @x: 1; #ns.m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a passed ruleset reads the caller', '@x: 0; .m(@d) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n']
+  ] as const)('%s, legacy and hermetic', async (_label, source, css) => {
+    for (const allowCallerScope of [true, false]) {
+      for (const collapseNesting of [true, false]) {
+        await expect(renderIn(allowCallerScope, collapseNesting, source)).resolves.toBe(css);
+      }
+    }
+  });
+
+  it.each([
+    ['a plain default', '.m(@a: @x) { v: @a; } .y { @x: 1; .m(); }'],
+    ['a ruleset default', '.m(@d: { v: @x; }) { @d(); } .y { @x: 1; .m(); }']
+  ] as const)('%s with no definition binding reads the caller when legacy, and is unbound when hermetic', async (_label, source) => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 1;\n}\n');
+      await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
+    }
+  });
+});
