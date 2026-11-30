@@ -50,6 +50,8 @@ This is a list of mixin scope features that may be removed in future releases.
 }
 */
 ```
+The mixin reads the caller's variable only when its own definition has none. This works in a file without `@use`, `@compose` or `@expose`; in a file with any of them it is off. The [`allowCallerScope`](../usage/less-options.md#caller-scope) option turns it on or off for every file.
+
 This is counter-intuitive because:
 1. It is not typical in most other languages.
 2. It's not immediately obvious when looking at the definition what output will be produced by the mixin.

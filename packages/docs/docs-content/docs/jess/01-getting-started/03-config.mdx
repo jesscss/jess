@@ -32,6 +32,11 @@ that file's settings wherever it ends up: a variable's value, a mixin's body and
 its guard answer the settings of the file they are written in, not the file that
 reads or calls them. A file also keeps its own language's built-in functions.
 
+Some defaults depend on what the file contains: in a `.less` file, an unset
+`allowCallerScope` and `moduleMode: 'auto'` are decided by whether the file uses
+`@use`, `@compose` or `@expose` (see the
+[Less options](https://lesscss.org/docs/usage/less-options#caller-scope)).
+
 A file's settings come from two places, merged:
 
 1. **Its `styles.config` files:** every one in the file's own folder and the
