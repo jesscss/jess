@@ -256,7 +256,9 @@ In modern mode a Less built-in must be imported, for example `@use "#less";` and
 
 | | |
 |---|---|
-| (options and `styles.config` only) | `{ allowCallerScope: true }` |
+| `styles.config` (`compile` or `language.less`), Jess compile options, Less plugin options | `{ allowCallerScope: true }` |
+
+There is no `lessc` flag for it, and `less.render()` does not pass it on.
 
 Whether a mixin, detached ruleset or variable call can read a variable from the place it is called. It looks in its own definition first, and only reads from the caller when nothing there is found:
 
@@ -265,12 +267,12 @@ Whether a mixin, detached ruleset or variable call can read a variable from the 
 .y { @x: 1; .m(); }   // v: 1 when allowCallerScope is on
 ```
 
-There is no fixed default. Left unset, it is decided per file, by the file that defines the mixin, the same way as [Module Mode](#module-mode):
+The default is `undefined`, not `true` or `false`. Left unset, it is decided per file, by the file that defines the mixin, the same way as [Module Mode](#module-mode):
 
 - a file without `@use`, `@compose` or `@expose` (legacy mode) reads from the caller;
 - a file with any of them, or any file under `moduleMode: 'modern'`, does not, and `@x` above is an error.
 
-Setting it to `true` or `false` applies to every `.less` file, and the `strict` preset sets it to `false`. `.scss` and `.jess` files never read from the caller.
+Setting it to `true` or `false` replaces that choice for every file the setting reaches: a `compile` setting reaches files of every language, `language.less` reaches `.less` files only, and a `styles.config` reaches only the files in its folder and below. The `strict` preset sets it to `false`. Left unset, `.scss` and `.jess` files never read from the caller.
 
 #### IE8 Compatibility (Deprecated)
 

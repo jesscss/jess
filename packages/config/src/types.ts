@@ -322,7 +322,8 @@ export interface LessOptions {
    * `@compose` or `@expose`) reads from the caller, and a file with any of them,
    * or any file under `moduleMode: 'modern'`, does not. The file that defines the
    * body decides. An explicit `true` or `false` wins, and `strict` counts as an
-   * explicit `false`. `.scss` and `.jess` bodies never read from the caller.
+   * explicit `false`. Unset, `.scss` and `.jess` bodies never read from the
+   * caller; an explicit `true` that reaches them turns it on there too.
    * @default undefined
    */
   allowCallerScope?: boolean;

@@ -154,7 +154,7 @@ export interface ContextOptions {
    * (the legacy Less dynamic caller-read, R16). `true` = legacy caller-read;
    * `false` = lexical/hermetic. Unset, the document's dialect decides: a legacy
    * `.less` document reads from the caller and a modern one does not (R19);
-   * every other dialect is hermetic. `strict` sets it `false`.
+   * every other dialect is hermetic unless it is set. `strict` sets it `false`.
    *
    * @default undefined
    */
