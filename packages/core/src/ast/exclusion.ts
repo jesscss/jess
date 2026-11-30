@@ -39,7 +39,9 @@ export function exclude<F>(excluded: Exclusion<F>, value: CallValue, frame: F): 
 export function release<F>(excluded: Exclusion<F>, value: CallValue, frame: F): void {
   const held = excluded.get(value);
   if (!Array.isArray(held)) {
-    excluded.delete(value);
+    if (held === frame) {
+      excluded.delete(value);
+    }
     return;
   }
   const at = held.lastIndexOf(frame);
