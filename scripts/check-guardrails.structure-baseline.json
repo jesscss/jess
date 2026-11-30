@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9153
+    "statements": 9137
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -73,7 +73,7 @@
     "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 143
+    "statements": 140
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -82,7 +82,7 @@
     "statements": 47
   },
   "packages/core/src/ast/serialize.ts#resolveReferenceResult": {
-    "statements": 184
+    "statements": 181
   },
   "packages/core/src/ast/serialize.ts#snapshotPreparedMixinValue": {
     "params": 7
@@ -182,11 +182,11 @@
     "statements": 233
   },
   "packages/core/src/ast/serialize.ts#expandCall": {
-    "statements": 78,
+    "statements": 65,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#expandCall.runDispatch": {
-    "statements": 66
+    "statements": 53
   },
   "packages/core/src/ast/serialize.ts#expandCall.runDispatch.run": {
     "statements": 48
