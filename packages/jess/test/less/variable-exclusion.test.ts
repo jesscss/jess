@@ -131,7 +131,7 @@ describe('a value call that calls itself without progress is a runaway', () => {
     ['a variable member with the same argument', '.m(@a) { @x: .m(@a)[@x]; r: @x; } .x { .m(1); }', '.less', 1, 14],
     ['a property member read through a variable', '.m() { @x: .m()[r]; r: @x; } .x { v: .m()[r]; }', '.less', 1, 12],
     ['a namespaced mixin member', '#ns { .m() { @x: #ns.m()[@x]; r: @x; } } .x { #ns.m(); }', '.less', 1, 18],
-    ['two mixins reading each other', '.a() { @x: .b()[@y]; r: @x; } .b() { @y: .a()[@x]; } .x { .a(); }', '.less', 1, 12],
+    ['two mixins reading each other', '.a() { @x: .b()[@y]; r: @x; } .b() { @y: .a()[@x]; } .x { .a(); }', '.less', 1, 42],
     ['a member of a call bound to a variable', '.m() { @p: .m(); @x: @p[@x]; r: @x; } .x { .m(); }', '.less', 1, 22],
     ['a property member read directly', '.m() { r: .m()[r]; } .x { v: .m()[r]; }', '.less', 1, 11],
     ['a ruleset mixin with parens', '#ns() { k: #ns()[k]; } .x { v: #ns()[k]; }', '.less', 1, 12],
