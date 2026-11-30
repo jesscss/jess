@@ -3318,21 +3318,6 @@ function lookupLiveCell(frame: Frame | null, name: string, e?: Lane): BindingHit
   return undefined;
 }
 
-function hasExcludedLiveCell(frame: Frame | null, name: string, e: Lane): boolean {
-  let fb: Frame | null | undefined;
-  for (let f = frame; f; f = f.parent) {
-    for (let hit: BindingCell | null | undefined = f.cells?.get(name); hit; hit = hit.prev) {
-      if (e.excluded.has(hit.value)) {
-        return true;
-      }
-    }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
-      fb = f.fallback;
-    }
-  }
-  return fb ? hasExcludedLiveCell(fb, name, e) : false;
-}
-
 function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): BindingHit | undefined {
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
@@ -3353,20 +3338,6 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
     return lookupLeakedBinding(fb, name, e);
   }
   return undefined;
-}
-
-function hasExcludedLeakedBinding(frame: Frame | null, name: string, e: Lane): boolean {
-  let fb: Frame | null | undefined;
-  for (let f = frame; f; f = f.parent) {
-    const stack = f.activation?.leaked?.get(name);
-    if (stack?.some(value => e.excluded.has(value))) {
-      return true;
-    }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
-      fb = f.fallback;
-    }
-  }
-  return fb ? hasExcludedLeakedBinding(fb, name, e) : false;
 }
 
 function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): BindingHit | undefined {
@@ -3427,29 +3398,6 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
   return undefined;
 }
 
-function hasExcludedScopedBinding(frame: Frame | null, name: string, e: Lane): boolean {
-  let fb: Frame | null | undefined;
-  for (let f = frame; f; f = f.parent) {
-    const replacement = f.reassign?.get(name);
-    if (replacement && e.excluded.has(replacement.value)) {
-      return true;
-    }
-    const stack = (f.activation?.selectedDeclIndex ?? f.declIndex)?.byName.get(name);
-    if (stack) {
-      for (let i = stack.length - 1; i >= 0; i--) {
-        const declaration = stack[i]!;
-        if (!('scope' in declaration.write) && e.excluded.has(declaration.value)) {
-          return true;
-        }
-      }
-    }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
-      fb = f.fallback;
-    }
-  }
-  return fb ? hasExcludedScopedBinding(fb, name, e) : false;
-}
-
 /** {@link lookupVar} keeping the OWNING frame, for chain walks that must keep
  *  resolving in the scope each link came from rather than the scope they started in. */
 /*
@@ -3498,11 +3446,13 @@ function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scop
     : lookupScopedBinding(frame, name, e) ?? lookupLeakedBinding(frame, name, e)), name, lookup, e, reader);
 }
 
-function hasExcludedVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scoped', e: Lane): boolean {
-  return lookup === 'live'
-    ? hasExcludedLiveCell(frame, name, e)
-    : hasExcludedScopedBinding(frame, name, e) || hasExcludedLeakedBinding(frame, name, e);
-}
+/** A read of the scoped binding `name`. */
+const readsScoped = (node: Lookup, name: string): boolean =>
+  node.kind === 'var' && node.name === name && node.scope === 'scoped';
+
+/** {@link readsScoped}, keeping the read it found. */
+const foundScoped = (node: Lookup, read: { name: string; node: Lookup | undefined }): boolean =>
+  readsScoped(node, read.name) && (read.node = node) !== undefined;
 
 /**
  * Whether any {@link Lookup} in a value satisfies `test` (called with `context`,
@@ -3564,10 +3514,6 @@ function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C
       return false;
   }
 }
-
-/** A read of the scoped binding `name` — what a self-reading declaration checks for. */
-const readsScoped = (node: Lookup, name: string): boolean =>
-  node.kind === 'var' && node.name === name && node.scope === 'scoped';
 
 /**
  * A read whose answer depends on how far execution has got: a live binding,
@@ -3683,12 +3629,21 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
   if (node.type === 'VariableExpose') {
     return declareExpose(node, frame.parent !== null, frame, { resolve: name => resolveVarRef(frame, name, 'scoped', e, READS_EXPORT), own }, e);
   }
+
+  /*
+   * A declaration is excluded from its own lookup, so a read of its own name
+   * finds an earlier binding or none. With none, the read can never resolve, so
+   * it is reported here even when nothing reads the declaration.
+   */
   if (
     !('scope' in node.write)
     && callValueHasLookup(node.value, readsScoped, node.name)
     && withExcluded(e, node.value, () => resolveVarRef(frame, node.name, 'scoped', e, READS_EXPORT)) === undefined
   ) {
-    recursiveReference(node, `@${node.name}`, 'Variable', e);
+    const read = { name: node.name, node: undefined as Lookup | undefined };
+    if (callValueHasLookup(node.value, foundScoped, read) && read.node) {
+      unresolvedSymbol(read.node, writtenVariable(read.node, node.name), e);
+    }
   }
   bindDetached(frame, node.value, frame, sourceOwnerForBody(
     'type' in node.value && isValueBlock(node.value) ? valueBlockBody(node.value) : node,
@@ -3820,9 +3775,6 @@ function resolvePropAccessor(node: Lookup, frame: Frame | null, e: Lane): NonNul
   const propName = typeof node.name === 'string' ? node.name : '';
   const hit = resolvePropRef(frame, propName, e);
   if (!hit) {
-    if (hasExcludedPropRef(frame, propName, e)) {
-      recursiveReference(node, `$${propName}`, 'Property', e);
-    }
     unresolvedSymbol(node, `$${propName}`, e);
   }
   if (hit.important) {
@@ -3962,25 +3914,6 @@ function resolvePropRef(
   return undefined;
 }
 
-function hasExcludedPropRef(frame: Frame | null, name: string, e: Lane): boolean {
-  let fb: Frame | null | undefined;
-  for (let f = frame; f; f = f.parent) {
-    const timeline = f.propertyTimeline;
-    if (timeline) {
-      for (let i = timeline.length - 1; i >= 0; i--) {
-        const { node } = timeline[i]!;
-        if (typeof node.name === 'string' && node.name === name && e.excluded.has(node.value)) {
-          return true;
-        }
-      }
-    }
-    if (f.fallback && !fb && (e.allowCallerScope || f.callerFallback !== true)) {
-      fb = f.fallback;
-    }
-  }
-  return fb ? hasExcludedPropRef(fb, name, e) : false;
-}
-
 /**
  * [resolver] Evaluate a resolved variable's value node while it is EXCLUDED for
  * the sync span of the eval — added before the (possibly recursive) evaluation
@@ -4037,10 +3970,6 @@ function evalBinding(b: Binding, frame: Frame | null, e: Lane): MaybePromise<Eva
 
 function unresolvedSymbol(node: object, symbol: string, e: Lane): never {
   throw ERR.nameNotFound({ node, ...callSiteLocation(node, e.s), meta: { symbol } });
-}
-
-function recursiveReference(node: object, symbol: string, kind: 'Variable' | 'Property', e: Lane): never {
-  throw ERR.recursiveReference({ node, ...callSiteLocation(node, e.s), meta: { kind, symbol } });
 }
 
 /**
@@ -5122,9 +5051,6 @@ function evalTyped(
           ? exportInput(resolveVarRef(frame, nm, node.scope, e, READS_EXPORT), nm, node, e)
           : resolveVarRef(frame, nm, node.scope, e, node);
         if (!hit) {
-          if (hasExcludedVarRef(frame, nm, node.scope, e)) {
-            recursiveReference(node, writtenVariable(node, nm), 'Variable', e);
-          }
           return force(unresolvedRef(node, nm, e));
         }
         const bound = hit.value;
@@ -5987,9 +5913,6 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         return mapMaybe(lookupName(node, frame, e), (nm) => {
           const hit = resolveVarRef(frame, nm, node.scope, e, node);
           if (!hit) {
-            if (hasExcludedVarRef(frame, nm, node.scope, e)) {
-              recursiveReference(node, writtenVariable(node, nm), 'Variable', e);
-            }
             return unresolvedRef(node, nm, e);
           }
           return hit.evaluated !== null
@@ -21895,9 +21818,6 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
       return mapMaybe(lookupName(node, frame, e), (nm): MaybePromise<SupportsPreludePart[]> => {
         const hit = resolveVarRef(frame, nm, node.scope, e, node);
         if (!hit) {
-          if (hasExcludedVarRef(frame, nm, node.scope, e)) {
-            recursiveReference(node, writtenVariable(node, nm), 'Variable', e);
-          }
           return mapMaybe(evalBytes(node, frame, e), leaf);
         }
         const value = hit.value;

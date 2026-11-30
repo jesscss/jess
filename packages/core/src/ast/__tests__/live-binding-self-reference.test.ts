@@ -97,20 +97,20 @@ describe('a live binding that is genuinely self-referential', () => {
    * reference is unresolvable, not merely detected. The only difference from the
    * block above is the absent prior declaration.
    */
-  const recursive = { code: 'eval/recursive-reference', phase: 'eval' };
+  const unbound = { code: 'resolve/name-not-found', phase: 'resolve' };
 
   it('is an error when nothing prior binds the name', () => {
     expect(() => css([
       declare('i', live('i')),
       readInto('.a', 'i')
-    ])).toThrowError(expect.objectContaining(recursive));
+    ])).toThrowError(expect.objectContaining(unbound));
   });
 
   it('is an error when the self-reference is arithmetic and nothing prior binds it', () => {
     expect(() => css([
       declare('i', operation('-', live('i'), dimension(1), false, cssBaseMathOutsideParens('-'))),
       readInto('.a', 'i')
-    ])).toThrowError(expect.objectContaining(recursive));
+    ])).toThrowError(expect.objectContaining(unbound));
   });
 
   it('is an error inside a $if block when nothing prior binds the name', () => {
@@ -122,6 +122,6 @@ describe('a live binding that is genuinely self-referential', () => {
           readInto('.a', 'i')
         ]
       }])
-    ])).toThrowError(expect.objectContaining(recursive));
+    ])).toThrowError(expect.objectContaining(unbound));
   });
 });

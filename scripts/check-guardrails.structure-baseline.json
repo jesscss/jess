@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9216
+    "statements": 9162
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -70,10 +70,10 @@
     "statements": 52
   },
   "packages/core/src/ast/serialize.ts#evalTyped": {
-    "statements": 72
+    "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 145
+    "statements": 143
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -243,7 +243,7 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#evalQueryPreludeParts": {
-    "statements": 63
+    "statements": 61
   },
   "packages/core/src/ast/serialize.ts#expandAtRuleBlock": {
     "params": 6

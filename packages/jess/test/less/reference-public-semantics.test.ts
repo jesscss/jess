@@ -225,9 +225,9 @@ describe('Less reference semantic contracts through the public AST route', () =>
   });
 
   it.each([
-    ['recursive variable', '@bodyColor: darken(@bodyColor, 30%); .entry { color: @bodyColor; }', '@bodyColor'],
-    ['recursive property', '.entry { color: darken($color, 10%); }', '$color']
-  ])('reports %s as a structured eval error', async (_label, source, symbol) => {
+    ['a self-reading variable with nothing earlier', '@bodyColor: darken(@bodyColor, 30%); .entry { color: @bodyColor; }', '@bodyColor'],
+    ['a self-reading property', '.entry { color: darken($color, 10%); }', '$color']
+  ])('reports %s as an unbound read', async (_label, source, symbol) => {
     const compiler = new Compiler({
       output: { collapseNesting: true },
       compile: { functionMode: 'error' }
@@ -236,8 +236,8 @@ describe('Less reference semantic contracts through the public AST route', () =>
       filePath: 'entry.less',
       extension: '.less'
     })).rejects.toMatchObject({
-      code: 'eval/recursive-reference',
-      phase: 'eval',
+      code: 'resolve/name-not-found',
+      phase: 'resolve',
       reason: expect.stringContaining(symbol)
     });
   });
