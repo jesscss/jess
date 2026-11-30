@@ -218,7 +218,7 @@ import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKin
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
-import { expanding, type RecursiveCall } from './mixin-recursion.js';
+import { abandonExpansion, enterExpansion, expanding, leaveExpansion, type RecursiveCall } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
 import { UnitArithmeticError, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
@@ -16013,8 +16013,7 @@ function flattenWithHeader(
         () => walkBody(rule.rules, childFrame, body, e)
       ),
       () => {
-        queueBodyTriviaTail(bodyTrivia, group, partition, e);
-        e.emittedBlockTrivia.closeCopy(bodyTrivia);
+        closeBodyTrivia(bodyTrivia, group, partition, e);
         return finish();
       }
     );
@@ -16308,6 +16307,12 @@ function pushRunComments(table: CommentTable, i: number, into: string[], e: Emit
   for (let c = from; c < to; c++) {
     into.push(src.slice(table.commentStart[c]!, table.commentEnd[c]!));
   }
+}
+
+/** {@link queueBodyTriviaTail}, then close this copy of the body's trivia. */
+function closeBodyTrivia(replay: BodyTriviaReplay | undefined, group: Leaf[], partition: Partition | null, e: Emit): void {
+  queueBodyTriviaTail(replay, group, partition, e);
+  e.emittedBlockTrivia.closeCopy(replay);
 }
 
 function queueBodyTriviaTail(
@@ -17360,7 +17365,7 @@ function expandCall(
         return;
       }
 
-      const run = (start: number): MaybePromise<void> => {
+      const run = (start = 0): MaybePromise<void> => {
         for (let index = start; index < selected.length; index++) {
           const { def, bindings, boundSourceKeys } = selected[index]!;
 
@@ -17434,52 +17439,31 @@ function expandCall(
           const emitted = withSourceOwner(e, callFrame.sourceOwner, executeBody);
           if (isThenable(emitted)) {
             return emitted.then(() => {
-              queueBodyTriviaTail(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-              e.emittedBlockTrivia.closeCopy(bodyTrivia);
-              leakBodyVars(frame, def.rules, callFrame);
-              publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
-              if (def.ruleMixin !== true) {
-                publishExplicitRulesets(frame, def.rules, callFrame, e);
-              }
+              closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
+              publishMixinBody(frame, def, callFrame, e);
               return run(index + 1);
             });
           }
-          queueBodyTriviaTail(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-          e.emittedBlockTrivia.closeCopy(bodyTrivia);
-
-          /*
-           * [scope-leak] after expansion the mixin's own `@x:` declarations unlock into
-           * the caller scope (visible to later siblings; R9).
-           * Keep this continuation outside Context's source scope: only the shared
-           * source body owns that scope; the lexical caller owns its published facts.
-           */
-          leakBodyVars(frame, def.rules, callFrame);
-
-          /*
-           * [ruleset-unlock] a ruleset (or nested mixin def) declared inside the called
-           * body ALSO unlocks into the caller scope, so a later sibling can call it as a
-           * mixin (less@4 splices the body's evaluated rules as siblings of the call, and
-           * `Ruleset.find` then resolves against them). `.importRuleset()` defining
-           * `.imported` makes `.imported()` callable afterward (`scope` fixture). Reuse
-           * the callee frame's already-synthesized def+ruleMixin map (explicit MixinDefs
-           * and paren-less rulesets, interleaved) rather than re-scanning the body.
-           */
-          publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
-          if (def.ruleMixin !== true) {
-            publishExplicitRulesets(frame, def.rules, callFrame, e);
-          }
+          closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
+          publishMixinBody(frame, def, callFrame, e);
         }
       };
 
       /*
        * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
        * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
-       * Each nested expansion adds one level (`expanding`), which stops a runaway at
+       * Each nested expansion adds one level, which stops a runaway at
        * `MAX_MIXIN_DEPTH` or when it overflows the native stack first. This is NOT
        * the parent-exclusion skip above and NOT a low cap: guarded recursion runs
-       * unaffected below the limit.
+       * unaffected below the limit. It is `expanding` written out in this frame, so a
+       * level costs no frame more on the native stack.
        */
-      return expanding(e.s, call, () => run(0));
+      enterExpansion(e.s, call);
+      try {
+        return leaveExpansion(e.s, run());
+      } catch (error) {
+        throw abandonExpansion(e.s, error, call);
+      }
     });
     return runDispatch();
   });
@@ -17698,6 +17682,26 @@ function captureArgDefFrames(bindings: Map<string, Binding> | null, callerFrame:
  * the callee frame by the read that reaches it. A detached ruleset or typed
  * literal keeps the caller frame, its closure bound by `bindDetached`.
  */
+/**
+ * What an expanded mixin body gives its caller's frame. [scope-leak] Its own `@x:`
+ * declarations unlock into the caller scope (visible to later siblings; R9). This
+ * runs outside Context's source scope: only the shared source body owns that
+ * scope; the lexical caller owns its published facts. [ruleset-unlock] A ruleset
+ * (or nested mixin def) declared inside the body ALSO unlocks, so a later sibling
+ * can call it as a mixin (less@4 splices the body's evaluated rules as siblings of
+ * the call, and `Ruleset.find` then resolves against them). `.importRuleset()`
+ * defining `.imported` makes `.imported()` callable afterward (`scope` fixture).
+ * It reuses the callee frame's already-synthesized def+ruleMixin map (explicit
+ * MixinDefs and paren-less rulesets, interleaved) rather than re-scanning the body.
+ */
+function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
+  leakBodyVars(frame, def.rules, callFrame);
+  publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
+  if (def.ruleMixin !== true) {
+    publishExplicitRulesets(frame, def.rules, callFrame, e);
+  }
+}
+
 function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame): void {
   for (const s of rules) {
     if (s.type !== 'VariableDeclaration') {
@@ -17989,8 +17993,7 @@ function expandReferenceCall(
         return walked;
       }
       return mapMaybe(walked, () => {
-        queueBodyTriviaTail(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
-        e.emittedBlockTrivia.closeCopy(bodyTrivia);
+        closeBodyTrivia(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
       });
     };
     return withSourceOwner(e, r.callFrame.sourceOwner, executeBody);
@@ -18487,8 +18490,7 @@ function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: Nes
       () => walkBody(node.rules, loopFrame, splicePlacement(at, inline, bodyTrivia), e)
     );
     return mapMaybe(walked, () => {
-      queueBodyTriviaTail(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
-      e.emittedBlockTrivia.closeCopy(bodyTrivia);
+      closeBodyTrivia(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
     });
   });
 }
@@ -22885,8 +22887,7 @@ function emitBubbleBody(
       }
     }
     if (owner !== undefined) {
-      queueBodyTriviaTail(bodyTrivia, group, null, e);
-      e.emittedBlockTrivia.closeCopy(bodyTrivia);
+      closeBodyTrivia(bodyTrivia, group, null, e);
     }
     const flushed = flushDirect();
     if (deferredChildren === null) {

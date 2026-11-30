@@ -56,30 +56,48 @@ function callName(call: RecursiveCall): string {
  * value it yields is read, since that read is where it recurses.
  */
 export function expanding<T>(s: ExpansionSession, call: RecursiveCall, run: () => MaybePromise<T>): MaybePromise<T> {
+  enterExpansion(s, call);
+  try {
+    return leaveExpansion(s, run());
+  } catch (error) {
+    throw abandonExpansion(s, error, call);
+  }
+}
+
+/**
+ * Open one expansion of `call`, the first step of {@link expanding}, for a
+ * caller that runs the expansion in its own frame: the native stack is the
+ * limit a synchronous runaway meets first, and a frame per level lowers it.
+ */
+export function enterExpansion(s: ExpansionSession, call: RecursiveCall): void {
   if (s.mixinDepth >= MAX_MIXIN_DEPTH) {
     throw mixinRecursionLimit(call, s);
   }
   s.mixinDepth++;
-  try {
-    const expanded = run();
-    if (isThenable(expanded)) {
-      return expanded.then(
-        (value) => {
-          s.mixinDepth--;
-          return value;
-        },
-        (error: unknown) => {
-          s.mixinDepth--;
-          throw error;
-        }
-      );
-    }
-    s.mixinDepth--;
-    return expanded;
-  } catch (error) {
-    s.mixinDepth--;
-    throw runawayMixinError(error, call, s);
+}
+
+/** Close the expansion {@link enterExpansion} opened, once `expanded` settles. */
+export function leaveExpansion<T>(s: ExpansionSession, expanded: MaybePromise<T>): MaybePromise<T> {
+  if (isThenable(expanded)) {
+    return expanded.then(
+      (value) => {
+        s.mixinDepth--;
+        return value;
+      },
+      (error: unknown) => {
+        s.mixinDepth--;
+        throw error;
+      }
+    );
   }
+  s.mixinDepth--;
+  return expanded;
+}
+
+/** Close the expansion {@link enterExpansion} opened when it throws, and the error to rethrow. */
+export function abandonExpansion(s: ExpansionSession, error: unknown, call: RecursiveCall): unknown {
+  s.mixinDepth--;
+  return runawayMixinError(error, call, s);
 }
 
 /**
