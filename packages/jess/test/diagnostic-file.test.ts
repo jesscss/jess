@@ -35,6 +35,7 @@ describe('a diagnostic names the file that wrote what raised it', () => {
     ['a lookup into a mixin call', '@import "_l";\na { b: .m()[@r]; }\n', 'eval/division-by-zero', '_l.less', 5, 15],
     ['a lookup into a mixin held in a variable', '@import "_l";\n@p: .m();\na { b: @p[@r]; }\n', 'eval/division-by-zero', '_l.less', 5, 15],
     ['a mixin call', '@import "_l";\na { .p(); }\n', 'eval/division-by-zero', '_l.less', 7, 14],
+    ['a variable a mixin call leaks', '@import "_l";\na { .m(); b: @r; }\n', 'eval/division-by-zero', '_l.less', 5, 15],
     ['a name a looked-up mixin cannot find', '@import "_l";\na { b: .o()[@r]; }\n', 'resolve/name-not-found', '_l.less', 6, 12],
     ['the file itself', 'a { b: (1 / 0); }\n', 'eval/division-by-zero', 'own.less', 1, 11]
   ])('in Less: %s', async (label, source, code, file, line, column) => {
