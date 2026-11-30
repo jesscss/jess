@@ -197,7 +197,11 @@ describe('a ruleset resolves where it was written, in either projection', () => 
     ['reads each activation that wrote a literal passed on in another argument', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(2, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
     ['reads each activation that wrote a literal passed on in another argument, three deep', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(3, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
     ['reads each activation that wrote a literal passed on in another argument, then forwarded', '.r(@n, @a, @b) when (@n > 0) { .r(@n - 1, { v: @n; }, @a); } .r(0, @a, @b) { .n(@a, @b); } .n(@p, @q) { @p(); @q(); } .x { .r(2, { v: i; }, { v: j; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
-    ['reads a forwarded literal and one written in the forwarding mixin, passed by name', '.n(@a, @b) { @a(); @b(); } .m(@d, @k) { @x: 2; .n(@b: @d, @a: { u: @x; }); } .y { @x: 1; .m({ v: @x; }, 5); }', '.y {\n  u: 2;\n  v: 1;\n}\n']
+    ['reads a forwarded literal and one written in the forwarding mixin, passed by name', '.n(@a, @b) { @a(); @b(); } .m(@d, @k) { @x: 2; .n(@b: @d, @a: { u: @x; }); } .y { @x: 1; .m({ v: @x; }, 5); }', '.y {\n  u: 2;\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded after a pattern argument was written', '.n(dark, @a) { @a(); } .m(@d) { @x: 2; .n(dark, @d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded before a rest argument was written', '.n(@a, @rest...) { @a(); } .m(@d, @e) { @x: 2; .n(@d, @e); } .y { @x: 1; .m({ v: @x; }, { w: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a literal its arguments swap by name', '.r(@n, @p, @q) when (@n > 0) { .r(@n - 1, @q: @p, @p: { v: @n; }); } .r(0, @p, @q) { @p(); u: sep; @q(); } .y { .r(2, { a: 1; }, { b: 1; }); }', '.y {\n  v: 1;\n  u: sep;\n  v: 2;\n}\n'],
+    ['reads each activation that wrote a literal its arguments swap in order', '.r(@n, @p, @q) when (@n > 0) { .r(@n - 1, { v: @n; @q(); }, @p); } .r(0, @p, @q) { @p(); u: sep; @q(); } .y { .r(2, { a: 1; }, { b: 1; }); }', '.y {\n  v: 1;\n  a: 1;\n  u: sep;\n  v: 2;\n  b: 1;\n}\n']
   ] as const)('%s', async (_label, source, css) => {
     await expect(renderIn(true, source)).resolves.toBe(css);
     await expect(renderIn(false, source)).resolves.toBe(css);
@@ -223,7 +227,8 @@ describe('a ruleset resolves where it was written, in either projection', () => 
     ['calls the outer ruleset of its name inside its nested rule', '@dr: { c: outer; }; .w { @dr: { .in { @dr(); } }; @dr(); }', '.w .in {\n  c: outer;\n}\n', '.w {\n  .in {\n    c: outer;\n  }\n}\n'],
     ['reads where a forwarded literal was written, called in a nested rule', '.n(@d) { .in { @d(); } } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n'],
     ['reads where a literal forwarded from a nested rule was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .in { .n(@d); } } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n'],
-    ['reads where a literal forwarded in two arguments was written', '.n(@a, @b) { @a(); @b(); } .m(@d) { @x: 2; .n(@d, @d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n', '.y {\n  v: 1;\n  v: 1;\n}\n']
+    ['reads where a literal forwarded in two arguments was written', '.n(@a, @b) { @a(); @b(); } .m(@d) { @x: 2; .n(@d, @d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n', '.y {\n  v: 1;\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded to two matching mixins was written, under either param name', '.n(@a) { u: a; @a(); } .n(@b) { u: b; @b(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  u: a;\n  u: b;\n  v: 1;\n}\n', '.y {\n  u: a;\n  v: 1;\n  u: b;\n  v: 1;\n}\n']
   ] as const)('%s', async (_label, source, collapsed, nested) => {
     await expect(renderIn(true, source)).resolves.toBe(collapsed);
     await expect(renderIn(false, source)).resolves.toBe(nested);
