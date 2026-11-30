@@ -166,3 +166,46 @@ describe('a value call that calls itself without progress is a runaway', () => {
     await expect(render(source, extension)).resolves.toBe(css);
   });
 });
+
+/*
+ * A ruleset is bound in the activation it was written in. A literal argument
+ * closes over the call that wrote it, so each recursive activation's `@n` is
+ * its own (ledger R4, R8(c)); a ruleset body reads its definition scope and
+ * its params, never a call site (R16). Nested output is a projection choice,
+ * so what a body resolves to, and where a runaway in it is raised, is the same
+ * in either projection (V19).
+ */
+describe('a ruleset resolves where it was written, in either projection', () => {
+  const renderIn = (collapseNesting: boolean, source: string): Promise<string> =>
+    new Compiler({ output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' });
+
+  it.each([
+    ['reads the activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; }); } .r(0, @d) { @d(); } .x { .r(2, { w: end; }); }', '.x {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; @d(); }); } .r(0, @d) { @d(); } .x { .r(3, { w: end; }); }', '.x {\n  v: 1;\n  v: 2;\n  v: 3;\n  w: end;\n}\n']
+  ] as const)('%s', async (_label, source, css) => {
+    await expect(renderIn(true, source)).resolves.toBe(css);
+    await expect(renderIn(false, source)).resolves.toBe(css);
+  });
+
+  it.each([
+    ['a free variable bound only at the call site', '@dr: { v: @x; }; .m(@d) { @x: 2; @d(); } .y { @x: 1; .m(@dr); }', 'resolve/name-not-found', 1, 11],
+    ['a member of the ruleset read inside its nested rule', '@dr: { k: 1; .in { v: @dr[k]; } }; .x { @dr(); }', 'resolve/name-not-found', 1, 23],
+    ['an alias of the ruleset called inside its nested rule', '@dr: { .in { @al(); } }; @al: @dr; .x { @dr(); }', 'eval/type-mismatch', 1, 14],
+    ['a mixin a ruleset it declares calls from a nested rule', '.m() { @dr: { .in { .m(); } }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 21],
+    ['a mixin a ruleset it declares calls from a nested at-rule', '.m() { @dr: { @foo { .m(); } }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 22],
+    ['a mixin a ruleset it declares calls', '.m() { @dr: { .m(); }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 15],
+    ['a ruleset member that calls its mixin from a nested rule', '.m() { @d: { .x { @e: .m()[@d]; @e(); } }; } .y { @f: .m()[@d]; @f(); }', 'eval/mixin-recursion-limit', 1, 23]
+  ] as const)('raises %s at the same place', async (_label, source, code, line, column) => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(collapseNesting, source)).rejects.toThrowError(expect.objectContaining({ code, line, column }));
+    }
+  });
+
+  it.each([
+    ['tests the ruleset inside its nested rule', '@dr: { .in { v: isruleset(@dr); } }; .x { @dr(); }', '.x .in {\n  v: false;\n}\n', '.x {\n  .in {\n    v: false;\n  }\n}\n'],
+    ['calls the outer ruleset of its name inside its nested rule', '@dr: { c: outer; }; .w { @dr: { .in { @dr(); } }; @dr(); }', '.w .in {\n  c: outer;\n}\n', '.w {\n  .in {\n    c: outer;\n  }\n}\n']
+  ] as const)('%s', async (_label, source, collapsed, nested) => {
+    await expect(renderIn(true, source)).resolves.toBe(collapsed);
+    await expect(renderIn(false, source)).resolves.toBe(nested);
+  });
+});

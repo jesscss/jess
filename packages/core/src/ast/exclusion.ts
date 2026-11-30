@@ -60,53 +60,69 @@ export function holds<F>(held: F | F[] | undefined, frame: F): boolean {
 
 /**
  * `run`, to call later under the holds `excluded` has now: work deferred past
- * the reads it was placed in still runs inside them. A hold `excluded` still
- * has then, or a repeat of one, adds nothing; what `run` throws is thrown as
- * `rethrow` makes it, before the holds are released.
+ * the reads it was placed in still runs inside them. A hold `excluded` has
+ * then is not taken twice, so holds do not compound through nested deferrals;
+ * each one taken is released once `run` returns or throws. With no hold, `run`
+ * itself.
  */
-export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T, rethrow: (error: unknown) => unknown): () => T {
-  const taken: Array<[CallValue, F]> = [];
+export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T): () => T {
+  if (excluded.size === 0) {
+    return run;
+  }
+  let count = 0;
+  for (const held of excluded.values()) {
+    count += Array.isArray(held) ? held.length : 1;
+  }
+  const values = new Array<CallValue>(count);
+  const frames = new Array<F>(count);
+  let at = 0;
   for (const [value, held] of excluded) {
-    for (const frame of Array.isArray(held) ? held : [held]) {
-      taken.push([value, frame]);
+    if (Array.isArray(held)) {
+      for (const frame of held) {
+        values[at] = value;
+        frames[at++] = frame;
+      }
+    } else {
+      values[at] = value;
+      frames[at++] = held;
     }
   }
-  if (taken.length === 0) {
-    return () => {
-      try {
-        return run();
-      } catch (error) {
-        throw rethrow(error);
-      }
-    };
-  }
+  return count === 1 ? heldOnce(excluded, values[0]!, frames[0]!, run) : heldAll(excluded, values, frames, run);
+}
+
+/** `run` under the one hold of `value` in `frame`. */
+function heldOnce<F, T>(excluded: Exclusion<F>, value: CallValue, frame: F, run: () => T): () => T {
   return () => {
-    const added = holdAgain(excluded, taken);
+    if (holds(excluded.get(value), frame)) {
+      return run();
+    }
+    exclude(excluded, value, frame);
     try {
       return run();
-    } catch (error) {
-      throw rethrow(error);
     } finally {
-      releaseHolds(excluded, added);
+      release(excluded, value, frame);
     }
   };
 }
 
-/** Hold each of `taken` that `excluded` does not hold now, and return those. */
-function holdAgain<F>(excluded: Exclusion<F>, taken: ReadonlyArray<[CallValue, F]>): Array<[CallValue, F]> {
-  const added: Array<[CallValue, F]> = [];
-  for (const hold of taken) {
-    if (!holds(excluded.get(hold[0]), hold[1])) {
-      exclude(excluded, hold[0], hold[1]);
-      added.push(hold);
+/** `run` under the holds of each `values[i]` in `frames[i]`. */
+function heldAll<F, T>(excluded: Exclusion<F>, values: readonly CallValue[], frames: readonly F[], run: () => T): () => T {
+  return () => {
+    let taken: number[] | null = null;
+    for (let i = 0; i < values.length; i++) {
+      if (!holds(excluded.get(values[i]!), frames[i]!)) {
+        exclude(excluded, values[i]!, frames[i]!);
+        (taken ??= []).push(i);
+      }
     }
-  }
-  return added;
-}
-
-/** Release each of `taken` once. */
-function releaseHolds<F>(excluded: Exclusion<F>, taken: ReadonlyArray<[CallValue, F]>): void {
-  for (const [value, frame] of taken) {
-    release(excluded, value, frame);
-  }
+    try {
+      return run();
+    } finally {
+      if (taken !== null) {
+        for (const i of taken) {
+          release(excluded, values[i]!, frames[i]!);
+        }
+      }
+    }
+  };
 }
