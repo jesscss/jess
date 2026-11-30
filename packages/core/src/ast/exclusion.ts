@@ -70,8 +70,21 @@ export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T): () => T {
     return run;
   }
   let count = 0;
-  for (const held of excluded.values()) {
-    count += Array.isArray(held) ? held.length : 1;
+  let onlyValue: CallValue | undefined;
+  let onlyFrame: F | undefined;
+  for (const [value, held] of excluded) {
+    if (Array.isArray(held)) {
+      count += held.length;
+      onlyValue = value;
+      onlyFrame = held[0];
+    } else {
+      count += 1;
+      onlyValue = value;
+      onlyFrame = held;
+    }
+  }
+  if (count === 1) {
+    return heldOnce(excluded, onlyValue!, onlyFrame!, run);
   }
   const values = new Array<CallValue>(count);
   const frames = new Array<F>(count);
@@ -87,7 +100,7 @@ export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T): () => T {
       frames[at++] = held;
     }
   }
-  return count === 1 ? heldOnce(excluded, values[0]!, frames[0]!, run) : heldAll(excluded, values, frames, run);
+  return heldAll(excluded, values, frames, run);
 }
 
 /** `run` under the one hold of `value` in `frame`. */

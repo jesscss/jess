@@ -121,7 +121,8 @@ describe('a binding is excluded in its own activation only', () => {
     ['calls a ruleset wrapped three times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(3, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
     ['calls a ruleset wrapped ten times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(10, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
     ['calls a ruleset a recursive mixin declares', '.m(@n) when (@n > 0) { @dr: { v: @n; .m(@n - 1); }; @dr(); } .x { .m(2); }', '.less', '.x {\n  v: 2;\n  v: 1;\n}\n'],
-    ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n']
+    ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n'],
+    ['reads each activation\'s parameter in @content forwarded through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { w: $n; @content; } } @else { @content; } } .x { @include r(2) { v: end; } }', '.scss', '.x {\n  w: 1;\n  w: 2;\n  v: end;\n}\n']
   ] as const)('%s', async (_label, source, extension, css) => {
     await expect(render(source, extension)).resolves.toBe(css);
   });
@@ -181,7 +182,18 @@ describe('a ruleset resolves where it was written, in either projection', () => 
 
   it.each([
     ['reads the activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; }); } .r(0, @d) { @d(); } .x { .r(2, { w: end; }); }', '.x {\n  v: 1;\n}\n'],
-    ['reads each activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; @d(); }); } .r(0, @d) { @d(); } .x { .r(3, { w: end; }); }', '.x {\n  v: 1;\n  v: 2;\n  v: 3;\n  w: end;\n}\n']
+    ['reads each activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; @d(); }); } .r(0, @d) { @d(); } .x { .r(3, { w: end; }); }', '.x {\n  v: 1;\n  v: 2;\n  v: 3;\n  w: end;\n}\n'],
+    ['reads where a forwarded literal was written', '.n(@d) { @d(); } .m(@d) { .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a forwarded literal was written, not the forwarding mixin', '.n(@d) { @d(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded twice was written', '.o(@d) { @x: 4; @d(); } .n(@d) { @x: 3; .o(@d); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a forwarded literal', '.n(@d) { @d(); } .m(@d) { .n(@d); } .w(@k) { .m({ v: @k; }); } .y { .w(1); .w(2); }', '.y {\n  v: 1;\n  v: 2;\n}\n'],
+    ['reads each loop activation that wrote a forwarded literal', '.loop(@i) when (@i > 0) { .a({ v: @i; }); .loop(@i - 1); } .a(@d) { .b(@d); } .b(@d) { @d(); } .x { .loop(3); }', '.x {\n  v: 3;\n  v: 2;\n  v: 1;\n}\n'],
+    ['reads a forwarded literal and one the forwarding mixin wrote, each where written', '.n(@a, @b) { @a(); @b(); } .m(@d, @k) { .n(@d, { u: @k; }); } .y { @x: 1; .m({ v: @x; }, 5); }', '.y {\n  v: 1;\n  u: 5;\n}\n'],
+    ['reads where a literal forwarded through a namespace was written', '#ns { .n(@d) { @d(); } } .m(@d) { @x: 2; #ns.n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded through a mixin alias was written', '.n(@d) { @d(); } .m(@d) { @x: 2; @b: .n; @b(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded to an !important call was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .n(@d) !important; } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1 !important;\n}\n'],
+    ['reads a member of a forwarded literal where it was written', '.n(@d) { v: @d[k]; } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ k: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads a forwarded declared ruleset where it was declared', '@x: 0; @dr: { v: @x; }; .n(@d) { @x: 3; @d(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m(@dr); }', '.y {\n  v: 0;\n}\n']
   ] as const)('%s', async (_label, source, css) => {
     await expect(renderIn(true, source)).resolves.toBe(css);
     await expect(renderIn(false, source)).resolves.toBe(css);
@@ -203,9 +215,23 @@ describe('a ruleset resolves where it was written, in either projection', () => 
 
   it.each([
     ['tests the ruleset inside its nested rule', '@dr: { .in { v: isruleset(@dr); } }; .x { @dr(); }', '.x .in {\n  v: false;\n}\n', '.x {\n  .in {\n    v: false;\n  }\n}\n'],
-    ['calls the outer ruleset of its name inside its nested rule', '@dr: { c: outer; }; .w { @dr: { .in { @dr(); } }; @dr(); }', '.w .in {\n  c: outer;\n}\n', '.w {\n  .in {\n    c: outer;\n  }\n}\n']
+    ['calls the outer ruleset of its name inside its nested rule', '@dr: { c: outer; }; .w { @dr: { .in { @dr(); } }; @dr(); }', '.w .in {\n  c: outer;\n}\n', '.w {\n  .in {\n    c: outer;\n  }\n}\n'],
+    ['reads where a forwarded literal was written, called in a nested rule', '.n(@d) { .in { @d(); } } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n'],
+    ['reads where a literal forwarded from a nested rule was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .in { .n(@d); } } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n']
   ] as const)('%s', async (_label, source, collapsed, nested) => {
     await expect(renderIn(true, source)).resolves.toBe(collapsed);
     await expect(renderIn(false, source)).resolves.toBe(nested);
+  });
+
+  /*
+   * Two mixins that call each other from nested rules run away in either
+   * projection. Which of the two calls is the innermost when the native stack
+   * runs out depends on the stack size, not the projection, so only the code is
+   * pinned.
+   */
+  it('raises two mixins calling each other from nested rules as a runaway', async () => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(collapseNesting, '.a() { .in { .b(); } } .b() { .in { .a(); } } .x { .a(); }')).rejects.toThrowError(expect.objectContaining({ code: 'eval/mixin-recursion-limit', line: 1 }));
+    }
   });
 });

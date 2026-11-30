@@ -31,11 +31,16 @@ import { isMixinReference } from './value-read.js';
  *  cannot be owned by the mixin module. Re-exported here for existing importers. */
 export type { CallArg, CallValue } from './nodes.js';
 
-/** A selected definition plus the variable bindings its body reads. */
-export interface Selection {
+/**
+ * A selected definition plus the variable bindings its body reads. `F` is the
+ * caller's frame type: `closureFrames` maps a ruleset the call forwarded from
+ * one of its own bindings to the frame that binding values it in.
+ */
+export interface Selection<F = never> {
   def: MixinDefinition;
   bindings: Map<string, CallValue> | null;
   boundSourceKeys: readonly CallValue[] | null;
+  closureFrames: ReadonlyMap<CallValue, F> | null;
 }
 
 /** The two legal default() decision passes select incompatible definitions. */
@@ -693,7 +698,8 @@ export function selectDefinitions(
         return matched.map(v => ({
           def: v.def,
           bindings: v.bindings,
-          boundSourceKeys: null
+          boundSourceKeys: null,
+          closureFrames: null
         }));
       });
     });
@@ -730,7 +736,8 @@ export function selectDefinitions(
       const selections = matched.map(v => ({
         def: v.def,
         bindings: v.bindings,
-        boundSourceKeys: keysByOrder![v.order] ?? null
+        boundSourceKeys: keysByOrder![v.order] ?? null,
+        closureFrames: null
       }));
       for (const candidate of matched) {
         keysByOrder![candidate.order] = null;

@@ -220,7 +220,7 @@ import { writeCell, writeReassign } from './exposed-assignments.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
-import { activationDepth, rejectedAt, runawayMixinError, type RecursiveCall } from './mixin-recursion.js';
+import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
 import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
@@ -234,7 +234,7 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, isTypedCallValue, isValueSlot, selectDefinitions, type Selection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -4404,6 +4404,9 @@ interface EvalSession {
 
   /** URL provenance remains visible at every typed consumer under OPEN V15. */
   mixinUrlBindings: Map<Binding, ValueGroup> | null;
+
+  /** The rulesets the latest substitution forwarded, each to the frame that values it ({@link substituteClosureVarArgs}); its dispatch reads them at once, before anything can substitute again. */
+  forwardedFrames: Map<Binding, Frame> | null;
 
   /* Non-URL structure is visible only at function/plugin argument boundaries. */
   mixinValueBindings: Map<Binding, ValueGroup> | null;
@@ -11034,6 +11037,7 @@ function scratchEmit(e: Lane): Emit {
       preparedImportsOwnedByCaller: false,
       pluginRawBindings: e.s.pluginRawBindings,
       mixinUrlBindings: e.s.mixinUrlBindings,
+      forwardedFrames: null,
       mixinValueBindings: e.s.mixinValueBindings,
       compressedBindings: e.s.compressedBindings,
       snapshotValues: e.s.snapshotValues,
@@ -14165,6 +14169,7 @@ function createRenderSession(
       preparedImportsOwnedByCaller: entry.preparedImportsOwnedByCaller,
       pluginRawBindings: null,
       mixinUrlBindings: null,
+      forwardedFrames: null,
       mixinValueBindings: null,
       compressedBindings: options?.compress === true ? new WeakMap() : undefined,
       snapshotValues: new WeakMap(),
@@ -16011,7 +16016,7 @@ function flattenWithHeader(
     }
     queueLeadingGroup(group, partition, e);
     flushPending(partition);
-    return runTrailing(partition, 0, e);
+    return runTrailing(partition, 0, e.s);
   };
 
   /*
@@ -16049,22 +16054,6 @@ function flattenWithHeader(
   return withSourceOwner(e, childFrame.sourceOwner, executeBody);
 }
 
-/** [partition] Emit `p.trailing` from `index` in order; a runaway in a deferred child is reported at the call it was placed in (`trailingWithin`). */
-function runTrailing(p: Partition, index: number, e: Emit): MaybePromise<void> {
-  for (let i = index; i < p.trailing.length; i++) {
-    const within = p.trailingWithin?.[i];
-    let emitted: MaybePromise<void>;
-    try {
-      emitted = p.trailing[i]!();
-    } catch (error) {
-      throw within === undefined ? error : runawayMixinError(error, within, e.s);
-    }
-    if (isThenable(emitted)) {
-      return mapMaybe(within === undefined ? emitted : rejectedAt(within, e.s, emitted), () => runTrailing(p, i + 1, e));
-    }
-  }
-}
-
 /**
  * [partition] Queue a collapsed child to emit after its parent's block. One an import
  * body queued emits under that import's placement and boundary
@@ -16074,13 +16063,12 @@ function runTrailing(p: Partition, index: number, e: Emit): MaybePromise<void> {
 function queueContainer(p: Partition, e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): void {
   const placement = e.importPlacement;
   const boundary = e.dynamicExtend?.boundary ?? null;
+
+  /* It runs under the holds it was placed under, so a detached ruleset that calls itself from a nested rule reads an earlier binding of its name, or none. */
   const run = heldLater(e.excluded, emit);
-  p.trailing.push(placement === p.placement && boundary === p.boundary
+  queueTrailing(p, placement === p.placement && boundary === p.boundary
     ? run
-    : () => withImportPlacement(e, placement, boundary, run));
-  if (within !== undefined) {
-    (p.trailingWithin ??= [])[p.trailing.length - 1] = within;
-  }
+    : () => withImportPlacement(e, placement, boundary, run), within);
 }
 
 /** [partition] Queue the direct leaves preceding a collapsed child as one parent block. */
@@ -16101,7 +16089,7 @@ function queueLeadingGroup(group: Leaf[], p: Partition, e: Emit): void {
     };
     p.lastLeadingGroup = batch;
     p.lastLeadingEmission = emit;
-    p.trailing.push(emit);
+    queueTrailing(p, emit, undefined);
   }
 }
 
@@ -16110,7 +16098,7 @@ function flushPending(p: Partition): void {
   if (p.pending.length) {
     const batch = p.pending;
     p.pending = [];
-    p.trailing.push(() => p.emitBlock(batch, EMPTY_LEAF_BLOCK_COMMENTS));
+    queueTrailing(p, () => p.emitBlock(batch, EMPTY_LEAF_BLOCK_COMMENTS), undefined);
   }
 }
 
@@ -16384,24 +16372,11 @@ function queueBodyTriviaTail(
  * nested rule to coalesce selector output. Passing `null` (top level, at-rule
  * bodies) keeps every rule inline in source order.
  */
-interface Partition {
+interface Partition extends Trailing {
   encounteredContainer: boolean;
 
   /** A map capture ({@link capturePartition}): a container is dropped where it stands. */
   readonly dropsContainers: boolean;
-
-  /** Ordered deferred containers plus existing trailing-leaf blocks. */
-  trailing: Array<() => MaybePromise<void>>;
-
-  /**
-   * By `trailing` index, the call a deferred container was placed in, set only
-   * for one placed inside a call (null until then). It runs
-   * after that call returned, under the holds it was placed under
-   * ({@link heldLater}), so a detached ruleset that calls itself from a nested
-   * rule reads an earlier binding of its name, or none; a runaway in it is
-   * reported at this call.
-   */
-  trailingWithin: Array<RecursiveCall | undefined> | null;
 
   /** The import placement and extend boundary `trailing` runs under ({@link queueContainer}). */
   placement: object | undefined;
@@ -16445,7 +16420,7 @@ interface Placement {
   readonly flush: () => MaybePromise<void>;
   readonly partition: Partition | null;
 
-  /** The call whose body this is: a container the body defers still runs inside the call (`Partition.trailingWithin`). */
+  /** The call whose body this is: a container the body defers still runs inside the call (`Trailing.trailingWithin`). */
   readonly within: RecursiveCall | undefined;
 
   /** Call-level `!important` forced onto the body's declarations. */
@@ -17439,7 +17414,7 @@ function expandCall(
         const depth = activationDepth(frame, e.s, call);
         const run = (start = 0): MaybePromise<void> => {
           for (let index = start; index < selected.length; index++) {
-            const { def, bindings, boundSourceKeys } = selected[index]!;
+            const { def, bindings, boundSourceKeys, closureFrames } = selected[index]!;
 
             /*
              * [closure] (ledger R16) the body is hermetic: a free variable resolves in the
@@ -17451,7 +17426,7 @@ function expandCall(
              * fallback.
              */
             const homeFrame = homes.get(def) ?? frame;
-            const callFrame = paramFrame(homeFrame, def.rules, bindings, cellsForParams(bindings, undefined, frame));
+            const callFrame = paramFrame(homeFrame, def.rules, bindings, cellsForParams(bindings, closureFrames ?? undefined, frame));
             callFrame.sourceOwner = definitionOwner(def.rules, homeFrame, e);
             callFrame.mixinSplice = true;
 
@@ -17682,12 +17657,18 @@ function cleanupDefaultMixinValues(
   }
 }
 
-/** Attach selected typed-default keys to the Selection that owns their activation. */
+/** Attach selected typed-default keys, and the frames of the rulesets the call forwarded, to the Selection that owns their activation. */
 function finishDefaultMixinValues(
   selected: Selection[],
   byBindings: Map<Map<string, CallValue>, Binding[]> | null,
+  forwarded: Map<Binding, Frame> | null,
   e: Lane
 ): Selection[] {
+  if (forwarded !== null) {
+    for (const selection of selected) {
+      selection.closureFrames = forwarded;
+    }
+  }
   if (byBindings === null) {
     return selected;
   }
@@ -18743,7 +18724,6 @@ function dispatch(
   */
   return mapMaybe(expandSpreadArgs(dropEmptyVariadicArgs(call, frame), frame, e), (expanded) => {
     const valueSpread = isValueBearingSpreadCall(expanded);
-    const spreadValueBindings = valueSpread ? expanded.valueBindings : undefined;
     const call1 = valueSpread ? expanded.call : expanded;
 
     /*
@@ -18751,7 +18731,8 @@ function dispatch(
      * REFERENCE (its body/closure survives); substitute the resolved node so the
      * eager byte-resolver never tries to serialize a ruleset as a value.
      */
-    const prepared = substituteClosureVarArgs(call1, frame, e, true, spreadValueBindings);
+    const prepared = substituteClosureVarArgs(call1, frame, e, true, valueSpread ? expanded.valueBindings : undefined);
+    const forwarded = e.s.forwardedFrames;
     const valueBearing = isValueBearingMixinCall(prepared);
     const call2 = valueBearing ? prepared.call : prepared;
     const trackValue = valueSpread || valueBearing || e.s.compressedBindings !== undefined;
@@ -18806,13 +18787,13 @@ function dispatch(
        */
       return isThenable(selected)
         ? selected.then(
-            value => finishDefaultMixinValues(value, defaultValueKeys, e),
+            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded, e),
             (error) => {
               cleanupDefaultMixinValues(defaultValueKeys, e);
               return ambiguity(error);
             }
           )
-        : finishDefaultMixinValues(selected, defaultValueKeys, e);
+        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded, e);
     } catch (error) {
       cleanupDefaultMixinValues(defaultValueKeys, e);
       return ambiguity(error);
@@ -19051,6 +19032,7 @@ function substituteClosureVarArgs(
   let valueSource: CallValue | undefined;
   let valueSourceMode: Exclude<MixinValueSourceMode, typeof MIXIN_VALUE_NONE> | undefined;
   let additionalValueSources: Map<CallValue, Exclude<MixinValueSourceMode, typeof MIXIN_VALUE_NONE>> | undefined;
+  let forwarded: Map<Binding, Frame> | null = null;
   const args = call.args.map((a) => {
     const value = a.value;
     const directVariable = !isValueSlotArray(value) && !isMixinCallValue(value)
@@ -19095,12 +19077,18 @@ function substituteClosureVarArgs(
       if (bound && !isValueSlotArray(bound) && (isMixinReference(bound)
         || (bound === directHit!.value && (isMixinCallValue(bound) || isValueBlock(bound))))) {
         changed = true;
+
+        /* (ledger R16) a forwarded ruleset is valued where the binding it was read from values it, not at this call. */
+        if (bound === directHit!.value) {
+          (forwarded ??= new Map()).set(bound, directHit!.frame);
+        }
         return callArg(bound, a.name, a.spread, a.sigil);
       }
     }
     return a;
   });
   const substituted = changed ? withArgs(call, args) : call;
+  e.s.forwardedFrames = forwarded;
   return valueSource === undefined || valueSourceMode === undefined
     ? substituted
     : {
@@ -23371,12 +23359,16 @@ function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
   return parents;
 }
 
+/** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
+type Selection = DispatchSelection<Frame>;
+
 interface TransparentShell {
   readonly rule: Ruleset;
   readonly call: MixinCall;
   readonly def: MixinDefinition;
   readonly bindings: Map<string, CallValue> | null;
   readonly boundSourceKeys: readonly CallValue[] | null;
+  readonly closureFrames: ReadonlyMap<CallValue, Frame> | null;
   readonly home: Frame;
 }
 
@@ -23433,6 +23425,7 @@ function transparentShells(rule: Ruleset, frame: Frame, e: Emit): MaybePromise<T
           def: selectedOne.def,
           bindings: selectedOne.bindings,
           boundSourceKeys: selectedOne.boundSourceKeys,
+          closureFrames: selectedOne.closureFrames,
           home: homes.get(selectedOne.def) ?? shellFrame
         });
         return step(at + 1);
@@ -23471,7 +23464,7 @@ function emitTransparentShells(
   const run = (start: number): MaybePromise<void> => {
     for (let index = start; index < shells.length; index++) {
       const shell = shells[index]!;
-      const callFrame = paramFrame(shell.home, shell.def.rules, shell.bindings, cellsForParams(shell.bindings, undefined, frame));
+      const callFrame = paramFrame(shell.home, shell.def.rules, shell.bindings, cellsForParams(shell.bindings, shell.closureFrames ?? undefined, frame));
       callFrame.callDepth = activationDepth(frame, e.s, shell.call);
       callFrame.sourceOwner = definitionOwner(shell.def.rules, shell.home, e);
       takeMixinValueBindings(shell.boundSourceKeys, e, callFrame);
