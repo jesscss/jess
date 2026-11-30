@@ -1,4 +1,3 @@
-import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
@@ -13,11 +12,7 @@ import type { FunctionCall, MixinCall, Reference } from './nodes.js';
  */
 export type RecursiveCall = MixinCall | FunctionCall | Reference;
 
-/** The render-wide count of expansions open ({@link expanding}). */
-interface ExpansionSession {
-  readonly context: Context | undefined;
-  mixinDepth: number;
-}
+type Session = { readonly context: Context | undefined };
 
 /**
  * [recursion-backstop] Maximum depth of NESTED mixin expansions. Parametric
@@ -31,12 +26,11 @@ interface ExpansionSession {
  */
 const MAX_MIXIN_DEPTH = 500;
 
-/** The error for a mixin call that never stops expanding itself, at that call. */
-function mixinRecursionLimit(call: RecursiveCall, s: { readonly context: Context | undefined }): JessError {
+/** The error for a mixin call that never stops expanding itself, at that call, or unplaced until a call catches it. */
+function mixinRecursionLimit(call: RecursiveCall | undefined, s: Session): JessError {
   return ERR.mixinRecursionLimit({
-    node: call,
-    ...callSiteLocation(call, s),
-    meta: { name: callName(call), limit: MAX_MIXIN_DEPTH }
+    ...(call === undefined ? {} : { node: call, ...callSiteLocation(call, s) }),
+    meta: { name: call === undefined ? 'function' : callName(call), limit: MAX_MIXIN_DEPTH }
   });
 }
 
@@ -50,58 +44,24 @@ function callName(call: RecursiveCall): string {
 }
 
 /**
- * `run`, one expansion of `call` deeper. A nested expansion past
- * {@link MAX_MIXIN_DEPTH}, or a native stack overflow inside `run`, is
- * {@link mixinRecursionLimit} at `call`. A value-position call counts until the
- * value it yields is read, since that read is where it recurses.
+ * The depth of the activation a call opens from `caller`, the frame the call is
+ * evaluated in: one more than the caller's. A frame carries its activation's
+ * depth down to everything evaluated in it, so the depth is how deeply the call
+ * is nested, wherever its levels await; calls running side by side are each as
+ * deep as their caller. One past {@link MAX_MIXIN_DEPTH} is
+ * {@link mixinRecursionLimit} at `call`; without a `call` the error is
+ * unplaced, and the call that catches it places it ({@link runawayMixinError}).
  */
-export function expanding<T>(s: ExpansionSession, call: RecursiveCall, run: () => MaybePromise<T>): MaybePromise<T> {
-  enterExpansion(s, call);
-  try {
-    return leaveExpansion(s, run());
-  } catch (error) {
-    throw abandonExpansion(s, error, call);
-  }
-}
-
-/**
- * Open one expansion of `call`, the first step of {@link expanding}, for a
- * caller that runs the expansion in its own frame: the native stack is the
- * limit a synchronous runaway meets first, and a frame per level lowers it.
- */
-export function enterExpansion(s: ExpansionSession, call: RecursiveCall): void {
-  if (s.mixinDepth >= MAX_MIXIN_DEPTH) {
+export function activationDepth(caller: { readonly callDepth: number } | null, s: Session, call?: RecursiveCall): number {
+  const depth = caller === null ? 1 : caller.callDepth + 1;
+  if (depth > MAX_MIXIN_DEPTH) {
     throw mixinRecursionLimit(call, s);
   }
-  s.mixinDepth++;
-}
-
-/** Close the expansion {@link enterExpansion} opened, once `expanded` settles. */
-export function leaveExpansion<T>(s: ExpansionSession, expanded: MaybePromise<T>): MaybePromise<T> {
-  if (isThenable(expanded)) {
-    return expanded.then(
-      (value) => {
-        s.mixinDepth--;
-        return value;
-      },
-      (error: unknown) => {
-        s.mixinDepth--;
-        throw error;
-      }
-    );
-  }
-  s.mixinDepth--;
-  return expanded;
-}
-
-/** Close the expansion {@link enterExpansion} opened when it throws, and the error to rethrow. */
-export function abandonExpansion(s: ExpansionSession, error: unknown, call: RecursiveCall): unknown {
-  s.mixinDepth--;
-  return runawayMixinError(error, call, s);
+  return depth;
 }
 
 /**
- * The error a mixin expansion rethrows: a native stack overflow becomes the
+ * The error a call that expands a body rethrows: a native stack overflow becomes the
  * recursion error at `call`, as does that error raised at a call the source
  * does not place (a mixin a reference or a variable names, `.m()[r]`, carries no
  * span of its own) when `call` is placed. Anything else passes through unchanged.
@@ -115,7 +75,7 @@ export function abandonExpansion(s: ExpansionSession, error: unknown, call: Recu
  * renders today. The innermost expansion with room to build the error reports
  * it; one without room overflows again, and the next one out does.
  */
-function runawayMixinError(error: unknown, call: RecursiveCall, s: { readonly context: Context | undefined }): unknown {
+export function runawayMixinError(error: unknown, call: RecursiveCall, s: Session): unknown {
   return isStackOverflow(error) || (isUnplacedRunaway(error) && sourceSpanOf(call) !== undefined) ? mixinRecursionLimit(call, s) : error;
 }
 

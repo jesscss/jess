@@ -76,10 +76,14 @@ read of the body in that activation.
 
 A call in a value (`.m()[r]`, `$f()`, a Sass function) gives each call a fresh
 activation, so exclusion does not end a call whose value calls it again with
-nothing changed. Such a call is a mixin expansion until the value it yields is
-read, and a runaway one ends as R8's does: the depth backstop or a native stack
-overflow is `eval/mixin-recursion-limit` at the call (`mixin-recursion.ts`
-`expanding`).
+nothing changed. Its body frame is one call deeper than the frame the call is
+evaluated in, and the value it yields is read in that body frame, so a call
+reached again from its own value is deeper each time. A runaway one ends as
+R8's does: past the depth backstop, or on a native stack overflow, it is
+`eval/mixin-recursion-limit` at the call (`mixin-recursion.ts`
+`activationDepth`). The depth is how deeply a call is nested, carried on the
+frame (`Frame.callDepth`), not a count of calls open in the render: calls that
+await side by side are each as deep as their caller.
 
 ## Live lookup
 

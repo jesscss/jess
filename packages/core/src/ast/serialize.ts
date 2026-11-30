@@ -218,7 +218,7 @@ import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKin
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
-import { abandonExpansion, enterExpansion, expanding, leaveExpansion, type RecursiveCall } from './mixin-recursion.js';
+import { activationDepth, runawayMixinError, type RecursiveCall } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
 import { UnitArithmeticError, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
@@ -966,6 +966,13 @@ interface PublishedRulesetPlacement {
 export interface Frame {
   parent: Frame | null;
 
+  /**
+   * [recursion-backstop] How many calls deep this frame's activation is: a frame
+   * built in another has its depth, and a call's body is one deeper than the
+   * frame the call is evaluated in ({@link activationDepth}).
+   */
+  callDepth: number;
+
   /*
    * secondary scope consulted after the `parent` chain is exhausted (the
    * detached-ruleset definition closure — caller-first, definition-fallback).
@@ -1274,6 +1281,7 @@ export function makeFrame(
 ): Frame {
   return {
     parent,
+    callDepth: parent === null ? 0 : parent.callDepth,
     fallback: undefined,
     callerFallback: undefined,
     statements,
@@ -1295,6 +1303,18 @@ export function makeFrame(
     orderedMixins: undefined,
     activation: null
   };
+}
+
+/**
+ * Makes `frame`, the body of a call evaluated in `caller`, `depth` calls deep,
+ * with `caller` as its fallback when it is not already its parent.
+ */
+function calledFrom(frame: Frame, caller: Frame | null, depth: number): void {
+  frame.callDepth = depth;
+  if (caller !== null && frame.parent !== caller) {
+    frame.fallback = caller;
+    frame.callerFallback = true;
+  }
 }
 
 /** The frame's {@link FrameActivation}, built on first use. */
@@ -3949,13 +3969,16 @@ function withExcluded<T>(e: Lane, node: Binding, frame: Frame | null, run: () =>
 /**
  * {@link whileReachedFrom} of the value a reference reached (`@m[k]`), excluded
  * in its frame while `run` evaluates it, as {@link withExcluded} excludes a
- * variable's value: a member that reads itself back reaches nothing.
+ * variable's value: a member that reads itself back reaches nothing. A value a
+ * call yielded is read in that call's body frame, so a read that calls it again
+ * is one call deeper; a runaway there is reported at the reference.
  */
 function withMemberExcluded<T>(e: Lane, reached: ReferenceResult, run: () => MaybePromise<T>, reader: object): MaybePromise<T> {
   exclude(e.excluded, reached.value, reached.frame);
   try {
-    const read = (): MaybePromise<T> => whileReachedFrom(e, reached.value, reached.sourceOwner, run, reader);
-    return reached.call === null ? read() : expanding(e.s, reached.call, read);
+    return whileReachedFrom(e, reached.value, reached.sourceOwner, run, reader);
+  } catch (error) {
+    throw reached.call === null ? error : runawayMixinError(error, reached.call, e.s);
   } finally {
     release(e.excluded, reached.value, reached.frame);
   }
@@ -3965,27 +3988,20 @@ function withMemberExcluded<T>(e: Lane, reached: ReferenceResult, run: () => May
  * `next` of a binding a chain walk reached (`@a: @b` → the value of `@b`), with
  * that binding excluded in its frame while the walk follows it, as a variable's
  * value is while a read evaluates it: a chain that comes back to it reaches an
- * earlier binding of its name, or none.
+ * earlier binding of its name, or none. A value the reference's `call` yielded
+ * is read in that call's body frame, so a call whose value reads the call again
+ * is one call deeper each time, a runaway as a mixin that expands itself is, and
+ * is reported at the reference.
  */
-function following<V extends Binding, R>(value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R): R {
+function following<V extends Binding, R>(value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R, call: RecursiveCall | null = null): R {
   exclude(e.excluded, value, frame);
   try {
     return next(value, frame, e);
+  } catch (error) {
+    throw call === null ? error : runawayMixinError(error, call, e.s);
   } finally {
     release(e.excluded, value, frame);
   }
-}
-
-/**
- * {@link following} of a value a reference reached, which `call` yielded when it
- * is set. That value is read inside the call's expansion ({@link expanding}), so
- * a call whose value reads the call again is a runaway, as a mixin that expands
- * itself is.
- */
-function followingReached<V extends Binding, R>(call: RecursiveCall | null, value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R): R {
-  return call === null
-    ? following(value, frame, e, next)
-    : settled(expanding(e.s, call, () => following(value, frame, e, next)), 'reference read', call, e);
 }
 
 /**
@@ -4374,12 +4390,6 @@ interface EvalSession {
 
   /** The last lookup step that read nothing, for its error (`stepMissed`). */
   missedStep: StepMiss | undefined;
-
-  /**
-   * [recursion-backstop] The expansions open in this render, statement and value
-   * calls alike (`expanding`, `mixin-recursion.ts`).
-   */
-  mixinDepth: number;
 
   /** Compile-loaded script/data modules keyed by their canonical import fact. */
   plannedModuleImports: Map<ModuleImport, PreparedModule> | null | undefined;
@@ -6999,9 +7009,13 @@ function resolveBaseDeclMap(
   return following(base, frame, e, readBaseDeclMap);
 }
 
-/** {@link resolveBaseDeclMap} of `base` as an expansion of the call `node` makes ({@link expanding}). */
+/** {@link resolveBaseDeclMap} of `base`, which the call `node` yields: a runaway in it is reported at `node`. */
 function expandingDeclMap(node: Reference, base: Binding, frame: Frame | null, e: Lane, evaluated: ValueGroup | null): DeclMap | null {
-  return settled(expanding(e.s, node, () => resolveBaseDeclMap(base, frame, e, evaluated)), 'mixin call member', node, e);
+  try {
+    return resolveBaseDeclMap(base, frame, e, evaluated);
+  } catch (error) {
+    throw runawayMixinError(error, node, e.s);
+  }
 }
 
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
@@ -7210,11 +7224,8 @@ function invokeValueLambda(
     });
   }
   const activation = makeFrame(defFrame, lambda.rules, collectMixins(lambda.rules), collectDeclIndex(lambda.rules, bindings), cellsForParams(bindings));
+  calledFrom(activation, callerFrame ?? defFrame, activationDepth(callerFrame ?? defFrame, e.s));
   activation.sourceOwner = defFrame ? e.s.context?.bodyOwner(lambda) ?? definitionOwner(lambda.rules, defFrame, e) : null;
-  if (callerFrame && callerFrame !== defFrame) {
-    activation.fallback = callerFrame;
-    activation.callerFallback = true;
-  }
 
   /*
    * The body runs before `result:` is read, in source order, as a mixin body
@@ -7382,12 +7393,12 @@ function resolveReferenceResult(
          * the STATEMENT level (`expandReferenceCall`), never a value. Invoking it
          * as a lambda threw `invalidFunction` (its body assigns no `result:`).
          */
-        const lambda = value;
-        const lambdaFrame = valueFrame;
-        const invoked = settled(expanding(e.s, node, () => invokeValueLambda(lambda, step.args, lambdaFrame, frame, e)), 'value-lambda body', node, e);
+        try {
+          ({ value, frame: valueFrame } = invokeValueLambda(value, step.args, valueFrame, frame, e));
+        } catch (error) {
+          throw runawayMixinError(error, node, e.s);
+        }
         call = node;
-        value = invoked.value;
-        valueFrame = invoked.frame;
         evaluated = null;
       }
       continue;
@@ -8968,8 +8979,8 @@ function evalLambdaCall(
     return undefined;
   }
 
-  /* The call expands until its result is read: the body runs, then the result is evaluated. */
-  return expanding<EvalValue>(e.s, node, () => {
+  /* The body runs, then the result is evaluated in the body's frame; a runaway in either is reported at the call. */
+  try {
     const invoked = invokeValueLambda(lambda, node.args, hit.frame, frame, e);
 
     /* [P47/P48] A function's result is checked where it is written, as a variable's value is. */
@@ -8982,7 +8993,9 @@ function evalLambdaCall(
      * written out.
      */
     return demanded ? evalTypedSlot(invoked.value, invoked.frame, e) : evalValueSlot(invoked.value, invoked.frame, e);
-  });
+  } catch (error) {
+    throw runawayMixinError(error, node, e.s);
+  }
 }
 
 function evalCall(
@@ -11021,7 +11034,6 @@ function scratchEmit(e: Lane): Emit {
       moduleReferenceValues: e.s.moduleReferenceValues,
       namespaceImports: e.s.namespaceImports,
       missedStep: undefined,
-      mixinDepth: 0, // [recursion-backstop] a scratch walk is synchronous: a runaway in it overflows the native stack
       plannedModuleImports: e.s.plannedModuleImports,
       pendingPlannedModuleImports: undefined,
       preparedImportsOwnedByCaller: false,
@@ -14132,7 +14144,6 @@ function createRenderSession(
       moduleReferenceValues: undefined,
       namespaceImports: undefined,
       missedStep: undefined,
-      mixinDepth: 0,
       plannedModuleImports: entry.plannedModuleImports,
       pendingPlannedModuleImports: entry.pendingPlannedModuleImports,
       preparedImportsOwnedByCaller: entry.preparedImportsOwnedByCaller,
@@ -17365,6 +17376,15 @@ function expandCall(
         return;
       }
 
+      /*
+       * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
+       * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
+       * Each nested expansion is one deeper than the frame it is called in, which
+       * stops a runaway at `MAX_MIXIN_DEPTH` or when it overflows the native stack
+       * first. This is NOT the parent-exclusion skip above and NOT a low cap:
+       * guarded recursion runs unaffected below the limit.
+       */
+      const depth = activationDepth(frame, e.s, call);
       const run = (start = 0): MaybePromise<void> => {
         for (let index = start; index < selected.length; index++) {
           const { def, bindings, boundSourceKeys } = selected[index]!;
@@ -17388,10 +17408,7 @@ function expandCall(
           /* [extend/dynamic] Each call places its body's rules apart (see Frame.extendPlacement). */
           callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
           callFrame.importScope = importScopeOf(frame);
-          if (!namespaced && homeFrame !== frame) {
-            callFrame.fallback = frame;
-            callFrame.callerFallback = true;
-          }
+          calledFrom(callFrame, namespaced ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           captureArgDefFrames(bindings, frame, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
@@ -17449,20 +17466,10 @@ function expandCall(
         }
       };
 
-      /*
-       * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
-       * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
-       * Each nested expansion adds one level, which stops a runaway at
-       * `MAX_MIXIN_DEPTH` or when it overflows the native stack first. This is NOT
-       * the parent-exclusion skip above and NOT a low cap: guarded recursion runs
-       * unaffected below the limit. It is `expanding` written out in this frame, so a
-       * level costs no frame more on the native stack.
-       */
-      enterExpansion(e.s, call);
       try {
-        return leaveExpansion(e.s, run());
+        return run();
       } catch (error) {
-        throw abandonExpansion(e.s, error, call);
+        throw runawayMixinError(error, call, e.s);
       }
     });
     return runDispatch();
@@ -17543,10 +17550,7 @@ function expandApply(node: Apply, frame: Frame, at: Placement, e: Emit, inline?:
       applyFrame.mixinSplice = true;
       applyFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
       applyFrame.importScope = importScopeOf(frame);
-      if (home !== frame) {
-        applyFrame.fallback = frame;
-        applyFrame.callerFallback = true;
-      }
+      calledFrom(applyFrame, frame, frame.callDepth);
       const body = splicePlacement(at, inline, undefined);
       body.applyExpansion = true;
       const emitted = withSourceOwner(e, applyFrame.sourceOwner, () => mapMaybe(
@@ -17838,7 +17842,7 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
       return undefined;
     }
     const resolved = resolveReferenceResult(node, frame, e);
-    return resolved === null ? undefined : followingReached(resolved.call, resolved.value, resolved.frame ?? frame, e, resolveValueBlock);
+    return resolved === null ? undefined : following(resolved.value, resolved.frame ?? frame, e, resolveValueBlock, resolved.call);
   }
   if (node.type === 'IfValue') {
     if (unloweredCall(node) !== null) {
@@ -17894,6 +17898,7 @@ function referenceCallFrame(
 
   /* The definition scope has priority. A `using (…)` content block seeds its params here (`@content(args)`). */
   const callFrame = makeFrame(def, body, own, collectDeclIndex(body, bindings), cellsForParams(bindings));
+  callFrame.callDepth = frame.callDepth;
   callFrame.fallback = frame; // caller scope is the fallback
   callFrame.callerFallback = true; // [R16] but invisible to plain variable reads by default
   callFrame.sourceOwner = sourceOwner;
@@ -18134,7 +18139,7 @@ function resolveForRuleset(
     const resolved = resolveReferenceResult(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
       ? null
-      : followingReached(resolved.call, resolved.value, resolved.frame, e, resolveForRuleset);
+      : following(resolved.value, resolved.frame, e, resolveForRuleset, resolved.call);
   }
   return null;
 }
@@ -18609,8 +18614,7 @@ function dispatch(
   ): GuardEvalDeps => {
     const home = homes?.get(def);
     const overlay = makeFrame(home && home !== frame ? home : frame, undefined, null, collectDeclIndex([], bindings), cellsForParams(bindings));
-    overlay.fallback = overlay.parent === frame ? undefined : frame;
-    overlay.callerFallback = overlay.parent === frame ? undefined : true;
+    calledFrom(overlay, frame, frame.callDepth + 1);
 
     /*
      * [default-fn] thread the dispatch decision into the operand-resolution ctx so a
@@ -18638,8 +18642,7 @@ function dispatch(
   const resolveDefault: DefaultResolver = (v, boundSoFar, def) => {
     const home = homes?.get(def);
     const overlay = makeFrame(home && home !== frame ? home : frame, undefined, null, collectDeclIndex([], boundSoFar), cellsForParams(boundSoFar));
-    overlay.fallback = overlay.parent === frame ? undefined : frame;
-    overlay.callerFallback = overlay.parent === frame ? undefined : true;
+    calledFrom(overlay, frame, frame.callDepth + 1);
     let lookup: Lookup | undefined;
     let lookupName: string | undefined;
     if (!isValueSlotArray(v) && v.type === 'Lookup'
@@ -23433,6 +23436,7 @@ function emitTransparentShells(
     for (let index = start; index < shells.length; index++) {
       const shell = shells[index]!;
       const callFrame = makeFrame(shell.home, shell.def.rules, collectMixins(shell.def.rules), collectDeclIndex(shell.def.rules, shell.bindings), cellsForParams(shell.bindings, undefined, frame));
+      callFrame.callDepth = activationDepth(frame, e.s, shell.call);
       callFrame.sourceOwner = definitionOwner(shell.def.rules, shell.home, e);
       takeMixinValueBindings(shell.boundSourceKeys, e, callFrame);
       captureArgDefFrames(shell.bindings, frame, callFrame);
