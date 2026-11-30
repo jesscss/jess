@@ -207,12 +207,21 @@ describe('output.compress — value folds (must fold)', () => {
       '.m(@a) { .s-@{a} { x: @a } } .m((tick() + 0));',
       '.m(@a: (tick() + 0)) { .s-@{a} { x: @a } } .m();',
       '.m(@a...) { .s-@{a} { x: @a } } .m((tick() + 0), 2px);',
-      '.n(@b) { .t-@{b} { y: @b } } .m(@a) { .n(@a); } .m((tick() + 0));',
-      '.m() { @r: (tick() + 0) 1; } a { .m(); x: @r; y: "@{r}"; }'
+      '.n(@b) { .t-@{b} { y: @b } } .m(@a) { .n(@a); } .m((tick() + 0));'
     ]) {
       const once = await render(source, true);
       expect(once, source).toMatch(/calls=1$/u);
       expect(once, source).toBe(await render(source, false));
+    }
+
+    /* A variable a mixin leaks is a variable: evaluated per read (R1), in both output modes, and never when unread. */
+    for (const [source, calls] of [
+      ['.m() { @r: (tick() + 0) 1; } a { .m(); x: @r; y: "@{r}"; }', 2],
+      ['.m() { @r: (tick() + 0) 1; } a { .m(); }', 0]
+    ] as const) {
+      const compressed = await render(source, true);
+      expect(compressed, source).toMatch(new RegExp(`calls=${calls}$`, 'u'));
+      expect(compressed, source).toBe(await render(source, false));
     }
   });
 
