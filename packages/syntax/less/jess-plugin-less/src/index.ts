@@ -19,7 +19,7 @@ import {
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
 import { LessApiBridge, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
-import type { MathMode, ModuleMode, UnitMode, LessOptions } from 'styles-config';
+import { applyStrictPreset, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { expandLessImportCandidates } from '@jesscss/style-resolver';
@@ -220,6 +220,7 @@ export class LessPluginResolver {
     nativePlugins: readonly unknown[] = []
   ): LessPluginCacheKey {
     const optionsKey = stableStringify({
+      strict: lessOptions.strict,
       math: lessOptions.math,
       mathMode: lessOptions.mathMode,
       strictMath: lessOptions.strictMath,
@@ -403,16 +404,19 @@ type LessModeSettings = Partial<LessDialectDefaults> & { moduleMode?: ModuleMode
 /** The Less settings that name a mode, deprecated spellings included. */
 type LessModeInput = Pick<
   LessPluginOptions,
-  'mathMode' | 'math' | 'strictMath' | 'unitMode' | 'strictUnits' | 'allowLeakyScope' | 'leakyScope'
+  'strict' | 'mathMode' | 'math' | 'strictMath' | 'unitMode' | 'strictUnits' | 'allowLeakyScope' | 'leakyScope'
   | 'allowCallerScope' | 'bubbleRootAtRules' | 'processImports' | 'moduleMode'
 >;
 
 /**
  * The modes `opts` sets, each deprecated spelling read as the mode it names
  * within this one tier of settings, so a spelling keeps the precedence of the
- * tier it is written in. `warn` reports each deprecated spelling.
+ * tier it is written in. `warn` reports each deprecated spelling. A `strict`
+ * in the tier fills the strict bundle for the modes the tier leaves unset, as
+ * it does in a `styles.config` (`applyStrictPreset`).
  */
-function lessModeSettings(opts: LessModeInput, warn: (message: string) => void): LessModeSettings {
+function lessModeSettings(input: LessModeInput, warn: (message: string) => void): LessModeSettings {
+  const opts = applyStrictPreset(input);
   // Handle deprecated math option -> mathMode conversion
   let mathMode: MathMode | undefined;
   if (opts.mathMode !== undefined) {

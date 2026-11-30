@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Compiler } from '../src/index.js';
+import lessPlugin from '@jesscss/plugin-less';
 
 /**
  * Ledger R19 (owner 2026-11-30): a `.less` mixin body reads its caller's
@@ -85,5 +86,91 @@ describe.each([true, false])('Less caller scope default (R19), collapseNesting: 
     );
     await expect(compiler(collapseNesting).render(path.join(directory, 'entry.less')))
       .rejects.toMatchObject({ code: 'resolve/name-not-found' });
+  });
+});
+
+describe.each([true, false])('Less caller scope default (R19), more sources of the mode and the option, collapseNesting: %s', (collapseNesting) => {
+  const NOT_FOUND = { code: 'resolve/name-not-found' };
+  const V1 = '.y {\n  v: 1;\n}\n';
+
+  /** A compiler whose `.less` files go through `lessPlugin(options)`. */
+  const withPlugin = (options: Parameters<typeof lessPlugin>[0]) => {
+    const created = new Compiler({ output: { collapseNesting }, compile: { plugins: [lessPlugin(options)] } });
+    created['createJsPluginProxy'] = () => undefined;
+    return created;
+  };
+  const less = (source: string, config?: Record<string, unknown>) => compiler(collapseNesting).renderString(source, {
+    extension: '.less',
+    ...(config === undefined ? {} : { config })
+  });
+  const entry = (...files: Array<[name: string, source: string]>) =>
+    compiler(collapseNesting).render(path.join(project(...files), 'entry.less'));
+
+  it.each(['@-use "#less";', '@-expose z;\n@z: 1;'])('modern via the dashed spelling (%s), unset: no caller read', async (directive) => {
+    await expect(less(`${directive}\n${CALLER_ONLY}`)).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it.each(['@compose', '@-compose'])('modern via %s, unset: no caller read', async (directive) => {
+    await expect(entry(['t.less', '@t: 1;\n'], ['entry.less', `${directive} "./t.less";\n${CALLER_ONLY}`])).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('modern via a @use written after the mixin, unset: no caller read', async () => {
+    await expect(less(`${CALLER_ONLY}@use "#less";\n`)).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('moduleMode: \'modern\' puts a document with no directive in modern mode', async () => {
+    await expect(less(CALLER_ONLY, { language: { less: { moduleMode: 'modern' } } })).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('language.less: an explicit false turns the read off in a legacy document', async () => {
+    await expect(less(CALLER_ONLY, { language: { less: { allowCallerScope: false } } })).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('language.less: an explicit true turns the read on in a modern document', async () => {
+    await expect(less(`@use "#less";\n${CALLER_ONLY}`, { language: { less: { allowCallerScope: true } } })).resolves.toBe(V1);
+  });
+
+  it('styles.config compile: an explicit false turns the read off in a legacy document', async () => {
+    await expect(entry(['styles.config.cjs', 'module.exports = { compile: { allowCallerScope: false } };\n'], ['entry.less', CALLER_ONLY]))
+      .rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('styles.config language.less: an explicit true turns the read on in a modern document', async () => {
+    await expect(entry(
+      ['styles.config.cjs', 'module.exports = { language: { less: { allowCallerScope: true } } };\n'],
+      ['entry.less', `@use "#less";\n${CALLER_ONLY}`]
+    )).resolves.toBe(V1);
+  });
+
+  it('plugin options: an explicit false turns the read off in a legacy document', async () => {
+    await expect(withPlugin({ allowCallerScope: false }).renderString(CALLER_ONLY, { extension: '.less' })).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('plugin options: an explicit true turns the read on in a modern document', async () => {
+    await expect(withPlugin({ allowCallerScope: true }).renderString(`@use "#less";\n${CALLER_ONLY}`, { extension: '.less' })).resolves.toBe(V1);
+  });
+
+  it('plugin strict counts as an explicit false', async () => {
+    await expect(withPlugin({ strict: true }).renderString(CALLER_ONLY, { extension: '.less' })).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('plugin strict with an explicit allowCallerScope: true reads the caller', async () => {
+    await expect(withPlugin({ strict: true, allowCallerScope: true }).renderString(CALLER_ONLY, { extension: '.less' })).resolves.toBe(V1);
+  });
+
+  it('plugin strict sets the rest of the strict bundle too (unitMode: \'strict\')', async () => {
+    await expect(withPlugin({ strict: true }).renderString('.a { w: 1px + 1em; }\n', { extension: '.less' }))
+      .rejects.toMatchObject({ code: 'eval/invalid-unit-arithmetic' });
+  });
+
+  const DETACHED = '@dr: { v: @x; };\n.y { @x: 1; @dr(); }\n';
+  const LOOKUP = '.mk() { @r: @x; }\n.y { @x: 1; v: .mk()[@r]; }\n';
+
+  it.each([['a detached ruleset', DETACHED], ['a value-position lookup .mk()[@r]', LOOKUP]])('legacy, unset: %s reads the caller', async (_name, source) => {
+    await expect(less(source)).resolves.toBe(V1);
+  });
+
+  it.each([['a detached ruleset', DETACHED], ['a value-position lookup .mk()[@r]', LOOKUP]])('modern, unset: %s does not read the caller', async (_name, source) => {
+    await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject(NOT_FOUND);
   });
 });
