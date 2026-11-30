@@ -549,8 +549,16 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   `packages/fns/src/__tests__/lightness-body.test.ts` and
   `packages/rollup-plugin-jess/test/index.test.ts`.
 
+## R16
+
+- 2026-11-30: `@default false` is superseded for `.less` by R19.
+
 ## R19
 
 - 2026-11-30 — implementation note (agent), on fix/less-caller-scope-default. The lookup is unchanged: `lookupScopedBinding` / `lookupLiveCell` / `lookupLeakedBinding` (`serialize.ts`) walk the definition chain and follow a `callerFallback` frame's `fallback` only when `e.allowCallerScope`. Modern mode is not detected a second time: the Less grammar already closes the document's `FunctionScope` (`ambient = false`) as it builds `@use` / `@compose` / `@expose`, and `moduleMode: 'modern'` creates it closed (`parse-with.ts` `checkedRunState`). `safeParseWith` reports that as `modern` on its result (`LessSafeParseResult`), and the Less plugin's `safeParse` picks the policy's `modernDefaults` or `dialectDefaults` for the document (`lessPolicy`, `jess-plugin-less/src/index.ts`), which differ only in an unset `allowCallerScope` (legacy `true`, modern `false`). `lessPluginDefaults.allowCallerScope` is now `undefined`. Context resolves each document's policy once from those defaults, and `withPolicy` / `enterPolicy` (`serialize.ts`) switch `e.allowCallerScope` to the owner document of a definition, so a mixin body follows the document that defines it. `strict` fills `allowCallerScope: false` in `applyStrictPreset` (`packages/config/src/options.ts`), an explicit value. Pins: `packages/jess/test/less-caller-scope-default.test.ts` (both `collapseNesting` modes).
 
 - 2026-11-30 — agent reading. The owner's words say "mixin". `allowCallerScope` is one option and gates every body R16 lists (mixin call, detached ruleset, value-lambda), so the document-dependent default covers each of them.
+
+- 2026-11-30 — agent reading. The defining document decides: an unset `allowCallerScope` follows the module mode of the document that DEFINES the body, not the one that calls it, because C19(5) has a mixin body answer the policy of the document that wrote it. So a legacy partial `@import`ed into a modern document keeps its caller read, and a modern partial stays hermetic inside a legacy one. Pinned in `packages/jess/test/less-caller-scope-default.test.ts`.
+
+- 2026-11-30 — agent reading. `strict` counts as an explicit `false`: the preset fills `allowCallerScope: false` when the same tier leaves it unset (`applyStrictPreset`, `packages/config/src/options.ts`), in a `styles.config`, in compile options and, since fix/less-caller-scope-default, in Less plugin options (`lessModeSettings`), so a strict project does not get the legacy read. An explicit `allowCallerScope: true` beside `strict` still wins.
