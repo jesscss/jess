@@ -69,7 +69,10 @@ earlier binding where it now gives up, and some groups would print differently
 body (`@m[k]` of `@m: { … }`, `#ns[k]`) evaluates the body's members in one
 frame per body and activation (`mapBodyFrame`), whatever is excluded, so a
 member is one binding however many reads build the map and a cycle through
-members ends without the DeclMap memo, which is only a cache.
+members ends without the DeclMap memo, which is only a cache. That frame is
+made by the first read and kept, so what a member read does to it as a caller
+(a mixin call's leaked variables, a published ruleset) stays for every later
+read of the body in that activation.
 
 A call in a value (`.m()[r]`, `$f()`, a Sass function) gives each call a fresh
 activation, so exclusion does not end a call whose value calls it again with
