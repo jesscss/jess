@@ -265,4 +265,12 @@ describe('owner rulings (Less 5)', () => {
     await expect(render(`${maps}.@{sizes[name]} { a: b; } @media @{queries[tablet]} { .r { c: d; } } @keyframes @{sizes[name]} { to { e: f; } }`))
       .resolves.toBe('.card {\n  a: b;\n}\n@media (min-width: 768px) {\n  .r {\n    c: d;\n  }\n}\n@keyframes card {\n  to {\n    e: f;\n  }\n}\n');
   });
+
+  it(`R1 (owner; restated 2026-11-29: "variables never eagerly evaluate. they're INERT unless something asks for the value", "we can make this true globally for Jess, regardless of language"): a variable is evaluated only where it is read, in every dialect`, async () => {
+    await expect(render('@bodyColor: darken(@bodyColor, 30%);\n.x { a: b; }')).resolves.toBe('.x {\n  a: b;\n}\n');
+    await expect(render('@a: if(false, @a, 1);\n.x { v: @a; }')).resolves.toBe('.x {\n  v: 1;\n}\n');
+    await expect(render('@a: if(isdefined(@a), @a, 5);\n.x { v: @a; }')).resolves.toBe('.x {\n  v: 5;\n}\n');
+    await expect(compile('$a: $zzz;\n$b: $b + 1;\n.x { a: b; }', '.scss')).resolves.toBe('.x {\n  a: b;\n}\n');
+    await expect(compile('$a: $zzz;\n.y { $b: $^zzz; a: b; }', '.jess')).resolves.toBe('.y {\n  a: b;\n}\n');
+  });
 });

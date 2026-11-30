@@ -3446,14 +3446,6 @@ function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scop
     : lookupScopedBinding(frame, name, e) ?? lookupLeakedBinding(frame, name, e)), name, lookup, e, reader);
 }
 
-/** A read of the scoped binding `name`. */
-const readsScoped = (node: Lookup, name: string): boolean =>
-  node.kind === 'var' && node.name === name && node.scope === 'scoped';
-
-/** {@link readsScoped}, keeping the read it found. */
-const foundScoped = (node: Lookup, read: { name: string; node: Lookup | undefined }): boolean =>
-  readsScoped(node, read.name) && (read.node = node) !== undefined;
-
 /**
  * Whether any {@link Lookup} in a value satisfies `test` (called with `context`,
  * so a caller passes a static predicate and allocates no closure). An indirect
@@ -3630,21 +3622,6 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
     return declareExpose(node, frame.parent !== null, frame, { resolve: name => resolveVarRef(frame, name, 'scoped', e, READS_EXPORT), own }, e);
   }
 
-  /*
-   * A declaration is excluded from its own lookup, so a read of its own name
-   * finds an earlier binding or none. With none, the read can never resolve, so
-   * it is reported here even when nothing reads the declaration.
-   */
-  if (
-    !('scope' in node.write)
-    && callValueHasLookup(node.value, readsScoped, node.name)
-    && withExcluded(e, node.value, () => resolveVarRef(frame, node.name, 'scoped', e, READS_EXPORT)) === undefined
-  ) {
-    const read = { name: node.name, node: undefined as Lookup | undefined };
-    if (callValueHasLookup(node.value, foundScoped, read) && read.node) {
-      unresolvedSymbol(read.node, writtenVariable(read.node, node.name), e);
-    }
-  }
   bindDetached(frame, node.value, frame, sourceOwnerForBody(
     'type' in node.value && isValueBlock(node.value) ? valueBlockBody(node.value) : node,
     frame,
