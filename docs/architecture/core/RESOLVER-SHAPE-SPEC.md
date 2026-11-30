@@ -58,10 +58,14 @@ the lookup reached it in (`packages/core/src/ast/exclusion.ts`). Every
 activation of a mixin or detached ruleset binds the same nodes in a frame of its
 own, so excluding a declaration in one activation leaves the next activation's
 binding free, and recursion (`.fact(@n)`, a loop, a block passed down a
-recursive mixin) reads its own activation's bindings. Every read that follows a
-binding's value goes through the set: a variable's value, a map member's base
+recursive mixin) reads its own activation's bindings. These reads that follow
+a binding's value go through the set: a variable's value, a map member's base
 and the member itself, the chain probes that ask what a value is, a callee
-alias chain, and a detached-ruleset call while its body is spliced. A map read of a
+alias chain, and a detached-ruleset call while its body is spliced. The walk
+that asks whether a parenthesized value computes (`slotComputation`) does not:
+it follows references for at most 32 hops. Through the set it would read an
+earlier binding where it now gives up, and some groups would print differently
+(`@a: 1 + 1; @a: (@a); .x { v: (@a); }` prints `(2)`, and would print `2`). A map read of a
 body (`@m[k]` of `@m: { … }`, `#ns[k]`) evaluates the body's members in one
 frame per body and activation (`mapBodyFrame`), whatever is excluded, so a
 member is one binding however many reads build the map and a cycle through
