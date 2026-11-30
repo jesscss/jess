@@ -53,6 +53,16 @@ active exclusion set for the synchronous evaluation span. This lets a
 self-reference fall back to an earlier or outer declaration and terminates
 mutual cycles without a `MAX_VAR_DEPTH` limit.
 
+An exclusion entry is the binding in its frame: the value node with the frame
+the lookup reached it in (`packages/core/src/ast/exclusion.ts`). Every
+activation of a mixin or detached ruleset binds the same nodes in a frame of its
+own, so excluding a declaration in one activation leaves the next activation's
+binding free, and recursion (`.fact(@n)`, a loop, a block passed down a
+recursive mixin) reads its own activation's bindings. Every read that follows a
+binding's value goes through the set: a variable's value, a map member's base
+and the member itself, the chain probes that ask what a value is, a callee
+alias chain, and a detached-ruleset call while its body is spliced.
+
 ## Live lookup
 
 A live read (`$foo`) walks only `cells` from the current frame outward and reads
