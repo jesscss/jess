@@ -45,6 +45,27 @@ describe('mixin recursion backstop', () => {
     expect(() => renderSync('.loop(@n) { @font-face { .loop((@n + 1)); } }\n.a { .loop(1); }\n')).toThrow(backstop);
   });
 
+  /*
+   * A nested rule or a stay-nested at-rule in the body is written after the
+   * call that placed it returned, so its call runs one expansion deeper each
+   * time; the overflow there is reported at the call whose body it is.
+   */
+  it.each([
+    ['a nested rule', '.m() { .in { .m(); } } .x { .m(); }'],
+    ['an unknown at-rule', '.m() { @foo { .m(); } } .x { .m(); }'],
+    ['a namespaced call in a nested rule', '#ns { .m() { .in { #ns.m(); } } } .x { #ns.m(); }']
+  ])('reports a synchronous runaway through %s at the call', (_label, src) => {
+    expect(() => renderSync(src)).toThrow(expect.objectContaining({ code: 'eval/mixin-recursion-limit', node: expect.objectContaining({ type: 'MixinCall' }) }));
+  });
+
+  it.each([
+    ['a nested rule', '.m() { .in { v: apass(1); .m(); } } .x { .m(); }'],
+    ['an unknown at-rule', '.m() { @foo { v: apass(1); .m(); } } .x { .m(); }'],
+    ['a namespaced call in a nested rule', '#ns { .m() { .in { v: apass(1); #ns.m(); } } } .x { #ns.m(); }']
+  ])('stops an asynchronous runaway through %s', async (_label, src) => {
+    await expect(render(src)).rejects.toThrow(backstop);
+  });
+
   it('counts only open expansions: sibling calls after a deep one start from zero again', async () => {
     await expect(render(`${countTo(400)}.b { .m(1); }\n`)).resolves.toBe('.a {\n  deepest: 400;\n}\n.b {\n  deepest: 400;\n}\n');
   });

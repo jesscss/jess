@@ -1,3 +1,4 @@
+import { type MaybePromise, isThenable } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
@@ -68,15 +69,28 @@ export function activationDepth(caller: { readonly callDepth: number } | null, s
  *
  * The depth limit cannot stand in for this. The native stack is measured in
  * bytes, and what a level costs depends on the path through the walker (about
- * 12 frames for a plain self-call, about 25 through an at-rule body, plus the
- * candidate lookup's walk over the open callers), on how much of the code is
- * optimized yet, and on the host's stack size and starting depth. A limit low
+ * 12 frames for a plain self-call, about 25 through an at-rule body), on how
+ * much of the code is optimized yet, and on the host's stack size and starting depth. A limit low
  * enough to fire first everywhere would also reject guarded recursion that
  * renders today. The innermost expansion with room to build the error reports
  * it; one without room overflows again, and the next one out does.
  */
 export function runawayMixinError(error: unknown, call: RecursiveCall, s: Session): unknown {
   return isStackOverflow(error) || (isUnplacedRunaway(error) && sourceSpanOf(call) !== undefined) ? mixinRecursionLimit(call, s) : error;
+}
+
+/**
+ * `result`, the expansion of `call`, with what it rejects with once it awaits
+ * passed through {@link runawayMixinError} at `call`, as the call's own
+ * `catch` passes what it throws before then.
+ */
+export function rejectedAt<T>(call: RecursiveCall, s: Session, result: MaybePromise<T>): MaybePromise<T> {
+  if (!isThenable(result)) {
+    return result;
+  }
+  return result.then(undefined, (error: unknown) => {
+    throw runawayMixinError(error, call, s);
+  });
 }
 
 function isUnplacedRunaway(error: unknown): boolean {

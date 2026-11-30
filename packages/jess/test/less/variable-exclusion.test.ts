@@ -70,6 +70,12 @@ describe('a declaration is excluded from its own lookup', () => {
     ['a member that reads itself', '@m: { k: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['two members that read each other', '@m: { k: @m[j]; j: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['a ruleset that calls itself', '@dr: { @dr(); }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in @media', '@dr: { @media screen { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in a nested rule', '@dr: { .in { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in a nested selector', '@dr: { &:hover { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in an unknown at-rule', '@dr: { @foo { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in an unknown block at-rule', '@dr: { @for $i from 1 to 2 { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset a mixin declares that calls itself in an unknown at-rule', '.m() { @dr: { @foo { @dr(); } }; @dr(); } .x { .m(); }', '.less', '@dr'],
     ['a .jess member that reads its own map', '$m: #{ k: $m.k; }\n.x { v: $m.k; }', '.jess', '"m"'],
     ['a member that reads itself through a variable', '@m: { k: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k'],
     ['two members that read each other through a variable', '@m: { k: @m[j]; j: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k']
@@ -111,6 +117,9 @@ describe('a binding is excluded in its own activation only', () => {
     ['passes arguments to @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) using ($k) { w: $k; @content($k + 1); } } @else { @content(0); } }\n.x { @include r(1) using ($k) { v: $k; } }', '.scss', '.x {\n  w: 0;\n  v: 1;\n}\n'],
     ['reads a self-reading variable while its outer activation evaluates it', '@x: 10;\n.m(@d) when (@d > 0) { @x: @x + .m(@d - 1)[r]; r: @x; }\n.m(0) { r: 1; }\n.a { v: .m(2)[r]; }', '.less', '.a {\n  v: 21;\n}\n'],
     ['calls a ruleset that wraps the one passed into a recursive mixin', '.r(@n, @dr) when (@n > 0) { .r(@n - 1, { @dr(); }); } .r(0, @dr) { @dr(); } .x { .r(2, { color: red; }); }', '.less', '.x {\n  color: red;\n}\n'],
+    ['calls a ruleset each activation of a recursive mixin wraps around its argument', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(2, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
+    ['calls a ruleset wrapped three times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(3, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
+    ['calls a ruleset wrapped ten times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(10, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
     ['calls a ruleset a recursive mixin declares', '.m(@n) when (@n > 0) { @dr: { v: @n; .m(@n - 1); }; @dr(); } .x { .m(2); }', '.less', '.x {\n  v: 2;\n  v: 1;\n}\n'],
     ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n']
   ] as const)('%s', async (_label, source, extension, css) => {

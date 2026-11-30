@@ -172,6 +172,7 @@ import {
   EmptyOperandError,
   IncomparableOperandsError,
   InvalidOperandError,
+  UnitArithmeticError,
   UnoperableOperandError,
   EmptyListValueError,
   emitValue,
@@ -218,9 +219,9 @@ import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKin
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
-import { activationDepth, runawayMixinError, type RecursiveCall } from './mixin-recursion.js';
+import { activationDepth, rejectedAt, runawayMixinError, type RecursiveCall } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { UnitArithmeticError, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -228,7 +229,7 @@ import { cssFilterCall, mayBeFilter } from './filter-position.js';
 import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleReferenceCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, stepMissed, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
-import { exclude, holds, noExclusions, release, type Exclusion } from './exclusion.js';
+import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from './exclusion.js';
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
@@ -1981,7 +1982,7 @@ function cellsForParams(
   for (const [name, value] of params) {
     const declaration = variableDeclaration(name, value, { mode: 'declare' });
     const valueFrame = valueFrames?.get(value)
-      ?? (!isValueSlotArray(value) && value.type === 'MixinCall' ? mixinCallFrame : undefined);
+      ?? (!isValueSlotArray(value) && (value.type === 'MixinCall' || isValueBlock(value)) ? mixinCallFrame : undefined);
     let evaluated: ValueGroup | null = null;
     if (forBinding !== undefined && (collectionEntry !== undefined || evaluatedItem !== null)) {
       if (forBinding.kind === 'single') {
@@ -2728,28 +2729,30 @@ function lookupCandidates(
   e: Lane,
   homes?: Map<MixinDefinition, Frame> // [closure] def → the frame it was DEFINED in
 ): MaybePromise<MixinDefinition[]> {
-  let out: MixinDefinition[] | null = null;
+  const out: MixinDefinition[] = [];
+
+  /*
+   * `fb` is the first [closure] fallback (caller scope) a chain meets, where the
+   * next chain starts. A fallback chain can rejoin the parent (definition) chain
+   * at a shared ancestor, so a def a chain before it already collected must NOT
+   * be dispatched twice: from the second chain on, a def is added only on its
+   * first occurrence.
+   */
+  let merge = false;
   let fb: Frame | null | undefined;
 
   /** Collect one frame's contribution. Pure bookkeeping — never awaits. */
   const collect = (f: Frame): void => {
-    const hit = frameCandidatesInOrder(f, name, e);
-    if (hit.length) {
+    for (const d of frameCandidatesInOrder(f, name, e)) {
       /*
        * [closure/publish] a def UNLOCKED into `f` keeps its authored closure home
        * (`f.mixinHomes`); an ordinarily-declared def is homed at `f`.
        */
-      if (homes) {
-        for (const d of hit) {
-          if (!homes.has(d)) {
-            homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
-          }
-        }
+      if (homes && !homes.has(d)) {
+        homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
       }
-      if (!out) {
-        out = hit.slice();
-      } else {
-        out.push(...hit);
+      if (!merge || !out.includes(d)) {
+        out.push(d);
       }
     }
     if (f.fallback && !fb) {
@@ -2758,43 +2761,33 @@ function lookupCandidates(
   };
 
   /*
-   * Walk the parent chain, building each frame's index as it is reached. The
-   * walk stays fully synchronous unless an index genuinely needs awaiting.
+   * Walk each chain in turn, building each frame's index as it is reached, one
+   * chain per caller an activation falls back to. The walk is a loop, not a
+   * recursion per chain, so a deep stack of activations costs no stack; it stays
+   * fully synchronous unless an index genuinely needs awaiting.
    */
-  const walk = (from: Frame | null): MaybePromise<void> => {
-    for (let f = from; f; f = f.parent) {
+  const walk = (from: Frame | null | undefined): MaybePromise<MixinDefinition[]> => {
+    for (let f = from; ; f = f.parent) {
+      if (!f) {
+        if (!fb) {
+          return out;
+        }
+        f = fb;
+        fb = undefined;
+        merge = true;
+      }
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
         const at = f;
         return ready.then(() => {
           collect(at);
-          return walk(at.parent);
+          return walk(at.parent ?? null);
         });
       }
       collect(f);
     }
-    return undefined;
   };
-
-  return mapMaybe(walk(frame), () => {
-    if (!fb) {
-      return out ?? [];
-    }
-
-    /*
-     * The [closure] fallback chain (caller scope) can rejoin the parent (definition)
-     * chain at a shared ancestor, so a def already collected must NOT be dispatched
-     * twice: merge the fallback candidates by identity, first occurrence wins.
-     */
-    return mapMaybe(lookupCandidates(fb, name, e, homes), (more) => {
-      for (const d of more) {
-        if (!out?.includes(d)) {
-          (out ??= []).push(d);
-        }
-      }
-      return out ?? [];
-    });
-  });
+  return walk(frame);
 }
 
 /**
@@ -7341,9 +7334,7 @@ function resolveReferenceResult(
     if (!resolved) {
       return null;
     }
-    value = resolved.value;
-    valueFrame = resolved.frame;
-    evaluated = resolved.evaluated;
+    ({ value, frame: valueFrame, evaluated } = resolved);
     sourceOwner = detachedBinding(valueFrame, value)?.sourceOwner
       ?? sourceOwnerForBody(!isValueSlotArray(value) && isValueBlock(value) ? valueBlockBody(value) : value, valueFrame, e);
   }
@@ -7360,9 +7351,7 @@ function resolveReferenceResult(
       if (matched.important) {
         markImportant(e);
       }
-      value = matched.value;
-      valueFrame = matched.frame;
-      evaluated = matched.evaluated;
+      ({ value, frame: valueFrame, evaluated } = matched);
       continue;
     }
     if (step.type === 'Call') {
@@ -7377,7 +7366,7 @@ function resolveReferenceResult(
        * means, or the call silently becomes a no-op on the reference itself.
        */
       if (isCalleeAlias(value)) {
-        ({ value, frame: valueFrame, evaluated, sourceOwner } = calleeOf(value, valueFrame, evaluated, sourceOwner, e));
+        ({ value, frame: valueFrame, evaluated, sourceOwner, call } = calleeOf(value, { value, frame: valueFrame, evaluated, sourceOwner, call }, e));
       }
 
       /* A mixin, named directly or held by a variable (`@foo: .m;` → `@foo(red)`), takes the call's arguments. */
@@ -7628,9 +7617,7 @@ function resolveReferenceResult(
     if (matched.important) {
       markImportant(e);
     }
-    value = matched.value;
-    valueFrame = matched.frame;
-    evaluated = matched.evaluated;
+    ({ value, frame: valueFrame, evaluated } = matched);
 
     /* A mixin call's member is written in the file that defines the mixin, and read as part of that call. */
     if (calleeMember && valueFrame) {
@@ -7665,21 +7652,28 @@ function isCalleeAlias(value: ValueSlot | MixinCall): value is Lookup | Referenc
  * reference it is bound to reaches, and so on. Each alias is excluded in its
  * frame while the chain goes on past it, so `@call: @call` reaches its prior
  * parameter binding instead of selecting itself, and a chain that comes back
- * to an alias ends there.
+ * to an alias ends there. `from` is where the chain stands, its value `alias`;
+ * the call whose activation yielded a value on the way is kept, the last one
+ * the chain passes winning ({@link ReferenceResult}).
  */
-function calleeOf(alias: Lookup | Reference, frame: Frame | null, evaluated: ValueGroup | null, sourceOwner: object | null, e: Lane): ReachedValue {
+function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): ReferenceResult {
+  const frame = from.frame;
   exclude(e.excluded, alias, frame);
   try {
     const next = alias.type === 'Reference'
       ? resolveReferenceResult(alias, frame, e)
       : resolveVarRef(frame, literalName(alias), alias.scope, e);
     if (!next) {
-      return { value: alias, frame, evaluated, sourceOwner };
+      return from;
     }
-    const owner = alias.type === 'Reference' ? ('sourceOwner' in next ? next.sourceOwner : null) ?? sourceOwner : sourceOwner;
-    return isCalleeAlias(next.value)
-      ? calleeOf(next.value, next.frame, next.evaluated, owner, e)
-      : { value: next.value, frame: next.frame, evaluated: next.evaluated, sourceOwner: owner };
+    const reached: ReferenceResult = {
+      value: next.value,
+      frame: next.frame,
+      evaluated: next.evaluated,
+      sourceOwner: alias.type === 'Reference' ? ('sourceOwner' in next ? next.sourceOwner : null) ?? from.sourceOwner : from.sourceOwner,
+      call: ('call' in next ? next.call : null) ?? from.call
+    };
+    return isCalleeAlias(next.value) ? calleeOf(next.value, reached, e) : reached;
   } finally {
     release(e.excluded, alias, frame);
   }
@@ -12695,6 +12689,9 @@ interface Leaf {
 
   /** A statement call's result, evaluated where the call stands ({@link placeStatementCall}). */
   callBytes: string | null;
+
+  /** A stay-nested at-rule's body, written later inside the call it was placed in ({@link deferredIn}). */
+  inCall: (() => MaybePromise<void>) | null;
 }
 
 function evaluatedLeaf(
@@ -12705,7 +12702,12 @@ function evaluatedLeaf(
   leadingBlockComments: readonly string[] | null = null,
   callBytes: string | null = null
 ): Leaf {
-  return { node, frame, important, leadingBlockComments, fromApply, callBytes };
+  return { node, frame, important, leadingBlockComments, fromApply, callBytes, inCall: null };
+}
+
+/** A stay-nested at-rule's leaf, its body written later inside the call it was placed in ({@link deferredIn}); bound, not wrapped, so the write adds no stack frame per level. */
+function nestedAtRuleLeaf(node: AtRuleBlock, frame: Frame, within: RecursiveCall | undefined, e: Emit): Leaf {
+  return { ...evaluatedLeaf(node, frame), inCall: deferredIn(e, within, expandAtRuleBlock.bind(null, node, frame, e)) };
 }
 
 /**
@@ -12766,7 +12768,7 @@ function evaluateLeafStatement(
 ): void {
   queueBodyTriviaBefore(bodyTrivia, node, group, e);
   if (node.type === 'Comment') {
-    place({ node, frame, important, leadingBlockComments: null, fromApply, callBytes: null });
+    place({ node, frame, important, leadingBlockComments: null, fromApply, callBytes: null, inCall: null });
     return;
   }
   skipBodyTrivia(bodyTrivia, node, e);
@@ -12775,14 +12777,14 @@ function evaluateLeafStatement(
   if (parts === null) {
     assertValidValueSyntax(node, e.s, isCustomPropertyName);
     recordPropertyDeclaration(propertyScope, node, frame);
-    place({ node, frame, important, leadingBlockComments: null, fromApply, callBytes: null });
+    place({ node, frame, important, leadingBlockComments: null, fromApply, callBytes: null, inCall: null });
     return;
   }
   for (const part of parts) {
     (e.s.nestedPropertyOwners ??= new Map()).set(part, node);
     assertValidValueSyntax(part, e.s, isCustomPropertyName, node);
     recordPropertyDeclaration(propertyScope, part, frame);
-    place({ node: part, frame, important, leadingBlockComments: null, fromApply, callBytes: null });
+    place({ node: part, frame, important, leadingBlockComments: null, fromApply, callBytes: null, inCall: null });
   }
 }
 
@@ -16046,12 +16048,28 @@ function flattenWithHeader(
  * ({@link withImportPlacement}), not under the parent's, which `trailing` runs under:
  * a rule of a sheet imported inside a ruleset projects as that copy's.
  */
-function queueContainer(p: Partition, e: Emit, emit: () => MaybePromise<void>): void {
+function queueContainer(p: Partition, e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): void {
   const placement = e.importPlacement;
   const boundary = e.dynamicExtend?.boundary ?? null;
+  const run = deferredIn(e, within, emit) ?? emit;
   p.trailing.push(placement === p.placement && boundary === p.boundary
-    ? emit
-    : () => withImportPlacement(e, placement, boundary, emit));
+    ? run
+    : () => withImportPlacement(e, placement, boundary, run));
+}
+
+/**
+ * `emit`, a container a body deferred to after its parent's block, run inside
+ * what the body ran in, though that has returned by then: the bindings held
+ * while the body ran are held again ({@link heldLater}), so a detached ruleset
+ * that calls itself from a nested rule reads an earlier binding of its name, or
+ * none; and a runaway in it is reported at `within`, the call whose body it is.
+ * Null when the body ran inside no call and under no hold: `emit` runs as is.
+ */
+function deferredIn(e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): (() => MaybePromise<void>) | null {
+  if (within === undefined && e.excluded.size === 0) {
+    return null;
+  }
+  return heldLater(e.excluded, emit, error => within === undefined ? error : runawayMixinError(error, within, e.s));
 }
 
 /** [partition] Queue the direct leaves preceding a collapsed child as one parent block. */
@@ -16090,14 +16108,14 @@ function flushPending(p: Partition): void {
  * before it become one block, and the ones after it buffer for the next. A map
  * capture drops the child instead, so every declaration stays in its group.
  */
-function deferContainer(group: Leaf[], p: Partition, e: Emit, emit: () => MaybePromise<void>): void {
+function deferContainer(group: Leaf[], p: Partition, e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): void {
   if (p.dropsContainers) {
     return;
   }
   queueLeadingGroup(group, p, e);
   flushPending(p);
   p.encounteredContainer = true;
-  queueContainer(p, e, emit);
+  queueContainer(p, e, within, emit);
 }
 
 /**
@@ -16406,6 +16424,9 @@ interface Placement {
   readonly flush: () => MaybePromise<void>;
   readonly partition: Partition | null;
 
+  /** The call whose body this is: a container the body defers still runs inside the call ({@link deferredIn}). */
+  readonly within: RecursiveCall | undefined;
+
   /** Call-level `!important` forced onto the body's declarations. */
   readonly important: boolean;
 
@@ -16458,6 +16479,7 @@ function makePlacement(
     group,
     flush,
     partition: null,
+    within: undefined,
     important: false,
     propertyScope,
     applyExpansion: false,
@@ -16486,11 +16508,13 @@ function splicePlacement(
   at: Placement,
   inline: NestedLeafBuffer | undefined,
   bodyTrivia: BodyTriviaReplay | undefined,
-  applyExpansion = at.applyExpansion
+  applyExpansion = at.applyExpansion,
+  within = at.within
 ): PlacementDraft {
   const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope);
   body.ancestor = at.ancestor;
   body.partition = at.partition;
+  body.within = within;
   body.important = at.important;
   body.applyExpansion = applyExpansion;
   body.lambdaBody = at.lambdaBody;
@@ -16563,7 +16587,7 @@ const NOOP_TRAILING_TRIVIA = (): void => {};
 
 function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const {
-    composed, group, flush, partition, important: imp, propertyScope,
+    composed, group, flush, partition, within, important: imp, propertyScope,
     applyExpansion, lambdaBody, nested, hoist, source, sharedLeaves, owner
   } = at;
   let bodyTrivia = at.bodyTrivia;
@@ -16776,7 +16800,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            */
           if (partition) {
             skipBodyTrivia(bodyTrivia, rule, e);
-            deferContainer(group, partition, e, () => expandRule(rule, frame, at, e));
+            deferContainer(group, partition, e, within, () => expandRule(rule, frame, at, e));
           } else {
             skipBodyTrivia(bodyTrivia, rule, e);
             const flushed = flush();
@@ -16880,7 +16904,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * leading block, matching the legacy flatten order.
            */
           if (staysNested(node.name)) {
-            addLeaf(group, partition, evaluatedLeaf(node, frame), e);
+            addLeaf(group, partition, nestedAtRuleLeaf(node, frame, within, e), e);
             break;
           }
           const atNode = node;
@@ -16918,7 +16942,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             return r;
           };
           if (partition) {
-            deferContainer(group, partition, e, emitAt);
+            deferContainer(group, partition, e, within, emitAt);
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
@@ -16973,7 +16997,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const atNode = node;
           if (partition) {
-            deferContainer(group, partition, e, () => emitAtRuleStatement(atNode, frame, e));
+            deferContainer(group, partition, e, within, () => emitAtRuleStatement(atNode, frame, e));
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
@@ -17128,7 +17152,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const importNode = node;
           if (partition) {
-            deferContainer(group, partition, e, () => emitModuleImport(importNode, frame, e));
+            deferContainer(group, partition, e, within, () => emitModuleImport(importNode, frame, e));
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
@@ -17151,7 +17175,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const opaqueNode = node;
           if (partition) {
-            deferContainer(group, partition, e, () => emitUnknownAtRuleBlock(opaqueNode, e));
+            deferContainer(group, partition, e, within, () => emitUnknownAtRuleBlock(opaqueNode, e));
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
@@ -17290,6 +17314,11 @@ function expandNestedReferenceAncestorFor(node: For, frame: Frame, at: Placement
   e.depth--;
 }
 
+/** A frame for `rules` whose params are `cells`: its declaration index holds each cell's declaration, so a read of a param reaches the cell and the frame its value is read in. */
+function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Binding> | null, cells: Map<string, BindingCell> | null): Frame {
+  return makeFrame(parent, rules, collectMixins(rules), collectDeclIndex(rules, bindings, cells), cells);
+}
+
 /**
  * Expand a mixin call: [guards] resolve the overloaded definitions that match
  * (arity + literal pattern + named/default params + guards), then WALK each
@@ -17325,155 +17354,156 @@ function expandCall(
 
   /*
    * Candidate lookup builds each frame index as it reaches it, which can await
-   * when a rule's mixin key is interpolated from an awaitable value.
+   * when a rule's mixin key is interpolated from an awaitable value. A runaway,
+   * or a native stack overflow, anywhere in this call's lookup, dispatch or body
+   * is reported at the call.
    */
-  return mapMaybe(namespaced
-    ? findPathCandidates(frame, call, e, homes)
-    : lookupCandidates(frame, call.name, e, homes), (rawCandidates) => {
-  /*
-   * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
-   * (`ruleMixin`) is EXCLUDED from its own candidate set while its body is on the
-   * active expansion stack — the enclosing frame declines to be its own candidate.
-   * `.recursion { .recursion(); }` re-binds to a same-name parametric def (or
-   * no-ops) instead of re-entering its own body forever: a non-parametric re-entry
-   * carries no new args and makes no progress. This is the mixin half of the file's
-   * one exclusion principle (the variable half lives in `resolveVarStack` /
-   * `e.excluded`); see `parentExcludes`. It mirrors less@4 mixin-call.js
-   * `isRecursive` (a candidate that is NOT a parametric MixinDefinition and equals a
-   * ruleset currently in `context.frames` is skipped). A ruleMixin's synthesized
-   * `body` IS the source Ruleset's own body array, and the frame built to expand that
-   * Ruleset carries the SAME array as `statements`, so identity on the array is the
-   * rule identity. Parametric recursion DOES progress (new args) and is never
-   * excluded here — guards terminate it, and the depth backstop below is the sole
-   * error path for a non-terminating (bad-guard) runaway.
-   */
-    const candidates = rawCandidates.some(d => d.ruleMixin === true)
-      ? rawCandidates.filter(d => d.ruleMixin !== true || !parentExcludes(frame, d.rules))
-      : rawCandidates;
-
+  try {
+    return rejectedAt(call, e.s, mapMaybe(namespaced
+      ? findPathCandidates(frame, call, e, homes)
+      : lookupCandidates(frame, call.name, e, homes), (rawCandidates) => {
     /*
-     * A callable becomes visible only when its defining statement has executed.
-     * A statement MixinCall remains obligatory: a miss is an error, never a CSS
-     * function fallback and never controlled by functionMode.
+     * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
+     * (`ruleMixin`) is EXCLUDED from its own candidate set while its body is on the
+     * active expansion stack — the enclosing frame declines to be its own candidate.
+     * `.recursion { .recursion(); }` re-binds to a same-name parametric def (or
+     * no-ops) instead of re-entering its own body forever: a non-parametric re-entry
+     * carries no new args and makes no progress. This is the mixin half of the file's
+     * one exclusion principle (the variable half lives in `resolveVarStack` /
+     * `e.excluded`); see `parentExcludes`. It mirrors less@4 mixin-call.js
+     * `isRecursive` (a candidate that is NOT a parametric MixinDefinition and equals a
+     * ruleset currently in `context.frames` is skipped). A ruleMixin's synthesized
+     * `body` IS the source Ruleset's own body array, and the frame built to expand that
+     * Ruleset carries the SAME array as `statements`, so identity on the array is the
+     * rule identity. Parametric recursion DOES progress (new args) and is never
+     * excluded here — guards terminate it, and the depth backstop below is the sole
+     * error path for a non-terminating (bad-guard) runaway.
      */
-    if (rawCandidates.length === 0) {
-      unresolvedMixinCall(call, e);
-    }
+      const candidates = rawCandidates.some(d => d.ruleMixin === true)
+        ? rawCandidates.filter(d => d.ruleMixin !== true || !parentExcludes(frame, d.rules))
+        : rawCandidates;
 
-    /*
-     * A ruleset currently expanding may deliberately exclude itself; that is the
-     * recursion terminator, not a resolution miss.
-     */
-    if (candidates.length === 0) {
-      return;
-    }
-    const bindingsTrackedAtDispatch = e.pluginHost?.invokeRawFunction !== undefined
-      && (e.s.scopedFunctionNames?.size ?? 0) > 0;
-    const leaves = inline?.leaves ?? at.group;
-    const runDispatch = (): MaybePromise<void> => mapMaybe(dispatch(candidates, call, frame, e, homes, true), (selected) => {
-      queueCommentOnlySelectedBodies(selected, e, leaves);
-      if (selected.length === 0) {
-        return;
+      /*
+       * A callable becomes visible only when its defining statement has executed.
+       * A statement MixinCall remains obligatory: a miss is an error, never a CSS
+       * function fallback and never controlled by functionMode.
+       */
+      if (rawCandidates.length === 0) {
+        unresolvedMixinCall(call, e);
       }
 
       /*
-       * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
-       * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
-       * Each nested expansion is one deeper than the frame it is called in, which
-       * stops a runaway at `MAX_MIXIN_DEPTH` or when it overflows the native stack
-       * first. This is NOT the parent-exclusion skip above and NOT a low cap:
-       * guarded recursion runs unaffected below the limit.
+       * A ruleset currently expanding may deliberately exclude itself; that is the
+       * recursion terminator, not a resolution miss.
        */
-      const depth = activationDepth(frame, e.s, call);
-      const run = (start = 0): MaybePromise<void> => {
-        for (let index = start; index < selected.length; index++) {
-          const { def, bindings, boundSourceKeys } = selected[index]!;
-
-          /*
-           * [closure] free variables resolve in the mixin's DEFINITION scope FIRST, with
-           * the call-site scope as a fallback — less@4 evaluates a mixin body under
-           * `definitionFrames.concat(callerFrames)`. `parent` = the definition frame (so
-           * a `@var` written in the mixin's home scope wins over a same-name caller var,
-           * e.g. `mixins-closure`); `fallback` = the caller chain, which also keeps the
-           * DYNAMIC expansion stack reachable for the ruleset-mixin parent-exclusion
-           * check (`parentExcludes`) and lets the body see caller-published mixins. A
-           * namespaced call already descends to the definition scope (home is confined
-           * to the namespace), so it takes no caller fallback.
-           */
-          const homeFrame = homes.get(def) ?? frame;
-          const callFrame = makeFrame(homeFrame, def.rules, collectMixins(def.rules), collectDeclIndex(def.rules, bindings), cellsForParams(bindings, undefined, frame));
-          callFrame.sourceOwner = definitionOwner(def.rules, homeFrame, e);
-          callFrame.mixinSplice = true;
-
-          /* [extend/dynamic] Each call places its body's rules apart (see Frame.extendPlacement). */
-          callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
-          callFrame.importScope = importScopeOf(frame);
-          calledFrom(callFrame, namespaced ? homeFrame : frame, depth);
-          takeMixinValueBindings(boundSourceKeys, e, callFrame);
-          captureArgDefFrames(bindings, frame, callFrame);
-          if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
-            recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
-          }
-
-          /*
-           * [namespace-accessor] expose the callee's evaluated scope so a `#ns.m[@var]`
-           * accessor can read its VARIABLE members (local `@x:` decls + nested-call
-           * leaked vars), which never appear in the emitted-declaration output.
-           */
-          captureFrames?.push(callFrame);
-
-          /*
-           * [adjacent-merge] each mixin expansion is a DISTINCT parent expansion: give
-           * its body a FRESH composed-array identity (same values → byte-identical
-           * composition) so nested rulesets from two separate calls of the same body do
-           * NOT reopen-merge (`.class .inner {} .class .inner {}` stay two blocks —
-           * `mixins-important`), while two nested siblings within ONE expansion still
-           * share it and merge.
-           */
-          const composed = at.composed;
-          const bodyComposed = composed === null ? null : composed.slice();
-          const composedFlags = composed === null || e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(composed);
-          if (composedFlags !== undefined) {
-            e.s.pseudoElementLists.set(bodyComposed!, composedFlags);
-          }
-          let bodyTrivia: BodyTriviaReplay | undefined;
-          const executeBody = () => {
-            bodyTrivia = def.rules.length === 0 ? undefined : bodyTriviaReplay(def, e);
-            const pluginVersion = e.s.fnScopeVersion ?? 0;
-            return mapMaybe(
-              activateBodyDependencies(def.rules, callFrame, e),
-              () => {
-                if (!bindingsTrackedAtDispatch && (e.s.fnScopeVersion ?? 0) !== pluginVersion && bindings !== null) {
-                  capturePreparedBodyPluginBindings(def, call, bindings, frame, homeFrame, e);
-                }
-                const body = splicePlacement(at, inline, bodyTrivia);
-                body.composed = bodyComposed;
-                body.important = at.important || call.important; // propagate call-level !important
-                return walkBody(def.rules, callFrame, body, e);
-              }
-            );
-          };
-          const emitted = withSourceOwner(e, callFrame.sourceOwner, executeBody);
-          if (isThenable(emitted)) {
-            return emitted.then(() => {
-              closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-              publishMixinBody(frame, def, callFrame, e);
-              return run(index + 1);
-            });
-          }
-          closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-          publishMixinBody(frame, def, callFrame, e);
-        }
-      };
-
-      try {
-        return run();
-      } catch (error) {
-        throw runawayMixinError(error, call, e.s);
+      if (candidates.length === 0) {
+        return;
       }
-    });
-    return runDispatch();
-  });
+      const bindingsTrackedAtDispatch = e.pluginHost?.invokeRawFunction !== undefined
+        && (e.s.scopedFunctionNames?.size ?? 0) > 0;
+      const leaves = inline?.leaves ?? at.group;
+      return mapMaybe(dispatch(candidates, call, frame, e, homes, true), (selected) => {
+        queueCommentOnlySelectedBodies(selected, e, leaves);
+        if (selected.length === 0) {
+          return;
+        }
+
+        /*
+         * [recursion-backstop] Parametric self-recursion (`.loop(@n - 1)`) is terminated
+         * by its guard; a MALFORMED guard (`.loop(@n) { .loop(@n + 1) }`) never stops.
+         * Each nested expansion is one deeper than the frame it is called in, which
+         * stops a runaway at `MAX_MIXIN_DEPTH` or when it overflows the native stack
+         * first. This is NOT the parent-exclusion skip above and NOT a low cap:
+         * guarded recursion runs unaffected below the limit.
+         */
+        const depth = activationDepth(frame, e.s, call);
+        const run = (start = 0): MaybePromise<void> => {
+          for (let index = start; index < selected.length; index++) {
+            const { def, bindings, boundSourceKeys } = selected[index]!;
+
+            /*
+             * [closure] free variables resolve in the mixin's DEFINITION scope FIRST, with
+             * the call-site scope as a fallback — less@4 evaluates a mixin body under
+             * `definitionFrames.concat(callerFrames)`. `parent` = the definition frame (so
+             * a `@var` written in the mixin's home scope wins over a same-name caller var,
+             * e.g. `mixins-closure`); `fallback` = the caller chain, which also keeps the
+             * DYNAMIC expansion stack reachable for the ruleset-mixin parent-exclusion
+             * check (`parentExcludes`) and lets the body see caller-published mixins. A
+             * namespaced call already descends to the definition scope (home is confined
+             * to the namespace), so it takes no caller fallback.
+             */
+            const homeFrame = homes.get(def) ?? frame;
+            const callFrame = paramFrame(homeFrame, def.rules, bindings, cellsForParams(bindings, undefined, frame));
+            callFrame.sourceOwner = definitionOwner(def.rules, homeFrame, e);
+            callFrame.mixinSplice = true;
+
+            /* [extend/dynamic] Each call places its body's rules apart (see Frame.extendPlacement). */
+            callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
+            callFrame.importScope = importScopeOf(frame);
+            calledFrom(callFrame, namespaced ? homeFrame : frame, depth);
+            takeMixinValueBindings(boundSourceKeys, e, callFrame);
+            captureArgDefFrames(bindings, frame, callFrame);
+            if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
+              recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
+            }
+
+            /*
+             * [namespace-accessor] expose the callee's evaluated scope so a `#ns.m[@var]`
+             * accessor can read its VARIABLE members (local `@x:` decls + nested-call
+             * leaked vars), which never appear in the emitted-declaration output.
+             */
+            captureFrames?.push(callFrame);
+
+            /*
+             * [adjacent-merge] each mixin expansion is a DISTINCT parent expansion: give
+             * its body a FRESH composed-array identity (same values → byte-identical
+             * composition) so nested rulesets from two separate calls of the same body do
+             * NOT reopen-merge (`.class .inner {} .class .inner {}` stay two blocks —
+             * `mixins-important`), while two nested siblings within ONE expansion still
+             * share it and merge.
+             */
+            const composed = at.composed;
+            const bodyComposed = composed === null ? null : composed.slice();
+            const composedFlags = composed === null || e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(composed);
+            if (composedFlags !== undefined) {
+              e.s.pseudoElementLists.set(bodyComposed!, composedFlags);
+            }
+            let bodyTrivia: BodyTriviaReplay | undefined;
+            const executeBody = () => {
+              bodyTrivia = def.rules.length === 0 ? undefined : bodyTriviaReplay(def, e);
+              const pluginVersion = e.s.fnScopeVersion ?? 0;
+              return mapMaybe(
+                activateBodyDependencies(def.rules, callFrame, e),
+                () => {
+                  if (!bindingsTrackedAtDispatch && (e.s.fnScopeVersion ?? 0) !== pluginVersion && bindings !== null) {
+                    capturePreparedBodyPluginBindings(def, call, bindings, frame, homeFrame, e);
+                  }
+                  const body = splicePlacement(at, inline, bodyTrivia, at.applyExpansion, call);
+                  body.composed = bodyComposed;
+                  body.important = at.important || call.important; // propagate call-level !important
+                  return walkBody(def.rules, callFrame, body, e);
+                }
+              );
+            };
+            const emitted = withSourceOwner(e, callFrame.sourceOwner, executeBody);
+            if (isThenable(emitted)) {
+              return emitted.then(() => {
+                closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
+                publishMixinBody(frame, def, callFrame, e);
+                return run(index + 1);
+              });
+            }
+            closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
+            publishMixinBody(frame, def, callFrame, e);
+          }
+        };
+
+        return run();
+      });
+    }));
+  } catch (error) {
+    throw runawayMixinError(error, call, e.s);
+  }
 }
 
 function queueCommentOnlySelectedBodies(
@@ -17992,7 +18022,7 @@ function expandReferenceCall(
       const bodyTrivia = drBody.length === 0 ? undefined : bodyTriviaReplay(r.dr, e);
       const walked = mapMaybe(
         activateBodyDependencies(drBody, r.callFrame, e),
-        () => walkBody(drBody, r.callFrame, splicePlacement(at, inline, bodyTrivia), e)
+        () => walkBody(drBody, r.callFrame, splicePlacement(at, inline, bodyTrivia, at.applyExpansion, resolved.call ?? call), e)
       );
       if (bodyTrivia === undefined) {
         return walked;
@@ -19895,7 +19925,7 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
      * block level deeper than the containing declarations.
      */
     e.depth++;
-    settled(expandAtRuleBlock(node, frame, e), SYNC_LEAF_FLUSH, node, e);
+    settled(leaf.inCall !== null ? leaf.inCall() : expandAtRuleBlock(node, frame, e), SYNC_LEAF_FLUSH, node, e);
     e.depth--;
   } else if (node.type === 'AtRuleStatement') {
     e.depth++;

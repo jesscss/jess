@@ -57,3 +57,56 @@ export function release<F>(excluded: Exclusion<F>, value: CallValue, frame: F): 
 export function holds<F>(held: F | F[] | undefined, frame: F): boolean {
   return held !== undefined && (held === frame || (Array.isArray(held) && held.includes(frame)));
 }
+
+/**
+ * `run`, to call later under the holds `excluded` has now: work deferred past
+ * the reads it was placed in still runs inside them. A hold `excluded` still
+ * has then, or a repeat of one, adds nothing; what `run` throws is thrown as
+ * `rethrow` makes it, before the holds are released.
+ */
+export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T, rethrow: (error: unknown) => unknown): () => T {
+  const taken: Array<[CallValue, F]> = [];
+  for (const [value, held] of excluded) {
+    for (const frame of Array.isArray(held) ? held : [held]) {
+      taken.push([value, frame]);
+    }
+  }
+  if (taken.length === 0) {
+    return () => {
+      try {
+        return run();
+      } catch (error) {
+        throw rethrow(error);
+      }
+    };
+  }
+  return () => {
+    const added = holdAgain(excluded, taken);
+    try {
+      return run();
+    } catch (error) {
+      throw rethrow(error);
+    } finally {
+      releaseHolds(excluded, added);
+    }
+  };
+}
+
+/** Hold each of `taken` that `excluded` does not hold now, and return those. */
+function holdAgain<F>(excluded: Exclusion<F>, taken: ReadonlyArray<[CallValue, F]>): Array<[CallValue, F]> {
+  const added: Array<[CallValue, F]> = [];
+  for (const hold of taken) {
+    if (!holds(excluded.get(hold[0]), hold[1])) {
+      exclude(excluded, hold[0], hold[1]);
+      added.push(hold);
+    }
+  }
+  return added;
+}
+
+/** Release each of `taken` once. */
+function releaseHolds<F>(excluded: Exclusion<F>, taken: ReadonlyArray<[CallValue, F]>): void {
+  for (const [value, frame] of taken) {
+    release(excluded, value, frame);
+  }
+}
