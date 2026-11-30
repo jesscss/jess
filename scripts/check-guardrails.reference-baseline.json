@@ -136,7 +136,6 @@
     "Pretty keeps every comment; compress keeps only `/*! … *&#47;` bang comments (license headers), matching Less 4.x / dart-sass / cssnano / lightningcss.",
     "The rule the body lands in — the innermost open rule — extends, at the walk's current scope, as if the extend were written in that rule's own body (lessc copies the Extend into the caller).",
     "It mirrors less@4 mixin-call.js `isRecursive` (a candidate that is NOT a parametric MixinDefinition and equals a ruleset currently in `context.frames` is skipped).",
-    "[scope-leak] after expansion the mixin's own `@x:` declarations unlock into the caller scope (visible to later siblings), matching less@4. Keep this continuation outside Context's source scope: only the shared source body owns that scope; the lexical caller owns its published facts.",
     "`importThroughContext` is the only reader of `node.options`; it never reaches output, matching Less 4.x."
   ],
   "packages/core/src/ast/value-eval.ts": [

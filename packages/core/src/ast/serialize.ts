@@ -910,6 +910,12 @@ interface BindingHit {
   evaluated: ValueGroup | null;
 }
 
+/** A variable a mixin call leaked into its caller: the declared value and the call's frame, where it is evaluated when read. */
+interface LeakedBinding {
+  readonly value: Binding;
+  readonly frame: Frame;
+}
+
 /** Render-local closure/source facts for one detached-ruleset binding. */
 interface DetachedBinding {
   readonly lexicalFrame: Frame;
@@ -1086,7 +1092,7 @@ export interface FrameActivation {
    * This drops the 4.x mixin-injected-variable hoist (which put the leak in `vars`
    * and let it shadow the outer binding → `#989`). See DESIGN-DECISIONS R2.
    */
-  leaked: Map<string, Binding[]> | null | undefined;
+  leaked: Map<string, LeakedBinding[]> | null | undefined;
 
   /**
    * Source-ordered direct ruleset placements unlocked by executed explicit
@@ -3324,9 +3330,9 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
     const stack = f.activation?.leaked?.get(name);
     if (stack) {
       for (let i = stack.length - 1; i >= 0; i--) {
-        const value = stack[i]!;
-        if (!e?.excluded.has(value)) {
-          return { value, frame: f, evaluated: null };
+        const leak = stack[i]!;
+        if (!e?.excluded.has(leak.value)) {
+          return { value: leak.value, frame: leak.frame, evaluated: null };
         }
       }
     }
@@ -17330,7 +17336,7 @@ function expandCall(
             return emitted.then(() => {
               queueBodyTriviaTail(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
               e.emittedBlockTrivia.closeCopy(bodyTrivia);
-              leakBodyVars(frame, def.rules, callFrame, e);
+              leakBodyVars(frame, def.rules, callFrame);
               publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
               if (def.ruleMixin !== true) {
                 publishExplicitRulesets(frame, def.rules, callFrame, e);
@@ -17343,11 +17349,11 @@ function expandCall(
 
           /*
            * [scope-leak] after expansion the mixin's own `@x:` declarations unlock into
-           * the caller scope (visible to later siblings), matching less@4.
+           * the caller scope (visible to later siblings; R9).
            * Keep this continuation outside Context's source scope: only the shared
            * source body owns that scope; the lexical caller owns its published facts.
            */
-          leakBodyVars(frame, def.rules, callFrame, e);
+          leakBodyVars(frame, def.rules, callFrame);
 
           /*
            * [ruleset-unlock] a ruleset (or nested mixin def) declared inside the called
@@ -17591,51 +17597,37 @@ function captureArgDefFrames(bindings: Map<string, Binding> | null, callerFrame:
 
 /**
  * [scope-leak] Less mixin-call variable unlocking: a `@x:` declared in a called
- * mixin body becomes visible in the CALLER scope (less@4 evaluates the body and
- * splices its evaluated declarations as siblings of the call, so
- * `.heightIsSet { height: @height }` after `.setHeight(...)` sees the `@height`
- * the mixin defined). The value is snapshotted in the CALLEE frame (params bound)
- * and pushed onto the caller frame's LEAKED per-name stack — a scope of LOWER
- * priority than the ordinary lexical `vars` chain. v5 "outer-binding-wins": the
- * unlocked value only wins where no enclosing scope already binds the name; a name
- * an outer scope already declares keeps that lexical binding (v5 drops the 4.x
- * hoist that let `@mix: #989` shadow the root `@mix: blue` — see `resolveVarRef`).
- * A detached ruleset / typed literal binds by reference (closure / value type must
- * survive); everything else byte-flattens exactly as a crossed mixin arg does. An
- * async leak (a color/IO fn in the value) is exotic in a leaked position and is
- * left un-snapshotted rather than forcing the walk async.
+ * mixin body becomes visible in the CALLER scope, so `.heightIsSet { height:
+ * @height }` after `.setHeight(...)` sees the `@height` the mixin defined. The
+ * declaration is pushed onto the caller frame's LEAKED per-name stack with the
+ * CALLEE frame (params bound), a scope of LOWER priority than the ordinary
+ * lexical chain: v5 "outer-binding-wins", so a name an outer scope already
+ * declares keeps that lexical binding (see `resolveVarRef`, DESIGN-DECISIONS R2).
+ * Like every variable, a leaked one is inert until read (R1): it is evaluated in
+ * the callee frame by the read that reaches it. A detached ruleset or typed
+ * literal keeps the caller frame, its closure bound by `bindDetached`.
  */
-function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame, e: Lane): void {
+function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame): void {
   for (const s of rules) {
     if (s.type !== 'VariableDeclaration') {
       continue;
     }
     const v = s.value;
 
-    /*
-     * A mixin-CALL-bound var (`@p: .m()`) is not byte-snapshottable; leave it to
-     * resolve lazily at its call site rather than snapshotting a leaked copy.
-     */
+    /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
     if (isMixinCallValue(v)) {
       continue;
     }
-    let snap: ValueNode;
-    if (!isValueSlotArray(v) && (isValueBlock(v) || isTypedLiteral(v))) {
-      snap = v;
-    } else {
-      const b = eagerSnapshot(v, callFrame, e);
-      if (isThenable(b)) {
-        observeRejectedThenable(b);
-        continue;
-      }
-      snap = b;
-    }
+    const leak: LeakedBinding = {
+      value: v,
+      frame: !isValueSlotArray(v) && (isValueBlock(v) || isTypedLiteral(v)) ? callerFrame : callFrame
+    };
     const map = (activationOf(callerFrame).leaked ??= new Map());
     const stack = map.get(s.name);
     if (stack) {
-      stack.push(snap);
+      stack.push(leak);
     } else {
-      map.set(s.name, [snap]);
+      map.set(s.name, [leak]);
     }
   }
 }
