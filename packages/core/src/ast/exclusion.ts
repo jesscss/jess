@@ -18,6 +18,11 @@ import type { CallValue } from './nodes.js';
  */
 export type Exclusion<F> = Map<CallValue, F | F[]>;
 
+/** An empty {@link Exclusion}: a lane that starts a read of its own. */
+export function noExclusions<F>(): Exclusion<F> {
+  return new Map();
+}
+
 /** Hold `value` in `frame` until {@link release}. */
 export function exclude<F>(excluded: Exclusion<F>, value: CallValue, frame: F): void {
   const held = excluded.get(value);

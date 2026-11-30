@@ -70,7 +70,9 @@ describe('a declaration is excluded from its own lookup', () => {
     ['a member that reads itself', '@m: { k: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['two members that read each other', '@m: { k: @m[j]; j: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['a ruleset that calls itself', '@dr: { @dr(); }; .x { @dr(); }', '.less', '@dr'],
-    ['a .jess member that reads its own map', '$m: #{ k: $m.k; }\n.x { v: $m.k; }', '.jess', '"m"']
+    ['a .jess member that reads its own map', '$m: #{ k: $m.k; }\n.x { v: $m.k; }', '.jess', '"m"'],
+    ['a member that reads itself through a variable', '@m: { k: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k'],
+    ['two members that read each other through a variable', '@m: { k: @m[j]; j: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k']
   ] as const)('reports %s as unbound', async (_label, source, extension, symbol) => {
     await expect(render(source, extension)).rejects.toThrowError(unbound(symbol));
   });

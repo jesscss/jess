@@ -228,7 +228,7 @@ import { cssFilterCall, mayBeFilter } from './filter-position.js';
 import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleReferenceCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, stepMissed, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
-import { exclude, holds, release, type Exclusion } from './exclusion.js';
+import { exclude, holds, noExclusions, release, type Exclusion } from './exclusion.js';
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
@@ -1250,6 +1250,14 @@ export interface FrameActivation {
    * `docs/design/MIXIN-SCOPING-AND-LOOKUP-MEMO.md` §4.
    */
   declMapMemo: Map<object, DeclMap> | null | undefined;
+
+  /**
+   * The frame each body a map read reads in this activation evaluates its
+   * members in, by body ({@link mapBodyFrame}): one per body and activation,
+   * whatever is excluded, so a member is one binding in one frame however many
+   * reads build the map.
+   */
+  mapBodyFrames: Map<object, Frame> | undefined;
 }
 
 /**
@@ -1313,7 +1321,8 @@ export function activationOf(frame: Frame): FrameActivation {
     mixinDefinitionMeta: undefined,
     rulesets: undefined,
     statementIndex: undefined,
-    declMapMemo: undefined
+    declMapMemo: undefined,
+    mapBodyFrames: undefined
   };
 }
 
@@ -4483,7 +4492,7 @@ function deriveLane(
         writtenFrom: change === 'written' ? e : e.writtenFrom,
         reached: change === 'unreached' ? false : e.reached,
         readAt: change === 'asked' || change === 'condition' || change === 'guard' || change === 'statement' ? ASKED : e.readAt,
-        excluded: change === 'statement' ? new Map() : e.excluded,
+        excluded: change === 'statement' ? noExclusions() : e.excluded,
         optional: change === 'statement' ? false : e.optional,
         calcDepth: change === 'calc' ? e.calcDepth + 1 : change === 'statement' ? 0 : e.calcDepth,
         parenFrames: change === 'paren' || change === 'parenBoundary'
@@ -6937,7 +6946,12 @@ function memoPureDeclMap(base: object, frame: Frame | null, e: Lane, build: () =
   return built;
 }
 
-/** Whether nothing is excluded but `base` in `frame`, the base a map read is reading ({@link memoPureDeclMap}). */
+/**
+ * Whether nothing is excluded but `base` in `frame`, the base a map read is
+ * reading and so always holds ({@link memoPureDeclMap}). Only the cache asks:
+ * a map body's members have one frame per activation ({@link mapBodyFrame}), so
+ * a cycle through them ends whether the map is cached or not.
+ */
 function excludesOnly(e: Lane, base: Binding, frame: Frame | null): boolean {
   return e.excluded.size === 0 || (e.excluded.size === 1 && e.excluded.get(base) === frame);
 }
@@ -7011,8 +7025,8 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
       for (let f = frame; f; f = f.parent) {
         const rules = f.activation?.rulesets !== undefined || f.statements ? frameRulesets(f)?.get(sel) : undefined;
         if (rules?.length) {
-          const bodyFrame = makeFrame(f, undefined, null, collectDeclIndex(rules.flatMap(r => r.rules)), null);
-          return evalToDeclMap(rules.flatMap(r => r.rules), bodyFrame, e);
+          const body = rules.flatMap(r => r.rules);
+          return evalToDeclMap(body, mapBodyFrame(rules, f, body, false), e);
         }
       }
       return null;
@@ -7040,10 +7054,7 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
     if (module !== null) {
       return memoPureDeclMap(rs.rules, module, e, () => evalToDeclMap(rs.rules, module, e, module), excludesOnly(e, base, frame));
     }
-    return memoPureDeclMap(base, frame, e, () => {
-      const bodyFrame = makeFrame(rs.frame, undefined, collectMixins(rs.rules), collectDeclIndex(rs.rules), null);
-      return evalToDeclMap(rs.rules, bodyFrame, e);
-    }, excludesOnly(e, base, frame));
+    return memoPureDeclMap(base, frame, e, () => evalToDeclMap(rs.rules, mapBodyFrame(rs.rules, rs.frame, rs.rules, true), e), excludesOnly(e, base, frame));
   }
 
   /*
@@ -7058,6 +7069,25 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
     }
   }
   return null;
+}
+
+/**
+ * The frame a map read of a body (`@m[k]` of `@m: { … }`, `#ns[k]`) evaluates
+ * the body's members in, `key` naming the body: one per body and activation of
+ * `scope`, its lexical frame, made by the first read. A member is then one
+ * binding in one frame however many reads build the map, so a member that
+ * reads itself back is excluded there and the cycle ends; another activation of
+ * `scope` is another frame, and its members other bindings. With no `scope`
+ * the body sees nothing outside it, so nothing in it can read it back.
+ */
+function mapBodyFrame(key: object, scope: Frame | null, rules: Statement[], callable: boolean): Frame {
+  const frames = scope === null ? undefined : activationOf(scope).mapBodyFrames ??= new Map();
+  let body = frames?.get(key);
+  if (body === undefined) {
+    body = makeFrame(scope, undefined, callable ? collectMixins(rules) : null, collectDeclIndex(rules), null);
+    frames?.set(key, body);
+  }
+  return body;
 }
 
 /** Dispatch a mixin CALL and collect its emitted declarations as a member map
@@ -14115,7 +14145,7 @@ function createRenderSession(
     writtenFrom: undefined, // set only on an F5 call's written lane
     reached: false, // [paren-group] inside a value a reference reached
     readAt: undefined,
-    excluded: new Map(), // [resolver] per-declaration cycle guard
+    excluded: noExclusions(), // [resolver] per-declaration cycle guard
     optional: options?.optional ?? false, // [resolver] strict (default) vs optional miss
     calcDepth: 0,
     parenFrames: undefined,

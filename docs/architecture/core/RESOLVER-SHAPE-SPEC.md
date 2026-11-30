@@ -61,7 +61,11 @@ binding free, and recursion (`.fact(@n)`, a loop, a block passed down a
 recursive mixin) reads its own activation's bindings. Every read that follows a
 binding's value goes through the set: a variable's value, a map member's base
 and the member itself, the chain probes that ask what a value is, a callee
-alias chain, and a detached-ruleset call while its body is spliced.
+alias chain, and a detached-ruleset call while its body is spliced. A map read of a
+body (`@m[k]` of `@m: { … }`, `#ns[k]`) evaluates the body's members in one
+frame per body and activation (`mapBodyFrame`), whatever is excluded, so a
+member is one binding however many reads build the map and a cycle through
+members ends without the DeclMap memo, which is only a cache.
 
 ## Live lookup
 
