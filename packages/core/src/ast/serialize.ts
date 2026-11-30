@@ -234,7 +234,7 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, forwardedParams, isTypedCallValue, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -1968,7 +1968,7 @@ function collectSelectedDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statem
  * constructing the complete cell here avoids a later hidden-class transition. */
 function cellsForParams(
   params: Map<string, Binding> | null,
-  valueFrames?: ReadonlyMap<Binding, Frame>,
+  valueFrames?: ReadonlyMap<string, Frame>,
   mixinCallFrame?: Frame,
   forBinding?: For['binding'],
   collectionEntry?: ValueCollectionEntry,
@@ -1982,7 +1982,7 @@ function cellsForParams(
   let parameterIndex = 0;
   for (const [name, value] of params) {
     const declaration = variableDeclaration(name, value, { mode: 'declare' });
-    const valueFrame = valueFrames?.get(value)
+    const valueFrame = valueFrames?.get(name)
       ?? (!isValueSlotArray(value) && (value.type === 'MixinCall' || isValueBlock(value)) ? mixinCallFrame : undefined);
     let evaluated: ValueGroup | null = null;
     if (forBinding !== undefined && (collectionEntry !== undefined || evaluatedItem !== null)) {
@@ -4405,8 +4405,8 @@ interface EvalSession {
   /** URL provenance remains visible at every typed consumer under OPEN V15. */
   mixinUrlBindings: Map<Binding, ValueGroup> | null;
 
-  /** The rulesets the latest substitution forwarded, each to the frame that values it ({@link substituteClosureVarArgs}); its dispatch reads them at once, before anything can substitute again. */
-  forwardedFrames: Map<Binding, Frame> | null;
+  /** By arg index, the frame that values each ruleset the latest substitution forwarded ({@link substituteClosureVarArgs}); its dispatch reads them at once, before anything can substitute again. */
+  forwardedFrames: Array<Frame | undefined> | null;
 
   /* Non-URL structure is visible only at function/plugin argument boundaries. */
   mixinValueBindings: Map<Binding, ValueGroup> | null;
@@ -17661,12 +17661,12 @@ function cleanupDefaultMixinValues(
 function finishDefaultMixinValues(
   selected: Selection[],
   byBindings: Map<Map<string, CallValue>, Binding[]> | null,
-  forwarded: Map<Binding, Frame> | null,
+  forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<Frame | undefined> } | null,
   e: Lane
 ): Selection[] {
   if (forwarded !== null) {
     for (const selection of selected) {
-      selection.closureFrames = forwarded;
+      selection.closureFrames = forwardedParams(selection.def, forwarded.args, forwarded.frames);
     }
   }
   if (byBindings === null) {
@@ -18460,18 +18460,14 @@ function bindingValuesForItem<T>(
   bindings: Map<string, ValueSlot>,
   item: ForItem,
   itemValue: T | undefined
-): Map<Binding, T> | undefined {
+): Map<string, T> | undefined {
   if (itemValue === undefined) {
     return undefined;
   }
-  let values: Map<Binding, T> | undefined;
-  for (const value of bindings.values()) {
-    let carried: T | undefined;
-    if (value === item.value && itemValue !== undefined) {
-      carried = itemValue;
-    }
-    if (carried !== undefined) {
-      (values ??= new Map()).set(value, carried);
+  let values: Map<string, T> | undefined;
+  for (const [name, value] of bindings) {
+    if (value === item.value) {
+      (values ??= new Map()).set(name, itemValue);
     }
   }
   return values;
@@ -18584,7 +18580,7 @@ function forIterations(
         loopFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
         loopFrame.importScope = importScopeOf(frame);
         if (bindingValueFrames !== undefined) {
-          activationOf(loopFrame).bindingValueFrames = bindingValueFrames;
+          activationOf(loopFrame).bindingValueFrames = new Map([[item!.value, item!.valueFrame!]]);
         }
         if (item !== null) {
           bindForDetached(loopFrame, bindings, item);
@@ -18787,13 +18783,13 @@ function dispatch(
        */
       return isThenable(selected)
         ? selected.then(
-            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded, e),
+            value => finishDefaultMixinValues(value, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, e),
             (error) => {
               cleanupDefaultMixinValues(defaultValueKeys, e);
               return ambiguity(error);
             }
           )
-        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded, e);
+        : finishDefaultMixinValues(selected, defaultValueKeys, forwarded === null ? null : { args: call2.args, frames: forwarded }, e);
     } catch (error) {
       cleanupDefaultMixinValues(defaultValueKeys, e);
       return ambiguity(error);
@@ -19032,8 +19028,8 @@ function substituteClosureVarArgs(
   let valueSource: CallValue | undefined;
   let valueSourceMode: Exclude<MixinValueSourceMode, typeof MIXIN_VALUE_NONE> | undefined;
   let additionalValueSources: Map<CallValue, Exclude<MixinValueSourceMode, typeof MIXIN_VALUE_NONE>> | undefined;
-  let forwarded: Map<Binding, Frame> | null = null;
-  const args = call.args.map((a) => {
+  let forwarded: Array<Frame | undefined> | null = null;
+  const args = call.args.map((a, at) => {
     const value = a.value;
     const directVariable = !isValueSlotArray(value) && !isMixinCallValue(value)
       && value.type === 'Lookup' && value.kind === 'var' && typeof value.name === 'string';
@@ -19080,7 +19076,7 @@ function substituteClosureVarArgs(
 
         /* (ledger R16) a forwarded ruleset is valued where the binding it was read from values it, not at this call. */
         if (bound === directHit!.value) {
-          (forwarded ??= new Map()).set(bound, directHit!.frame);
+          (forwarded ??= new Array<Frame | undefined>(call.args.length).fill(undefined))[at] = directHit!.frame;
         }
         return callArg(bound, a.name, a.spread, a.sigil);
       }
@@ -23368,7 +23364,7 @@ interface TransparentShell {
   readonly def: MixinDefinition;
   readonly bindings: Map<string, CallValue> | null;
   readonly boundSourceKeys: readonly CallValue[] | null;
-  readonly closureFrames: ReadonlyMap<CallValue, Frame> | null;
+  readonly closureFrames: ReadonlyMap<string, Frame> | null;
   readonly home: Frame;
 }
 

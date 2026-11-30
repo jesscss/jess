@@ -33,14 +33,15 @@ export type { CallArg, CallValue } from './nodes.js';
 
 /**
  * A selected definition plus the variable bindings its body reads. `F` is the
- * caller's frame type: `closureFrames` maps a ruleset the call forwarded from
- * one of its own bindings to the frame that binding values it in.
+ * caller's frame type: `closureFrames` maps each param the call passed a
+ * ruleset it forwarded from one of its own bindings to the frame that binding
+ * values it in ({@link forwardedParams}).
  */
 export interface Selection<F = never> {
   def: MixinDefinition;
   bindings: Map<string, CallValue> | null;
   boundSourceKeys: readonly CallValue[] | null;
-  closureFrames: ReadonlyMap<CallValue, F> | null;
+  closureFrames: ReadonlyMap<string, F> | null;
 }
 
 /** The two legal default() decision passes select incompatible definitions. */
@@ -125,6 +126,41 @@ interface BindState {
   readonly resolveDefault: DefaultResolver | undefined;
   readonly boundSources: BoundSourceResolvers | undefined;
   pi: number;
+}
+
+/**
+ * Each param of `def` bound to an arg `byArg` gives a frame for, by `args`
+ * index, to that frame: a named arg binds its param, and the positional args
+ * fill the other fixed params in order, as {@link bindArgs} binds them. Keyed
+ * by param, so one ruleset passed in two args keeps each arg's frame.
+ */
+export function forwardedParams<F>(def: MixinDefinition, args: readonly CallArg[], byArg: ReadonlyArray<F | undefined>): Map<string, F> | null {
+  let named: Map<string, number> | null = null;
+  for (let at = 0; at < args.length; at++) {
+    const name = args[at]!.name;
+    if (name !== undefined) {
+      (named ??= new Map()).set(name, at);
+    }
+  }
+  let out: Map<string, F> | null = null;
+  let positional = 0;
+  for (const p of def.params) {
+    if (p.rest) {
+      break;
+    }
+    let at = p.name === undefined ? undefined : named?.get(p.name);
+    if (at === undefined) {
+      while (positional < args.length && args[positional]!.name !== undefined) {
+        positional++;
+      }
+      at = positional++;
+    }
+    const frame = byArg[at];
+    if (frame !== undefined && p.name !== undefined) {
+      (out ??= new Map()).set(p.name, frame);
+    }
+  }
+  return out;
 }
 
 export function bindArgs(
