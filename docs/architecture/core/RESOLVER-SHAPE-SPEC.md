@@ -53,6 +53,38 @@ active exclusion set for the synchronous evaluation span. This lets a
 self-reference fall back to an earlier or outer declaration and terminates
 mutual cycles without a `MAX_VAR_DEPTH` limit.
 
+An exclusion entry is the binding in its frame: the value node with the frame
+the lookup reached it in (`packages/core/src/ast/exclusion.ts`). Every
+activation of a mixin or detached ruleset binds the same nodes in a frame of its
+own, so excluding a declaration in one activation leaves the next activation's
+binding free, and recursion (`.fact(@n)`, a loop, a block passed down a
+recursive mixin) reads its own activation's bindings. These reads that follow
+a binding's value go through the set: a variable's value, a map member's base
+and the member itself, the chain probes that ask what a value is, a callee
+alias chain, and a detached-ruleset call while its body is spliced. The walk
+that asks whether a parenthesized value computes (`slotComputation`) does not:
+it follows references for at most 32 hops. Through the set it would read an
+earlier binding where it now gives up, and some groups would print differently
+(`@a: 1 + 1; @a: (@a); .x { v: (@a); }` prints `(2)`, and would print `2`). A map read of a
+body (`@m[k]` of `@m: { … }`, `#ns[k]`) evaluates the body's members in one
+frame per body and activation (`mapBodyFrame`), whatever is excluded, so a
+member is one binding however many reads build the map and a cycle through
+members ends without the DeclMap memo, which is only a cache. That frame is
+made by the first read and kept, so what a member read does to it as a caller
+(a mixin call's leaked variables, a published ruleset) stays for every later
+read of the body in that activation.
+
+A call in a value (`.m()[r]`, `$f()`, a Sass function) gives each call a fresh
+activation, so exclusion does not end a call whose value calls it again with
+nothing changed. Its body frame is one call deeper than the frame the call is
+evaluated in, and the value it yields is read in that body frame, so a call
+reached again from its own value is deeper each time. A runaway one ends as
+R8's does: past the depth backstop, or on a native stack overflow, it is
+`eval/mixin-recursion-limit` at the call (`mixin-recursion.ts`
+`activationDepth`). The depth is how deeply a call is nested, carried on the
+frame (`Frame.callDepth`), not a count of calls open in the render: calls that
+await side by side are each as deep as their caller.
+
 ## Live lookup
 
 A live read (`$foo`) walks only `cells` from the current frame outward and reads

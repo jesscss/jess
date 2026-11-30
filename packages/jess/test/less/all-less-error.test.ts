@@ -29,6 +29,9 @@ const acceptedDivergences = new Map<string, string>([
    */
   ['tests-error/eval/color-func-invalid-color-2.less', 'lazy variables (R1): the failing call sits in an unreferenced variable'],
 
+  /* The same: `@bodyColor` reads only itself, and nothing reads `@bodyColor`. Read, it is unbound (variable-exclusion.test.ts). */
+  ['tests-error/eval/recursive-variable.less', 'lazy variables (R1): the self-reading variable is never referenced'],
+
   /* `percentage(var(--x))` is its CSS form, `calc(var(--x) * 100%)` (CSS-NATIVE-BUILTINS Q8). */
   ['tests-error/eval/percentage-css-var.less', 'a built-in is its CSS form over an input only the browser knows'],
 

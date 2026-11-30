@@ -280,6 +280,7 @@
     "V34 (owner 2026-10-15): the parentheses around a call do not reach its arguments": "7254fc2933a28121",
     "V35 (owner 2026-10-16): the outermost when parens of a guard are not a math group; function arguments follow the math mode": "76bc22c6286339a3",
     "P35 (owner 2026-09-23; parens owner 2026-10-06): math inside calc() keeps its authored parentheses": "bc549fd1d08c717d",
-    "P56 (owner 2026-11-25): an @{…} interpolation body carries [ ] lookups wherever @{…} interpolates": "ba37239fd2698586"
+    "P56 (owner 2026-11-25): an @{…} interpolation body carries [ ] lookups wherever @{…} interpolates": "772be648a881082d",
+    "R1 (owner; restated 2026-11-29: \"variables never eagerly evaluate. they're INERT unless something asks for the value\", \"we can make this true globally for Jess, regardless of language\"): a variable is evaluated only where it is read, in every dialect": "4d7b7430062f9b73"
   }
 }

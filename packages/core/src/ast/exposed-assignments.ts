@@ -3,6 +3,7 @@ import { WARN } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { Context } from '../context.js';
+import { exclude, release, type Exclusion } from './exclusion.js';
 import { exportState, mixedReads, type ExportLane, type ExportRef, type ExportState } from './export-reads.js';
 import { funcCall, keyword, type CallValue, type VariableDeclaration } from './nodes.js';
 import type { BindingCell, Frame } from './serialize.js';
@@ -125,8 +126,8 @@ export function exportFinalDefaults<F>(e: ExportLane<F>, evaluate: (value: CallV
 }
 
 /**
- * Excludes `node` from lookups while a read evaluates it (`on`), or releases it.
- * An exposed variable's read evaluates its `var()` stand-in, whose fallback is
+ * Excludes `node` in `frame` from lookups while a read evaluates it (`on`), or
+ * releases it. An exposed variable's read evaluates its `var()` stand-in, whose fallback is
  * the declaration's own value, so the declaration is excluded with it: in
  * `@b: @b + 1` the `@b` then reads the earlier `@b`, as it does unexposed.
  *
@@ -136,13 +137,13 @@ export function exportFinalDefaults<F>(e: ExportLane<F>, evaluate: (value: CallV
  * release takes back (`entered`), so a ref made while the value evaluates does
  * not release a mark it never set.
  */
-export function excluding<F>(e: { readonly excluded: Set<CallValue>; readonly s: { readonly exports: ExportState<F> } }, node: CallValue, on: boolean, entered?: string): string | undefined {
+export function excluding<F, B>(e: { readonly excluded: Exclusion<B>; readonly s: { readonly exports: ExportState<F> } }, node: CallValue, frame: B, on: boolean, entered?: string): string | undefined {
   const x = e.s.exports;
   const behind = x.runtime === undefined ? undefined : x.behind.get(node);
   if (on) {
-    e.excluded.add(node);
+    exclude(e.excluded, node, frame);
     if (behind !== undefined) {
-      e.excluded.add(behind);
+      exclude(e.excluded, behind, frame);
     }
     const name = x.runtime === undefined ? undefined : x.refs.get(behind ?? node)?.name;
     if (name !== undefined) {
@@ -150,9 +151,9 @@ export function excluding<F>(e: { readonly excluded: Set<CallValue>; readonly s:
     }
     return name;
   }
-  e.excluded.delete(node);
+  release(e.excluded, node, frame);
   if (behind !== undefined) {
-    e.excluded.delete(behind);
+    release(e.excluded, behind, frame);
   }
   if (entered !== undefined) {
     const depth = x.within.get(entered)! - 1;

@@ -270,3 +270,33 @@ describe('awaitable selector interpolation in the extend pre-pass', () => {
     expect(result.css).toContain('.a {');
   }, 20000);
 });
+
+describe('awaitable values that value calls yield', () => {
+  const m = '.m() { r: aslow(); }\n';
+  const reads = (each: (i: number) => string, join = ''): string => Array.from({ length: 501 }, (_, i) => each(i)).join(join);
+
+  it.each([
+    ['in sibling rulesets', m + reads(i => `.x${i} { v: .m()[r]; }\n`)],
+    ['as declarations of one rule', m + '.x {\n' + reads(i => `  v${i}: .m()[r];\n`) + '}\n'],
+    ['as a comma list', m + '.x { v: ' + reads(() => '.m()[r]', ', ') + '; }\n'],
+    ['through variables', m + '.x {\n' + reads(i => `  @a${i}: .m()[r];\n  v${i}: @a${i};\n`) + '}\n']
+  ])('reads 501 calls side by side %s, each one call deep', async (_label, source) => {
+    const result = await render(source);
+    expect(result.errors).toEqual([]);
+    expect(result.css.match(/zed/gu)).toHaveLength(501);
+  }, 20000);
+
+  const countDown = (n: number): string =>
+    `.loop(@n) when (aslow() = zed) and (@n > 0) { .loop(@n - 1); }\n.loop(0) { v: done; }\n.x { .loop(${n}); }\n`;
+
+  it('renders recursion whose every level awaits, 400 calls deep', async () => {
+    const result = await render(countDown(400));
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('.x {\n  v: done;\n}\n');
+  }, 20000);
+
+  it('stops recursion whose every level awaits past 500 calls deep', async () => {
+    const result = await render(countDown(600));
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'eval/mixin-recursion-limit', line: 1, column: 47 })]);
+  }, 20000);
+});

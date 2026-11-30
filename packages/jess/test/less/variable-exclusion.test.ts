@@ -8,7 +8,7 @@ import { Compiler } from '../../src/index.js';
  * declaration to the set. Every cycle therefore ends by construction: the walk
  * finds an earlier binding, or none, and none is an unbound read.
  */
-const render = (source: string, extension: '.less' | '.jess' = '.less'): Promise<string> =>
+const render = (source: string, extension: '.less' | '.jess' | '.scss' = '.less'): Promise<string> =>
   new Compiler({ output: { collapseNesting: true } }).renderString(source, { filePath: `entry${extension}`, extension });
 
 const unbound = (symbol: string) => expect.objectContaining({
@@ -24,14 +24,16 @@ describe('a declaration is excluded from its own lookup', () => {
     ['resolves a self-operation once', '@a: 2px;\n@a: @a * 2;\n.x { w: @a; }', '.x {\n  w: 4px;\n}\n'],
     ['grows the chain across two names', '@x: 1;\n.a { @x: @y; @y: @x; v: @x; }', '.a {\n  v: 1;\n}\n'],
     ['grows the chain across three names', '@a: 1;\n.x { @a: @b; @b: @c; @c: @a; v: @a; }', '.x {\n  v: 1;\n}\n'],
-    ['excludes a mixin body declaration', '@x: 1;\n.m() { @x: @x + 1; v: @x; }\n.a { .m(); }', '.a {\n  v: 2;\n}\n']
+    ['excludes a mixin body declaration', '@x: 1;\n.m() { @x: @x + 1; v: @x; }\n.a { .m(); }', '.a {\n  v: 2;\n}\n'],
+    ['leaves an unread self-reference unevaluated', '@bodyColor: darken(@bodyColor, 30%);\n.x { a: b; }', '.x {\n  a: b;\n}\n'],
+    ['skips the self-reference in an untaken branch', '@a: if(false, @a, 1);\n.x { v: @a; }', '.x {\n  v: 1;\n}\n'],
+    ['finds an excluded self-reference not defined', '@a: if(isdefined(@a), @a, 5);\n.x { v: @a; }', '.x {\n  v: 5;\n}\n']
   ])('%s', async (_label, source, css) => {
     await expect(render(source)).resolves.toBe(css);
   });
 
   it.each([
     ['a self-reference with nothing earlier', '@a: @a + 1;\n.x { v: @a; }', '@a'],
-    ['an unread self-reference with nothing earlier', '@bodyColor: darken(@bodyColor, 30%);', '@bodyColor'],
     ['a two-name cycle with nothing earlier', '@a: @b;\n@b: @a;\n.x { v: @a; }', '@a'],
     ['a chain that comes back to an excluded name', '@a: 1;\n.x { @a: @b; @b: @c; @c: @a; w: @b; }', '@b'],
     ['a property that reads itself', '.x { color: darken($color, 10%); }', '$color'],
@@ -43,5 +45,115 @@ describe('a declaration is excluded from its own lookup', () => {
   it('excludes a .jess declaration the same way', async () => {
     await expect(render('$x: 1;\n.a { $x: $^y; $y: $^x; v: $x; }', '.jess')).resolves.toBe('.a {\n  v: 1;\n}\n');
     await expect(render('.a { $x: $^x; v: $x; }', '.jess')).rejects.toThrowError(unbound('$^x'));
+  });
+
+  /*
+   * Every read that reaches a binding's value goes through the exclusion set:
+   * a map member's base, a member's own value, a chain probe and a ruleset call.
+   */
+  it.each([
+    ['reads a map member from the earlier binding', '@m: { k: 1; }; @m: @m[k]; .x { v: @m; }', '.less', '.x {\n  v: 1;\n}\n'],
+    ['reads a map through a self-alias', '@m: { k: 1; }; @m: @m; .x { v: @m[k]; }', '.less', '.x {\n  v: 1;\n}\n'],
+    ['reads a .jess live member from the earlier write', '$m: #{k:1};\n$m: $m.k;\n.x { v: $m; }', '.jess', '.x {\n  v: 1;\n}\n'],
+    ['reads a .jess member through the outer accessor', '$m: #{k:1};\n$m: $^m.k;\n.x { v: $m; }', '.jess', '.x {\n  v: 1;\n}\n'],
+    ['reads an SCSS map-get from the earlier binding', '$m: (k: 1); $m: map-get($m, k); .x { v: $m; }', '.scss', '.x {\n  v: 1;\n}\n'],
+    ['iterates a self-aliased list', '@l: 1 2; .x { @l: @l; each(@l, { v: @value; }); }', '.less', '.x {\n  v: 1;\n  v: 2;\n}\n'],
+    ['finds a self-aliased variable defined', '@a: 1; .x { @a: @a; v: isdefined(@a); }', '.less', '.x {\n  v: true;\n}\n'],
+    ['calls a ruleset through a self-alias', '@d: { v: 1; }; .x { @d: @d; @d(); }', '.less', '.x {\n  v: 1;\n}\n'],
+    ['calls an earlier ruleset from inside its redeclaration', '@dr: { v: 1; }; @dr: { @dr(); }; .x { @dr(); }', '.less', '.x {\n  v: 1;\n}\n']
+  ] as const)('%s', async (_label, source, extension, css) => {
+    await expect(render(source, extension)).resolves.toBe(css);
+  });
+
+  it.each([
+    ['a two-map cycle', '@a: @b[k]; @b: @a[k]; .x { v: @a; }', '.less', '@b'],
+    ['a member that reads itself', '@m: { k: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
+    ['two members that read each other', '@m: { k: @m[j]; j: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
+    ['a ruleset that calls itself', '@dr: { @dr(); }; .x { @dr(); }', '.less', '@dr'],
+    ['a .jess member that reads its own map', '$m: #{ k: $m.k; }\n.x { v: $m.k; }', '.jess', '"m"'],
+    ['a member that reads itself through a variable', '@m: { k: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k'],
+    ['two members that read each other through a variable', '@m: { k: @m[j]; j: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k']
+  ] as const)('reports %s as unbound', async (_label, source, extension, symbol) => {
+    await expect(render(source, extension)).rejects.toThrowError(unbound(symbol));
+  });
+
+  it('ends a callee alias chain that comes back to an alias', async () => {
+    /* `@a()` follows `@a` → `@b` → `@c` → `@b`; the `@b` it comes back to is excluded, so the chain ends at a value that is not callable. */
+    await expect(render('@a: @b; @b: @c; @c: @b; .x { @a(); }')).rejects.toThrowError(expect.objectContaining({ code: 'eval/type-mismatch' }));
+  });
+
+  it('places the error at the read that finds nothing', async () => {
+    /* `w: @b` reads `@b`, which reads `@c`, which reads the inner `@a`, whose `@b` finds only the excluded `@b`. */
+    await expect(render('@a: 1;\n.x { @a: @b; @b: @c; @c: @a; w: @b; }')).rejects.toThrowError(
+      expect.objectContaining({ code: 'resolve/name-not-found', line: 2, column: 10 })
+    );
+  });
+});
+
+/*
+ * Each activation of a mixin or detached ruleset binds the same declarations in
+ * a frame of its own, and a binding is excluded only in the frame it was
+ * reached in: a recursive call reads its own activation's binding.
+ */
+describe('a binding is excluded in its own activation only', () => {
+  it.each([
+    ['reads a member of a recursive mixin call', '.fact(@n) when (@n > 0) { @sub: .fact(@n - 1); result: @sub[result] * @n; }\n.fact(0) { result: 1; }\n.x { v: .fact(3)[result]; }', '.less', '.x {\n  v: 6;\n}\n'],
+    ['reads each loop activation\'s variable', '.loop(@n) when (@n > 0) { @x: @n; v: @x; .loop(@n - 1); }\n.x { .loop(3); }', '.less', '.x {\n  v: 3;\n  v: 2;\n  v: 1;\n}\n'],
+    ['reads a self-reading variable in each nested activation', '.m() { @x: @x + 1; v: @x; }\n@x: 1;\n.a { .m(); .b { .m(); } }', '.less', '.a {\n  v: 2;\n}\n.a .b {\n  v: 2;\n}\n'],
+    ['accumulates through a leaked variable', '.loop(@n) when (@n > 0) { .loop(@n - 1); @x: @n + @x; } .loop(@n) when (@n = 0) { @x: 0; } .x { .loop(3); v: @x; }', '.less', '.x {\n  v: 6;\n}\n'],
+    ['accumulates a list through a leaked variable', '.loop(@n) when (@n > 0) { .loop(@n - 1); @x: @n @x; } .loop(@n) when (@n = 0) { @x: z; } .x { .loop(3); v: @x; }', '.less', '.x {\n  v: 3 2 1 z;\n}\n'],
+    ['accumulates a comma list through a leaked variable', '.m(@p) when (@p > 0) { .m(@p - 1); @acc: @p, @acc; } .m(0) { @acc: 0; } .x { .m(2); v: @acc; }', '.less', '.x {\n  v: 2, 1, 0;\n}\n'],
+    ['multiplies through a leaked variable', '.fib(@n) when (@n > 1) { .fib(@n - 1); @r: @n * @r; } .fib(1) { @r: 1; } .x { .fib(4); v: @r; }', '.less', '.x {\n  v: 24;\n}\n'],
+    ['keeps a leaked variable\'s !important', '.m() { @a: 1px !important; } .x { .m(); v: @a; }', '.less', '.x {\n  v: 1px !important;\n}\n'],
+    ['keeps a leaked variable\'s list structure', '.m() { @r: 1px 2px; } .x { .m(); u: length(@r); t: extract(@r, 2); }', '.less', '.x {\n  u: 2;\n  t: 2px;\n}\n'],
+    ['reads a .jess lambda\'s own activation of its accumulator', '$sum: @($n) > { $r: 0; $if ($n > 0) { $r: $($n + $sum($n - 1)); } result: $r; }\n.x { v: $sum(3); }', '.jess', '.x {\n  v: 6;\n}\n'],
+    ['calls an SCSS function recursively', '@function sum($n) { $r: 0; @if $n > 0 { $r: $n + sum($n - 1); } @return $r; }\n.x { v: sum(3); }', '.scss', '.x {\n  v: 6;\n}\n'],
+    ['passes arguments to @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) using ($k) { w: $k; @content($k + 1); } } @else { @content(0); } }\n.x { @include r(1) using ($k) { v: $k; } }', '.scss', '.x {\n  w: 0;\n  v: 1;\n}\n'],
+    ['reads a self-reading variable while its outer activation evaluates it', '@x: 10;\n.m(@d) when (@d > 0) { @x: @x + .m(@d - 1)[r]; r: @x; }\n.m(0) { r: 1; }\n.a { v: .m(2)[r]; }', '.less', '.a {\n  v: 21;\n}\n'],
+    ['calls a ruleset that wraps the one passed into a recursive mixin', '.r(@n, @dr) when (@n > 0) { .r(@n - 1, { @dr(); }); } .r(0, @dr) { @dr(); } .x { .r(2, { color: red; }); }', '.less', '.x {\n  color: red;\n}\n'],
+    ['calls a ruleset a recursive mixin declares', '.m(@n) when (@n > 0) { @dr: { v: @n; .m(@n - 1); }; @dr(); } .x { .m(2); }', '.less', '.x {\n  v: 2;\n  v: 1;\n}\n'],
+    ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n']
+  ] as const)('%s', async (_label, source, extension, css) => {
+    await expect(render(source, extension)).resolves.toBe(css);
+  });
+});
+
+/*
+ * A call in a value (`.m()[r]`, `$f()`, a Sass function) expands until the value
+ * it yields is read, so a call whose value calls it again with nothing changed
+ * never stops. That is a runaway mixin recursion, raised at the call that keeps
+ * expanding, whether the depth limit or the native stack runs out first.
+ */
+describe('a value call that calls itself without progress is a runaway', () => {
+  it.each([
+    ['a variable member read through the mixin', '.m() { @x: .m()[@x]; r: @x; } .x { .m(); }', '.less', 1, 12],
+    ['a variable member read where the mixin leaks it', '.m() { @x: .m()[@x]; } .x { .m(); v: @x; }', '.less', 1, 12],
+    ['a variable member with the same argument', '.m(@a) { @x: .m(@a)[@x]; r: @x; } .x { .m(1); }', '.less', 1, 14],
+    ['a property member read through a variable', '.m() { @x: .m()[r]; r: @x; } .x { v: .m()[r]; }', '.less', 1, 12],
+    ['a namespaced mixin member', '#ns { .m() { @x: #ns.m()[@x]; r: @x; } } .x { #ns.m(); }', '.less', 1, 18],
+    ['two mixins reading each other', '.a() { @x: .b()[@y]; r: @x; } .b() { @y: .a()[@x]; } .x { .a(); }', '.less', 1, 42],
+    ['a member of a call bound to a variable', '.m() { @p: .m(); @x: @p[@x]; r: @x; } .x { .m(); }', '.less', 1, 22],
+    ['a property member read directly', '.m() { r: .m()[r]; } .x { v: .m()[r]; }', '.less', 1, 11],
+    ['a ruleset mixin with parens', '#ns() { k: #ns()[k]; } .x { v: #ns()[k]; }', '.less', 1, 12],
+    ['a call a guard reads while the mixin expands', '.m() { if((@x = 1), { @k: 1; }); r: 2; } @x: .m()[r]; .y { v: @x; }', '.less', 1, 46],
+    ['a member of a member', '.m() { @p: .m()[@p]; } .x { v: .m()[@p][@q]; }', '.less', 1, 12],
+    ['a ruleset member called as a statement', '.m() { @d: { .x { @e: .m()[@d]; @e(); } }; } .y { @f: .m()[@d]; @f(); }', '.less', 1, 23],
+    ['a .jess function through its variable', '$f: @() > { $r: $f(); result: $r; }\n.x { v: $f(); }', '.jess', 1, 17],
+    ['a .jess function with the same argument', '$f: @($n) > { $r: $f($n); result: $r; }\n.x { v: $f(1); }', '.jess', 1, 19],
+    ['a .jess function in its result', '$f: @($n) > { result: $f($n); }\n.x { v: $f(1); }', '.jess', 1, 23],
+    ['a .jess function result read as a map', '$f: @() > { result: $f()[k]; }\n.x { v: $f(); }', '.jess', 1, 21],
+    ['an SCSS function through its variable', '@function f() { $r: f(); @return $r; } .x { v: f(); }', '.scss', 1, 21],
+    ['an SCSS function in its return', '@function f($n) { @return f($n); } .x { v: f(1); }', '.scss', 1, 27]
+  ] as const)('raises %s at the call', async (_label, source, extension, line, column) => {
+    await expect(render(source, extension)).rejects.toThrowError(
+      expect.objectContaining({ code: 'eval/mixin-recursion-limit', line, column })
+    );
+  });
+
+  it.each([
+    ['a mixin call member recursing on its argument', '.f(@n) when (@n > 0) { r: @n + .f(@n - 1)[r]; } .f(@n) when (@n = 0) { r: 0; } .x { v: .f(3)[r]; }', '.less', '.x {\n  v: 6;\n}\n'],
+    ['a .jess function recursing on a map argument', '$f: @($m, $n) > { $r: $m.k; $if ($n > 0) { $r: $f(#{k: $($m.k + 1)}, $($n - 1)); } result: $r; }\n.x { v: $f(#{k: 0}, 3); }', '.jess', '.x {\n  v: 3;\n}\n']
+  ] as const)('still recurses through %s', async (_label, source, extension, css) => {
+    await expect(render(source, extension)).resolves.toBe(css);
   });
 });

@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9162
+    "statements": 9135
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -73,7 +73,7 @@
     "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 143
+    "statements": 140
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -82,7 +82,7 @@
     "statements": 47
   },
   "packages/core/src/ast/serialize.ts#resolveReferenceResult": {
-    "statements": 209
+    "statements": 179
   },
   "packages/core/src/ast/serialize.ts#snapshotPreparedMixinValue": {
     "params": 7
@@ -172,7 +172,7 @@
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#flattenWithHeader": {
-    "statements": 68,
+    "statements": 67,
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#walkBody": {
@@ -182,14 +182,11 @@
     "statements": 233
   },
   "packages/core/src/ast/serialize.ts#expandCall": {
-    "statements": 78,
+    "statements": 58,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#expandCall.runDispatch": {
-    "statements": 66
-  },
-  "packages/core/src/ast/serialize.ts#expandCall.runDispatch.run": {
-    "statements": 48
+    "statements": 46
   },
   "packages/core/src/ast/serialize.ts#referenceCallFrame": {
     "params": 6
@@ -198,7 +195,7 @@
     "statements": 52
   },
   "packages/core/src/ast/serialize.ts#dispatch": {
-    "statements": 72,
+    "statements": 70,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#pushTypedSpread": {
@@ -255,11 +252,11 @@
     "statements": 76
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody": {
-    "statements": 284,
+    "statements": 283,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody.run": {
-    "statements": 228
+    "statements": 227
   },
   "packages/core/src/ast/serialize.ts#openBlock": {
     "params": 12
