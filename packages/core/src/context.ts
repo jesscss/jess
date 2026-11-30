@@ -240,8 +240,14 @@ export interface ContextOptions {
    * (`language` is the parsing plugin's name); the answer reaches that plugin's
    * `safeParse` and resolves the document's policy in place of this Context's
    * own mode options, over its dialect's defaults (DESIGN-DECISIONS C19).
+   * `pluginSettings` are the parsing plugin's own settings
+   * (`PluginInterface.ownSettings`), the lowest place the answer resolves from.
    */
-  sourceOptions?(filePath: string, language: string): SourceSettings | undefined;
+  sourceOptions?(
+    filePath: string,
+    language: string,
+    pluginSettings?: Readonly<Record<string, unknown>>
+  ): SourceSettings | undefined;
 
   /**
    * Per-tree transient serialization data threaded from the parser (source-anchored
@@ -1335,7 +1341,7 @@ export class Context {
     if (!plugin.safeParse) {
       throw new Error(`Plugin "${plugin.name}" does not support parsing`);
     }
-    const supplied = this.opts.sourceOptions?.(filePath, plugin.name);
+    const supplied = this.opts.sourceOptions?.(filePath, plugin.name, plugin.ownSettings);
     const settings = supplied?.options;
     const result = plugin.safeParse(filePath, source, {
       compilerOptions: this.opts,

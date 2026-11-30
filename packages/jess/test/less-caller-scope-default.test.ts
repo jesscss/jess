@@ -174,3 +174,37 @@ describe.each([true, false])('Less caller scope default (R19), more sources of t
     await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject(NOT_FOUND);
   });
 });
+
+/**
+ * DESIGN-DECISIONS C19(3): the most specific place that sets `strict` decides
+ * it, and the plugin's options are the lowest place (C19(2)). So a `strict:
+ * false` in the compile settings, in `language.less` or in a `styles.config`
+ * cancels a plugin-level `strict: true`, for the caller read and the unit sum.
+ */
+describe.each([true, false])('a more specific strict: false cancels plugin strict (C19), collapseNesting: %s', (collapseNesting) => {
+  const UNIT_SUM = '.a { w: 1px + 1em; }\n';
+  const strictPlugin = () => {
+    const created = new Compiler({ output: { collapseNesting }, compile: { plugins: [lessPlugin({ strict: true })] } });
+    created['createJsPluginProxy'] = () => undefined;
+    return created;
+  };
+  const expected = { caller: '.y {\n  v: 1;\n}\n', unit: '.a {\n  w: calc(1px + 1em);\n}\n' };
+  const sources = { caller: CALLER_ONLY, unit: UNIT_SUM };
+
+  describe.each(['caller', 'unit'] as const)('%s', (which) => {
+    it('compile strict: false', async () => {
+      await expect(strictPlugin().renderString(sources[which], { extension: '.less', config: { compile: { strict: false } } }))
+        .resolves.toBe(expected[which]);
+    });
+
+    it('language.less strict: false', async () => {
+      await expect(strictPlugin().renderString(sources[which], { extension: '.less', config: { language: { less: { strict: false } } } }))
+        .resolves.toBe(expected[which]);
+    });
+
+    it('styles.config strict: false', async () => {
+      const directory = project(['styles.config.cjs', 'module.exports = { compile: { strict: false } };\n'], ['entry.less', sources[which]]);
+      await expect(strictPlugin().render(path.join(directory, 'entry.less'))).resolves.toBe(expected[which]);
+    });
+  });
+});

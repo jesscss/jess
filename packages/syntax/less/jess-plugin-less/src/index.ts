@@ -19,7 +19,7 @@ import {
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
 import { LessApiBridge, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
-import { applyStrictPreset, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
+import { getOptions, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { expandLessImportCandidates } from '@jesscss/style-resolver';
@@ -408,15 +408,25 @@ type LessModeInput = Pick<
   | 'allowCallerScope' | 'bubbleRootAtRules' | 'processImports' | 'moduleMode'
 >;
 
+/** The settings that name a mode or the `strict` preset ({@link LessModeInput}). */
+const LESS_MODE_KEYS = [
+  'strict', 'mathMode', 'math', 'strictMath', 'unitMode', 'strictUnits', 'allowLeakyScope', 'leakyScope',
+  'allowCallerScope', 'bubbleRootAtRules', 'processImports', 'moduleMode'
+] as const satisfies ReadonlyArray<keyof LessModeInput>;
+
+/** The mode settings `opts` sets, `strict` included and not yet expanded. */
+function lessModeInput(opts: LessPluginOptions): Readonly<Record<string, unknown>> {
+  return Object.freeze(Object.fromEntries(LESS_MODE_KEYS.filter(key => opts[key] !== undefined).map(key => [key, opts[key]])));
+}
+
 /**
  * The modes `opts` sets, each deprecated spelling read as the mode it names
  * within this one tier of settings, so a spelling keeps the precedence of the
- * tier it is written in. `warn` reports each deprecated spelling. A `strict`
- * in the tier fills the strict bundle for the modes the tier leaves unset, as
- * it does in a `styles.config` (`applyStrictPreset`).
+ * tier it is written in. `warn` reports each deprecated spelling. `strict` is
+ * not read here: it is expanded once, where every place that can set it is
+ * known (`getOptions`).
  */
-function lessModeSettings(input: LessModeInput, warn: (message: string) => void): LessModeSettings {
-  const opts = applyStrictPreset(input);
+function lessModeSettings(opts: LessModeInput, warn: (message: string) => void): LessModeSettings {
   // Handle deprecated math option -> mathMode conversion
   let mathMode: MathMode | undefined;
   if (opts.mathMode !== undefined) {
@@ -499,6 +509,13 @@ export class LessPlugin extends AbstractPlugin {
 
   /** The modes this plugin was built with, under the settings a host scopes to each source. */
   readonly #own: LessModeSettings;
+
+  /**
+   * The mode settings this plugin was built with, `strict` unexpanded: a host
+   * resolves them as the lowest place of each source's settings, so the most
+   * specific place that sets `strict` decides it (DESIGN-DECISIONS C19(3)).
+   */
+  readonly ownSettings: Readonly<Record<string, unknown>>;
   readonly #warned = new Set<string>();
 
   /** `rewriteUrls`, or what the deprecated `relativeUrls` names when it is unset. */
@@ -518,11 +535,12 @@ export class LessPlugin extends AbstractPlugin {
     super();
     checkModeOptions(opts);
     const warn = (message: string): void => this.#warn(message);
-    this.#policy = lessPolicy(lessModeSettings(opts, warn));
+    this.#policy = lessPolicy(lessModeSettings(getOptions({}, { language: 'less', pluginOptions: lessModeInput(opts) }), warn));
     if (own !== opts) {
       checkModeOptions(own);
     }
     this.#own = lessModeSettings(own, warn);
+    this.ownSettings = lessModeInput(own);
 
     /*
      * `relativeUrls` is the Less 4.x boolean alias of `rewriteUrls` (orchestrator
