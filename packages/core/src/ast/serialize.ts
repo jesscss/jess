@@ -3768,6 +3768,15 @@ function recordPropertyDeclaration(scope: Frame, node: Declaration, frame: Frame
   return fact;
 }
 
+/** [important] Tell the enclosing declaration a value it reads is `!important`: its sink, or the merged property it builds. */
+function markImportant(e: Lane): void {
+  if (e.importantSink) {
+    e.importantSink.hit = true;
+  } else if (e.mergeImportant !== undefined) {
+    e.mergeImportant = true;
+  }
+}
+
 /**
  * A `$name` property accessor resolves the winning declaration. Its
  * declaration-level `!important` is carried through the caller's existing
@@ -3783,11 +3792,7 @@ function resolvePropAccessor(node: Lookup, frame: Frame | null, e: Lane): NonNul
     unresolvedSymbol(node, `$${propName}`, e);
   }
   if (hit.important) {
-    if (e.importantSink) {
-      e.importantSink.hit = true;
-    } else if (e.mergeImportant !== undefined) {
-      e.mergeImportant = true;
-    }
+    markImportant(e);
   }
   return hit;
 }
@@ -5978,11 +5983,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * declaration adds one `!important`). Absent a sink (importance-irrelevant
        * position), the inner value emits unchanged.
        */
-      if (e.importantSink) {
-        e.importantSink.hit = true;
-      } else if (e.mergeImportant !== undefined) {
-        e.mergeImportant = true;
-      }
+      markImportant(e);
       return evalValueSlot(node.value, frame, e);
     case 'Sequence':
       return joinSpacedBytes(node, frame, e);
@@ -7324,11 +7325,7 @@ function resolveReferenceResult(
         unresolvedSymbol(node, step.name, e);
       }
       if (matched.important) {
-        if (e.importantSink) {
-          e.importantSink.hit = true;
-        } else if (e.mergeImportant !== undefined) {
-          e.mergeImportant = true;
-        }
+        markImportant(e);
       }
       value = matched.value;
       valueFrame = matched.frame;
@@ -7592,11 +7589,7 @@ function resolveReferenceResult(
       memberNotFound({ node, frame, lookup: resolveVarRef, optional: false }, stepIndex, missingKey, missingSymbol, e);
     }
     if (matched.important) {
-      if (e.importantSink) {
-        e.importantSink.hit = true;
-      } else if (e.mergeImportant !== undefined) {
-        e.mergeImportant = true;
-      }
+      markImportant(e);
     }
     value = matched.value;
     valueFrame = matched.frame;
@@ -8885,13 +8878,7 @@ function pluginFnContext(
       entryPath: e.s.context?.entryFilePath ?? ''
     },
     log: record => withSourceOwner(e, sourceOwner, () => reportPluginLog(node, record, e)),
-    markImportant: () => {
-      if (e.importantSink) {
-        e.importantSink.hit = true;
-      } else if (e.mergeImportant !== undefined) {
-        e.mergeImportant = true;
-      }
-    }
+    markImportant: () => markImportant(e)
   };
 }
 
