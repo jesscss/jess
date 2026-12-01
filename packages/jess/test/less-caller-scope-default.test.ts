@@ -329,6 +329,16 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('def')}`);
   });
 
+  it('a namespaced call past a large frame whose interpolated head is published by a mixin call', async () => {
+    const source = `@n: h;\n.pub() { #@{n} { .k() { v: def; } } }\n.pub();\n${filler}\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`;
+    await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('def')}`);
+  });
+
+  it('a namespaced call past a large frame whose head is published after its heads were built', async () => {
+    const source = `#g { .k() { v: g; } }\n${filler}\n.a { #g.k(); }\n.pub() { #h { .k() { v: def; } } }\n.pub();\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`;
+    await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n.a {\n  v: g;\n}\n${out('def')}`);
+  });
+
   it('a namespaced call past a large frame whose head is imported', async () => {
     const directory = project(
       ['lib.less', '#h { .k() { v: lib; } }\n'],

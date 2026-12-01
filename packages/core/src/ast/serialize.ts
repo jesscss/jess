@@ -1082,15 +1082,14 @@ export interface Frame {
   orderedMixins: OrderedMixinIndex | null | undefined;
 
   /*
-   * [mixin-match] The first atoms a namespaced path can start with in this frame
-   * ({@link findPathCandidates}): those of its own, imported and published
-   * ruleset and mixin heads, rebuilt only when the imported or published lists
-   * grow (`count` is the number of heads they were built from). `atoms` is `null`
-   * when a published head is interpolated (the frame is always scanned); the
-   * frame's own and imported interpolated rulesets are kept in `interp` and
-   * resolved per lookup.
+   * [mixin-match] The heads a namespaced path can start with in this frame
+   * ({@link findPathCandidates}), built at its first path lookup past 8 heads and
+   * then kept current as imports and mixin calls publish into it
+   * ({@link addPathHeads}): the first atoms of its own, imported and published
+   * plain ruleset and mixin heads, and each interpolated head with the frame it
+   * resolves in, resolved per lookup.
    */
-  pathHeads: { readonly atoms: Set<string> | null; readonly interp: Ruleset[]; readonly count: number } | undefined;
+  pathHeads: { readonly atoms: Set<string>; readonly interp: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }> } | undefined;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -2474,6 +2473,7 @@ function publishImportedMixinDefinition(
       definition,
       factSite(rank)
     );
+    addPathHeads(frame.pathHeads, definition, frame);
   }
 
   /*
@@ -2563,6 +2563,7 @@ function publishImportedRuleset(frame: Frame, rule: Ruleset, rank: SourceRank | 
   const facts = activationOf(frame);
   insertRankedFact(facts.importedRules ??= [], facts.importedRuleSites ??= [], rule, site);
   insertRankedFact(facts.importedCallables ??= [], facts.importedCallableSites ??= [], rule, site);
+  addPathHeads(frame.pathHeads, rule, frame);
 
   /*
    * It may have been materialized before this import; rebuild lazily with the
@@ -2743,7 +2744,7 @@ function lookupCandidates(
   name: string,
   e: Lane,
   homes?: Map<MixinDefinition, Frame>, // [closure] def → the frame it was DEFINED in
-  walked?: Set<Frame> // [R20] the frames an earlier pass of this call walked
+  pass?: CallerPass // [R20] a caller pass: skip the frames earlier passes walked
 ): MaybePromise<MixinDefinition[]> {
   const out: MixinDefinition[] = [];
 
@@ -2753,7 +2754,7 @@ function lookupCandidates(
    * frame it waited for.
    */
   const walk = (from: Frame | null): MaybePromise<MixinDefinition[]> => {
-    for (let f = from; f && !walked?.has(f); f = f.parent) {
+    for (let f = chainFrame(from, pass, out, e); f; f = chainFrame(f.parent, pass, out, e)) {
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
         const at = f;
@@ -2777,7 +2778,7 @@ function lookupCandidates(
 
 /** [R20] One caller pass of a mixin call ({@link callerPass}). */
 interface CallerPass {
-  readonly from: Frame;
+  from: Frame; // the chain this pass walks; stepped on in place ({@link callerPass})
   readonly walked: Set<Frame>; // the frames earlier passes of this call walked
   readonly elements: string[] | null; // a namespaced call's atoms, computed once per call
 }
@@ -2787,17 +2788,31 @@ interface CallerPass {
  * caller chain of the first `fallback` up `pass`'s chain that the caller-scope
  * gate lets a read reach ({@link readsCaller}), else `null`. A pass walks only
  * frames no earlier pass of this call walked, so a definition seen once is never
- * dispatched again; the set of walked frames is built on the first miss, so a
- * call its definition chain answers pays nothing.
+ * dispatched again; the set of walked frames and the one pass record are built
+ * on the first miss, so a call its definition chain answers pays nothing. A
+ * later pass steps the same record on in place: the lookups step past a caller
+ * chain that adds no candidate without returning, so only a pass with something
+ * new to dispatch reaches {@link selectInChain}.
  */
 function callerPass(pass: Frame | CallerPass, elements: string[] | null, e: Lane): CallerPass | null {
-  const walked = 'walked' in pass ? pass.walked : new Set<Frame>();
+  const caller = 'walked' in pass ? pass : { from: pass, walked: new Set<Frame>(), elements };
   let next: Frame | null = null;
-  for (let f: Frame | null = ('walked' in pass ? pass.from : pass); f; f = f.parent) {
+  for (let f: Frame | null = caller.from; f; f = f.parent) {
     next ??= f.fallback && readsCaller(f, e) ? f.fallback : null;
-    walked.add(f);
+    caller.walked.add(f);
   }
-  return next === null || walked.has(next) ? null : { from: next, walked, elements };
+  return next === null || caller.walked.has(next) ? null : (caller.from = next, caller);
+}
+
+/**
+ * [R20] The frame a mixin lookup visits at `f`: `f` itself while it is a frame of
+ * the chain being walked; at the end of a caller pass's chain (`f` is `null` or
+ * walked) that added nothing to `out`, the start of the next caller chain
+ * ({@link callerPass}), so a chain that adds no candidate costs no pass of its own;
+ * else `null`, and the lookup is over.
+ */
+function chainFrame(f: Frame | null, pass: CallerPass | undefined, out: readonly MixinDefinition[], e: Lane): Frame | null {
+  return f && !pass?.walked.has(f) ? f : pass && out.length === 0 && callerPass(pass, pass.elements, e) ? pass.from : null;
 }
 
 /**
@@ -2813,7 +2828,7 @@ function callerPass(pass: Frame | CallerPass, elements: string[] | null, e: Lane
  * structured node: a parsed selector reaches its atoms through
  * `pushBranchAtoms`, which walks the terms and tokens the parser already built.
  */
-function pushLeafAtoms(text: string, out: string[]): void {
+function pushLeafAtoms(text: string, out: string[]): string[] {
   /*
    * A parsed leaf is almost always ONE whole atom — `.foo`, `#bar`, `div`,
    * `&`, `&-foo` — so scan it and push the string itself: no regex machinery
@@ -2822,7 +2837,7 @@ function pushLeafAtoms(text: string, out: string[]): void {
    */
   const len = text.length;
   if (len === 0) {
-    return;
+    return out;
   }
   const first = text.charCodeAt(0);
   if (first === 0x26 /* & */) {
@@ -2830,20 +2845,21 @@ function pushLeafAtoms(text: string, out: string[]): void {
     if (len > 1) {
       pushSplitLeafAtoms(text, out);
     }
-    return;
+    return out;
   }
   const start = first === 0x2E /* . */ || first === 0x23 /* # */ ? 1 : 0;
   if (start === len) {
     /* a lone `.`/`#` carries no atom bytes */
-    return;
+    return out;
   }
   for (let i = start; i < len; i++) {
     if (!isAtomByte(text.charCodeAt(i))) {
       pushSplitLeafAtoms(text, out);
-      return;
+      return out;
     }
   }
   out.push(text);
+  return out;
 }
 
 /** `\w` plus `-`: the bytes an element-value atom is made of. */
@@ -2869,11 +2885,22 @@ function pushSplitLeafAtoms(text: string, out: string[]): void {
   }
 }
 
-/** [mixin-match] `pushLeafAtoms` as a fresh array, for a standalone leaf name. */
-function leafAtoms(text: string): string[] {
-  const out: string[] = [];
-  pushLeafAtoms(text, out);
-  return out;
+/**
+ * [mixin-match] File statement `s`'s heads in a frame's path heads
+ * ({@link Frame.pathHeads}): a plain head's first atom, and an interpolated head
+ * with `resolveIn`, the frame its interpolation resolves in.
+ */
+function addPathHeads(heads: Frame['pathHeads'], s: Statement, resolveIn: Frame): void {
+  if (s.type === 'MixinDefinition') {
+    heads?.atoms.add(pushLeafAtoms(s.name, [])[0] ?? '');
+  }
+  for (const c of heads && s.type === 'Ruleset' ? s.selector.selectors : []) {
+    if (selectorBranchHasInterp(c)) {
+      heads!.interp.push({ branch: c, frame: resolveIn });
+    } else {
+      heads!.atoms.add(selectorBranchAtoms(c)[0] ?? '');
+    }
+  }
 }
 
 function complexTerms(c: ComplexSelector): SelectorTerm[] {
@@ -3079,17 +3106,6 @@ function pushResolvedTokenAtoms(sim: SimpleToken, frame: Frame | null, e: Lane, 
   pushTokenAtoms(sim, out);
 }
 
-/** [mixin-match] The flat element-value atom list of a namespaced/compound mixin
- * CALL (`.a.b.c()` / `#ns > .m()` / `.do.re.mi()`), path segments then name. */
-function callAtoms(call: MixinCall): string[] {
-  const out: string[] = [];
-  for (const p of call.path) {
-    pushLeafAtoms(p.selector, out);
-  }
-  pushLeafAtoms(call.name, out);
-  return out;
-}
-
 /** True iff `pref` is a prefix of `full` (element-value equality). */
 function atomsArePrefix(pref: string[], full: string[]): boolean {
   if (pref.length > full.length) {
@@ -3122,7 +3138,7 @@ function findPathInScope(
   const st = scope.statements;
   const visit = (s: Statement, placement?: Frame): void => {
     if (s.type === 'MixinDefinition') {
-      const nEl = leafAtoms(s.name);
+      const nEl = pushLeafAtoms(s.name, []);
       if (nEl.length === 0 || !atomsArePrefix(nEl, remaining)) {
         return;
       }
@@ -3255,43 +3271,29 @@ function findPathInScope(
  * could not match a compound def (`.jo.ki()`), an `&`-nested step (`.amp.support()`), or a
  * call whose compound run spans a descendant-nested definition
  * (`.do.re.mi.fa.sol.la.si()`). */
-function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, homes: Map<MixinDefinition, Frame>, walked?: Set<Frame>): MixinDefinition[] {
-  const first = elements[0]!;
+function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, homes: Map<MixinDefinition, Frame>, pass?: CallerPass): MixinDefinition[] {
+  const first = elements[0];
   const out: MixinDefinition[] = [];
-  for (let f = frame; f && !walked?.has(f) && elements.length > 0; f = f.parent) {
+  for (let f = chainFrame(frame, pass, out, e); f && first !== undefined && out.length === 0; f = chainFrame(f.parent, pass, out, e)) {
     /*
      * Skip a frame none of whose heads can start the path, so a path that
      * resolves only further on costs O(1) per frame, not a scan of its
-     * statements. ponytail: a frame of 8 heads or fewer is scanned directly, as
-     * building its heads costs about one scan.
+     * statements. The heads are built once, at the first lookup past 8 heads;
+     * imports and mixin calls then add theirs as they publish ({@link addPathHeads}).
+     * ponytail: a frame of 8 heads or fewer is scanned directly, as building its
+     * heads costs about one scan.
      */
-    const imported = f.activation?.importedCallables ?? f.activation?.importedRules ?? [];
-    const published = f.activation?.publishedRules ?? [];
-    const count = (f.statements?.length ?? 0) + imported.length + published.length;
-    if (count > 8) {
-      const heads = f.pathHeads?.count === count
-        ? f.pathHeads
-        : (f.pathHeads = {
-            atoms: published.some(placed => placed.rule.selector.selectors.some(c => selectorBranchHasInterp(c)))
-              ? null
-              : new Set([...f.statements ?? [], ...imported, ...published.map(placed => placed.rule)].flatMap(s => s.type === 'MixinDefinition'
-                ? leafAtoms(s.name).slice(0, 1)
-                : s.type === 'Ruleset' ? s.selector.selectors.map(c => (selectorBranchHasInterp(c) ? '' : selectorBranchAtoms(c)[0] ?? '')) : [])),
-            interp: [...f.statements ?? [], ...imported].filter((s): s is Ruleset => s.type === 'Ruleset' && s.selector.selectors.some(c => selectorBranchHasInterp(c))),
-            count
-          });
-      if (heads.atoms !== null && !heads.atoms.has(first)
-        && !heads.interp.some(s => s.selector.selectors.some(c => selectorBranchHasInterp(c) && resolvedBranchAtoms(c, f, e)[0] === first))) {
-        continue;
-      }
+    const imported = f.activation?.importedCallables ?? f.activation?.importedRules;
+    if (f.pathHeads === undefined && (f.statements?.length ?? 0) + (imported?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8) {
+      const heads = f.pathHeads = { atoms: new Set<string>(), interp: [] };
+      [...f.statements ?? [], ...imported ?? []].forEach(s => addPathHeads(heads, s, f));
+      f.activation?.publishedRules?.forEach(placed => addPathHeads(heads, placed.rule, placed.frame.parent ?? f));
     }
-    findPathInScope(f, elements, homes, out, e);
-    if (out.length) {
-      return out;
+    if (!f.pathHeads || f.pathHeads.atoms.has(first)
+      || (f.pathHeads.interp.length > 0 && f.pathHeads.interp.some(h => resolvedBranchAtoms(h.branch, h.frame, e)[0] === first))) {
+      findPathInScope(f, elements, homes, out, e);
     }
   }
-
-  /* [R20] a caller chain is a separate set, dispatched only on a miss ({@link callerPass}). */
   return out;
 }
 
@@ -17364,10 +17366,14 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
  */
 function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, pass: Frame | CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
   const caller = 'walked' in pass ? pass : null;
-  const elements = caller ? caller.elements : call.path.length > 0 ? callAtoms(call) : null;
+
+  /* [mixin-match] a namespaced or compound call's element-value atoms (`#ns > .m()`, `.a.b()`), path segments then name, once per call */
+  const elements = caller
+    ? caller.elements
+    : call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
   return mapMaybe(elements
-    ? findPathCandidates(caller?.from ?? frame, elements, e, homes, caller?.walked)
-    : lookupCandidates(caller?.from ?? frame, call.name, e, homes, caller?.walked), (rawCandidates) => {
+    ? findPathCandidates(caller?.from ?? frame, elements, e, homes, caller ?? undefined)
+    : lookupCandidates(caller?.from ?? frame, call.name, e, homes, caller ?? undefined), (rawCandidates) => {
     /*
      * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
      * (`ruleMixin`) is EXCLUDED from its own candidate set while its body is on the
@@ -17872,6 +17878,7 @@ function publishExplicitRulesets(frame: Frame, rules: Statement[], callFrame: Fr
       placement = activateRuleFrame(statement, callFrame, e, callFrame.sourceOwner ?? null);
     }
     (activationOf(frame).publishedRules ??= []).push({ rule: statement, frame: placement });
+    addPathHeads(frame.pathHeads, statement, placement.parent ?? frame);
   }
 }
 
