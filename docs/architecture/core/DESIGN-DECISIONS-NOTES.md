@@ -553,6 +553,8 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 
 - 2026-11-30: `@default false` is superseded for `.less` by R19.
 
+- 2026-12-01: the caller-published-mixin visibility clause is superseded by R20; `fallback`'s R8 parent-exclusion role stays.
+
 - 2026-11-30 — orchestrator reading, not the owner's words: a mixin parameter's ruleset default closes over the frame it was taken in (a literal over the definition overlay of the params bound before it, a default naming a variable over the frame that binds it), so it resolves free variables as a plain default does and sees only the params before it. Its legacy (`allowCallerScope`) second pass reads where the block is called, the mixin body, as any detached ruleset called from a body does; a plain default is a value, so its second pass is the mixin's caller. Pins: `packages/jess/test/less/variable-exclusion.test.ts` ("legacy and hermetic").
 
 ## R19
@@ -566,3 +568,12 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 - 2026-11-30 — agent reading. `strict` counts as an explicit `false`: the preset fills `allowCallerScope: false` when the same tier leaves it unset (`applyStrictPreset`, `packages/config/src/options.ts`), in a `styles.config`, in compile options and in Less plugin options, so a strict project does not get the legacy read. An explicit `allowCallerScope: true` beside `strict` still wins. Plugin options are the lowest place (C19(2)): the plugin hands its own settings, `strict` unexpanded, to the host (`PluginInterface.ownSettings` → `sourceOptions` → `getOptions` `pluginOptions`), so the one `strict` resolution sees them and a more specific `strict: false` (compile, `language.less`, a `styles.config`) cancels a plugin-level `strict: true` (C19(3)).
 
 - 2026-11-30 — orchestrator reading, not the owner's words: an explicit `false` turns the caller read off in a legacy document too. The owner named only an explicit `true`; `false` follows from the unset value being a default.
+
+## R20
+
+- 2026-12-01 — implementation note (agent), on fix/less-caller-scope-default. The gate is one function, `readsCaller(f, e)` (`packages/core/src/ast/serialize.ts`): `e === undefined || e.allowCallerScope || f.callerFallback !== true`. The variable walks (`lookupScopedBinding`, `lookupLiveCell`, `lookupLeakedBinding`, `resolvePropRef`) and the mixin walks (`lookupCandidates` for a bare `.k()`, `findPathCandidates` for a namespaced or compound call, which every body site and `.k()[…]` lookup reaches) call it before following a frame's `fallback`. `parentExcludes` (R8) keeps traversing `fallback` ungated. Two passes for mixins: the next (caller) chain is walked only when the definition chain found no candidate, so `lookupCandidates` no longer merges the two chains (its duplicate check went with it), and `findPathCandidates` no longer checks a frame's `fallback` before the frame's parents.
+
+- 2026-12-01 — agent reading. "Strict mode" in the owner's words is read as the modern/hermetic case (`allowCallerScope` off: a modern document with it unset, an explicit `false`, or the `strict` preset), and "that flag" as `allowCallerScope: true`. "The definition scope has no such mixin" is read by name: once the definition chain yields any candidate of that name, the caller's are not considered, even if a guard later rejects every definition-chain candidate.
+
+- 2026-12-01 — agent reading. `.scss` and `.jess` bodies are hermetic when unset, so their mixin calls stop reaching the caller too: `.scss` `@mixin m { @include k; } .y { @mixin k { v: 1; } @include m; }` was `v: 1` and is now `resolve/name-not-found`; an explicit `language.scss.allowCallerScope: true` restores it.
+
