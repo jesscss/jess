@@ -315,8 +315,9 @@ export interface LessOptions {
 
   /**
    * Whether a mixin-call / detached-ruleset / value-lambda BODY may read a
-   * variable from the place it is called, when its own definition chain has
-   * none (the legacy Less caller read).
+   * variable, or call a mixin, from the place it is called, when its own
+   * definition chain cannot answer: no binding of that variable, or no mixin
+   * that can be called with those arguments (the legacy Less caller read).
    *
    * Unset, a `.less` file decides for itself: a legacy file (no `@use`,
    * `@compose` or `@expose`) reads from the caller, and a file with any of them,

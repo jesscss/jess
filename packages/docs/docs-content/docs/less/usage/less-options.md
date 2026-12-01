@@ -260,7 +260,7 @@ In modern mode a Less built-in must be imported, for example `@use "#less";` and
 
 There is no `lessc` flag for it, and `less.render()` does not pass it on.
 
-Whether a mixin, detached ruleset or variable call can read a variable from the place it is called. It looks in its own definition first, and only reads from the caller when nothing there is found:
+Whether a mixin, detached ruleset or variable call can read a variable, or call a mixin, from the place it is called. It looks in its own definition first, and only reaches the caller when that cannot answer: for a variable, when the definition has no binding of that name; for a mixin call, when no mixin there can be called with those arguments:
 
 ```less
 .m() { v: @x; }
