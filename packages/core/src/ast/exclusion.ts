@@ -57,3 +57,85 @@ export function release<F>(excluded: Exclusion<F>, value: CallValue, frame: F): 
 export function holds<F>(held: F | F[] | undefined, frame: F): boolean {
   return held !== undefined && (held === frame || (Array.isArray(held) && held.includes(frame)));
 }
+
+/**
+ * `run`, to call later under the holds `excluded` has now: work deferred past
+ * the reads it was placed in still runs inside them. A hold `excluded` has
+ * then is not taken twice, so holds do not compound through nested deferrals;
+ * each one taken is released once `run` returns or throws. With no hold, `run`
+ * itself.
+ */
+export function heldLater<F, T>(excluded: Exclusion<F>, run: () => T): () => T {
+  if (excluded.size === 0) {
+    return run;
+  }
+  let count = 0;
+  let onlyValue: CallValue | undefined;
+  let onlyFrame: F | undefined;
+  for (const [value, held] of excluded) {
+    if (Array.isArray(held)) {
+      count += held.length;
+      onlyValue = value;
+      onlyFrame = held[0];
+    } else {
+      count += 1;
+      onlyValue = value;
+      onlyFrame = held;
+    }
+  }
+  if (count === 1) {
+    return heldOnce(excluded, onlyValue!, onlyFrame!, run);
+  }
+  const values = new Array<CallValue>(count);
+  const frames = new Array<F>(count);
+  let at = 0;
+  for (const [value, held] of excluded) {
+    if (Array.isArray(held)) {
+      for (const frame of held) {
+        values[at] = value;
+        frames[at++] = frame;
+      }
+    } else {
+      values[at] = value;
+      frames[at++] = held;
+    }
+  }
+  return heldAll(excluded, values, frames, run);
+}
+
+/** `run` under the one hold of `value` in `frame`. */
+function heldOnce<F, T>(excluded: Exclusion<F>, value: CallValue, frame: F, run: () => T): () => T {
+  return () => {
+    if (holds(excluded.get(value), frame)) {
+      return run();
+    }
+    exclude(excluded, value, frame);
+    try {
+      return run();
+    } finally {
+      release(excluded, value, frame);
+    }
+  };
+}
+
+/** `run` under the holds of each `values[i]` in `frames[i]`. */
+function heldAll<F, T>(excluded: Exclusion<F>, values: readonly CallValue[], frames: readonly F[], run: () => T): () => T {
+  return () => {
+    let taken: number[] | null = null;
+    for (let i = 0; i < values.length; i++) {
+      if (!holds(excluded.get(values[i]!), frames[i]!)) {
+        exclude(excluded, values[i]!, frames[i]!);
+        (taken ??= []).push(i);
+      }
+    }
+    try {
+      return run();
+    } finally {
+      if (taken !== null) {
+        for (const i of taken) {
+          release(excluded, values[i]!, frames[i]!);
+        }
+      }
+    }
+  };
+}
