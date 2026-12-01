@@ -134,7 +134,7 @@ Private variables:
 ````
 
 ## Scoping
-A detached ruleset can use all variables and mixins accessible where it is *defined* and where it is *called*. Otherwise said, both definition and caller scopes are available to it. If both scopes contains the same variable or mixin, declaration scope value takes precedence. Reading a *variable* from where it is called depends on [`allowCallerScope`](../usage/less-options.md#caller-scope): left unset, it is on in a file without `@use`, `@compose` or `@expose` and off in a file with any of them, and setting the option to `true` or `false` decides it for every file the setting reaches. Mixins defined where it is called are always visible.
+A detached ruleset can use all variables and mixins accessible where it is *defined*. It reaches where it is *called* only when [`allowCallerScope`](../usage/less-options.md#caller-scope) is on, and only for a name its definition scope does not have, so the declaration scope always takes precedence. Left unset, the option is on in a file without `@use`, `@compose` or `@expose` and off in a file with any of them; setting it to `true` or `false` decides it for every file the setting reaches.
 
 *Declaration scope* is the one where detached ruleset body is defined. Copying a detached ruleset from one variable into another cannot modify its scope. The ruleset does not gain access to new scopes just by being referenced there.
 
