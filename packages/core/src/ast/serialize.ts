@@ -2735,12 +2735,10 @@ function lookupCandidates(
 
   /*
    * `fb` is the first [closure] fallback (caller scope) a chain meets, where the
-   * next chain starts. A fallback chain can rejoin the parent (definition) chain
-   * at a shared ancestor, so a def a chain before it already collected must NOT
-   * be dispatched twice: from the second chain on, a def is added only on its
-   * first occurrence.
+   * next chain starts. [R20] The next chain is walked only when this one found
+   * no candidate and the gate lets the read reach the caller ({@link readsCaller}):
+   * the definition scope's `.k` wins over the caller's.
    */
-  let merge = false;
   let fb: Frame | null | undefined;
 
   /** Collect one frame's contribution. Pure bookkeeping — never awaits. */
@@ -2753,11 +2751,9 @@ function lookupCandidates(
       if (homes && !homes.has(d)) {
         homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
       }
-      if (!merge || !out.includes(d)) {
-        out.push(d);
-      }
+      out.push(d);
     }
-    if (f.fallback && !fb) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   };
@@ -2771,12 +2767,11 @@ function lookupCandidates(
   const walk = (from: Frame | null | undefined): MaybePromise<MixinDefinition[]> => {
     for (let f = from; ; f = f.parent) {
       if (!f) {
-        if (!fb) {
+        if (!fb || out.length > 0) {
           return out;
         }
         f = fb;
         fb = undefined;
-        merge = true;
       }
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
@@ -3252,20 +3247,20 @@ function findPathCandidates(frame: Frame, call: MixinCall, e: Lane, homes: Map<M
   if (elements.length === 0) {
     return [];
   }
+  let fb: Frame | null | undefined;
   for (let f: Frame | null = frame; f; f = f.parent) {
     const out: MixinDefinition[] = [];
     findPathInScope(f, elements, homes, out, e);
     if (out.length) {
       return out;
     }
-    if (f.fallback) {
-      findPathInScope(f.fallback, elements, homes, out, e);
-      if (out.length) {
-        return out;
-      }
+    if (f.fallback && !fb && readsCaller(f, e)) {
+      fb = f.fallback;
     }
   }
-  return [];
+
+  /* [R20] the caller is reached only when the definition chain has no match. */
+  return fb ? findPathCandidates(fb, call, e, homes) : [];
 }
 
 /**
@@ -3311,16 +3306,18 @@ function parentExcludes(frame: Frame | null, rules: Statement[]): boolean {
   return false;
 }
 
-/*
- * [R16] The `&& (e === undefined || e.allowCallerScope || f.callerFallback !== true)`
- * guard on each `fallback` capture below is the hermetic caller-read gate: a plain
- * VARIABLE read skips a frame whose `fallback` is the ambient call site (a
- * `callerFallback` frame — mixin body / detached ruleset / value-lambda / dispatch
- * overlay) unless `allowCallerScope` restores the legacy Less dynamic caller-read.
- * Reads WITHOUT a `Lane` (the `lookupVar`/path/chain walks) keep traversing, so
- * `parentExcludes`, member access, and namespace descent are untouched. It is one
- * boolean sub-expression — no cost on the default path beyond that field read.
+/**
+ * [R16/R19/R20] The hermetic caller-read gate, the one place a NAME read (a
+ * variable or a mixin) decides whether it may continue from `f` into its
+ * `fallback`: a `callerFallback` frame's fallback is the ambient call site (mixin
+ * body / detached ruleset / value-lambda / dispatch overlay), and a read reaches
+ * it only under `allowCallerScope` (the legacy Less two-pass read). Reads WITHOUT
+ * a `Lane` (the `lookupVar`/path/chain walks) keep traversing, and so does
+ * `parentExcludes` (R8), so member access and namespace descent are untouched.
  */
+function readsCaller(f: Frame, e: Lane | undefined): boolean {
+  return e === undefined || e.allowCallerScope || f.callerFallback !== true;
+}
 
 /**
  * The nearest last-wins binding for `name` (top of the nearest non-empty stack).
@@ -3339,7 +3336,7 @@ function lookupLiveCell(frame: Frame | null, name: string, e?: Lane): BindingHit
         return { value: hit.value, frame: hit.valueFrame ?? f, evaluated: hit.evaluated };
       }
     }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }
@@ -3361,7 +3358,7 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
         }
       }
     }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }
@@ -3403,7 +3400,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
         }
       }
     }
-    if (f.fallback && !fb && (e === undefined || e.allowCallerScope || f.callerFallback !== true)) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }
@@ -3929,7 +3926,7 @@ function resolvePropRef(
         }
       }
     }
-    if (f.fallback && !fb && (e.allowCallerScope || f.callerFallback !== true)) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }

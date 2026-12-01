@@ -208,3 +208,72 @@ describe.each([true, false])('a more specific strict: false cancels plugin stric
     });
   });
 });
+
+/**
+ * Ledger R20 (owner 2026-12-01): a mixin name follows R19's two passes. A call
+ * looks in its definition scope first, and reaches a mixin defined where the
+ * body is called only under `allowCallerScope` (legacy and unset, or explicit
+ * `true`) and only when the definition scope has none of that name.
+ */
+describe.each([true, false])('Less caller-scope mixin names (R20), collapseNesting: %s', (collapseNesting) => {
+  const NOT_FOUND = { code: 'resolve/name-not-found' };
+  const V1 = '.y {\n  v: 1;\n}\n';
+  const DETACHED = '@dr: { .k(); };\n.y { .k() { v: 1; } @dr(); }\n';
+  const BODY = '.m() { .k(); }\n.y { .k() { v: 1; } .m(); }\n';
+  const less = (source: string, config?: Record<string, unknown>) => compiler(collapseNesting).renderString(source, {
+    extension: '.less',
+    ...(config === undefined ? {} : { config })
+  });
+
+  describe.each([['a detached ruleset', DETACHED], ['a mixin body', BODY]])('%s', (_name, source) => {
+    it('legacy, unset: reaches the caller\'s mixin', async () => {
+      await expect(less(source)).resolves.toBe(V1);
+    });
+
+    it('modern, unset: does not reach the caller\'s mixin', async () => {
+      await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject(NOT_FOUND);
+    });
+
+    it('modern, explicit true: reaches the caller\'s mixin', async () => {
+      await expect(less(`@use "#less";\n${source}`, { compile: { allowCallerScope: true } })).resolves.toBe(V1);
+    });
+
+    it('legacy, explicit false: does not reach the caller\'s mixin', async () => {
+      await expect(less(source, { compile: { allowCallerScope: false } })).rejects.toMatchObject(NOT_FOUND);
+    });
+
+    it('legacy, strict: does not reach the caller\'s mixin', async () => {
+      await expect(less(source, { compile: { strict: true } })).rejects.toMatchObject(NOT_FOUND);
+    });
+
+    it('legacy, unset: a definition-scope mixin wins over the caller\'s', async () => {
+      await expect(less(`.k() { v: 0; }\n${source}`)).resolves.toBe('.y {\n  v: 0;\n}\n');
+    });
+  });
+
+  const LOOKUP = '@dr: { w: .k()[@r]; };\n.y { .k() { @r: 1; } @dr(); }\n';
+
+  it('legacy, unset: a value lookup .k()[@r] reaches the caller\'s mixin', async () => {
+    await expect(less(LOOKUP)).resolves.toBe('.y {\n  w: 1;\n}\n');
+  });
+
+  it('modern, unset: a value lookup .k()[@r] does not reach the caller\'s mixin', async () => {
+    await expect(less(`@use "#less";\n${LOOKUP}`)).rejects.toMatchObject(NOT_FOUND);
+  });
+});
+
+describe.each([true, false])('.scss mixin names are hermetic when unset (R20), collapseNesting: %s', (collapseNesting) => {
+  const SCSS = '@mixin m { @include k; }\n.y { @mixin k { v: 1; } @include m; }\n';
+  const scss = (config?: Record<string, unknown>) => new Compiler({ output: { collapseNesting } }).renderString(SCSS, {
+    extension: '.scss',
+    ...(config === undefined ? {} : { config })
+  });
+
+  it('unset: an @include in a mixin body does not reach the caller\'s mixin', async () => {
+    await expect(scss()).rejects.toMatchObject({ code: 'resolve/name-not-found' });
+  });
+
+  it('explicit true: it does', async () => {
+    await expect(scss({ language: { scss: { allowCallerScope: true } } })).resolves.toBe('.y {\n  v: 1;\n}\n');
+  });
+});
