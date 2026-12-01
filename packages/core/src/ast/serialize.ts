@@ -1087,9 +1087,12 @@ export interface Frame {
    * then kept current as imports and mixin calls publish into it
    * ({@link addPathHeads}): the first atoms of its own, imported and published
    * plain ruleset and mixin heads, and each interpolated head with the frame it
-   * resolves in, resolved per lookup.
+   * resolves in. An interpolated head that reads only scoped variables (Less
+   * `@{x}`, last-wins over its frame) resolves once, at the first lookup its
+   * atoms do not answer, and its first atom joins `atoms`; one that reads a live
+   * binding (`.jess` `${$x}`) or computes resolves at every such lookup.
    */
-  pathHeads: { readonly atoms: Set<string>; readonly interp: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }> } | undefined;
+  pathHeads: { readonly atoms: Set<string>; interp: Array<{ readonly branch: SelectorBranch; readonly frame: Frame; readonly scoped: boolean }> } | undefined;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -2757,8 +2760,7 @@ function lookupCandidates(
     for (let f = chainFrame(from, pass, out, e); f; f = chainFrame(f.parent, pass, out, e)) {
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
-        const at = f;
-        return ready.then(() => walk(at));
+        return ready.then(() => walk(f)); // `f` is this iteration's own binding
       }
       for (const d of frameCandidatesInOrder(f, name, e)) {
         /*
@@ -2887,20 +2889,25 @@ function pushSplitLeafAtoms(text: string, out: string[]): void {
 
 /**
  * [mixin-match] File statement `s`'s heads in a frame's path heads
- * ({@link Frame.pathHeads}): a plain head's first atom, and an interpolated head
- * with `resolveIn`, the frame its interpolation resolves in.
+ * ({@link Frame.pathHeads}), returned: a plain head's first atom, and an
+ * interpolated head with `resolveIn`, the frame its interpolation resolves in,
+ * and whether it reads only scoped variables (it then resolves once).
  */
-function addPathHeads(heads: Frame['pathHeads'], s: Statement, resolveIn: Frame): void {
-  if (s.type === 'MixinDefinition') {
-    heads?.atoms.add(pushLeafAtoms(s.name, [])[0] ?? '');
-  }
-  for (const c of heads && s.type === 'Ruleset' ? s.selector.selectors : []) {
-    if (selectorBranchHasInterp(c)) {
-      heads!.interp.push({ branch: c, frame: resolveIn });
-    } else {
-      heads!.atoms.add(selectorBranchAtoms(c)[0] ?? '');
+function addPathHeads(heads: Frame['pathHeads'], s: Statement, resolveIn: Frame): Frame['pathHeads'] {
+  if (heads && s.type === 'MixinDefinition') {
+    heads.atoms.add(pushLeafAtoms(s.name, [])[0] ?? '');
+  } else if (heads && s.type === 'Ruleset') {
+    for (const c of s.selector.selectors) {
+      if (selectorBranchHasInterp(c)) {
+        heads.interp.push({ branch: c, frame: resolveIn, scoped: selectorBranchTerms(c).every(t => termTokens(t).every(sim => (sim.type === 'PseudoSelector'
+          ? !pseudoHasInterp(sim)
+          : sim.interp?.parts.every(part => 'lit' in part || (part.ref.type === 'Lookup' && part.ref.scope === 'scoped' && part.ref.kind === 'var')) ?? true))) });
+      } else {
+        heads.atoms.add(selectorBranchAtoms(c)[0] ?? '');
+      }
     }
   }
+  return heads;
 }
 
 function complexTerms(c: ComplexSelector): SelectorTerm[] {
@@ -3284,13 +3291,16 @@ function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, ho
      * heads costs about one scan.
      */
     const imported = f.activation?.importedCallables ?? f.activation?.importedRules;
-    if (f.pathHeads === undefined && (f.statements?.length ?? 0) + (imported?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8) {
-      const heads = f.pathHeads = { atoms: new Set<string>(), interp: [] };
-      [...f.statements ?? [], ...imported ?? []].forEach(s => addPathHeads(heads, s, f));
-      f.activation?.publishedRules?.forEach(placed => addPathHeads(heads, placed.rule, placed.frame.parent ?? f));
+    const heads = f.pathHeads ??= (f.statements?.length ?? 0) + (imported?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8
+      ? (f.activation?.publishedRules ?? []).reduce<Frame['pathHeads']>((built, placed) => addPathHeads(built, placed.rule, placed.frame.parent ?? f),
+          [...f.statements ?? [], ...imported ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), interp: [] }))
+      : undefined;
+
+    /* A scoped interpolated head resolves once, at the first lookup its frame's atoms do not answer. */
+    if (heads && !heads.atoms.has(first) && heads.interp.length > 0) {
+      heads.interp = heads.interp.filter(h => !h.scoped || !heads.atoms.add(resolvedBranchAtoms(h.branch, h.frame, e)[0] ?? ''));
     }
-    if (!f.pathHeads || f.pathHeads.atoms.has(first)
-      || (f.pathHeads.interp.length > 0 && f.pathHeads.interp.some(h => resolvedBranchAtoms(h.branch, h.frame, e)[0] === first))) {
+    if (!heads || heads.atoms.has(first) || (heads.interp.length > 0 && heads.interp.some(h => resolvedBranchAtoms(h.branch, h.frame, e)[0] === first))) {
       findPathInScope(f, elements, homes, out, e);
     }
   }

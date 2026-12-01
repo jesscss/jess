@@ -339,6 +339,13 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n.a {\n  v: g;\n}\n${out('def')}`);
   });
 
+  /* A `.jess` head reads a live binding, so it is resolved at each lookup, not once. */
+  it('a .jess namespaced call past a large frame whose interpolated head reads a live binding', async () => {
+    const source = `$n: a;\n${filler}\n#h-\${n} { .k() { v: def; } }\n.y { $ > #h-a > .k(); }\n$n: b;\n.w { $ > #h-b > .k(); }\n`;
+    await expect(compiler(collapseNesting).renderString(source, { extension: '.jess' }))
+      .resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('def')}.w {\n  v: def;\n}\n`);
+  });
+
   it('a namespaced call past a large frame whose head is imported', async () => {
     const directory = project(
       ['lib.less', '#h { .k() { v: lib; } }\n'],
