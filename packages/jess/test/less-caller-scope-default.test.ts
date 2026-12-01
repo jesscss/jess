@@ -355,6 +355,20 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
       .resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('lib')}`);
   });
 
+  /*
+   * A scoped interpolated head resolved at an earlier lookup is resolved again
+   * once a variable is published after it.
+   */
+  const vars = Array.from({ length: 10 }, (_, i) => `@g${i}: ${i};`).join(' ');
+  it.each([
+    ['LK4 an import into the frame', '@x: zz;\n#other { .k() {} }\n', `.y { ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
+    ['LK4x an import over the frame\'s own variable', '#other { .k() {} }\n', `.y { @x: zz; ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
+    ['LK4m an import into a mixin body', '@x: zz;\n#other { .k() {} }\n', `.m() { ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n.y { .m(); }\n`]
+  ] as const)('a namespaced call through an interpolated head after a variable is published: %s', async (_name, prelude, body) => {
+    const directory = project(['vars.less', '@x: ns;\n'], ['entry.less', `${prelude}${body}`]);
+    await expect(compiler(collapseNesting).render(path.join(directory, 'entry.less'))).resolves.toBe(out('1'));
+  });
+
   /* A chain whose candidates all fail their guards emits nothing, whatever the caller chain lacks. */
   it.each([
     ['N1 one guarded candidate', '.m(@a) { .h() when (@a = 1) { x: 1; } .h(); }\n.y { .m(2); }\n', ''],

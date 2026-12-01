@@ -1088,11 +1088,18 @@ export interface Frame {
    * ({@link addPathHeads}): the first atoms of its own, imported and published
    * plain ruleset and mixin heads, and each interpolated head with the frame it
    * resolves in. An interpolated head that reads only scoped variables (Less
-   * `@{x}`, last-wins over its frame) resolves once, at the first lookup its
-   * atoms do not answer, and its first atom joins `atoms`; one that reads a live
-   * binding (`.jess` `${$x}`) or computes resolves at every such lookup.
+   * `@{x}`) is in `scoped`: it resolves at the first lookup the plain `atoms` do
+   * not answer, and again after any variable is published
+   * ({@link variableGeneration}); its first atom is in `resolved`. One that reads
+   * a live binding (`.jess` `${n}`) or computes is in `live`: a frame that has
+   * one is scanned at every such lookup.
    */
-  pathHeads: { readonly atoms: Set<string>; interp: Array<{ readonly branch: SelectorBranch; readonly frame: Frame; readonly scoped: boolean }> } | undefined;
+  pathHeads: {
+    readonly atoms: Set<string>;
+    readonly scoped: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }>;
+    readonly live: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }>;
+    resolved?: { readonly generation: number; done: number; readonly atoms: Set<string> };
+  } | undefined;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -2489,6 +2496,15 @@ function publishImportedMixinDefinition(
   }
 }
 
+/**
+ * [mixin-match] Bumped whenever a variable is published into a frame after the
+ * frame was built (an import, a composed module, a JS module value), so a path
+ * head resolved from a scoped variable before then is resolved again
+ * ({@link Frame.pathHeads}). One counter for the whole process: a bump from
+ * another render only costs a re-resolution.
+ */
+let variableGeneration = 0;
+
 /** Publish an imported declaration into the current frame's existing scoped
  * index. `rank` splices it at its `@import`'s source position, so a later local
  * declaration of the same name still wins the backward scoped read.
@@ -2507,6 +2523,7 @@ function publishImportedVariableDeclaration(
   declaration: VariableDeclaration,
   rank: SourceRank | null = null
 ): void {
+  variableGeneration++;
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
@@ -2799,9 +2816,8 @@ interface CallerPass {
 function callerPass(pass: Frame | CallerPass, elements: string[] | null, e: Lane): CallerPass | null {
   const caller = 'walked' in pass ? pass : { from: pass, walked: new Set<Frame>(), elements };
   let next: Frame | null = null;
-  for (let f: Frame | null = caller.from; f; f = f.parent) {
+  for (let f: Frame | null = caller.from; f; caller.walked.add(f), f = f.parent) {
     next ??= f.fallback && readsCaller(f, e) ? f.fallback : null;
-    caller.walked.add(f);
   }
   return next === null || caller.walked.has(next) ? null : (caller.from = next, caller);
 }
@@ -2898,12 +2914,15 @@ function addPathHeads(heads: Frame['pathHeads'], s: Statement, resolveIn: Frame)
     heads.atoms.add(pushLeafAtoms(s.name, [])[0] ?? '');
   } else if (heads && s.type === 'Ruleset') {
     for (const c of s.selector.selectors) {
-      if (selectorBranchHasInterp(c)) {
-        heads.interp.push({ branch: c, frame: resolveIn, scoped: selectorBranchTerms(c).every(t => termTokens(t).every(sim => (sim.type === 'PseudoSelector'
-          ? !pseudoHasInterp(sim)
-          : sim.interp?.parts.every(part => 'lit' in part || (part.ref.type === 'Lookup' && part.ref.scope === 'scoped' && part.ref.kind === 'var')) ?? true))) });
-      } else {
+      if (!selectorBranchHasInterp(c)) {
         heads.atoms.add(selectorBranchAtoms(c)[0] ?? '');
+      } else {
+        /* an interpolated head by the store it reads ({@link Frame.pathHeads}) */
+        (selectorBranchTerms(c).every(t => termTokens(t).every(sim => (sim.type === 'PseudoSelector'
+          ? !pseudoHasInterp(sim)
+          : sim.interp?.parts.every(part => 'lit' in part || (part.ref.type === 'Lookup' && part.ref.scope === 'scoped' && part.ref.kind === 'var')) ?? true)))
+          ? heads.scoped
+          : heads.live).push({ branch: c, frame: resolveIn });
       }
     }
   }
@@ -3290,17 +3309,28 @@ function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, ho
      * ponytail: a frame of 8 heads or fewer is scanned directly, as building its
      * heads costs about one scan.
      */
-    const imported = f.activation?.importedCallables ?? f.activation?.importedRules;
-    const heads = f.pathHeads ??= (f.statements?.length ?? 0) + (imported?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8
+    const heads = f.pathHeads ??= (f.statements?.length ?? 0) + ((f.activation?.importedCallables ?? f.activation?.importedRules)?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8
       ? (f.activation?.publishedRules ?? []).reduce<Frame['pathHeads']>((built, placed) => addPathHeads(built, placed.rule, placed.frame.parent ?? f),
-          [...f.statements ?? [], ...imported ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), interp: [] }))
+          [...f.statements ?? [], ...f.activation?.importedCallables ?? f.activation?.importedRules ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), scoped: [], live: [] }))
       : undefined;
 
-    /* A scoped interpolated head resolves once, at the first lookup its frame's atoms do not answer. */
-    if (heads && !heads.atoms.has(first) && heads.interp.length > 0) {
-      heads.interp = heads.interp.filter(h => !h.scoped || !heads.atoms.add(resolvedBranchAtoms(h.branch, h.frame, e)[0] ?? ''));
+    /*
+     * A scoped interpolated head resolves at the first lookup the plain heads do
+     * not answer, each one once per variable generation: a head added since is
+     * resolved on its own, and all are again once a variable has been published.
+     */
+    if (heads && !heads.atoms.has(first) && heads.scoped.length > 0) {
+      for (
+        const at = heads.resolved?.generation === variableGeneration ? heads.resolved : (heads.resolved = { generation: variableGeneration, done: 0, atoms: new Set<string>() });
+        at.done < heads.scoped.length;
+        at.done++
+      ) {
+        at.atoms.add(resolvedBranchAtoms(heads.scoped[at.done]!.branch, heads.scoped[at.done]!.frame, e)[0] ?? '');
+      }
     }
-    if (!heads || heads.atoms.has(first) || (heads.interp.length > 0 && heads.interp.some(h => resolvedBranchAtoms(h.branch, h.frame, e)[0] === first))) {
+
+    /* a frame with a live interpolated head is scanned, which resolves each head once */
+    if (!heads || heads.atoms.has(first) || heads.resolved?.atoms.has(first) || heads.live.length > 0) {
       findPathInScope(f, elements, homes, out, e);
     }
   }
@@ -17461,7 +17491,6 @@ function expandCall(
    * (ledger R16). The path finder records the descended
    * definition scope; a bare `.m()` may resolve a def in an ANCESTOR frame.
    */
-  const namespaced = call.path.length > 0;
   const homes = new Map<MixinDefinition, Frame>();
 
   const leaves = inline?.leaves ?? at.group;
@@ -17515,7 +17544,7 @@ function expandCall(
           /* [extend/dynamic] Each call places its body's rules apart (see Frame.extendPlacement). */
           callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
           callFrame.importScope = importScopeOf(frame);
-          calledFrom(callFrame, namespaced ? homeFrame : frame, depth);
+          calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
             recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
