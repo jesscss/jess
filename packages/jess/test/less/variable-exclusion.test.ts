@@ -70,6 +70,12 @@ describe('a declaration is excluded from its own lookup', () => {
     ['a member that reads itself', '@m: { k: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['two members that read each other', '@m: { k: @m[j]; j: @m[k]; }; .x { v: @m[k]; }', '.less', 'k'],
     ['a ruleset that calls itself', '@dr: { @dr(); }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in @media', '@dr: { @media screen { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in a nested rule', '@dr: { .in { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in a nested selector', '@dr: { &:hover { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in an unknown at-rule', '@dr: { @foo { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset that calls itself in an unknown block at-rule', '@dr: { @for $i from 1 to 2 { @dr(); } }; .x { @dr(); }', '.less', '@dr'],
+    ['a ruleset a mixin declares that calls itself in an unknown at-rule', '.m() { @dr: { @foo { @dr(); } }; @dr(); } .x { .m(); }', '.less', '@dr'],
     ['a .jess member that reads its own map', '$m: #{ k: $m.k; }\n.x { v: $m.k; }', '.jess', '"m"'],
     ['a member that reads itself through a variable', '@m: { k: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k'],
     ['two members that read each other through a variable', '@m: { k: @m[j]; j: @m[k]; }; @y: @m[k]; .x { v: @y; }', '.less', 'k']
@@ -111,8 +117,12 @@ describe('a binding is excluded in its own activation only', () => {
     ['passes arguments to @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) using ($k) { w: $k; @content($k + 1); } } @else { @content(0); } }\n.x { @include r(1) using ($k) { v: $k; } }', '.scss', '.x {\n  w: 0;\n  v: 1;\n}\n'],
     ['reads a self-reading variable while its outer activation evaluates it', '@x: 10;\n.m(@d) when (@d > 0) { @x: @x + .m(@d - 1)[r]; r: @x; }\n.m(0) { r: 1; }\n.a { v: .m(2)[r]; }', '.less', '.a {\n  v: 21;\n}\n'],
     ['calls a ruleset that wraps the one passed into a recursive mixin', '.r(@n, @dr) when (@n > 0) { .r(@n - 1, { @dr(); }); } .r(0, @dr) { @dr(); } .x { .r(2, { color: red; }); }', '.less', '.x {\n  color: red;\n}\n'],
+    ['calls a ruleset each activation of a recursive mixin wraps around its argument', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(2, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
+    ['calls a ruleset wrapped three times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(3, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
+    ['calls a ruleset wrapped ten times by a recursive mixin', '.r(@n, @d) when (@n > 0) { @e: { @d(); }; .r(@n - 1, @e); } .r(0, @d) { @d(); } .x { .r(10, { v: done; }); }', '.less', '.x {\n  v: done;\n}\n'],
     ['calls a ruleset a recursive mixin declares', '.m(@n) when (@n > 0) { @dr: { v: @n; .m(@n - 1); }; @dr(); } .x { .m(2); }', '.less', '.x {\n  v: 2;\n  v: 1;\n}\n'],
-    ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n']
+    ['forwards @content through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { @content; } } @else { @content; } } .x { @include r(2) { color: red; } }', '.scss', '.x {\n  color: red;\n}\n'],
+    ['reads each activation\'s parameter in @content forwarded through a recursive mixin', '@mixin r($n) { @if $n > 0 { @include r($n - 1) { w: $n; @content; } } @else { @content; } } .x { @include r(2) { v: end; } }', '.scss', '.x {\n  w: 1;\n  w: 2;\n  v: end;\n}\n']
   ] as const)('%s', async (_label, source, extension, css) => {
     await expect(render(source, extension)).resolves.toBe(css);
   });
@@ -155,5 +165,139 @@ describe('a value call that calls itself without progress is a runaway', () => {
     ['a .jess function recursing on a map argument', '$f: @($m, $n) > { $r: $m.k; $if ($n > 0) { $r: $f(#{k: $($m.k + 1)}, $($n - 1)); } result: $r; }\n.x { v: $f(#{k: 0}, 3); }', '.jess', '.x {\n  v: 3;\n}\n']
   ] as const)('still recurses through %s', async (_label, source, extension, css) => {
     await expect(render(source, extension)).resolves.toBe(css);
+  });
+});
+
+/*
+ * A ruleset is bound in the activation it was written in. A literal argument
+ * closes over the call that wrote it, so each recursive activation's `@n` is
+ * its own (ledger R4, R8(c)); a ruleset body reads its definition scope and
+ * its params, never a call site (R16). Nested output is a projection choice,
+ * so what a body resolves to, and where a runaway in it is raised, is the same
+ * in either projection (V19).
+ */
+describe('a ruleset resolves where it was written, in either projection', () => {
+  const renderIn = (collapseNesting: boolean, source: string): Promise<string> =>
+    new Compiler({ output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' });
+
+  it.each([
+    ['reads the activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; }); } .r(0, @d) { @d(); } .x { .r(2, { w: end; }); }', '.x {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a literal argument', '.r(@n, @d) when (@n > 0) { .r(@n - 1, { v: @n; @d(); }); } .r(0, @d) { @d(); } .x { .r(3, { w: end; }); }', '.x {\n  v: 1;\n  v: 2;\n  v: 3;\n  w: end;\n}\n'],
+    ['reads where a forwarded literal was written', '.n(@d) { @d(); } .m(@d) { .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a forwarded literal was written, not the forwarding mixin', '.n(@d) { @d(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded twice was written', '.o(@d) { @x: 4; @d(); } .n(@d) { @x: 3; .o(@d); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a forwarded literal', '.n(@d) { @d(); } .m(@d) { .n(@d); } .w(@k) { .m({ v: @k; }); } .y { .w(1); .w(2); }', '.y {\n  v: 1;\n  v: 2;\n}\n'],
+    ['reads each loop activation that wrote a forwarded literal', '.loop(@i) when (@i > 0) { .a({ v: @i; }); .loop(@i - 1); } .a(@d) { .b(@d); } .b(@d) { @d(); } .x { .loop(3); }', '.x {\n  v: 3;\n  v: 2;\n  v: 1;\n}\n'],
+    ['reads a forwarded literal and one the forwarding mixin wrote, each where written', '.n(@a, @b) { @a(); @b(); } .m(@d, @k) { .n(@d, { u: @k; }); } .y { @x: 1; .m({ v: @x; }, 5); }', '.y {\n  v: 1;\n  u: 5;\n}\n'],
+    ['reads where a literal forwarded through a namespace was written', '#ns { .n(@d) { @d(); } } .m(@d) { @x: 2; #ns.n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded through a mixin alias was written', '.n(@d) { @d(); } .m(@d) { @x: 2; @b: .n; @b(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded to an !important call was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .n(@d) !important; } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1 !important;\n}\n'],
+    ['reads a member of a forwarded literal where it was written', '.n(@d) { v: @d[k]; } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ k: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads a forwarded declared ruleset where it was declared', '@x: 0; @dr: { v: @x; }; .n(@d) { @x: 3; @d(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m(@dr); }', '.y {\n  v: 0;\n}\n'],
+    ['reads each activation that wrote a literal passed on in another argument', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(2, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
+    ['reads each activation that wrote a literal passed on in another argument, three deep', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(3, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
+    ['reads each activation that wrote a literal passed on in another argument, then forwarded', '.r(@n, @a, @b) when (@n > 0) { .r(@n - 1, { v: @n; }, @a); } .r(0, @a, @b) { .n(@a, @b); } .n(@p, @q) { @p(); @q(); } .x { .r(2, { v: i; }, { v: j; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
+    ['reads a forwarded literal and one written in the forwarding mixin, passed by name', '.n(@a, @b) { @a(); @b(); } .m(@d, @k) { @x: 2; .n(@b: @d, @a: { u: @x; }); } .y { @x: 1; .m({ v: @x; }, 5); }', '.y {\n  u: 2;\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded after a pattern argument was written', '.n(dark, @a) { @a(); } .m(@d) { @x: 2; .n(dark, @d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded before a rest argument was written', '.n(@a, @rest...) { @a(); } .m(@d, @e) { @x: 2; .n(@d, @e); } .y { @x: 1; .m({ v: @x; }, { w: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads each activation that wrote a literal its arguments swap by name', '.r(@n, @p, @q) when (@n > 0) { .r(@n - 1, @q: @p, @p: { v: @n; }); } .r(0, @p, @q) { @p(); u: sep; @q(); } .y { .r(2, { a: 1; }, { b: 1; }); }', '.y {\n  v: 1;\n  u: sep;\n  v: 2;\n}\n'],
+    ['reads each activation that wrote a literal its arguments swap in order', '.r(@n, @p, @q) when (@n > 0) { .r(@n - 1, { v: @n; @q(); }, @p); } .r(0, @p, @q) { @p(); u: sep; @q(); } .y { .r(2, { a: 1; }, { b: 1; }); }', '.y {\n  v: 1;\n  a: 1;\n  u: sep;\n  v: 2;\n  b: 1;\n}\n']
+  ] as const)('%s', async (_label, source, css) => {
+    await expect(renderIn(true, source)).resolves.toBe(css);
+    await expect(renderIn(false, source)).resolves.toBe(css);
+  });
+
+  it.each([
+    ['a free variable bound only at the call site', '@dr: { v: @x; }; .m(@d) { @x: 2; @d(); } .y { @x: 1; .m(@dr); }', 'resolve/name-not-found', 1, 11],
+    ['a member of the ruleset read inside its nested rule', '@dr: { k: 1; .in { v: @dr[k]; } }; .x { @dr(); }', 'resolve/name-not-found', 1, 23],
+    ['an alias of the ruleset called inside its nested rule', '@dr: { .in { @al(); } }; @al: @dr; .x { @dr(); }', 'eval/type-mismatch', 1, 14],
+    ['a mixin a ruleset it declares calls from a nested rule', '.m() { @dr: { .in { .m(); } }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 21],
+    ['a mixin a ruleset it declares calls from a nested at-rule', '.m() { @dr: { @foo { .m(); } }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 22],
+    ['a mixin a ruleset it declares calls', '.m() { @dr: { .m(); }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 15],
+    ['a ruleset member that calls its mixin from a nested rule', '.m() { @d: { .x { @e: .m()[@d]; @e(); } }; } .y { @f: .m()[@d]; @f(); }', 'eval/mixin-recursion-limit', 1, 23],
+    ['a ruleset forwarded to a mixin it calls, read in its own body', '.m(@d) { .in { @d(); } } @dr: { .m(@dr); }; .x { .m(@dr); }', 'resolve/name-not-found', 1, 36]
+  ] as const)('raises %s at the same place', async (_label, source, code, line, column) => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(collapseNesting, source)).rejects.toThrowError(expect.objectContaining({ code, line, column }));
+    }
+  });
+
+  it.each([
+    ['tests the ruleset inside its nested rule', '@dr: { .in { v: isruleset(@dr); } }; .x { @dr(); }', '.x .in {\n  v: false;\n}\n', '.x {\n  .in {\n    v: false;\n  }\n}\n'],
+    ['calls the outer ruleset of its name inside its nested rule', '@dr: { c: outer; }; .w { @dr: { .in { @dr(); } }; @dr(); }', '.w .in {\n  c: outer;\n}\n', '.w {\n  .in {\n    c: outer;\n  }\n}\n'],
+    ['reads where a forwarded literal was written, called in a nested rule', '.n(@d) { .in { @d(); } } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n'],
+    ['reads where a literal forwarded from a nested rule was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .in { .n(@d); } } .y { @x: 1; .m({ v: @x; }); }', '.y .in {\n  v: 1;\n}\n', '.y {\n  .in {\n    v: 1;\n  }\n}\n'],
+    ['reads where a literal forwarded in two arguments was written', '.n(@a, @b) { @a(); @b(); } .m(@d) { @x: 2; .n(@d, @d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n', '.y {\n  v: 1;\n  v: 1;\n}\n'],
+    ['reads where a literal forwarded to two matching mixins was written, under either param name', '.n(@a) { u: a; @a(); } .n(@b) { u: b; @b(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  u: a;\n  u: b;\n  v: 1;\n}\n', '.y {\n  u: a;\n  v: 1;\n  u: b;\n  v: 1;\n}\n']
+  ] as const)('%s', async (_label, source, collapsed, nested) => {
+    await expect(renderIn(true, source)).resolves.toBe(collapsed);
+    await expect(renderIn(false, source)).resolves.toBe(nested);
+  });
+
+  /*
+   * Two mixins that call each other from nested rules run away in either
+   * projection. Which of the two calls is the innermost when the native stack
+   * runs out depends on the stack size and on the projection, so only the code
+   * and the line are pinned.
+   */
+  it('raises two mixins calling each other from nested rules as a runaway', async () => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(collapseNesting, '.a() { .in { .b(); } } .b() { .in { .a(); } } .x { .a(); }')).rejects.toThrowError(expect.objectContaining({ code: 'eval/mixin-recursion-limit', line: 1 }));
+    }
+  });
+});
+
+/*
+ * A param default is written in the definition, so a ruleset default resolves
+ * its free variables where a plain default does: the definition scope plus the
+ * params (ledger R16). In hermetic mode (`allowCallerScope: false`) that is all
+ * it reads, never the body's own declarations. The legacy second pass
+ * (`allowCallerScope: true`) runs only when the definition chain has no binding,
+ * and it reads from where each was evaluated: a plain default is a value, read
+ * from the mixin's caller; a ruleset default is a detached ruleset, read from
+ * where it is called, the body. A ruleset passed at the call site, or reached
+ * through a default that names it, keeps the frame it was written in.
+ */
+describe('a ruleset param default resolves where a plain default does', () => {
+  const renderIn = (allowCallerScope: boolean, collapseNesting: boolean, source: string): Promise<string> =>
+    new Compiler({ compile: { allowCallerScope }, output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' });
+
+  it.each([
+    ['a plain default reads the definition scope', '@x: 0; .m(@a: @x) { v: @a; } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a plain default does not read the body', '@x: 0; .m(@a: @x) { @x: 2; v: @a; } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default reads the definition scope', '@x: 0; .m(@d: { v: @x; }) { @d(); } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default does not read the body', '@x: 0; .m(@d: { v: @x; }) { @x: 2; @d(); } .y { @x: 1; .m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a ruleset default reads an earlier param', '.m(@a: 5; @d: { v: @a; }) { @d(); } .y { @a: 1; .m(); }', '.y {\n  v: 5;\n}\n'],
+    ['a ruleset default under a namespace reads the namespace', '#ns { @x: 0; .m(@d: { v: @x; }) { @d(); } } .y { @x: 1; #ns.m(); }', '.y {\n  v: 0;\n}\n'],
+    ['a passed ruleset reads the caller', '@x: 0; .m(@d) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a plain default naming a passed ruleset reads the caller', '@x: 0; .m(@e; @a: @e) { @a(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a passed ruleset reads the caller', '@x: 0; .m(@e; @d: { @e(); }) { @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a ruleset passed by name reads the caller', '@x: 0; .m(@e: {}; @d: { @e(); }) { @d(); } .y { @x: 1; .m(@e: { v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a ruleset default calling a passed ruleset reads the caller, not the body', '@x: 0; .m(@e; @d: { @e(); }) { @x: 2; @d(); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['a default naming a ruleset reads where the ruleset was written', '#ns { @x: 0; @r: { v: @x; }; .m(@d: @r) { @d(); } } .y { @x: 1; #ns.m(); }', '.y {\n  v: 0;\n}\n']
+  ] as const)('%s, legacy and hermetic', async (_label, source, css) => {
+    for (const allowCallerScope of [true, false]) {
+      for (const collapseNesting of [true, false]) {
+        await expect(renderIn(allowCallerScope, collapseNesting, source)).resolves.toBe(css);
+      }
+    }
+  });
+
+  it.each([
+    ['a plain default', '.m(@a: @x) { v: @a; } .y { @x: 1; .m(); }'],
+    ['a ruleset default', '.m(@d: { v: @x; }) { @d(); } .y { @x: 1; .m(); }']
+  ] as const)('%s with no definition binding reads the caller when legacy, and is unbound when hermetic', async (_label, source) => {
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 1;\n}\n');
+      await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
+    }
+  });
+
+  it('a ruleset default with no definition binding reads the body that calls it when legacy, and is unbound when hermetic', async () => {
+    const source = '.m(@d: { v: @x; }) { @x: 2; @d(); } .y { @x: 1; .m(); }';
+    for (const collapseNesting of [true, false]) {
+      await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 2;\n}\n');
+      await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
+    }
   });
 });

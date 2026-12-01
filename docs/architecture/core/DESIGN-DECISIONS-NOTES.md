@@ -548,3 +548,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   derived property's result is not written as text. Pinned in
   `packages/fns/src/__tests__/lightness-body.test.ts` and
   `packages/rollup-plugin-jess/test/index.test.ts`.
+
+## R16
+
+- 2026-11-30 — orchestrator reading, not the owner's words: a mixin parameter's ruleset default closes over the frame it was taken in (a literal over the definition overlay of the params bound before it, a default naming a variable over the frame that binds it), so it resolves free variables as a plain default does and sees only the params before it. Its legacy (`allowCallerScope`) second pass reads where the block is called, the mixin body, as any detached ruleset called from a body does; a plain default is a value, so its second pass is the mixin's caller. Pins: `packages/jess/test/less/variable-exclusion.test.ts` ("legacy and hermetic").
