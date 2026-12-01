@@ -324,6 +324,33 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out(v)}`);
   });
 
+  it('a namespaced call past a large frame whose head is published by a mixin call', async () => {
+    const source = `.pub() { #h { .k() { v: def; } } }\n.pub();\n${filler}\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`;
+    await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('def')}`);
+  });
+
+  it('a namespaced call past a large frame whose head is imported', async () => {
+    const directory = project(
+      ['lib.less', '#h { .k() { v: lib; } }\n'],
+      ['entry.less', `@import "lib.less";\n${filler}\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`]
+    );
+    await expect(compiler(collapseNesting).render(path.join(directory, 'entry.less')))
+      .resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out('lib')}`);
+  });
+
+  /* A chain whose candidates all fail their guards emits nothing, whatever the caller chain lacks. */
+  it.each([
+    ['N1 one guarded candidate', '.m(@a) { .h() when (@a = 1) { x: 1; } .h(); }\n.y { .m(2); }\n', ''],
+    ['N1b two guarded candidates', '.m(@a) { .h() when (@a = 1) { x: 1; } .h() when (@a = 2) { x: 2; } .h(); }\n.y { .m(3); }\n.z { .m(2); }\n', '.z {\n  x: 2;\n}\n'],
+    ['N1c a namespaced call', '#ns { .h() when (false) { x: 1; } }\n.y { #ns.h(); }\n', ''],
+    ['N1g a guard pair, neither matching', '.m(@a) { .h() when (@a = 1) { x: 1; } .h() when (@a = 2) { x: 2; } .h(); }\n.y { .m(3); }\n', ''],
+    ['N1h a guarded ruleset', '.r when (false) { x: 1; }\n.y { .r(); }\n', ''],
+    ['M5 a detached ruleset called from a mixin', '@dr: { .h() when (false) { x: 1; } .h(); };\n.m() { @dr(); }\n.y { .m(); }\n', '']
+  ] as const)('legacy, unset and explicit true: %s', async (_name, source, expected) => {
+    await expect(less(source)).resolves.toBe(expected);
+    await expect(less(source, { compile: { allowCallerScope: true } })).resolves.toBe(expected);
+  });
+
   const ARITY = rows[1][1];
   it.each([
     ['modern', `@use "#less";\n${ARITY}`, undefined],

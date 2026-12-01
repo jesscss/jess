@@ -1082,11 +1082,15 @@ export interface Frame {
   orderedMixins: OrderedMixinIndex | null | undefined;
 
   /*
-   * [mixin-match] The first atom of each own ruleset and mixin head, lazily built
-   * once by the first namespaced lookup that reaches the frame
-   * ({@link findPathCandidates}); `false` when a head is interpolated.
+   * [mixin-match] The first atoms a namespaced path can start with in this frame
+   * ({@link findPathCandidates}): those of its own, imported and published
+   * ruleset and mixin heads, rebuilt only when the imported or published lists
+   * grow (`count` is the number of heads they were built from). `atoms` is `null`
+   * when a published head is interpolated (the frame is always scanned); the
+   * frame's own and imported interpolated rulesets are kept in `interp` and
+   * resolved per lookup.
    */
-  pathHeads: Set<string> | false | undefined;
+  pathHeads: { readonly atoms: Set<string> | null; readonly interp: Ruleset[]; readonly count: number } | undefined;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -2729,7 +2733,7 @@ function frameCandidatesInOrder(f: Frame, name: string, e: Lane): MixinDefinitio
 /**
  * [guards] All source-ordered candidates for a bare `.m()` call up ONE scope chain
  * (nearest frame first). [R20] A caller chain is a separate set: the caller
- * dispatches it only when this one selects nothing ({@link callerChain}). The
+ * dispatches it only when this one selects nothing ({@link callerPass}). The
  * interleaving replacement for the old `[...lookupMixinCandidates, ...lookupRuleMixins]`
  * concat, which dispatched every rule-mixin after every parametric def and so
  * mis-ordered overloaded output (`A B C border` instead of `A B border C`).
@@ -2738,58 +2742,62 @@ function lookupCandidates(
   frame: Frame | null,
   name: string,
   e: Lane,
-  homes?: Map<MixinDefinition, Frame> // [closure] def → the frame it was DEFINED in
+  homes?: Map<MixinDefinition, Frame>, // [closure] def → the frame it was DEFINED in
+  walked?: Set<Frame> // [R20] the frames an earlier pass of this call walked
 ): MaybePromise<MixinDefinition[]> {
   const out: MixinDefinition[] = [];
 
-  /** Collect one frame's contribution. Pure bookkeeping — never awaits. */
-  const collect = (f: Frame): void => {
-    for (const d of frameCandidatesInOrder(f, name, e)) {
-      /*
-       * [closure/publish] a def UNLOCKED into `f` keeps its authored closure home
-       * (`f.mixinHomes`); an ordinarily-declared def is homed at `f`.
-       */
-      if (homes && !homes.has(d)) {
-        homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
-      }
-      out.push(d);
-    }
-  };
-
   /*
    * Walk the chain, building each frame's index as it is reached. It stays fully
-   * synchronous unless an index genuinely needs awaiting.
+   * synchronous unless an index genuinely needs awaiting, and then resumes at the
+   * frame it waited for.
    */
-  const walk = (from: Frame | null | undefined): MaybePromise<MixinDefinition[]> => {
-    for (let f = from; f; f = f.parent) {
+  const walk = (from: Frame | null): MaybePromise<MixinDefinition[]> => {
+    for (let f = from; f && !walked?.has(f); f = f.parent) {
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
         const at = f;
-        return ready.then(() => {
-          collect(at);
-          return walk(at.parent ?? null);
-        });
+        return ready.then(() => walk(at));
       }
-      collect(f);
+      for (const d of frameCandidatesInOrder(f, name, e)) {
+        /*
+         * [closure/publish] a def UNLOCKED into `f` keeps its authored closure home
+         * (`f.mixinHomes`); an ordinarily-declared def is homed at `f`.
+         */
+        if (homes && !homes.has(d)) {
+          homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
+        }
+        out.push(d);
+      }
     }
     return out;
   };
   return walk(frame);
 }
 
+/** [R20] One caller pass of a mixin call ({@link callerPass}). */
+interface CallerPass {
+  readonly from: Frame;
+  readonly walked: Set<Frame>; // the frames earlier passes of this call walked
+  readonly elements: string[] | null; // a namespaced call's atoms, computed once per call
+}
+
 /**
- * [R20] The caller chain a mixin call made from `from` falls back to when
- * `from`'s own chain selects nothing: the first `fallback` up the chain that the
- * caller-scope gate lets a read reach ({@link readsCaller}), else `null`. Asked
- * only on a miss, so a call its definition chain answers pays nothing.
+ * [R20] The next pass of a mixin call whose pass `pass` selected nothing: the
+ * caller chain of the first `fallback` up `pass`'s chain that the caller-scope
+ * gate lets a read reach ({@link readsCaller}), else `null`. A pass walks only
+ * frames no earlier pass of this call walked, so a definition seen once is never
+ * dispatched again; the set of walked frames is built on the first miss, so a
+ * call its definition chain answers pays nothing.
  */
-function callerChain(from: Frame | null, e: Lane): Frame | null {
-  for (let f: Frame | null = from; f; f = f.parent) {
-    if (f.fallback && readsCaller(f, e)) {
-      return f.fallback;
-    }
+function callerPass(pass: Frame | CallerPass, elements: string[] | null, e: Lane): CallerPass | null {
+  const walked = 'walked' in pass ? pass.walked : new Set<Frame>();
+  let next: Frame | null = null;
+  for (let f: Frame | null = ('walked' in pass ? pass.from : pass); f; f = f.parent) {
+    next ??= f.fallback && readsCaller(f, e) ? f.fallback : null;
+    walked.add(f);
   }
-  return null;
+  return next === null || walked.has(next) ? null : { from: next, walked, elements };
 }
 
 /**
@@ -3247,32 +3255,35 @@ function findPathInScope(
  * could not match a compound def (`.jo.ki()`), an `&`-nested step (`.amp.support()`), or a
  * call whose compound run spans a descendant-nested definition
  * (`.do.re.mi.fa.sol.la.si()`). */
-function findPathCandidates(frame: Frame | null, call: MixinCall, e: Lane, homes: Map<MixinDefinition, Frame>): MixinDefinition[] {
-  const elements = callAtoms(call);
-  if (elements.length === 0) {
-    return [];
-  }
+function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, homes: Map<MixinDefinition, Frame>, walked?: Set<Frame>): MixinDefinition[] {
+  const first = elements[0]!;
   const out: MixinDefinition[] = [];
-  for (let f = frame; f; f = f.parent) {
+  for (let f = frame; f && !walked?.has(f) && elements.length > 0; f = f.parent) {
     /*
-     * Skip a frame none of whose own ruleset or mixin heads starts the path, so a
-     * path that resolves only further on costs O(1) per frame, not a scan of its
-     * statements. The first atoms are built once per frame (`false`: a head is
-     * interpolated, so nothing is skipped). A frame with imported or published
-     * callables is always scanned, as those change as the render runs.
-     * ponytail: a frame of 8 statements or fewer is scanned directly, as building
-     * its heads costs about one scan.
+     * Skip a frame none of whose heads can start the path, so a path that
+     * resolves only further on costs O(1) per frame, not a scan of its
+     * statements. ponytail: a frame of 8 heads or fewer is scanned directly, as
+     * building its heads costs about one scan.
      */
-    const st = f.statements;
-    if (st && st.length > 8
-      && !f.activation?.importedCallables?.length && !f.activation?.importedRules?.length && !f.activation?.publishedRules?.length
-      && (f.pathHeads ??= st.some(s => s.type === 'Ruleset' && s.selector.selectors.some(c => selectorBranchHasInterp(c)))
-        ? false
-        : new Set(st.flatMap(s => s.type === 'MixinDefinition'
-          ? leafAtoms(s.name).slice(0, 1)
-          : s.type === 'Ruleset' ? s.selector.selectors.map(c => selectorBranchAtoms(c)[0] ?? '') : []))) !== false
-          && !f.pathHeads.has(elements[0]!)) {
-      continue;
+    const imported = f.activation?.importedCallables ?? f.activation?.importedRules ?? [];
+    const published = f.activation?.publishedRules ?? [];
+    const count = (f.statements?.length ?? 0) + imported.length + published.length;
+    if (count > 8) {
+      const heads = f.pathHeads?.count === count
+        ? f.pathHeads
+        : (f.pathHeads = {
+            atoms: published.some(placed => placed.rule.selector.selectors.some(c => selectorBranchHasInterp(c)))
+              ? null
+              : new Set([...f.statements ?? [], ...imported, ...published.map(placed => placed.rule)].flatMap(s => s.type === 'MixinDefinition'
+                ? leafAtoms(s.name).slice(0, 1)
+                : s.type === 'Ruleset' ? s.selector.selectors.map(c => (selectorBranchHasInterp(c) ? '' : selectorBranchAtoms(c)[0] ?? '')) : [])),
+            interp: [...f.statements ?? [], ...imported].filter((s): s is Ruleset => s.type === 'Ruleset' && s.selector.selectors.some(c => selectorBranchHasInterp(c))),
+            count
+          });
+      if (heads.atoms !== null && !heads.atoms.has(first)
+        && !heads.interp.some(s => s.selector.selectors.some(c => selectorBranchHasInterp(c) && resolvedBranchAtoms(c, f, e)[0] === first))) {
+        continue;
+      }
     }
     findPathInScope(f, elements, homes, out, e);
     if (out.length) {
@@ -3280,8 +3291,8 @@ function findPathCandidates(frame: Frame | null, call: MixinCall, e: Lane, homes
     }
   }
 
-  /* [R20] a caller chain is a separate set, dispatched only on a miss ({@link callerChain}). */
-  return [];
+  /* [R20] a caller chain is a separate set, dispatched only on a miss ({@link callerPass}). */
+  return out;
 }
 
 /**
@@ -17342,15 +17353,21 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
 /**
  * [mixin-match] The selection a mixin call makes in the chain that starts at
  * `from`: candidate lookup (a namespaced call by path, a bare one by name), then
- * dispatch (arity, patterns, guards, `default()`) with `frame` as the call site.
+ * dispatch (arity, patterns, guards, `default()`) with `frame` as the call site,
+ * and whether that dispatch tracked plugin-bound sources (`tracked`).
  * [R20] A chain that selects nothing hands the call to the caller chain the gate
- * allows ({@link callerChain}) as a separate set, never merged with this one;
- * `null` is no chain left.
+ * allows ({@link callerPass}) as a separate set, never merged with this one.
+ * `null` is a miss to report: no chain had a candidate of that name, or the last
+ * chain to have one had none of the right arity or pattern. A chain whose
+ * candidates all failed their guards ends in an empty selection however the
+ * later chains miss.
  */
-function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, from: Frame | null): MaybePromise<Selection[]> {
-  return mapMaybe(call.path.length > 0
-    ? findPathCandidates(from, call, e, homes)
-    : lookupCandidates(from, call.name, e, homes), (rawCandidates) => {
+function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, pass: Frame | CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
+  const caller = 'walked' in pass ? pass : null;
+  const elements = caller ? caller.elements : call.path.length > 0 ? callAtoms(call) : null;
+  return mapMaybe(elements
+    ? findPathCandidates(caller?.from ?? frame, elements, e, homes, caller?.walked)
+    : lookupCandidates(caller?.from ?? frame, call.name, e, homes, caller?.walked), (rawCandidates) => {
     /*
      * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
      * (`ruleMixin`) is EXCLUDED from its own candidate set while its body is on the
@@ -17372,25 +17389,29 @@ function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinD
       : rawCandidates;
 
     /*
-     * A callable becomes visible only when its defining statement has executed.
-     * A statement MixinCall remains obligatory: a miss is an error, never a CSS
-     * function fallback and never controlled by functionMode. [R20] It is
-     * reported only when no chain is left; after a chain whose guards all
-     * failed (`from === null`), nothing is.
+     * No candidate of the name is a miss like one of no viable arity. A ruleset
+     * currently expanding may deliberately exclude itself; that is the recursion
+     * terminator, not a resolution miss.
      */
-    if (rawCandidates.length === 0) {
-      return from === null ? [] : selectInChain(call, frame, e, homes, callerChain(from, e) ?? unresolvedMixinCall(call, e));
+    let arityMiss = rawCandidates.length === 0;
+    if (candidates.length === 0 && !arityMiss) {
+      return { selected: [], tracked: false };
     }
 
-    /*
-     * A ruleset currently expanding may deliberately exclude itself; that is the
-     * recursion terminator, not a resolution miss.
-     */
-    if (candidates.length === 0) {
-      return [];
-    }
-    return mapMaybe(dispatch(candidates, call, frame, e, homes, from), selected =>
-      selected.length === 0 ? selectInChain(call, frame, e, homes, callerChain(from, e)) : selected);
+    /* Read after lookup, which can run a body that loads a plugin, as `dispatch` reads it. */
+    const tracked = e.pluginHost?.invokeRawFunction !== undefined && (e.s.scopedFunctionNames?.size ?? 0) > 0;
+    return mapMaybe(arityMiss
+      ? []
+      : dispatch(candidates, call, frame, e, homes, () => {
+          arityMiss = true;
+        }), (selected) => {
+      const next = selected.length === 0 ? callerPass(pass, elements, e) : null;
+      return !next
+        ? selected.length === 0 && arityMiss ? null : { selected, tracked }
+        : arityMiss
+          ? selectInChain(call, frame, e, homes, next)
+          : mapMaybe(selectInChain(call, frame, e, homes, next), later => later ?? { selected, tracked });
+    });
   });
 }
 
@@ -17427,8 +17448,6 @@ function expandCall(
   const namespaced = call.path.length > 0;
   const homes = new Map<MixinDefinition, Frame>();
 
-  const bindingsTrackedAtDispatch = e.pluginHost?.invokeRawFunction !== undefined
-    && (e.s.scopedFunctionNames?.size ?? 0) > 0;
   const leaves = inline?.leaves ?? at.group;
 
   /*
@@ -17438,7 +17457,13 @@ function expandCall(
    * is reported at the call.
    */
   try {
-    return rejectedAt(call, e.s, mapMaybe(selectInChain(call, frame, e, homes, frame), (selected) => {
+    return rejectedAt(call, e.s, mapMaybe(selectInChain(call, frame, e, homes, frame), (chain) => {
+      /*
+       * A callable becomes visible only when its defining statement has executed.
+       * A statement MixinCall remains obligatory: a miss is an error, never a CSS
+       * function fallback and never controlled by functionMode.
+       */
+      const { selected, tracked: bindingsTrackedAtDispatch } = chain ?? unresolvedMixinCall(call, e);
       queueCommentOnlySelectedBodies(selected, e, leaves);
       if (selected.length === 0) {
         return;
@@ -18642,7 +18667,7 @@ function dispatch(
   frame: Frame,
   e: Lane,
   homes?: Map<MixinDefinition, Frame>, // [closure] def → its DEFINITION frame (guard scope)
-  noViableFrom?: Frame | null // set: no viable candidate is an error unless this chain has a caller chain to fall to (R20)
+  onNoViable?: () => void // called when no candidate has a viable arity or pattern
 ): MaybePromise<Selection[]> {
   const resolveCaller = makeResolver(frame, e);
   const trackPlugin = e.pluginHost?.invokeRawFunction !== undefined
@@ -18815,7 +18840,7 @@ function dispatch(
         resolveCaller,
         guardDeps,
         resolveDefault,
-        noViableFrom === undefined ? undefined : () => callerChain(noViableFrom, e) ?? unresolvedMixinCall(call2, e),
+        onNoViable,
         boundSources,
         boundSources === undefined ? eagerSources(frame, e) : undefined
       );
@@ -23469,24 +23494,9 @@ function transparentShells(rule: Ruleset, frame: Frame, e: Emit): MaybePromise<T
         });
         return step(at + 1);
       };
-      const candidates = call.path.length > 0
-        ? findPathCandidates(shellFrame, call, e, homes)
-        : lookupCandidates(shellFrame, call.name, e, homes);
-      if (isThenable(candidates)) {
-        return candidates.then(list => mapMaybe(dispatch(list, call, shellFrame, e, homes), take));
-      }
-      const selected = dispatch(candidates, call, shellFrame, e, homes);
-      if (isThenable(selected)) {
-        return selected.then(take);
-      }
-      const outcome = take(selected);
-      if (isThenable(outcome)) {
-        return outcome;
-      }
-      if (outcome === null) {
-        return null;
-      }
-      return outcome;
+
+      /* The shell selects as the call itself would ({@link selectInChain}); a miss is no shell. */
+      return mapMaybe(selectInChain(call, shellFrame, e, homes, shellFrame), chain => (chain === null ? reject() : take(chain.selected)));
     }
     return shells;
   };
