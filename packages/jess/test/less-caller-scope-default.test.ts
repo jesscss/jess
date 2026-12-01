@@ -277,3 +277,63 @@ describe.each([true, false])('.scss mixin names are hermetic when unset (R20), c
     await expect(scss({ language: { scss: { allowCallerScope: true } } })).resolves.toBe('.y {\n  v: 1;\n}\n');
   });
 });
+
+/**
+ * R20, second pass by MATCH (orchestrator reading, notes § R20): the caller's
+ * mixins are a separate set, dispatched only when the definition chain selects
+ * nothing — no candidate, none of the right arity or pattern, or every guard
+ * false. A definition-chain `default()` is a selection.
+ */
+describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (collapseNesting) => {
+  const NOT_FOUND = { code: 'resolve/name-not-found' };
+  const out = (v: string) => `.y {\n  v: ${v};\n}\n`;
+  const shape = (def: string, call: string, caller: string) => `${def}\n@dr: { ${call} };\n.y { ${caller} @dr(); }\n`;
+  const less = (source: string, config?: Record<string, unknown>) => compiler(collapseNesting).renderString(source, {
+    extension: '.less',
+    ...(config === undefined ? {} : { config })
+  });
+  const rows = [
+    ['P3 both define .k()', shape('.k() { v: def; }', '.k();', '.k() { v: caller; }'), 'def'],
+    ['P4 definition arity mismatch', shape('.k(@a) { v: def; }', '.k();', '.k() { v: caller; }'), 'caller'],
+    ['P4b definition arity mismatch, caller takes the argument', shape('.k() { v: def; }', '.k(1);', '.k(@a) { v: caller; }'), 'caller'],
+    ['P5 definition guard false', shape('.k() when (false) { v: def; }', '.k();', '.k() { v: caller; }'), 'caller'],
+    ['P6 definition default() selects', shape('.k() when (default()) { v: def-default; }', '.k();', '.k() when (true) { v: caller; }'), 'def-default'],
+    ['P6b caller default() selects', shape('.k() when (false) { v: def; }', '.k();', '.k() when (default()) { v: caller-default; }'), 'caller-default'],
+    ['P8 #ns.k() defined in both', shape('#ns { .k() { v: def; } }', '#ns.k();', '#ns { .k() { v: caller; } }'), 'def']
+  ] as const;
+
+  it.each(rows)('legacy, unset: %s', async (_name, source, v) => {
+    await expect(less(source)).resolves.toBe(out(v));
+  });
+
+  it('R1 a (reference) import in the definition chain wins over the caller', async () => {
+    const directory = project(
+      ['lib.less', '.k() { v: lib; }\n'],
+      ['entry.less', '@import (reference) "lib.less";\n@dr: { .k(); };\n.y { .k() { v: caller; } @dr(); }\n']
+    );
+    await expect(compiler(collapseNesting).render(path.join(directory, 'entry.less'))).resolves.toBe(out('lib'));
+  });
+
+  /* More than 8 statements in the frame, so its path heads are built and consulted. */
+  const filler = Array.from({ length: 10 }, (_, i) => `.f${i} { a: ${i}; }`).join('\n');
+  it.each([
+    ['a static head', `${filler}\n#h { .k() { v: def; } }\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`, 'def'],
+    ['an interpolated head', `@n: h;\n${filler}\n.@{n} { .k() { v: def; } }\n@dn: { .h.k(); };\n.y { .h { .k() { v: caller; } } @dn(); }\n`, 'def'],
+    ['no head in the definition chain', `${filler}\n@dn: { #h.k(); };\n.y { #h { .k() { v: caller; } } @dn(); }\n`, 'caller']
+  ] as const)('a namespaced call past a large frame with %s', async (_name, source, v) => {
+    await expect(less(source)).resolves.toBe(`${filler.replace(/\.f(\d) \{ a: (\d); \}/gu, '.f$1 {\n  a: $2;\n}')}\n${out(v)}`);
+  });
+
+  const ARITY = rows[1][1];
+  it.each([
+    ['modern', `@use "#less";\n${ARITY}`, undefined],
+    ['explicit false', ARITY, { compile: { allowCallerScope: false } }],
+    ['strict', ARITY, { compile: { strict: true } }]
+  ] as const)('%s: a definition chain that selects nothing by arity is not-found', async (_name, source, config) => {
+    await expect(less(source, config)).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('modern: a definition chain whose guards are all false emits nothing, as any false guard does', async () => {
+    await expect(less(`@use "#less";\n${rows[3][1]}`)).resolves.toBe('');
+  });
+});

@@ -182,7 +182,7 @@
     "statements": 233
   },
   "packages/core/src/ast/serialize.ts#expandCall": {
-    "statements": 56,
+    "statements": 50,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#referenceCallFrame": {
