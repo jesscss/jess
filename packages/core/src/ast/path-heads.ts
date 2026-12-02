@@ -1,4 +1,5 @@
 import { isValueSlotArray } from './css-grammar-helpers.js';
+import { holds } from './exclusion.js';
 import { isLiteralNode, type CallValue, type SelectorBranch } from './nodes.js';
 import type { Frame } from './serialize.js';
 
@@ -51,7 +52,8 @@ export interface ResolvedPathHeads {
  * ({@link watchScopedRead}). A computed value (`@x: @y`, `@x: @m[@y]`, a call)
  * is read wherever it reaches, so a head reading one makes every lookup scan
  * the frame, re-resolving it, until a write to a visited frame lets the next
- * resolution look again. `firstAtoms` and `binding` are the evaluator's
+ * resolution look again. So does a resolution whose walk skipped a binding
+ * for an exclusion. `firstAtoms` and `binding` are the evaluator's
  * `resolvedBranchAtoms` and `lookupScopedBinding`.
  */
 export function scopedHeadsMayStart<E>(
@@ -70,10 +72,12 @@ export function scopedHeadsMayStart<E>(
   const atoms = at.atoms ??= new Set<string>();
   for (; !at.computed && at.done < heads.scoped.length; at.done++) {
     const head = heads.scoped[at.done]!;
+
+    /* `binding` also marks `at` computed when an exclusion skipped a binding ({@link holdsFor}) */
     at.computed = head.reads.some((name) => {
       const value = binding(head.frame, name, e, at)?.value;
       return value === undefined || isValueSlotArray(value) || value.type === 'MixinCall' || !isLiteralNode(value);
-    });
+    }) || at.computed;
     if (!at.computed) {
       atoms.add(firstAtoms(head.branch, head.frame, e)[0] ?? '');
     }
@@ -92,6 +96,19 @@ export function scopedHeadsMayStart<E>(
  */
 export function watchScopedRead(frame: Frame, at: ResolvedPathHeads): void {
   (frame.headWatchers ??= new Map()).set(at.heads, at);
+}
+
+/**
+ * [mixin-match] {@link holds} for a scoped read made for `watch`: a binding the
+ * read skips because an exclusion holds it (a value read inside its own
+ * evaluation) makes `watch` computed, since an ordinary read lands elsewhere.
+ */
+export function holdsFor<F>(watch: ResolvedPathHeads | undefined, held: F | F[] | undefined, frame: F): boolean {
+  const skipped = holds(held, frame);
+  if (skipped && watch) {
+    watch.computed = true;
+  }
+  return skipped;
 }
 
 /**

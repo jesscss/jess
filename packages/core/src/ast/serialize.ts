@@ -217,7 +217,7 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKind, declareExpose, excluding, exportFinalDefaults, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { writeCell, writeReassign } from './exposed-assignments.js';
-import { scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
+import { holdsFor, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -3422,22 +3422,22 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
   return undefined;
 }
 
-/** `watch`, when given, watches every frame the read visits ({@link watchScopedRead}). */
+/** `watch`, when given, watches every frame the read visits ({@link watchScopedRead}) and learns of any binding an exclusion skips ({@link holdsFor}). */
 function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?: ResolvedPathHeads): BindingHit | undefined {
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
+    if (watch) {
+      watchScopedRead(f, watch);
+    }
     const replacement = f.reassign?.get(name);
     if (replacement) {
       const at = f.activation?.bindingValueFrames?.get(replacement.value) ?? f;
-      if (!holds(e?.excluded.get(replacement.value), at)) {
+      if (!holdsFor(watch, e?.excluded.get(replacement.value), at)) {
         return { value: replacement.value, frame: at, evaluated: null };
       }
     }
     if (f.activation?.selectedDeclIndex === undefined && f.declIndex?.controlFlow === true) {
       selectControlFlow(f, e);
-    }
-    if (watch) {
-      watchScopedRead(f, watch);
     }
     const stack = (f.activation?.selectedDeclIndex ?? f.declIndex)?.byName.get(name);
     if (stack) {
@@ -3453,7 +3453,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
           continue;
         }
         const hit = declarationHit(f, name, declaration);
-        if (!holds(e?.excluded.get(declaration.value), hit.frame)) {
+        if (!holdsFor(watch, e?.excluded.get(declaration.value), hit.frame)) {
           return hit;
         }
       }

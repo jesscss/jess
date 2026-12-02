@@ -398,6 +398,28 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(`${rules(['.a', 1], ['.b', 1], ['.z', 1])}.w {\n  v: ns;\n}\n`);
   });
 
+  /*
+   * X1: `.m()`'s calls reach `.y`'s head while `.y`'s `@x` is being evaluated,
+   * so that read skips it and lands on the root `zz`; that resolution is not
+   * kept. W4: the write lands on the root, a frame only the head's name walk
+   * visited.
+   */
+  it('X1 a head resolved while its variable is excluded is not kept', async () => {
+    const source = `@x: zz;\n.m() { #zz.k(); #zz.k(); @r: ns; }\n.y { @x: .m()[@r]; ${vars} #@{x} { .k() { v: 1; } } #ns.k(); #ns.k(); .w { v: @x; } }\n`;
+    await expect(compiler(collapseNesting).renderString(source, { extension: '.less' }))
+      .resolves.toBe(collapseNesting ? '.y {\n  v: 1;\n}\n.y .w {\n  v: ns;\n}\n' : '.y {\n  v: 1;\n  v: 1;\n  .w {\n    v: ns;\n  }\n}\n');
+  });
+
+  it('W4 a write to a frame the head read through its name walk', async () => {
+    const directory = project(['s.jess', '.w() { $^x := ns; }\n'], ['e.less', `@import "./s.jess";\n@x: zz;\n.y { ${vars} #@{x} { .k() { v: 1; } } #zz.k(); #zz.k(); .w(); #ns.k(); }\n`]);
+    await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(collapseNesting ? out('1') : '.y {\n  v: 1;\n  v: 1;\n  v: 1;\n}\n');
+  });
+
+  it('R1 a reassign that supplied the head is replaced on the same frame', async () => {
+    const directory = project(['s.jess', '.v() { $^x := zz; }\n.w() { $^x := ns; }\n'], ['e.less', `@import "./s.jess";\n@x: aa;\n.y { ${vars} .v(); #@{x} { .k() { v: 1; } } #zz.k(); #zz.k(); .w(); #ns.k(); }\n`]);
+    await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(collapseNesting ? out('1') : '.y {\n  v: 1;\n  v: 1;\n  v: 1;\n}\n');
+  });
+
   /* A chain whose candidates all fail their guards emits nothing, whatever the caller chain lacks. */
   it.each([
     ['N1 one guarded candidate', '.m(@a) { .h() when (@a = 1) { x: 1; } .h(); }\n.y { .m(2); }\n', ''],
