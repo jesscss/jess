@@ -356,17 +356,30 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
   });
 
   /*
-   * A scoped interpolated head resolved at an earlier lookup is resolved again
-   * once a variable is published after it.
+   * A scoped interpolated head resolved at earlier lookups (two misses build
+   * the resolution) is resolved again after a write to a scoped store it reads.
    */
   const vars = Array.from({ length: 10 }, (_, i) => `@g${i}: ${i};`).join(' ');
   it.each([
-    ['LK4 an import into the frame', '@x: zz;\n#other { .k() {} }\n', `.y { ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
-    ['LK4x an import over the frame\'s own variable', '#other { .k() {} }\n', `.y { @x: zz; ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
-    ['LK4m an import into a mixin body', '@x: zz;\n#other { .k() {} }\n', `.m() { ${vars} #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n.y { .m(); }\n`]
+    ['LK4 an import into the frame', '@x: zz;\n#other { .k() {} }\n', `.y { ${vars} #other.k(); #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
+    ['LK4x an import over the frame\'s own variable', '#other { .k() {} }\n', `.y { @x: zz; ${vars} #other.k(); #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n`],
+    ['LK4m an import into a mixin body', '@x: zz;\n#other { .k() {} }\n', `.m() { ${vars} #other.k(); #other.k(); #@{x} { .k() { v: 1; } } @import "./vars.less"; #ns.k(); }\n.y { .m(); }\n`]
   ] as const)('a namespaced call through an interpolated head after a variable is published: %s', async (_name, prelude, body) => {
     const directory = project(['vars.less', '@x: ns;\n'], ['entry.less', `${prelude}${body}`]);
     await expect(compiler(collapseNesting).render(path.join(directory, 'entry.less'))).resolves.toBe(out('1'));
+  });
+
+  const head = `${vars}\n#@{x} { .k(@v) { v: @v; } }\n`;
+  const rules = (...rows: Array<[string, number]>) => rows.map(([s, v]) => `${s} {\n  v: ${v};\n}\n`).join('');
+  it.each([
+    ['IF1 an if() arm decided at execution', [['e.less', `.leak() { @c: true; }\n@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n.leak();\nif((@c), { @x: ns; });\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
+    ['IF4 an if() arm decided at execution in a mixin body', [['e.less', `.leak() { @c: true; }\n.m() { @x: zz; ${head} #zz.k(1); #zz.k(2); .leak(); if((@c), { @x: ns; }); #ns.k(3); }\n.y { .m(); }\n`]], '.y {\n  v: 1;\n  v: 2;\n  v: 3;\n}\n'],
+    ['XD1 an imported SCSS !global', [['s.scss', '$x: ns !global;\n'], ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.scss";\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
+    ['XD2 an imported .jess scoped reassignment', [['s.jess', '$^x := ns;\n'], ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.jess";\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
+    ['a root import, then an import nested in a rule', [['r.less', '@x: ns;\n'], ['v.less', '@x: other;\n'], ['e.less', `@x: zz;\n@import "./r.less";\n${head}.a { #ns.k(1); }\n.b { #ns.k(2); }\n.z { @import "./v.less"; #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])]
+  ] as const)('a namespaced call through an interpolated head after a scoped write: %s', async (_name, files, expected) => {
+    const directory = project(...files);
+    await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(expected);
   });
 
   /* A chain whose candidates all fail their guards emits nothing, whatever the caller chain lacks. */

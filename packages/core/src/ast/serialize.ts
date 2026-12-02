@@ -217,6 +217,7 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKind, declareExpose, excluding, exportFinalDefaults, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { writeCell, writeReassign } from './exposed-assignments.js';
+import { scopedHeadsMayStart, scopedWrite, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -876,7 +877,7 @@ interface DeclIndex {
 
   /**
    * Whether the body holds a `$if`/`if()`/`$while`, whose selected body
-   * {@link collectSelectedDeclIndex} splices into the stacks by position. Read
+   * {@link selectDeclIndex} splices into the stacks by position. Read
    * off the statements the index is built from, so no frame re-scans its body.
    */
   readonly controlFlow: boolean;
@@ -1088,18 +1089,18 @@ export interface Frame {
    * ({@link addPathHeads}): the first atoms of its own, imported and published
    * plain ruleset and mixin heads, and each interpolated head with the frame it
    * resolves in. An interpolated head that reads only scoped variables (Less
-   * `@{x}`) is in `scoped`: it resolves at the first lookup the plain `atoms` do
-   * not answer, and again after any variable is published
-   * ({@link variableGeneration}); its first atom is in `resolved`. One that reads
-   * a live binding (`.jess` `${n}`) or computes is in `live`: a frame that has
-   * one is scanned at every such lookup.
+   * `@{x}`) is in `scoped`, and its first atom in `resolved` while no scoped
+   * store it could read has been written since: a write to one of the scoped
+   * stores of the frame it resolves in, or of a frame a read from there reaches
+   * (an ancestor, or a caller through a fallback), drops `resolved`
+   * ({@link scopedWrite}). One that reads a live binding (`.jess` `${n}`) or
+   * computes is in `live`: a frame that has one is scanned at every lookup its
+   * plain `atoms` miss.
    */
-  pathHeads: {
-    readonly atoms: Set<string>;
-    readonly scoped: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }>;
-    readonly live: Array<{ readonly branch: SelectorBranch; readonly frame: Frame }>;
-    resolved?: { readonly generation: number; done: number; readonly atoms: Set<string> };
-  } | undefined;
+  pathHeads: PathHeads | undefined;
+
+  /** [mixin-match] The path heads resolved through this frame's scoped stores (`path-heads.ts`); `null` until one is. */
+  headWatchers: ResolvedPathHeads[] | null;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -1224,7 +1225,7 @@ export interface FrameActivation {
    * `@import`'s own position extended by the declaration's index in the imported
    * document. Declarations only, because the ordered declaration stack is the only
    * consumer that must compare a published fact to another fact or to a statement
-   * position (the `$if`/`$while` splice in `collectSelectedDeclIndex`); the ordered
+   * position (the `$if`/`$while` splice in `selectDeclIndex`); the ordered
    * merges carry a site int per entry instead, and dispatch candidates carry their
    * rank on the candidate. Authored statements are deliberately absent: their rank
    * IS their index in {@link statements}. Written at PUBLICATION time and read
@@ -1324,6 +1325,7 @@ export function makeFrame(
     rulePlacements: undefined,
     orderedMixins: undefined,
     pathHeads: undefined,
+    headWatchers: null,
     activation: null
   };
 }
@@ -1916,9 +1918,10 @@ function collectDeclIndex(
  * order — parameter cells first, then authored declarations with each imported
  * fact spliced at its `@import` (N10) — so a body's declarations are spliced into
  * that order at the position of the `$if`/`$while` that holds them, never
- * appended after a prefix of everything that is not a direct statement.
+ * appended after a prefix of everything that is not a direct statement. The
+ * result becomes the frame's selected index, a scoped write ({@link scopedWrite}).
  */
-function collectSelectedDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statement[]>): DeclIndex | null {
+function selectDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statement[]>): void {
   const byName = new Map<string, VariableDeclaration[]>();
   if (frame.declIndex) {
     for (const [name, stack] of frame.declIndex.byName) {
@@ -1982,7 +1985,8 @@ function collectSelectedDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statem
       visit(statement.rules, at);
     }
   }
-  return byName.size === 0 ? null : { byName, controlFlow: true };
+  scopedWrite(frame);
+  activationOf(frame).selectedDeclIndex = byName.size === 0 ? null : { byName, controlFlow: true };
 }
 
 /** Seed one activation's live cells from mixin/function parameters.
@@ -2496,15 +2500,6 @@ function publishImportedMixinDefinition(
   }
 }
 
-/**
- * [mixin-match] Bumped whenever a variable is published into a frame after the
- * frame was built (an import, a composed module, a JS module value), so a path
- * head resolved from a scoped variable before then is resolved again
- * ({@link Frame.pathHeads}). One counter for the whole process: a bump from
- * another render only costs a re-resolution.
- */
-let variableGeneration = 0;
-
 /** Publish an imported declaration into the current frame's existing scoped
  * index. `rank` splices it at its `@import`'s source position, so a later local
  * declaration of the same name still wins the backward scoped read.
@@ -2523,7 +2518,7 @@ function publishImportedVariableDeclaration(
   declaration: VariableDeclaration,
   rank: SourceRank | null = null
 ): void {
-  variableGeneration++;
+  scopedWrite(frame);
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
@@ -3311,26 +3306,11 @@ function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, ho
      */
     const heads = f.pathHeads ??= (f.statements?.length ?? 0) + ((f.activation?.importedCallables ?? f.activation?.importedRules)?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8
       ? (f.activation?.publishedRules ?? []).reduce<Frame['pathHeads']>((built, placed) => addPathHeads(built, placed.rule, placed.frame.parent ?? f),
-          [...f.statements ?? [], ...f.activation?.importedCallables ?? f.activation?.importedRules ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), scoped: [], live: [] }))
+          [...f.statements ?? [], ...f.activation?.importedCallables ?? f.activation?.importedRules ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), scoped: [], live: [], resolved: undefined }))
       : undefined;
 
-    /*
-     * A scoped interpolated head resolves at the first lookup the plain heads do
-     * not answer, each one once per variable generation: a head added since is
-     * resolved on its own, and all are again once a variable has been published.
-     */
-    if (heads && !heads.atoms.has(first) && heads.scoped.length > 0) {
-      for (
-        const at = heads.resolved?.generation === variableGeneration ? heads.resolved : (heads.resolved = { generation: variableGeneration, done: 0, atoms: new Set<string>() });
-        at.done < heads.scoped.length;
-        at.done++
-      ) {
-        at.atoms.add(resolvedBranchAtoms(heads.scoped[at.done]!.branch, heads.scoped[at.done]!.frame, e)[0] ?? '');
-      }
-    }
-
     /* a frame with a live interpolated head is scanned, which resolves each head once */
-    if (!heads || heads.atoms.has(first) || heads.resolved?.atoms.has(first) || heads.live.length > 0) {
+    if (!heads || heads.atoms.has(first) || heads.live.length > 0 || (heads.scoped.length > 0 && scopedHeadsMayStart(heads, f, first, e, resolvedBranchAtoms))) {
       findPathInScope(f, elements, homes, out, e);
     }
   }
@@ -15017,7 +14997,7 @@ function runWhile(
   /*
    * The body's declarations are in this frame's index BEFORE the first
    * condition runs: a `$while` has no arm to select, so selecting the frame's
-   * control flow registers its one body ({@link collectSelectedDeclIndex}).
+   * control flow registers its one body ({@link selectDeclIndex}).
    */
   if (frame.activation?.selectedDeclIndex === undefined && frame.declIndex?.controlFlow === true) {
     selectControlFlow(frame, e);
@@ -15052,7 +15032,7 @@ function runWhile(
 function selectControlFlow(frame: Frame, e: Lane | undefined): void {
   const activation = frame.activation;
   if (activation?.preselectedIfs !== undefined) {
-    activation.selectedDeclIndex = collectSelectedDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
+    selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
   } else if (e !== undefined) {
     preselectControlFlow(frame, e);
   }
@@ -15068,7 +15048,7 @@ const armDeclares = (body: readonly Statement[]): boolean =>
  * ruling J2): a selected arm's declarations are inline declarations at the
  * `if()`/`$if`, and scoped (`@name`, `$^name`) lookup is order-independent and
  * last-wins in the frame, so a scoped read written before it sees the arm too.
- * Every `$while` body registers as well ({@link collectSelectedDeclIndex}).
+ * Every `$while` body registers as well ({@link selectDeclIndex}).
  *
  * Each `if()`/`$if` is decided ONCE per activation, here or, failing that, when
  * execution reaches it ({@link selectIfBody}): the arm whose declarations are
@@ -15092,7 +15072,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
   const decided = new Map<If, Statement[] | null>();
   const activation = activationOf(frame);
   activation.preselectedIfs = decided;
-  activation.selectedDeclIndex = collectSelectedDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
+  selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
   const statements = frame.statements;
   if (!statements) {
     return;
@@ -15119,7 +15099,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
     if (body !== null) {
       (activation.selectedIfBodies ??= new Map()).set(statement, body);
       if (armDeclares(body)) {
-        activation.selectedDeclIndex = collectSelectedDeclIndex(frame, activation.selectedIfBodies);
+        selectDeclIndex(frame, activation.selectedIfBodies);
       }
     }
   }
@@ -15152,7 +15132,7 @@ function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   if (selected.get(node) !== body) {
     selected.set(node, body);
     if (activation.selectedDeclIndex !== undefined) {
-      activation.selectedDeclIndex = collectSelectedDeclIndex(frame, selected);
+      selectDeclIndex(frame, selected);
     }
   }
   return body;
@@ -20666,6 +20646,7 @@ function moduleFrame(
 
 /** Seed configuration bindings into both of a module frame's binding stores ({@link moduleFrame}). */
 function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[], importerFrame: Frame): void {
+  scopedWrite(frame);
   const reassign = frame.reassign ??= new Map();
   const cells = frame.cells ??= new Map();
   const bindingValueFrames = activationOf(frame).bindingValueFrames ??= new Map();
@@ -20838,6 +20819,7 @@ function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFr
   if (node.namespace !== '*') {
     return;
   }
+  scopedWrite(importerFrame);
   eachComposedVariableMember(bodyFrame.statements!, (child) => {
     const read = variableReference(child.name, memberLookup(bodyFrame, child.name));
     const member = variableDeclaration(child.name, read, { mode: 'declare' });
