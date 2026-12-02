@@ -382,6 +382,22 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(expected);
   });
 
+  /*
+   * A head whose variable is bound to a computed value (a chain, a namespace
+   * member) is resolved at every lookup: the value reads stores no write to
+   * the head's frames reaches. The module decides `@y` in an if() arm.
+   */
+  const MODULE = '@y: zz;\n.leak() { @c: true; }\n.leak();\nif((@c), { @y: ns; });\n';
+  const tail = (x: string) => `${vars}\n#@{${x}} { .k() { v: 1; } }\n.a { #zz.k(); }\n.b { #zz.k(); }\n`;
+  it.each([
+    ['B6 a namespace member', `@use "#less";\n@x: @m[@y];\n${tail('x')}@compose "./m.less" as m;\n.z { #ns.k(); }\n.w { v: @x; }\n`],
+    ['B4 a chain to a composed member', `@use "#less";\n@x: @y;\n${tail('x')}@compose "./m.less" as *;\n.z { #ns.k(); }\n.w { v: @x; }\n`],
+    ['B2 a composed member', `@use "#less";\n${tail('y')}@compose "./m.less" as *;\n.z { #ns.k(); }\n.w { v: @y; }\n`]
+  ] as const)('a namespaced call through an interpolated head reading a computed value: %s', async (_name, entry) => {
+    const directory = project(['m.less', MODULE], ['e.less', entry]);
+    await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(`${rules(['.a', 1], ['.b', 1], ['.z', 1])}.w {\n  v: ns;\n}\n`);
+  });
+
   /* A chain whose candidates all fail their guards emits nothing, whatever the caller chain lacks. */
   it.each([
     ['N1 one guarded candidate', '.m(@a) { .h() when (@a = 1) { x: 1; } .h(); }\n.y { .m(2); }\n', ''],

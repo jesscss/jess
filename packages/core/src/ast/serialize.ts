@@ -217,7 +217,7 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { compileHoldingMixed, holdExports, type ExportHold, argumentStatementKind, declareExpose, excluding, exportFinalDefaults, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { writeCell, writeReassign } from './exposed-assignments.js';
-import { scopedHeadsMayStart, scopedWrite, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
+import { scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -1089,18 +1089,17 @@ export interface Frame {
    * ({@link addPathHeads}): the first atoms of its own, imported and published
    * plain ruleset and mixin heads, and each interpolated head with the frame it
    * resolves in. An interpolated head that reads only scoped variables (Less
-   * `@{x}`) is in `scoped`, and its first atom in `resolved` while no scoped
-   * store it could read has been written since: a write to one of the scoped
-   * stores of the frame it resolves in, or of a frame a read from there reaches
-   * (an ancestor, or a caller through a fallback), drops `resolved`
-   * ({@link scopedWrite}). One that reads a live binding (`.jess` `${n}`) or
+   * `@{x}`) is in `scoped`, and its first atom in `resolved` while each variable
+   * it reads is bound to a plain value and no scoped store its name walk visited
+   * has been written since ({@link scopedHeadsMayStart}, {@link scopedWrite}).
+   * One that reads a live binding (`.jess` `${n}`) or
    * computes is in `live`: a frame that has one is scanned at every lookup its
    * plain `atoms` miss.
    */
   pathHeads: PathHeads | undefined;
 
-  /** [mixin-match] The path heads resolved through this frame's scoped stores (`path-heads.ts`); `null` until one is. */
-  headWatchers: ResolvedPathHeads[] | null;
+  /** [mixin-match] The resolutions of path heads that read this frame's scoped stores, by heads (`path-heads.ts`); `null` until one does. */
+  headWatchers: Map<PathHeads, ResolvedPathHeads> | null;
 
   /** The frame's cold fields; `null` until it first writes one ({@link activationOf}). */
   activation: FrameActivation | null;
@@ -2563,9 +2562,8 @@ function publishImportedVariableDeclaration(
    * published fact: an `@import` publishes a whole document. Only a frame with
    * a direct `$if`/`if()`/`$while` ever has a selection.
    */
-  const activation = frame.activation;
-  if (activation?.selectedDeclIndex !== undefined) {
-    activation.selectedDeclIndex = undefined;
+  if (frame.activation?.selectedDeclIndex !== undefined) {
+    frame.activation.selectedDeclIndex = undefined;
   }
 }
 
@@ -2913,11 +2911,13 @@ function addPathHeads(heads: Frame['pathHeads'], s: Statement, resolveIn: Frame)
         heads.atoms.add(selectorBranchAtoms(c)[0] ?? '');
       } else {
         /* an interpolated head by the store it reads ({@link Frame.pathHeads}) */
+        const head = { branch: c, frame: resolveIn, reads: [] as string[] };
         (selectorBranchTerms(c).every(t => termTokens(t).every(sim => (sim.type === 'PseudoSelector'
           ? !pseudoHasInterp(sim)
-          : sim.interp?.parts.every(part => 'lit' in part || (part.ref.type === 'Lookup' && part.ref.scope === 'scoped' && part.ref.kind === 'var')) ?? true)))
+          : sim.interp?.parts.every(part => 'lit' in part || (part.ref.type === 'Lookup' && part.ref.scope === 'scoped' && part.ref.kind === 'var'
+            && typeof part.ref.name === 'string' && head.reads.push(part.ref.name) > 0)) ?? true)))
           ? heads.scoped
-          : heads.live).push({ branch: c, frame: resolveIn });
+          : heads.live).push(head);
       }
     }
   }
@@ -3306,11 +3306,11 @@ function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, ho
      */
     const heads = f.pathHeads ??= (f.statements?.length ?? 0) + ((f.activation?.importedCallables ?? f.activation?.importedRules)?.length ?? 0) + (f.activation?.publishedRules?.length ?? 0) > 8
       ? (f.activation?.publishedRules ?? []).reduce<Frame['pathHeads']>((built, placed) => addPathHeads(built, placed.rule, placed.frame.parent ?? f),
-          [...f.statements ?? [], ...f.activation?.importedCallables ?? f.activation?.importedRules ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { atoms: new Set<string>(), scoped: [], live: [], resolved: undefined }))
+          [...f.statements ?? [], ...f.activation?.importedCallables ?? f.activation?.importedRules ?? []].reduce<Frame['pathHeads']>((built, s) => addPathHeads(built, s, f), { frame: f, atoms: new Set<string>(), scoped: [], live: [], resolved: undefined }))
       : undefined;
 
     /* a frame with a live interpolated head is scanned, which resolves each head once */
-    if (!heads || heads.atoms.has(first) || heads.live.length > 0 || (heads.scoped.length > 0 && scopedHeadsMayStart(heads, f, first, e, resolvedBranchAtoms))) {
+    if (!heads || heads.atoms.has(first) || heads.live.length > 0 || (heads.scoped.length > 0 && scopedHeadsMayStart(heads, first, e, resolvedBranchAtoms, lookupScopedBinding))) {
       findPathInScope(f, elements, homes, out, e);
     }
   }
@@ -3422,7 +3422,8 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
   return undefined;
 }
 
-function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): BindingHit | undefined {
+/** `watch`, when given, watches every frame the read visits ({@link watchScopedRead}). */
+function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?: ResolvedPathHeads): BindingHit | undefined {
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
     const replacement = f.reassign?.get(name);
@@ -3434,6 +3435,9 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
     }
     if (f.activation?.selectedDeclIndex === undefined && f.declIndex?.controlFlow === true) {
       selectControlFlow(f, e);
+    }
+    if (watch) {
+      watchScopedRead(f, watch);
     }
     const stack = (f.activation?.selectedDeclIndex ?? f.declIndex)?.byName.get(name);
     if (stack) {
@@ -3458,10 +3462,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
       fb = f.fallback;
     }
   }
-  if (fb) {
-    return lookupScopedBinding(fb, name, e);
-  }
-  return undefined;
+  return fb ? lookupScopedBinding(fb, name, e, watch) : undefined;
 }
 
 /**

@@ -1,14 +1,17 @@
-import type { SelectorBranch } from './nodes.js';
+import { isValueSlotArray } from './css-grammar-helpers.js';
+import { isLiteralNode, type CallValue, type SelectorBranch } from './nodes.js';
 import type { Frame } from './serialize.js';
 
-/** An interpolated path head and the frame its interpolation resolves in. */
+/** An interpolated path head, the frame its interpolation resolves in, and the scoped variables it reads. */
 export interface PathHead {
   readonly branch: SelectorBranch;
   readonly frame: Frame;
+  readonly reads: readonly string[];
 }
 
 /** A frame's path heads ({@link Frame.pathHeads}). */
 export interface PathHeads {
+  readonly frame: Frame;
   readonly atoms: Set<string>;
   readonly scoped: PathHead[];
   readonly live: PathHead[];
@@ -27,72 +30,83 @@ export interface ResolvedPathHeads {
   /** The first atoms of `heads.scoped[0, done)`; `null` while one lookup has scanned the frame instead. */
   atoms: Set<string> | null;
   done: number;
+
+  /** A head reads a computed value, so every lookup scans the frame until a write drops this. */
+  computed: boolean;
 }
 
 /**
  * [mixin-match] May a path starting with `first` start at one of the scoped
- * interpolated heads ({@link PathHeads.scoped}) of `frame`? They answer from
- * `resolved`. With none (at first, and after a write they could read), one
- * lookup scans the frame instead (`true`); the next resolves them unless a
- * scoped store of `frame` or a frame its reads reach was written in between,
- * so a lookup that hits never resolves them twice, and a frame written
- * between every two lookups is scanned each time as it would be without
- * heads. A head added since is resolved on its own. `firstAtoms` is the
- * evaluator's `resolvedBranchAtoms`.
+ * interpolated heads ({@link PathHeads.scoped})? They answer from `resolved`.
+ * With none (at first, and after a write they could read), one lookup scans
+ * the frame instead (`true`); the next resolves them unless the frame's own
+ * scoped stores were written in between, so a lookup that hits never resolves
+ * them twice, and a frame written between every two lookups is scanned each
+ * time as it would be without heads. A head added since is resolved on its own.
+ *
+ * A resolution is kept only while every variable a head reads is bound to a
+ * plain value: a literal, keyword or the evaluated text of a call argument
+ * ({@link isLiteralNode}). Its atoms then depend only on which binding the
+ * scoped name walk finds, and every frame that walk visits is watched
+ * ({@link watchScopedRead}). A computed value (`@x: @y`, `@x: @m[@y]`, a call)
+ * is read wherever it reaches, so a head reading one makes every lookup scan
+ * the frame, re-resolving it, until a write to a visited frame lets the next
+ * resolution look again. `firstAtoms` and `binding` are the evaluator's
+ * `resolvedBranchAtoms` and `lookupScopedBinding`.
  */
-export function scopedHeadsMayStart<E>(heads: PathHeads, frame: Frame, first: string, e: E, firstAtoms: (branch: SelectorBranch, frame: Frame, e: E) => string[]): boolean {
+export function scopedHeadsMayStart<E>(
+  heads: PathHeads,
+  first: string,
+  e: E,
+  firstAtoms: (branch: SelectorBranch, frame: Frame, e: E) => string[],
+  binding: (frame: Frame, name: string, e: E, watch: ResolvedPathHeads) => { readonly value: CallValue } | undefined
+): boolean {
   if (heads.resolved === undefined) {
-    heads.resolved = { heads, atoms: null, done: 0 };
-    watchScopedReads(frame, heads.resolved);
+    heads.resolved = { heads, atoms: null, done: 0, computed: false };
+    watchScopedRead(heads.frame, heads.resolved);
     return true;
   }
   const at = heads.resolved;
   const atoms = at.atoms ??= new Set<string>();
-  for (; at.done < heads.scoped.length; at.done++) {
+  for (; !at.computed && at.done < heads.scoped.length; at.done++) {
     const head = heads.scoped[at.done]!;
-    atoms.add(firstAtoms(head.branch, head.frame, e)[0] ?? '');
-    watchScopedReads(head.frame, at);
+    at.computed = head.reads.some((name) => {
+      const value = binding(head.frame, name, e, at)?.value;
+      return value === undefined || isValueSlotArray(value) || value.type === 'MixinCall' || !isLiteralNode(value);
+    });
+    if (!at.computed) {
+      atoms.add(firstAtoms(head.branch, head.frame, e)[0] ?? '');
+    }
   }
 
   /* a write during the resolution leaves it unusable */
-  return heads.resolved !== at || atoms.has(first);
+  return heads.resolved !== at || at.computed || atoms.has(first);
 }
 
 /**
- * [mixin-match] Records that `at` read scoped bindings from `frame`: every frame
- * a scoped read starting there can reach, by parent and by caller fallback
- * whatever the lane allows (`lookupScopedBinding`), watches `at` until a write
- * to it. A frame keeps one record per heads, so the list stays as short as the
- * number of heads resolved through it.
+ * [mixin-match] Records that a scoped read for `at` visited `frame`, so a write
+ * to its scoped stores drops `at`. The scoped name walk (`lookupScopedBinding`)
+ * calls this for each frame it visits, up to the one holding the binding and
+ * through a caller fallback only when the chain missed: under the plain-value
+ * rule of {@link scopedHeadsMayStart} those frames are everything `at` read.
  */
-export function watchScopedReads(frame: Frame | null | undefined, at: ResolvedPathHeads): void {
-  for (let f = frame; f; f = f.parent) {
-    const watchers = f.headWatchers ??= [];
-    let i = 0;
-    while (i < watchers.length && watchers[i]!.heads !== at.heads) {
-      i++;
-    }
-    if (watchers[i] === at) {
-      return;
-    }
-    watchers[i] = at;
-    watchScopedReads(f.fallback, at);
-  }
+export function watchScopedRead(frame: Frame, at: ResolvedPathHeads): void {
+  (frame.headWatchers ??= new Map()).set(at.heads, at);
 }
 
 /**
  * [mixin-match] Every write to one of `frame`'s scoped binding stores after it
  * is built (its `reassign`, `cells`, `declIndex` or selected index) passes here,
- * so the path heads resolved through it resolve again ({@link watchScopedReads}).
+ * so the path heads whose reads visited it resolve again ({@link watchScopedRead}).
  */
 export function scopedWrite(frame: Frame): void {
   const watchers = frame.headWatchers;
-  if (watchers !== null && watchers.length > 0) {
-    for (const at of watchers) {
+  if (watchers !== null && watchers.size > 0) {
+    for (const at of watchers.values()) {
       if (at.heads.resolved === at) {
         at.heads.resolved = undefined;
       }
     }
-    watchers.length = 0;
+    watchers.clear();
   }
 }
