@@ -4495,9 +4495,11 @@ interface EvalSession {
  * - `guard`: a mixin guard operand, where `default()` is `isDefault`.
  * - `statement`: a condition decided ahead of execution
  *   ({@link preselectControlFlow}). Whatever value is mid-way when that
- *   happens is not the condition's, so its exclusions, optional probe,
- *   `calc()` and paren nesting and declaration sinks are reset; the policy, the
- *   byte lane and {@link Lane.reached} are kept.
+ *   happens is not the condition's, so its optional probe, `calc()` and paren
+ *   nesting and declaration sinks are reset; the policy, the byte lane,
+ *   {@link Lane.reached} and the exclusions are kept. A condition decided
+ *   while a declaration is computed is part of computing it, so it is excluded
+ *   there as it is from any other read inside it (`exclusion.ts`).
  * - `asked`: a ruleset guard's operands and a type predicate's arguments, which
  *   are only asked about ({@link Lane.readAt} is `ASKED`); P48 checks are kept.
  * - `condition`: a value-position condition (`if()`, `boolean()`), asked about
@@ -4524,7 +4526,7 @@ function deriveLane(
         writtenFrom: change === 'written' ? e : e.writtenFrom,
         reached: change === 'unreached' ? false : e.reached,
         readAt: change === 'asked' || change === 'condition' || change === 'guard' || change === 'statement' ? ASKED : e.readAt,
-        excluded: change === 'statement' ? noExclusions() : e.excluded,
+        excluded: e.excluded,
         optional: change === 'statement' ? false : e.optional,
         calcDepth: change === 'calc' ? e.calcDepth + 1 : change === 'statement' ? 0 : e.calcDepth,
         parenFrames: change === 'paren' || change === 'parenBoundary'
@@ -15014,8 +15016,11 @@ const armDeclares = (body: readonly Statement[]): boolean =>
  * it — a variable a mixin call leaks into the frame.
  *
  * The conditions run on a statement-level context: whatever read triggered
- * this may be mid-way through another value (its exclusions, an optional
- * probe, a `calc()` or an `!important` sink), none of which is the condition's.
+ * this may be mid-way through another value (an optional probe, a `calc()` or
+ * an `!important` sink), none of which is the condition's. Its exclusions are
+ * kept: a binding being computed stays excluded from the conditions computing
+ * it reaches, so `@x: .m()[r]` with an `if((@x = 1), …)` in `.m()` reads no
+ * `@x` and the read is unbound.
  */
 function preselectControlFlow(frame: Frame, e: Lane): void {
   const decided = new Map<If, Statement[] | null>();
