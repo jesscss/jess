@@ -97,9 +97,12 @@ Values are still evaluated lazily, when first read, so a read inside a
 variable's value runs after its position. Binding order keeps the lookup where
 the read is written:
 
-- Every live cell takes the next number of one monotonic counter when it is
-  written (`BindingCell.at`), and every frame when it is made
-  (`Frame.bornAt`); a hit carries its cell's number (`BindingHit.at`).
+- Every live cell takes the next number of one counter when it is written
+  (`BindingCell.at`), and every frame when it is made (`Frame.bornAt`); a hit
+  carries its cell's number (`BindingHit.at`). The counter restarts at 0 once
+  no render is in flight (`inRender`, around `serialize` and
+  `prepareStaticImports`), so the numbers stay small integers; no frame or cell
+  one render makes is read by a later one.
 - Evaluating or following a binding's value (`withExcluded`, `following`,
   `withMemberExcluded`, a callee alias) hides, for that span, the cells written
   after the binding and before the evaluation began, in frames that already
@@ -108,23 +111,31 @@ the read is written:
   and a map's `k: $a` reads the `$a` before the map.
 - A cell written during the evaluation (a function's own locals and
   parameters) stands after the span, and a frame made after the binding (an
-  activation) is never hidden. A nested deferred value adds its span to the
-  enclosing one, so a call inside a value runs as of the value's position:
-  `$a: 1; @function f() { @return $a; } $b: f(); $a: 2` gives `$b` `1`.
+  activation) is never hidden. A nested deferred value nests its span in the
+  enclosing one.
+- A mixin, function or lambda called where it is written (in a rule, at a
+  statement) has no span, so its body reads the binding current at the call.
+  This is the owner-confirmed exception to reading in binding order.
+- A call written inside a variable's value is made at the value's position in
+  binding order, so its body reads as of there: `$a: 1; @function f() {
+  @return $a; } $b: f(); $a: 2` gives `$b` `1`. This is derived from the R5
+  wording and the exception above, not a rule of its own
+  ([`DESIGN-DECISIONS-NOTES.md`](DESIGN-DECISIONS-NOTES.md) § R5).
 - A built-in's CSS form rebinds its parameter cells in place on every call
   (`css-form.ts` `bindSlot`), so they stand outside binding order (`at` 0). An
   `as *` compose forwards its members to the module's final binding (ledger
   J6(e)), so the module frame is stamped after the forwarding cells.
-- A mixin, function or lambda called where it is written (in a rule, at a
-  statement) has no span, so its body reads the binding current at the call.
 - A scoped/final read (`$^foo`, `@foo`) is unchanged: last wins. A live read in
   the value it reaches still reads as of that value's binding.
 
 Cost: one counter increment and one field per live write and per frame. A live
-read with no span open pays one null check per cell it visits, and three
-compares per open span otherwise. An evaluated binding saves and restores one
-session field; it allocates one three-field span only when bindings were made
-after it before it is first read.
+read with no span open pays one compare per cell it visits, and three compares
+per open span otherwise. A gateway saves the session's current span (two
+integers and one pointer) and puts it back; it allocates a three-field object
+only when a span nests in another one. Each read made inside a deferred value
+steps past every later write of the name in its frame, so N writes each read
+that way cost N² steps; caching a variable's value on its first read per
+activation makes that linear.
 
 ## Writes
 

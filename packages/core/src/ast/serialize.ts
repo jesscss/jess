@@ -217,7 +217,7 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, hideSince, inBindingOrder, liveCellPredecessor, lookupLiveCell, nextBindingOrder } from './binding-order.js';
+import { type BindingHit, type BindingOrderState, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, restoreHidden } from './binding-order.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -3775,7 +3775,7 @@ function resolvePropAccessor(node: Lookup, frame: Frame | null, e: Lane): NonNul
 /** The bytes of a merged (`+:` / `+_:`) property: its members joined by their merge separators. */
 function mergedPropertyBytes(merged: readonly PropertyDeclarationFact[], e: Lane): MaybePromise<EvalValue> {
   const values = merged.map(member =>
-    withExcluded(e, { value: member.node.value, frame: member.frame }, () => evalValueSlot(member.node.value, member.frame, e)));
+    withExcluded(e, member.node.value, member.frame, 0, () => evalValueSlot(member.node.value, member.frame, e)));
   return combineAll(values, (resolved) => {
     let bytes = emitValueC(resolved[0]!, e);
     for (let i = 1; i < resolved.length; i++) {
@@ -3798,7 +3798,7 @@ function mergedPropertyValue(
   projectMixinValues: boolean,
   argument: ArgumentMode
 ): MaybePromise<ValueGroup> {
-  const values = merged.map(member => withExcluded(e, { value: member.node.value, frame: member.frame },
+  const values = merged.map(member => withExcluded(e, member.node.value, member.frame, 0,
     () => evalTypedSlot(member.node.value, member.frame, e, projectMixinValues, argument)));
   return combineAll(values, (resolved) => {
     const items: ValueGroup[] = [];
@@ -3909,25 +3909,20 @@ function resolvePropRef(
  *
  * Every caller reads a binding a reference reached — a variable, an `@@name`, a
  * property, a mixin argument, and so an interpolation of one — so the span is
- * also {@link whileReached}.
+ * also {@link whileReached}; a caller that names the read wraps this in it.
+ * `at` is the binding's place in binding order (`binding-order.ts`), 0 for one
+ * with none.
  */
-function withExcluded<T>(e: Lane, held: HeldBinding, run: () => T, reader?: object): T {
-  const entered = excluding(e, held.value, held.frame, true);
-  const hidden = hideSince(e.s, held.at ?? 0);
+function withExcluded<T>(e: Lane, value: Binding, frame: Frame | null, at: number, run: () => T): T {
+  const entered = excluding(e, value, frame, true);
+  const from = e.s.hiddenFrom, to = e.s.hiddenTo, outer = hideSince(e.s, at);
   try {
     /* A root variable's value is looked up only once the session's documents differ. */
-    return whileReachedFrom(e, held.value, e.s.context?.readsValueOwners === true ? e.s.context.bodyOwner(held.value) : undefined, run, reader);
+    return whileReachedFrom(e, value, e.s.context?.readsValueOwners === true ? e.s.context.bodyOwner(value) : undefined, run);
   } finally {
-    e.s.hidden = hidden;
-    excluding(e, held.value, held.frame, false, entered);
+    restoreHidden(e.s, from, to, outer);
+    excluding(e, value, frame, false, entered);
   }
-}
-
-/** A binding's value and the frame it is evaluated in, with its place in binding order when it has one (`binding-order.ts`). */
-interface HeldBinding {
-  readonly value: Binding;
-  readonly frame: Frame | null;
-  readonly at?: number;
 }
 
 /**
@@ -3939,13 +3934,13 @@ interface HeldBinding {
  */
 function withMemberExcluded<T>(e: Lane, reached: ReferenceResult, run: () => MaybePromise<T>, reader: object): MaybePromise<T> {
   exclude(e.excluded, reached.value, reached.frame);
-  const hidden = hideSince(e.s, reached.at);
+  const from = e.s.hiddenFrom, to = e.s.hiddenTo, outer = hideSince(e.s, reached.at);
   try {
     return whileReachedFrom(e, reached.value, reached.sourceOwner, run, reader);
   } catch (error) {
     throw reached.call === null ? error : runawayMixinError(error, reached.call, e.s);
   } finally {
-    e.s.hidden = hidden;
+    restoreHidden(e.s, from, to, outer);
     release(e.excluded, reached.value, reached.frame);
   }
 }
@@ -3954,29 +3949,32 @@ function withMemberExcluded<T>(e: Lane, reached: ReferenceResult, run: () => May
  * `next` of a binding a chain walk reached (`@a: @b` → the value of `@b`), with
  * that binding excluded in its frame while the walk follows it, as a variable's
  * value is while a read evaluates it: a chain that comes back to it reaches an
- * earlier binding of its name, or none. A value the reference's `call` yielded
- * is read in that call's body frame, so a call whose value reads the call again
- * is one call deeper each time, a runaway as a mixin that expands itself is, and
- * is reported at the reference. `from` is the hit or reference result the
- * binding came from: its place in binding order, and the call that yielded it.
+ * earlier binding of its name, or none. `at` is the binding's place in binding
+ * order (`binding-order.ts`).
  */
-function following<V extends Binding, R>(value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R, from: Followed | null = null): R {
+function following<V extends Binding, R>(value: V, frame: Frame | null, e: Lane, next: (value: V, frame: Frame | null, e: Lane) => R, at: number): R {
   exclude(e.excluded, value, frame);
-  const hidden = hideSince(e.s, from?.at ?? 0);
+  const from = e.s.hiddenFrom, to = e.s.hiddenTo, outer = hideSince(e.s, at);
   try {
     return next(value, frame, e);
-  } catch (error) {
-    throw from?.call ? runawayMixinError(error, from.call, e.s) : error;
   } finally {
-    e.s.hidden = hidden;
+    restoreHidden(e.s, from, to, outer);
     release(e.excluded, value, frame);
   }
 }
 
-/** Where a binding {@link following} follows came from: its place in binding order, and the call that yielded it, if any. */
-interface Followed {
-  readonly at: number;
-  readonly call?: RecursiveCall | null;
+/**
+ * {@link following} the value a reference reached, in its frame or `frame`. A
+ * value the reference's call yielded is read in that call's body frame, so a
+ * call whose value reads the call again is one call deeper each time, a runaway
+ * as a mixin that expands itself is, and is reported at the reference.
+ */
+function followingReached<R>(reached: ReferenceResult, frame: Frame | null, e: Lane, next: (value: Binding, frame: Frame | null, e: Lane) => R): R {
+  try {
+    return following(reached.value, reached.frame ?? frame, e, next, reached.at);
+  } catch (error) {
+    throw reached.call === null ? error : runawayMixinError(error, reached.call, e.s);
+  }
 }
 
 /**
@@ -5089,7 +5087,7 @@ function evalTyped(
         const hit = resolvePropAccessor(node, frame, e);
         return hit.merged
           ? mergedPropertyValue(hit.merged, e, projectMixinValues, argument)
-          : withExcluded(e, hit, () => evalTypedSlot(hit.value, hit.frame, e, projectMixinValues, argument));
+          : withExcluded(e, hit.value, hit.frame, 0, () => evalTypedSlot(hit.value, hit.frame, e, projectMixinValues, argument));
       }
       if (node.kind !== 'var') {
         return node.kind === 'parent'
@@ -5108,9 +5106,9 @@ function evalTyped(
           ? reachedEvaluated(e, hit.evaluated)
           : isMixinReference(bound)
             ? readMixinReference(e, node, bound)
-            : withExcluded(e, hit, () => isMixinCallValue(bound)
+            : whileReached(e, () => withExcluded(e, bound, hit.frame, hit.at, () => isMixinCallValue(bound)
                 ? force(literal(''))
-                : evalTypedSlot(bound, hit.frame, e, projectMixinValues, argument), node));
+                : evalTypedSlot(bound, hit.frame, e, projectMixinValues, argument)), node));
       });
     case 'Reference': {
       const moduleCall = evalModuleReferenceCall(node, frame, e);
@@ -5969,7 +5967,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             ? reachedEvaluated(e, hit.evaluated)
             : isMixinReference(hit.value)
               ? readMixinReference(e, node, hit.value)
-              : exposedRead(e, hit, lane => withExcluded(lane, hit, () => evalBinding(hit.value, hit.frame, lane), node));
+              : exposedRead(e, hit, lane => whileReached(lane, () => withExcluded(lane, hit.value, hit.frame, hit.at, () => evalBinding(hit.value, hit.frame, lane)), node));
         });
       }
 
@@ -5983,7 +5981,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const hit = resolvePropAccessor(node, frame, e);
       return hit.merged
         ? mergedPropertyBytes(hit.merged, e)
-        : withExcluded(e, hit, () => evalBinding(hit.value, hit.frame, e));
+        : withExcluded(e, hit.value, hit.frame, 0, () => evalBinding(hit.value, hit.frame, e));
     }
     case 'Important':
       /*
@@ -6602,7 +6600,7 @@ function resolveEmergentInterp(input: string, frame: Frame | null, e: Lane): str
           const hit = resolveVarRef(frame, name, 'scoped', e);
           const bound = hit?.value;
           if (hit && bound !== undefined && !isMixinCallValue(bound)) {
-            const val = hit.evaluated ?? withExcluded(e, hit, () => evalTypedSlot(bound, hit.frame, e, false, ARG_SPLICE));
+            const val = hit.evaluated ?? withExcluded(e, bound, hit.frame, hit.at, () => evalTypedSlot(bound, hit.frame, e, false, ARG_SPLICE));
             if (!isThenable(val)) {
               out += !isValueGroupArray(val) && val.type === 'Quoted' ? val.value : emitAsWritten(val);
               i = j + 1;
@@ -6992,7 +6990,7 @@ function resolveBaseDeclMap(
    * it is, as a variable's value is while a read evaluates it: a member that
    * reads back to the base reaches an earlier binding of its name, or none.
    */
-  return following(base, frame, e, readBaseDeclMap, at === 0 ? null : { at });
+  return following(base, frame, e, readBaseDeclMap, at);
 }
 
 /** {@link resolveBaseDeclMap} of the value `reached`, which the call `node` yields: a runaway in it is reported at `node`. */
@@ -8135,7 +8133,7 @@ function classifyMixinValueHit(hit: MixinValueHit, e: Lane): MixinValuePartMode 
     || (!isValueSlotArray(hit.value) && isValueBlock(hit.value))) {
     return MIXIN_VALUE_NONE;
   }
-  const mode = withExcluded(e, hit, () => classifyMixinValuePart(hit.value, hit.frame, e));
+  const mode = withExcluded(e, hit.value, hit.frame, hit.at, () => classifyMixinValuePart(hit.value, hit.frame, e));
   if (mode !== MIXIN_VALUE_NONE) {
     return mode;
   }
@@ -8459,7 +8457,7 @@ function resolvePluginBoundHit(
   if (candidateRoot && !rootWasCached) {
     retain?.(value);
   }
-  const snapshot = withExcluded(e, hit, () => eagerSnapshot(value, hit.frame, e));
+  const snapshot = withExcluded(e, value, hit.frame, hit.at, () => eagerSnapshot(value, hit.frame, e));
   return mapMaybe(snapshot, (bound) => {
     if (typed !== null) {
       e.s.pluginRawBindings!.set(bound, typed);
@@ -11017,7 +11015,7 @@ function scratchEmit(e: Lane): Emit {
   return {
     s: {
       context: undefined,
-      hidden: e.s.hidden,
+      hiddenFrom: e.s.hiddenFrom, hiddenTo: e.s.hiddenTo, hiddenOuter: e.s.hiddenOuter,
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
@@ -14150,7 +14148,7 @@ function createRenderSession(
   const e: Emit = {
     s: {
       context: options?.context,
-      hidden: null,
+      hiddenFrom: 0, hiddenTo: 0, hiddenOuter: null,
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
@@ -14245,7 +14243,11 @@ function createRenderSession(
   return e;
 }
 
-export function prepareStaticImports(root: Stylesheet, options?: PrepareStaticImportsOptions): MaybePromise<PreparedImports> {
+export const prepareStaticImports = (root: Stylesheet, options?: PrepareStaticImportsOptions): MaybePromise<PreparedImports> =>
+  inRender(() => prepareImports(root, options));
+
+/** {@link prepareStaticImports}, which runs it as one render ({@link inRender}). */
+function prepareImports(root: Stylesheet, options?: PrepareStaticImportsOptions): MaybePromise<PreparedImports> {
   const pluginHost = options?.pluginHost;
   const importDocument = options?.importDocument ?? (options?.context ? importThroughContext(options.context) : undefined);
   const rootFns = globalScopedFns(pluginHost);
@@ -14296,7 +14298,7 @@ function makeRenderRootFrame(root: Stylesheet, rootFns: Map<string, Fn> | null, 
 }
 
 export const serialize = (root: Stylesheet, options?: SerializeOptions): SerializeReturn =>
-  compileHoldingMixed(options?.context, hold => serializeHolding(root, options, hold));
+  inRender(() => compileHoldingMixed(options?.context, hold => serializeHolding(root, options, hold)));
 
 /** {@link serialize}, its exports' state held in `hold` ({@link compileHoldingMixed}, ledger A22). */
 function serializeHolding(root: Stylesheet, options: SerializeOptions | undefined, hold: ExportHold): SerializeReturn {
@@ -14467,7 +14469,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       emitLeadingDocumentBlockComments(e);
 
       /* [A22] An exposed variable assigned more than once has its last value as the runtime's default. */
-      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinalDefaults(e, (value, frame) => withExcluded(e, { value, frame }, () => evalBinding(value, frame, e)))), finish);
+      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinalDefaults(e, (value, frame) => withExcluded(e, value, frame, 0, () => evalBinding(value, frame, e)))), finish);
     };
     return emitBody();
   };
@@ -17850,14 +17852,14 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
    */
   if (node.type === 'Lookup' && node.kind === 'var') {
     const hit = lookupVarIn(frame, literalName(node), e);
-    return hit === undefined ? undefined : following(hit.value, hit.frame, e, resolveValueBlock, hit);
+    return hit === undefined ? undefined : following(hit.value, hit.frame, e, resolveValueBlock, hit.at);
   }
   if (node.type === 'Reference') {
     if (moduleReferenceCall(node, frame, e) !== undefined) {
       return undefined;
     }
     const resolved = resolveReferenceResult(node, frame, e);
-    return resolved === null ? undefined : following(resolved.value, resolved.frame ?? frame, e, resolveValueBlock, resolved);
+    return resolved === null ? undefined : followingReached(resolved, frame, e, resolveValueBlock);
   }
   if (node.type === 'IfValue') {
     if (unloweredCall(node) !== null) {
@@ -18116,7 +18118,7 @@ type ForItems = ForItem[] | EvaluatedForItems | CollectionOverlay<ValueCollectio
  * data pairs, not declarations.
  */
 function resolveForRuleset(
-  node: ValueSlot,
+  node: Binding,
   frame: Frame | null,
   e: Lane
 ): { rules: Statement[]; frame: Frame | null; detached?: DetachedBinding } | null {
@@ -18148,12 +18150,7 @@ function resolveForRuleset(
      */
     if ((bound.type === 'Lookup' && bound.kind === 'var')
       || bound.type === 'Reference' || bound.type === 'Block') {
-      exclude(e.excluded, bound, hit.frame);
-      try {
-        return inBindingOrder(e.s, hit.at, () => resolveForRuleset(bound, frame, e));
-      } finally {
-        release(e.excluded, bound, hit.frame);
-      }
+      return following(bound, hit.frame, e, (value, _valueFrame, lane) => resolveForRuleset(value, frame, lane), hit.at);
     }
     return null;
   }
@@ -18161,7 +18158,7 @@ function resolveForRuleset(
     const resolved = resolveReferenceResult(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
       ? null
-      : following(resolved.value, resolved.frame, e, resolveForRuleset, resolved);
+      : followingReached(resolved, null, e, resolveForRuleset);
   }
   return null;
 }
@@ -18192,7 +18189,7 @@ function resolveForNode(
     if (hit.evaluated !== null) {
       return { node: hit.value, frame: hit.frame, evaluated: hit.evaluated };
     }
-    return following(hit.value, hit.frame, e, resolveForNode, hit);
+    return following(hit.value, hit.frame, e, resolveForNode, hit.at);
   }
   return { node: cur, frame, evaluated: null };
 }
@@ -18707,7 +18704,7 @@ function dispatch(
       : undefined;
     if (mode === MIXIN_VALUE_AUTHORED) {
       if (hitValue !== undefined && !isMixinCallValue(hitValue)) {
-        const evaluated = withExcluded(e, hit!, () => evalArgument(hitValue, hit!.frame, e, ARG_BINDING));
+        const evaluated = withExcluded(e, hitValue, hit!.frame, hit!.at, () => evalArgument(hitValue, hit!.frame, e, ARG_BINDING));
         return mapMaybe(evaluated, (group) => {
           const groupMode = mixinGroupMode(group);
           const bytes = groupMode === MIXIN_GROUP_VALUE ? writtenBytes(group, hitValue, e) : emitValue(group);
@@ -18718,7 +18715,7 @@ function dispatch(
     }
     if (mode !== MIXIN_VALUE_NONE) {
       const evaluated = hitValue !== undefined && !isMixinCallValue(hitValue)
-        ? withExcluded(e, hit!, () => evalArgument(hitValue, hit!.frame, e, ARG_NONE))
+        ? withExcluded(e, hitValue, hit!.frame, hit!.at, () => evalArgument(hitValue, hit!.frame, e, ARG_NONE))
         : evalArgument(v, overlay, e, ARG_NONE);
       return snapshotEvaluatedMixinValue(evaluated, e, retain!);
     }
@@ -18926,7 +18923,7 @@ function evalTypedSpread(
     }
     const hitValue = hit?.value;
     if (hit && hitValue !== undefined && isValueSlot(hitValue)) {
-      return withExcluded(e, hit, () => evalTypedSpread(hitValue, hit.frame, e));
+      return withExcluded(e, hitValue, hit.frame, hit.at, () => evalTypedSpread(hitValue, hit.frame, e));
     }
   }
   return evalTypedSlot(value, frame, e, true);
@@ -21930,7 +21927,7 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
         if (hit.evaluated !== null) {
           return typedPreludeParts(hit.evaluated, e.compress === true);
         }
-        return withExcluded(e, hit, () => evalQueryPreludeParts(value, hit.frame, e), node);
+        return whileReached(e, () => withExcluded(e, value, hit.frame, hit.at, () => evalQueryPreludeParts(value, hit.frame, e)), node);
       });
     case 'Reference': {
       const resolved = resolveReferenceResult(node, frame, e);

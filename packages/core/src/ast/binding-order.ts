@@ -5,7 +5,8 @@
  *
  * Every live binding takes the next number of one counter when it is written,
  * and every frame when it is made, so the numbers order them as execution made
- * them. Only their order matters, so one counter serves every render.
+ * them. Only their order within a render matters; the counter restarts once no
+ * render is in flight ({@link inRender}).
  *
  * A read executed where it is written gets its binding from the head of the
  * cell chain. A read inside a variable's value runs later, when the value is
@@ -20,15 +21,16 @@
  * at the call.
  */
 
+import { afterSettled, type MaybePromise } from '@jesscss/awaitable-pipe';
 import { holds, type Exclusion } from './exclusion.js';
 import type { CallValue, VariableDeclaration } from './nodes.js';
 import type { BindingCell, Frame } from './serialize.js';
 import type { ValueGroup } from './value-eval.js';
 
 /**
- * A span of binding order hidden from live reads: the bindings written after
- * `from` and up to `to`, held by frames made by `from`. `outer` is the next
- * enclosing span that still applies.
+ * A span of binding order hidden from live reads that encloses the current one:
+ * the bindings written after `from` and up to `to`, held by frames made by
+ * `from`. `outer` is the next enclosing span.
  */
 export interface HiddenBindings {
   readonly from: number;
@@ -36,12 +38,20 @@ export interface HiddenBindings {
   readonly outer: HiddenBindings | null;
 }
 
-/** What a render session holds while a deferred value evaluates: the spans hidden from live reads, or none. */
+/**
+ * What a render session holds while a deferred value evaluates: the current
+ * hidden span, `hiddenFrom` to `hiddenTo` (`hiddenTo` 0 when there is none), and
+ * the spans it is nested in. A gateway saves the three and puts them back
+ * ({@link restoreHidden}); only a span nested in another allocates.
+ */
 export interface BindingOrderState {
-  hidden: HiddenBindings | null;
+  hiddenFrom: number;
+  hiddenTo: number;
+  hiddenOuter: HiddenBindings | null;
 }
 
 let order = 0;
+let renders = 0;
 
 /** The next number in binding order, for a live binding or a frame made now. */
 export function nextBindingOrder(): number {
@@ -49,12 +59,34 @@ export function nextBindingOrder(): number {
 }
 
 /**
+ * `run`, a render (or its import preparation). When the last render in flight
+ * settles, binding order restarts at 0, so it stays a small integer: no frame or
+ * cell a render makes is read by a later one (a built-in's cached CSS form takes
+ * binding order 0). ponytail: renders that always overlap never let it restart;
+ * give each session its own counter if a long-running host renders that way.
+ */
+export function inRender<T>(run: () => MaybePromise<T>): MaybePromise<T> {
+  renders++;
+  return afterSettled(run, () => {
+    if (--renders === 0) {
+      order = 0;
+    }
+  });
+}
+
+/**
  * Whether the binding written at `at`, held by a frame made at `bornAt`, is
- * made after the position the current read stands at. With no span this is a
- * null check.
+ * made after the position the current read stands at. With no span this is one
+ * compare.
  */
 export function hiddenBinding(s: BindingOrderState, at: number, bornAt: number): boolean {
-  for (let w = s.hidden; w !== null; w = w.outer) {
+  if (s.hiddenTo === 0) {
+    return false;
+  }
+  if (at > s.hiddenFrom && at <= s.hiddenTo && bornAt <= s.hiddenFrom) {
+    return true;
+  }
+  for (let w = s.hiddenOuter; w !== null; w = w.outer) {
     if (at > w.from && at <= w.to && bornAt <= w.from) {
       return true;
     }
@@ -64,19 +96,34 @@ export function hiddenBinding(s: BindingOrderState, at: number, bornAt: number):
 
 /**
  * Hide the bindings made since `at` ({@link hiddenBinding}), for reading the
- * value of the binding written at `at`, and return the spans hidden before,
- * which the caller restores when the read is done. `at` 0 (a binding with no
- * place in binding order) and a binding nothing was made after hide nothing.
- * A span that starts at or before the enclosing one covers it; a later one (a
- * binding a function wrote while the enclosing value evaluated) is added to it.
+ * value of the binding written at `at`, and return the enclosing spans as they
+ * were. The caller saves `hiddenFrom` and `hiddenTo` first and puts all three
+ * back when the read is done ({@link restoreHidden}). `at` 0 (a binding with no
+ * place in binding order) and a binding nothing was made after hide nothing. A
+ * span that starts at or before the current one covers it; a later one (a
+ * binding a function wrote while the enclosing value evaluated) nests in it, and
+ * only then is the current span kept as an object.
  */
 export function hideSince(s: BindingOrderState, at: number): HiddenBindings | null {
-  const hidden = s.hidden;
-  if (at === 0 || at >= order || (hidden !== null && at >= hidden.from && hidden.to === order)) {
-    return hidden;
+  const from = s.hiddenFrom;
+  const to = s.hiddenTo;
+  const outer = s.hiddenOuter;
+  if (at === 0 || at >= order || (to !== 0 && at >= from && to === order)) {
+    return outer;
   }
-  s.hidden = { from: at, to: order, outer: hidden !== null && at > hidden.from ? hidden : hidden?.outer ?? null };
-  return hidden;
+  if (to !== 0 && at > from) {
+    s.hiddenOuter = { from, to, outer };
+  }
+  s.hiddenFrom = at;
+  s.hiddenTo = order;
+  return outer;
+}
+
+/** Put back the span a gateway saved around {@link hideSince}. */
+export function restoreHidden(s: BindingOrderState, from: number, to: number, outer: HiddenBindings | null): void {
+  s.hiddenFrom = from;
+  s.hiddenTo = to;
+  s.hiddenOuter = outer;
 }
 
 /**
@@ -85,11 +132,13 @@ export function hideSince(s: BindingOrderState, at: number): HiddenBindings | nu
  * span is held for the sync span of `run`, as an exclusion is.
  */
 export function inBindingOrder<T>(s: BindingOrderState, at: number, run: () => T): T {
-  const hidden = hideSince(s, at);
+  const from = s.hiddenFrom;
+  const to = s.hiddenTo;
+  const outer = hideSince(s, at);
   try {
     return run();
   } finally {
-    s.hidden = hidden;
+    restoreHidden(s, from, to, outer);
   }
 }
 
@@ -121,7 +170,11 @@ export function lookupLiveCell(frame: Frame | null, name: string, e?: LiveReadLa
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
     /* Newest binding first, then the ones it shadowed — the live-store twin of
-     * `lookupScopedBinding`'s backward walk over the per-name declaration stack. */
+     * `lookupScopedBinding`'s backward walk over the per-name declaration stack.
+     * ponytail: each read made inside a deferred value steps past every later
+     * write of the name in its frame, so N writes each read that way cost N²
+     * steps. Caching a variable's value on its first read per activation
+     * (owner ruling, the next change) makes it linear. */
     for (let hit: BindingCell | null | undefined = f.cells?.get(name); hit; hit = hit.prev) {
       if (!holds(e?.excluded.get(hit.value), hit.valueFrame ?? f) && (e === undefined || !hiddenBinding(e.s, hit.at, f.bornAt))) {
         return { value: hit.value, frame: hit.valueFrame ?? f, evaluated: hit.evaluated, at: hit.at };
