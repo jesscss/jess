@@ -99,6 +99,13 @@ export interface GetOptionsParams {
    * Output file path to match against output options
    */
   output?: string;
+
+  /**
+   * The options the language's plugin was built with (`lessPlugin({...})`): the
+   * lowest place, under `compile` (DESIGN-DECISIONS C19(2)). A `strict` set here
+   * decides the preset only when no more specific place sets `strict`.
+   */
+  pluginOptions?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -218,6 +225,7 @@ function compileOptions(compile: NonNullable<StylesConfig['compile']>): StrictPr
  *
  * On the merged config, the options are computed for the file's language
  * (later wins):
+ * 0. the options the language's plugin was built with (`params.pluginOptions`)
  * 1. compile options
  * 2. language-specific options (inferred from input extension or explicitly specified)
  * 3. matched input options (if input path provided and matches)
@@ -267,6 +275,7 @@ export function getOptions(
     }
   }
   const tiers: ReadonlyArray<StrictPresetOptions & Record<string, unknown>> = [
+    { ...params.pluginOptions },
     compile,
     languageOptions,
     getMatchingOptions(configs.flatMap(c => c.input ?? []), inputFile),

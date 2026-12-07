@@ -19,6 +19,8 @@ The mode options (`math`, `unitMode`, `strictUnits`, …) are worked out for eac
 
 The mode options (`math`, `unitMode`, `moduleMode`) accept only the values listed for them. Any other value is an error, not a fallback to another mode.
 
+Some defaults are not fixed values: they depend on what the file contains. Today these are [`moduleMode: 'auto'`](#module-mode) and an unset [`allowCallerScope`](#caller-scope), each decided per file by whether it uses `@use`, `@compose` or `@expose`.
+
 ### Include Paths
 
 | | |
@@ -249,6 +251,28 @@ _Deprecated alias for `unitMode`: `on` / `true` sets `unitMode: 'strict'`; `off`
 - `modern` — every `.less` file is in modern mode.
 
 In modern mode a Less built-in must be imported, for example `@use "#less";` and then `@less.darken(red, 10%)`. A call that is not imported is treated like an unknown CSS function: it keeps its name and call shape, and its arguments are evaluated like any other value, so `padding: min(-5px, 1px)` stays `min(-5px, 1px)`. See [Modules and Imports](../features/modules-and-imports.mdx#modern-mode).
+
+### Caller Scope
+
+| | |
+|---|---|
+| `styles.config` (`compile` or `language.less`), Jess compile options, Less plugin options | `{ allowCallerScope: true }` |
+
+There is no `lessc` flag for it, and `less.render()` does not pass it on.
+
+Whether a mixin, detached ruleset or variable call can read a variable, or call a mixin, from the place it is called. It looks in its own definition first, and only reaches the caller when that cannot answer: for a variable, when the definition has no binding of that name; for a mixin call, when no mixin there can be called with those arguments:
+
+```less
+.m() { v: @x; }
+.y { @x: 1; .m(); }   // v: 1 when allowCallerScope is on
+```
+
+The default is `undefined`, not `true` or `false`. Left unset, it is decided per file, by the file that defines the mixin, the same way as [Module Mode](#module-mode):
+
+- a file without `@use`, `@compose` or `@expose` (legacy mode) reads from the caller;
+- a file with any of them, or any file under `moduleMode: 'modern'`, does not, and `@x` above is an error.
+
+Setting it to `true` or `false` replaces that choice for every file the setting reaches: a `compile` setting reaches files of every language, `language.less` reaches `.less` files only, and a `styles.config` reaches only the files in its folder and below. The `strict` preset sets it to `false`. Left unset, `.scss` and `.jess` files never read from the caller.
 
 #### IE8 Compatibility (Deprecated)
 

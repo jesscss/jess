@@ -190,6 +190,13 @@ export interface PluginInterface {
   readonly pluginModule?: PluginModuleIdentity;
 
   /**
+   * The mode settings this plugin was built with (`lessPlugin({ strict: true })`):
+   * the lowest place a host resolves each of its sources' settings from
+   * (DESIGN-DECISIONS C19(2)), so a `strict` here is decided with the rest.
+   */
+  readonly ownSettings?: Readonly<Record<string, unknown>>;
+
+  /**
    * Queryable filter if we have resolved the extension
    * no dots e.g. `['less', 'scss']`
    */

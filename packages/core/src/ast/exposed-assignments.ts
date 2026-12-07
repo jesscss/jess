@@ -4,6 +4,7 @@ import { callSiteLocation } from './call-site-location.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { Context } from '../context.js';
 import { exclude, release, type Exclusion } from './exclusion.js';
+import { scopedWrite } from './path-heads.js';
 import { exportState, mixedReads, type ExportLane, type ExportRef, type ExportState } from './export-reads.js';
 import { funcCall, keyword, type CallValue, type VariableDeclaration } from './nodes.js';
 import type { BindingCell, Frame } from './serialize.js';
@@ -168,6 +169,7 @@ export function excluding<F, B>(e: { readonly excluded: Exclusion<B>; readonly s
 
 /** Sets `name`'s live cell in `owner`'s `cells`, an assignment of the exposed variable when it is one ({@link exposedWrite}). */
 export function writeCell(e: ExportLane<Frame>, cells: Map<string, BindingCell>, cell: BindingCell, owner: Frame): void {
+  scopedWrite(owner);
   cells.set(cell.declaration.name, cell);
   if (e.s.exports.runtime !== undefined) {
     exposedWrite(e, cell.declaration, owner, cell.value, cell.valueFrame ?? owner);
@@ -176,6 +178,7 @@ export function writeCell(e: ExportLane<Frame>, cells: Map<string, BindingCell>,
 
 /** Records `node` as `owner`'s scoped reassignment of its name, an assignment of the exposed variable when it is one ({@link exposedWrite}). */
 export function writeReassign(e: ExportLane<Frame>, owner: Frame, node: VariableDeclaration): void {
+  scopedWrite(owner);
   (owner.reassign ??= new Map()).set(node.name, node);
   if (e.s.exports.runtime !== undefined) {
     exposedWrite(e, node, owner, node.value, owner);

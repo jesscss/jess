@@ -19,7 +19,7 @@ import {
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
 import { LessApiBridge, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
-import type { MathMode, ModuleMode, UnitMode, LessOptions } from 'styles-config';
+import { getOptions, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { expandLessImportCandidates } from '@jesscss/style-resolver';
@@ -42,7 +42,13 @@ export const lessPluginDefaults = {
   mathMode: 'parens-division' as MathMode,
   unitMode: 'preserve' as UnitMode,
   allowLeakyScope: true,
-  allowCallerScope: false,
+
+  /*
+   * Unset by default: a legacy document reads its caller's variables when its
+   * own definition chain has none, and a modern one (`@use`, `@compose`,
+   * `@expose`, or `moduleMode: 'modern'`) does not ({@link lessPolicy}).
+   */
+  allowCallerScope: undefined,
   bubbleRootAtRules: true,
   processImports: true,
   moduleMode: 'auto' as ModuleMode
@@ -214,6 +220,7 @@ export class LessPluginResolver {
     nativePlugins: readonly unknown[] = []
   ): LessPluginCacheKey {
     const optionsKey = stableStringify({
+      strict: lessOptions.strict,
       math: lessOptions.math,
       mathMode: lessOptions.mathMode,
       strictMath: lessOptions.strictMath,
@@ -380,9 +387,14 @@ function escapeUnquotedUrlPath(pathValue: string): string {
   return escaped;
 }
 
-/** A Less source's policy: the modes its settings name over the Less defaults. */
+/**
+ * A Less source's policy: the modes its settings name over the Less defaults.
+ * A legacy and a modern document (ledger P36) differ only in an unset
+ * `allowCallerScope` (R19), so the parse picks one of the two.
+ */
 type LessPolicy = {
   readonly dialectDefaults: LessDialectDefaults;
+  readonly modernDefaults: LessDialectDefaults;
   readonly moduleMode: ModuleMode;
 };
 
@@ -392,14 +404,27 @@ type LessModeSettings = Partial<LessDialectDefaults> & { moduleMode?: ModuleMode
 /** The Less settings that name a mode, deprecated spellings included. */
 type LessModeInput = Pick<
   LessPluginOptions,
-  'mathMode' | 'math' | 'strictMath' | 'unitMode' | 'strictUnits' | 'allowLeakyScope' | 'leakyScope'
+  'strict' | 'mathMode' | 'math' | 'strictMath' | 'unitMode' | 'strictUnits' | 'allowLeakyScope' | 'leakyScope'
   | 'allowCallerScope' | 'bubbleRootAtRules' | 'processImports' | 'moduleMode'
 >;
+
+/** The settings that name a mode or the `strict` preset ({@link LessModeInput}). */
+const LESS_MODE_KEYS = [
+  'strict', 'mathMode', 'math', 'strictMath', 'unitMode', 'strictUnits', 'allowLeakyScope', 'leakyScope',
+  'allowCallerScope', 'bubbleRootAtRules', 'processImports', 'moduleMode'
+] as const satisfies ReadonlyArray<keyof LessModeInput>;
+
+/** The mode settings `opts` sets, `strict` included and not yet expanded. */
+function lessModeInput(opts: LessPluginOptions): Readonly<Record<string, unknown>> {
+  return Object.freeze(Object.fromEntries(LESS_MODE_KEYS.filter(key => opts[key] !== undefined).map(key => [key, opts[key]])));
+}
 
 /**
  * The modes `opts` sets, each deprecated spelling read as the mode it names
  * within this one tier of settings, so a spelling keeps the precedence of the
- * tier it is written in. `warn` reports each deprecated spelling.
+ * tier it is written in. `warn` reports each deprecated spelling. `strict` is
+ * not read here: it is expanded once, where every place that can set it is
+ * known (`getOptions`).
  */
 function lessModeSettings(opts: LessModeInput, warn: (message: string) => void): LessModeSettings {
   // Handle deprecated math option -> mathMode conversion
@@ -458,15 +483,19 @@ function lessModeSettings(opts: LessModeInput, warn: (message: string) => void):
 
 /** The policy `source`'s settings over `own` over the Less defaults ({@link LessPlugin}). */
 function lessPolicy(own: LessModeSettings, source: LessModeSettings = {}): LessPolicy {
+  const dialectDefaults = {
+    mathMode: source.mathMode ?? own.mathMode ?? lessPluginDefaults.mathMode,
+    unitMode: source.unitMode ?? own.unitMode ?? lessPluginDefaults.unitMode,
+    allowLeakyScope: source.allowLeakyScope ?? own.allowLeakyScope ?? lessPluginDefaults.allowLeakyScope,
+    bubbleRootAtRules: source.bubbleRootAtRules ?? own.bubbleRootAtRules ?? lessPluginDefaults.bubbleRootAtRules,
+    processImports: source.processImports ?? own.processImports ?? lessPluginDefaults.processImports
+  };
+
+  /* An explicit value wins; unset, only a legacy document reads its caller (R19). */
+  const allowCallerScope = source.allowCallerScope ?? own.allowCallerScope ?? lessPluginDefaults.allowCallerScope;
   return {
-    dialectDefaults: Object.freeze({
-      mathMode: source.mathMode ?? own.mathMode ?? lessPluginDefaults.mathMode,
-      unitMode: source.unitMode ?? own.unitMode ?? lessPluginDefaults.unitMode,
-      allowLeakyScope: source.allowLeakyScope ?? own.allowLeakyScope ?? lessPluginDefaults.allowLeakyScope,
-      allowCallerScope: source.allowCallerScope ?? own.allowCallerScope ?? lessPluginDefaults.allowCallerScope,
-      bubbleRootAtRules: source.bubbleRootAtRules ?? own.bubbleRootAtRules ?? lessPluginDefaults.bubbleRootAtRules,
-      processImports: source.processImports ?? own.processImports ?? lessPluginDefaults.processImports
-    }),
+    dialectDefaults: Object.freeze({ ...dialectDefaults, allowCallerScope: allowCallerScope ?? true }),
+    modernDefaults: Object.freeze({ ...dialectDefaults, allowCallerScope: allowCallerScope ?? false }),
     moduleMode: source.moduleMode ?? own.moduleMode ?? lessPluginDefaults.moduleMode
   };
 }
@@ -480,6 +509,13 @@ export class LessPlugin extends AbstractPlugin {
 
   /** The modes this plugin was built with, under the settings a host scopes to each source. */
   readonly #own: LessModeSettings;
+
+  /**
+   * The mode settings this plugin was built with, `strict` unexpanded: a host
+   * resolves them as the lowest place of each source's settings, so the most
+   * specific place that sets `strict` decides it (DESIGN-DECISIONS C19(3)).
+   */
+  readonly ownSettings: Readonly<Record<string, unknown>>;
   readonly #warned = new Set<string>();
 
   /** `rewriteUrls`, or what the deprecated `relativeUrls` names when it is unset. */
@@ -499,11 +535,12 @@ export class LessPlugin extends AbstractPlugin {
     super();
     checkModeOptions(opts);
     const warn = (message: string): void => this.#warn(message);
-    this.#policy = lessPolicy(lessModeSettings(opts, warn));
+    this.#policy = lessPolicy(lessModeSettings(getOptions({}, { language: 'less', pluginOptions: lessModeInput(opts) }), warn));
     if (own !== opts) {
       checkModeOptions(own);
     }
     this.#own = lessModeSettings(own, warn);
+    this.ownSettings = lessModeInput(own);
 
     /*
      * `relativeUrls` is the Less 4.x boolean alias of `rewriteUrls` (orchestrator
@@ -751,7 +788,8 @@ export class LessPlugin extends AbstractPlugin {
    * `moduleMode` reaches the grammar for the same reason: whether the Less
    * built-ins are ambient is decided per document, where the grammar sees its
    * `@use`/`@compose` directives, and every call node carries the answer
-   * (ledger P36).
+   * (ledger P36). The parse reports that answer, and an unset
+   * `allowCallerScope` follows it (R19).
    */
   safeParse(filePath: string, source: string, parseOptions?: SafeParseOptions): ISafeParseResult {
     const settings = parseOptions?.sourceOptions;
@@ -762,7 +800,7 @@ export class LessPlugin extends AbstractPlugin {
       moduleMode: policy.moduleMode
     });
     if (result.document) {
-      result.dialectDefaults = policy.dialectDefaults;
+      result.dialectDefaults = result.modern ? policy.modernDefaults : policy.dialectDefaults;
     }
     return result;
   }

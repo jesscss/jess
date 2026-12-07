@@ -354,7 +354,7 @@ type ResolvedRenderConfig = {
   explicitModes: NonNullable<StylesConfig['compile']>;
 
   /** The settings covering one source file; see `ContextOptions.sourceOptions`. */
-  sourceOptions(filePath: string, language: string): SourceSettings;
+  sourceOptions(filePath: string, language: string, pluginSettings?: Readonly<Record<string, unknown>>): SourceSettings;
 };
 
 const isSourceMapOption = (value: unknown): value is NonNullable<OutputOptions['sourceMap']> =>
@@ -583,7 +583,11 @@ export class Compiler {
      * mode options only for a source it has no settings for.
      */
     const explicitModes = explicitConfig.compile ?? {};
-    const sourceOptions = (sourcePath: string, sourceLanguage: string): SourceSettings => {
+    const sourceOptions = (
+      sourcePath: string,
+      sourceLanguage: string,
+      pluginSettings?: Readonly<Record<string, unknown>>
+    ): SourceSettings => {
       /*
        * A config file is code: none is loaded for a file in an installed
        * package, so compiling a project never runs a dependency's config.
@@ -601,7 +605,7 @@ export class Compiler {
        * file. Pass every file with its own settings if that location is needed.
        */
       return {
-        options: getOptions([folder.config, explicitConfig], params),
+        options: getOptions([folder.config, explicitConfig], { ...params, pluginOptions: pluginSettings }),
         configFile: folder.configFilePath === undefined
           ? undefined
           : { path: folder.configFilePath, options: getOptions(folder.ownConfig ?? {}, params) }

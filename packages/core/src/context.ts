@@ -150,12 +150,14 @@ export interface ContextOptions {
 
   /**
    * Whether a mixin-call / detached-ruleset / value-lambda BODY may resolve a
-   * free variable in the ambient CALL SITE (the legacy Less dynamic caller-read,
-   * R16). `true` = legacy caller-read; `false` (default) = lexical/hermetic — a
-   * body resolves free variables in its definition scope + params only. `strict`
-   * sets it `false`.
+   * free variable, or call a mixin, in the ambient CALL SITE when its definition
+   * scope cannot answer: no binding of that variable, or no mixin there that can
+   * be called with those arguments (the legacy Less dynamic caller-read, R16, R20). `true` = legacy caller-read;
+   * `false` = lexical/hermetic. Unset, the document's dialect decides: a legacy
+   * `.less` document reads from the caller and a modern one does not (R19);
+   * every other dialect is hermetic unless it is set. `strict` sets it `false`.
    *
-   * @default false
+   * @default undefined
    */
   allowCallerScope?: boolean;
 
@@ -239,8 +241,14 @@ export interface ContextOptions {
    * (`language` is the parsing plugin's name); the answer reaches that plugin's
    * `safeParse` and resolves the document's policy in place of this Context's
    * own mode options, over its dialect's defaults (DESIGN-DECISIONS C19).
+   * `pluginSettings` are the parsing plugin's own settings
+   * (`PluginInterface.ownSettings`), the lowest place the answer resolves from.
    */
-  sourceOptions?(filePath: string, language: string): SourceSettings | undefined;
+  sourceOptions?(
+    filePath: string,
+    language: string,
+    pluginSettings?: Readonly<Record<string, unknown>>
+  ): SourceSettings | undefined;
 
   /**
    * Per-tree transient serialization data threaded from the parser (source-anchored
@@ -1334,7 +1342,7 @@ export class Context {
     if (!plugin.safeParse) {
       throw new Error(`Plugin "${plugin.name}" does not support parsing`);
     }
-    const supplied = this.opts.sourceOptions?.(filePath, plugin.name);
+    const supplied = this.opts.sourceOptions?.(filePath, plugin.name, plugin.ownSettings);
     const settings = supplied?.options;
     const result = plugin.safeParse(filePath, source, {
       compilerOptions: this.opts,
