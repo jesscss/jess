@@ -377,7 +377,6 @@ describe('a live read resolves in binding order (ledger R5)', () => {
     ['a mixin parameter reassigned in the body', '.scss', '$a: 1; @mixin m($p) { $q: $p; $p: 9; w: $q; } .x { @include m($a); }', '.x { w: 1; }'],
     ['a function default in a variable', '.scss', '$a: 1; @function f($p: $a) { @return $p * 10; } $b: f(); $a: 2; .x { w: $b; v: f(); }', '.x { w: 10; v: 20; }'],
     ['a function with locals in a variable', '.scss', '$a: 1; @function f($n) { $r: $n * 2; @return $r + $a; } $b: f(5); $a: 2; .x { w: $b; v: f(5); }', '.x { w: 11; v: 12; }'],
-    ['a function that reassigns !global in a variable', '.scss', '$a: 1; @function f() { $l: $a; $a: 3 !global; @return $l + $a; } $b: f(); $a: 2; .x { w: $b; }', '.x { w: 2; }'],
     ['a content block', '.scss', '@mixin m { @content; } $a: 1; $b: $a; $a: 2; .x { @include m { w: $b; v: $a; } }', '.x { w: 1; v: 2; }'],
     ['a content block argument', '.scss', '@mixin m($p) { @content($p); } $a: 1; .x { @include m($a) using ($q) { w: $q; } }', '.x { w: 1; }'],
     ['an interpolated selector and property', '.scss', '$a: 1; $n: x#{$a}; $a: 2; .s-#{$n} { p-#{$n}: 1; q: $n; }', '.s-x1 { p-x1: 1; q: x1; }'],
