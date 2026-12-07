@@ -97,6 +97,35 @@ describe('a declaration is excluded from its own lookup', () => {
 });
 
 /*
+ * A condition decided while a declaration is computed is part of computing it:
+ * an `if()` or a guard in a mixin the value calls skips the declaration as any
+ * other read inside it does, and reads an earlier binding of the name or none.
+ */
+describe('a declaration is excluded from the conditions that compute it', () => {
+  it.each([
+    ['an if() in the mixin the value reads', '.m() { if((@x = 1), { @k: 1; }); r: 2; } @x: .m()[r]; .y { v: @x; }', '.less', '@x', 1, 12],
+    ['a guard on the mixin the value reads', '.m() when (@x = 1) { r: 2; } @x: .m()[r]; .y { v: @x; }', '.less', '@x', 1, 12],
+    ['a .jess $if in the function the value calls', '$m: @() > { $if ($^x == 1) { $k: 1; } result: 2; }\n$x: $m();\n.y { v: $x; }', '.jess', '$^x', 1, 18]
+  ] as const)('reports %s as unbound', async (_label, source, extension, symbol, line, column) => {
+    await expect(render(source, extension)).rejects.toThrowError(
+      expect.objectContaining({ code: 'resolve/name-not-found', reason: expect.stringContaining(symbol), line, column })
+    );
+  });
+
+  it.each([
+    ['an if() value reads the outer binding', '@x: 1; .m() { r: if((@x = 1), 2, 3); } .y { @x: .m()[r]; v: @x; }', '.y {\n  v: 2;\n}\n'],
+    ['an if() statement reads the outer binding', '@x: 1; .m() { if((@x = 1), { @k: 1; }); r: @k; } .y { @x: .m()[r]; v: @x; }', '.y {\n  v: 1;\n}\n'],
+    ['a guard reads the outer binding', '@x: 1; .m() when (@x = 1) { r: 2; } .y { @x: .m()[r]; v: @x; }', '.y {\n  v: 2;\n}\n']
+  ])('%s', async (_label, source, css) => {
+    await expect(render(source)).resolves.toBe(css);
+  });
+
+  it('reports an SCSS @if in the function the value calls as unbound', async () => {
+    await expect(render('@function m() { @if $x == 1 { $k: 1; } @return 2; }\n.y { $x: m(); v: $x; }', '.scss')).rejects.toThrowError(unbound('$x'));
+  });
+});
+
+/*
  * Each activation of a mixin or detached ruleset binds the same declarations in
  * a frame of its own, and a binding is excluded only in the frame it was
  * reached in: a recursive call reads its own activation's binding.
@@ -145,7 +174,6 @@ describe('a value call that calls itself without progress is a runaway', () => {
     ['a member of a call bound to a variable', '.m() { @p: .m(); @x: @p[@x]; r: @x; } .x { .m(); }', '.less', 1, 22],
     ['a property member read directly', '.m() { r: .m()[r]; } .x { v: .m()[r]; }', '.less', 1, 11],
     ['a ruleset mixin with parens', '#ns() { k: #ns()[k]; } .x { v: #ns()[k]; }', '.less', 1, 12],
-    ['a call a guard reads while the mixin expands', '.m() { if((@x = 1), { @k: 1; }); r: 2; } @x: .m()[r]; .y { v: @x; }', '.less', 1, 46],
     ['a member of a member', '.m() { @p: .m()[@p]; } .x { v: .m()[@p][@q]; }', '.less', 1, 12],
     ['a ruleset member called as a statement', '.m() { @d: { .x { @e: .m()[@d]; @e(); } }; } .y { @f: .m()[@d]; @f(); }', '.less', 1, 23],
     ['a .jess function through its variable', '$f: @() > { $r: $f(); result: $r; }\n.x { v: $f(); }', '.jess', 1, 17],
