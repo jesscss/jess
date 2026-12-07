@@ -146,6 +146,14 @@ settings under `language.<your language>`), read them over the factory's
 options: they win where they set a value. `sourceConfigFile` names the `styles.config` they
 came from, so an invalid value it set can name that file.
 
+A plugin that exposes `ownSettings` (the options it was built with, such as
+`lessPlugin({ strict: true })`) hands them to the host as the lowest place those
+settings come from, under `compile`. A host that implements `sourceOptions`
+must pass the parsing plugin's `ownSettings` as its third argument,
+`pluginSettings`, and resolve them with the rest, so that the most specific
+place that sets `strict` decides it. A host that drops them loses the
+plugin's own `strict`.
+
 Give the plugin a `valueEvaluator` (built with `buildEvaluator`) for your
 language's built-in functions and value semantics. Each document is evaluated
 with its own plugin's evaluator, so a `.less` file imported by a `.jess` file

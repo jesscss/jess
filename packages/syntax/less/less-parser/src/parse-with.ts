@@ -66,6 +66,16 @@ export interface LessParseOptions {
   readonly moduleMode?: ModuleMode;
 }
 
+/** A Less `safeParse` result, with the document's module mode. */
+export interface LessSafeParseResult extends ISafeParseResult {
+  /**
+   * Whether the document is in modern mode (ledger P36): it contains `@use`,
+   * `@compose` or `@expose`, or `moduleMode` is `'modern'`. The grammar records
+   * it on the document's function scope as it builds those directives.
+   */
+  readonly modern: boolean;
+}
+
 declare const lessRunState: unique symbol;
 
 /**
@@ -413,17 +423,19 @@ export function safeParseWith(
   filePath: string,
   input: string,
   options: LessParseOptions = {}
-): ISafeParseResult {
+): LessSafeParseResult {
   const state = checkedRunState(input, options);
   try {
     const { document, recovered } = parseRecovering(grammar, input, state);
     return {
       document,
+      modern: !state.document.functions.ambient,
       errors: recovered.map(error => parserDiagnostic({ dialect: 'Less', error, filePath, source: input })),
       warnings: []
     };
   } catch (error) {
     return {
+      modern: !state.document.functions.ambient,
       errors: [
         parserDiagnostic({ dialect: 'Less', error, filePath, source: input })
       ],

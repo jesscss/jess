@@ -224,6 +224,7 @@ describe('a ruleset resolves where it was written, in either projection', () => 
     ['reads where a literal forwarded through a mixin alias was written', '.n(@d) { @d(); } .m(@d) { @x: 2; @b: .n; @b(@d); } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1;\n}\n'],
     ['reads where a literal forwarded to an !important call was written', '.n(@d) { @d(); } .m(@d) { @x: 2; .n(@d) !important; } .y { @x: 1; .m({ v: @x; }); }', '.y {\n  v: 1 !important;\n}\n'],
     ['reads a member of a forwarded literal where it was written', '.n(@d) { v: @d[k]; } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m({ k: @x; }); }', '.y {\n  v: 1;\n}\n'],
+    ['reads a free variable bound only at the call site, in a legacy document (R19)', '@dr: { v: @x; }; .m(@d) { @x: 2; @d(); } .y { @x: 1; .m(@dr); }', '.y {\n  v: 2;\n}\n'],
     ['reads a forwarded declared ruleset where it was declared', '@x: 0; @dr: { v: @x; }; .n(@d) { @x: 3; @d(); } .m(@d) { @x: 2; .n(@d); } .y { @x: 1; .m(@dr); }', '.y {\n  v: 0;\n}\n'],
     ['reads each activation that wrote a literal passed on in another argument', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(2, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
     ['reads each activation that wrote a literal passed on in another argument, three deep', '.r(@n, @cur, @prev) when (@n > 0) { .r(@n - 1, { v: @n; }, @cur); } .r(0, @cur, @prev) { @cur(); @prev(); } .x { .r(3, { v: init; }, { v: none; }); }', '.x {\n  v: 1;\n  v: 2;\n}\n'],
@@ -239,7 +240,7 @@ describe('a ruleset resolves where it was written, in either projection', () => 
   });
 
   it.each([
-    ['a free variable bound only at the call site', '@dr: { v: @x; }; .m(@d) { @x: 2; @d(); } .y { @x: 1; .m(@dr); }', 'resolve/name-not-found', 1, 11],
+    ['a free variable bound only at the call site, in a modern document (R19)', '@use "#less";\n@dr: { v: @x; }; .m(@d) { @x: 2; @d(); } .y { @x: 1; .m(@dr); }', 'resolve/name-not-found', 2, 11],
     ['a member of the ruleset read inside its nested rule', '@dr: { k: 1; .in { v: @dr[k]; } }; .x { @dr(); }', 'resolve/name-not-found', 1, 23],
     ['an alias of the ruleset called inside its nested rule', '@dr: { .in { @al(); } }; @al: @dr; .x { @dr(); }', 'eval/type-mismatch', 1, 14],
     ['a mixin a ruleset it declares calls from a nested rule', '.m() { @dr: { .in { .m(); } }; @dr(); } .x { .m(); }', 'eval/mixin-recursion-limit', 1, 21],
