@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../../src/index.js';
 
@@ -327,5 +330,85 @@ describe('a ruleset param default resolves where a plain default does', () => {
       await expect(renderIn(true, collapseNesting, source)).resolves.toBe('.y {\n  v: 2;\n}\n');
       await expect(renderIn(false, collapseNesting, source)).rejects.toThrowError(unbound('@x'));
     }
+  });
+});
+
+/*
+ * A live read (`$a`, ledger R5) takes the binding most recently made before the
+ * position it is written at, however late its value is evaluated: values stay
+ * lazy, and a deferred value still reads in binding order. A mixin, function or
+ * lambda body reads the binding current where it is called, and a call written
+ * inside a value is called at that value's position. The final read (`$^a`)
+ * still takes the last binding.
+ */
+describe('a live read resolves in binding order (ledger R5)', () => {
+  const flat = async (source: string, extension: '.jess' | '.scss'): Promise<string> =>
+    (await render(source, extension)).replace(/\s+/g, ' ').trim();
+
+  it.each([
+    ['a variable read by a later-reassigned name', '.scss', '$a: 1; $b: $a; $a: 2; .x { w: $b; }', '.x { w: 1; }'],
+    ['a variable read by a later-reassigned name', '.jess', '$a: 1; $b: $a; $a: 2; .x { w: $b; }', '.x { w: 1; }'],
+    ['a map entry read by a later-reassigned name', '.scss', '$a: 1; $m: (k: $a); $a: 2; .x { w: map-get($m, k); }', '.x { w: 1; }'],
+    ['a map entry read by a later-reassigned name', '.jess', '$a: 1; $m: #{ k: $a }; $a: 2; .x { w: $m.k; }', '.x { w: 1; }'],
+    ['a map entry the name is reassigned from', '.scss', '$a: 1; $m: (k: $a); $a: map-get($m, k); .x { v: $a; w: map-get($m, k); }', '.x { v: 1; w: 1; }'],
+    ['a map entry the name is reassigned from', '.jess', '$a: 1; $m: #{ k: $a }; $a: $m.k; .x { v: $a; w: $m.k; }', '.x { v: 1; w: 1; }'],
+    ['a final read of the name', '.jess', '$a: 1; $b: $^a; $a: 2; .x { w: $b; }', '.x { w: 2; }'],
+    ['a final read of a variable that reads live', '.jess', '$a: 1; $b: $a; $a: 2; .x { w: $^b; }', '.x { w: 1; }'],
+    ['a self-referencing reassignment', '.scss', '$i: 1; $i: $i + 1; $i: $i + 1; .x { w: $i; }', '.x { w: 3; }'],
+    ['a self-referencing reassignment', '.jess', '$i: 1; $i: $($i + 1); $i: $($i + 1); .x { w: $i; }', '.x { w: 3; }'],
+    ['an @each accumulator', '.scss', '$s: 0; @each $x in 1, 2, 3 { $s: $s + $x; } .x { w: $s; }', '.x { w: 6; }'],
+    ['an @for accumulator', '.scss', '$s: 0; @for $i from 1 through 3 { $s: $s + $i; } .x { w: $s; }', '.x { w: 6; }'],
+    ['a @while accumulator', '.scss', '$i: 0; $s: 0; @while $i < 3 { $i: $i + 1; $s: $s + $i; } .x { w: $s; v: $i; }', '.x { w: 6; v: 3; }'],
+    ['a list built in @each', '.scss', '$l: (); @each $x in a, b { $l: append($l, $x); } .x { w: $l; }', '.x { w: a b; }'],
+    ['a $for accumulator', '.jess', '$s: 0; $for ($x of 1, 2, 3) { $s ::= $($s + $x); } .x { w: $s; }', '.x { w: 6; }'],
+    ['a $while accumulator', '.jess', '$i: 0; $s: 0; $while ($i < 3) { $i ::= $($i + 1); $s ::= $($s + $i); } .x { w: $s; v: $i; }', '.x { w: 6; v: 3; }'],
+    ['a loop variable read under a condition', '.scss', '$x: 0; $y: 0; @for $i from 1 through 2 { $x: $i; @if $i == 1 { $y: $x; } } .r { w: $y; v: $x; }', '.r { w: 1; v: 2; }'],
+    ['a loop variable read under a condition', '.jess', '$x: 0; $y: 0; $for ($i of 1 to 2) { $x ::= $i; $if ($i == 1) { $y ::= $x; } } .r { w: $y; v: $x; }', '.r { w: 1; v: 2; }'],
+    ['an @if reassignment', '.scss', '$a: 1; @if true { $a: 2; } .x { w: $a; }', '.x { w: 2; }'],
+    ['a variable read before an @if reassignment', '.scss', '$a: 1; $b: $a; @if true { $a: 2; } .x { w: $b; v: $a; }', '.x { w: 1; v: 2; }'],
+    ['a $if reassignment', '.jess', '$a: 1; $if (true) { $a: 2; } .x { w: $a; }', '.x { w: 2; }'],
+    ['a variable read before a $if reassignment', '.jess', '$a: 1; $b: $a; $if (true) { $a := 2; } .x { w: $b; v: $a; }', '.x { w: 1; v: 2; }'],
+    ['a variable read before a := reassignment', '.jess', '$a: 1; $b: $a; .y { $a := 2; } .x { w: $b; v: $a; }', '.x { w: 1; v: 2; }'],
+    ['a variable read before a ::= reassignment', '.jess', '$a: 1; $b: $a; $a ::= 2; .x { w: $b; v: $a; }', '.x { w: 1; v: 2; }'],
+    ['a !default after a binding', '.scss', '$a: 1; $a: 2 !default; .x { w: $a; }', '.x { w: 1; }'],
+    ['a !default with no binding', '.scss', '$b: 3 !default; .x { w: $b; }', '.x { w: 3; }'],
+    ['a mixin default', '.scss', '$a: 1; @mixin m($p: $a) { w: $p; } $a: 2; .x { @include m; }', '.x { w: 2; }'],
+    ['a mixin argument read before a reassignment', '.scss', '$a: 1; $b: $a; $a: 2; @mixin m($p) { w: $p; } .x { @include m($b); }', '.x { w: 1; }'],
+    ['a mixin parameter reassigned in the body', '.scss', '$a: 1; @mixin m($p) { $q: $p; $p: 9; w: $q; } .x { @include m($a); }', '.x { w: 1; }'],
+    ['a function default in a variable', '.scss', '$a: 1; @function f($p: $a) { @return $p * 10; } $b: f(); $a: 2; .x { w: $b; v: f(); }', '.x { w: 10; v: 20; }'],
+    ['a function with locals in a variable', '.scss', '$a: 1; @function f($n) { $r: $n * 2; @return $r + $a; } $b: f(5); $a: 2; .x { w: $b; v: f(5); }', '.x { w: 11; v: 12; }'],
+    ['a function that reassigns !global in a variable', '.scss', '$a: 1; @function f() { $l: $a; $a: 3 !global; @return $l + $a; } $b: f(); $a: 2; .x { w: $b; }', '.x { w: 2; }'],
+    ['a content block', '.scss', '@mixin m { @content; } $a: 1; $b: $a; $a: 2; .x { @include m { w: $b; v: $a; } }', '.x { w: 1; v: 2; }'],
+    ['a content block argument', '.scss', '@mixin m($p) { @content($p); } $a: 1; .x { @include m($a) using ($q) { w: $q; } }', '.x { w: 1; }'],
+    ['an interpolated selector and property', '.scss', '$a: 1; $n: x#{$a}; $a: 2; .s-#{$n} { p-#{$n}: 1; q: $n; }', '.s-x1 { p-x1: 1; q: x1; }'],
+    ['an interpolated selector and property', '.jess', '$a: 1; $n: $a; $a: 2; .s-${n} { p-${n}: 1; }', '.s-1 { p-1: 1; }'],
+    ['a direct interpolation on each side of a reassignment', '.scss', '$a: 1; .s-#{$a} { p-#{$a}: 1; } $a: 2; .t-#{$a} { p-#{$a}: 1; }', '.s-1 { p-1: 1; } .t-2 { p-2: 1; }']
+  ] as const)('%s (%s)', async (_label, extension, source, css) => {
+    await expect(flat(source, extension)).resolves.toBe(css);
+  });
+
+  it.each([
+    ['a mixin body', '.scss', '$a: 1; @mixin m { w: $a; } $a: 2; .x { @include m; }'],
+    ['a function body', '.scss', '$a: 1; @function f() { @return $a; } $a: 2; .x { w: f(); }'],
+    ['a mixin body', '.jess', '$a: 1; $m: @() { w: $a; } $a: 2; .x { $m(); }'],
+    ['a lambda body', '.jess', '$a: 1; $f: @() > { result: $a; } $a: 2; .x { w: $f(); }'],
+    ['a lambda default', '.jess', '$a: 1; $f: @($p: $a) > { result: $p; } $a: 2; .x { w: $f(); }']
+  ] as const)('%s reads the binding current where it is called (%s)', async (_label, extension, source) => {
+    await expect(flat(source, extension)).resolves.toBe('.x { w: 2; }');
+  });
+
+  it.each([
+    ['.scss', '$a: 1; @function f() { @return $a; } $b: f(); $a: 2; .x { w: $b; }'],
+    ['.jess', '$a: 1; $f: @() > { result: $a; } $b: $f(); $a: 2; .x { w: $b; }']
+  ] as const)('a call inside a value is called at that value\'s position (%s)', async (extension, source) => {
+    await expect(flat(source, extension)).resolves.toBe('.x { w: 1; }');
+  });
+
+  it('a module variable reads its configured binding in binding order', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jess-binding-order-'));
+    writeFileSync(join(dir, '_other.scss'), '$a: original !default;\n$b: $a;\n$a: changed;\n');
+    writeFileSync(join(dir, 'input.scss'), '@use "other" with ($a: configured);\nb { c: other.$a; d: other.$b; }\n');
+    const css = await new Compiler({}).render(join(dir, 'input.scss'), { suppressWarnings: true });
+    expect(css.replace(/\s+/g, ' ')).toContain('d: configured;');
   });
 });

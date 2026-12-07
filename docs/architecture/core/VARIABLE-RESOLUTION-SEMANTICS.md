@@ -28,7 +28,12 @@ terminates mutual cycles. A missing strict lookup throws `ReferenceError`.
 
 ## Live behavior
 
-Live lookup reads the nearest current cell at evaluation time. It never falls
-back to a scoped declaration, and scoped lookup never falls back to a live cell.
+Live lookup reads in binding order: the binding most recently made before the
+read's position, however lazily the value holding the read is evaluated. In
+`$a: 1; $b: $a; $a: 2`, `$b` is `1`; `$^b` is `1` too, as the final `$b`
+reads the `$a` before it. A mixin, function or lambda body reads the binding
+current when it is called, and a call written inside a variable's value is
+called at that value's position. Live lookup never falls back to a scoped
+declaration, and scoped lookup never falls back to a live cell.
 
 Implementation shape and performance invariants live in the resolver spec.

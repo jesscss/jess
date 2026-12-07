@@ -87,10 +87,44 @@ await side by side are each as deep as their caller.
 
 ## Live lookup
 
-A live read (`$foo`) walks only `cells` from the current frame outward and reads
-the nearest cell's current value. A live assignment updates the resolved owner
-cell in place. A live lookup never promotes, creates, or reads a scoped stack
-entry by accident.
+A live read (`$foo`) walks only `cells` from the current frame outward and
+resolves in binding order: to the binding most recently made before the read's
+position (ledger R5). A live write pushes a new cell onto the name's chain
+(`BindingCell.prev`); a live lookup never promotes, creates, or reads a scoped
+stack entry by accident.
+
+Values are still evaluated lazily, when first read, so a read inside a
+variable's value runs after its position. Binding order keeps the lookup where
+the read is written:
+
+- Every live cell takes the next number of one monotonic counter when it is
+  written (`BindingCell.at`), and every frame when it is made
+  (`Frame.bornAt`); a hit carries its cell's number (`BindingHit.at`).
+- Evaluating or following a binding's value (`withExcluded`, `following`,
+  `withMemberExcluded`, a callee alias) hides, for that span, the cells written
+  after the binding and before the evaluation began, in frames that already
+  stood at the binding (`hideSince`, `hiddenBinding`, `inBindingOrder` in
+  `binding-order.ts`). So `$a: 1; $b: $a; $a: 2` gives `$b` the first `$a`,
+  and a map's `k: $a` reads the `$a` before the map.
+- A cell written during the evaluation (a function's own locals and
+  parameters) stands after the span, and a frame made after the binding (an
+  activation) is never hidden. A nested deferred value adds its span to the
+  enclosing one, so a call inside a value runs as of the value's position:
+  `$a: 1; @function f() { @return $a; } $b: f(); $a: 2` gives `$b` `1`.
+- A built-in's CSS form rebinds its parameter cells in place on every call
+  (`css-form.ts` `bindSlot`), so they stand outside binding order (`at` 0). An
+  `as *` compose forwards its members to the module's final binding (ledger
+  J6(e)), so the module frame is stamped after the forwarding cells.
+- A mixin, function or lambda called where it is written (in a rule, at a
+  statement) has no span, so its body reads the binding current at the call.
+- A scoped/final read (`$^foo`, `@foo`) is unchanged: last wins. A live read in
+  the value it reaches still reads as of that value's binding.
+
+Cost: one counter increment and one field per live write and per frame. A live
+read with no span open pays one null check per cell it visits, and three
+compares per open span otherwise. An evaluated binding saves and restores one
+session field; it allocates one three-field span only when bindings were made
+after it before it is first read.
 
 ## Writes
 
