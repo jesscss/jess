@@ -38,7 +38,7 @@
   "dependencies": {
     "@jesscss/core": "workspace:*",
     "@jesscss/diagnostics-core": "workspace:*",
-    "glob": "^10.2.1",
+    "glob": "^14.0.6",
     "linecraft": "0.2.8",
     "styles-config": "workspace:*"
   },
