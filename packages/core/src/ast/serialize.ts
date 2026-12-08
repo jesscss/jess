@@ -215,7 +215,7 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden } from './binding-order.js';
 import { holdsFor, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
@@ -278,7 +278,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -3613,10 +3613,13 @@ function ifReadsInOrder(node: If): boolean {
 }
 
 /**
- * The frame whose live cells currently OWN `name` — the reassign target for an
- * optional-shadow write. Unlike {@link lookupLiveCell}, this returns the frame that
- * HOLDS the binding, never a cell's value frame, so a re-executed loop write always
- * lands in the same store and the shadow chain accumulates there.
+ * The frame whose live cells currently OWN `name` — the target of a live `:=`
+ * (SCSS `!global`) or optional-shadow write. Unlike {@link lookupLiveCell}, this
+ * returns the frame that HOLDS the binding, never a cell's value frame, so a
+ * re-executed loop write always lands in the same store and the shadow chain
+ * accumulates there. Like {@link lookupLiveCell}, it reaches a caller's frames
+ * only with `allowCallerScope` ({@link readsCaller}): the nearest binding of R6 is
+ * lexical.
  */
 function liveCellOwnerFrame(frame: Frame | null, name: string, e: Lane): Frame | null {
   let fb: Frame | null | undefined;
@@ -3626,26 +3629,11 @@ function liveCellOwnerFrame(frame: Frame | null, name: string, e: Lane): Frame |
         return f;
       }
     }
-    if (f.fallback && !fb) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }
   return fb ? liveCellOwnerFrame(fb, name, e) : null;
-}
-
-/**
- * A `reassign-or-declare` (`::=`) live write snapshots a plain value node with a
- * FRESH identity, so a loop that re-runs the same declaration accumulates instead
- * of collapsing: identity drives both the shadow chain ({@link liveCellPredecessor})
- * and the exclusion walk. Arrays keep identity (their value-layout side table is
- * keyed on it) and detached rulesets / mixin calls keep identity ({@link bindDetached}
- * keys the binding on it), so only a scalar value node is copied — the accumulator case.
- */
-function snapshotLiveWrite(value: ValueSlot | MixinCall): ValueSlot | MixinCall {
-  if (isValueSlotArray(value) || isValueBlock(value) || value.type === 'MixinCall') {
-    return value;
-  }
-  return copyNode(value);
 }
 
 function activateVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Lane, own?: readonly Statement[]): void {
@@ -3694,53 +3682,39 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
     (frame.reassign ??= new Map()).set(node.name, node);
     return;
   }
-  if (node.write.mode === 'reassign') {
+  if (node.write.mode === 'reassign' || node.write.mode === 'reassign-or-declare') {
     if (node.write.scope === 'live') {
-      /* The cell's OWNER frame, not the frame its value evaluates in: a module
-       * configuration seeds a cell whose value belongs to the importer. */
-      const owner = liveCellOwnerFrame(frame, node.name, e);
-      if (!owner) {
-        throw ERR.nameNotFound({ node, ctx: { file: e.s.context?.sourceContext?.file }, meta: { symbol: `$${node.name}` } });
-      }
-      const cells = owner.cells!;
-      writeCell(e, cells, {
-        declaration: node, value: node.value, valueFrame: null, evaluated: null,
-        prev: liveCellPredecessor(cells, node),
-        at: nextBindingOrder()
-      }, owner);
-      return;
-    }
-    const found = lookupScopedBinding(frame, node.name, e);
-    if (!found) {
-      throw ERR.nameNotFound({ node, ctx: { file: e.s.context?.sourceContext?.file }, meta: { symbol: `$${node.name}` } });
-    }
-    writeReassign(e, found.frame, node);
-    return;
-  }
-  if (node.write.mode === 'reassign-or-declare') {
-    /*
-     * Optional shadow (jess `::=`; SCSS `$x:` inside a control-flow block). Reassign
-     * the nearest existing binding; when none exists anywhere outer, declare a
-     * block-local shadow in the CURRENT frame — same target the `declare`/`reassign`
-     * arms write, chosen by whether a binding was found.
-     */
-    if (node.write.scope === 'live') {
-      const owner = liveCellOwnerFrame(frame, node.name, e) ?? frame;
+      /*
+       * `:=` reassigns the nearest existing binding and errors when there is none
+       * (ledger R6); the optional shadow (jess `::=`; SCSS `$x:` inside a
+       * control-flow block) declares a block-local one in the CURRENT frame
+       * instead. The target is the cell's OWNER frame, not the frame its value
+       * evaluates in: a module configuration seeds a cell whose value belongs to
+       * the importer.
+       */
+      const owner = liveCellOwnerFrame(frame, node.name, e) ?? (node.write.mode === 'reassign' ? unresolvedSymbol(node, `$${node.name}`, e) : frame);
       const cells = owner.cells ??= new Map();
 
       /*
+       * The value evaluates in the frame the write is written in, so it reads
+       * that body's parameters, locals and loop variables wherever the owner is.
        * A loop re-executes the SAME declaration node each iteration, so an
-       * accumulator (`$i: $i + $x`) must write a value with a FRESH identity and
-       * remember the frame it evaluates in: fresh identity makes each write chain
-       * onto the previous one (see liveCellPredecessor) and lets the exclusion set
-       * — keyed on node identity — walk the chain rather than collapse it, and the
-       * value frame keeps the loop variable resolvable when the value is read after
-       * the loop. ponytail: read walks the write chain, so a very long accumulator
-       * loop is O(n^2) at read — snapshot eagerly if a hot loop ever needs it.
+       * accumulator (`$i: $i + $x`) must write a value with a FRESH identity:
+       * fresh identity makes each write chain onto the previous one (see
+       * liveCellPredecessor) and lets the exclusion set — keyed on node identity —
+       * walk the chain rather than collapse it. A space list (`$a: $a $i`) is an
+       * array, and the copy keeps its value-layout side-table entry
+       * ({@link copyValueLayout}). A detached ruleset or mixin call keeps its
+       * identity: {@link bindDetached} keys the binding on it. ponytail: read
+       * walks the write chain, so a very long accumulator loop is O(n^2) at
+       * read — snapshot eagerly if a hot loop ever needs it.
        */
+      const value = node.value;
       writeCell(e, cells, {
         declaration: node,
-        value: snapshotLiveWrite(node.value),
+        value: isValueSlotArray(value)
+          ? copyValueLayout(value, [...value])
+          : isValueBlock(value) || value.type === 'MixinCall' ? value : copyNode(value),
         valueFrame: frame,
         evaluated: null,
         prev: liveCellPredecessor(cells, node),
@@ -3748,7 +3722,7 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
       }, owner);
       return;
     }
-    const found = lookupScopedBinding(frame, node.name, e);
+    const found = lookupScopedBinding(frame, node.name, e) ?? (node.write.mode === 'reassign' ? unresolvedSymbol(node, `$${node.name}`, e) : undefined);
     writeReassign(e, found?.frame ?? frame, node);
     return;
   }
@@ -4310,6 +4284,9 @@ interface Lane {
    * url; an `unchecked` lane).
    */
   checks: ValueCheckLane['checks'];
+
+  /** The frame `checks`'s declaration is written in, which evaluates its name for a diagnostic. Read only while `checks` is a declaration. */
+  checksFrame: Frame | null;
 }
 
 /**
@@ -4560,7 +4537,8 @@ function deriveLane(
         elideSink: change === 'elide' ? sink : change === 'statement' ? undefined : e.elideSink,
         mergeImportant: change === 'statement' ? undefined : e.mergeImportant,
         defaultFn: change === 'guard' ? isDefault : change === 'statement' ? undefined : e.defaultFn,
-        checks: change === 'statement' || change === 'unchecked' || change === 'condition' ? undefined : e.checks
+        checks: change === 'statement' || change === 'unchecked' || change === 'condition' ? undefined : e.checks,
+        checksFrame: e.checksFrame
       };
 }
 
@@ -6353,12 +6331,14 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
     case 'AnonymousMixin':
       /*
        * An anonymous mixin reaching a value position is not byte-serializable:
-       * it can only be *called* (`@dr()`), so it folds to empty bytes here. The
-       * one position ruled otherwise is a function argument (ledger P37), which
-       * the typed lane writes from the block's evaluated body
-       * ({@link writtenRulesetArgument}).
+       * it can only be *called* (`@dr()`). Written as a declaration's value
+       * (`checks`) it fails the compile at that declaration and never prints an
+       * empty value (ledger P37). This is the value the emit resolved, so a value
+       * lambda that yields it ran once. A function argument is written from the
+       * block's evaluated body ({@link writtenRulesetArgument}); anywhere else it
+       * folds to empty bytes.
        */
-      return literal('');
+      return typeof e.checks === 'object' ? rulesetOnProperty(e.checks, e) : literal('');
     case 'Collection':
       return evalCollection(node, frame, e);
     case 'NestedPropertyBlock':
@@ -9351,9 +9331,11 @@ function writtenBlockBody(
   const items: Array<Entry | MaybePromise<string>> = [];
   const addDeclaration = (rule: Declaration, frame: Frame, important: boolean): void => {
     recordPropertyDeclaration(bodyFrame, rule, frame);
-    assertWrittenDeclaration(rule, frame, e);
+    assertValidValueSyntax(rule, e.s, isCustomPropertyName); // [P47/P48] legacy IE syntax or invalid punctuation
+
+    /* What its value reaches is checked as this declaration's (P37, P47, P48). */
     const sink = { elided: false };
-    const value = evalBytes(rule.value, frame, deriveLane(e, 'elide', sink));
+    const value = evalBytes(rule.value, frame, Object.assign(deriveLane(e, 'elide', sink), { checks: rule, checksFrame: frame }));
     const key = rule.merge !== null && typeof rule.name === 'string' ? rule.name : null;
     const prior = key === null
       ? undefined
@@ -11105,6 +11087,7 @@ function scratchEmit(e: Lane): Emit {
     mergeImportant: undefined,
     defaultFn: undefined,
     checks: undefined,
+    checksFrame: null,
     chunks: [],
     positions: null,
     pending: [],
@@ -11199,7 +11182,13 @@ function putValue(e: Emit, node: ValueSlot, frame: Frame | null, positionNode?: 
   const sink = { hit: false };
   const prevSink = e.importantSink;
   e.importantSink = sink;
-  const b = evalBytes(node, frame, e);
+
+  /*
+   * A declaration's value (`checks`) evaluates on a lane of its own: a
+   * continuation after an await runs once this declaration has restored the
+   * shared emit, and still answers for it.
+   */
+  const b = evalBytes(node, frame, e.checks === undefined ? e : Object.assign(deriveLane(e, 'elide', e.elideSink), { checksFrame: frame }));
   e.importantSink = prevSink;
   const finish = (s: string): string => {
     /*
@@ -12862,6 +12851,11 @@ function declName(node: Declaration, frame: Frame | null, e: Lane): string {
   return typeof node.name === 'string' ? node.name : evalBytesSync(node.name, frame, e);
 }
 
+/** [P37] A ruleset written as declaration `at`'s value, at the declaration. */
+function rulesetOnProperty(at: Declaration, e: Lane): never {
+  throw ERR.rulesetOnProperty({ node: at, ...callSiteLocation(at, e.s), meta: { what: declName(at, e.checksFrame, e) } });
+}
+
 /**
  * The extend pre-pass resolves selector interpolation SYNCHRONOUSLY, in place,
  * before the extend planner reads it. That pass deliberately tolerates an interp
@@ -14240,6 +14234,7 @@ function createRenderSession(
     mergeImportant: undefined,
     defaultFn: undefined,
     checks: undefined,
+    checksFrame: null,
     chunks: [],
     positions: entry.positions,
     pending: [], // async patches
@@ -17944,27 +17939,6 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
   return undefined;
 }
 
-/** A declaration of a ruleset written out as a value (P37): legacy IE syntax or invalid punctuation (P47, P48), then a ruleset value. */
-function assertWrittenDeclaration(node: Declaration, frame: Frame, e: Lane): void {
-  assertValidValueSyntax(node, e.s, isCustomPropertyName);
-  assertDeclarationValueIsNotRuleset(node, frame, e);
-}
-
-/** An anonymous mixin is callable, not a CSS declaration value. Jess collection
- * data is a real value and SCSS nested-property blocks are flattened
- * elsewhere, so only value-block resolution is rejected here. */
-function assertDeclarationValueIsNotRuleset(node: Declaration, frame: Frame | null, e: Lane): void {
-  if ((!isValueSlotArray(node.value) && (node.value.type === 'Collection' || node.value.type === 'NestedPropertyBlock'))
-    || !probedAsValueOf(node, frame, e, resolveValueBlock)) {
-    return;
-  }
-  throw ERR.rulesetOnProperty({
-    node,
-    ...callSiteLocation(node, e.s),
-    meta: { what: declName(node, frame, e) }
-  });
-}
-
 /** Build the overlay frame for a detached-ruleset call (definition scope has
  * priority; caller scope is the fallback). Publishes the ruleset's mixin defs
  * into the CALLER frame (Less scope unlocking). Returns null if the variable is
@@ -19944,7 +19918,6 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
   }
   const start = e.chunks.length;
   if (node.type === 'Declaration') {
-    assertDeclarationValueIsNotRuleset(node, frame, e);
     const name = declName(node, frame, e);
     if (atRoot && !name.startsWith('--')) {
       throw ERR.propertyInRoot({
@@ -23395,7 +23368,6 @@ function emitNestedLeafOwned(leaf: Leaf, e: Emit): void {
   }
   const start = e.chunks.length;
   if (node.type === 'Declaration') {
-    assertDeclarationValueIsNotRuleset(node, frame, e);
     const mark = dropMark(e);
     if (idt) {
       put(e, idt);

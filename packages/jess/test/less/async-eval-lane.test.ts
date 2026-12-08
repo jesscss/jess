@@ -33,6 +33,15 @@ const slowWidth = defineFunction('awidth', {
   }
 });
 
+const slowOne = defineFunction('slowone', {
+  variadic: true,
+  params: [],
+  body: async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return makeDimension(1, '');
+  }
+});
+
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -43,7 +52,7 @@ afterEach(() => {
 
 function render(source: string, collapseNesting = true) {
   const compiler = new Compiler({
-    compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [slowKeyword, slowWidth] })] },
+    compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [slowKeyword, slowWidth, slowOne] })] },
     output: { collapseNesting }
   });
   return compiler.renderToResult(
@@ -298,5 +307,24 @@ describe('awaitable values that value calls yield', () => {
   it('stops recursion whose every level awaits past 500 calls deep', async () => {
     const result = await render(countDown(600));
     expect(result.errors).toEqual([expect.objectContaining({ code: 'eval/mixin-recursion-limit', line: 1, column: 47 })]);
+  }, 20000);
+});
+
+/* A declaration's value answers for itself after an await too (P37). */
+describe('a ruleset an awaited value reaches', () => {
+  it.each([
+    ['as the value', '@d: { v: 1; }; a { p: if((slowone() = 1), @d, 2); }', 20],
+    ['through a variable', '@d: { v: 1; }; @x: if((slowone() = 1), @d, 2); a { p: @x; }', 52],
+    ['through a mixin parameter', '@d: { v: 1; }; .m(@y) { p: if((slowone() = 1), @y, 2); } a { .m(@d); }', 25],
+    ['in a value list', '@d: { v: 1; }; a { p: 1 if((slowone() = 1), @d, 2); }', 20]
+  ])('raises at the declaration, %s', async (_label, source, column) => {
+    const result = await render(source);
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'eval/ruleset-on-property', line: 1, column })]);
+  }, 20000);
+
+  it('writes the value an awaited condition picks', async () => {
+    const result = await render('a { p: if((slowone() = 1), 1, 2); }');
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('a {\n  p: 1;\n}\n');
   }, 20000);
 });

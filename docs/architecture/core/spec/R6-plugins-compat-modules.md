@@ -548,7 +548,7 @@ same source-level variable operations as native Jess:
 |---|---|---|
 | `$foo: bar;` | `$foo: bar;` or `$^foo: bar;` | declaration creates or updates both bindings |
 | `$foo: bar !default;` | `$foo?: bar;` | test the live binding as of this line (an earlier `$foo` makes it a no-op; a later one does not), then create/update both only on a miss |
-| `$foo: bar !global;` | `$^foo := bar;` | update the scoped/final binding |
+| `$foo: bar !global;` | `$foo := bar;` | update the live binding (ledger R6: `!global` is `:=` on the reference as written) |
 
 `!default` tests binding order, not the whole scope: `$a: 1 !default; $b: $a; $a: 2;`
 gives `$b` `1` (owner, 2026-12-08; reading in `DESIGN-DECISIONS-NOTES.md` § R5). A

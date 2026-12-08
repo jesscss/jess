@@ -374,12 +374,25 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
   it.each([
     ['IF1 an if() arm decided at execution', [['e.less', `.leak() { @c: true; }\n@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n.leak();\nif((@c), { @x: ns; });\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
     ['IF4 an if() arm decided at execution in a mixin body', [['e.less', `.leak() { @c: true; }\n.m() { @x: zz; ${head} #zz.k(1); #zz.k(2); .leak(); if((@c), { @x: ns; }); #ns.k(3); }\n.y { .m(); }\n`]], '.y {\n  v: 1;\n  v: 2;\n  v: 3;\n}\n'],
-    ['XD1 an imported SCSS !global', [['s.scss', '$x: ns !global;\n'], ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.scss";\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
     ['XD2 an imported .jess scoped reassignment', [['s.jess', '$^x := ns;\n'], ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.jess";\n.z { #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])],
     ['a root import, then an import nested in a rule', [['r.less', '@x: ns;\n'], ['v.less', '@x: other;\n'], ['e.less', `@x: zz;\n@import "./r.less";\n${head}.a { #ns.k(1); }\n.b { #ns.k(2); }\n.z { @import "./v.less"; #ns.k(3); }\n`]], rules(['.a', 1], ['.b', 2], ['.z', 3])]
   ] as const)('a namespaced call through an interpolated head after a scoped write: %s', async (_name, files, expected) => {
     const directory = project(...files);
     await expect(compiler(collapseNesting).render(path.join(directory, 'e.less'))).resolves.toBe(expected);
+  });
+
+  /*
+   * XD1. SCSS `!global` is `:=` on the live `$x` it names (ledger R6), and a Less
+   * `@x` is a scoped/final read, which never reads a live cell (R5). So after the
+   * import the head still resolves through `@x: zz`.
+   */
+  it('XD1 an imported SCSS !global is a live write a Less @x does not read', async () => {
+    const entry = (tail: string): [string, string] => ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.scss";\n${tail}`];
+    const scss: [string, string] = ['s.scss', '$x: ns !global;\n'];
+    await expect(compiler(collapseNesting).render(path.join(project(scss, entry('.z { #zz.k(3); }\n')), 'e.less')))
+      .resolves.toBe(rules(['.a', 1], ['.b', 2], ['.z', 3]));
+    await expect(compiler(collapseNesting).render(path.join(project(scss, entry('.z { #ns.k(3); }\n')), 'e.less')))
+      .rejects.toMatchObject({ code: 'resolve/name-not-found', reason: expect.stringContaining('#ns .k()') });
   });
 
   /*
