@@ -277,7 +277,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -3670,10 +3670,13 @@ function liveCellPredecessor(
 }
 
 /**
- * The frame whose live cells currently OWN `name` — the reassign target for an
- * optional-shadow write. Unlike {@link lookupLiveCell}, this returns the frame that
- * HOLDS the binding, never a cell's value frame, so a re-executed loop write always
- * lands in the same store and the shadow chain accumulates there.
+ * The frame whose live cells currently OWN `name` — the target of a live `:=`
+ * (SCSS `!global`) or optional-shadow write. Unlike {@link lookupLiveCell}, this
+ * returns the frame that HOLDS the binding, never a cell's value frame, so a
+ * re-executed loop write always lands in the same store and the shadow chain
+ * accumulates there. Like {@link lookupLiveCell}, it reaches a caller's frames
+ * only with `allowCallerScope` ({@link readsCaller}): the nearest binding of R6 is
+ * lexical.
  */
 function liveCellOwnerFrame(frame: Frame | null, name: string, e: Lane): Frame | null {
   let fb: Frame | null | undefined;
@@ -3683,26 +3686,11 @@ function liveCellOwnerFrame(frame: Frame | null, name: string, e: Lane): Frame |
         return f;
       }
     }
-    if (f.fallback && !fb) {
+    if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
   }
   return fb ? liveCellOwnerFrame(fb, name, e) : null;
-}
-
-/**
- * A `reassign-or-declare` (`::=`) live write snapshots a plain value node with a
- * FRESH identity, so a loop that re-runs the same declaration accumulates instead
- * of collapsing: identity drives both the shadow chain ({@link liveCellPredecessor})
- * and the exclusion walk. Arrays keep identity (their value-layout side table is
- * keyed on it) and detached rulesets / mixin calls keep identity ({@link bindDetached}
- * keys the binding on it), so only a scalar value node is copied — the accumulator case.
- */
-function snapshotLiveWrite(value: ValueSlot | MixinCall): ValueSlot | MixinCall {
-  if (isValueSlotArray(value) || isValueBlock(value) || value.type === 'MixinCall') {
-    return value;
-  }
-  return copyNode(value);
 }
 
 function activateVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Lane, own?: readonly Statement[]): void {
@@ -3760,13 +3748,7 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
        * evaluates in: a module configuration seeds a cell whose value belongs to
        * the importer.
        */
-      let owner = liveCellOwnerFrame(frame, node.name, e);
-      if (!owner) {
-        if (node.write.mode === 'reassign') {
-          throw ERR.nameNotFound({ node, ctx: { file: e.s.context?.sourceContext?.file }, meta: { symbol: `$${node.name}` } });
-        }
-        owner = frame;
-      }
+      const owner = liveCellOwnerFrame(frame, node.name, e) ?? (node.write.mode === 'reassign' ? unresolvedSymbol(node, `$${node.name}`, e) : frame);
       const cells = owner.cells ??= new Map();
 
       /*
@@ -3776,23 +3758,26 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
        * accumulator (`$i: $i + $x`) must write a value with a FRESH identity:
        * fresh identity makes each write chain onto the previous one (see
        * liveCellPredecessor) and lets the exclusion set — keyed on node identity —
-       * walk the chain rather than collapse it. ponytail: read walks the write
-       * chain, so a very long accumulator loop is O(n^2) at read — snapshot
-       * eagerly if a hot loop ever needs it.
+       * walk the chain rather than collapse it. A space list (`$a: $a $i`) is an
+       * array, and the copy keeps its value-layout side-table entry
+       * ({@link copyValueLayout}). A detached ruleset or mixin call keeps its
+       * identity: {@link bindDetached} keys the binding on it. ponytail: read
+       * walks the write chain, so a very long accumulator loop is O(n^2) at
+       * read — snapshot eagerly if a hot loop ever needs it.
        */
+      const value = node.value;
       writeCell(e, cells, {
         declaration: node,
-        value: snapshotLiveWrite(node.value),
+        value: isValueSlotArray(value)
+          ? copyValueLayout(value, [...value])
+          : isValueBlock(value) || value.type === 'MixinCall' ? value : copyNode(value),
         valueFrame: frame,
         evaluated: null,
         prev: liveCellPredecessor(cells, node)
       }, owner);
       return;
     }
-    const found = lookupScopedBinding(frame, node.name, e);
-    if (!found && node.write.mode === 'reassign') {
-      throw ERR.nameNotFound({ node, ctx: { file: e.s.context?.sourceContext?.file }, meta: { symbol: `$${node.name}` } });
-    }
+    const found = lookupScopedBinding(frame, node.name, e) ?? (node.write.mode === 'reassign' ? unresolvedSymbol(node, `$${node.name}`, e) : undefined);
     writeReassign(e, found?.frame ?? frame, node);
     return;
   }
@@ -7243,6 +7228,42 @@ function invokeValueLambda(
   callerFrame: Frame | null,
   e: Lane
 ): { value: ValueSlot; frame: Frame } {
+  const activation = bindValueLambda(lambda, args, defFrame, callerFrame, e);
+
+  /*
+   * The body runs before `result:` is read, in source order, as a mixin body
+   * does: a local (`$q: 1`), a parameter reassigned in an `@if`, and a loop's
+   * accumulator are written to the activation's live cells. The walk skips
+   * the body's `result:` declarations (`lambdaBody`): that value is checked
+   * where the call writes it. Anything else it places goes to a sink nobody reads.
+   */
+  const body = makePlacement(null, [], MOOT_FLUSH, activation);
+  body.lambdaBody = true;
+  settled(walkBody(lambda.rules, activation, body, scratchEmit(e)), 'value-lambda body', lambda, e);
+  const result = lambdaResultValue(lambda.rules);
+  if (result === undefined) {
+    throw ERR.invalidFunction({
+      node: lambda,
+      ...callSiteLocation(lambda, e.s),
+      meta: { name: 'function', reason: 'its body assigns no `result:`, so the call has no value to yield' }
+    });
+  }
+  return { value: result, frame: activation };
+}
+
+/**
+ * A value lambda's activation, its arguments bound and its body not run. A probe
+ * that only asks what a call yields reads the `result:` here: the parameters and
+ * the body's declarations are there for a scoped lookup, and nothing the body
+ * writes is written.
+ */
+function bindValueLambda(
+  lambda: AnonymousMixin,
+  args: CallArg[],
+  defFrame: Frame | null,
+  callerFrame: Frame | null,
+  e: Lane
+): Frame {
   /*
    * TODO(maybe-promise-sync-islands): a value lambda is invoked from a
    * synchronous value position; neither a parameter default nor binding its
@@ -7268,26 +7289,7 @@ function invokeValueLambda(
   const activation = makeFrame(defFrame, lambda.rules, collectMixins(lambda.rules), collectDeclIndex(lambda.rules, bindings), cellsForParams(bindings));
   calledFrom(activation, callerFrame ?? defFrame, activationDepth(callerFrame ?? defFrame, e.s));
   activation.sourceOwner = defFrame ? e.s.context?.bodyOwner(lambda) ?? definitionOwner(lambda.rules, defFrame, e) : null;
-
-  /*
-   * The body runs before `result:` is read, in source order, as a mixin body
-   * does: a local (`$q: 1`), a parameter reassigned in an `@if`, and a loop's
-   * accumulator are written to the activation's live cells. The walk skips
-   * the body's `result:` declarations (`lambdaBody`): that value is checked
-   * where the call writes it. Anything else it places goes to a sink nobody reads.
-   */
-  const body = makePlacement(null, [], MOOT_FLUSH, activation);
-  body.lambdaBody = true;
-  settled(walkBody(lambda.rules, activation, body, scratchEmit(e)), 'value-lambda body', lambda, e);
-  const result = lambdaResultValue(lambda.rules);
-  if (result === undefined) {
-    throw ERR.invalidFunction({
-      node: lambda,
-      ...callSiteLocation(lambda, e.s),
-      meta: { name: 'function', reason: 'its body assigns no `result:`, so the call has no value to yield' }
-    });
-  }
-  return { value: result, frame: activation };
+  return activation;
 }
 
 /** The lane a built-in's CSS form is evaluated on (`css-form.ts`): its own, as the form is not in the document that called it. */
@@ -7338,12 +7340,17 @@ export const evalFormChannel = (slot: ValueSlot, frame: Frame, e: Lane): MaybePr
 /** A form's `result:` over the values its cells hold. */
 export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<ValueGroup> => evalTypedSlot(form.result, form.frame, e);
 
-/** `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}). */
+/**
+ * `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}).
+ * `probe`: the caller only looks at what the reference names ({@link probedAsValueOf}),
+ * so a value lambda's body, which can write, is not run ({@link bindValueLambda}).
+ */
 function resolveReferenceResult(
   node: Reference,
   frame: Frame | null,
   e: Lane,
-  statementCall = false
+  statementCall = false,
+  probe = false
 ): ReferenceResult | null {
   let value: ValueSlot | MixinCall = node.base;
   let valueFrame = frame;
@@ -7432,7 +7439,9 @@ function resolveReferenceResult(
          * as a lambda threw `invalidFunction` (its body assigns no `result:`).
          */
         try {
-          ({ value, frame: valueFrame } = invokeValueLambda(value, step.args, valueFrame, frame, e));
+          ({ value, frame: valueFrame } = probe
+            ? { value: lambdaResultValue(value.rules)!, frame: bindValueLambda(value, step.args, valueFrame, frame, e) }
+            : invokeValueLambda(value, step.args, valueFrame, frame, e));
         } catch (error) {
           throw runawayMixinError(error, node, e.s);
         }
@@ -17911,7 +17920,7 @@ function pickIfBranch(node: IfValue, frame: Frame | null, e: Lane): ValueSlot | 
  * @x();` splices the chosen branch's declarations. Returns `undefined` when the
  * chain terminates in anything that is not a detached ruleset.
  */
-function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBlock | undefined {
+function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane, probe = false): ValueBlock | undefined {
   if (isValueSlotArray(node)) {
     return undefined;
   }
@@ -17928,24 +17937,27 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
    */
   if (node.type === 'Lookup' && node.kind === 'var') {
     const hit = lookupVarIn(frame, literalName(node), e);
-    return hit === undefined ? undefined : following(hit.value, hit.frame, e, resolveValueBlock);
+    return hit === undefined ? undefined : following(hit.value, hit.frame, e, probe ? probeValueBlock : resolveValueBlock);
   }
   if (node.type === 'Reference') {
     if (moduleReferenceCall(node, frame, e) !== undefined) {
       return undefined;
     }
-    const resolved = resolveReferenceResult(node, frame, e);
-    return resolved === null ? undefined : following(resolved.value, resolved.frame ?? frame, e, resolveValueBlock, resolved.call);
+    const resolved = resolveReferenceResult(node, frame, e, false, probe);
+    return resolved === null ? undefined : following(resolved.value, resolved.frame ?? frame, e, probe ? probeValueBlock : resolveValueBlock, resolved.call);
   }
   if (node.type === 'IfValue') {
     if (unloweredCall(node) !== null) {
       return undefined;
     }
     const taken = pickIfBranch(node, frame, e);
-    return taken === undefined ? undefined : resolveValueBlock(taken, frame, e);
+    return taken === undefined ? undefined : resolveValueBlock(taken, frame, e, probe);
   }
   return undefined;
 }
+
+/** {@link resolveValueBlock} as a probe: it runs no value lambda's body. */
+const probeValueBlock = (node: Binding, frame: Frame | null, e: Lane): ValueBlock | undefined => resolveValueBlock(node, frame, e, true);
 
 /** A declaration of a ruleset written out as a value (P37): legacy IE syntax or invalid punctuation (P47, P48), then a ruleset value. */
 function assertWrittenDeclaration(node: Declaration, frame: Frame, e: Lane): void {
@@ -17958,7 +17970,7 @@ function assertWrittenDeclaration(node: Declaration, frame: Frame, e: Lane): voi
  * elsewhere, so only value-block resolution is rejected here. */
 function assertDeclarationValueIsNotRuleset(node: Declaration, frame: Frame | null, e: Lane): void {
   if ((!isValueSlotArray(node.value) && (node.value.type === 'Collection' || node.value.type === 'NestedPropertyBlock'))
-    || !probedAsValueOf(node, frame, e, resolveValueBlock)) {
+    || !probedAsValueOf(node, frame, e, probeValueBlock)) {
     return;
   }
   throw ERR.rulesetOnProperty({

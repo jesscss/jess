@@ -51,3 +51,49 @@ describe('a quoted "!default" or "!global" is a value, not a modifier', () => {
     expect(await compile(source, '.scss')).toBe(css);
   });
 });
+
+/*
+ * R6's nearest existing binding is lexical: modern bodies are hermetic, so a
+ * mixin or function reaches its caller's variables in legacy caller-scope mode
+ * only (owner 2026-11-30). A `!global` / `:=` with no binding in its definition
+ * scope is an unbound assignment, whatever the caller holds.
+ */
+describe('a reassignment in a body never writes its caller\'s local', () => {
+  it.each([
+    ['.scss mixin', '@mixin m { $b: 2 !global; }\n.x { $b: 1; @include m; v: $b; }', '.scss'],
+    ['.scss function', '@function f() { $b: 2 !global; @return 0; }\n.x { $b: 1; w: f(); v: $b; }', '.scss'],
+    ['.jess mixin', 'm() { $b := 2; }\n.x { $b: 1; $ > m(); v: $b; }', '.jess']
+  ] as const)('%s', async (_label, source, extension) => {
+    await expect(compile(source, extension)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
+  });
+
+  it('writes the global and leaves the caller\'s local alone', async () => {
+    expect(await compile('$b: 0;\n@mixin m { $b: 2 !global; }\n.x { $b: 1; @include m; v: $b; }\n.y { v: $b; }', '.scss'))
+      .toBe('.x {\n  v: 1;\n}\n.y {\n  v: 2;\n}\n');
+  });
+});
+
+/* A value lambda's body runs once per call: checking whether a declaration's value is a ruleset does not run it. */
+describe('a lambda called in a declaration runs its body once', () => {
+  it.each([
+    ['.jess, a write the result does not read', '$a: 0;\n$inc: @{ $a := $($a + 1); result: 0; };\n.x { p: $inc(); }\n.y { v: $a; }', '.jess', '.x {\n  p: 0;\n}\n.y {\n  v: 1;\n}\n'],
+    ['.jess, two calls', '$a: 0;\n$f: @() > { $a := $($a + 1); result: $a; };\n.x { p: $f(); q: $f(); }', '.jess', '.x {\n  p: 1;\n  q: 2;\n}\n'],
+    ['.scss, two calls', '$a: 0;\n@function f() { $a: $a + 1 !global; @return $a; }\n.x { p: f(); q: f(); }', '.scss', '.x {\n  p: 1;\n  q: 2;\n}\n']
+  ] as const)('%s', async (_label, source, extension, css) => {
+    expect(await compile(source, extension)).toBe(css);
+  });
+
+  it('still rejects a lambda that yields a ruleset as a declaration value', async () => {
+    await expect(compile('$f: @() > { $r: @{ b: 1; }; result: $r; }\n.x { p: $f(); }', '.jess'))
+      .rejects.toMatchObject({ code: 'eval/ruleset-on-property' });
+  });
+});
+
+describe('a space-list accumulator in a loop keeps every item', () => {
+  it.each([
+    ['!global', '$a: 0;\n@each $i in 1, 2, 3 { $a: $a $i !global; }\n.x { v: $a; }'],
+    ['a plain $a: in the loop', '$a: 0;\n@each $i in 1, 2, 3 { $a: $a $i; }\n.x { v: $a; }']
+  ])('%s', async (_label, source) => {
+    expect(await compile(source, '.scss')).toBe('.x {\n  v: 0 1 2 3;\n}\n');
+  });
+});

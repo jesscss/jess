@@ -338,6 +338,10 @@ Existing notes inside owner rows have not been moved yet, except the rows the 20
 
 - 2026-11-26 — pointer (agent): the wording of a failed lookup chain was ruled by the owner on 2026-11-26, recorded under § P56. The chain stays `resolve/name-not-found`, as this row says; a step that missed is named by its key and what it was looked up in (`"b" is undefined in "@map[a]".`), and no message starts with `Symbol`.
 
+## R6
+
+- 2026-12-08 — agent reading, not the owner's words. SCSS `$foo: bar !global` lowers to the live `$foo := bar`, from R5 ("`$foo :=` updates live") and R6 ("`!global` just translates to `:=`"). This supersedes the `$^foo :=` lowering in `spec/R6-plugins-compat-modules.md` §D.4a, which wrote only the scoped/final store, so no SCSS `$foo` read saw the write. Consequences: (a) the nearest existing binding is lexical: a `!global` or `:=` in a mixin or function reaches its caller's variables only in legacy caller-scope mode (the 2026-11-30 hermetic-bodies ruling), so with no binding in the definition scope it is `resolve/name-not-found`; (b) a Less `@foo` (a scoped/final read) does not see a SCSS `!global` write. Implementation: the `VariableDeclaration` reducer in `packages/syntax/scss/scss-parser/src/grammar.ts`, and the live arm of `activateVariableDeclaration` in `packages/core/src/ast/serialize.ts`. Pins: `packages/jess/test/scss/global-assignment.test.ts`, and XD1 in `packages/jess/test/less-caller-scope-default.test.ts`.
+
 ## R7
 
 - 2026-10-28 — owner, verbatim, on `.scss` `ns.$name` (`math.$pi`): *"it should be parsed pretty much how `.jess` parses"*, *"and the LOOKUP, same deal, parse it how `.jess` would"*, *"`math.$pi` is a lookup, my dude"*.
