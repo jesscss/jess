@@ -107,14 +107,42 @@ describe('a ruleset argument to a call emitted as written (P37, jess#290)', () =
       .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-argument-with-rules' }));
   });
 
-  it('.jess: a `@{ … }` block anywhere else is unaffected', async () => {
+  it('.jess: a `@{ … }` block is called in statement position', async () => {
     await expect(jess('$d: @{ color: red; }; a { $d(); }')).resolves.toBe('a {\n  color: red;\n}\n');
-    await expect(jess('$d: @{ color: red; }; a { x: 1 $d; }')).resolves.toBe('a {\n  x: 1 ;\n}\n');
   });
 
-  it('a Less ruleset outside a function argument is unaffected', async () => {
-    await expect(less('@d: { v: 1; }; a { x: ~"@{d}"; y: 1 @d; }'))
-      .resolves.toBe('a {\n  x: ;\n  y: 1 ;\n}\n');
+  /* A ruleset in a declaration's value list has no CSS spelling either: it raises at the declaration, as the whole value does, rather than vanishing. */
+  it('.jess: a `@{ … }` block in a declaration value list raises', async () => {
+    await expect(jess('$d: @{ color: red; }; a { x: 1 $d; }'))
+      .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-on-property' }));
+  });
+
+  it('a Less ruleset in a declaration value list raises', async () => {
+    await expect(less('@d: { v: 1; }; a { y: 1 @d; }'))
+      .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-on-property' }));
+  });
+
+  it('names an interpolated property by its evaluated name', async () => {
+    await expect(less('@d: { v: 1; }; @p: x;\na {\n  @{p}: @d;\n}'))
+      .rejects.toMatchObject({ code: 'eval/ruleset-on-property', line: 3, column: 3, reason: expect.stringContaining('"x"') });
+  });
+
+  /* Operands evaluate on the declaration's lane, so the ruleset is reported before the operation sees it. */
+  it('raises for a ruleset operand at the declaration', async () => {
+    await expect(less('@d: { v: 1; }; a { p: (1 + @d); }')).rejects.toMatchObject({ code: 'eval/ruleset-on-property', line: 1, column: 20 });
+    await expect(jess('$d: @{ v: 1; }; a { p: $(1 + $d); }')).rejects.toMatchObject({ code: 'eval/ruleset-on-property', line: 1, column: 21 });
+  });
+
+  /* A declaration in a ruleset argument answers for what its value reaches (P47, P48). */
+  it.each([
+    ['css/legacy-ie-syntax', '@o: ~"x" progid:DX.Microsoft.Blur(pixelradius=2);'],
+    ['css/invalid-value-punctuation', '@o: a~b;']
+  ])('reports %s a variable reaches inside a ruleset argument at its declaration', async (code, variable) => {
+    await expect(less(`${variable}\na {\n  x: foo({\n    filter: @o;\n  });\n}`)).rejects.toMatchObject({ code, line: 4, column: 5 });
+  });
+
+  it('a Less ruleset interpolated into an escaped string writes nothing', async () => {
+    await expect(less('@d: { v: 1; }; a { x: ~"@{d}"; }')).resolves.toBe('a {\n  x: ;\n}\n');
   });
 
   it('any function receives a ruleset argument as its evaluated block', async () => {

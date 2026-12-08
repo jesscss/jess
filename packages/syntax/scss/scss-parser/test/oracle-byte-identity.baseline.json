@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "7d3105615ea5a4e53e9df841bbe15cae53d736543ca6e93432340b9af1caf64b",
+      "aggregate": "39833cb72dd6fbb758ebe8b4367cd1733986105856ca84bbdf3ebee5277a5eaf",
       "threw": 462
     },
     {
@@ -8868,7 +8868,7 @@
       "cst": "adc1542e4e026070"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e1422e84c6851789.scss": {
-      "ast": "c4bc73415ca55a0b",
+      "ast": "a3ee945b33b1c61d",
       "cst": "de57d8b367a1b811"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e1443f0b2bdb95e6.scss": {
@@ -10128,5 +10128,5 @@
       "cst": "4726777c9c42d920"
     }
   },
-  "authority": "owner 2026-11-27: \"it's a reference to \\\"x\\\" -- \\\"x\\\" is the variable reference, the $ is just how it serializes / parses\" and \"i mean we can and do store RAW values\" — SCSS variable lookups' raw now records the source as written ($x, was @x); names unchanged (141 AST entries, CST unchanged)"
+  "authority": "ledger R6 (SETTLED): !global translates to := on the live $name, so its write fact is scope live; moved: sass-spec e1422e84c6851789.scss (ast only), PR #732"
 }

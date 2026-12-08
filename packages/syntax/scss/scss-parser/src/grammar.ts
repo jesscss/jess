@@ -2012,17 +2012,18 @@ const scssFactory = (g: ScssInputRules) => {
       optional(literal(';'))
     ),
     (children) => {
-      const modifier = children.find((child): child is { readonly value: string } =>
-        typeof child === 'object' && child !== null && 'value' in child
-        && typeof child.value === 'string'
-        && (child.value === '!default' || child.value === '!global'));
+      /* The modifier is the slot after the value (absent: `null`, or `undefined` at
+       * the end of input); a quoted `"!global"` is the value. */
+      const modifier = children[4] === null || children[4] === undefined ? null : requireToken(children[4]).value;
 
       /* `!default` tests the live binding as of its own line (`$foo?:`), so a
-       * later assignment does not make it a no-op (R6 §D.4a). */
-      const write = modifier?.value === '!default'
+       * later assignment does not make it a no-op (R6 §D.4a). `!global` is `:=` on
+       * the reference as written (ledger R6), so it reassigns the live binding the
+       * SCSS `$a` reads see. */
+      const write = modifier === '!default'
         ? { mode: 'if-absent' as const, scope: 'live' as const }
-        : modifier?.value === '!global'
-          ? { mode: 'reassign' as const, scope: 'scoped' as const }
+        : modifier === '!global'
+          ? { mode: 'reassign' as const, scope: 'live' as const }
           : { mode: 'declare' as const };
       return variableDeclaration(
         requireToken(children[1]).value,

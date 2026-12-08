@@ -467,29 +467,6 @@ function settle<F>(x: ExportState<F>): void {
 }
 
 /**
- * `probe` of `node`'s value, which looks at what it resolves to and writes
- * nothing, run as that value's reads: an export it reaches resolves to its
- * `var()` rather than raising as a read outside a CSS value.
- */
-export function probedAsValueOf<F, L extends ValueCheckLane & { readonly s: { readonly exports: ExportState<unknown> } }, T>(
-  node: Declaration,
-  frame: F,
-  e: L,
-  probe: (value: Declaration['value'], frame: F, e: L) => T
-): T {
-  if (e.s.exports.runtime === undefined) {
-    return probe(node.value, frame, e);
-  }
-  const outer = e.checks;
-  e.checks = node;
-  try {
-    return probe(node.value, frame, e);
-  } finally {
-    e.checks = outer;
-  }
-}
-
-/**
  * A resolved variable read, checked for an export. Read where a CSS value is
  * written, or bound as a mixin argument, an exported binding resolves to its
  * `var()` call, which then evaluates as the call an author would write: kept in
@@ -980,7 +957,7 @@ const onNoForm = (recorded: () => EvalValue) => (error: unknown): EvalValue => {
   throw error;
 };
 
-/** A call's arguments with each export written as its `var()`, possibly after an await, where the lane no longer checks for this call ({@link probedAsValueOf}). */
+/** A call's arguments with each export written as its `var()`, possibly after an await, where the lane no longer checks for this call. */
 function asWritten<F>(e: ExportLane<F>, checks: ExportLane<F>['checks'], args: (asWritten: boolean) => Array<MaybePromise<ValueGroup>>): Array<MaybePromise<ValueGroup>> {
   const current = e.checks;
   e.checks = checks;
