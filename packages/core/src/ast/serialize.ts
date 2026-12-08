@@ -4284,6 +4284,9 @@ interface Lane {
    * url; an `unchecked` lane).
    */
   checks: ValueCheckLane['checks'];
+
+  /** The frame `checks`'s declaration is written in, which evaluates its name for a diagnostic. Read only while `checks` is a declaration. */
+  checksFrame: Frame | null;
 }
 
 /**
@@ -4534,7 +4537,8 @@ function deriveLane(
         elideSink: change === 'elide' ? sink : change === 'statement' ? undefined : e.elideSink,
         mergeImportant: change === 'statement' ? undefined : e.mergeImportant,
         defaultFn: change === 'guard' ? isDefault : change === 'statement' ? undefined : e.defaultFn,
-        checks: change === 'statement' || change === 'unchecked' || change === 'condition' ? undefined : e.checks
+        checks: change === 'statement' || change === 'unchecked' || change === 'condition' ? undefined : e.checks,
+        checksFrame: e.checksFrame
       };
 }
 
@@ -9331,7 +9335,7 @@ function writtenBlockBody(
 
     /* What its value reaches is checked as this declaration's (P37, P47, P48). */
     const sink = { elided: false };
-    const value = evalBytes(rule.value, frame, Object.assign(deriveLane(e, 'elide', sink), { checks: rule }));
+    const value = evalBytes(rule.value, frame, Object.assign(deriveLane(e, 'elide', sink), { checks: rule, checksFrame: frame }));
     const key = rule.merge !== null && typeof rule.name === 'string' ? rule.name : null;
     const prior = key === null
       ? undefined
@@ -11083,6 +11087,7 @@ function scratchEmit(e: Lane): Emit {
     mergeImportant: undefined,
     defaultFn: undefined,
     checks: undefined,
+    checksFrame: null,
     chunks: [],
     positions: null,
     pending: [],
@@ -11177,7 +11182,13 @@ function putValue(e: Emit, node: ValueSlot, frame: Frame | null, positionNode?: 
   const sink = { hit: false };
   const prevSink = e.importantSink;
   e.importantSink = sink;
-  const b = evalBytes(node, frame, e);
+
+  /*
+   * A declaration's value (`checks`) evaluates on a lane of its own: a
+   * continuation after an await runs once this declaration has restored the
+   * shared emit, and still answers for it.
+   */
+  const b = evalBytes(node, frame, e.checks === undefined ? e : Object.assign(deriveLane(e, 'elide', e.elideSink), { checksFrame: frame }));
   e.importantSink = prevSink;
   const finish = (s: string): string => {
     /*
@@ -12840,14 +12851,9 @@ function declName(node: Declaration, frame: Frame | null, e: Lane): string {
   return typeof node.name === 'string' ? node.name : evalBytesSync(node.name, frame, e);
 }
 
-/**
- * [P37] A ruleset written as declaration `at`'s value, at the declaration. The
- * value has no frame for the name: ponytail: an interpolated part prints as
- * `…`; carry the declaration's frame if a message ever needs it.
- */
+/** [P37] A ruleset written as declaration `at`'s value, at the declaration. */
 function rulesetOnProperty(at: Declaration, e: Lane): never {
-  const what = typeof at.name === 'string' ? at.name : at.name.parts.map(part => 'lit' in part ? part.lit : '…').join('');
-  throw ERR.rulesetOnProperty({ node: at, ...callSiteLocation(at, e.s), meta: { what } });
+  throw ERR.rulesetOnProperty({ node: at, ...callSiteLocation(at, e.s), meta: { what: declName(at, e.checksFrame, e) } });
 }
 
 /**
@@ -14228,6 +14234,7 @@ function createRenderSession(
     mergeImportant: undefined,
     defaultFn: undefined,
     checks: undefined,
+    checksFrame: null,
     chunks: [],
     positions: entry.positions,
     pending: [], // async patches
