@@ -2016,8 +2016,11 @@ const scssFactory = (g: ScssInputRules) => {
         typeof child === 'object' && child !== null && 'value' in child
         && typeof child.value === 'string'
         && (child.value === '!default' || child.value === '!global'));
+
+      /* `!default` tests the live binding as of its own line (`$foo?:`), so a
+       * later assignment does not make it a no-op (R6 §D.4a). */
       const write = modifier?.value === '!default'
-        ? { mode: 'if-absent' as const, scope: 'scoped' as const }
+        ? { mode: 'if-absent' as const, scope: 'live' as const }
         : modifier?.value === '!global'
           ? { mode: 'reassign' as const, scope: 'scoped' as const }
           : { mode: 'declare' as const };

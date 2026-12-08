@@ -18,8 +18,6 @@ import { groupItems } from './value-list.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
 import { assignmentRef, exposedRef, type ExposedWrite } from './exposed-assignments.js';
-
-export { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDeferred, ratioOf } from './value-operate.js';
 
 /**
@@ -157,6 +155,9 @@ interface ExportSource<F> {
   readonly value: CallValue;
   readonly frame: F;
   readonly evaluated: null;
+
+  /** No live cell: a mixin argument's source reads as of its call (binding order 0). */
+  readonly at: 0;
 }
 
 /**
@@ -502,7 +503,7 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
   lookup: 'live' | 'scoped',
   e: ExportLane<F>,
   reader: object | undefined
-): H | ExportSource<F> | { value: FunctionCall; frame: F; evaluated: null } | undefined {
+): H | ExportSource<F> | { value: FunctionCall; frame: F; evaluated: null; at: 0 } | undefined {
   const x = exporting(e.s.exports);
   if (x?.pendingNames.has(name) === true && reader !== READS_EXPORT) {
     settle(x);
@@ -521,7 +522,7 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
       'outside a CSS value (a selector, an at-rule prelude, a condition, a string, a url or text spliced around it)');
   }
   x.writtenRead = name;
-  return ref.call === undefined ? hit : { value: ref.call, frame: hit.frame, evaluated: null };
+  return ref.call === undefined ? hit : { value: ref.call, frame: hit.frame, evaluated: null, at: 0 };
 }
 
 /**
@@ -729,7 +730,7 @@ export function exportArgumentBound<F, V extends object>(state: ExportState<F>, 
     ? value
     : mapMaybe(value, (bound) => {
         if (argument.read) {
-          x.refs.set(bound, { name: undefined, call: undefined, source: { value: source, frame, evaluated: null } });
+          x.refs.set(bound, { name: undefined, call: undefined, source: { value: source, frame, evaluated: null, at: 0 } });
         }
         return bound;
       });
