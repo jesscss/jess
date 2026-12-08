@@ -146,7 +146,7 @@ use the target lookup mode exactly:
   `$^foo?:` performs the same conditional operation against the scoped/final map.
 - `$foo :=` updates the live/current binding; `$^foo :=` updates the scoped/final
   binding. The scoped path writes a per-activation `reassign` overlay.
-- `!global` lowers to the scoped `:=` behavior at the SCSS boundary; it is not a
+- `!global` lowers to the live `:=` (`$foo :=`, ledger R6) at the SCSS boundary; it is not a
   separate root-write operation.
 
 The exact SCSS lowering is recorded in
