@@ -107,14 +107,23 @@ describe('a ruleset argument to a call emitted as written (P37, jess#290)', () =
       .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-argument-with-rules' }));
   });
 
-  it('.jess: a `@{ … }` block anywhere else is unaffected', async () => {
+  it('.jess: a `@{ … }` block is called in statement position', async () => {
     await expect(jess('$d: @{ color: red; }; a { $d(); }')).resolves.toBe('a {\n  color: red;\n}\n');
-    await expect(jess('$d: @{ color: red; }; a { x: 1 $d; }')).resolves.toBe('a {\n  x: 1 ;\n}\n');
   });
 
-  it('a Less ruleset outside a function argument is unaffected', async () => {
-    await expect(less('@d: { v: 1; }; a { x: ~"@{d}"; y: 1 @d; }'))
-      .resolves.toBe('a {\n  x: ;\n  y: 1 ;\n}\n');
+  /* A ruleset in a declaration's value list has no CSS spelling either: it raises at the declaration, as the whole value does, rather than vanishing. */
+  it('.jess: a `@{ … }` block in a declaration value list raises', async () => {
+    await expect(jess('$d: @{ color: red; }; a { x: 1 $d; }'))
+      .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-on-property' }));
+  });
+
+  it('a Less ruleset in a declaration value list raises', async () => {
+    await expect(less('@d: { v: 1; }; a { y: 1 @d; }'))
+      .rejects.toThrow(expect.objectContaining({ code: 'eval/ruleset-on-property' }));
+  });
+
+  it('a Less ruleset interpolated into an escaped string writes nothing', async () => {
+    await expect(less('@d: { v: 1; }; a { x: ~"@{d}"; }')).resolves.toBe('a {\n  x: ;\n}\n');
   });
 
   it('any function receives a ruleset argument as its evaluated block', async () => {

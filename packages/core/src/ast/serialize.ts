@@ -215,7 +215,7 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, probedAsValueOf, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden } from './binding-order.js';
 import { holdsFor, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
@@ -6327,12 +6327,14 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
     case 'AnonymousMixin':
       /*
        * An anonymous mixin reaching a value position is not byte-serializable:
-       * it can only be *called* (`@dr()`), so it folds to empty bytes here. The
-       * one position ruled otherwise is a function argument (ledger P37), which
-       * the typed lane writes from the block's evaluated body
-       * ({@link writtenRulesetArgument}).
+       * it can only be *called* (`@dr()`). Written as a declaration's value
+       * (`checks`) it fails the compile at that declaration and never prints an
+       * empty value (ledger P37). This is the value the emit resolved, so a value
+       * lambda that yields it ran once. A function argument is written from the
+       * block's evaluated body ({@link writtenRulesetArgument}); anywhere else it
+       * folds to empty bytes.
        */
-      return literal('');
+      return typeof e.checks === 'object' ? rulesetOnProperty(e.checks, e) : literal('');
     case 'Collection':
       return evalCollection(node, frame, e);
     case 'NestedPropertyBlock':
@@ -7201,42 +7203,6 @@ function invokeValueLambda(
   callerFrame: Frame | null,
   e: Lane
 ): { value: ValueSlot; frame: Frame; at: 0 } {
-  const activation = bindValueLambda(lambda, args, defFrame, callerFrame, e);
-
-  /*
-   * The body runs before `result:` is read, in source order, as a mixin body
-   * does: a local (`$q: 1`), a parameter reassigned in an `@if`, and a loop's
-   * accumulator are written to the activation's live cells. The walk skips
-   * the body's `result:` declarations (`lambdaBody`): that value is checked
-   * where the call writes it. Anything else it places goes to a sink nobody reads.
-   */
-  const body = makePlacement(null, [], MOOT_FLUSH, activation);
-  body.lambdaBody = true;
-  settled(walkBody(lambda.rules, activation, body, scratchEmit(e)), 'value-lambda body', lambda, e);
-  const result = lambdaResultValue(lambda.rules);
-  if (result === undefined) {
-    throw ERR.invalidFunction({
-      node: lambda,
-      ...callSiteLocation(lambda, e.s),
-      meta: { name: 'function', reason: 'its body assigns no `result:`, so the call has no value to yield' }
-    });
-  }
-  return { value: result, frame: activation, at: 0 };
-}
-
-/**
- * A value lambda's activation, its arguments bound and its body not run. A probe
- * that only asks what a call yields reads the `result:` here: the parameters and
- * the body's declarations are there for a scoped lookup, and nothing the body
- * writes is written.
- */
-function bindValueLambda(
-  lambda: AnonymousMixin,
-  args: CallArg[],
-  defFrame: Frame | null,
-  callerFrame: Frame | null,
-  e: Lane
-): Frame {
   /*
    * TODO(maybe-promise-sync-islands): a value lambda is invoked from a
    * synchronous value position; neither a parameter default nor binding its
@@ -7262,7 +7228,26 @@ function bindValueLambda(
   const activation = makeFrame(defFrame, lambda.rules, collectMixins(lambda.rules), collectDeclIndex(lambda.rules, bindings), cellsForParams(bindings));
   calledFrom(activation, callerFrame ?? defFrame, activationDepth(callerFrame ?? defFrame, e.s));
   activation.sourceOwner = defFrame ? e.s.context?.bodyOwner(lambda) ?? definitionOwner(lambda.rules, defFrame, e) : null;
-  return activation;
+
+  /*
+   * The body runs before `result:` is read, in source order, as a mixin body
+   * does: a local (`$q: 1`), a parameter reassigned in an `@if`, and a loop's
+   * accumulator are written to the activation's live cells. The walk skips
+   * the body's `result:` declarations (`lambdaBody`): that value is checked
+   * where the call writes it. Anything else it places goes to a sink nobody reads.
+   */
+  const body = makePlacement(null, [], MOOT_FLUSH, activation);
+  body.lambdaBody = true;
+  settled(walkBody(lambda.rules, activation, body, scratchEmit(e)), 'value-lambda body', lambda, e);
+  const result = lambdaResultValue(lambda.rules);
+  if (result === undefined) {
+    throw ERR.invalidFunction({
+      node: lambda,
+      ...callSiteLocation(lambda, e.s),
+      meta: { name: 'function', reason: 'its body assigns no `result:`, so the call has no value to yield' }
+    });
+  }
+  return { value: result, frame: activation, at: 0 };
 }
 
 /** The lane a built-in's CSS form is evaluated on (`css-form.ts`): its own, as the form is not in the document that called it. */
@@ -7313,17 +7298,12 @@ export const evalFormChannel = (slot: ValueSlot, frame: Frame, e: Lane): MaybePr
 /** A form's `result:` over the values its cells hold. */
 export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<ValueGroup> => evalTypedSlot(form.result, form.frame, e);
 
-/**
- * `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}).
- * `probe`: the caller only looks at what the reference names ({@link probedAsValueOf}),
- * so a value lambda's body, which can write, is not run ({@link bindValueLambda}).
- */
+/** `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}). */
 function resolveReferenceResult(
   node: Reference,
   frame: Frame | null,
   e: Lane,
-  statementCall = false,
-  probe = false
+  statementCall = false
 ): ReferenceResult | null {
   let value: ValueSlot | MixinCall = node.base;
   let valueFrame = frame;
@@ -7411,9 +7391,7 @@ function resolveReferenceResult(
          * as a lambda threw `invalidFunction` (its body assigns no `result:`).
          */
         try {
-          ({ value, frame: valueFrame, at } = probe
-            ? { value: lambdaResultValue(value.rules)!, frame: bindValueLambda(value, step.args, valueFrame, frame, e), at: 0 }
-            : invokeValueLambda(value, step.args, valueFrame, frame, e));
+          ({ value, frame: valueFrame, at } = invokeValueLambda(value, step.args, valueFrame, frame, e));
         } catch (error) {
           throw runawayMixinError(error, node, e.s);
         }
@@ -9349,9 +9327,11 @@ function writtenBlockBody(
   const items: Array<Entry | MaybePromise<string>> = [];
   const addDeclaration = (rule: Declaration, frame: Frame, important: boolean): void => {
     recordPropertyDeclaration(bodyFrame, rule, frame);
-    assertWrittenDeclaration(rule, frame, e);
+    assertValidValueSyntax(rule, e.s, isCustomPropertyName); // [P47/P48] legacy IE syntax or invalid punctuation
+
+    /* What its value reaches is checked as this declaration's (P37, P47, P48). */
     const sink = { elided: false };
-    const value = evalBytes(rule.value, frame, deriveLane(e, 'elide', sink));
+    const value = evalBytes(rule.value, frame, Object.assign(deriveLane(e, 'elide', sink), { checks: rule }));
     const key = rule.merge !== null && typeof rule.name === 'string' ? rule.name : null;
     const prior = key === null
       ? undefined
@@ -12858,6 +12838,16 @@ function evaluateSilentStatement(
 /** The resolved property name of a declaration (interp names resolve sync). */
 function declName(node: Declaration, frame: Frame | null, e: Lane): string {
   return typeof node.name === 'string' ? node.name : evalBytesSync(node.name, frame, e);
+}
+
+/**
+ * [P37] A ruleset written as declaration `at`'s value, at the declaration. The
+ * value has no frame for the name: ponytail: an interpolated part prints as
+ * `…`; carry the declaration's frame if a message ever needs it.
+ */
+function rulesetOnProperty(at: Declaration, e: Lane): never {
+  const what = typeof at.name === 'string' ? at.name : at.name.parts.map(part => 'lit' in part ? part.lit : '…').join('');
+  throw ERR.rulesetOnProperty({ node: at, ...callSiteLocation(at, e.s), meta: { what } });
 }
 
 /**
@@ -17906,7 +17896,7 @@ function pickIfBranch(node: IfValue, frame: Frame | null, e: Lane): ValueSlot | 
  * @x();` splices the chosen branch's declarations. Returns `undefined` when the
  * chain terminates in anything that is not a detached ruleset.
  */
-function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane, probe = false): ValueBlock | undefined {
+function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBlock | undefined {
   if (isValueSlotArray(node)) {
     return undefined;
   }
@@ -17923,47 +17913,23 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane, probe = 
    */
   if (node.type === 'Lookup' && node.kind === 'var') {
     const hit = lookupVarIn(frame, literalName(node), e);
-    return hit === undefined ? undefined : following(hit.value, hit.frame, e, probe ? probeValueBlock : resolveValueBlock, hit.at);
+    return hit === undefined ? undefined : following(hit.value, hit.frame, e, resolveValueBlock, hit.at);
   }
   if (node.type === 'Reference') {
     if (moduleReferenceCall(node, frame, e) !== undefined) {
       return undefined;
     }
-    const resolved = resolveReferenceResult(node, frame, e, false, probe);
-    return resolved === null ? undefined : followingReached(resolved, frame, e, probe ? probeValueBlock : resolveValueBlock);
+    const resolved = resolveReferenceResult(node, frame, e);
+    return resolved === null ? undefined : followingReached(resolved, frame, e, resolveValueBlock);
   }
   if (node.type === 'IfValue') {
     if (unloweredCall(node) !== null) {
       return undefined;
     }
     const taken = pickIfBranch(node, frame, e);
-    return taken === undefined ? undefined : resolveValueBlock(taken, frame, e, probe);
+    return taken === undefined ? undefined : resolveValueBlock(taken, frame, e);
   }
   return undefined;
-}
-
-/** {@link resolveValueBlock} as a probe: it runs no value lambda's body. */
-const probeValueBlock = (node: Binding, frame: Frame | null, e: Lane): ValueBlock | undefined => resolveValueBlock(node, frame, e, true);
-
-/** A declaration of a ruleset written out as a value (P37): legacy IE syntax or invalid punctuation (P47, P48), then a ruleset value. */
-function assertWrittenDeclaration(node: Declaration, frame: Frame, e: Lane): void {
-  assertValidValueSyntax(node, e.s, isCustomPropertyName);
-  assertDeclarationValueIsNotRuleset(node, frame, e);
-}
-
-/** An anonymous mixin is callable, not a CSS declaration value. Jess collection
- * data is a real value and SCSS nested-property blocks are flattened
- * elsewhere, so only value-block resolution is rejected here. */
-function assertDeclarationValueIsNotRuleset(node: Declaration, frame: Frame | null, e: Lane): void {
-  if ((!isValueSlotArray(node.value) && (node.value.type === 'Collection' || node.value.type === 'NestedPropertyBlock'))
-    || !probedAsValueOf(node, frame, e, probeValueBlock)) {
-    return;
-  }
-  throw ERR.rulesetOnProperty({
-    node,
-    ...callSiteLocation(node, e.s),
-    meta: { what: declName(node, frame, e) }
-  });
 }
 
 /** Build the overlay frame for a detached-ruleset call (definition scope has
@@ -19945,7 +19911,6 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
   }
   const start = e.chunks.length;
   if (node.type === 'Declaration') {
-    assertDeclarationValueIsNotRuleset(node, frame, e);
     const name = declName(node, frame, e);
     if (atRoot && !name.startsWith('--')) {
       throw ERR.propertyInRoot({
@@ -23396,7 +23361,6 @@ function emitNestedLeafOwned(leaf: Leaf, e: Emit): void {
   }
   const start = e.chunks.length;
   if (node.type === 'Declaration') {
-    assertDeclarationValueIsNotRuleset(node, frame, e);
     const mark = dropMark(e);
     if (idt) {
       put(e, idt);

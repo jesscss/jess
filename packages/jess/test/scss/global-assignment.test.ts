@@ -75,19 +75,35 @@ describe('a reassignment in a body never writes its caller\'s local', () => {
   });
 });
 
-/* A value lambda's body runs once per call: checking whether a declaration's value is a ruleset does not run it. */
+/*
+ * A value lambda's body runs once per call. Whether a declaration's value is a
+ * ruleset is decided on the value the emit resolved, so nothing runs a body
+ * to ask, also through an argument or a parameter default.
+ */
 describe('a lambda called in a declaration runs its body once', () => {
   it.each([
     ['.jess, a write the result does not read', '$a: 0;\n$inc: @{ $a := $($a + 1); result: 0; };\n.x { p: $inc(); }\n.y { v: $a; }', '.jess', '.x {\n  p: 0;\n}\n.y {\n  v: 1;\n}\n'],
     ['.jess, two calls', '$a: 0;\n$f: @() > { $a := $($a + 1); result: $a; };\n.x { p: $f(); q: $f(); }', '.jess', '.x {\n  p: 1;\n  q: 2;\n}\n'],
-    ['.scss, two calls', '$a: 0;\n@function f() { $a: $a + 1 !global; @return $a; }\n.x { p: f(); q: f(); }', '.scss', '.x {\n  p: 1;\n  q: 2;\n}\n']
+    ['.scss, two calls', '$a: 0;\n@function f() { $a: $a + 1 !global; @return $a; }\n.x { p: f(); q: f(); }', '.scss', '.x {\n  p: 1;\n  q: 2;\n}\n'],
+    ['.jess, a call as another call\'s argument', '$a: 0;\n$inc: @() > { $a := $($a + 1); result: $a; };\n$id: @($x) > { result: $x; };\n.x { p: $id($inc()); }\n.y { v: $a; }', '.jess', '.x {\n  p: 1;\n}\n.y {\n  v: 1;\n}\n'],
+    ['.jess, a call as a parameter default', '$a: 0;\n$inc: @() > { $a := $($a + 1); result: $a; };\n$d: @($x: $inc()) > { result: $x; };\n.x { p: $d(); }\n.y { v: $a; }', '.jess', '.x {\n  p: 1;\n}\n.y {\n  v: 1;\n}\n'],
+    ['.jess, a ruleset local reassigned to a value', '$f: @() > { $r: @{ b: 1; }; $r := 2; result: $r; };\n.x { p: $f(); }', '.jess', '.x {\n  p: 2;\n}\n']
   ] as const)('%s', async (_label, source, extension, css) => {
     expect(await compile(source, extension)).toBe(css);
   });
+});
 
-  it('still rejects a lambda that yields a ruleset as a declaration value', async () => {
-    await expect(compile('$f: @() > { $r: @{ b: 1; }; result: $r; }\n.x { p: $f(); }', '.jess'))
-      .rejects.toMatchObject({ code: 'eval/ruleset-on-property' });
+/* A ruleset written as a declaration's value fails the compile at the declaration (P37). */
+describe('a ruleset a declaration value resolves to is an error at the declaration', () => {
+  it.each([
+    ['a lambda result', '$f: @() > { $r: @{ b: 1; }; result: $r; };\n.x { p: $f(); }'],
+    ['a lambda result written by ::=', '$f: @() > { $r ::= @{ b: 1; }; result: $r; };\n.x { p: $f(); }'],
+    ['a lambda result written by ::= in a $if', '$f: @() > { $if (true) { $r ::= @{ b: 1; }; } result: $r; };\n.x { p: $f(); }'],
+    ['a lambda result written by :=', '$r: 0;\n$f: @() > { $r := @{ b: 1; }; result: $r; };\n.x { p: $f(); }'],
+    ['a member of a call', '$f: @{ $k: @{ b: 1; }; };\n.x { p: $f().k; }']
+  ])('%s', async (_label, source) => {
+    const line = source.split('\n').length;
+    await expect(compile(source, '.jess')).rejects.toMatchObject({ code: 'eval/ruleset-on-property', line, column: 6 });
   });
 });
 
