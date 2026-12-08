@@ -382,6 +382,20 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
   });
 
   /*
+   * XD1. SCSS `!global` is `:=` on the live `$x` it names (ledger R6), and a Less
+   * `@x` is a scoped/final read, which never reads a live cell (R5). So after the
+   * import the head still resolves through `@x: zz`.
+   */
+  it('XD1 an imported SCSS !global is a live write a Less @x does not read', async () => {
+    const entry = (tail: string): [string, string] => ['e.less', `@x: zz;\n${head}.a { #zz.k(1); }\n.b { #zz.k(2); }\n@import "./s.scss";\n${tail}`];
+    const scss: [string, string] = ['s.scss', '$x: ns !global;\n'];
+    await expect(compiler(collapseNesting).render(path.join(project(scss, entry('.z { #zz.k(3); }\n')), 'e.less')))
+      .resolves.toBe(rules(['.a', 1], ['.b', 2], ['.z', 3]));
+    await expect(compiler(collapseNesting).render(path.join(project(scss, entry('.z { #ns.k(3); }\n')), 'e.less')))
+      .rejects.toMatchObject({ code: 'resolve/name-not-found', reason: expect.stringContaining('#ns .k()') });
+  });
+
+  /*
    * A head whose variable is bound to a computed value (a chain, a namespace
    * member) is resolved at every lookup: the value reads stores no write to
    * the head's frames reaches. The module decides `@y` in an if() arm.
