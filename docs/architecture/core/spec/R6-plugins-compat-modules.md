@@ -548,7 +548,7 @@ same source-level variable operations as native Jess:
 |---|---|---|
 | `$foo: bar;` | `$foo: bar;` or `$^foo: bar;` | declaration creates or updates both bindings |
 | `$foo: bar !default;` | `$^foo?: bar;` | test the scoped/final map, then create/update both only on a miss |
-| `$foo: bar !global;` | `$^foo := bar;` | update the scoped/final binding |
+| `$foo: bar !global;` | `$foo := bar;` | update the live binding (ledger R6: `!global` is `:=` on the reference as written) |
 
 `$foo` is the live/current reference and `$^foo` is the scoped/final reference;
 `$!`/`$$` are retired. Both `$foo:` and `$^foo:` create or update both bindings, so a

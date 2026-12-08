@@ -2016,10 +2016,13 @@ const scssFactory = (g: ScssInputRules) => {
         typeof child === 'object' && child !== null && 'value' in child
         && typeof child.value === 'string'
         && (child.value === '!default' || child.value === '!global'));
+
+      /* `!global` is `:=` on the reference as written (ledger R6), so it reassigns
+       * the live binding the SCSS `$a` reads see. */
       const write = modifier?.value === '!default'
         ? { mode: 'if-absent' as const, scope: 'scoped' as const }
         : modifier?.value === '!global'
-          ? { mode: 'reassign' as const, scope: 'scoped' as const }
+          ? { mode: 'reassign' as const, scope: 'live' as const }
           : { mode: 'declare' as const };
       return variableDeclaration(
         requireToken(children[1]).value,

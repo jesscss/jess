@@ -787,7 +787,7 @@ describe('SCSS canonical-AST grammar', () => {
       rules: [
         { type: 'VariableDeclaration', name: 'base', write: { mode: 'declare' } },
         { type: 'VariableDeclaration', name: 'fallback', write: { mode: 'if-absent', scope: 'scoped' } },
-        { type: 'VariableDeclaration', name: 'global', write: { mode: 'reassign', scope: 'scoped' } },
+        { type: 'VariableDeclaration', name: 'global', write: { mode: 'reassign', scope: 'live' } },
         { type: 'Ruleset', rules: [{ type: 'Declaration', value: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base', scope: 'live' } }] }
       ]
     });
@@ -795,7 +795,7 @@ describe('SCSS canonical-AST grammar', () => {
       rules: [
         { write: { mode: 'declare' } },
         { write: { mode: 'if-absent', scope: 'scoped' } },
-        { write: { mode: 'reassign', scope: 'scoped' } },
+        { write: { mode: 'reassign', scope: 'live' } },
         { type: 'Ruleset' }
       ]
     });
