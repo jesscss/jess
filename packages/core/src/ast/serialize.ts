@@ -3680,7 +3680,7 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
   }
   if (node.write.mode === 'if-absent') {
     const found = node.write.scope === 'live'
-      ? lookupLiveCell(frame, node.name)
+      ? lookupLiveCell(frame, node.name, e)
       : lookupScopedBinding(frame, node.name, e);
     if (found) {
       return;
