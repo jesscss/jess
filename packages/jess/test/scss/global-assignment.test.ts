@@ -39,3 +39,15 @@ describe('!global reassigns the binding a later $a reads (ledger R6)', () => {
     expect(await compile(source, '.jess')).toBe(css);
   });
 });
+
+/* The modifier is the token after the value; a quoted string that spells one is the value. */
+describe('a quoted "!default" or "!global" is a value, not a modifier', () => {
+  it.each([
+    ['"!default"', '$a: 1;\n$a: "!default";\n.x { v: $a; }', '.x {\n  v: "!default";\n}\n'],
+    ['"!global"', '$a: 1;\n$a: "!global";\n.x { v: $a; }', '.x {\n  v: "!global";\n}\n'],
+    ['"!global" with no outer binding', '.r { $b: "!global"; v: $b; }', '.r {\n  v: "!global";\n}\n'],
+    ['"!global" followed by !global', '$a: 1;\n$a: \'!global\' !global;\n.x { v: $a; }', '.x {\n  v: \'!global\';\n}\n']
+  ])('%s', async (_label, source, css) => {
+    expect(await compile(source, '.scss')).toBe(css);
+  });
+});
