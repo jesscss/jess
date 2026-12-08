@@ -2016,10 +2016,12 @@ const scssFactory = (g: ScssInputRules) => {
        * the end of input); a quoted `"!global"` is the value. */
       const modifier = children[4] === null || children[4] === undefined ? null : requireToken(children[4]).value;
 
-      /* `!global` is `:=` on the reference as written (ledger R6), so it reassigns
-       * the live binding the SCSS `$a` reads see. */
+      /* `!default` tests the live binding as of its own line (`$foo?:`), so a
+       * later assignment does not make it a no-op (R6 §D.4a). `!global` is `:=` on
+       * the reference as written (ledger R6), so it reassigns the live binding the
+       * SCSS `$a` reads see. */
       const write = modifier === '!default'
-        ? { mode: 'if-absent' as const, scope: 'scoped' as const }
+        ? { mode: 'if-absent' as const, scope: 'live' as const }
         : modifier === '!global'
           ? { mode: 'reassign' as const, scope: 'live' as const }
           : { mode: 'declare' as const };

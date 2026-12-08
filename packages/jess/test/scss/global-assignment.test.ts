@@ -25,7 +25,9 @@ describe('!global reassigns the binding a later $a reads (ledger R6)', () => {
     ['in an @each body, from the loop variable', '$a: 0;\n@each $i in 1, 2, 3 { $a: $i !global; }\n.x { v: $a; }', '.x {\n  v: 3;\n}\n'],
     ['in a function with a local $a: the nearest binding, the local one', '$a: 1;\n@function f() { $a: 2; $a: 5 !global; @return $a; }\n.x { w: f(); }\n.y { v: $a; }', '.x {\n  w: 5;\n}\n.y {\n  v: 1;\n}\n'],
     ['in a mixin, read by the body', '$a: 1;\n@mixin m { $a: 3 !global; v: $a; }\n.y { @include m; }', '.y {\n  v: 3;\n}\n'],
-    ['in a mixin, read after the include', '$a: 1;\n@mixin m { $a: 3 !global; }\n.y { @include m; }\n.x { v: $a; }', '.x {\n  v: 3;\n}\n']
+    ['in a mixin, read after the include', '$a: 1;\n@mixin m { $a: 3 !global; }\n.y { @include m; }\n.x { v: $a; }', '.x {\n  v: 3;\n}\n'],
+    ['in a ruleset, after a $m that read $a: $m keeps the earlier value (R5)', '$a: 1;\n$m: $a;\n.r { $a: 2 !global; }\n.x { v: $m; }', '.x {\n  v: 1;\n}\n'],
+    ['in a function, after a local read of $a: each read sees its own line', '$a: 1;\n@function f() { $l: $a; $a: 3 !global; @return $l + $a; }\n$b: f();\n$a: 2;\n.x { w: $b; }', '.x {\n  w: 4;\n}\n']
   ])('.scss %s', async (_label, source, css) => {
     expect(await compile(source, '.scss')).toBe(css);
   });
