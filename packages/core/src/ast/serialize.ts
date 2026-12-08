@@ -20606,10 +20606,10 @@ function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): boolean {
  *
  * Config is SEEDED into the overlay frame BEFORE the module body evaluates, into
  * BOTH binding stores so it wins in every dialect:
- * - scoped `@name`/`$^name` (Less `@x`, SCSS `!default`): the `reassign` store,
+ * - scoped `@name`/`$^name` (Less `@x`, `.jess` `$^x?:`): the `reassign` store,
  *   consulted before a frame's own last-wins declarations in
  *   {@link lookupScopedBinding} — "overwrite the outer-scope binding".
- * - live `$name` (`.jess` `?:`): the cell store. A knob is an if-absent write
+ * - live `$name` (`.jess` `$x?:`, SCSS `!default`): the cell store. A knob is an if-absent write
  *   (`$x ?: blue` / `$x: blue !default`); once config has seeded the cell, the
  *   module's own if-absent declaration finds it and NO-OPS, so config wins. A
  *   HARD `$x:` would clobber the seed, which is exactly why a non-knob name is

@@ -373,6 +373,9 @@ describe('a live read resolves in binding order (ledger R5)', () => {
     ['a variable read before a ::= reassignment', '.jess', '$a: 1; $b: $a; $a ::= 2; .x { w: $b; v: $a; }', '.x { w: 1; v: 2; }'],
     ['a !default after a binding', '.scss', '$a: 1; $a: 2 !default; .x { w: $a; }', '.x { w: 1; }'],
     ['a !default with no binding', '.scss', '$b: 3 !default; .x { w: $b; }', '.x { w: 3; }'],
+    ['a variable read after a !default and before a later assignment', '.scss', '$a: 1 !default; $b: $a; $a: 2; .x { w: $b; }', '.x { w: 1; }'],
+    ['a !default after an earlier binding, read before a later assignment', '.scss', '$a: 0; $a: 1 !default; $b: $a; $a: 2; .x { w: $b; v: $a; }', '.x { w: 0; v: 2; }'],
+    ['a !default read at a statement before a later assignment', '.scss', '$a: 1 !default; .x { w: $a; } $a: 2; .y { w: $a; }', '.x { w: 1; } .y { w: 2; }'],
     ['a mixin default', '.scss', '$a: 1; @mixin m($p: $a) { w: $p; } $a: 2; .x { @include m; }', '.x { w: 2; }'],
     ['a mixin argument read before a reassignment', '.scss', '$a: 1; $b: $a; $a: 2; @mixin m($p) { w: $p; } .x { @include m($b); }', '.x { w: 1; }'],
     ['a mixin parameter reassigned in the body', '.scss', '$a: 1; @mixin m($p) { $q: $p; $p: 9; w: $q; } .x { @include m($a); }', '.x { w: 1; }'],
@@ -404,11 +407,27 @@ describe('a live read resolves in binding order (ledger R5)', () => {
     await expect(flat(source, extension)).resolves.toBe('.x { w: 1; }');
   });
 
+  it('a module variable reads its !default binding in binding order when unconfigured', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jess-binding-order-'));
+    writeFileSync(join(dir, '_other.scss'), '$a: original !default;\n$b: $a;\n$a: changed;\n');
+    writeFileSync(join(dir, 'input.scss'), '@use "other";\nb { c: other.$a; d: other.$b; }\n');
+    const css = await new Compiler({}).render(join(dir, 'input.scss'), { suppressWarnings: true });
+    expect(css.replace(/\s+/g, ' ')).toContain('b { c: changed; d: original; }');
+  });
+
   it('a module variable reads its configured binding in binding order', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'jess-binding-order-'));
     writeFileSync(join(dir, '_other.scss'), '$a: original !default;\n$b: $a;\n$a: changed;\n');
     writeFileSync(join(dir, 'input.scss'), '@use "other" with ($a: configured);\nb { c: other.$a; d: other.$b; }\n');
     const css = await new Compiler({}).render(join(dir, 'input.scss'), { suppressWarnings: true });
     expect(css.replace(/\s+/g, ' ')).toContain('d: configured;');
+  });
+
+  it('a module configuration overrides a !default read at a statement', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jess-binding-order-'));
+    writeFileSync(join(dir, '_other.scss'), '$a: original !default;\n.m { v: $a; }\n');
+    writeFileSync(join(dir, 'input.scss'), '@use "other" with ($a: configured);\n');
+    const css = await new Compiler({}).render(join(dir, 'input.scss'), { suppressWarnings: true });
+    expect(css.replace(/\s+/g, ' ').trim()).toBe('.m { v: configured; }');
   });
 });
