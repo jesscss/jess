@@ -48,6 +48,40 @@ export interface BindingOrderState {
   hiddenFrom: number;
   hiddenTo: number;
   hiddenOuter: HiddenBindings | null;
+
+  /**
+   * The cell whose value the current hidden span was opened to read, while
+   * its first read computes it ({@link lookupLiveCell} starts a walk of its own
+   * name there), else `null`. Valid only while `hiddenFrom` is its `at`.
+   */
+  hiddenCell: BindingCell | null;
+
+  /**
+   * How many times a lookup has skipped a binding only because a read it is
+   * inside holds it, other than the binding `readingValue` in `readingFrame`
+   * ({@link excludedRead}). A first read whose evaluation moved it read the
+   * value as of the reads around it, so it is not kept.
+   */
+  readSkips: number;
+
+  /** The value the innermost first read is computing, in the frame it is held in, or `null`. */
+  readingValue: CallValue | null;
+  readingFrame: Frame | null;
+}
+
+/**
+ * Whether the binding of `value` in `frame` is skipped because a read holds it
+ * (`held` is `excluded.get(value)`), counting the skip in {@link BindingOrderState.readSkips}
+ * unless it is the binding the innermost first read is computing.
+ */
+export function excludedRead(s: BindingOrderState, held: Frame | null | Array<Frame | null> | undefined, value: CallValue, frame: Frame | null): boolean {
+  if (!holds(held, frame)) {
+    return false;
+  }
+  if (value !== s.readingValue || frame !== s.readingFrame) {
+    s.readSkips++;
+  }
+  return true;
 }
 
 let order = 0;
@@ -150,6 +184,9 @@ export interface BindingHit {
 
   /** The binding order of the cell the hit came from, or 0 when it came from none. */
   at: number;
+
+  /** The cell the hit came from, which keeps its value once read, or `null`. */
+  cell: BindingCell | null;
 }
 
 /** What a live read needs of the lane it is made on. */
@@ -182,15 +219,25 @@ export function readsCaller(f: Frame, e: { readonly allowCallerScope: boolean } 
 export function lookupLiveCell(frame: Frame | null, name: string, e?: LiveReadLane): BindingHit | undefined {
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
-    /* Newest binding first, then the ones it shadowed — the live-store twin of
+    /*
+     * Newest binding first, then the ones it shadowed — the live-store twin of
      * `lookupScopedBinding`'s backward walk over the per-name declaration stack.
-     * ponytail: each read made inside a deferred value steps past every later
-     * write of the name in its frame, so N writes each read that way cost N²
-     * steps. Caching a variable's value on its first read per activation
-     * (owner ruling, the next change) makes it linear. */
+     * A read made while a cell's first read computes its value (an accumulator
+     * `$x: $x + 1` reading the `$x` before it) starts at that cell rather than
+     * stepping past every later write of the name, which its span hides
+     * (`jump`): a chain of N writes read from its newest costs N steps, not N².
+     */
+    const self = e?.s.hiddenCell ?? null;
+    const jump = self !== null && self.owner === f && self.at === e?.s.hiddenFrom && f.bornAt <= self.at && self.declaration.name === name ? self : null;
+    const hiddenTo = jump === null ? 0 : e?.s.hiddenTo ?? 0;
     for (let hit: BindingCell | null | undefined = f.cells?.get(name); hit; hit = hit.prev) {
-      if (!holds(e?.excluded.get(hit.value), hit.valueFrame ?? f) && (e === undefined || !hiddenBinding(e.s, hit.at, f.bornAt))) {
-        return { value: hit.value, frame: hit.valueFrame ?? f, evaluated: hit.evaluated, at: hit.at };
+      if (jump !== null && hit.at > jump.at && hit.at <= hiddenTo) {
+        hit = jump;
+      }
+      if (e === undefined
+        ? true
+        : !hiddenBinding(e.s, hit.at, f.bornAt) && !excludedRead(e.s, e.excluded.get(hit.value), hit.value, hit.valueFrame ?? f)) {
+        return { value: hit.value, frame: hit.valueFrame ?? f, evaluated: hit.evaluated, at: hit.at, cell: hit };
       }
     }
     if (f.fallback && !fb && readsCaller(f, e)) {
