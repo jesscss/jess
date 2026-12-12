@@ -39,7 +39,7 @@ describe('R3 live and scoped variable stores', () => {
       ])
     ]);
 
-    expect(render(live)).toBe('.live {\n  live: blue;\n  scoped: navy;\n}\n');
+    expect(render(live)).toBe('.live {\n  live: blue;\n  scoped: blue;\n}\n');
     expect(render(scoped)).toBe('.scoped {\n  live: blue;\n  scoped: blue;\n}\n');
   });
 

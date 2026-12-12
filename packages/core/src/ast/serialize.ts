@@ -3415,12 +3415,16 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
         /*
          * Non-declare writes live only in the activation overlay. Their source
          * facts stay indexed for provenance, but must not become final bindings
-         * before the source-order write executes.
+         * before the source-order write executes. An if-absent write that bound
+         * is a declaration from then on, in its source place: its hit comes from
+         * the cell it wrote (`at` > 0); one that did not bind has no cell.
          */
-        if ('scope' in declaration.write) {
+        const hit = 'scope' in declaration.write && declaration.write.mode !== 'if-absent'
+          ? undefined
+          : declarationHit(f, name, declaration);
+        if (hit === undefined || (hit.at === 0 && 'scope' in declaration.write)) {
           continue;
         }
-        const hit = declarationHit(f, name, declaration);
         if (!holdsFor(watch, e?.excluded.get(declaration.value), hit.frame)) {
           return hit;
         }
@@ -3673,13 +3677,18 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
     if (found) {
       return;
     }
+
+    /*
+     * [R5] A `?:` that binds is a declaration: its cell is the live binding and,
+     * once written, its place in the frame's declarations is the scoped one
+     * ({@link lookupScopedBinding}), so a later `$x:` still wins `$^x`.
+     */
     const cells = frame.cells ??= new Map();
     writeCell(e, cells, {
       declaration: node, value: node.value, valueFrame: null, evaluated: null,
       prev: liveCellPredecessor(cells, node),
       at: nextBindingOrder()
     }, frame);
-    (frame.reassign ??= new Map()).set(node.name, node);
     return;
   }
   if (node.write.mode === 'reassign' || node.write.mode === 'reassign-or-declare') {
