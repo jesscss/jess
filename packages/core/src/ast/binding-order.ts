@@ -56,30 +56,46 @@ export interface BindingOrderState {
    */
   hiddenCell: BindingCell | null;
 
+  /** The first read in progress ({@link ReadState}). */
+  reading: ReadState;
+}
+
+/**
+ * The first read in progress (`first-read.ts`), one per render: a scratch
+ * session made inside it shares it, so a binding skipped while a mixin guard or
+ * a capture evaluates there still counts against the read that reached it.
+ */
+export interface ReadState {
   /**
    * How many times a lookup has skipped a binding only because a read it is
-   * inside holds it, other than the binding `readingValue` in `readingFrame`
-   * ({@link excludedRead}). A first read whose evaluation moved it read the
-   * value as of the reads around it, so it is not kept.
+   * inside holds it, other than `value` in `frame` ({@link excludedRead}). A
+   * first read whose evaluation moved it read the value as of the reads around
+   * it, so it is not kept.
    */
-  readSkips: number;
+  skips: number;
 
   /** The value the innermost first read is computing, in the frame it is held in, or `null`. */
-  readingValue: CallValue | null;
-  readingFrame: Frame | null;
+  value: CallValue | null;
+  frame: Frame | null;
 }
 
 /**
  * Whether the binding of `value` in `frame` is skipped because a read holds it
- * (`held` is `excluded.get(value)`), counting the skip in {@link BindingOrderState.readSkips}
- * unless it is the binding the innermost first read is computing.
+ * (`held` is `excluded.get(value)`), counting the skip ({@link skipped}).
  */
 export function excludedRead(s: BindingOrderState, held: Frame | null | Array<Frame | null> | undefined, value: CallValue, frame: Frame | null): boolean {
-  if (!holds(held, frame)) {
-    return false;
-  }
-  if (value !== s.readingValue || frame !== s.readingFrame) {
-    s.readSkips++;
+  return holds(held, frame) && skipped(s, value, frame);
+}
+
+/**
+ * Count a skip of the binding of `value` in `frame`, which a read holds, in
+ * {@link ReadState.skips}, unless it is the binding the innermost first read is
+ * computing. Always `true`, for a caller that already knows the binding is held.
+ */
+export function skipped(s: BindingOrderState, value: CallValue, frame: Frame | null): true {
+  const r = s.reading;
+  if (value !== r.value || frame !== r.frame) {
+    r.skips++;
   }
   return true;
 }
@@ -218,6 +234,7 @@ export function readsCaller(f: Frame, e: { readonly allowCallerScope: boolean } 
  */
 export function lookupLiveCell(frame: Frame | null, name: string, e?: LiveReadLane): BindingHit | undefined {
   let fb: Frame | null | undefined;
+  const self = e?.s.hiddenCell ?? null;
   for (let f = frame; f; f = f.parent) {
     /*
      * Newest binding first, then the ones it shadowed — the live-store twin of
@@ -227,7 +244,6 @@ export function lookupLiveCell(frame: Frame | null, name: string, e?: LiveReadLa
      * stepping past every later write of the name, which its span hides
      * (`jump`): a chain of N writes read from its newest costs N steps, not N².
      */
-    const self = e?.s.hiddenCell ?? null;
     const jump = self !== null && self.owner === f && self.at === e?.s.hiddenFrom && f.bornAt <= self.at && self.declaration.name === name ? self : null;
     const hiddenTo = jump === null ? 0 : e?.s.hiddenTo ?? 0;
     for (let hit: BindingCell | null | undefined = f.cells?.get(name); hit; hit = hit.prev) {

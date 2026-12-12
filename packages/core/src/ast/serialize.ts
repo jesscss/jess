@@ -217,8 +217,8 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden } from './binding-order.js';
-import { markImportant, readBinding, scopedRead, type FirstRead } from './first-read.js';
+import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
@@ -923,6 +923,9 @@ export interface BindingCell {
   owner: Frame | null;
 
   read: FirstRead | null;
+
+  /** Whether the declaration's value reads its own name wherever it is evaluated, once a read has asked (`first-read.ts`), else `null`. */
+  readsSelf: boolean | null;
 }
 
 /** A variable a mixin call leaked into its caller: the declared value and the call's frame, where it is evaluated when read. */
@@ -2053,7 +2056,8 @@ function cellsForParams(
       prev: null,
       at: nextBindingOrder(),
       owner: null,
-      read: null
+      read: null,
+      readsSelf: null
     });
     parameterIndex += 1;
   }
@@ -3417,7 +3421,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
     const replacement = f.reassign?.get(name);
     if (replacement) {
       const at = f.activation?.bindingValueFrames?.get(replacement.value) ?? f;
-      if (e === undefined || !holdsFor(watch, e.excluded.get(replacement.value), at) || !excludedRead(e.s, e.excluded.get(replacement.value), replacement.value, at)) {
+      if (e === undefined || !holdsFor(watch, e.excluded.get(replacement.value), at) || !skipped(e.s, replacement.value, at)) {
         return { value: replacement.value, frame: at, evaluated: null, at: 0, cell: null };
       }
     }
@@ -3442,7 +3446,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
         if (hit === undefined || (hit.at === 0 && 'scope' in declaration.write)) {
           continue;
         }
-        if (e === undefined || !holdsFor(watch, e.excluded.get(declaration.value), hit.frame) || !excludedRead(e.s, e.excluded.get(declaration.value), declaration.value, hit.frame)) {
+        if (e === undefined || !holdsFor(watch, e.excluded.get(declaration.value), hit.frame) || !skipped(e.s, declaration.value, hit.frame)) {
           return hit;
         }
       }
@@ -3707,7 +3711,8 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
       prev: liveCellPredecessor(cells, node),
       at: nextBindingOrder(),
       owner: frame,
-      read: null
+      read: null,
+      readsSelf: null
     }, frame);
     return;
   }
@@ -3734,9 +3739,9 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
        * walk the chain rather than collapse it. A space list (`$a: $a $i`) is an
        * array, and the copy keeps its value-layout side-table entry
        * ({@link copyValueLayout}). A detached ruleset or mixin call keeps its
-       * identity: {@link bindDetached} keys the binding on it. ponytail: read
-       * walks the write chain, so a very long accumulator loop is O(n^2) at
-       * read — snapshot eagerly if a hot loop ever needs it.
+       * identity: {@link bindDetached} keys the binding on it. Reading the
+       * newest write computes the chain oldest first, one evaluation per write
+       * (`first-read.ts` `warmChain`).
        */
       const value = node.value;
       writeCell(e, cells, {
@@ -3749,7 +3754,8 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
         prev: liveCellPredecessor(cells, node),
         at: nextBindingOrder(),
         owner,
-        read: null
+        read: null,
+        readsSelf: null
       }, owner);
       return;
     }
@@ -3763,7 +3769,8 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
     prev: liveCellPredecessor(cells, node),
     at: nextBindingOrder(),
     owner: frame,
-    read: null
+    read: null,
+    readsSelf: null
   }, frame);
 }
 
@@ -3799,7 +3806,7 @@ function recordPropertyDeclaration(scope: Frame, node: Declaration, frame: Frame
  */
 function resolvePropAccessor(node: Lookup, frame: Frame | null, e: Lane): NonNullable<ReturnType<typeof resolvePropRef>> {
   /* A property read reads the declarations written so far, so a variable's value that makes one is not kept ({@link readBinding}). */
-  e.s.readSkips++;
+  e.s.reading.skips++;
   const propName = typeof node.name === 'string' ? node.name : '';
   const hit = resolvePropRef(frame, propName, e);
   if (!hit) {
@@ -4324,6 +4331,9 @@ export interface Lane {
 interface EvalSession extends BindingOrderState {
   /** Context supplies document source only on genuine cold diagnostic paths. */
   context: Context | undefined;
+
+  /** This session's number, which a kept first read records ({@link FirstRead}): a scratch session has its own. */
+  readId: number;
 
   /** How many reads have told their declaration a value is `!important` ({@link markImportant}); a first read keeps whether its value did ({@link FirstRead}). */
   importantMarks: number;
@@ -11056,15 +11066,16 @@ interface Emit extends Lane {
 /**
  * A throwaway {@link Emit} over a {@link Lane}, for a capture-only expansion (a
  * `@p: .mk-map()` binding read as an accessor base — {@link declMapFromMixinCall}).
- * Its chunk/patch state is discarded; it shares the eval seam (`ev`/`modes`) and
- * the `excluded` cycle-guard set with the live context, and its session holds
+ * Its chunk/patch state is discarded; it shares the eval seam (`ev`/`modes`),
+ * the `excluded` cycle-guard set and the first read in progress
+ * ({@link BindingOrderState.reading}) with the live context, and its session holds
  * the live session's sets and maps but no `context` and no document policy. */
 function scratchEmit(e: Lane): Emit {
   return {
     s: {
       context: undefined,
       hiddenFrom: e.s.hiddenFrom, hiddenTo: e.s.hiddenTo, hiddenOuter: e.s.hiddenOuter,
-      hiddenCell: null, readSkips: 0, readingValue: null, readingFrame: null, importantMarks: 0,
+      hiddenCell: null, reading: e.s.reading, readId: nextReadId(), importantMarks: 0,
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
@@ -14210,7 +14221,7 @@ function createRenderSession(
     s: {
       context: options?.context,
       hiddenFrom: 0, hiddenTo: 0, hiddenOuter: null,
-      hiddenCell: null, readSkips: 0, readingValue: null, readingFrame: null, importantMarks: 0,
+      hiddenCell: null, reading: { skips: 0, value: null, frame: null }, readId: nextReadId(), importantMarks: 0,
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
@@ -20651,7 +20662,8 @@ function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[]
       prev: null,
       at: nextBindingOrder(),
       owner: frame,
-      read: null
+      read: null,
+      readsSelf: null
     });
     bindingValueFrames.set(binding.value, importerFrame);
   }
@@ -20823,7 +20835,8 @@ function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFr
       prev: liveCellPredecessor(cells, member),
       at: nextBindingOrder(),
       owner: importerFrame,
-      read: null
+      read: null,
+      readsSelf: null
     });
   });
 
