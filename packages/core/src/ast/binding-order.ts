@@ -291,3 +291,47 @@ export function liveCellPredecessor(
   }
   return existing.value === node.value ? existing.prev : existing;
 }
+
+/**
+ * The variables whose values are being read, each spelled `sigil` + name, from
+ * the missed `name`'s own to the one that read it (`@a`, `@b` for
+ * `@a: @b; @b: @a`), when a read of `name` missed only because `hit`, the
+ * binding it reaches with no exclusion, is one of them: a variable is left out
+ * of its own value while it computes. Else `undefined`. Called only on a miss,
+ * so a read that resolves pays nothing.
+ */
+export function readCycle(hit: BindingHit | undefined, sigil: string, name: string, frame: Frame | null, excluded: Exclusion<Frame | null>): string[] | undefined {
+  if (hit === undefined || !excluded.has(hit.value)) {
+    return undefined;
+  }
+  const cycle: string[] = [];
+  for (const value of excluded.keys()) {
+    if (cycle.length > 0 || value === hit.value) {
+      const held = value === hit.value ? name : heldName(frame, value);
+      if (held === undefined) {
+        return [sigil + name];
+      }
+      cycle.push(sigil + held);
+    }
+  }
+  return cycle;
+}
+
+/** The name `value` is bound to in `frame` or a frame it reads, for {@link readCycle}. */
+function heldName(frame: Frame | null, value: CallValue): string | undefined {
+  for (let f = frame; f; f = f.parent ?? f.fallback ?? null) {
+    for (const [name, stack] of f.declIndex?.byName ?? []) {
+      if (stack.some(declaration => declaration.value === value)) {
+        return name;
+      }
+    }
+    for (const [name, cell] of f.cells ?? []) {
+      for (let c: BindingCell | null = cell; c; c = c.prev) {
+        if (c.value === value) {
+          return name;
+        }
+      }
+    }
+  }
+  return undefined;
+}

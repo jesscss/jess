@@ -217,7 +217,8 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { parentlessBranch } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
@@ -4083,9 +4084,27 @@ function lookupName(node: Lookup, frame: Frame | null, e: Lane): MaybePromise<st
  */
 const literalName = (node: Lookup): string => typeof node.name === 'string' ? node.name : '';
 
-function unresolvedRef(node: Lookup, name: string, e: Lane): EvalValue {
+function unresolvedRef(node: Lookup, name: string, frame: Frame | null, e: Lane): EvalValue {
   if (!e.optional) {
-    unresolvedSymbol(node, writtenVariable(node, name), e);
+    const symbol = writtenVariable(node, name);
+
+    /* Only a miss pays for naming the values being read: a read that resolves never gets here. */
+    throw ERR.nameNotFound({
+      node,
+      ...callSiteLocation(node, e.s),
+      meta: {
+        symbol,
+        cycle: e.excluded.size === 0
+          ? undefined
+          : readCycle(
+              node.scope === 'live' ? lookupLiveCell(frame, name) : lookupScopedBinding(frame, name) ?? lookupLeakedBinding(frame, name),
+              symbol.charAt(0),
+              name,
+              frame,
+              e.excluded
+            )
+      }
+    });
   }
   return literal(writtenVariable(node, name));
 }
@@ -5155,7 +5174,7 @@ function evalTyped(
           ? exportInput(resolveVarRef(frame, nm, node.scope, e, READS_EXPORT), nm, node, e)
           : resolveVarRef(frame, nm, node.scope, e, node);
         if (!hit) {
-          return force(unresolvedRef(node, nm, e));
+          return force(unresolvedRef(node, nm, frame, e));
         }
         const bound = hit.value;
         return exportInputRead(e, hit, hit.evaluated !== null
@@ -6015,7 +6034,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         return mapMaybe(lookupName(node, frame, e), (nm) => {
           const hit = resolveVarRef(frame, nm, node.scope, e, node);
           if (!hit) {
-            return unresolvedRef(node, nm, e);
+            return unresolvedRef(node, nm, frame, e);
           }
           return hit.evaluated !== null
             ? reachedEvaluated(e, hit.evaluated)
@@ -10811,7 +10830,7 @@ function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePro
       parts.push(lone);
       continue;
     }
-    parts.push(mapMaybe(resolveSelectorBranch(c, frame, e), values => textBranches(values).map(value => selectorBranchHasAmpersand(c) ? value.split('&').join('').trim() : value)));
+    parts.push(mapMaybe(resolveSelectorBranch(c, frame, e), values => textBranches(values).map(value => selectorBranchHasAmpersand(c) ? parentlessBranch(c, value, '', e.s) : value)));
   }
 
   /* A lone `@{s}` group may hold anything, so its branches count as ending with a pseudo-element ({@link tokenPseudoElement}). */
@@ -10833,10 +10852,7 @@ const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): Ma
     if (!selectorBranchHasAmpersand(c)) {
       return expandSelectorBranch(c, frame, e);
     }
-    return mapMaybe(expandSelectorBranch(c, frame, e), branches => branches.map((value) => {
-      const stripped = value.split('&').join('').trim();
-      return stripped === '' ? value : stripped;
-    }));
+    return mapMaybe(expandSelectorBranch(c, frame, e), branches => branches.map(value => parentlessBranch(c, value, value, e.s)));
   }), values => values.flat());
 
 /* ------------------------------------------------------------- emit engine */

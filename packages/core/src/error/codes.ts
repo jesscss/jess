@@ -94,6 +94,7 @@ export type JessErrorCode =
   | 'resolve/unused-variable'
   | 'selector/duplicate'
   | 'selector/parentless-ampersand'
+  | 'selector/parentless-ampersand-combinators'
   | 'selector/comma-list-interpolation'
   | 'css/glued-condition-keyword'
   | 'css/forgiving-selector-item'
@@ -821,6 +822,15 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: 'Parentless ampersand ignored',
       reason:
         'Selector "${selector}" uses "&" without an available parent selector in this context.',
+      fix: 'Move the selector under a real parent selector, or remove the stray "&".'
+    }
+  ],
+  [
+    'selector/parentless-ampersand-combinators',
+    {
+      summary: 'Parentless ampersand leaves only combinators',
+      reason:
+        'Selector "${selector}" uses "&" without an available parent selector, and without it only combinators are left.',
       fix: 'Move the selector under a real parent selector, or remove the stray "&".'
     }
   ],
