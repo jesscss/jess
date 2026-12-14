@@ -871,6 +871,25 @@ type Common = {
 };
 
 /**
+ * The reason and fix of a read that missed because it is inside the value of the
+ * variable it names (`cycle` is that variable, then each one its value read on
+ * the way back to it). `symbol` is the read as written (`$^x` for `$x`).
+ */
+function readCycleText(symbol: string, cycle: readonly string[]): { reason: string; fix: string } {
+  const variable = cycle[0] ?? symbol;
+  const written = symbol === variable ? '' : ` (read as "${symbol}")`;
+  return cycle.length < 2
+    ? {
+        reason: `The value of "${variable}" refers to "${variable}" itself${written}, and a variable is not visible inside its own value.`,
+        fix: `Rename the variable, or define a different "${variable}" in an outer scope for its value to read.`
+      }
+    : {
+        reason: `The value of "${variable}" refers back to "${variable}"${written} through ${[...cycle, variable].join(' → ')}, and a variable is not visible inside its own value.`,
+        fix: `Give one of ${cycle.map(name => `"${name}"`).join(', ')} a value that does not read the others, or define a different "${variable}" in an outer scope.`
+      };
+}
+
+/**
  * Primary **error** helpers. Each returns a `JessError` ready to throw or emit.
  */
 export const ERR = {
@@ -891,16 +910,30 @@ export const ERR = {
   },
 
   // Resolve/Import
-  /** A name, or with `in` a key looked up in a value (`"b"` in `"@map[a]"`), that reads nothing. */
-  nameNotFound(args: Common & { meta: { symbol: string; in?: string } }) {
-    const { symbol, in: inside } = args.meta;
+  /**
+   * A name, or with `in` a key looked up in a value (`"b"` in `"@map[a]"`), that reads nothing.
+   * With `cycle`, the name is bound but was read inside its own value (`@a: darken(@a, 30%)`),
+   * or through the values `cycle` names (`@a: @b; @b: @a`), where a variable is not visible.
+   */
+  nameNotFound(args: Common & { meta: { symbol: string; in?: string; cycle?: readonly string[] | undefined } }) {
+    const { symbol, in: inside, cycle } = args.meta;
     return makeJessError({
       code: 'resolve/name-not-found',
       phase: 'resolve',
+      ...(cycle === undefined ? {} : readCycleText(symbol, cycle)),
       ...args,
       meta: inside === undefined
         ? { symbol, where: 'this scope', fix: `Define "${symbol}" or import a file that provides it.` }
         : { symbol, in: inside, where: `"${inside}"`, fix: `Read a key that "${inside}" has.` }
+    });
+  },
+
+  /** A parentless root `&` whose removal leaves no selector (`&&`) or a combinator with nothing on one side (`& + &`, `& > .x`; owner 2026-12-14). */
+  parentlessAmpersandCombinators(args: Common & { meta: { selector: string; left: string; result: string } }) {
+    return makeJessError({
+      code: 'selector/parentless-ampersand-combinators',
+      phase: 'eval',
+      ...args
     });
   },
   ambiguousMember(args: Common & { meta: { symbol: string } }) {

@@ -45,6 +45,52 @@ describe('a declaration is excluded from its own lookup', () => {
     await expect(render(source)).rejects.toThrowError(unbound(symbol));
   });
 
+  /* The variable is defined, so "Define it" would mislead: the error says its value reads it. */
+  it.each([
+    [
+      'a self-reference',
+      '@a: @a;\n.x { v: @a; }',
+      'The value of "@a" refers to "@a" itself, and a variable is not visible inside its own value.',
+      'Rename the variable, or define a different "@a" in an outer scope for its value to read.'
+    ],
+    [
+      'a self-reference inside a function call',
+      '@a: darken(@a, 30%);\n.x { c: @a; }',
+      'The value of "@a" refers to "@a" itself, and a variable is not visible inside its own value.',
+      'Rename the variable, or define a different "@a" in an outer scope for its value to read.'
+    ],
+    [
+      'a two-name cycle',
+      '@a: @b;\n@b: @a;\n.x { v: @a; }',
+      'The value of "@a" refers back to "@a" through @a → @b → @a, and a variable is not visible inside its own value.',
+      'Give one of "@a", "@b" a value that does not read the others, or define a different "@a" in an outer scope.'
+    ],
+    [
+      'a two-name cycle through function calls',
+      '@a: lighten(@b, 5%);\n@b: darken(@a, 5%);\n.x { v: @a; }',
+      'The value of "@a" refers back to "@a" through @a → @b → @a, and a variable is not visible inside its own value.',
+      'Give one of "@a", "@b" a value that does not read the others, or define a different "@a" in an outer scope.'
+    ],
+    [
+      'a .jess outer read of the variable being computed',
+      '.a { $x: $^x; v: $x; }',
+      'The value of "$x" refers to "$x" itself (read as "$^x"), and a variable is not visible inside its own value.',
+      'Rename the variable, or define a different "$x" in an outer scope for its value to read.'
+    ]
+  ])('says the value reads itself for %s', async (label, source, reason, fix) => {
+    await expect(render(source, label.includes('.jess') ? '.jess' : '.less')).rejects.toThrowError(
+      expect.objectContaining({ code: 'resolve/name-not-found', reason, fix })
+    );
+  });
+
+  it('keeps the plain fix text for a name that is not defined at all', async () => {
+    await expect(render('.x { color: @nope; }')).rejects.toThrowError(expect.objectContaining({
+      code: 'resolve/name-not-found',
+      reason: '"@nope" is undefined in this scope.',
+      fix: 'Define "@nope" or import a file that provides it.'
+    }));
+  });
+
   it('excludes a .jess declaration the same way', async () => {
     await expect(render('$x: 1;\n.a { $x: $^y; $y: $^x; v: $x; }', '.jess')).resolves.toBe('.a {\n  v: 1;\n}\n');
     await expect(render('.a { $x: $^x; v: $x; }', '.jess')).rejects.toThrowError(unbound('$^x'));
