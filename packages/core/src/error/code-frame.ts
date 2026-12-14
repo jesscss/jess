@@ -22,8 +22,9 @@ type SourceIndex = {
   readonly originLine: number;
   readonly originColumn: number;
 
-  /** 0-based index of the authored file's last line. */
+  /** 0-based index of the authored file's last line, and the offset the authored file ends at. */
   readonly lastLine: number;
+  readonly end: number;
 };
 
 /*
@@ -42,13 +43,19 @@ function buildSourceIndex(source: string, owner: SourceOwner | undefined): Sourc
   }
   const start = Math.min(owner?.sourceOffset ?? 0, source.length);
   const originLine = lineIndexAt(lineStarts, start);
-  const end = owner?.sourceEnd;
+
+  /*
+   * The authored file's last line is the one its end offset is on: after a
+   * final newline that is the empty line it opens, as in the unprepared file.
+   */
+  const end = Math.max(start, Math.min(owner?.sourceEnd ?? source.length, source.length));
   return {
     source,
     lineStarts,
     originLine,
     originColumn: start - lineStarts[originLine]!,
-    lastLine: end === undefined ? lineStarts.length - 1 : lineIndexAt(lineStarts, Math.max(start, end - 1))
+    lastLine: lineIndexAt(lineStarts, end),
+    end
   };
 }
 
@@ -121,15 +128,22 @@ export function lineColAt(source: string, offset: number, owner?: SourceOwner): 
 }
 
 /**
+ * The offset of a line/column a parser reported in the text it was given — the
+ * prepared text — from the index `owner` keeps for that text.
+ */
+export function preparedOffsetAt(source: string, line: number, column: number, owner: SourceOwner): number {
+  return (sourceIndex(source, owner).lineStarts[line - 1] ?? source.length) + column - 1;
+}
+
+/**
  * Re-count a line/column a parser reported in the text it was given — the
  * prepared text — in the authored file, as {@link lineColAt} counts, or
  * `undefined` for a position in text the host injected around the file, which
  * stays counted in the prepared text ({@link fileAt}).
  */
 export function authoredLineCol(source: string, line: number, column: number, owner: SourceOwner): { line: number; column: number } | undefined {
-  const { lineStarts, originLine, originColumn } = sourceIndex(source, owner);
-  const offset = (lineStarts[line - 1] ?? source.length) + column - 1;
-  if (fileAt(owner, source, offset) !== owner) {
+  const { originLine, originColumn } = sourceIndex(source, owner);
+  if (fileAt(owner, source, preparedOffsetAt(source, line, column, owner)) !== owner) {
     return undefined;
   }
   return { line: line - originLine, column: line - 1 === originLine ? column - originColumn : column };
@@ -151,7 +165,7 @@ export function extractRelevantLines(
   if (!source) {
     return undefined;
   }
-  const { lineStarts, originLine, originColumn, lastLine } = sourceIndex(source, owner);
+  const { lineStarts, originLine, originColumn, lastLine, end } = sourceIndex(source, owner);
   const index = Math.max(0, Math.min(line - 1 + originLine, lineStarts.length - 1));
   const inside = index >= originLine && index <= lastLine;
   const first = Math.max(inside ? originLine : 0, index - contextLines);
@@ -160,7 +174,7 @@ export function extractRelevantLines(
   const result: Record<number, string> = {};
   for (let i = first; i <= last; i++) {
     const from = i === originLine ? lineStarts[i]! + originColumn : lineStarts[i]!;
-    const next = lineStarts[i + 1] ?? source.length;
+    const next = i === lastLine ? end : lineStarts[i + 1] ?? source.length;
     const newline = next > from && source.charCodeAt(next - 1) === 10 ? 1 : 0;
     const carriageReturn = newline === 1 && next - from > 1 && source.charCodeAt(next - 2) === 13 ? 1 : 0;
     result[i - originLine + 1] = source.slice(from, next - newline - carriageReturn);
