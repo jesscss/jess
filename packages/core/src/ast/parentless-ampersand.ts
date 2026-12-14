@@ -172,7 +172,7 @@ function simpleWithout(sim: SimpleToken, found: { count: number }): SimpleToken 
     return pseudoSelector(sim.name, selist(...branches), null, sim.interp, sim.arg);
   }
   if (sim.text !== null) {
-    const text = withoutLeadingAmpersands(sim.text, found);
+    const text = withoutLeadingAmpersand(sim.text, found);
     return text === '' ? null : simpleSelector(text);
   }
   if (sim.interp === null) {
@@ -180,7 +180,7 @@ function simpleWithout(sim: SimpleToken, found: { count: number }): SimpleToken 
   }
   const parts: InterpPart[] = [];
   for (const part of sim.interp.parts) {
-    const lit = 'lit' in part ? withoutLeadingAmpersands(part.lit, found) : null;
+    const lit = 'lit' in part ? withoutLeadingAmpersand(part.lit, found) : null;
     if (lit === null) {
       parts.push(part);
     } else if (lit !== '') {
@@ -190,14 +190,17 @@ function simpleWithout(sim: SimpleToken, found: { count: number }): SimpleToken 
   return parts.length === 0 ? null : interpolatedSimpleSelector(interpolation(parts));
 }
 
-/** A token's text without its leading `&`s; `.trimStart()` only matters for a hand-built opaque token (`sel('& .x')`), as a parsed token holds no space. */
-function withoutLeadingAmpersands(text: string, found: { count: number }): string {
-  let at = 0;
-  while (text.charCodeAt(at) === 0x26 /* & */) {
-    at++;
+/**
+ * A token's text without its leading `&`. A parsed token holds at most one (`&&-foo`
+ * is the two tokens `&`, `&-foo`), so one test and one slice. `.trimStart()` only
+ * matters for a hand-built opaque token (`sel('& .x')`), as a parsed token holds no space.
+ */
+function withoutLeadingAmpersand(text: string, found: { count: number }): string {
+  if (text.charCodeAt(0) !== 0x26 /* & */) {
+    return text;
   }
-  found.count += at;
-  return at === 0 ? text : text.slice(at).trimStart();
+  found.count++;
+  return text.slice(1).trimStart();
 }
 
 /**
@@ -208,7 +211,7 @@ function withoutLeadingAmpersands(text: string, found: { count: number }): strin
  * skipped. `c` itself when the source shows a different number of `&`s (one an
  * interpolation wrote, or a branch read from another sheet).
  */
-// TODO(O9): delete this scan when the parser gives selector `&` terms a span (hot-path named exception).
+// TODO(O9): delete this scan when the parser gives selector `&` terms a span, and `withoutLeadingAmpersand` when it gives a `&` term and its name suffix (`&-foo`) as separate parts (both hot-path named exceptions).
 function ampersandSites(c: SelectorBranch, count: number, context: Context): object[] {
   const start = sourceStartOf(c);
   const end = sourceEndOf(c);

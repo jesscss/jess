@@ -108,6 +108,14 @@ const EXCEPTIONS = [
       + 'A selector `&` term has no span (-1), so the scan reads only that branch\'s own span. '
       + 'Delete when the parser gives selector `&` terms a span.'
   })),
+  ...['text.charCodeAt(0)', 'text.slice(1)'].map(snippet => ({
+    file: 'packages/core/src/ast/parentless-ampersand.ts',
+    rule: 'no-source-text-rescan',
+    snippet,
+    reason: 'withoutLeadingAmpersand strips the leading parent `&` from a parsed selector token\'s own text, because the parser gives `&-foo` as one token. '
+      + 'It is not source text. A parsed token holds at most one leading `&`, so it is one test and one slice: O(1) per `&`-bearing root branch token. '
+      + 'Delete when the parser gives a selector `&` term and its name suffix as separate parts.'
+  })),
   {
     file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-loop-invariant-accessor',
