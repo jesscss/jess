@@ -218,7 +218,7 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
-import { parentlessBranch } from './parentless-ampersand.js';
+import { parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
@@ -595,8 +595,8 @@ function parentSelectorBranches(frame: Frame | null, e: Lane): MaybePromise<stri
   }
   return mapMaybe(parents, parents => parents === null || parents.length === 0
 
-    /* A parentless `&` is empty at the root, as {@link flattenResolved} reads it. */
-    ? mapMaybe(rootStrings(of.selector, outer, e), own => own.filter(branch => branch !== ''))
+    /* A lone parentless `&` stands for nothing at the root, as {@link flattenResolved} reads it. */
+    ? mapMaybe(rootStrings(of.selector, outer, e), own => own.filter(branch => !transparentRoot(branch)))
 
     /*
      * Each branch as Sass resolves it, never as the writer compacts it (`:is()`, a
@@ -10819,9 +10819,10 @@ function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): strin
 }
 
 /** [atrule-bubbling] Flat-mode own selectors at a ROOT context (no parent): like
- * `ownStrings`, but a `&` with no enclosing parent resolves to EMPTY (Less drops
- * a parentless ampersand), so `.outOfMedia &` at the top of a bubbled at-rule
- * becomes `.outOfMedia`. Non-ampersand selectors keep the fast canonical path. */
+ * `ownStrings`, but a `&` with no enclosing parent is dropped (Less drops a
+ * parentless ampersand), so `.outOfMedia &` at the top of a bubbled at-rule
+ * becomes `.outOfMedia`; a lone `&` stays `&` ({@link transparentRoot}).
+ * Non-ampersand selectors keep the fast canonical path. */
 function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> {
   const parts: Array<MaybePromise<string[]>> = [];
   for (const c of list.selectors) {
@@ -10830,7 +10831,7 @@ function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePro
       parts.push(lone);
       continue;
     }
-    parts.push(mapMaybe(resolveSelectorBranch(c, frame, e), values => textBranches(values).map(value => selectorBranchHasAmpersand(c) ? parentlessBranch(c, value, '', e.s) : value)));
+    parts.push(mapMaybe(resolveSelectorBranch(c, frame, e), values => textBranches(values).map(value => selectorBranchHasAmpersand(c) ? parentlessBranch(c, value, '&', e.s) : value)));
   }
 
   /* A lone `@{s}` group may hold anything, so its branches count as ending with a pseudo-element ({@link tokenPseudoElement}). */
@@ -15818,23 +15819,25 @@ function flattenResolved(
   let childAncestor: string | null;
 
   /*
-   * [nesting] At a ROOT context `rootStrings` resolves a parentless `&` to EMPTY.
-   * An empty branch is not a selector: it must not prefix a nested rule with a bare
-   * descendant space, and when NO branch survives (`& when (…) { … }`, `& { … }`)
-   * the block is a transparent root group whose children compose as ROOT rules.
-   * `null` here is what makes them take the `rootStrings` path rather than compose
-   * against `''`. Only the CHILD context is filtered — the rule's own header keeps
-   * every branch `rootStrings` produced.
+   * [nesting] At a ROOT context `rootStrings` writes a lone parentless `&` as `&`
+   * (ledger O9: it cannot become an empty selector), so the rule's own declarations
+   * are `& { … }`. For its children it stands for nothing: it must not prefix a
+   * nested rule, and when NO branch survives (`& when (…) { … }`, `& { … }`) the
+   * block is a transparent root group whose children compose as ROOT rules. `null`
+   * here is what makes them take the `rootStrings` path rather than compose against
+   * `&`. An empty branch (an interpolation that wrote nothing) is the same. Only
+   * the CHILD context is filtered — the rule's own header keeps every branch
+   * `rootStrings` produced.
    */
   let childComposed: string[] | null = rawComposed;
   if (parent === null) {
     headerComposed = rawComposed;
-    if (rawComposed.some(s => s === '')) {
-      const kept = rawComposed.filter(s => s !== '');
+    if (rawComposed.some(transparentRoot)) {
+      const kept = rawComposed.filter(s => !transparentRoot(s));
       childComposed = kept.length > 0 ? kept : null;
       const flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(rawComposed);
       if (flags !== undefined && childComposed !== null) {
-        e.s.pseudoElementLists.set(childComposed, flags.filter((_, i) => rawComposed[i] !== ''));
+        e.s.pseudoElementLists.set(childComposed, flags.filter((_, i) => !transparentRoot(rawComposed[i]!)));
       }
     }
     childAncestor = childComposed === null ? '' : wrapIsList(childComposed);

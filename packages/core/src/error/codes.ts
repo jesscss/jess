@@ -828,9 +828,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'selector/parentless-ampersand-combinators',
     {
-      summary: 'Parentless ampersand leaves only combinators',
+      summary: 'Parentless ampersand leaves a leading combinator',
       reason:
-        'Selector "${selector}" uses "&" without an available parent selector, and without it only combinators are left.',
+        'Selector "${selector}" uses "&" without an available parent selector, and without it the selector starts with a combinator.',
       fix: 'Move the selector under a real parent selector, or remove the stray "&".'
     }
   ],

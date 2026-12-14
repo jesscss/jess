@@ -7,11 +7,14 @@
  * - A `&` combined with other content is dropped (`& .x` writes `.x`, O9) and warns
  *   `selector/parentless-ampersand` at each `&` (owner: "parentless & + & or &
  *   plus anything seems weird and probably unintentional").
- * - When only combinators are left (`& + &`), the selector is an error, never a
- *   bare `+ { … }` (owner: "make it a diagnostics error at least").
+ * - When what is left starts with a combinator (`& + &`, `& > .x`), the selector
+ *   is an error, never a root `+ { … }` or `> .x { … }` (owner: "make it a
+ *   diagnostics error at least"; the `& > .x` family is the orchestrator's
+ *   ruling, 2026-12-14).
  *
  * Both writers behave the same. `.jess` has no ruling for its form yet, so its
- * output and diagnostics stay as they were.
+ * diagnostics stay as they were; it shares the writer fixes (a lone `&` is never
+ * an empty header, a dropped `&` leaves one space).
  */
 import { describe, it, expect } from 'vitest';
 import { Compiler } from '../../src/index.js';
@@ -29,8 +32,8 @@ const diagnostics = (result: Awaited<ReturnType<typeof compile>>) => ({
 
 const combinatorsOnly = (selector: string, line: number, column: number) => ({
   code: 'selector/parentless-ampersand-combinators',
-  message: 'Parentless ampersand leaves only combinators',
-  reason: `Selector "${selector}" uses "&" without an available parent selector, and without it only combinators are left.`,
+  message: 'Parentless ampersand leaves a leading combinator',
+  reason: `Selector "${selector}" uses "&" without an available parent selector, and without it the selector starts with a combinator.`,
   fix: 'Move the selector under a real parent selector, or remove the stray "&".',
   line,
   column
@@ -47,8 +50,11 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
   it.each([
     ['& + &', '.a { color: red; }\n& + & { color: blue; }', 2, 1],
     ['& > &', '& > & { color: blue; }', 1, 1],
-    ['& ~ &', '.a { color: red; }\n  & ~ & { color: blue; }', 2, 3]
-  ])('reports `%s`, which leaves only a combinator, as an error at its first `&`', async (selector, source, line, column) => {
+    ['& ~ &', '.a { color: red; }\n  & ~ & { color: blue; }', 2, 3],
+    ['& > .x', '& > .x { color: blue; }', 1, 1],
+    ['& + .x', '& + .x { color: blue; }', 1, 1],
+    ['& ~ .x', '.a { color: red; }\n& ~ .x { color: blue; }', 2, 1]
+  ])('reports `%s`, which leaves a leading combinator, as an error at its first `&`', async (selector, source, line, column) => {
     const result = await compile(source, collapseNesting);
     expect(diagnostics(result)).toEqual({ errors: [combinatorsOnly(selector, line, column)], warnings: [] });
   });
@@ -67,6 +73,20 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
     });
   });
 
+  it('leaves one space where a dropped `&` stood', async () => {
+    const result = await compile('.x & .z & { color: blue; }', collapseNesting);
+    expect(result.css).toBe('.x .z {\n  color: blue;\n}\n');
+    expect(diagnostics(result).warnings).toEqual([parentless('.x & .z &', 1, 4), parentless('.x & .z &', 1, 9)]);
+  });
+
+  it('writes a lone `&` as `&` for its own declarations, its nested rules composing at the root', async () => {
+    const result = await compile('& { color: red; .a { c: 1; } }', collapseNesting);
+    expect(result.css).toBe(collapseNesting
+      ? '& {\n  color: red;\n}\n.a {\n  c: 1;\n}\n'
+      : '& {\n  color: red;\n  .a {\n    c: 1;\n  }\n}\n');
+    expect(diagnostics(result)).toEqual({ errors: [], warnings: [] });
+  });
+
   it('keeps the private-scope idiom `& { @x: 1; … }` silently, without leaking `@x`', async () => {
     const scoped = await compile('& { @x: 1; .a { c: @x; } }', collapseNesting);
     expect(scoped.css).toBe(collapseNesting ? '.a {\n  c: 1;\n}\n' : '& {\n  .a {\n    c: 1;\n  }\n}\n');
@@ -78,9 +98,9 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
   });
 });
 
-describe('a lone root `&`', () => {
-  it('is kept as written in nested output, with no diagnostic', async () => {
-    const result = await compile('& { color: red; }', false);
+describe.each(['.less', '.jess'])('a lone root `&` in %s', (extension) => {
+  it.each([false, true])('is kept as written (collapseNesting: %s), never an empty header, with no diagnostic', async (collapseNesting) => {
+    const result = await compile('& { color: red; }', collapseNesting, extension);
     expect(result.css).toBe('& {\n  color: red;\n}\n');
     expect(diagnostics(result)).toEqual({ errors: [], warnings: [] });
   });
@@ -92,8 +112,10 @@ describe('a parentless root `&` in .jess (no ruling yet)', () => {
     ['& + & { color: red; }', false, '+ {\n  color: red;\n}\n'],
     ['& + & { color: red; }', true, '+ {\n  color: red;\n}\n'],
     ['& .x { color: red; }', false, '.x {\n  color: red;\n}\n'],
-    ['& .x { color: red; }', true, '.x {\n  color: red;\n}\n']
-  ])('writes `%s` (collapseNesting: %s) as before, with no diagnostic', async (source, collapseNesting, css) => {
+    ['& .x { color: red; }', true, '.x {\n  color: red;\n}\n'],
+    ['& > .x { color: red; }', false, '> .x {\n  color: red;\n}\n'],
+    ['.x & .z & { color: red; }', true, '.x .z {\n  color: red;\n}\n']
+  ])('writes `%s` (collapseNesting: %s) with no diagnostic', async (source, collapseNesting, css) => {
     const result = await compile(source, collapseNesting, '.jess');
     expect(result.css).toBe(css);
     expect(diagnostics(result)).toEqual({ errors: [], warnings: [] });

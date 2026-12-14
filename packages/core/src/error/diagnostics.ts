@@ -897,7 +897,7 @@ export const ERR = {
     });
   },
 
-  /** A parentless root `&` whose removal leaves only combinators (`& + &`; owner 2026-12-14). */
+  /** A parentless root `&` whose removal leaves a selector that starts with a combinator (`& + &`, `& > .x`; owner 2026-12-14). */
   parentlessAmpersandCombinators(args: Common & { meta: { selector: string } }) {
     return makeJessError({
       code: 'selector/parentless-ampersand-combinators',
