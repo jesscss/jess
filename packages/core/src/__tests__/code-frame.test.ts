@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INJECTED_TEXT_NOTE, evalErrorFrameFrom, extractRelevantLines, lineColAt } from '../error/code-frame.js';
+import { inAuthoredFile, type WarningDiagnostic } from '../error/diagnostics.js';
 import { stampEvalErrorLocation } from '../error/eval-error-location.js';
 
 describe('code-frame source index', () => {
@@ -40,6 +41,26 @@ describe('code-frame source index', () => {
     const at2 = prepared.indexOf('@g2');
     stampEvalErrorLocation(injected, at2, at2 + 3, file);
     expect(evalErrorFrameFrom(injected)).toMatchObject({ line: 2, column: 1, note: INJECTED_TEXT_NOTE });
+  });
+
+  /*
+   * Every preset entry re-positions its parse diagnostics in the prepared text.
+   * They share the file's one line index: indexing reads each character once,
+   * so a re-index per diagnostic would read the source once per diagnostic.
+   */
+  it('re-positions many parse warnings in prepared text from one line index', () => {
+    const source = '@g: 1;\n' + 'a\n'.repeat(1000);
+    const owner = { sourceOffset: 7, sourceEnd: source.length };
+    const warning: WarningDiagnostic = { code: 'parse/x', phase: 'parse', message: 'm', reason: 'r', fix: 'f', line: 3, column: 1 };
+    const reads = vi.spyOn(String.prototype, 'charCodeAt');
+    try {
+      for (let n = 0; n < 50; n++) {
+        expect(inAuthoredFile(warning, source, owner)).toMatchObject({ line: 2, column: 1 });
+      }
+      expect(reads.mock.calls.length).toBeLessThan(source.length * 2);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it('refreshes the per-file index when that file supplies different source', () => {

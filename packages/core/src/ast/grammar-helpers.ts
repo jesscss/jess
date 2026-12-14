@@ -15,7 +15,7 @@
  * drift, not a merge candidate: unifying it silently would change parsing.
  * Dialect-specific helpers stay in their own `grammar.ts`.
  */
-import { isNameCode, isQuote, stringEnd } from './css-syntax.js';
+import { isNameCode, isQuote, preludeUrlToken, stringEnd } from './css-syntax.js';
 import { any, keyword, NULL_NODE, pseudoHasInterp, selectorBranchCanonical, selectorBranchComponents, selectorBranchHasAmpersand, selectorBranchHasInterp, selectorCapture } from './nodes.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf, withBodySpan } from './provenance.js';
 import type {
@@ -142,7 +142,7 @@ export function semanticGapText(text: string): string {
  * productions in `less-parser/src/grammar.ts` spell these two patterns, because a grammar
  * regex must be a literal; `prelude-line-comment.test.ts` holds them equal.
  */
-export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\([^)"']*\)/y;
+export { preludeUrlToken };
 export const preludeLineComment = /(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/y;
 const anyLineComment = /\/\/[^\n\r]*/y;
 
