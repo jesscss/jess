@@ -158,6 +158,7 @@ interface ExportSource<F> {
 
   /** No live cell: a mixin argument's source reads as of its call (binding order 0). */
   readonly at: 0;
+  readonly cell: null;
 }
 
 /**
@@ -480,7 +481,7 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
   lookup: 'live' | 'scoped',
   e: ExportLane<F>,
   reader: object | undefined
-): H | ExportSource<F> | { value: FunctionCall; frame: F; evaluated: null; at: 0 } | undefined {
+): H | ExportSource<F> | { value: FunctionCall; frame: F; evaluated: null; at: 0; cell: null } | undefined {
   const x = exporting(e.s.exports);
   if (x?.pendingNames.has(name) === true && reader !== READS_EXPORT) {
     settle(x);
@@ -499,7 +500,7 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
       'outside a CSS value (a selector, an at-rule prelude, a condition, a string, a url or text spliced around it)');
   }
   x.writtenRead = name;
-  return ref.call === undefined ? hit : { value: ref.call, frame: hit.frame, evaluated: null, at: 0 };
+  return ref.call === undefined ? hit : { value: ref.call, frame: hit.frame, evaluated: null, at: 0, cell: null };
 }
 
 /**
@@ -707,7 +708,7 @@ export function exportArgumentBound<F, V extends object>(state: ExportState<F>, 
     ? value
     : mapMaybe(value, (bound) => {
         if (argument.read) {
-          x.refs.set(bound, { name: undefined, call: undefined, source: { value: source, frame, evaluated: null, at: 0 } });
+          x.refs.set(bound, { name: undefined, call: undefined, source: { value: source, frame, evaluated: null, at: 0, cell: null } });
         }
         return bound;
       });
