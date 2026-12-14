@@ -1,6 +1,7 @@
 import type { Deprecation } from '../deprecation.js';
 import { type ParseErrorCode, type Phase, isJessErrorCode, isParseErrorCode, leadingSeparatorValueText, resolveTemplate } from './codes.js';
-import { INJECTED_TEXT_NOTE, authoredLineCol, fileAt, lineColAt, extractRelevantLines, type SourceOwner } from './code-frame.js';
+import { preludeUrlToken } from '../ast/css-syntax.js';
+import { INJECTED_TEXT_NOTE, authoredLineCol, fileAt, lineColAt, extractRelevantLines, preparedOffsetAt, type SourceOwner } from './code-frame.js';
 import {
   JessError,
   inlineSpanEnd,
@@ -329,6 +330,23 @@ function followsClosingDelimiter(source: string, index: number): boolean {
   return false;
 }
 
+/**
+ * The last offset of a comment or an unquoted `url(…)` that starts at `at`, or
+ * `at` when none does. Neither holds a delimiter: a `//` or `{` in a URL is URL.
+ */
+function delimiterFreeRunEnd(source: string, at: number): number {
+  if (source.startsWith('//', at)) {
+    const newline = source.indexOf('\n', at + 2);
+    return newline === -1 ? source.length - 1 : newline;
+  }
+  if (source.startsWith('/*', at)) {
+    const close = source.indexOf('*/', at + 2);
+    return close === -1 ? source.length - 1 : close + 1;
+  }
+  preludeUrlToken.lastIndex = at;
+  return (source[at] === 'u' || source[at] === 'U') && preludeUrlToken.test(source) ? preludeUrlToken.lastIndex - 1 : at;
+}
+
 function delimiterConflictSummary(
   dialect: string,
   source: string
@@ -337,27 +355,9 @@ function delimiterConflictSummary(
   const opens: number[] = [];
   let quote: string | undefined;
   let quoteOffset = -1;
-  let inBlockComment = false;
-  let inLineComment = false;
 
   for (let i = 0; i < source.length; i++) {
     const current = source[i]!;
-    const next = source[i + 1];
-
-    if (inLineComment) {
-      if (current === '\n') {
-        inLineComment = false;
-      }
-      continue;
-    }
-
-    if (inBlockComment) {
-      if (current === '*' && next === '/') {
-        inBlockComment = false;
-        i++;
-      }
-      continue;
-    }
 
     if (quote !== undefined) {
       if (current === '\\') {
@@ -371,14 +371,9 @@ function delimiterConflictSummary(
       continue;
     }
 
-    if (current === '/' && next === '/') {
-      inLineComment = true;
-      i++;
-      continue;
-    }
-    if (current === '/' && next === '*') {
-      inBlockComment = true;
-      i++;
+    const opaque = delimiterFreeRunEnd(source, i);
+    if (opaque > i) {
+      i = opaque;
       continue;
     }
     if (current === '"' || current === SINGLE_QUOTE) {
@@ -537,8 +532,7 @@ export function parserDiagnostic({
  * placed at its opener, in that text (ledger O16).
  */
 function atUnclosedOpener<T extends ErrorDiagnostic | WarningDiagnostic>(diagnostic: T, source: string, owner: SourceOwner): T {
-  const inputEnd = lineColAt(source, source.length);
-  if (diagnostic.phase !== 'parse' || diagnostic.line !== inputEnd.line || diagnostic.column !== inputEnd.column) {
+  if (diagnostic.phase !== 'parse' || preparedOffsetAt(source, diagnostic.line, diagnostic.column, owner) !== source.length) {
     return diagnostic;
   }
 

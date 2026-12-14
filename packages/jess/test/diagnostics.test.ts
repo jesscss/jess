@@ -381,6 +381,18 @@ describe('Diagnostic positions under injected source', () => {
     expect(await missing({ globalVars: { x: '1px' } })).toEqual(plain);
     expect(await missing({ banner: '/* b */' })).toEqual(plain);
     expect(await missing({ banner: '/* b */', globalVars: { x: '1px' }, modifyVars: { y: '2px' } })).toEqual(plain);
+
+    // A `//` in an unquoted `url(…)` is part of the URL, not a comment.
+    for (const url of ['url(https://cdn.example.com/x.png)', 'url(//cdn/x.png)']) {
+      expect(await missing({ modifyVars: { bg: url } })).toEqual(plain);
+      expect(await missing({ globalVars: { bg: url } })).toEqual(plain);
+    }
+  });
+
+  // A `{` in an unquoted `url(…)` is part of the URL: it opens no block.
+  it('reports a brace left open after a URL that holds one, at the end of the file', async () => {
+    const result = await new Compiler().renderToResult({ source: '.a { b: url(x{y.png); }\n.c {', filePath: '/proj/u.less' }, { suppressWarnings: true });
+    expect(result.errors.map(e => [e.message, e.line, e.column])).toEqual([['Missing closing brace.', 2, 5]]);
   });
 
   it.each([

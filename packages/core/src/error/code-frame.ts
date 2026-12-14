@@ -128,15 +128,22 @@ export function lineColAt(source: string, offset: number, owner?: SourceOwner): 
 }
 
 /**
+ * The offset of a line/column a parser reported in the text it was given — the
+ * prepared text — from the index `owner` keeps for that text.
+ */
+export function preparedOffsetAt(source: string, line: number, column: number, owner: SourceOwner): number {
+  return (sourceIndex(source, owner).lineStarts[line - 1] ?? source.length) + column - 1;
+}
+
+/**
  * Re-count a line/column a parser reported in the text it was given — the
  * prepared text — in the authored file, as {@link lineColAt} counts, or
  * `undefined` for a position in text the host injected around the file, which
  * stays counted in the prepared text ({@link fileAt}).
  */
 export function authoredLineCol(source: string, line: number, column: number, owner: SourceOwner): { line: number; column: number } | undefined {
-  const { lineStarts, originLine, originColumn } = sourceIndex(source, owner);
-  const offset = (lineStarts[line - 1] ?? source.length) + column - 1;
-  if (fileAt(owner, source, offset) !== owner) {
+  const { originLine, originColumn } = sourceIndex(source, owner);
+  if (fileAt(owner, source, preparedOffsetAt(source, line, column, owner)) !== owner) {
     return undefined;
   }
   return { line: line - originLine, column: line - 1 === originLine ? column - originColumn : column };
