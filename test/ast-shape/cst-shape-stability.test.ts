@@ -63,7 +63,7 @@ const entry = (label: string, parse: CstCorpusEntry['parse'], text: string): Cst
  */
 const JESS_SOURCES = [
   ['jess:if-else', '$theme: "dark"; $if ($theme = "light") { .card { color: black; } } $else { .card { color: white; } }'],
-  ['jess:mixin-apply-for', 'paint() { color: red; } $held: { background: blue; }; $items: one, two; .host { $ > paint(); $held(); $apply .paint; $for ($item of $items) { .item-${item} { order: $item; } } }'],
+  ['jess:mixin-apply-for', 'paint() { color: red; } $held: @{ background: blue; }; $items: one, two; .host { $ > paint(); $held(); $apply .paint; $for ($item of $items) { .item-${item} { order: $item; } } }'],
   ['jess:plain-css', '.a { color: red; }\n@media screen { .b { top: 0; } }'],
   ['jess:url-quoted', '.u { background: url(foo.png); }\n.q { content: "abc"; }']
 ] as const;

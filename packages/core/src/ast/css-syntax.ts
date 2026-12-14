@@ -4,6 +4,12 @@
  * assertion 7). A scanner reads these instead of writing the rule again.
  */
 
+/**
+ * An unquoted `url(…)`, one url token (CSS Syntax 3 §4.3.6): nothing in it is a
+ * comment or a delimiter. Sticky; set `lastIndex` to the `u`.
+ */
+export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\([^)"']*\)/y;
+
 /** Whether `c` opens a CSS string token (CSS Syntax 3 §4.3.1). */
 export function isQuote(c: string | undefined): boolean {
   return c === '"' || c === '\'';
@@ -21,6 +27,15 @@ export function stringEnd(text: string, start: number): number {
     i += text[i] === '\\' ? 2 : 1;
   }
   return Math.min(i, text.length);
+}
+
+/**
+ * The index of the `/` that closes the comment opening at `start` (a `/*`,
+ * CSS Syntax 3 §4.3.2); `text.length - 1` when the comment is not closed.
+ */
+export function commentEnd(text: string, start: number): number {
+  const close = text.indexOf('*/', start + 2);
+  return close === -1 ? text.length - 1 : close + 1;
 }
 
 /**

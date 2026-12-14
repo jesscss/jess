@@ -2,15 +2,15 @@
   "reviewVersion": 2,
   "id": "jess-function-bindings",
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
-  "contractDigest": "a1ea2d708c00930b039b7a638a63e9031c4e244324b731ae2f64ddcffb2f419b",
+  "contractDigest": "fc33b8c2ce790d1ebe17cc043dbfbb242cc05654c6d044b0ed23304153ce31f3",
   "implementations": {
-    "owner": "961e2cf6eba9ef9d25708d13908cf025badecf26131367a4da4acbe091a22ec1",
-    "compiler-convert": "8c9e8f1111050fa4817aed21bed56aeac5a5fcac55a98f8f065bfaf837396658",
+    "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
+    "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "ea8fe0ea3c3b24c157a3bc9aa9b31662bdb7e8fe9f86679f44127b141bc0964f",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "compiler/index.ts and core/plugin.ts pass a per-file caller-scope option through to the Less plugin; LESS_FUNCTIONS, the capability's owner, consumers and checks are unchanged"
+  "rationale": "packages/core/src/plugin.ts gains an optional PluginInterface flag diagnosesParentlessAmpersand and jess-plugin-less sets it to true; jessFunctions, its owner, consumers and checks are unchanged"
 }

@@ -504,6 +504,9 @@ export class LessPlugin extends AbstractPlugin {
   name = 'less';
   supportedExtensions = ['.less'];
   readonly valueEvaluator: ValueEvaluator = lessValueEvaluator;
+
+  /* Owner 2026-12-14: a parentless `&` with other content warns; combinators alone are an error. */
+  readonly diagnosesParentlessAmpersand = true;
   readonly jessFunctions = jessFunctions;
   readonly #policy: LessPolicy;
 

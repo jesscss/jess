@@ -1,6 +1,7 @@
 import type { Deprecation } from '../deprecation.js';
 import { type ParseErrorCode, type Phase, isJessErrorCode, isParseErrorCode, leadingSeparatorValueText, resolveTemplate } from './codes.js';
-import { INJECTED_TEXT_NOTE, authoredLineCol, lineColAt, extractRelevantLines, type SourceOwner } from './code-frame.js';
+import { preludeUrlToken } from '../ast/css-syntax.js';
+import { INJECTED_TEXT_NOTE, authoredLineCol, fileAt, lineColAt, extractRelevantLines, preparedOffsetAt, type SourceOwner } from './code-frame.js';
 import {
   JessError,
   inlineSpanEnd,
@@ -131,6 +132,9 @@ type ParserExpectedSummary = {
 
 type ParserSourceSummary = ParserExpectedSummary & {
   readonly offset: number;
+
+  /** For a delimiter still open at the end of the source: where it opens. */
+  readonly openOffset?: number;
 };
 
 const SINGLE_QUOTE = '\u0027';
@@ -292,6 +296,11 @@ function matchingCloser(opener: string): string | undefined {
   }
 }
 
+/** The delimiter that closes the one opened at `offset`, if one is open there. */
+function closerAt(source: string, offset: number | undefined): string | undefined {
+  return offset === undefined ? undefined : matchingCloser(source[offset]!);
+}
+
 function isOpeningDelimiter(value: string): boolean {
   return value === '(' || value === '[' || value === '{';
 }
@@ -321,34 +330,34 @@ function followsClosingDelimiter(source: string, index: number): boolean {
   return false;
 }
 
+/**
+ * The last offset of a comment or an unquoted `url(…)` that starts at `at`, or
+ * `at` when none does. Neither holds a delimiter: a `//` or `{` in a URL is URL.
+ */
+function delimiterFreeRunEnd(source: string, at: number): number {
+  if (source.startsWith('//', at)) {
+    const newline = source.indexOf('\n', at + 2);
+    return newline === -1 ? source.length - 1 : newline;
+  }
+  if (source.startsWith('/*', at)) {
+    const close = source.indexOf('*/', at + 2);
+    return close === -1 ? source.length - 1 : close + 1;
+  }
+  preludeUrlToken.lastIndex = at;
+  return (source[at] === 'u' || source[at] === 'U') && preludeUrlToken.test(source) ? preludeUrlToken.lastIndex - 1 : at;
+}
+
 function delimiterConflictSummary(
   dialect: string,
   source: string
 ): ParserSourceSummary | undefined {
-  const stack: string[] = [];
+  /* The offset of every delimiter still open, innermost last. */
+  const opens: number[] = [];
   let quote: string | undefined;
   let quoteOffset = -1;
-  let inBlockComment = false;
-  let inLineComment = false;
 
   for (let i = 0; i < source.length; i++) {
     const current = source[i]!;
-    const next = source[i + 1];
-
-    if (inLineComment) {
-      if (current === '\n') {
-        inLineComment = false;
-      }
-      continue;
-    }
-
-    if (inBlockComment) {
-      if (current === '*' && next === '/') {
-        inBlockComment = false;
-        i++;
-      }
-      continue;
-    }
 
     if (quote !== undefined) {
       if (current === '\\') {
@@ -362,14 +371,9 @@ function delimiterConflictSummary(
       continue;
     }
 
-    if (current === '/' && next === '/') {
-      inLineComment = true;
-      i++;
-      continue;
-    }
-    if (current === '/' && next === '*') {
-      inBlockComment = true;
-      i++;
+    const opaque = delimiterFreeRunEnd(source, i);
+    if (opaque > i) {
+      i = opaque;
       continue;
     }
     if (current === '"' || current === SINGLE_QUOTE) {
@@ -378,12 +382,8 @@ function delimiterConflictSummary(
       continue;
     }
     if (isOpeningDelimiter(current)) {
-      const closer = matchingCloser(current);
-      if (closer === undefined) {
-        continue;
-      }
-      const top = stack[stack.length - 1];
-      const insideBlock = stack.includes('}');
+      const top = closerAt(source, opens[opens.length - 1]);
+      const insideBlock = opens.some(open => source[open] === '{');
       if (
         top !== undefined
         && top !== '}'
@@ -394,11 +394,11 @@ function delimiterConflictSummary(
         const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
         return summary === undefined ? undefined : { ...summary, offset: i };
       }
-      stack.push(closer);
+      opens.push(i);
       continue;
     }
     if (isClosingDelimiter(current)) {
-      const top = stack[stack.length - 1];
+      const top = closerAt(source, opens[opens.length - 1]);
       if (top === undefined) {
         continue;
       }
@@ -406,7 +406,7 @@ function delimiterConflictSummary(
         const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
         return summary === undefined ? undefined : { ...summary, offset: i };
       }
-      stack.pop();
+      opens.pop();
     }
   }
 
@@ -420,12 +420,13 @@ function delimiterConflictSummary(
     };
   }
 
-  const top = stack[stack.length - 1];
+  const openOffset = opens[opens.length - 1];
+  const top = closerAt(source, openOffset);
   if (top === undefined) {
     return undefined;
   }
   const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
-  return summary === undefined ? undefined : { ...summary, offset: source.length };
+  return summary === undefined ? undefined : { ...summary, offset: source.length, openOffset };
 }
 
 function sourceSyntaxSummary(
@@ -523,6 +524,35 @@ export function parserDiagnostic({
 }
 
 /**
+ * A parse error at the end of host-prepared text, for a delimiter still open
+ * there, belongs to the text that opened it, not to the text the input ends in:
+ * an unclosed `{` in the file swallows `modifyVars` appended after it, and one
+ * in `globalVars` swallows the file. One the file opened is placed at the end
+ * of the file, where it is without injected text; one injected text opened is
+ * placed at its opener, in that text (ledger O16).
+ */
+function atUnclosedOpener<T extends ErrorDiagnostic | WarningDiagnostic>(diagnostic: T, source: string, owner: SourceOwner): T {
+  if (diagnostic.phase !== 'parse' || preparedOffsetAt(source, diagnostic.line, diagnostic.column, owner) !== source.length) {
+    return diagnostic;
+  }
+
+  /* The dialect only words the summary's reason, which is not read here. */
+  const opener = delimiterConflictSummary('', source)?.openOffset;
+  if (opener === undefined) {
+    return diagnostic;
+  }
+  const at = lineColAt(source, fileAt(owner, source, opener) === owner ? owner.sourceEnd ?? source.length : opener);
+  return {
+    ...diagnostic,
+    line: at.line,
+    column: at.column,
+    endLine: undefined,
+    endColumn: undefined,
+    lines: diagnostic.lines === undefined ? undefined : extractRelevantLines(source, at.line)
+  };
+}
+
+/**
  * A diagnostic a parser reported against host-prepared text (Less `banner` /
  * `globalVars` written ahead of the file), re-positioned in the file as authored
  * (ledger O16): its line, column and code frame count from where the file
@@ -531,10 +561,11 @@ export function parserDiagnostic({
  * ({@link fileAt}).
  */
 export function inAuthoredFile<T extends ErrorDiagnostic | WarningDiagnostic>(
-  diagnostic: T,
+  found: T,
   source: string,
   owner: SourceOwner
 ): T {
+  const diagnostic = atUnclosedOpener(found, source, owner);
   const start = authoredLineCol(source, diagnostic.line, diagnostic.column, owner);
   if (start === undefined) {
     return { ...diagnostic, note: diagnostic.note ?? INJECTED_TEXT_NOTE };
@@ -840,6 +871,25 @@ type Common = {
 };
 
 /**
+ * The reason and fix of a read that missed because it is inside the value of the
+ * variable it names (`cycle` is that variable, then each one its value read on
+ * the way back to it). `symbol` is the read as written (`$^x` for `$x`).
+ */
+function readCycleText(symbol: string, cycle: readonly string[]): { reason: string; fix: string } {
+  const variable = cycle[0] ?? symbol;
+  const written = symbol === variable ? '' : ` (read as "${symbol}")`;
+  return cycle.length < 2
+    ? {
+        reason: `The value of "${variable}" refers to "${variable}" itself${written}, and a variable is not visible inside its own value.`,
+        fix: `Rename the variable, or define a different "${variable}" in an outer scope for its value to read.`
+      }
+    : {
+        reason: `The value of "${variable}" refers back to "${variable}"${written} through ${[...cycle, variable].join(' → ')}, and a variable is not visible inside its own value.`,
+        fix: `Give one of ${cycle.map(name => `"${name}"`).join(', ')} a value that does not read the others, or define a different "${variable}" in an outer scope.`
+      };
+}
+
+/**
  * Primary **error** helpers. Each returns a `JessError` ready to throw or emit.
  */
 export const ERR = {
@@ -860,16 +910,30 @@ export const ERR = {
   },
 
   // Resolve/Import
-  /** A name, or with `in` a key looked up in a value (`"b"` in `"@map[a]"`), that reads nothing. */
-  nameNotFound(args: Common & { meta: { symbol: string; in?: string } }) {
-    const { symbol, in: inside } = args.meta;
+  /**
+   * A name, or with `in` a key looked up in a value (`"b"` in `"@map[a]"`), that reads nothing.
+   * With `cycle`, the name is bound but was read inside its own value (`@a: darken(@a, 30%)`),
+   * or through the values `cycle` names (`@a: @b; @b: @a`), where a variable is not visible.
+   */
+  nameNotFound(args: Common & { meta: { symbol: string; in?: string; cycle?: readonly string[] | undefined } }) {
+    const { symbol, in: inside, cycle } = args.meta;
     return makeJessError({
       code: 'resolve/name-not-found',
       phase: 'resolve',
+      ...(cycle === undefined ? {} : readCycleText(symbol, cycle)),
       ...args,
       meta: inside === undefined
         ? { symbol, where: 'this scope', fix: `Define "${symbol}" or import a file that provides it.` }
         : { symbol, in: inside, where: `"${inside}"`, fix: `Read a key that "${inside}" has.` }
+    });
+  },
+
+  /** A parentless root `&` whose removal leaves no selector (`&&`) or a combinator with nothing on one side (`& + &`, `& > .x`; owner 2026-12-14). */
+  parentlessAmpersandCombinators(args: Common & { meta: { selector: string; left: string; result: string } }) {
+    return makeJessError({
+      code: 'selector/parentless-ampersand-combinators',
+      phase: 'eval',
+      ...args
     });
   },
   ambiguousMember(args: Common & { meta: { symbol: string } }) {

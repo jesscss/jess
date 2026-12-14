@@ -340,6 +340,15 @@ export interface PluginInterface {
   readonly valueEvaluator?: ValueEvaluator;
 
   /**
+   * Whether a parentless root `&` combined with other selector content in this
+   * plugin's documents is reported: a `selector/parentless-ampersand` warning
+   * when a selector is left (`& .x` writes `.x`, ledger O9), an error when no
+   * selector is (`& + &`, `&&`). A lone `&` is never reported. Less sets it; the
+   * `.jess` form has no ruling yet.
+   */
+  readonly diagnosesParentlessAmpersand?: boolean;
+
+  /**
    * The module and export names a `.jess` file converted from this plugin's
    * documents imports their built-in functions from (`emitJess`'s `functions`).
    * A plugin without it parses no document a converter turns into `.jess`.
