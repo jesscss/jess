@@ -342,8 +342,8 @@ export interface PluginInterface {
   /**
    * Whether a parentless root `&` combined with other selector content in this
    * plugin's documents is reported: a `selector/parentless-ampersand` warning
-   * when a selector is left (`& .x` writes `.x`, ledger O9), an error when only
-   * combinators are (`& + &`). A lone `&` is never reported. Less sets it; the
+   * when a selector is left (`& .x` writes `.x`, ledger O9), an error when no
+   * selector is (`& + &`, `&&`). A lone `&` is never reported. Less sets it; the
    * `.jess` form has no ruling yet.
    */
   readonly diagnosesParentlessAmpersand?: boolean;
