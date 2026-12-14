@@ -217,8 +217,9 @@ import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden } from './binding-order.js';
-import { holdsFor, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
+import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
+import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -300,7 +301,7 @@ function isValueSlotArray(value: ValueSlot | MixinCall): value is readonly Value
 }
 
 /** A callable binding is the one scalar arm that is not an ordinary value. */
-function isMixinCallValue(value: ValueSlot | MixinCall): value is MixinCall {
+export function isMixinCallValue(value: ValueSlot | MixinCall): value is MixinCall {
   return !isValueSlotArray(value) && value.type === 'MixinCall';
 }
 
@@ -885,21 +886,28 @@ interface DeclIndex {
 }
 
 /**
- * One activation's current binding for a name, plus the same-activation bindings
- * it SHADOWED, newest first.
+ * One write of a name in one activation, plus the same-activation bindings it
+ * SHADOWED, newest first.
  *
  * `prev` is what makes the live store obey the same rule the scoped store gets
  * from {@link DeclIndex}: a read resolves against declarations `1..N-1` with the
  * declaration being evaluated (`N`) excluded. `declIndex` keeps every same-name
  * declaration in a source-order stack, so `lookupScopedBinding` can skip the
- * excluded one and land on the previous. A live cell used to be a SINGLE slot,
- * so write `N` destroyed `N-1` and the skip had nothing left to land on —
- * `$i: 3; $i: $i - 1` reported a false `Recursive reference`. The chain restores
- * the missing history; the exclusion set itself is untouched.
+ * excluded one and land on the previous; `prev` keeps the same history for the
+ * live store, so `$i: 3; $i: $i - 1` reads the `$i` before it.
  *
- * The chain is only extended when the incoming value can actually read the name
- * back (see {@link activateVariableDeclaration}), so a plain overwrite sequence
- * stays O(1) and only a genuine read-then-write retains its predecessor.
+ * Every write chains onto the cell it replaces (`liveCellPredecessor`), except
+ * one that writes the very value node the current cell holds (a declaration
+ * re-run in a shared frame), which replaces it: the chain grows with the
+ * distinct values written, which an accumulator (`$x: $x + 1` in a loop, whose
+ * write copies its value) makes one per iteration.
+ *
+ * `evaluated` is a value the cell was bound to already evaluated (a loop item,
+ * a collection entry), read as it is wherever the cell is read. `read` is the
+ * value the cell's first read computed (owner 2026-12-02: a variable is computed
+ * once, on its first read, and reused within that activation;
+ * {@link readBinding}), kept with the context of that read. The cell is the
+ * activation's binding, so a mixin called twice computes its variables twice.
  */
 export interface BindingCell {
   declaration: VariableDeclaration;
@@ -910,6 +918,14 @@ export interface BindingCell {
 
   /** Where this binding stands in binding order ({@link nextBindingOrder}). */
   at: number;
+
+  /** The frame whose `cells` hold this cell, or `null` for a parameter cell built before its frame. */
+  owner: Frame | null;
+
+  read: FirstRead | null;
+
+  /** Whether the declaration's value reads its own name wherever it is evaluated, once a read has asked (`first-read.ts`), else `null`. */
+  readsSelf: boolean | null;
 }
 
 /** A variable a mixin call leaked into its caller: the declared value and the call's frame, where it is evaluated when read. */
@@ -2038,7 +2054,10 @@ function cellsForParams(
       valueFrame: valueFrame ?? null,
       evaluated,
       prev: null,
-      at: nextBindingOrder()
+      at: nextBindingOrder(),
+      owner: null,
+      read: null,
+      readsSelf: null
     });
     parameterIndex += 1;
   }
@@ -3369,14 +3388,15 @@ function parentExcludes(frame: Frame | null, rules: Statement[]): boolean {
 }
 
 function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): BindingHit | undefined {
+  scopedRead();
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
     const stack = f.activation?.leaked?.get(name);
     if (stack) {
       for (let i = stack.length - 1; i >= 0; i--) {
         const leak = stack[i]!;
-        if (!holds(e?.excluded.get(leak.value), leak.frame)) {
-          return { value: leak.value, frame: leak.frame, evaluated: null, at: 0 };
+        if (e === undefined || !excludedRead(e.s, e.excluded.get(leak.value), leak.value, leak.frame)) {
+          return { value: leak.value, frame: leak.frame, evaluated: null, at: 0, cell: null };
         }
       }
     }
@@ -3392,6 +3412,7 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
 
 /** `watch`, when given, watches every frame the read visits ({@link watchScopedRead}) and learns of any binding an exclusion skips ({@link holdsFor}). */
 function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?: ResolvedPathHeads): BindingHit | undefined {
+  scopedRead();
   let fb: Frame | null | undefined;
   for (let f = frame; f; f = f.parent) {
     if (watch) {
@@ -3400,8 +3421,8 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
     const replacement = f.reassign?.get(name);
     if (replacement) {
       const at = f.activation?.bindingValueFrames?.get(replacement.value) ?? f;
-      if (!holdsFor(watch, e?.excluded.get(replacement.value), at)) {
-        return { value: replacement.value, frame: at, evaluated: null, at: 0 };
+      if (e === undefined || !holdsFor(watch, e.excluded.get(replacement.value), at) || !skipped(e.s, replacement.value, at)) {
+        return { value: replacement.value, frame: at, evaluated: null, at: 0, cell: null };
       }
     }
     if (f.activation?.selectedDeclIndex === undefined && f.declIndex?.controlFlow === true) {
@@ -3425,7 +3446,7 @@ function lookupScopedBinding(frame: Frame | null, name: string, e?: Lane, watch?
         if (hit === undefined || (hit.at === 0 && 'scope' in declaration.write)) {
           continue;
         }
-        if (!holdsFor(watch, e?.excluded.get(declaration.value), hit.frame)) {
+        if (e === undefined || !holdsFor(watch, e.excluded.get(declaration.value), hit.frame) || !skipped(e.s, declaration.value, hit.frame)) {
           return hit;
         }
       }
@@ -3455,14 +3476,15 @@ function declarationHit(f: Frame, name: string, declaration: VariableDeclaration
   for (let cell: BindingCell | null | undefined = f.cells?.get(name); cell; cell = cell.prev) {
     if (cell.declaration === declaration
       || (isMixinCallValue(declaration.value) && cell.value === declaration.value)) {
-      return { value: cell.value, frame: cell.valueFrame ?? f, evaluated: cell.evaluated, at: cell.at };
+      return { value: cell.value, frame: cell.valueFrame ?? f, evaluated: cell.evaluated, at: cell.at, cell };
     }
   }
   return {
     value: declaration.value,
     frame: f.activation?.bindingValueFrames?.get(declaration.value) ?? f,
     evaluated: null,
-    at: 0
+    at: 0,
+    cell: null
   };
 }
 
@@ -3687,7 +3709,10 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
     writeCell(e, cells, {
       declaration: node, value: node.value, valueFrame: null, evaluated: null,
       prev: liveCellPredecessor(cells, node),
-      at: nextBindingOrder()
+      at: nextBindingOrder(),
+      owner: frame,
+      read: null,
+      readsSelf: null
     }, frame);
     return;
   }
@@ -3714,9 +3739,9 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
        * walk the chain rather than collapse it. A space list (`$a: $a $i`) is an
        * array, and the copy keeps its value-layout side-table entry
        * ({@link copyValueLayout}). A detached ruleset or mixin call keeps its
-       * identity: {@link bindDetached} keys the binding on it. ponytail: read
-       * walks the write chain, so a very long accumulator loop is O(n^2) at
-       * read — snapshot eagerly if a hot loop ever needs it.
+       * identity: {@link bindDetached} keys the binding on it. Reading the
+       * newest write computes the chain oldest first, one evaluation per write
+       * (`first-read.ts` `warmChain`).
        */
       const value = node.value;
       writeCell(e, cells, {
@@ -3727,7 +3752,10 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
         valueFrame: frame,
         evaluated: null,
         prev: liveCellPredecessor(cells, node),
-        at: nextBindingOrder()
+        at: nextBindingOrder(),
+        owner,
+        read: null,
+        readsSelf: null
       }, owner);
       return;
     }
@@ -3739,7 +3767,10 @@ function activateVariableDeclaration(node: VariableDeclaration | VariableExpose,
   writeCell(e, cells, {
     declaration: node, value: node.value, valueFrame: null, evaluated: null,
     prev: liveCellPredecessor(cells, node),
-    at: nextBindingOrder()
+    at: nextBindingOrder(),
+    owner: frame,
+    read: null,
+    readsSelf: null
   }, frame);
 }
 
@@ -3765,15 +3796,6 @@ function recordPropertyDeclaration(scope: Frame, node: Declaration, frame: Frame
   return fact;
 }
 
-/** [important] Tell the enclosing declaration a value it reads is `!important`: its sink, or the merged property it builds. */
-function markImportant(e: Lane): void {
-  if (e.importantSink) {
-    e.importantSink.hit = true;
-  } else if (e.mergeImportant !== undefined) {
-    e.mergeImportant = true;
-  }
-}
-
 /**
  * A `$name` property accessor resolves the winning declaration. Its
  * declaration-level `!important` is carried through the caller's existing
@@ -3783,6 +3805,8 @@ function markImportant(e: Lane): void {
  * actually been invoked and failed.
  */
 function resolvePropAccessor(node: Lookup, frame: Frame | null, e: Lane): NonNullable<ReturnType<typeof resolvePropRef>> {
+  /* A property read reads the declarations written so far, so a variable's value that makes one is not kept ({@link readBinding}). */
+  e.s.reading.skips++;
   const propName = typeof node.name === 'string' ? node.name : '';
   const hit = resolvePropRef(frame, propName, e);
   if (!hit) {
@@ -3849,7 +3873,7 @@ function resolvePropRef(
     if (timeline) {
       for (let i = timeline.length - 1; i >= 0; i--) {
         const { node: s, frame: valueFrame } = timeline[i]!;
-        if (holds(e.excluded.get(s.value), valueFrame)) {
+        if (excludedRead(e.s, e.excluded.get(s.value), s.value, valueFrame)) {
           continue;
         }
         let nm: string;
@@ -3935,7 +3959,7 @@ function resolvePropRef(
  * `at` is the binding's place in binding order (`binding-order.ts`), 0 for one
  * with none.
  */
-function withExcluded<T>(e: Lane, value: Binding, frame: Frame | null, at: number, run: () => T): T {
+export function withExcluded<T>(e: Lane, value: Binding, frame: Frame | null, at: number, run: () => T): T {
   const entered = excluding(e, value, frame, true);
   const from = e.s.hiddenFrom, to = e.s.hiddenTo, outer = hideSince(e.s, at);
   try {
@@ -4123,7 +4147,7 @@ function warnConsumedOperand(value: ValueGroup, slot: ValueSlot, e: Lane): Value
  * render's root lane is its {@link Emit}; every other lane is built by
  * {@link deriveLane}, so all of them share one hidden class.
  */
-interface Lane {
+export interface Lane {
   /** The render-wide state every lane of one render shares. */
   s: EvalSession;
 
@@ -4307,6 +4331,12 @@ interface Lane {
 interface EvalSession extends BindingOrderState {
   /** Context supplies document source only on genuine cold diagnostic paths. */
   context: Context | undefined;
+
+  /** This session's number, which a kept first read records ({@link FirstRead}): a scratch session has its own. */
+  readId: number;
+
+  /** How many reads have told their declaration a value is `!important` ({@link markImportant}); a first read keeps whether its value did ({@link FirstRead}). */
+  importantMarks: number;
 
   /** The render's context, kept on a scratch session (whose `context` is unset) so a statement run there can locate its error. */
   locating: Context | undefined;
@@ -4560,7 +4590,7 @@ function deriveLane(
  * {@link evalTyped}, and reading the bytes again would re-derive it (ledger V3;
  * SEMANTIC-INVARIANTS P0).
  */
-function force(v: EvalValue): ValueGroup {
+export function force(v: EvalValue): ValueGroup {
   return isLiteral(v) ? makeKeyword(v) : v;
 }
 
@@ -4656,7 +4686,7 @@ function evalValueSlot(slot: ValueSlot, frame: Frame | null, e: Lane): MaybeProm
   });
 }
 
-function evalTypedSlot(
+export function evalTypedSlot(
   slot: ValueSlot,
   frame: Frame | null,
   e: Lane,
@@ -5008,7 +5038,7 @@ const ARG_SELECTOR = 5;
  * ({@link mathOperand}), as one a variable holds does.
  */
 const ARG_OPERAND = 6;
-type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND;
+export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND;
 
 /** Whether a typed value is written as authored: no callable reads it ({@link ARG_WRITTEN}, {@link ARG_SPLICE}, {@link ARG_SELECTOR}). */
 const writtenAsAuthored = (argument: ArgumentMode): boolean => argument === ARG_WRITTEN || argument === ARG_SPLICE || argument === ARG_SELECTOR;
@@ -5132,9 +5162,7 @@ function evalTyped(
           ? reachedEvaluated(e, hit.evaluated)
           : isMixinReference(bound)
             ? readMixinReference(e, node, bound)
-            : whileReached(e, () => withExcluded(e, bound, hit.frame, hit.at, () => isMixinCallValue(bound)
-                ? force(literal(''))
-                : evalTypedSlot(bound, hit.frame, e, projectMixinValues, argument)), node));
+            : readBinding(e, hit, node, projectMixinValues, argument));
       });
     case 'Reference': {
       const moduleCall = evalModuleReferenceCall(node, frame, e);
@@ -7621,7 +7649,7 @@ function resolveReferenceResult(
     }
 
     /* A member a read is evaluating is excluded from its own lookup, as a variable's value is. */
-    if (matched !== undefined && holds(e.excluded.get(matched.value), matched.frame)) {
+    if (matched !== undefined && excludedRead(e.s, e.excluded.get(matched.value), matched.value, matched.frame)) {
       matched = undefined;
     }
     if (map.activation !== null) {
@@ -11038,14 +11066,16 @@ interface Emit extends Lane {
 /**
  * A throwaway {@link Emit} over a {@link Lane}, for a capture-only expansion (a
  * `@p: .mk-map()` binding read as an accessor base — {@link declMapFromMixinCall}).
- * Its chunk/patch state is discarded; it shares the eval seam (`ev`/`modes`) and
- * the `excluded` cycle-guard set with the live context, and its session holds
+ * Its chunk/patch state is discarded; it shares the eval seam (`ev`/`modes`),
+ * the `excluded` cycle-guard set and the first read in progress
+ * ({@link BindingOrderState.reading}) with the live context, and its session holds
  * the live session's sets and maps but no `context` and no document policy. */
 function scratchEmit(e: Lane): Emit {
   return {
     s: {
       context: undefined,
       hiddenFrom: e.s.hiddenFrom, hiddenTo: e.s.hiddenTo, hiddenOuter: e.s.hiddenOuter,
+      hiddenCell: null, reading: e.s.reading, readId: nextReadId(), importantMarks: 0,
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
@@ -14191,6 +14221,7 @@ function createRenderSession(
     s: {
       context: options?.context,
       hiddenFrom: 0, hiddenTo: 0, hiddenOuter: null,
+      hiddenCell: null, reading: { skips: 0, value: null, frame: null }, readId: nextReadId(), importantMarks: 0,
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
@@ -17815,6 +17846,7 @@ function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame):
       frame: !isValueSlotArray(v) && (isValueBlock(v) || isTypedLiteral(v)) ? callerFrame : callFrame
     };
     const map = (activationOf(callerFrame).leaked ??= new Map());
+    leakedWrite();
     const stack = map.get(s.name);
     if (stack) {
       stack.push(leak);
@@ -18728,7 +18760,7 @@ function dispatch(
 
     /* A literal ruleset default is bound where it was written, this overlay, as a variable's ruleset is where it is declared (ledger R16). */
     const hit: BindingHit | undefined = lookup === undefined
-      ? !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0 } : undefined
+      ? !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
       : resolveVarRef(overlay, lookupName!, lookup.scope, e, READS_EXPORT);
     const hitValue = hit?.value;
     if (hitValue !== undefined && !isValueSlotArray(hitValue)
@@ -20628,7 +20660,10 @@ function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[]
       valueFrame: importerFrame,
       evaluated: null,
       prev: null,
-      at: nextBindingOrder()
+      at: nextBindingOrder(),
+      owner: frame,
+      read: null,
+      readsSelf: null
     });
     bindingValueFrames.set(binding.value, importerFrame);
   }
@@ -20798,7 +20833,10 @@ function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFr
     cells.set(child.name, {
       declaration: member, value: read, valueFrame: bodyFrame, evaluated: null,
       prev: liveCellPredecessor(cells, member),
-      at: nextBindingOrder()
+      at: nextBindingOrder(),
+      owner: importerFrame,
+      read: null,
+      readsSelf: null
     });
   });
 

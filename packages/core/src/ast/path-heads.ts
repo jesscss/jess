@@ -111,12 +111,30 @@ export function holdsFor<F>(watch: ResolvedPathHeads | undefined, held: F | F[] 
   return skipped;
 }
 
+let scopedWrites = 0;
+
+/**
+ * How many writes to a scoped binding store have been made ({@link scopedWrite},
+ * {@link leakedWrite}). A variable's kept value that read a scoped binding is
+ * reused only while this stands where it was when the value was computed
+ * (`first-read.ts` `readBinding`): a scoped read is last-wins, so a later write
+ * can change what it reads.
+ */
+export const scopedWriteCount = (): number => scopedWrites;
+
+/** A mixin call leaked a variable into its caller's store, which a scoped read reaches ({@link scopedWriteCount}). */
+export function leakedWrite(): void {
+  scopedWrites++;
+}
+
 /**
  * [mixin-match] Every write to one of `frame`'s scoped binding stores after it
  * is built (its `reassign`, `cells`, `declIndex` or selected index) passes here,
- * so the path heads whose reads visited it resolve again ({@link watchScopedRead}).
+ * so the path heads whose reads visited it resolve again ({@link watchScopedRead}),
+ * and the kept values that read a scoped binding are computed again ({@link scopedWriteCount}).
  */
 export function scopedWrite(frame: Frame): void {
+  scopedWrites++;
   const watchers = frame.headWatchers;
   if (watchers !== null && watchers.size > 0) {
     for (const at of watchers.values()) {

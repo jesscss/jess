@@ -163,9 +163,10 @@ function boundKinds(slots: FormChannels['slots'], parameters: readonly (number |
   });
 }
 
-/** Bind a form's parameter cell to what this call passed. Each call rebinds the cell in place, so it stands outside binding order (`binding-order.ts`). */
+/** Bind a form's parameter cell to what this call passed. Each call rebinds the cell in place, so it stands outside binding order (`binding-order.ts`) and keeps no read of the call before. */
 function bindSlot(cell: BindingCell, value: FormSlot | undefined, slot: number, compress: boolean): void {
   cell.at = 0;
+  cell.read = null;
   if (typeof value === 'string') {
     cell.value = keyword(value);
     cell.evaluated = null;
