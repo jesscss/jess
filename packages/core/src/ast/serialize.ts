@@ -218,7 +218,7 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
-import { parentlessBranch, transparentRoot } from './parentless-ampersand.js';
+import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
@@ -596,7 +596,7 @@ function parentSelectorBranches(frame: Frame | null, e: Lane): MaybePromise<stri
   return mapMaybe(parents, parents => parents === null || parents.length === 0
 
     /* A lone parentless `&` stands for nothing at the root, as {@link flattenResolved} reads it. */
-    ? mapMaybe(rootStrings(of.selector, outer, e), own => own.filter(branch => !transparentRoot(branch)))
+    ? mapMaybe(rootStrings(of.selector, outer, e), own => own.filter(branch => !transparentRoot(of.selector)(branch)))
 
     /*
      * Each branch as Sass resolves it, never as the writer compacts it (`:is()`, a
@@ -960,6 +960,9 @@ interface NestedHeaderSource {
   readonly parent: NestedHeaderSource | null;
   readonly selector: SelectorList;
   readonly frame: Frame;
+
+  /** A lone `&` with no selector above it (ledger O9): the rules in it are written as root rules. */
+  readonly transparent: boolean;
 }
 
 /** A canonical ruleset body placed by an already-executed explicit mixin call.
@@ -10831,7 +10834,7 @@ function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePro
       parts.push(lone);
       continue;
     }
-    parts.push(mapMaybe(resolveSelectorBranch(c, frame, e), values => textBranches(values).map(value => selectorBranchHasAmpersand(c) ? parentlessBranch(c, value, '&', e.s) : value)));
+    parts.push(mapMaybe(resolveSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e), values => [...textBranches(values)]));
   }
 
   /* A lone `@{s}` group may hold anything, so its branches count as ending with a pseudo-element ({@link tokenPseudoElement}). */
@@ -10845,16 +10848,13 @@ function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePro
  * transparent-group form a nested `& when (…) { … }` / `& { … }` keeps (see
  * `tests-config/namespacing/namespacing-7`). Non-ampersand selectors are canonical. */
 const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> =>
-  combineAll(list.selectors.map((c) => {
+  combineAll(list.selectors.map(c =>
+
     /*
      * Reuse `ownStrings`' expansion so captures/interpolation branch identically;
-     * only rewrite the parentless `&` on `&`-bearing branches.
+     * only the parentless `&`s of an `&`-bearing branch are dropped first.
      */
-    if (!selectorBranchHasAmpersand(c)) {
-      return expandSelectorBranch(c, frame, e);
-    }
-    return mapMaybe(expandSelectorBranch(c, frame, e), branches => branches.map(value => parentlessBranch(c, value, value, e.s)));
-  }), values => values.flat());
+    expandSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e)), values => values.flat());
 
 /* ------------------------------------------------------------- emit engine */
 
@@ -15717,7 +15717,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * {} }` → `.block__el`), where it stands: nested, CSS would read it as no rule of the
    * block's (ledger J13, O17).
    */
-  if (nested && source !== null && selectorBuildsName(rule.selector)) {
+  if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
     return riseOut(rule, frame, e, at.important, source);
   }
   if (nested && at.hoist !== undefined) {
@@ -15737,7 +15737,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
-          return emitTransparentShells(shells, { parent: source, selector: rule.selector, frame }, frame, e, at.important);
+          return emitTransparentShells(shells, { parent: source, selector: rule.selector, frame, transparent: (source === null || source.transparent) && isLoneAmpersandList(rule.selector) }, frame, e, at.important);
         }
 
         /*
@@ -15832,12 +15832,13 @@ function flattenResolved(
   let childComposed: string[] | null = rawComposed;
   if (parent === null) {
     headerComposed = rawComposed;
-    if (rawComposed.some(transparentRoot)) {
-      const kept = rawComposed.filter(s => !transparentRoot(s));
+    const stands = transparentRoot(rule.selector);
+    if (rawComposed.some(stands)) {
+      const kept = rawComposed.filter(s => !stands(s));
       childComposed = kept.length > 0 ? kept : null;
       const flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(rawComposed);
       if (flags !== undefined && childComposed !== null) {
-        e.s.pseudoElementLists.set(childComposed, flags.filter((_, i) => !transparentRoot(rawComposed[i]!)));
+        e.s.pseudoElementLists.set(childComposed, flags.filter((_, i) => !stands(rawComposed[i]!)));
       }
     }
     childAncestor = childComposed === null ? '' : wrapIsList(childComposed);
@@ -23580,7 +23581,12 @@ function emitTransparentShells(
       callFrame.callDepth = activationDepth(frame, e.s, shell.call);
       callFrame.sourceOwner = definitionOwner(shell.def.rules, shell.home, e);
       takeMixinValueBindings(shell.boundSourceKeys, e, callFrame);
-      const source: NestedHeaderSource = { parent: parentSource, selector: shell.rule.selector, frame };
+      const source: NestedHeaderSource = {
+        parent: parentSource,
+        selector: shell.rule.selector,
+        frame,
+        transparent: (parentSource === null || parentSource.transparent) && isLoneAmpersandList(shell.rule.selector)
+      };
       const header = nestedSourceStrings(source, e);
       const markChunks = e.chunks.length;
       const markPos = e.positions ? e.positions.length : 0;
@@ -23694,17 +23700,17 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
     ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), (copy) => {
         resolved = copy;
         const selector = copy ?? rule.selector;
-        return at.source === null ? rootStringsNested(selector, frame, e) : ownStrings(selector, frame, e);
+        return at.source === null || at.source.transparent ? rootStringsNested(selector, frame, e) : ownStrings(selector, frame, e);
       })
     : plan
       ? plan.header
-      : at.source === null
+      : at.source === null || at.source.transparent
 
         /*
          * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
-         * body top): a parentless `&` followed by other content drops to that
-         * content; a LONE `&` is preserved (`rootStringsNested`). A real parent
-         * keeps `&` verbatim (`ownStrings`).
+         * body top, or only lone `&`s above, ledger O9): a parentless `&` followed
+         * by other content drops to that content; a LONE `&` is preserved
+         * (`rootStringsNested`). A real parent keeps `&` verbatim (`ownStrings`).
          */
         ? rootStringsNested(rule.selector, frame, e)
         : ownStrings(rule.selector, frame, e);
@@ -23776,7 +23782,12 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
     const block = openBlock(e, null, '', idt, rule, frame, own, true, splitBlock, markChunks, markPos, headerChunkIndex);
     const reserved = trackForFold(e, block, at, depth, recorded);
     const childFrame = activateRuleFrame(rule, frame, e);
-    const childSource: NestedHeaderSource = { parent: at.source, selector: resolved ?? rule.selector, frame };
+    const childSource: NestedHeaderSource = {
+      parent: at.source,
+      selector: resolved ?? rule.selector,
+      frame,
+      transparent: (at.source === null || at.source.transparent) && isLoneAmpersandList(rule.selector)
+    };
 
     /*
      * [extend] children that flatten (extend crossed the `&`) bubble out to this
