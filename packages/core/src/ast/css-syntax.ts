@@ -30,6 +30,15 @@ export function stringEnd(text: string, start: number): number {
 }
 
 /**
+ * The index of the `/` that closes the comment opening at `start` (a `/*`,
+ * CSS Syntax 3 §4.3.2); `text.length - 1` when the comment is not closed.
+ */
+export function commentEnd(text: string, start: number): number {
+  const close = text.indexOf('*/', start + 2);
+  return close === -1 ? text.length - 1 : close + 1;
+}
+
+/**
  * The quote to write a string `value` in when either will do: `quote`, unless
  * `value` holds it unescaped and holds no unescaped other one (a `\` escapes
  * the code point after it, CSS Syntax 3 §4.3.5).

@@ -25,7 +25,7 @@ import {
   type SelectorTerm,
   type SimpleToken
 } from './nodes.js';
-import { isQuote, stringEnd } from './css-syntax.js';
+import { commentEnd, isQuote, stringEnd } from './css-syntax.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf } from './provenance.js';
 
 /** A branch that is exactly one `&`: the Less private-scope idiom `& { … }`, the only lone `&` (`&&`, `& &` are not). */
@@ -204,9 +204,9 @@ function withoutLeadingAmpersands(text: string, found: { count: number }): strin
  * Where a diagnostic about the `count` parentless `&`s of `c` points: each `&` as
  * a one-character span, found in the source the branch's span covers, since a
  * selector token carries no span of its own. An escaped `\&` and a `&` inside a
- * string or an attribute selector are not parent references and are skipped. `c`
- * itself when the source shows a different number of `&`s (one an interpolation
- * wrote, one in a comment, or a branch read from another sheet).
+ * comment, a string or an attribute selector are not parent references and are
+ * skipped. `c` itself when the source shows a different number of `&`s (one an
+ * interpolation wrote, or a branch read from another sheet).
  */
 function ampersandSites(c: SelectorBranch, count: number, context: Context): object[] {
   const start = sourceStartOf(c);
@@ -224,6 +224,8 @@ function ampersandSites(c: SelectorBranch, count: number, context: Context): obj
       at = stringEnd(source, at);
     } else if (char === '[') {
       at = attributeEnd(source, at);
+    } else if (char === '/' && source[at + 1] === '*') {
+      at = commentEnd(source, at);
     } else if (char === '&') {
       sites.push({ _s: at, _e: at + 1 });
     }

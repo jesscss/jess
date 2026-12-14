@@ -82,7 +82,8 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
 
   it.each([
     ['.a\\& & { c: 1; }', '.a\\& {\n  c: 1;\n}\n', '.a\\& &', 6],
-    ['[data-x="a&b"] & { c: 1; }', '[data-x="a&b"] {\n  c: 1;\n}\n', '[data-x="a&b"] &', 16]
+    ['[data-x="a&b"] & { c: 1; }', '[data-x="a&b"] {\n  c: 1;\n}\n', '[data-x="a&b"] &', 16],
+    ['.x /* & */ & { c: 1; }', '.x {\n  c: 1;\n}\n', '.x /* & */ &', 12]
   ])('drops only the parent `&` of `%s`', async (source, css, selector, column) => {
     const result = await compile(source, collapseNesting);
     expect(result.css).toBe(css);
