@@ -22,8 +22,9 @@ type SourceIndex = {
   readonly originLine: number;
   readonly originColumn: number;
 
-  /** 0-based index of the authored file's last line. */
+  /** 0-based index of the authored file's last line, and the offset the authored file ends at. */
   readonly lastLine: number;
+  readonly end: number;
 };
 
 /*
@@ -42,13 +43,19 @@ function buildSourceIndex(source: string, owner: SourceOwner | undefined): Sourc
   }
   const start = Math.min(owner?.sourceOffset ?? 0, source.length);
   const originLine = lineIndexAt(lineStarts, start);
-  const end = owner?.sourceEnd;
+
+  /*
+   * The authored file's last line is the one its end offset is on: after a
+   * final newline that is the empty line it opens, as in the unprepared file.
+   */
+  const end = Math.max(start, Math.min(owner?.sourceEnd ?? source.length, source.length));
   return {
     source,
     lineStarts,
     originLine,
     originColumn: start - lineStarts[originLine]!,
-    lastLine: end === undefined ? lineStarts.length - 1 : lineIndexAt(lineStarts, Math.max(start, end - 1))
+    lastLine: lineIndexAt(lineStarts, end),
+    end
   };
 }
 
@@ -151,7 +158,7 @@ export function extractRelevantLines(
   if (!source) {
     return undefined;
   }
-  const { lineStarts, originLine, originColumn, lastLine } = sourceIndex(source, owner);
+  const { lineStarts, originLine, originColumn, lastLine, end } = sourceIndex(source, owner);
   const index = Math.max(0, Math.min(line - 1 + originLine, lineStarts.length - 1));
   const inside = index >= originLine && index <= lastLine;
   const first = Math.max(inside ? originLine : 0, index - contextLines);
@@ -160,7 +167,7 @@ export function extractRelevantLines(
   const result: Record<number, string> = {};
   for (let i = first; i <= last; i++) {
     const from = i === originLine ? lineStarts[i]! + originColumn : lineStarts[i]!;
-    const next = lineStarts[i + 1] ?? source.length;
+    const next = i === lastLine ? end : lineStarts[i + 1] ?? source.length;
     const newline = next > from && source.charCodeAt(next - 1) === 10 ? 1 : 0;
     const carriageReturn = newline === 1 && next - from > 1 && source.charCodeAt(next - 2) === 13 ? 1 : 0;
     result[i - originLine + 1] = source.slice(from, next - newline - carriageReturn);

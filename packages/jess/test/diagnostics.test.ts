@@ -336,6 +336,28 @@ describe('Diagnostic positions under injected source', () => {
       .renderToResult({ source: '.x { c: @nope; }', filePath: '/proj/a.less' }, { suppressWarnings: true });
     expect(authored.errors.map(e => [e.line, e.column, e.note])).toEqual([[1, 9, undefined]]);
   });
+
+  /*
+   * The authored file ends where it ends, final newline included: the empty
+   * line after that newline is part of the file and of its frame, whatever the
+   * host added around it (DESIGN-DECISIONS O16).
+   */
+  it.each([
+    ['ends in a newline', '.a {\n  b: 1;\n}\n.c { d: @nope; }\n', [4, 9, { 3: '}', 4: '.c { d: @nope; }', 5: '' }]],
+    ['has no final newline', '.a {\n  b: 1;\n}\n.c { d: @nope; }', [4, 9, { 3: '}', 4: '.c { d: @nope; }' }]],
+    ['has its error above the last line', '.c { d: @nope; }\n.e { f: 1; }\n', [1, 9, { 1: '.c { d: @nope; }', 2: '.e { f: 1; }' }]]
+  ] as const)('frames a file that %s the same with or without injected text', async (_name, source, expected) => {
+    const frame = async (options: Record<string, unknown>) => {
+      const result = await new Compiler({ language: { less: options } })
+        .renderToResult({ source, filePath: '/proj/t.less' }, { suppressWarnings: true });
+      return result.errors.map(e => [e.line, e.column, e.lines]);
+    };
+    const plain = await frame({});
+    expect(plain).toEqual([expected]);
+    expect(await frame({ globalVars: { g: '1px' } })).toEqual(plain);
+    expect(await frame({ modifyVars: { m: '2px' } })).toEqual(plain);
+    expect(await frame({ banner: '/* b */', globalVars: { g: '1px' }, modifyVars: { m: '2px' } })).toEqual(plain);
+  });
 });
 
 describe('Public parser diagnostic provenance', () => {
