@@ -33,6 +33,15 @@ const slowWidth = defineFunction('awidth', {
   }
 });
 
+const slowOne = defineFunction('slowone', {
+  variadic: true,
+  params: [],
+  body: async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return makeDimension(1, '');
+  }
+});
+
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -43,7 +52,7 @@ afterEach(() => {
 
 function render(source: string, collapseNesting = true) {
   const compiler = new Compiler({
-    compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [slowKeyword, slowWidth] })] },
+    compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [slowKeyword, slowWidth, slowOne] })] },
     output: { collapseNesting }
   });
   return compiler.renderToResult(
@@ -268,5 +277,54 @@ describe('awaitable selector interpolation in the extend pre-pass', () => {
     expect(result.errors).toEqual([]);
     expect(result.css).toContain('.zed,');
     expect(result.css).toContain('.a {');
+  }, 20000);
+});
+
+describe('awaitable values that value calls yield', () => {
+  const m = '.m() { r: aslow(); }\n';
+  const reads = (each: (i: number) => string, join = ''): string => Array.from({ length: 501 }, (_, i) => each(i)).join(join);
+
+  it.each([
+    ['in sibling rulesets', m + reads(i => `.x${i} { v: .m()[r]; }\n`)],
+    ['as declarations of one rule', m + '.x {\n' + reads(i => `  v${i}: .m()[r];\n`) + '}\n'],
+    ['as a comma list', m + '.x { v: ' + reads(() => '.m()[r]', ', ') + '; }\n'],
+    ['through variables', m + '.x {\n' + reads(i => `  @a${i}: .m()[r];\n  v${i}: @a${i};\n`) + '}\n']
+  ])('reads 501 calls side by side %s, each one call deep', async (_label, source) => {
+    const result = await render(source);
+    expect(result.errors).toEqual([]);
+    expect(result.css.match(/zed/gu)).toHaveLength(501);
+  }, 20000);
+
+  const countDown = (n: number): string =>
+    `.loop(@n) when (aslow() = zed) and (@n > 0) { .loop(@n - 1); }\n.loop(0) { v: done; }\n.x { .loop(${n}); }\n`;
+
+  it('renders recursion whose every level awaits, 400 calls deep', async () => {
+    const result = await render(countDown(400));
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('.x {\n  v: done;\n}\n');
+  }, 20000);
+
+  it('stops recursion whose every level awaits past 500 calls deep', async () => {
+    const result = await render(countDown(600));
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'eval/mixin-recursion-limit', line: 1, column: 47 })]);
+  }, 20000);
+});
+
+/* A declaration's value answers for itself after an await too (P37). */
+describe('a ruleset an awaited value reaches', () => {
+  it.each([
+    ['as the value', '@d: { v: 1; }; a { p: if((slowone() = 1), @d, 2); }', 20],
+    ['through a variable', '@d: { v: 1; }; @x: if((slowone() = 1), @d, 2); a { p: @x; }', 52],
+    ['through a mixin parameter', '@d: { v: 1; }; .m(@y) { p: if((slowone() = 1), @y, 2); } a { .m(@d); }', 25],
+    ['in a value list', '@d: { v: 1; }; a { p: 1 if((slowone() = 1), @d, 2); }', 20]
+  ])('raises at the declaration, %s', async (_label, source, column) => {
+    const result = await render(source);
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'eval/ruleset-on-property', line: 1, column })]);
+  }, 20000);
+
+  it('writes the value an awaited condition picks', async () => {
+    const result = await render('a { p: if((slowone() = 1), 1, 2); }');
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('a {\n  p: 1;\n}\n');
   }, 20000);
 });

@@ -35,7 +35,8 @@ type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
 type IndirectRef = Lookup & { readonly name: ValueNode };
 type InterpolationFact = { readonly ref: ValueNode; readonly src: string };
-type InterpolationAccessorFact = { readonly key: ValueNode | number; readonly keyKind: 'var' | 'prop' | 'index'; readonly src: string };
+/** A `[@name]` key is the variable member `name` itself, so it carries the name, never a read of `@name`. */
+type InterpolationAccessorFact = { readonly key: ValueNode | number | string; readonly keyKind: 'var' | 'prop' | 'index'; readonly src: string };
 /** A typed continuation of a left-associated public Reference chain. */
 type ReferenceTailFact = { readonly step: Reference['steps'][number]; readonly src: string };
 type ComplexTailFact = { readonly fact: 'complexTail'; readonly combinator: ' ' | '>' | '+' | '~' | '|' | '||'; readonly term: SelectorTerm };
@@ -452,7 +453,7 @@ function isReference(value: unknown): value is Reference {
 
 function isInterpolationAccessorFact(value: unknown): value is InterpolationAccessorFact {
   return typeof value === 'object' && value !== null
-    && 'key' in value && (typeof value.key === 'number' || isValueNode(value.key))
+    && 'key' in value && (typeof value.key === 'number' || typeof value.key === 'string' || isValueNode(value.key))
     && 'keyKind' in value && (value.keyKind === 'var' || value.keyKind === 'prop' || value.keyKind === 'index')
     && 'src' in value && typeof value.src === 'string';
 }
@@ -623,11 +624,11 @@ function interpolationFactFromChildren(children: readonly unknown[], span: Sourc
   for (const child of children.slice(2, -1)) {
     src += `[${requireInterpolationAccessorFact(child).src}]`;
   }
-  const ref = referenceWithBracketLookups(
+  const ref = withSourceSpan(referenceWithBracketLookups(
     opener === '@{' ? variableReference(head, 'scoped') : propertyReference(head),
     `${opener === '@{' ? '@' : '$'}${head}`,
     children.slice(2, -1)
-  );
+  ), span);
   return { ref, src: `${src}}` };
 }
 
@@ -1298,56 +1299,57 @@ function lowerLogicalCallStatement(call: FunctionCall): FunctionCall | If {
   );
 }
 
-function functionCallFromChildren(
+/** A generic call's arguments, as the one argument reader both call lanes share produced them. */
+function callArgumentsFrom(children: readonly unknown[]): Array<ValueSlot | LessCallArg> {
+  return children.slice(1, -1).filter((child): child is ValueSlot | LessCallArg => isLessCallArg(child) || isLessValueSlotValue(child));
+}
+
+/** [P38] `[condition, BranchRest]` is one branch-list argument, which no lane lowers. */
+function branchListCallFrom(name: string, args: Array<ValueSlot | LessCallArg>, span: SourceSpan, state: unknown): FunctionCall | undefined {
+  const [condition, rest] = args;
+  const branches = args.length === 2 && condition !== undefined && rest !== undefined && !isLessCallArg(rest)
+    ? withFirstBranchCondition(isLessCallArg(condition) ? [] : condition, rest)
+    : undefined;
+  if (branches !== undefined && isLessCallArg(condition)) {
+    throw new SyntaxError('A keyword argument cannot be a branch condition.');
+  }
+  return branches === undefined ? undefined : callWithLayout(name, [branches], [], false, span, state);
+}
+
+/** A VALUE-position call: `if()` / `boolean()` / `not()` / `and()` / `or()` lower to what they mean there. */
+function valueCallFromChildren(
   children: readonly unknown[],
   fields: FieldMap | undefined,
   span: SourceSpan,
+  rawChildren: readonly unknown[],
   triviaLog: readonly number[],
-  state: unknown,
-  rawChildren: readonly unknown[]
+  state: unknown
 ): ValueNode {
   const name = functionNameFromOpener(children[0]);
-  const args: Array<ValueSlot | LessCallArg> = [];
-  for (const child of children.slice(1, -1)) {
-    if (isLessCallArg(child) || isLessValueSlotValue(child)) {
-      args.push(child);
-    }
-  }
-  /* [P38] `[condition, BranchRest]` is one branch-list argument. */
-  const [condition, rest] = args;
-  if (args.length === 2 && condition !== undefined && rest !== undefined && !isLessCallArg(rest)) {
-    const branches = withFirstBranchCondition(isLessCallArg(condition) ? [] : condition, rest);
-    if (branches !== undefined) {
-      if (isLessCallArg(condition)) {
-        throw new SyntaxError('A keyword argument cannot be a branch condition.');
-      }
-      return callWithLayout(name, [branches], [], false, span, state);
-    }
-  }
-  const separators = functionSeparatorsFromFields(fields, rawChildren, triviaLog, state);
-  return lowerLogicalCall(callWithLayout(name, args, separators, hasField(fields, 'trailingSeparator'), span, state));
+  const args = callArgumentsFrom(children);
+  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCall(callWithLayout(
+    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
+  ));
 }
 
 /**
- * The STATEMENT lane's call (`foo();`). {@link lowerLogicalCall} deliberately
- * does not run here: `if(…)` / `boolean(…)` are VALUE-position syntax, and a
- * bare `if(true, 1, 2);` statement is not that construct — lessc 4.6.3 rejects
- * it outright, and the un-lowered call keeps it an ordinary unknown-call
- * statement rather than a value node in a statement slot.
+ * A STATEMENT-position call, read by the same argument reader: a legacy
+ * `if(<cond>, { … }, { … })` lowers to the statement it chooses, and every
+ * other call stays a call (P37 decides at evaluation what it leaves).
  */
-function argumentFunctionFromChildren(
+function statementCallFromChildren(
   children: readonly unknown[],
   fields: FieldMap | undefined,
   span: SourceSpan,
-  _rawChildren: readonly unknown[],
-  _triviaLog: readonly number[],
+  rawChildren: readonly unknown[],
+  triviaLog: readonly number[],
   state: unknown
-): FunctionCall {
+): FunctionCall | If {
   const name = functionNameFromOpener(children[0]);
-  const args = children.slice(1, -1).filter(
-    (child): child is ValueSlot | LessCallArg => isLessCallArg(child) || isLessValueSlotValue(child)
-  );
-  return callWithLayout(name, args, separatorsFromFields(fields), hasField(fields, 'trailingSeparator'), span, state);
+  const args = callArgumentsFrom(children);
+  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCallStatement(callWithLayout(
+    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
+  ));
 }
 
 function requireValueSlot(value: unknown): ValueSlot {
@@ -1546,7 +1548,9 @@ const NO_EXTEND_TARGETS: readonly ExtendTargetFact[] = [];
 /**
  * A `{ … }` body from `children[from]`, in one pass: statements go on `rules`;
  * body `&:extend()`s are returned. Other children are skipped, but under `strict`
- * (detached-ruleset and `each()` bodies) any but `;`/`}` throws, as before.
+ * (detached-ruleset and `each()` bodies) any but `;`/`}` is a wiring defect —
+ * every body item reduces to a statement, an extend or its punctuation — and
+ * throws: an invariant assertion, not an author-facing error.
  */
 function readBody(children: readonly unknown[], from: number, rules: Statement[], strict = false): readonly ExtendInstruction[] {
   let extensions: ExtendInstruction[] | undefined;
@@ -1559,7 +1563,7 @@ function readBody(children: readonly unknown[], from: number, rules: Statement[]
         (extensions ??= []).push(...child.bodyExtensions);
       }
     } else if (strict && !isLessTerminalText(child, ';') && !isLessTerminalText(child, '}')) {
-      throw new TypeError('Less grammar produced a non-statement callback-body child.');
+      throw new TypeError('Less grammar wiring defect: a callback body item reduced to neither a statement nor its punctuation.');
     }
   }
   return extensions ?? NO_EXTENSIONS;
@@ -2124,7 +2128,8 @@ function functionConditionSource(value: ValueSlot): string {
   const node = requireValueNode(value);
   switch (node.type) {
     case 'Keyword': case 'Color': case 'Quoted': case 'Any': case 'Dimension': case 'Condition': return node.src;
-    case 'Lookup': return node.kind === 'var'
+    /* A lookup/call chain (`@map[k]`, `#ns.m()[k]`) carries its spelling in `raw`. */
+    case 'Lookup': case 'Reference': return node.type === 'Lookup' && node.kind === 'var'
       ? `@${typeof node.name === 'string' ? node.name : functionConditionSource(node.name)}`
       : node.raw;
     case 'FunctionCall': return `${node.name}(${node.args.map(argument => `${argument.name === undefined ? '' : `@${argument.name}: `}${functionConditionSource(argument.value)}`).join(', ')})`;
@@ -2821,7 +2826,6 @@ export {
   STRUCTURED_PSEUDOS,
   appendEnclosedLiteral,
   appendInterpolationLiteral,
-  argumentFunctionFromChildren,
   callArgumentSource,
   callWithLayout,
   combinatorTailReducer,
@@ -2847,7 +2851,6 @@ export {
   parenLogicalFrom,
   lessMathRun,
   requireMathOperand,
-  functionCallFromChildren,
   functionNameFromOpener,
   functionSeparatorsFromFields,
   hasField,
@@ -2897,6 +2900,8 @@ export {
   lessTriviaEntryInsertIndex,
   lowerLogicalCall,
   lowerLogicalCallStatement,
+  statementCallFromChildren,
+  valueCallFromChildren,
   mixinArgumentsFromChildren,
   mixinCallArgsFromInterior,
   mixinCallArgumentFromInterior,

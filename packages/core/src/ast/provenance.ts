@@ -579,6 +579,15 @@ export function valueLayoutOf(value: object): ValueLayout | undefined {
   return layouts.get(value);
 }
 
+/** Give `copy` the side-table entry `value` has (layout, boundary trivia, general-enclosed source). */
+export function copyValueLayout<T extends object>(value: object, copy: T): T {
+  const stored = layouts.get(value);
+  if (stored !== undefined) {
+    layouts.set(copy, stored);
+  }
+  return copy;
+}
+
 /**
  * Record the source bytes of a structured `<general-enclosed>` group
  * (media-queries-4 §3.1). The parser keeps its structure for tooling; the

@@ -25,6 +25,7 @@ import {
   atRuleBlock,
   atRuleStatement,
   attributeSelectorFrom,
+  authoredSource,
   authoredText,
   block,
   branchRest,
@@ -86,6 +87,7 @@ import {
   quoted,
   relativeSelector,
   rule,
+  RulePreludeRest as RulePreludeRestNode,
   rulesetStatements,
   selectorArgumentText,
   selectorBranches,
@@ -95,11 +97,13 @@ import {
   semanticTextWithTriviaGaps,
   semicolonGroupedCall,
   simpleSelector,
+  sourceStartOf,
   sourceText,
   spaced,
   structuredPseudoFrom,
   stylesheet,
   tokenText,
+  unreadableRulePrelude,
   url,
   valueChildren,
   valueSlot,
@@ -248,6 +252,7 @@ type GrammarRuleName =
   | 'RoutedQueryFunction'
   | 'QueryPrelude'
   | 'Quoted'
+  | 'RulePreludeRest'
   | 'Ruleset'
   | 'ScopeBlock'
   | 'SelectorList'
@@ -606,10 +611,6 @@ const nonSlashPunctuationValueStart = choice(
 
 const importTailWhitespace = regex(/[ \t\n\r\f]+/);
 const importTailText = regex(/[^()[\]"'\/; \t\n\r\f]+/);
-const keyframeEndpoint = keywords(
-  ['from', 'to'],
-  { caseInsensitive: true, boundary: '-_a-zA-Z0-9\\u0080-\\uFFFF' }
-);
 
 /*
  * `|` is NOT a combinator: `svg|circle` is one namespaced type selector
@@ -1776,8 +1777,9 @@ const cssFactory = (g: GrammarSelf) => {
    * `<percentage>` — css-values-4 §8.2: "a `<number>` immediately followed by a
    * percent sign `%`", i.e. `<percentage> = <number> %`. It is a NAMED CSS value
    * type, referenced by name from productions such as `<keyframe-selector> =
-   * from | to | <percentage>` (css-animations-1 §4), so it is a rule here rather
-   * than a shape each consumer re-spells.
+   * from | to | <percentage [0,100]>` (css-animations-1 §3 "Declaring
+   * Keyframes"), so it is a rule here rather than a shape each consumer
+   * re-spells.
    *
    * This does NOT add an AST node type: in value position a percentage is a
    * `Dimension` whose unit is `%` — `dimensionUnit` admits `%` exactly as the
@@ -5209,13 +5211,28 @@ const cssFactory = (g: GrammarSelf) => {
       children.filter(isDeclaration)
     ), rawChildren), span)
   );
+
+  /*
+   * One keyframe stop. css-animations-1 §3 "Declaring Keyframes" gives
+   * `<keyframe-selector> = from | to | <percentage [0,100]>`, and Scroll-driven
+   * Animations 1 (Appendix A, "Named Timeline Range Keyframe Selectors",
+   * https://drafts.csswg.org/scroll-animations-1/#named-range-keyframes) adds
+   * `<timeline-range-name> <percentage>` (`entry 10%`). Accepted: a percentage,
+   * or an identifier optionally followed by a percentage. The identifier is any
+   * ident that does not start `--` (`foo` is well-formed; what it means is a
+   * diagnostics question, not a parse failure). The stop's text is the
+   * author's own bytes, from its first token to its last.
+   *
+   * `genericIdentifier`, not the `Identifier` slot: Less overrides `Identifier`
+   * as a value node (a Keyword or an Interpolation), which is no stop name.
+   */
   const keyframeSelector = node(
     'SimpleSelector',
     choice(
-      keyframeEndpoint,
-      g.Percentage
+      g.Percentage,
+      sequence(genericIdentifier, optional(g.Percentage))
     ),
-    children => simpleSelector(sourceText(children[0]))
+    (_children, _fields, span, _rawChildren, _triviaLog, state) => simpleSelector(authoredSource(span, state, 'A keyframe stop'))
   );
   const KeyframeBlock = node(
     'KeyframeBlock',
@@ -5236,6 +5253,38 @@ const cssFactory = (g: GrammarSelf) => {
       children.filter(isDeclaration)
     ), rawChildren), span)
   );
+
+  /**
+   * What is left of a rule's prelude when no selector reads the current token:
+   * `a: selector(1px) { … }`, `a:b f(1px), .c { … }`. In a block, a statement that
+   * is not a declaration and runs into `{…}` is a rule (css-syntax-3 §5.5.5,
+   * §5.5.6; css-nesting-1 §3.1), so it parses and the error sits on the prelude (ledger P45).
+   * It reads component values up to the `{` from the CSS terminals, and a `;` or
+   * `}` ends it short of a rule. It is only reached after a selector list or a
+   * declaration stops before `{`, so an `@` here, first or later, is part of the
+   * prelude, never an at-rule.
+   */
+  const RulePreludeRest = node(
+    'RulePreludeRest',
+    oneOrMore(choice(
+      balancedParens,
+      balancedBrackets,
+      blockComment,
+      customDoubleQuoted,
+      customSingleQuoted,
+      customSlash,
+      customEscape,
+      regex(/[-!#$%&*+,.:<=>?@^_`|~0-9A-Za-z\s\u0080-\uFFFF]+/)
+    )),
+    (_children, _fields, span, _rawChildren, _triviaLog, state) => new RulePreludeRestNode(span.start, span.end, state)
+  );
+
+  /**
+   * A rule in a block: a selector list, then its block, or — when the list stops
+   * on a token no selector reads — the prelude's rest ({@link RulePreludeRest})
+   * and the block, with the error at the whole prelude. The `{` is tried first, so
+   * a rule whose selector reads to its block never enters the rest.
+   */
   const Ruleset = node(
     'Ruleset',
     sequence(
@@ -5246,15 +5295,16 @@ const cssFactory = (g: GrammarSelf) => {
 
       parser(
         { trivia: interstitialTrivia },
-        literal('{')
+        choice(literal('{'), sequence(g.RulePreludeRest, literal('{')))
       ),
       many(g.declarationListItem),
       expect(literal('}'), '}')
     ),
     (children, _fields, _span, rawChildren) => {
       const selector = children.find(isSelectorList)!;
+      const rest = children[1];
       return withBlockBody(rule(
-        selector,
+        rest instanceof RulePreludeRestNode ? unreadableRulePrelude(rest, sourceStartOf(selector)) : selector,
         rulesetStatements(children)
       ), rawChildren);
     }
@@ -5533,6 +5583,7 @@ const cssFactory = (g: GrammarSelf) => {
     MarginAtRule,
     keyframeSelector,
     KeyframeBlock,
+    RulePreludeRest,
     Ruleset,
     TopLevelRuleset,
     stylesheetBodyBlock,

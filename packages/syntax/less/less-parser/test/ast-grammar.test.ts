@@ -61,6 +61,26 @@ function parsesCompleteStylesheet(source: string): boolean {
   }
 }
 
+/** The first `FunctionCall` named `name` anywhere in `value`. */
+function statementCallNamed(value: unknown, name: string): unknown {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = statementCallNamed(item, name);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  if (value.type === 'FunctionCall' && value.name === name) {
+    return value;
+  }
+  return statementCallNamed(Object.values(value), name);
+}
+
 function expectExplicitListSeparators(value: unknown): void {
   if (Array.isArray(value)) {
     value.forEach(expectExplicitListSeparators);
@@ -508,8 +528,7 @@ describe('Less AST grammar facts', () => {
   });
 
   it('retains the authored delimiter gap when a line comment follows a function argument comma', () => {
-    /* Stateless on purpose: parse() serializes this input differently (jess#671). */
-    const result = run(lessGrammar.Document, '.a { b: max(1px,\n  // c\n  2px); }', { trivia: lessGrammar.whitespace });
+    const result = runRaw(lessGrammar.Document, '.a { b: max(1px,\n  // c\n  2px); }');
 
     expect(result.ok).toBe(true);
     expect(result.unconsumedFrom).toBeNull();
@@ -536,8 +555,8 @@ describe('Less AST grammar facts', () => {
     });
 
     /*
-     * The authored `,\n  ` gap survives as layout; the comment is trivia, so it
-     * never reaches the emitted bytes.
+     * The authored `,\n  ` gap survives as layout; the dropped `//` comment takes
+     * its own line with it, so no blank line is left (ledger F11).
      */
     expect(serialize(stylesheet(result.value)).css).toBe(
       '.a {\n  b: max(1px,\n    2px);\n}\n'
@@ -971,7 +990,7 @@ describe('Less AST grammar facts', () => {
     '@expose @a: selector(1px);',
     '@expose @a: /b;',
 
-    /* These three stop short today, which is a well-formed-input gap (jesscss/jess#672), not intended behaviour. */
+    /* A tree with a report in it: a rule in a block whose prelude no selector reads (jesscss/jess#672). */
     '.x { a: selector(1px) { b: c; } }',
     '.x { a:hover selector(1px) { b: c; } }',
     '.x { a:b selector(1px), .c { d: e } }',
@@ -997,6 +1016,45 @@ describe('Less AST grammar facts', () => {
       recoveredProblemsOf(state, result).map(error => parserDiagnostic({ dialect: 'Less', error, filePath: 'entry.less', source })),
       source
     ).toEqual(parsed.document === undefined ? [] : parsed.errors);
+  });
+
+  it.each([
+    ['.x { a: selector(1px) { b: c; } }', 'a: selector(1px)', 'b'],
+    ['.x { a:hover selector(1px) { b: c; } }', 'a:hover selector(1px)', 'b'],
+    ['.x { a:b selector(1px), .c { d: e } }', 'a:b selector(1px), .c', 'd'],
+    ['.x { a:b @c { d: e } }', 'a:b @c', 'd']
+  ])('reads %j as a nested rule whose prelude no selector reads, then reports it (P45)', (source, prelude, name) => {
+    const state = createLessParseState(source);
+    const result = run(lessGrammar.Stylesheet, source, { trivia: lessGrammar.whitespace, state });
+    expect(result.ok && result.unconsumedFrom === null, source).toBe(true);
+    expect(recoveredProblemsOf(state, result).map(error => [error.code, source.slice(error.offset, error.endOffset)])).toEqual([
+      ['parse/invalid-rule-prelude', prelude]
+    ]);
+    expect(result.value).toMatchObject({
+      rules: [{
+        type: 'Ruleset',
+        rules: [{
+          type: 'Ruleset',
+          selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: prelude }] },
+          rules: [{ type: 'Declaration', name }]
+        }]
+      }]
+    });
+  });
+
+  it('still reads a glued pseudo before a block as the nested rule\'s selector', () => {
+    const source = '.x { a:hover { b: c } }';
+    const result = runRaw(lessGrammar.Stylesheet, source);
+    expect(result.ok && result.unconsumedFrom === null).toBe(true);
+    expect(result.value).toMatchObject({
+      rules: [{
+        rules: [{
+          type: 'Ruleset',
+          selector: { selectors: [{ type: 'CompoundSelector', value: [{ text: 'a' }, { text: ':hover' }] }] },
+          rules: [{ type: 'Declaration', name: 'b' }]
+        }]
+      }]
+    });
   });
 
   it('keeps selector() inside an @supports prelude and a supports() if-test the CSS feature test', () => {
@@ -1175,7 +1233,86 @@ describe('Less AST grammar facts', () => {
     const terminalValueCall = runRaw(lessGrammar.Document, 'boolean(true)');
     expect(terminalValueCall.ok).toBe(true);
     expect(terminalValueCall.unconsumedFrom).toBeNull();
-    expect(stylesheet(terminalValueCall.value).rules).toEqual([]);
+    expect(bare(stylesheet(terminalValueCall.value))).toEqual(bare(parse('boolean(true);')));
+  });
+
+  /*
+   * A call last in its body, with no `;`, is the same statement call as with
+   * one (ledger P37) — a condition call too, which the value lane would lower
+   * to a condition and the body would then drop or reject (jess#657).
+   */
+  it.each([
+    ['.a { b: 1; boolean(true) }', '.a { b: 1; boolean(true); }'],
+    ['@media screen { b: 1; boolean(true) }', '@media screen { b: 1; boolean(true); }'],
+    ['@supports (a: b) { b: 1; boolean(true) }', '@supports (a: b) { b: 1; boolean(true); }'],
+    ['@r: { boolean(true) }', '@r: { boolean(true); }'],
+    ['@r: { a: 1; and(@a, @b) }', '@r: { a: 1; and(@a, @b); }'],
+    ['.m({ a: 1; not(@b) });', '.m({ a: 1; not(@b); });'],
+    ['each(@l, .(@v; @k) { v: @v; and(a, b) });', 'each(@l, .(@v; @k) { v: @v; and(a, b); });'],
+    ['each(@l, { v: @value; and(a, b) });', 'each(@l, { v: @value; and(a, b); });'],
+    ['.a { b: 1; or(a, b) }', '.a { b: 1; or(a, b); }'],
+    ['.a { b: 1; foo(1) }', '.a { b: 1; foo(1); }'],
+    ['.a { b: 1; if(true, { c: 1 }) }', '.a { b: 1; if(true, { c: 1 }); }']
+  ])('reads the last call of a body without its `;` as the terminated statement: %s', (source, terminated) => {
+    expect(bare(parse(source))).toEqual(bare(parse(terminated)));
+  });
+
+  /*
+   * A statement call reads its arguments with the value call's reader, so a
+   * keyword argument, a branch list and a doubled-quote argument parse there
+   * too, with or without the `;` (P45), and keep their names and branches.
+   */
+  const keyword = (name: string, value: unknown) => ({ name, sigil: '@', value });
+  const branches = {
+    value: {
+      type: 'List',
+      sep: ';',
+      value: [
+        { type: 'Branch', condition: { src: 'a' }, value: { src: 'b' } },
+        { type: 'Branch', condition: { src: 'c' }, value: { src: 'd' } }
+      ]
+    }
+  };
+  it.each([
+    ['.a { b: 1; darken(@color: red) }', '.a { b: 1; darken(@color: red); }', 'darken', [keyword('color', { src: 'red' })]],
+    ['.a { foo(@a: 1) }', '.a { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
+    ['foo(@a: 1)', 'foo(@a: 1);', 'foo', [keyword('a', { src: '1' })]],
+    ['@r: { foo(@a: 1) }', '@r: { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
+    ['.m({ foo(@a: 1) });', '.m({ foo(@a: 1); });', 'foo', [keyword('a', { src: '1' })]],
+    ['each(@l, { foo(@a: 1) });', 'each(@l, { foo(@a: 1); });', 'foo', [keyword('a', { src: '1' })]],
+    ['@media screen { foo(@a: 1) }', '@media screen { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
+    ['@supports (a: b) { foo(@a: 1) }', '@supports (a: b) { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
+    ['.a { b: 1; foo(1, @a: 2) }', '.a { b: 1; foo(1, @a: 2); }', 'foo', [{ value: { src: '1' } }, keyword('a', { src: '2' })]],
+    ['.a { b: 1; foo(a: b; c: d) }', '.a { b: 1; foo(a: b; c: d); }', 'foo', [branches]],
+    ['@r: { foo(a: b; c: d) }', '@r: { foo(a: b; c: d); }', 'foo', [branches]],
+    ['foo(a: b; c: d)', 'foo(a: b; c: d);', 'foo', [branches]],
+    ['.a { b: 1; foo(""x"") }', '.a { b: 1; foo(""x""); }', 'foo', [{ value: { type: 'Any', src: '""x""' } }]],
+    ['.a { b: 1; foo(@a: 1) /* c */ }', '.a { b: 1; foo(@a: 1); /* c */ }', 'foo', [keyword('a', { src: '1' })]]
+  ])('reads a statement call\'s keyword, branch and quoted arguments, with or without its `;`: %s', (source, terminated, name, args) => {
+    expect(bare(parse(source))).toEqual(bare(parse(terminated)));
+    expect(statementCallNamed(parse(source), name)).toMatchObject({ type: 'FunctionCall', name, args });
+  });
+
+  /*
+   * A mixin call that is a whole call argument is kept, in a statement call
+   * and in a value call alike, as the reference to that call (ledger P37:
+   * an argument never vanishes; P45: the document still parses).
+   */
+  const mixinArgument = (name: string) => ({ value: { type: 'Reference', base: { type: 'MixinCall', name }, steps: [], raw: `${name}()` } });
+  it.each([
+    ['foo(.m());', 'foo(.m())', [mixinArgument('.m')]],
+    ['.a { foo(.m()); b: c }', undefined, [mixinArgument('.m')]],
+    ['.a { foo(1, .m()); }', '.a { foo(1, .m()) }', [{ value: { src: '1' } }, mixinArgument('.m')]],
+    ['.a { foo(.m()); }', '.a { foo(.m()) }', [mixinArgument('.m')]],
+    ['.a { b: foo(.n()); }', undefined, [mixinArgument('.n')]]
+  ])('keeps a mixin-call argument of a call: %s', (source, bareForm, args) => {
+    const cst = parseLessCst(source);
+    expect(cst.errors).toHaveLength(0);
+    expect(cst.unconsumedFrom).toBeNull();
+    expect(statementCallNamed(parse(source), 'foo')).toMatchObject({ type: 'FunctionCall', name: 'foo', args });
+    if (bareForm !== undefined) {
+      expect(bare(parse(bareForm))).toEqual(bare(parse(source)));
+    }
   });
 
   it('requires the Less each() opener to be glued', () => {
@@ -3197,9 +3334,17 @@ describe('Less AST grammar facts', () => {
       ]
     });
 
+    /* In a block, with no `;`, the declaration and the at-rule are one rule whose prelude no selector reads (P45). */
+    const glued = '.card { color: red @media all { color: blue; } }';
+    const gluedState = createLessParseState(glued);
+    const gluedRun = run(lessGrammar.Document, glued, { trivia: lessGrammar.whitespace, state: gluedState });
+    expect(gluedRun.ok && gluedRun.unconsumedFrom === null).toBe(true);
+    expect(recoveredProblemsOf(gluedState, gluedRun).map(error => [error.code, glued.slice(error.offset, error.endOffset)])).toEqual([
+      ['parse/invalid-rule-prelude', 'color: red @media all']
+    ]);
+
     for (const rejected of [
-      'value: red @media all { x: y; }',
-      '.card { color: red @media all { color: blue; } }'
+      'value: red @media all { x: y; }'
     ]) {
       const cst = parseLessCst(rejected);
       const result = runRaw(lessGrammar.Document, rejected);
@@ -5305,13 +5450,60 @@ describe('Less AST grammar facts', () => {
       )
     ).toThrow(LessBareVariableInterpolationError);
 
-    for (const rejected of [
-      '@keyframes fade { @{step} { opacity: 0; } }',
-      '@keyframes fade { 10 { opacity: 0; } }'
-    ]) {
-      const direct = runRaw(lessGrammar.Document, rejected);
-      expect(direct.ok && direct.unconsumedFrom === null, rejected).toBe(false);
-    }
+    const direct = runRaw(lessGrammar.Document, '@keyframes fade { 10 { opacity: 0; } }');
+    expect(direct.ok && direct.unconsumedFrom === null).toBe(false);
+  });
+
+  it('reads any identifier, a timeline range with its percentage, and an interpolation as a keyframe stop', () => {
+    const source = '@keyframes x { foo { opacity: 0; } 10%, bar { opacity: 0.5; } entry 10%, exit 100% { opacity: 1; } @{s} { opacity: 1; } }';
+    const cst = parseLessCst(source);
+    const result = runRaw(lessGrammar.Document, source);
+
+    expect(cst.errors).toHaveLength(0);
+    expect(cst.unconsumedFrom).toBeNull();
+    expect(result.ok).toBe(true);
+    expect(result.unconsumedFrom).toBeNull();
+    expect(result.value).toMatchObject({
+      type: 'Stylesheet',
+      rules: [{
+        type: 'AtRuleBlock',
+        name: '@keyframes',
+        rules: [
+          { type: 'Ruleset', selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: 'foo' }] } },
+          {
+            type: 'Ruleset',
+            selector: {
+              type: 'SelectorList',
+              selectors: [{ type: 'SimpleSelector', text: '10%' }, { type: 'SimpleSelector', text: 'bar' }]
+            }
+          },
+          {
+            type: 'Ruleset',
+            selector: {
+              type: 'SelectorList',
+              selectors: [{ type: 'SimpleSelector', text: 'entry 10%' }, { type: 'SimpleSelector', text: 'exit 100%' }]
+            }
+          },
+          {
+            type: 'Ruleset',
+            selector: {
+              type: 'SelectorList',
+              selectors: [{ type: 'SimpleSelector', text: null, interp: { type: 'Interpolation' } }]
+            }
+          }
+        ]
+      }]
+    });
+    const asWritten = runRaw(lessGrammar.Document, '@keyframes x { to.5%, entry\n  10% { opacity: 1; } }');
+    expect(asWritten.ok && asWritten.unconsumedFrom === null).toBe(true);
+    expect(asWritten.value).toMatchObject({
+      rules: [{ rules: [{ selector: { selectors: [{ text: 'to.5%' }, { text: 'entry\n  10%' }] } }] }]
+    });
+
+    const withStep = runRaw(lessGrammar.Document, `@s: contain 50%; ${source}`);
+    expect(serialize(stylesheet(withStep.value)).css).toBe(
+      '@keyframes x {\n  foo {\n    opacity: 0;\n  }\n  10%,\n  bar {\n    opacity: 0.5;\n  }\n  entry 10%,\n  exit 100% {\n    opacity: 1;\n  }\n  contain 50% {\n    opacity: 1;\n  }\n}\n'
+    );
   });
 
   it('treats Less keyframe comments as trivia', () => {
@@ -5784,7 +5976,7 @@ describe('Less AST grammar facts', () => {
             steps: [
               {
                 type: 'LookupStep', kind: 'var',
-                name: { type: 'Lookup', kind: 'var', name: 'max', raw: '@max' }
+                name: 'max'
               }
             ]
           }
@@ -5966,11 +6158,9 @@ describe('Less AST grammar facts', () => {
   });
 
   it('treats media-query prelude comments as trivia', () => {
-    /* Stateless on purpose: parse() serializes this input differently (jess#671). */
-    const result = run(
+    const result = runRaw(
       lessGrammar.Document,
-      '@media screen /* comment */, print /* another */ { body { font-size: 12pt; } }',
-      { trivia: lessGrammar.whitespace }
+      '@media screen /* comment */, print /* another */ { body { font-size: 12pt; } }'
     );
 
     expect(result.ok).toBe(true);
@@ -5979,8 +6169,10 @@ describe('Less AST grammar facts', () => {
     if (!isStylesheet(result.value)) {
       throw new TypeError('expected Stylesheet');
     }
+
+    /* A comment beside a query list comma is kept (ledger J18); the one before `{` is not written, which is still OPEN (G41). */
     expect(serialize(result.value)).toEqual({
-      css: '@media screen, print {\n  body {\n    font-size: 12pt;\n  }\n}\n'
+      css: '@media screen /* comment */, print {\n  body {\n    font-size: 12pt;\n  }\n}\n'
     });
   });
 
@@ -6997,7 +7189,7 @@ describe('Less AST grammar facts', () => {
                 steps: [
                   {
                     type: 'LookupStep', kind: 'var',
-                    name: { type: 'Lookup', kind: 'var', name: 'return', raw: '@return' }
+                    name: 'return'
                   }
                 ],
                 raw: '#library .add-one(1px)[@return]'
@@ -7042,11 +7234,7 @@ describe('Less AST grammar facts', () => {
                 steps: [
                   {
                     type: 'LookupStep', kind: 'var',
-                    name: {
-                      type: 'Lookup', kind: 'var',
-                      name: 'next',
-                      raw: '@next',
-                      scope: 'scoped' }
+                    name: 'next'
                   },
                   {
                     type: 'Call',
@@ -7232,11 +7420,7 @@ describe('Less AST grammar facts', () => {
                     steps: [
                       {
                         type: 'LookupStep', kind: 'var',
-                        name: {
-                          type: 'Lookup', kind: 'var',
-                          name: 'options',
-                          raw: '@options',
-                          scope: 'scoped' }
+                        name: 'options'
                       },
                       {
                         type: 'LookupStep', kind: 'prop',
@@ -7653,11 +7837,7 @@ describe('Less AST grammar facts', () => {
             steps: [
               {
                 type: 'LookupStep', kind: 'var',
-                name: {
-                  type: 'Lookup', kind: 'var',
-                  name: 'options',
-                  raw: '@options',
-                  scope: 'scoped' }
+                name: 'options'
               },
               {
                 type: 'LookupStep', kind: 'prop',
@@ -8420,7 +8600,6 @@ describe('Less AST grammar facts', () => {
     for (const source of [
       '.x { pre-@{ spaced }-post: red; }',
       '.x { --theme-${}: red; }',
-      '.x { color: @{}; }',
       '.x { color: ${ spaced }; }'
     ]) {
       const cst = parseLessCst(source);
@@ -8436,6 +8615,16 @@ describe('Less AST grammar facts', () => {
         source
       ).toBe(false);
     }
+  });
+
+  it('reads an empty `@{}` after a property as a block, so the statement is a rule whose prelude no selector reads (P45)', () => {
+    const source = '.x { color: @{}; }';
+    const state = createLessParseState(source);
+    const result = run(lessGrammar.Document, source, { trivia: lessGrammar.whitespace, state });
+    expect(result.ok && result.unconsumedFrom === null).toBe(true);
+    expect(recoveredProblemsOf(state, result).map(error => [error.code, source.slice(error.offset, error.endOffset)])).toEqual([
+      ['parse/invalid-rule-prelude', 'color: @']
+    ]);
   });
 
   it('preserves escaped quoted bytes and constructs both Less interpolation forms structurally', () => {

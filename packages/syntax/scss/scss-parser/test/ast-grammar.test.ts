@@ -109,8 +109,8 @@ describe('SCSS canonical-AST grammar', () => {
         type: 'AtRuleBlock', name: '@supports', prelude: {
           type: 'FunctionCall', name: 'selector', args: [{ value: {
             type: 'Interpolation', parts: [
-              { lit: '.card-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '@tone' }, unquote: true },
-              { lit: ':has([data-x="' }, { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '@state' }, unquote: true }, { lit: '"])' }
+              { lit: '.card-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '$tone' }, unquote: true },
+              { lit: ':has([data-x="' }, { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '$state' }, unquote: true }, { lit: '"])' }
             ]
           } }]
         }
@@ -571,7 +571,7 @@ describe('SCSS canonical-AST grammar', () => {
       const result = run(scssGrammar.Stylesheet, source, { trivia: scssGrammar.whitespace, state: { source } });
       expect(result.ok, source).toBe(true);
       expect(result.unconsumedFrom, source).toBeNull();
-      const target = { type: 'Quoted', src: '"theme-#{$mode}.css"', value: 'theme-#{$mode}.css', quote: '"', escaped: false, interp: { type: 'Interpolation', parts: [{ lit: 'theme-' }, { ref: { type: 'Lookup', kind: 'var', name: 'mode', raw: '@mode' }, unquote: true }, { lit: '.css' }] } };
+      const target = { type: 'Quoted', src: '"theme-#{$mode}.css"', value: 'theme-#{$mode}.css', quote: '"', escaped: false, interp: { type: 'Interpolation', parts: [{ lit: 'theme-' }, { ref: { type: 'Lookup', kind: 'var', name: 'mode', raw: '$mode' }, unquote: true }, { lit: '.css' }] } };
       expect(result.value).toMatchObject({
         type: 'Stylesheet',
         rules: [{ type: 'AtRuleStatement', name: '@import', prelude: source.includes('url(')
@@ -725,7 +725,7 @@ describe('SCSS canonical-AST grammar', () => {
       type: 'Stylesheet',
       rules: [
         { type: 'VariableDeclaration', name: 'base', value: { type: 'Keyword', src: 'blue' }, write: { mode: 'declare' } },
-        { type: 'VariableDeclaration', name: 'theme', value: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base', scope: 'live' }, write: { mode: 'declare' } },
+        { type: 'VariableDeclaration', name: 'theme', value: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base', scope: 'live' }, write: { mode: 'declare' } },
         { type: 'VariableDeclaration', name: 'font', value: { type: 'Quoted', src: '"Inter"', value: 'Inter', quote: '"', escaped: false, interp: null }, write: { mode: 'declare' } },
 
         /*
@@ -786,16 +786,16 @@ describe('SCSS canonical-AST grammar', () => {
       type: 'Stylesheet',
       rules: [
         { type: 'VariableDeclaration', name: 'base', write: { mode: 'declare' } },
-        { type: 'VariableDeclaration', name: 'fallback', write: { mode: 'if-absent', scope: 'scoped' } },
-        { type: 'VariableDeclaration', name: 'global', write: { mode: 'reassign', scope: 'scoped' } },
-        { type: 'Ruleset', rules: [{ type: 'Declaration', value: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base', scope: 'live' } }] }
+        { type: 'VariableDeclaration', name: 'fallback', write: { mode: 'if-absent', scope: 'live' } },
+        { type: 'VariableDeclaration', name: 'global', write: { mode: 'reassign', scope: 'live' } },
+        { type: 'Ruleset', rules: [{ type: 'Declaration', value: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base', scope: 'live' } }] }
       ]
     });
     expect(parse(source)).toMatchObject({
       rules: [
         { write: { mode: 'declare' } },
-        { write: { mode: 'if-absent', scope: 'scoped' } },
-        { write: { mode: 'reassign', scope: 'scoped' } },
+        { write: { mode: 'if-absent', scope: 'live' } },
+        { write: { mode: 'reassign', scope: 'live' } },
         { type: 'Ruleset' }
       ]
     });
@@ -870,16 +870,16 @@ describe('SCSS canonical-AST grammar', () => {
         } },
         { type: 'VariableDeclaration', name: 'signed', value: {
           type: 'Operation', operator: '*', left: {
-            type: 'Operation', operator: '*', left: { src: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base' }
+            type: 'Operation', operator: '*', left: { src: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' }
           }, right: { src: '2' }
         } },
         { type: 'VariableDeclaration', name: 'spaced-signed', value: {
           type: 'Operation', operator: '*', left: {
-            type: 'Operation', operator: '*', left: { src: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base' }
+            type: 'Operation', operator: '*', left: { src: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' }
           }, right: { src: '2' }
         } },
         { type: 'VariableDeclaration', name: 'spaced-positive', value: {
-          type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base' }
+          type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' }
         } },
         { type: 'VariableDeclaration', name: 'minus-list', value: [{ src: '1' }, { src: '-2' }] },
         { type: 'VariableDeclaration', name: 'legacy-plus', value: { type: 'Operation', operator: '+' } },
@@ -967,14 +967,14 @@ describe('SCSS canonical-AST grammar', () => {
     expect(result.value).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'VariableDeclaration', name: 'prefix' }, { type: 'VariableDeclaration', name: 'part' }, {
         type: 'Ruleset', rules: [
-          { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '@prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
+          { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '$prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
             { type: 'CollectionEntry', key: { type: 'Keyword', src: 'color' }, value: { src: 'red' } }
           ] } },
           { type: 'Declaration', name: 'font', value: { type: 'NestedPropertyBlock', entries: [
-            { type: 'CollectionEntry', key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '@part' } }] }, value: { src: 'bold' } }
+            { type: 'CollectionEntry', key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { src: 'bold' } }
           ] } },
-          { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '@prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
-            { type: 'CollectionEntry', key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '@part' } }] }, value: { src: '700' } }
+          { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '$prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
+            { type: 'CollectionEntry', key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { src: '700' } }
           ] } }
         ]
       }]
@@ -1054,8 +1054,8 @@ describe('SCSS canonical-AST grammar', () => {
       rules: [
         { type: 'VariableDeclaration', name: 'tone' },
         { type: 'Ruleset', rules: [
-          { type: 'Declaration', name: 'content', value: { type: 'Quoted', src: '"tone-#{$tone}"', interp: { type: 'Interpolation', parts: [{ lit: 'tone-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '@tone' }, unquote: true }] } } },
-          { type: 'Declaration', name: 'color', value: { type: 'Interpolation', parts: [{ lit: 'shade-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '@tone' }, unquote: true }, { lit: '-strong' }] } }
+          { type: 'Declaration', name: 'content', value: { type: 'Quoted', src: '"tone-#{$tone}"', interp: { type: 'Interpolation', parts: [{ lit: 'tone-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '$tone' }, unquote: true }] } } },
+          { type: 'Declaration', name: 'color', value: { type: 'Interpolation', parts: [{ lit: 'shade-' }, { ref: { type: 'Lookup', kind: 'var', name: 'tone', raw: '$tone' }, unquote: true }, { lit: '-strong' }] } }
         ] }
       ]
     });
@@ -1072,9 +1072,9 @@ describe('SCSS canonical-AST grammar', () => {
     expect(result.unconsumedFrom).toBeNull();
     expect(result.value).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'property', raw: '@property' }, unquote: true }] } },
-        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ lit: 'margin-' }, { ref: { type: 'Lookup', kind: 'var', name: 'side', raw: '@side' }, unquote: true }] } },
-        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ lit: '--theme-' }, { ref: { type: 'Lookup', kind: 'var', name: 'mode', raw: '@mode' }, unquote: true }] } }
+        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'property', raw: '$property' }, unquote: true }] } },
+        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ lit: 'margin-' }, { ref: { type: 'Lookup', kind: 'var', name: 'side', raw: '$side' }, unquote: true }] } },
+        { type: 'Declaration', name: { type: 'Interpolation', parts: [{ lit: '--theme-' }, { ref: { type: 'Lookup', kind: 'var', name: 'mode', raw: '$mode' }, unquote: true }] } }
       ] }]
     });
   });
@@ -1090,7 +1090,7 @@ describe('SCSS canonical-AST grammar', () => {
         { type: 'VariableDeclaration' }, { type: 'VariableDeclaration' }, { type: 'VariableDeclaration' }, { type: 'VariableDeclaration' },
         { type: 'Ruleset', rules: [
           { name: { type: 'Interpolation', parts: [{ ref: { name: 'property' } }] }, value: { type: 'Interpolation', parts: [{ ref: { name: 'value' } }] } },
-          { name: { type: 'Interpolation', parts: [{ lit: 'margin-' }, { ref: { name: 'side' } }, { lit: '-' }, { ref: { name: 'mode' } }] }, value: { type: 'Lookup', kind: 'var', name: 'value', raw: '@value' } },
+          { name: { type: 'Interpolation', parts: [{ lit: 'margin-' }, { ref: { name: 'side' } }, { lit: '-' }, { ref: { name: 'mode' } }] }, value: { type: 'Lookup', kind: 'var', name: 'value', raw: '$value' } },
           { name: { type: 'Interpolation', parts: [{ lit: '--theme-' }, { ref: { name: 'mode' } }] } }
         ] },
         { type: 'AtRuleBlock', name: '@font-face', rules: [{ name: { type: 'Interpolation', parts: [{ lit: 'font-' }, { ref: { name: 'side' } }] } }] }
@@ -1124,7 +1124,7 @@ describe('SCSS canonical-AST grammar', () => {
         },
         rules: [
           { type: 'VariableDeclaration', name: 'accent', value: { type: 'Color', src: '#00f' }, write: { mode: 'declare' } },
-          { type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'accent', raw: '@accent', scope: 'live' }, merge: null, important: false },
+          { type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'accent', raw: '$accent', scope: 'live' }, merge: null, important: false },
           {
             type: 'Ruleset',
             selector: {
@@ -1288,7 +1288,7 @@ describe('SCSS canonical-AST grammar', () => {
      */
     for (const [source, inner] of [
       ['@media (aspect-ratio: 1) { .card { color: red; } }', { type: 'Dimension', src: '1' }],
-      ['@media (min-width: $size) { .card { color: red; } }', { type: 'Lookup', kind: 'var', name: 'size', raw: '@size' }],
+      ['@media (min-width: $size) { .card { color: red; } }', { type: 'Lookup', kind: 'var', name: 'size', raw: '$size' }],
       ['@media (min-width: #{$size}) { .card { color: red; } }', { type: 'Interpolation' }]
     ] as const) {
       expect(parse(source).rules[0], source).toMatchObject({
@@ -1358,7 +1358,7 @@ describe('SCSS canonical-AST grammar', () => {
       }],
 
       // A bound may be any SCSS feature value, so a variable reads as one too.
-      ['@media ($min < width) { .card { color: red; } }', { type: 'Operation', operator: '<', left: { type: 'Lookup', kind: 'var', name: 'min', raw: '@min' }, right: width }]
+      ['@media ($min < width) { .card { color: red; } }', { type: 'Operation', operator: '<', left: { type: 'Lookup', kind: 'var', name: 'min', raw: '$min' }, right: width }]
     ] as const) {
       expect(parseScssCst(source).errors, source).toHaveLength(0);
       const result = run(scssGrammar.Stylesheet, source, { trivia: scssGrammar.whitespace });
@@ -1453,7 +1453,7 @@ describe('SCSS canonical-AST grammar', () => {
     expect(result.ok).toBe(true);
     expect(result.unconsumedFrom).toBeNull();
     expect(result.value).toMatchObject({ type: 'Stylesheet', rules: [{ type: 'AtRuleBlock', name: '@font-face', prelude: null, rules: [
-      { type: 'Declaration', name: 'font-family', value: { type: 'Lookup', kind: 'var', name: 'font', raw: '@font' } },
+      { type: 'Declaration', name: 'font-family', value: { type: 'Lookup', kind: 'var', name: 'font', raw: '$font' } },
       { type: 'Declaration', name: 'src', value: { type: 'Url', value: { type: 'Quoted', value: 'font.woff2' } } }
     ] }] });
   });
@@ -1739,7 +1739,7 @@ describe('SCSS canonical-AST grammar', () => {
           { type: 'SimpleSelector', text: '.card' },
           { type: 'SimpleSelector', text: null, interp: { type: 'Interpolation', parts: [
             { lit: '[data-state="' },
-            { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '@state', scope: 'live' }, unquote: true },
+            { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '$state', scope: 'live' }, unquote: true },
             { lit: '"]' }
           ] } }
         ] }] }
@@ -1870,7 +1870,7 @@ describe('SCSS canonical-AST grammar', () => {
         { type: 'SimpleSelector', text: '.x' },
         { type: 'PseudoSelector', name: ':is', text: null, crossable: true, args: { type: 'SelectorList', selectors: [
           { type: 'SimpleSelector', text: null, interp: { type: 'Interpolation', parts: [
-            { ref: { type: 'Lookup', kind: 'var', name: 'sel', raw: '@sel' } }
+            { ref: { type: 'Lookup', kind: 'var', name: 'sel', raw: '$sel' } }
           ] } }
         ] } }
       ] }] } }]
@@ -2071,11 +2071,11 @@ describe('SCSS canonical-AST grammar', () => {
       type: 'Stylesheet', rules: [{ type: 'VariableDeclaration' }, { type: 'VariableDeclaration' }, {
         type: 'Ruleset', selector: { selectors: [
           { type: 'SimpleSelector', text: null, interp: { type: 'Interpolation', parts: [
-            { lit: '.' }, { ref: { type: 'Lookup', kind: 'var', name: 'name', raw: '@name', scope: 'live' }, unquote: true },
-            { lit: '-' }, { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '@state', scope: 'live' }, unquote: true }
+            { lit: '.' }, { ref: { type: 'Lookup', kind: 'var', name: 'name', raw: '$name', scope: 'live' }, unquote: true },
+            { lit: '-' }, { ref: { type: 'Lookup', kind: 'var', name: 'state', raw: '$state', scope: 'live' }, unquote: true }
           ] } },
           { type: 'SimpleSelector', text: null, interp: { type: 'Interpolation', parts: [
-            { lit: '#item-' }, { ref: { type: 'Lookup', kind: 'var', name: 'name', raw: '@name', scope: 'live' }, unquote: true }
+            { lit: '#item-' }, { ref: { type: 'Lookup', kind: 'var', name: 'name', raw: '$name', scope: 'live' }, unquote: true }
           ] } }
         ] }
       }]
@@ -2105,7 +2105,7 @@ describe('SCSS canonical-AST grammar', () => {
         { type: 'SimpleSelector', text: '.card' },
         { type: 'PseudoSelector', name: ':not', text: null, crossable: false, args: { type: 'SelectorList', selectors: [
           { type: 'SimpleSelector', text: null, interp: { type: 'Interpolation', parts: [
-            { ref: { type: 'Lookup', kind: 'var', name: 'disabled', raw: '@disabled' } }
+            { ref: { type: 'Lookup', kind: 'var', name: 'disabled', raw: '$disabled' } }
           ] } }
         ] } }
       ] }] } }]
@@ -2291,8 +2291,8 @@ describe('SCSS canonical-AST grammar', () => {
             { name: 'rest', rest: true }
           ],
           rules: [
-            { type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'color', raw: '@color' } },
-            { type: 'Declaration', name: 'margin', value: { type: 'Lookup', kind: 'var', name: 'gap', raw: '@gap' } },
+            { type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'color', raw: '$color' } },
+            { type: 'Declaration', name: 'margin', value: { type: 'Lookup', kind: 'var', name: 'gap', raw: '$gap' } },
             { type: 'MixinCall', name: 'normalize', args: [{ value: { type: 'Dimension', number: 0, unit: '', src: '0' } }], path: [], important: false },
             { type: 'Ruleset', rules: [{ type: 'Declaration', name: 'padding' }] }
           ]
@@ -2303,7 +2303,7 @@ describe('SCSS canonical-AST grammar', () => {
             args: [
               { value: { type: 'Keyword', src: 'blue' } },
               { name: 'gap', value: { type: 'Dimension', number: 4, unit: 'px', src: '4px' } },
-              { value: { type: 'Lookup', kind: 'var', name: 'rest', raw: '@rest' }, spread: true }
+              { value: { type: 'Lookup', kind: 'var', name: 'rest', raw: '$rest' }, spread: true }
             ]
           }]
         }
@@ -2349,7 +2349,7 @@ describe('SCSS canonical-AST grammar', () => {
       rules: [{
         type: 'For', binding: { kind: 'single', name: 'tone' },
         iterable: [{ type: 'Keyword', src: 'red' }, { type: 'Keyword', src: 'blue' }],
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'tone', raw: '@tone' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'tone', raw: '$tone' } }] }]
       }]
     });
   });
@@ -2575,7 +2575,7 @@ describe('SCSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'color',
         value: {
           type: 'Reference',
-          base: { type: 'Lookup', kind: 'var', name: 'm', raw: '@m', scope: 'live' },
+          base: { type: 'Lookup', kind: 'var', name: 'm', raw: '$m', scope: 'live' },
           steps: [{ type: 'LookupStep', name: { type: 'Keyword', src: 'a' }, kind: 'member' }],
           raw: '$m[a]'
         }
@@ -2631,7 +2631,7 @@ describe('SCSS canonical-AST grammar', () => {
 
     // `map.get` is the module spelling of `map-get`; one semantics, one tree.
     expect(parse('a { b: map.get($m, k); }').rules[0]).toMatchObject({
-      rules: [{ value: { type: 'Reference', base: { type: 'Lookup', kind: 'var', name: 'm', raw: '@m' }, raw: '$m[k]' } }]
+      rules: [{ value: { type: 'Reference', base: { type: 'Lookup', kind: 'var', name: 'm', raw: '$m' }, raw: '$m[k]' } }]
     });
   });
 
@@ -2688,7 +2688,7 @@ describe('SCSS canonical-AST grammar', () => {
       value: {
         type: 'AnonymousMixin',
         params: [{ name: 'n' }],
-        rules: [{ type: 'Declaration', name: 'result', value: { type: 'Operation', operator: '*', left: { type: 'Lookup', kind: 'var', name: 'n', raw: '@n', scope: 'live' }, right: { type: 'Dimension', number: 2, unit: '', src: '2' }, inMathFunction: false, mathOutsideParens: true }, merge: null, important: false }]
+        rules: [{ type: 'Declaration', name: 'result', value: { type: 'Operation', operator: '*', left: { type: 'Lookup', kind: 'var', name: 'n', raw: '$n', scope: 'live' }, right: { type: 'Dimension', number: 2, unit: '', src: '2' }, inMathFunction: false, mathOutsideParens: true }, merge: null, important: false }]
       }
     });
   });
@@ -2762,6 +2762,45 @@ describe('SCSS @charset inherits the CSS <string> prelude', () => {
       { type: 'AtRuleStatement', name: '@namespace', prelude: { src: 'svg url("https://example.test/svg")' } },
       { type: 'AtRuleStatement', name: '@layer', prelude: { src: 'a.b, c' } }
     ]);
+  });
+
+  it('reads any identifier, a timeline range with its percentage, and an interpolation as a keyframe stop', () => {
+    const source = '@keyframes x { foo { opacity: 0; } 10%, bar { opacity: 0.5; } entry 10%, exit 100% { opacity: 1; } #{$s} { opacity: 1; } }';
+    const cst = parseScssCst(source);
+
+    expect(cst.errors).toHaveLength(0);
+    expect(cst.unconsumedFrom).toBeNull();
+    expect(parse(source).rules[0]).toMatchObject({
+      type: 'AtRuleBlock',
+      name: '@keyframes',
+      rules: [
+        { type: 'Ruleset', selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: 'foo' }] } },
+        {
+          type: 'Ruleset',
+          selector: {
+            type: 'SelectorList',
+            selectors: [{ type: 'SimpleSelector', text: '10%' }, { type: 'SimpleSelector', text: 'bar' }]
+          }
+        },
+        {
+          type: 'Ruleset',
+          selector: {
+            type: 'SelectorList',
+            selectors: [{ type: 'SimpleSelector', text: 'entry 10%' }, { type: 'SimpleSelector', text: 'exit 100%' }]
+          }
+        },
+        {
+          type: 'Ruleset',
+          selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: null, interp: { type: 'Interpolation' } }] }
+        }
+      ]
+    });
+    expect(parse('@keyframes x { to.5%, entry\n  10% { opacity: 1; } }').rules[0]).toMatchObject({
+      rules: [{ selector: { selectors: [{ text: 'to.5%' }, { text: 'entry\n  10%' }] } }]
+    });
+    expect(serialize(parse(`$s: contain 50%; ${source}`)).css).toBe(
+      '@keyframes x {\n  foo {\n    opacity: 0;\n  }\n  10%,\n  bar {\n    opacity: 0.5;\n  }\n  entry 10%,\n  exit 100% {\n    opacity: 1;\n  }\n  contain 50% {\n    opacity: 1;\n  }\n}\n'
+    );
   });
 });
 
@@ -2871,7 +2910,7 @@ describe('CSS if()', () => {
                     type: 'Operation',
                     operator: '>=',
                     left: { type: 'Keyword', src: 'width' },
-                    right: { type: 'Lookup', kind: 'var', name: 'w', raw: '@w', scope: 'live' },
+                    right: { type: 'Lookup', kind: 'var', name: 'w', raw: '$w', scope: 'live' },
                     inMathFunction: false,
                     mathOutsideParens: true
                   }
@@ -2880,7 +2919,7 @@ describe('CSS if()', () => {
               },
               parens: 0
             },
-            right: { g: 'truth', value: { type: 'Lookup', kind: 'var', name: 'a', raw: '@a', scope: 'live' }, parens: 0 },
+            right: { g: 'truth', value: { type: 'Lookup', kind: 'var', name: 'a', raw: '$a', scope: 'live' }, parens: 0 },
             word: 'and',
             gluedAt: -1,
             parens: 0

@@ -278,8 +278,10 @@ describe('V19 one-evaluator projection ratchet', () => {
     expect(occurrences(/writeCollapsedCallableBody/gu)).toBe(0);
     expect(occurrences(/writeNestedCallableBody/gu)).toBe(0);
     expect(occurrences(/mixinCallHomes/gu)).toBe(0);
-    expect(SOURCE).toContain('const aliasWasExcluded = e.excluded.has(alias);');
-    expect(SOURCE).toContain('if (!aliasWasExcluded) {\n            e.excluded.delete(alias);\n          }');
+
+    /* A callee alias chain holds each alias in its frame and releases only the hold it made, so an enclosing hold stays. */
+    expect(SOURCE).toContain('  exclude(e.excluded, alias, frame);\n  try {');
+    expect(SOURCE).toContain('  } finally {\n    release(e.excluded, alias, frame);\n  }');
   });
 
   it('keeps one evaluator for control-flow selection and iteration', () => {

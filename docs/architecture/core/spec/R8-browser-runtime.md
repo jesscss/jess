@@ -130,8 +130,54 @@ or needs JS) to decide what ships in the bundle.
   an expression start. So I think @export brand or @export brand, gap; is what
   I would want"*). It parses in any body (P45); the AST is a `VariableExpose`
   statement holding the names (`nodes.ts`).
-- **`.jess`.** The `.jess` spelling is `@-expose`; the `.jess` grammar does not
-  parse it yet, so `.less → .jess` reports a gap for an `@expose`.
+- **`.jess`.** The `.jess` spelling is `@-expose brand, gap;`, with the dash
+  (A1; owner 2026-11-17: *".jess should have `@-expose`, whilst .less has
+  `@expose` / `@-expose`"*), naming variables declared as `$brand: #c00;`
+  without their `$` (orchestrator ruling 2026-11-17, applying A20): the `$`
+  starts a read, as Less's `@` does, so `.less → .jess` renames only the
+  keyword (`emit-jess.ts`). A bare `@expose` in `.jess` is a generic unknown
+  at-rule. It parses in any body; the declaration form
+  (`@-expose $brand: red;`) and other shapes raise the same
+  `parse/expose-declaration` and `parse/malformed-expose` as Less, spelled for
+  `.jess` (`ExposeDeclarationError` / `MalformedExposeError` in
+  `@jesscss/core/diagnostics`, one class for both dialects). Evaluation is
+  shared: the name is the binding the scoped store holds at the top level (the
+  last top-level declaration), and a live `$brand` read of that declaration is
+  an exposed read. Pinned in
+  `packages/syntax/jess/jess-parser/test/expose-statement.test.ts` and
+  `packages/jess/test/jess-expose-variables.test.ts`, which checks that a
+  converted stylesheet and one written with live reads compile to the CSS and
+  runtime of the Less stylesheet.
+  **A read refers to the variable (ledger A22, owner 2026-11-19).** A read of an
+  exposed variable reads the variable, not the value it holds where the read is
+  written, so every read that reaches it is `var(--name, <the value this read
+  sees>)`. A live read written before a later top-level declaration
+  (`$brand: red; .a { color: $brand; } $brand: blue; @-expose brand;`) is
+  `var(--brand, red)`; one after a reassignment of it (`$brand := blue;` or
+  `::=`, at the top level or in a body) is `var(--brand, blue)`; a computed read
+  takes the same route, its generated property's fallback computed from the
+  value it sees. A Less `@brand` read and a converted `$^brand` read see the
+  last declaration, so their fallback is its value. `set()` / `vars()` set the
+  variable's value, which every read follows, and the runtime's default for it
+  is its final value (`exportFinalDefaults`). Without `set()`, the CSS is what
+  the stylesheet compiles to without the expose, apart from the stand-ins
+  above (the `var()`, and the `calc()` around one in math or for a
+  percentage's ratio, which holds the ratio each read sees). The model is an
+  exported JavaScript `let`: one variable, assigned any number of times. An
+  assignment of the variable is one made in the frame its `@expose` binds in,
+  whatever writes it there (`exposed-assignments.ts` `writeCell` and
+  `writeReassign`, called from `serialize.ts` `activateVariableDeclaration`); a
+  nested `$brand: blue;` declares a new variable, which stays its own value. A
+  read inside the variable's own value (`$size := $($size * 2)`) computes that
+  value and stays plain (`excluding`). A second assignment in the same file
+  warns `eval/expose-reassigned`, once per variable, at that assignment; an
+  importer's override of a variable a file it imports declares does not
+  (orchestrator 2026-11-19).
+  The statement carries its dialect's spelling (`VariableExpose.spelling`), so
+  `eval/expose-not-declared`, `eval/expose-not-top-level`,
+  `eval/expose-conflict` and `eval/expose-key-conflict` name `@-expose` and
+  `$brand` in a `.jess` file; a conflict names each statement in its own
+  file's spelling.
 - **Top level, of any file (R8-6).** An `@expose` exposes when it is
   activated in a frame with no parent: the rendered document's root, which a
   top-level `@import` splices into, or a
@@ -328,7 +374,12 @@ or needs JS) to decide what ships in the bundle.
   alike. Measured in Chrome 156: over `/ 1px`, `--a: 50px` is right on `height`,
   `top`, `blur()`, `z-index` and `opacity`, and `--a: 2em` gives 32, `10vw` 102.
 - **Percentages.** A `%` export is held as its ratio: `@a: 50%` is `--a: 0.5`,
-  its fallback `0.5` too, and every read multiplies it back. A plain read is
+  its fallback `0.5` too, and every read multiplies it back. One read as values
+  of more than one kind (`$r: 10%;` then `$r := 5px;`, ledger A22) is no ratio: it
+  holds each value as written (`var(--r, 10%)`, `var(--r, 5px)`). Which reads see
+  which value is known only once the stylesheet is compiled, so a compile that read
+  one both ways compiles once more holding it as written, keeping the first run's
+  warnings (`mixedReads`, `serialize.ts` `serializeHolding`). A plain read is
   `calc(var(--a, 0.5) * 100%)`; a form reads the number, `@less.unit(@a, px)` being
   `calc(var(--a, 0.5) * 100 * 1px)` and `@less.darken(#c00, @a)`
   `hsl(from #c00 h s clamp(0, l - var(--a, 0.5) * 100, 100))`. The compile folds
@@ -489,6 +540,22 @@ or needs JS) to decide what ships in the bundle.
   export of the scoped class map once slice 5 exists (R8 API direction below).
 
 ## Open — needs the owner
+
+- **One exposed variable holding values of different kinds** (A22). `$r: 10%;
+  … $r: 5px;` or `$gap: 4px; … $gap: 1em;` compile with each read's own value,
+  but the runtime keeps one unit and one ratio contract per variable
+  (`units`, `ratios`), so after `set()` a read of the other kind gets a value
+  of the wrong kind. Should that be `eval/expose-unit-conflict`?
+- **A read of an earlier assignment outside a CSS value** (A22 with A20).
+  `@-expose brand; $brand: red; .a-${brand} { c: d; } $brand: blue;` or a
+  `$if ($n == 1)` over an exposed `$n` before a later assignment: the read is
+  of the exposed variable, so it raises `eval/expose-not-a-value`, which ends
+  the compile with no CSS; before A22 only a read of the last declaration did.
+  Is that error right for these reads, and should it be a diagnostic at its
+  span that lets the compile go on (P45)?
+- **Module configuration and the warning.** A `@-compose … with { $brand: blue; }`
+  value seeds the module's variable without an assignment, so a later
+  `$brand: green;` in the module does not warn `eval/expose-reassigned`.
 
 - **Custom-property values.** `--x: @{brand}` raises: a custom property's
   value is not written as a checked CSS value, though a `var()` is valid there.

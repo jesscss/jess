@@ -21,7 +21,7 @@
  */
 
 import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
-import type { CallArg, CallValue, MixinCall, MixinDefinition, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, MixinCall, MixinDefinition, Param, ValueSlot } from './nodes.js';
 import { any, isLiteralNode, isTypedLiteral, isValueBlock } from './nodes.js';
 import { evalGuard, guardUsesDefault, type GuardEvalDeps, type ValueResolver } from './guard.js';
 import { isMixinReference } from './value-read.js';
@@ -31,11 +31,18 @@ import { isMixinReference } from './value-read.js';
  *  cannot be owned by the mixin module. Re-exported here for existing importers. */
 export type { CallArg, CallValue } from './nodes.js';
 
-/** A selected definition plus the variable bindings its body reads. */
-export interface Selection {
+/**
+ * A selected definition plus the variable bindings its body reads. `F` is the
+ * caller's frame type: `closureFrames` maps each param the call passed a
+ * ruleset it forwarded from one of its own bindings to the frame that binding
+ * values it in, and each param its own ruleset default binds to the
+ * definition frame ({@link closureParams}).
+ */
+export interface Selection<F = never> {
   def: MixinDefinition;
   bindings: Map<string, CallValue> | null;
   boundSourceKeys: readonly CallValue[] | null;
+  closureFrames: ReadonlyMap<string, F> | null;
 }
 
 /** The two legal default() decision passes select incompatible definitions. */
@@ -55,7 +62,29 @@ export type DefaultResolver = (
   v: ValueSlot,
   boundSoFar: Map<string, CallValue>,
   def: MixinDefinition,
+  name: string | undefined
 ) => MaybePromise<CallValue>;
+
+/**
+ * The frame each ruleset a param took as its DEFAULT closes over, by the
+ * bindings it was bound into and then by param name. The default resolver
+ * records it at the point the default is taken ({@link recordDefaultFrame}).
+ */
+export type DefaultFrames<F> = Map<Map<string, CallValue>, Map<string, F>>;
+
+/** Record that param `name` of `bindings` took a ruleset default closing over `frame`. */
+export function recordDefaultFrame<F>(table: DefaultFrames<F> | null, bindings: Map<string, CallValue>, name: string | undefined, frame: F): DefaultFrames<F> {
+  const out = table ?? new Map<Map<string, CallValue>, Map<string, F>>();
+  const frames = out.get(bindings);
+  if (name === undefined) {
+    return out;
+  } else if (frames === undefined) {
+    out.set(bindings, new Map<string, F>().set(name, frame));
+  } else {
+    frames.set(name, frame);
+  }
+  return out;
+}
 
 /**
  * Optional dialect adapter for a source that must retain extra binding-domain
@@ -120,6 +149,56 @@ interface BindState {
   readonly resolveDefault: DefaultResolver | undefined;
   readonly boundSources: BoundSourceResolvers | undefined;
   pi: number;
+}
+
+/**
+ * The frame each ruleset param of `def` closes over. A param bound to an arg the
+ * call `forwarded` a frame for, by `args` index, takes that frame: a named arg
+ * binds its param, and the positional args fill the other fixed params in order,
+ * as {@link bindArgs} binds them. Keyed by param, so one ruleset passed in two
+ * args keeps each arg's frame. A param that took a ruleset default takes the
+ * frame recorded for `bindings` in `defaults` (ledger R16).
+ */
+export function closureParams<F>(
+  def: MixinDefinition,
+  forwarded: { readonly args: readonly CallArg[]; readonly frames: ReadonlyArray<F | undefined> } | null,
+  defaults: DefaultFrames<F> | null,
+  bindings: Map<string, CallValue> | null
+): ReadonlyMap<string, F> | null {
+  const defaulted = bindings === null ? undefined : defaults?.get(bindings);
+  if (forwarded === null) {
+    return defaulted ?? null;
+  }
+  const args = forwarded.args;
+  let named: Map<string, number> | null = null;
+  for (let at = 0; at < args.length; at++) {
+    const name = args[at]!.name;
+    if (name !== undefined) {
+      (named ??= new Map()).set(name, at);
+    }
+  }
+  let out: Map<string, F> | null = null;
+  let positional = 0;
+  for (const p of def.params) {
+    if (p.rest) {
+      break;
+    }
+    let at = p.name === undefined ? undefined : named?.get(p.name);
+    if (at === undefined) {
+      while (positional < args.length && args[positional]!.name !== undefined) {
+        positional++;
+      }
+      at = positional++;
+    }
+    if (p.name === undefined) {
+      continue;
+    }
+    const frame = forwarded.frames[at] ?? defaulted?.get(p.name);
+    if (frame !== undefined) {
+      (out ??= new Map()).set(p.name, frame);
+    }
+  }
+  return out;
 }
 
 export function bindArgs(
@@ -188,7 +267,7 @@ export function bindArgs(
        * scope (`@parameter: @parameterDefault` reads the def-scope
        * `@parameterDefault`, not a same-name caller var) — not the caller frame.
       */
-      argVal = resolveEagerDefault(p.default, bound, def, resolveCaller, resolveDefault);
+      argVal = resolveEagerDefault(p, bound, def, resolveCaller, resolveDefault);
     } else {
       return null; // required slot unfilled
     }
@@ -282,7 +361,7 @@ function bindFixedFrom(st: BindState, from: number): MaybePromise<Map<string, Ca
       argVal = (p.pattern === undefined ? st.boundSources?.resolve(source) : undefined)
         ?? resolveEager(source, st.resolveCaller);
     } else if (p.default !== undefined) {
-      argVal = resolveEagerDefault(p.default, st.bound, st.def, st.resolveCaller, st.resolveDefault);
+      argVal = resolveEagerDefault(p, st.bound, st.def, st.resolveCaller, st.resolveDefault);
     } else {
       return null;
     }
@@ -456,26 +535,25 @@ export function isTypedCallValue(v: CallValue): v is ValueSlot {
 }
 
 /** Eager-resolve a DEFAULT param value with the params-bound-so-far overlay
- * (see `DefaultResolver`). By-reference cases (value block / typed literal)
- * survive exactly as a call arg does; everything else byte-flattens through the
- * default resolver (falling back to the caller resolver when none is supplied). */
+ * (see `DefaultResolver`). A typed literal survives exactly as a call arg does;
+ * everything else, a ruleset included, goes through the default resolver, which
+ * takes it by reference and records the frame it closes over. Without one, a
+ * ruleset binds by reference and the rest resolves in the caller. */
 function resolveEagerDefault(
-  v: ValueSlot,
+  p: Param,
   boundSoFar: Map<string, CallValue>,
   def: MixinDefinition,
   resolveCaller: ValueResolver,
   resolveDefault?: DefaultResolver
 ): MaybePromise<CallValue> {
-  if ('type' in v && isValueBlock(v)) {
-    return v;
-  }
-
+  const v = p.default!;
   if (isTypedCallValue(v)) {
     return v;
   }
-  return resolveDefault
-    ? resolveDefault(v, boundSoFar, def)
-    : mapMaybe(resolveCaller(v), any);
+  if (resolveDefault) {
+    return resolveDefault(v, boundSoFar, def, p.name);
+  }
+  return 'type' in v && isValueBlock(v) ? v : mapMaybe(resolveCaller(v), any);
 }
 
 function valueBytes(v: CallValue): string {
@@ -693,7 +771,8 @@ export function selectDefinitions(
         return matched.map(v => ({
           def: v.def,
           bindings: v.bindings,
-          boundSourceKeys: null
+          boundSourceKeys: null,
+          closureFrames: null
         }));
       });
     });
@@ -730,7 +809,8 @@ export function selectDefinitions(
       const selections = matched.map(v => ({
         def: v.def,
         bindings: v.bindings,
-        boundSourceKeys: keysByOrder![v.order] ?? null
+        boundSourceKeys: keysByOrder![v.order] ?? null,
+        closureFrames: null
       }));
       for (const candidate of matched) {
         keysByOrder![candidate.order] = null;

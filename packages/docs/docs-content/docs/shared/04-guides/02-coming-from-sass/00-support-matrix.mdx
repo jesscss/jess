@@ -54,7 +54,7 @@ Jess spends its complexity budget — not a verdict on Sass's design.
 | `!default` | ✅ | |
 | `!important` on a declaration | ✅ | |
 | `!important` on a variable — `$x: 1px !important` | ❓ | |
-| `!global` | ⏳ | Parses, but currently leaves the outer binding unchanged. |
+| `!global` | ✅ | Reassigns the nearest existing binding, which is the global one unless a local `$x` shadows it. |
 | Nesting | ✅ | |
 | Parent selector `&` | ✅ | `&:hover`, `&.mod`, `& > .b`, `&-suffix`, `&__el`, `&_el`. |
 | `&--modifier` | ❓ | Rejected when written literally; `&--#{$name}` is accepted. CSS reserves the bare `--` name, so whether the literal spelling should be admissible is unresolved. |

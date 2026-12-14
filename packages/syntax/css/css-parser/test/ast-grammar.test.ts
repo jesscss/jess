@@ -6,7 +6,7 @@ import { serialize } from '../../../../core/src/ast/serialize.js';
 import { simpleTokenText } from '../../../../core/src/ast/nodes.js';
 import { cssGrammar } from '../src/grammar.js';
 import { parseCssCst, commentTriviaLabels } from '../src/cst.js';
-import { parse } from '../src/index.js';
+import { parse, parseRecovering } from '../src/index.js';
 import { wptAnbParsing } from './wpt-syntax-vectors.js';
 import { bare } from '../../../../../test/provenance-free.js';
 
@@ -125,6 +125,37 @@ describe('CSS canonical-AST grammar', () => {
         { type: 'Declaration', name: 'color', important: true },
         { type: 'Ruleset' }
       ]
+    });
+  });
+
+  it.each([
+    ['.x { a: selector(1px) { b: c; } }', 'a: selector(1px)', 'b'],
+    ['.x { a:hover selector(1px) { b: c; } }', 'a:hover selector(1px)', 'b'],
+    ['.x { a:b selector(1px), .c { d: e } }', 'a:b selector(1px), .c', 'd'],
+    ['.x { a:b @c { d: e } }', 'a:b @c', 'd']
+  ])('reads %j as a nested rule whose prelude no selector reads, then reports it (P45)', (source, prelude, name) => {
+    const { document, recovered } = parseRecovering(source);
+    expect(recovered.map(error => [error.code, source.slice(error.offset, error.endOffset)])).toEqual([['parse/invalid-rule-prelude', prelude]]);
+    expect(document.rules[0]).toMatchObject({
+      type: 'Ruleset',
+      rules: [{
+        type: 'Ruleset',
+        selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: prelude }] },
+        rules: [{ type: 'Declaration', name }]
+      }]
+    });
+    expect(() => parse(source)).toThrow(expect.objectContaining({ code: 'parse/invalid-rule-prelude' }));
+  });
+
+  it('still reads a glued pseudo before a block as the nested rule\'s selector', () => {
+    const { document, recovered } = parseRecovering('.x { a:hover { b: c } }');
+    expect(recovered).toEqual([]);
+    expect(document.rules[0]).toMatchObject({
+      rules: [{
+        type: 'Ruleset',
+        selector: { selectors: [{ type: 'CompoundSelector', value: [{ text: 'a' }, { text: ':hover' }] }] },
+        rules: [{ type: 'Declaration', name: 'b' }]
+      }]
     });
   });
 
@@ -1573,6 +1604,61 @@ describe('CSS canonical-AST grammar', () => {
           }
         ]
       }]
+    });
+  });
+
+  it('reads any identifier as a keyframe stop, and a timeline range name with its percentage', () => {
+    const source = '@keyframes x { foo { opacity: 0; } 10%, bar { opacity: 0.5; } entry 10%, exit 100% { opacity: 1; } contain 0% { opacity: 1; } }';
+    const cst = parseCssCst(source);
+
+    expect(cst.errors).toHaveLength(0);
+    expect(cst.unconsumedFrom).toBeNull();
+    expect(bare(parse(source))).toEqual(bare(parseAst(source)));
+    expect(parseAst(source).rules[0]).toMatchObject({
+      type: 'AtRuleBlock',
+      name: '@keyframes',
+      rules: [
+        { type: 'Ruleset', selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: 'foo' }] } },
+        {
+          type: 'Ruleset',
+          selector: {
+            type: 'SelectorList',
+            selectors: [{ type: 'SimpleSelector', text: '10%' }, { type: 'SimpleSelector', text: 'bar' }]
+          }
+        },
+        {
+          type: 'Ruleset',
+          selector: {
+            type: 'SelectorList',
+            selectors: [{ type: 'SimpleSelector', text: 'entry 10%' }, { type: 'SimpleSelector', text: 'exit 100%' }]
+          }
+        },
+        { type: 'Ruleset', selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: 'contain 0%' }] } }
+      ]
+    });
+    expect(serialize(parseAst(source))).toEqual({
+      css: '@keyframes x {\n  foo {\n    opacity: 0;\n  }\n  10%,\n  bar {\n    opacity: 0.5;\n  }\n  entry 10%,\n  exit 100% {\n    opacity: 1;\n  }\n  contain 0% {\n    opacity: 1;\n  }\n}\n'
+    });
+  });
+
+  it('keeps a two-token keyframe stop as the author wrote it, with no separator made up', () => {
+    const source = '@keyframes x { to.5% { opacity: 0; } entry\n  10% /* c */ , exit 100% { opacity: 1; } }';
+    const cst = parseCssCst(source);
+
+    expect(cst.errors).toHaveLength(0);
+    expect(cst.unconsumedFrom).toBeNull();
+    expect(bare(parse(source))).toEqual(bare(parseAst(source)));
+    expect(parseAst(source).rules[0]).toMatchObject({
+      rules: [
+        { type: 'Ruleset', selector: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: 'to.5%' }] } },
+        {
+          type: 'Ruleset',
+          selector: {
+            type: 'SelectorList',
+            selectors: [{ type: 'SimpleSelector', text: 'entry\n  10%' }, { type: 'SimpleSelector', text: 'exit 100%' }]
+          }
+        }
+      ]
     });
   });
 

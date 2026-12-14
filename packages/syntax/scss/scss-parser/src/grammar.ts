@@ -23,9 +23,9 @@ import { cssSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { NO_SPAN, anonymousMixin, any, asScssAtRoot, generalEnclosedGroup, ifTestCall, styleFeature, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, any, asScssAtRoot, generalEnclosedGroup, ifTestCall, styleFeature, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Token, AnonymousMixin, AtRuleBlock, AtRuleStatement, Block, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, GuardNode, If, IfBranch, IfValue, Interpolation, Keyword, List, Lookup, MixinCall, MixinDefinition, ModuleImport, NthArgument, UnknownAtRuleBlock, Param, Quoted, Reference, SelectorBranch, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, Url, ValueNode, ValueSlot, VariableDeclaration, While } from '@jesscss/core/ast';
-import { RulePreludeRest as PreludeRest, ruleFromPrelude, unreadablePseudo, writtenAt } from './grammar-rule-prelude.js';
+import { ruleFromPrelude, unreadablePseudo, writtenAt } from './grammar-rule-prelude.js';
 import { functionalPseudoFrom, nthPseudoFrom, pseudoArgumentFrom } from './grammar-pseudo.js';
 import { conditionWord, gluedTerm, emptyParenList, keepsGroup, parenValue, enterCalculation, leaveCalculation, controlBlockStatements, contentArgRaw, enterIfTest, isIfTest, leaveIfTest, leadingSeparatorValue, scssFoldOperation, mathOperatorFact, interpolationFromTemplateChildren, isCollection, isCollectionEntry, isScssDeclaration, isScriptModulePath, scssImportStatementFrom, isScssValuePair, isScssValue, isScssValueSlotValue, joinSourceText, joinTokenValue, mapKeyValue, scssOptionalValue, reduceScssCall, scssCallArgument, scssValueTail, gluedRun, requireForBinding, requireGuardNode, requireInterpolation, requireKeyword, requireScssCallArg, requireSelectorList, requireStatementList, requireString, requireToken, requireValue, requireValueSlot, scssCombinatorText, scssConditionSource, scssNegation, scssPseudoName, scssRelativeCombinator, scssTruth, statementChildren, statements, staticQuoted, appendCustomValueParts, customValueFromChildren, queryFunctionContents } from './grammar-helpers.js';
 import { RETURN_DIRECTIVE, directivePrelude, lowerFunctionReturns } from './grammar-return.js';
@@ -251,10 +251,8 @@ type ScssSharedSyntax = {
   Percentage: Combinator<string>;
 
   /*
-   * Converged to the CSS base (inherited via compose): same node type
-   * SimpleSelector over a byte-identical `keyframeEndpoint` recognizer and
-   * `g.Percentage`; the reducer differed only requireToken().value vs
-   * tokenText(). SCSS's copy was additionally misnamed `KeyframeSelector`.
+   * Inherited from the CSS base: one keyframe stop, a SimpleSelector. SCSS adds
+   * its interpolated stop in `KeyframeBlock`, not here.
    */
   keyframeSelector: Combinator<SimpleSelector>;
 
@@ -717,7 +715,8 @@ const scssFactory = (g: ScssInputRules) => {
     scssVarSigilName,
     children => variableReference(
       requireToken(children[1]).value,
-      'live'
+      'live',
+      `$${requireToken(children[1]).value}`
     )
   );
 
@@ -2013,14 +2012,18 @@ const scssFactory = (g: ScssInputRules) => {
       optional(literal(';'))
     ),
     (children) => {
-      const modifier = children.find((child): child is { readonly value: string } =>
-        typeof child === 'object' && child !== null && 'value' in child
-        && typeof child.value === 'string'
-        && (child.value === '!default' || child.value === '!global'));
-      const write = modifier?.value === '!default'
-        ? { mode: 'if-absent' as const, scope: 'scoped' as const }
-        : modifier?.value === '!global'
-          ? { mode: 'reassign' as const, scope: 'scoped' as const }
+      /* The modifier is the slot after the value (absent: `null`, or `undefined` at
+       * the end of input); a quoted `"!global"` is the value. */
+      const modifier = children[4] === null || children[4] === undefined ? null : requireToken(children[4]).value;
+
+      /* `!default` tests the live binding as of its own line (`$foo?:`), so a
+       * later assignment does not make it a no-op (R6 §D.4a). `!global` is `:=` on
+       * the reference as written (ledger R6), so it reassigns the live binding the
+       * SCSS `$a` reads see. */
+      const write = modifier === '!default'
+        ? { mode: 'if-absent' as const, scope: 'live' as const }
+        : modifier === '!global'
+          ? { mode: 'reassign' as const, scope: 'live' as const }
           : { mode: 'declare' as const };
       return variableDeclaration(
         requireToken(children[1]).value,
@@ -3017,7 +3020,8 @@ const scssFactory = (g: ScssInputRules) => {
       return reference(
         variableReference(
           'content',
-          'live'
+          'live',
+          '$content'
         ),
         [referenceCall(args)],
         `$content(${args.map(arg => contentArgRaw(arg)).join(', ')})`
@@ -4794,16 +4798,27 @@ const scssFactory = (g: ScssInputRules) => {
   );
 
   /*
+   * A keyframe stop: the CSS `keyframeSelector`, or an interpolated simple
+   * selector naming one (`#{$step}`), the same typed interpolation a selector
+   * compound reads. The CSS arm leads, and `#{` cannot start a CSS stop, so a
+   * stop that opens with an interpolation reaches the second arm.
+   *
+   * Known gap: a stop whose identifier comes BEFORE an interpolation
+   * (`foo#{$s}`, `foo-#{$s}`) does not parse. The CSS arm commits on `foo`, and
+   * the `#{` after it then fails the keyframe block.
+   */
+  const keyframeStop = choice(g.keyframeSelector, g.InterpolatedSimple);
+
+  /*
    * Keyframes already fit the canonical AtRuleBlock + Ruleset model: the at-rule
-   * name/prelude and every descriptor block remain structured.  Keep this
-   * deliberately static at the header and selector boundary; interpolated
-   * keyframe names/selectors need typed selector interpolation rather than raw
+   * name/prelude and every descriptor block remain structured.  The header stays
+   * static; an interpolated header needs typed interpolation rather than raw
    * text capture.
    */
   const KeyframeBlock = node<Ruleset>(
     'KeyframeBlock',
     sequence(
-      g.keyframeSelector,
+      keyframeStop,
 
       /*
        * Comments are valid selector-list delimiters.  Keep them as grammar
@@ -4814,7 +4829,7 @@ const scssFactory = (g: ScssInputRules) => {
         many(g.Comment),
         literal(','),
         many(g.Comment),
-        g.keyframeSelector
+        keyframeStop
       )),
       many(g.Comment),
       literal('{'),

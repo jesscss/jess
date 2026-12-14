@@ -163,7 +163,10 @@ function boundKinds(slots: FormChannels['slots'], parameters: readonly (number |
   });
 }
 
+/** Bind a form's parameter cell to what this call passed. Each call rebinds the cell in place, so it stands outside binding order (`binding-order.ts`) and keeps no read of the call before. */
 function bindSlot(cell: BindingCell, value: FormSlot | undefined, slot: number, compress: boolean): void {
+  cell.at = 0;
+  cell.read = null;
   if (typeof value === 'string') {
     cell.value = keyword(value);
     cell.evaluated = null;
@@ -214,7 +217,7 @@ function evalForm(form: FormActivation, call: FormCall, lanes: FormLane, format:
 /**
  * A function defined by a CSS form. `form` picks the form and its arguments
  * from the bound parameters, or gives the colour when the form cannot compute it
- * (`contrast-color()`'s algorithm is the browser's). A parameter takes what only the browser knows when
+ (`contrast(C, D, L)` over a known colour). A parameter takes what only the browser knows when
  * its type includes `FunctionCall`; any other reads a call as it always has.
  *
  * `filter`: the name is also a CSS filter function, so one argument of a number

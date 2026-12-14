@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import type { Plugin } from 'vite';
 import { resolve, dirname } from 'path';
 import { existsSync } from 'fs';
 import { execFileSync } from 'child_process';
@@ -8,6 +9,45 @@ import parseman from 'parseman/plugin';
 import { workspaceSrcAliases } from './scripts/workspace-src-aliases.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Runs tests with native ESM error semantics for module exports.
+ *
+ * Vite's module runner turns each export into a getter `try { return x } catch {}`,
+ * and a re-export (`export { x } from './y.js'`) into a getter that reads the
+ * other module's getter. When the JS stack runs out inside that nested read, the
+ * `RangeError` is swallowed and the import evaluates to `undefined`, so the caller
+ * fails with `TypeError: undefined is not a function`. Native ESM has no such
+ * frame, so the error reaches the code that handles it. The mixin runaway
+ * backstop (`packages/core/src/ast/mixin-recursion.ts`) relies on that, and under
+ * vitest it failed at about 3% of starting stack depths.
+ *
+ * This drops the `try`/`catch` from each generated export line. It throws if a
+ * Vite upgrade changes that line so the rewrite no longer applies, rather than
+ * silently letting the errors be swallowed again.
+ */
+function nativeExportErrors(): Plugin {
+  const exportLine = /^.*__vite_ssr_export.*$/gm;
+  const swallow = /try \{ return (.*?) \} catch \{\}/g;
+  return {
+    name: 'jess:native-export-errors',
+    configureServer(server) {
+      for (const env of Object.values(server.environments)) {
+        const transformRequest = env.transformRequest.bind(env);
+        env.transformRequest = async (url) => {
+          const result = await transformRequest(url);
+          if (result?.code.includes('__vite_ssr_export') === true) {
+            result.code = result.code.replace(exportLine, line => line.replace(swallow, 'return $1'));
+            if (/^.*__vite_ssr_export.*catch \{\}/m.test(result.code)) {
+              throw new Error(`nativeExportErrors (vitest.config.ts) did not rewrite an export getter in ${url}; update it for this Vite version`);
+            }
+          }
+          return result;
+        };
+      }
+    }
+  };
+}
 
 /**
  * Resolve the Less.js `@less/test-data` corpus once at config load. The workspace
@@ -35,6 +75,7 @@ export default defineConfig({
      * time. No-op for files without the macro attribute, so it's safe globally.
      */
     parseman.vite({}),
+    nativeExportErrors(),
 
     /*
      * Circular-import detection is a CI/pre-push guardrail, not a per-run need:

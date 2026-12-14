@@ -179,9 +179,10 @@ restating the dialect name in every local production.
 Focused parser/eval error work also moved: `all-less-error.test.ts` now passes
 with **95 / 95**: 94 corpus checks plus a timeout sentinel proving hangs are
 harness failures, not expected-error evidence. Recursive variable/property
-fixtures are no longer skipped: unproductive cycles now throw
-`eval/recursive-reference`, while same-name references that can make progress
-to another in-scope definition remain legal. The duplicate unhandled
+fixtures are no longer skipped. A declaration is excluded from its own lookup,
+so a cycle ends when the walk finds no earlier binding, and that read throws
+`resolve/name-not-found`; a same-name read that reaches an earlier definition
+stays legal. The duplicate unhandled
 `plugin/function-threw` rejection channel remains closed. Unit arithmetic errors
 now report `eval/invalid-unit-arithmetic` instead of leaking as
 `internal/unknown`, with public-route tests covering mixed-unit

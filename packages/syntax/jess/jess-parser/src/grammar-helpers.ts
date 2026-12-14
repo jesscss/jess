@@ -22,7 +22,7 @@
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import { LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
 import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError, type JessRecoveredError } from './parse-error.js';
-import { NO_SPAN, adoptForgivenSelectorItems, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, interpolationFromTemplateChildren as interpolationFromTemplateChildrenIn, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { NO_SPAN, adoptForgivenSelectorItems, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, interpolationFromTemplateChildren as interpolationFromTemplateChildrenIn, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
 
 type ExpressionFact = { readonly value: ValueNode; readonly src: string };
@@ -338,38 +338,25 @@ function declarationMemberReferenceFromVariableBase(
   );
 }
 
+function liveVariable(name: string, span?: { readonly start: number; readonly end: number }): Lookup {
+  const ref = variableReference(name, 'live', `$${name}`);
+  return span ? withSourceSpan(ref, span) : ref;
+}
+
 function interpolationFromChildren(
   children: readonly unknown[],
   span?: { readonly start: number; readonly end: number }
 ): Interpolation {
   const first = requireToken(children[1]).value;
   if (first === '$') {
-    const ref = variableReference(
-      requireToken(children[2]).value,
-      'live'
-    );
-    if (span) {
-      withSourceSpan(
-        ref,
-        span
-      );
-    }
+    const ref = liveVariable(requireToken(children[2]).value, span);
     return interpolation([{ ref: variableReference(
       ref,
       'live'
     ), unquote: true }]);
   }
   if (children.length === 3) {
-    const ref = variableReference(
-      first,
-      'live'
-    );
-    if (span) {
-      withSourceSpan(
-        ref,
-        span
-      );
-    }
+    const ref = liveVariable(first, span);
     return interpolation([{ ref, unquote: true }]);
   }
   const text = first === '"' || first === '\'' ? requireToken(children[2]).value : first;
@@ -395,30 +382,12 @@ function dollarBraceInterpolation(
   span?: { readonly start: number; readonly end: number }
 ): Interpolation {
   if (requireToken(children[1]).value !== '[') {
-    const ref = variableReference(
-      requireToken(children[1]).value,
-      'live'
-    );
-    if (span) {
-      withSourceSpan(
-        ref,
-        span
-      );
-    }
+    const ref = liveVariable(requireToken(children[1]).value, span);
     return interpolation([{ ref, unquote: true }]);
   }
   const head = requireToken(children[2]).value;
   if (head === '$') {
-    const named = variableReference(
-      requireToken(children[3]).value,
-      'live'
-    );
-    if (span) {
-      withSourceSpan(
-        named,
-        span
-      );
-    }
+    const named = liveVariable(requireToken(children[3]).value, span);
     return interpolation([{ ref: variableReference(
       named,
       'live'
@@ -616,7 +585,7 @@ function requireStatements(children: readonly unknown[]): Statement[] {
   const statements: Statement[] = [];
   for (const child of children) {
     /* The guards gate on distinct types; the statements a body holds most are tried first. */
-    if (!isJessDeclaration(child) && !isRuleset(child) && !isVarDeclaration(child) && !isMixinCall(child) && !isMixinDefinition(child) && !isApply(child) && !isReference(child) && !isFor(child) && !isIf(child) && !isWhile(child) && !isStyleImport(child) && !isModuleImport(child) && !isAtRuleBlock(child) && !isAtRuleStatement(child) && !isUnknownAtRuleBlock(child)) {
+    if (!isJessDeclaration(child) && !isRuleset(child) && !isVarDeclaration(child) && !isMixinCall(child) && !isMixinDefinition(child) && !isApply(child) && !isReference(child) && !isFor(child) && !isIf(child) && !isWhile(child) && !isStyleImport(child) && !isModuleImport(child) && !isAtRuleBlock(child) && !isAtRuleStatement(child) && !isUnknownAtRuleBlock(child) && !isVariableExpose(child)) {
       throw new TypeError('Jess grammar produced a non-statement child.');
     }
     statements.push(child);
@@ -1308,6 +1277,7 @@ export {
   declarationMemberReferenceFromVariableBase,
   interpolationFromChildren,
   dollarBraceInterpolation,
+  liveVariable,
   referenceArgSource,
   tokenSource,
   sourceFromState,

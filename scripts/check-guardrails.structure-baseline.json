@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9220
+    "statements": 9083
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -70,10 +70,10 @@
     "statements": 52
   },
   "packages/core/src/ast/serialize.ts#evalTyped": {
-    "statements": 72
+    "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 145
+    "statements": 140
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -82,7 +82,7 @@
     "statements": 47
   },
   "packages/core/src/ast/serialize.ts#resolveReferenceResult": {
-    "statements": 211
+    "statements": 173
   },
   "packages/core/src/ast/serialize.ts#snapshotPreparedMixinValue": {
     "params": 7
@@ -150,8 +150,8 @@
   "packages/core/src/ast/serialize.ts#planImportedFacts.visit.visitImport": {
     "statements": 86
   },
-  "packages/core/src/ast/serialize.ts#serialize": {
-    "statements": 56
+  "packages/core/src/ast/serialize.ts#serializeHolding": {
+    "statements": 55
   },
   "packages/core/src/ast/serialize.ts#emitDocumentStatements": {
     "statements": 186
@@ -172,7 +172,7 @@
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#flattenWithHeader": {
-    "statements": 68,
+    "statements": 62,
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#walkBody": {
@@ -182,14 +182,8 @@
     "statements": 233
   },
   "packages/core/src/ast/serialize.ts#expandCall": {
-    "statements": 78,
+    "statements": 49,
     "params": 6
-  },
-  "packages/core/src/ast/serialize.ts#expandCall.runDispatch": {
-    "statements": 66
-  },
-  "packages/core/src/ast/serialize.ts#expandCall.runDispatch.run": {
-    "statements": 48
   },
   "packages/core/src/ast/serialize.ts#referenceCallFrame": {
     "params": 6
@@ -198,7 +192,7 @@
     "statements": 52
   },
   "packages/core/src/ast/serialize.ts#dispatch": {
-    "statements": 72,
+    "statements": 67,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#pushTypedSpread": {
@@ -227,7 +221,7 @@
     "params": 8
   },
   "packages/core/src/ast/serialize.ts#emitLeafOwned": {
-    "statements": 64
+    "statements": 63
   },
   "packages/core/src/ast/serialize.ts#emitImportPrelude": {
     "params": 6
@@ -243,7 +237,7 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#evalQueryPreludeParts": {
-    "statements": 63
+    "statements": 61
   },
   "packages/core/src/ast/serialize.ts#expandAtRuleBlock": {
     "params": 6
@@ -255,11 +249,11 @@
     "statements": 76
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody": {
-    "statements": 284,
+    "statements": 283,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody.run": {
-    "statements": 228
+    "statements": 227
   },
   "packages/core/src/ast/serialize.ts#openBlock": {
     "params": 12
@@ -363,15 +357,15 @@
     "statements": 49
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts": {
-    "statements": 1196
+    "statements": 1193
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts#callWithLayout": {
     "params": 6
   },
-  "packages/syntax/less/less-parser/src/grammar-helpers.ts#functionCallFromChildren": {
+  "packages/syntax/less/less-parser/src/grammar-helpers.ts#valueCallFromChildren": {
     "params": 6
   },
-  "packages/syntax/less/less-parser/src/grammar-helpers.ts#argumentFunctionFromChildren": {
+  "packages/syntax/less/less-parser/src/grammar-helpers.ts#statementCallFromChildren": {
     "params": 6
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts#mathRunFrom": {

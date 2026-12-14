@@ -29,14 +29,14 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, unknownAtRuleBlock, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment } from '@jesscss/core/ast';
-import type { ForgivingSelectorRest as ForgivingRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, If, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
+import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, unknownAtRuleBlock, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
-import { LessBareVariableInterpolationError, LessDynamicCharsetError, LessExposeDeclarationError, LessMalformedExposeError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
+import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
+import { LESS_EXPOSE, LessBareVariableInterpolationError, LessDynamicCharsetError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
   appendInterpolationLiteral,
   atRulePreludeFrom,
-  argumentFunctionFromChildren,
   combinatorTailReducer,
   selectorBranchFactFrom,
   queryListHasImportCondition,
@@ -53,7 +53,6 @@ import {
   isLessGuardOperand,
   mixinGuardTermFrom,
   requireGuardTerm,
-  functionCallFromChildren,
   functionNameFromOpener,
   hasRulesetTerminator,
   enclosedFrom,
@@ -61,7 +60,6 @@ import {
   interpolationPartsFrom,
   isAny,
   isExtendTargetListFact,
-  isFunctionCall,
   isFunctionConditionFact,
   isInterp,
   isInterpolationFact,
@@ -92,7 +90,8 @@ import {
   lessParenFrom,
   parenLogicalFrom,
   requireMathOperand,
-  lowerLogicalCallStatement,
+  statementCallFromChildren,
+  valueCallFromChildren,
   mixinArgumentsFromChildren,
   mixinCallArgsFromInterior,
   mixinCallFromSelectorBranch,
@@ -148,6 +147,7 @@ import {
   variableNameText,
   variableValueSlot
 } from './grammar-helpers.js';
+import { declarationOrRuleFrom, declarationPreludeBlockFrom, type DeclarationPreludeBlock as DeclarationPreludeBlockFact } from './declaration-prelude.js';
 import { capturedPseudoFrom, selectorCaptureFrom } from './selector-capture.js';
 import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
 import { operatorRun, runOperand } from './delim-runs.js';
@@ -207,7 +207,6 @@ type LessRules = {
   PropertyInterpolation: Combinator<InterpolationFact>;
   Interpolation: Combinator<InterpolationFact>;
   AtRuleInterpolation: Combinator<Interpolation>;
-  InterpolationAccessor: Combinator<InterpolationAccessorFact>;
   ReferenceTail: Combinator<ReferenceTailFact>;
   InterpolatedValue: Combinator<Interpolation>;
   InterpolatedProperty: Combinator<Interpolation>;
@@ -224,7 +223,6 @@ type LessRules = {
   FunctionConditionOperand: Combinator<LessGuardOperand | ValueNode>;
   FunctionConditionParen: Combinator<FunctionConditionFact>;
   Call: Combinator<ValueNode>;
-  CallArgumentFunction: Combinator<FunctionCall>;
   FormatFunction: Combinator<ValueNode>;
   CallArgumentValue: Combinator<MixinCallArgument['value']>;
   FunctionStatement: Combinator<Statement | string>;
@@ -255,12 +253,14 @@ type LessRules = {
   VarFunction: Combinator<ValueNode>;
   CustomDeclaration: Combinator<Declaration>;
   Declaration: Combinator<Declaration>;
+  DeclarationPreludeBlock: Combinator<DeclarationPreludeBlockFact>;
   ClassIdStatement: Combinator<Statement>;
   MixinArguments: Combinator<MixinArgumentsFact>;
   MixinInterior: Combinator<MixinInteriorFact>;
   ClassIdSelectorPrefix: Combinator<SelectorBranchFact>;
   SelectorBranchTail: Combinator<SelectorBranchFact>;
   FlatMixinCall: Combinator<MixinCall>;
+  MixinCallArgument: Combinator<Reference>;
   NamespacedMixinCall: Combinator<MixinCall>;
   MixinCallValue: Combinator<MixinCall>;
   MixinReference: Combinator<ValueNode>;
@@ -281,7 +281,6 @@ type LessRules = {
   BodyStatement: Combinator<Statement | string | [null, Reference] | [null, Ruleset]>;
   EachCallback: Combinator<LessEachCallback>;
   EachFunctionStatement: Combinator<For>;
-  IfFunctionStatement: Combinator<FunctionCall | If>;
   SupportsValue: Combinator<ValueNode>;
   SupportsFeature: Combinator<ValueNode>;
   EnclosedContent: Combinator<Interpolation>;
@@ -396,6 +395,8 @@ type LessRules = {
 type LessInputRules = LessRules & typeof lessSyntax;
 
 type SharedSyntax = {
+  // Inherited from the CSS base: what is left of a rule's prelude when no selector reads the current token.
+  RulePreludeRest: Combinator<RulePreludeRest>;
   // Inherited from the CSS base: the `!important` priority marker, read by VariableValue, MixinCallValue and MixinReferenceImportant.
   Important: Combinator<unknown>;
   // Inherited from the CSS base: a `[…]` simple block in a value (grid line names), over Less's ValueList.
@@ -456,9 +457,10 @@ type SharedSyntax = {
   MediaTestBody: Combinator<unknown>;
   StyleTestBody: Combinator<unknown>;
   SupportsTestBody: Combinator<unknown>;
-  // Converged to the CSS base (inherited via compose): same node type
-  // SimpleSelector, byte-identical keyframeEndpoint, g.Percentage resolves to
-  // the CSS base; reducer differs only requireToken().value vs sourceText().
+  /*
+   * Inherited from the CSS base: one keyframe stop, a SimpleSelector. Less adds
+   * its interpolated stop in `KeyframeBlock`, not here.
+   */
   keyframeSelector: Combinator<SimpleSelector>;
   // Converged to the CSS base (inherited via compose): same token rule
   // token(noTrivia(sequence(<number>, '%'))), used only by keyframeSelector.
@@ -1109,61 +1111,86 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(literal('$'), g.LessIdentifier)),
     (children, _fields, span) => withSourceSpan(propertyReference(requireToken(children[1]).value), span)
   );
+  /**
+   * `[]`: the final declaration of a namespace/mixin result, lowered to the
+   * established negative-one index contract (the Reference evaluator applies a
+   * negative index from the end of its declaration map).
+   */
+  const InterpolationLastAccessor = node(
+    'InterpolationLastAccessor',
+    noTrivia(literal('[]')),
+    (): InterpolationAccessorFact => ({ key: -1, keyKind: 'index', src: '-1' })
+  );
+  /** `[0]` after its `[`: a positional index (ledger P15). */
+  const InterpolationIndexAccessor = node(
+    'InterpolationIndexAccessor',
+    noTrivia(sequence(routed(), g.InterpolationIndex, literal(']'))),
+    (children): InterpolationAccessorFact => {
+      const text = requireToken(children[1]).value;
+      return { key: Number(text), keyKind: 'index', src: text };
+    }
+  );
+  /**
+   * `[$@name]` after its `[`: a property-map key selected by the VALUE of
+   * `@name` (`#namespace[$@prop-name]`). The indirection and the property
+   * namespace both stay explicit: the resolver evaluates the key, then
+   * `keyKind: 'prop'` selects the declaration-member map.
+   */
+  const InterpolationPropertyVariableAccessor = node(
+    'InterpolationPropertyVariableAccessor',
+    noTrivia(sequence(routed(), literal('$'), g.VariableReference, literal(']'))),
+    (children): InterpolationAccessorFact => {
+      const key = requireValueNode(children[2]);
+      if (!isVarRef(key)) {
+        throw new TypeError('Less property-variable map key must retain its variable reference.');
+      }
+      return { key, keyKind: 'prop', src: `$@${key.name}` };
+    }
+  );
+  /** `[@@name]`, `[@name]`, `[$name]` or `[name]` after its `[`: a member key. */
+  const InterpolationReferenceAccessor = node(
+    'InterpolationReferenceAccessor',
+    noTrivia(sequence(
+      routed(),
+      choice(g.IndirectVariableReference, g.VariableReference, g.PropertyReference, g.InterpolationKey),
+      literal(']')
+    )),
+    (children): InterpolationAccessorFact => {
+      const key = children[1];
+      if (isVarIndirect(key)) {
+        const nameRef = key.name;
+        if (!isVarRef(nameRef)) {
+          throw new TypeError('Less indirect map key must retain its variable reference.');
+        }
+        return { key, keyKind: 'var', src: `@@${nameRef.name}` };
+      }
+      if (isVarRef(key)) {
+        return { key: key.name, keyKind: 'var', src: `@${key.name}` };
+      }
+      if (isPropRef(key)) {
+        return { key, keyKind: 'prop', src: key.raw };
+      }
+      const text = requireToken(key).value;
+      return { key: keyword(text), keyKind: 'prop', src: text };
+    }
+  );
+  // The keyed arms after a routed `[`: the one definition both the accessor
+  // below and the namespace chain's committed route (`ReferenceTailFromDelimiter`) read.
+  const keyedAccessor = choice(
+    InterpolationIndexAccessor,
+    InterpolationPropertyVariableAccessor,
+    InterpolationReferenceAccessor
+  );
+  /**
+   * An interpolation's (`@{name[key]}`) or variable chain's (`@map[key]`)
+   * accessor. A `[` is read once and the key picks the arm; if none does
+   * (`"@{m[ k ]}"`), it fails without committing. `#ns[key]` shares only
+   * `keyedAccessor`, via `ReferenceTailFromDelimiter`. Glued: `@map[ k ]` is
+   * no accessor.
+   */
   const InterpolationAccessor = choice(
-    // Less `[]` selects the final declaration of a namespace/mixin result.
-    // Lower it directly to the established negative-one index contract; the
-    // existing Reference evaluator already applies negative indexes from the
-    // end of its typed declaration map.
-    node(
-      'InterpolationLastAccessor',
-      noTrivia(literal('[]')),
-      (): InterpolationAccessorFact => ({ key: -1, keyKind: 'index', src: '-1' })
-    ),
-    node(
-      'InterpolationIndexAccessor',
-      noTrivia(sequence(literal('['), g.InterpolationIndex, literal(']'))),
-      (children): InterpolationAccessorFact => {
-        const text = requireToken(children[1]).value;
-        return { key: Number(text), keyKind: 'index', src: text };
-      }
-    ),
-    // `$@name` is a property-map key selected by the VALUE of `@name`, e.g.
-    // `#namespace[$@prop-name]`. Keep both the indirection and the property
-    // namespace explicit: the existing resolver evaluates this key, then uses
-    // `keyKind: 'prop'` to select the declaration-member map.
-    node(
-      'InterpolationPropertyVariableAccessor',
-      noTrivia(sequence(literal('['), literal('$'), g.VariableReference, literal(']'))),
-      (children): InterpolationAccessorFact => {
-        const key = requireValueNode(children[2]);
-        if (!isVarRef(key)) {
-          throw new TypeError('Less property-variable map key must retain its variable reference.');
-        }
-        return { key, keyKind: 'prop', src: `$@${key.name}` };
-      }
-    ),
-    node(
-      'InterpolationReferenceAccessor',
-      noTrivia(sequence(literal('['), choice(g.IndirectVariableReference, g.VariableReference, g.PropertyReference, g.InterpolationKey), literal(']'))),
-      (children): InterpolationAccessorFact => {
-        const key = children[1];
-        if (isVarIndirect(key)) {
-          const nameRef = key.name;
-          if (!isVarRef(nameRef)) {
-            throw new TypeError('Less indirect map key must retain its variable reference.');
-          }
-          return { key, keyKind: 'var', src: `@@${nameRef.name}` };
-        }
-        if (isVarRef(key)) {
-          return { key, keyKind: 'var', src: `@${key.name}` };
-        }
-        if (isPropRef(key)) {
-          return { key, keyKind: 'prop', src: key.raw };
-        }
-        const text = requireToken(key).value;
-        return { key: keyword(text), keyKind: 'prop', src: text };
-      }
-    )
+    InterpolationLastAccessor,
+    dispatch(literal('['), otherwise(keyedAccessor, { commit: false }))
   );
   // Left-factored `@`+name so the ubiquitous plain `@var` is parsed ONCE: the
   // accessor tails are optional, so a bare variable reference no longer parses
@@ -1200,13 +1227,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      noTrivia(sequence(literal('@{'), lessVariableName, many(g.InterpolationAccessor), literal('}')))
+      noTrivia(sequence(literal('@{'), lessVariableName, many(InterpolationAccessor), literal('}')))
     ),
     (children, _fields, span) => interpolationFactFromChildren(children, span)
   );
   const PropertyInterpolation = node(
     'PropertyInterpolation',
-    noTrivia(sequence(literal('${'), g.InterpolationHead, many(g.InterpolationAccessor), literal('}'))),
+    noTrivia(sequence(literal('${'), g.InterpolationHead, many(InterpolationAccessor), literal('}'))),
     (children, _fields, span) => interpolationFactFromChildren(children, span)
   );
   const Interpolation = node(
@@ -1529,17 +1556,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       closeAmbientFunctions(state);
       const declaration = fields?.declaration === undefined ? undefined : requireField(fields, 'declaration').value;
       if (isVarDeclaration(declaration)) {
-        reportRecovered(new LessExposeDeclarationError(span.start, span.end, declaration.name), state);
+        reportRecovered(new ExposeDeclarationError(span.start, span.end, declaration.name, LESS_EXPOSE, declaration), state);
         return declaration;
       }
       const names = fields?.name === undefined
         ? []
         : requireFields(fields, 'name').map(name => withSourceSpan(exposedName(requireSupportedVariableName(name.value, name.span.start, name.span.end)), name.span));
       const rest = fields?.rest === undefined ? null : requireField(fields, 'rest').value;
+      const exposed = withSourceSpan(variableExpose(names, LESS_EXPOSE), span);
       if (names.length === 0 || rest !== null || fields?.block !== undefined) {
-        reportRecovered(new LessMalformedExposeError(span.start, span.end), state);
+        reportRecovered(new MalformedExposeError(span.start, span.end, LESS_EXPOSE, exposed), state);
       }
-      return withSourceSpan(variableExpose(names), span);
+      return exposed;
     }
   );
   /** The two Less spellings share one case-insensitive, identifier-bounded terminal. */
@@ -2026,7 +2054,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.FunctionKeywordArgument,
       g.FunctionScalarArgument,
       conditionArgumentValue,
-      g.FunctionCondition
+      g.FunctionCondition,
+      g.MixinCallArgument
     ),
     (children) => {
       const named = children.find(isLessCallArg);
@@ -2064,6 +2093,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.DoubledQuoteArgument,
     g.ValueBlock,
     g.FunctionArgument
+  );
+  /** A mixin call as a whole call argument (`foo(.m())`), kept as a reference to it (P37); last, after `#fff` / `.5px`. */
+  // TODO(jess#707): carry the called `MixinCall` itself once `FunctionCall.args` admits it; this zero-step reference reads as uncalled.
+  const MixinCallArgument = node(
+    'MixinReference',
+    g.MixinCallValue,
+    (children, _fields, span, _rawChildren, _triviaLog, state) => {
+      const call = children.find(isMixinCall);
+      if (call === undefined) {
+        throw new TypeError('Less mixin-call argument lost its call.');
+      }
+      return withSourceSpan(referenceWithTails(call, authoredSource(span, state, 'A mixin-call argument'), []), span);
+    }
   );
   // CSS's `functionArgumentGap` slot. The gap runs with trivia cleared, so it reads
   // whitespace and block comments as the padding it keeps, and a `//` line comment,
@@ -2105,31 +2147,21 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.InterpolatedValueStart,
     literal('(')
   )));
+  /*
+   * A routed call's arguments and `)`: the one argument reader of a Less call,
+   * in a value (`GenericFunction`) and as a statement (`StatementCall`). The
+   * lanes differ only in their reducer's lowering.
+   */
+  const routedCallTail = parser({ trivia: functionTrivia }, sequence(routed(), g.FunctionArguments, literal(')')));
   const GenericFunction = node(
     'Call',
-    parser({ trivia: functionTrivia }, sequence(routed(), g.FunctionArguments, literal(')'))),
-    (children, fields, span, rawChildren, triviaLog, state) =>
-      functionCallFromChildren(children, fields, span, triviaLog, state, rawChildren)
+    routedCallTail,
+    valueCallFromChildren
   );
   const Call = node(
     'Call',
     parser({ trivia: functionTrivia }, sequence(genericFunctionOpen, g.FunctionArguments, literal(')'))),
-    (children, fields, span, rawChildren, triviaLog, state) =>
-      functionCallFromChildren(children, fields, span, triviaLog, state, rawChildren)
-  );
-  // A detached ruleset is a call-argument form, not a general value piece.
-  // Keep this argument-enabled function production out of Value
-  // so a declaration value cannot acquire the call-only `{ … }` first set.
-  const callArgumentFunctionSeparator = field('separator', regex(/[;,][ \t\n\r\f]*/));
-  const trailingCallArgumentFunctionSeparator = field('trailingSeparator', noTrivia(regex(/[;,][ \t\n\r\f]*/)));
-  const CallArgumentFunctionArguments = optional(sequence(
-    oneOrMoreSep(g.CallArgumentValue, callArgumentFunctionSeparator),
-    optional(trailingCallArgumentFunctionSeparator)
-  ));
-  const CallArgumentFunction = node(
-    'Call',
-    sequence(routed(genericFunctionOpen), CallArgumentFunctionArguments, literal(')')),
-    argumentFunctionFromChildren
+    valueCallFromChildren
   );
   // Deprecated Less percent-format syntax is a normal existing function fact.
   // The glued `%(` opener keeps it distinct from the `%` arithmetic operator.
@@ -2146,53 +2178,36 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     (children, _fields, _span, _rawChildren, _triviaLog, state) =>
       withFunctionScope(funcCall('%', children.slice(1, -1).filter(isLessValueSlotValue)), functionScopeOf(state))
   );
-  // A bare call is a Less statement only with its terminator.  Keep this
-  // distinct from Call, which is also a value piece and must not
-  // consume a declaration/list boundary.
+  // A bare call is a Less statement only with its terminator: its `;`, or,
+  // last in its body, the body's `}` or the end of input. Keep this distinct
+  // from Call, which is also a value piece and must not consume a
+  // declaration/list boundary.
+  const stylesheetEnd = not(regex(/[\s\S]/));
   const terminalFunctionBoundary = noTrivia(peek(sequence(
     optional(g.whitespace),
-    choice(literal('}'), not(regex(/[\s\S]/)))
+    choice(literal('}'), stylesheetEnd)
   )));
-  const GenericFunctionStatement = node(
+  /**
+   * A call in statement position, read by the value call's argument reader
+   * with the statement lane's reducer: a legacy `if(<cond>, { … }, { … })`
+   * lowers to the statement it chooses, and every other call stays a call
+   * (P37 decides at evaluation what it leaves).
+   */
+  const StatementCall = node(
     'Call',
-    sequence(g.CallArgumentFunction, literal(';')),
+    routedCallTail,
+    statementCallFromChildren
+  );
+  /** A statement call, ended by `;` or, last in its body, by `}` or the end of input (P37). */
+  const FunctionCallStatement = node(
+    'Call',
+    sequence(StatementCall, choice(literal(';'), terminalFunctionBoundary)),
     (children) => {
-      const call = children.find(isFunctionCall);
-      if (call === undefined) {
+      const statement = children.find(isStatement);
+      if (statement === undefined) {
         throw new TypeError('Less function statement lost its call fact.');
       }
-      return lowerLogicalCallStatement(call);
-    }
-  );
-  const TerminalGenericFunction = transform(
-    sequence(GenericFunction, terminalFunctionBoundary),
-    ([call]) => isStatement(call) ? call : ''
-  );
-  /*
-   * A statement `if(<condition>, { … }, { … });` reads its arguments with the
-   * value call's reader (`FunctionArguments`), so its condition is the same
-   * `FunctionCondition` a value-position `if()` reads, a comparison
-   * (`if((@a = 1), { … });`) included. The generic statement lane's argument
-   * reader takes values and calls only. It is `GenericFunction`'s reader with
-   * the statement lane's reducer: the value reducer would lower the call to a
-   * value-position `if()`, where the statement lowers it to a statement.
-   */
-  const IfFunctionCall = node(
-    'Call',
-    parser({ trivia: functionTrivia }, sequence(routed(), g.FunctionArguments, literal(')'))),
-    argumentFunctionFromChildren
-  );
-
-  /* A statement-position `if(…)` and its terminator, lowered to the statement it chooses. */
-  const IfFunctionStatement = node(
-    'Call',
-    sequence(IfFunctionCall, choice(literal(';'), terminalFunctionBoundary)),
-    (children) => {
-      const call = children.find(isFunctionCall);
-      if (call === undefined) {
-        throw new TypeError('Less if() statement lost its call fact.');
-      }
-      return lowerLogicalCallStatement(call);
+      return statement;
     }
   );
   /**
@@ -2206,8 +2221,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     dispatch(
       genericFunctionOpen,
       caseOf('each(', g.EachFunctionStatement),
-      caseOf('if(', g.IfFunctionStatement),
-      otherwise(choice(GenericFunctionStatement, TerminalGenericFunction))
+      otherwise(FunctionCallStatement)
     ),
     ([, statement]) => statement
   );
@@ -3268,12 +3282,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /*
    * The steps of the one lookup/call chain (REFERENCE-CALL-PLAN): a `[key]`
    * lookup, a `.name` member lookup, or an `(args)` call, any following any.
-   * The value-position chain reads them through `ReferenceTail`; the statement
+   * A bracket step is the bracket accessor an interpolation reads. The
+   * value-position chain reads them through `ReferenceTail`; the statement
    * call `@name…(…);` (`ReferenceCall`) reads the same three.
    */
   const ReferenceBracketTail = node(
     'ReferenceBracketTail',
-    g.InterpolationAccessor,
+    InterpolationAccessor,
     referenceBracketTailFact
   );
   const ReferenceDotTail = node(
@@ -3291,97 +3306,41 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ReferenceDotTail,
     ReferenceCallTail
   );
+  /** `[]` routed by the namespace chain's delimiter dispatch: the final declaration, index -1. */
   const InterpolationLastAccessorFromRouted = node(
     'InterpolationLastAccessor',
     noTrivia(routed()),
     (): InterpolationAccessorFact => ({ key: -1, keyKind: 'index', src: '-1' })
   );
-  const InterpolationIndexAccessorFromRouted = node(
-    'InterpolationIndexAccessor',
-    noTrivia(sequence(routed(), g.InterpolationIndex, literal(']'))),
-    (children): InterpolationAccessorFact => {
-      const text = requireToken(children[1]).value;
-      return { key: Number(text), keyKind: 'index', src: text };
-    }
-  );
-  const InterpolationPropertyVariableAccessorFromRouted = node(
-    'InterpolationPropertyVariableAccessor',
-    noTrivia(sequence(routed(), literal('$'), g.VariableReference, literal(']'))),
-    (children) => {
-      const key = requireValueNode(children[2]);
-      if (!isVarRef(key)) {
-        throw new TypeError('Less property-variable map key must retain its variable reference.');
-      }
-      return { key, keyKind: 'prop', src: `$@${key.name}` };
-    }
-  );
-  const InterpolationReferenceAccessorFromRouted = choice(
-    node(
-      'InterpolationReferenceAccessor',
-      noTrivia(sequence(routed(), g.IndirectVariableReference, literal(']'))),
-      (children) => {
-        const key = requireValueNode(children[1]);
-        if (!isVarIndirect(key) || !isVarRef(key.name)) {
-          throw new TypeError('Less indirect map key must retain its variable reference.');
-        }
-        return { key, keyKind: 'var', src: `@@${key.name.name}` };
-      }
-    ),
-    node(
-      'InterpolationReferenceAccessor',
-      noTrivia(sequence(routed(), g.VariableReference, literal(']'))),
-      (children) => {
-        const key = requireValueNode(children[1]);
-        if (!isVarRef(key)) {
-          throw new TypeError('Less variable map key must retain its variable reference.');
-        }
-        return { key, keyKind: 'var', src: `@${key.name}` };
-      }
-    ),
-    node(
-      'InterpolationReferenceAccessor',
-      noTrivia(sequence(routed(), g.PropertyReference, literal(']'))),
-      (children) => {
-        const key = requireValueNode(children[1]);
-        if (!isPropRef(key)) {
-          throw new TypeError('Less property map key must retain its property reference.');
-        }
-        return { key, keyKind: 'prop', src: key.raw };
-      }
-    ),
-    node(
-      'InterpolationReferenceAccessor',
-      noTrivia(sequence(routed(), g.InterpolationKey, literal(']'))),
-      (children): InterpolationAccessorFact => {
-        const text = requireToken(children[1]).value;
-        return { key: keyword(text), keyKind: 'prop', src: text };
-      }
-    )
-  );
+  /** The namespace chain's `[]` step, after its delimiter was read once. */
   const ReferenceLastTailFromRouted = node(
     'ReferenceBracketTail',
     InterpolationLastAccessorFromRouted,
     referenceBracketTailFact
   );
+  /** The namespace chain's `[key]` step, after its `[` was read once: the keyed arms the bracket accessor reads. */
   const ReferenceBracketTailFromRouted = node(
     'ReferenceBracketTail',
-    choice(
-      InterpolationIndexAccessorFromRouted,
-      InterpolationPropertyVariableAccessorFromRouted,
-      InterpolationReferenceAccessorFromRouted
-    ),
+    keyedAccessor,
     referenceBracketTailFact
   );
+  /** The namespace chain's `.name` step, after its `.` was read once. */
   const ReferenceDotTailFromRouted = node(
     'ReferenceDotTail',
     sequence(routed(), g.VariableNameToken),
     referenceDotTailFact
   );
+  /** The namespace chain's `(args)` step, after its `(` was read once. */
   const ReferenceCallTailFromRouted = node(
     'ReferenceCallTail',
     sequence(routed(), optional(g.MixinArguments), literal(')')),
     referenceCallTailFact
   );
+  /**
+   * A namespace chain's step, routed by its delimiter (`[]`, `[`, `.`, `(`) read
+   * once. The route commits, so a malformed step (`#ns.m()[a=b]`) is reported
+   * at its delimiter.
+   */
   const ReferenceTailFromDelimiter = dispatch(
     choice(literal('[]'), literal('['), literal('.'), literal('(')),
     when('[]', ReferenceLastTailFromRouted),
@@ -3746,12 +3705,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'DeclarationItem',
     sequence(
       g.Declaration,
-      declarationEnd
+      choice(literal(';'), peek(literal('}')), g.DeclarationPreludeBlock)
     ),
-    children => requireDeclaration(children[0]),
+    declarationOrRuleFrom,
     { collapse: true }
   );
-  const stylesheetEnd = not(regex(/[\s\S]/));
   const rootDeclarationItem = node(
     'RootDeclarationItem',
     sequence(
@@ -3781,6 +3739,24 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // shared arms keep their precedence. The reducer of the node that owns the
   // body hoists the extends; a body with no rule to land in extends nothing.
   const blockBody = many(choice(blockItem, g.ExtendStatement));
+
+  /**
+   * The block after a statement that reads as a declaration up to a token no
+   * declaration ends at: `a: selector(1px) { … }`, `a:b f(1px), .c { … }`. In a
+   * block, a statement that is not a declaration and runs into `{…}` is a rule
+   * (css-syntax-3 §5.5.5, §5.5.6; css-nesting-1 §3.1), so it parses, its prelude in one
+   * simple selector and the error at it (ledger P45). What the declaration left
+   * before the `{` is the prelude's rest. The `{` is tried first.
+   */
+  const DeclarationPreludeBlock = node(
+    'DeclarationPreludeBlock',
+    sequence(
+      choice(literal('{'), sequence(g.RulePreludeRest, literal('{'))),
+      g.blockBody,
+      literal('}')
+    ),
+    (children, _fields, span, rawChildren, _triviaLog, state) => declarationPreludeBlockFrom(children, rawChildren, span.start, state)
+  );
   const EachName = node(
     'EachName',
     sequence(literal('@'), lessVariableName),
@@ -3805,7 +3781,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const detachedBody = many(choice(g.BodyStatement, g.ExtendStatement));
   const ValueBlock = node(
     'ValueBlock',
-    sequence(literal('{'), detachedBody, optional(g.Call), literal('}')),
+    sequence(literal('{'), detachedBody, literal('}')),
     /* The braces are the node's first and last tokens, so its own span gives the
      * body span (where its comments are) with no raw-children capture. */
     (children, _fields, span) => {
@@ -3857,7 +3833,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       sequence(
         literal('{'),
         detachedBody,
-        optional(g.Call),
         literal('}')
       ),
       sequence(
@@ -3867,7 +3842,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         optional(sequence(commaOrSemicolon, g.EachName, optional(sequence(commaOrSemicolon, g.EachName)))),
         literal(')'), literal('{'),
         detachedBody,
-        optional(g.Call),
         literal('}')
       )
     ),
@@ -4078,7 +4052,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       choice(g.AtRuleInterpolation, g.BareVariableInterpolation, g.SupportsPrelude),
       literal('{'),
       g.blockBody,
-      optional(g.Call),
       literal('}')
     ),
     (children, _fields, span, rawChildren) => {
@@ -4457,7 +4430,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       literal('{'),
       g.blockBody,
-      optional(g.Call),
       literal('}')
     ),
     children => children
@@ -4497,16 +4469,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // function-call statements. The shared prefix is the property/call name, but
   // the deciding delimiter is `:` versus `(` / `;`, so a cosmetic dispatch on
   // the identifier would commit too early.
+
+  /*
+   * A stop is the CSS `keyframeSelector`, or a variable interpolation naming one
+   * (`@{step}`); the two arms part on the first character (`@` is no CSS stop).
+   */
   const KeyframeBlock = node(
     'KeyframeBlock',
     sequence(
       oneOrMoreSep(
-        g.keyframeSelector,
+        choice(g.keyframeSelector, g.BareInterpolatedSelector),
         literal(',')
       ),
       literal('{'),
       many(choice(declarationItem, g.FunctionStatement, literal(';'))),
-      optional(g.Call),
       literal('}')
     ),
     (children, _fields, span, rawChildren) => {
@@ -4754,7 +4730,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const atRuleBlockBody = sequence(
     literal('{'),
     g.blockBody,
-    optional(g.Call),
     literal('}')
   );
   const genericAtRuleBlockTail = choice(
@@ -5845,7 +5820,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optional(g.MixinGuard),
       literal('{'),
       blockBody,
-      optional(g.Call),
       literal('}'),
       optional(literal(';'))
     ),
@@ -5859,7 +5833,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optional(g.MixinGuard),
       literal('{'),
       blockBody,
-      optional(g.Call),
       literal('}'),
       optional(literal(';'))
     ),
@@ -5880,7 +5853,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         literal('{')
       ),
       blockBody,
-      optional(g.Call),
       literal('}'),
       optional(literal(';'))
     )),
@@ -5939,7 +5911,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optional(g.MixinGuard),
       literal('{'),
       blockBody,
-      optional(g.Call),
       literal('}'),
       optional(literal(';'))
     ),
@@ -6039,7 +6010,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const Stylesheet = node(
     'Stylesheet',
-    sequence(many(choice(g.UseStatement, atStatement, mixinStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, literal(';'))), optional(g.Call)),
+    many(choice(g.UseStatement, atStatement, mixinStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, literal(';'))),
     children => stylesheet(children.filter(isStatement)),
     { trailingTrivia: true }
   );
@@ -6065,7 +6036,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     PropertyInterpolation,
     Interpolation,
     AtRuleInterpolation,
-    InterpolationAccessor,
     ReferenceTail,
     InterpolatedValue,
     InterpolatedProperty,
@@ -6082,7 +6052,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     FunctionConditionOperand,
     FunctionConditionParen,
     Call,
-    CallArgumentFunction,
     FormatFunction,
     CallArgumentValue,
     FunctionStatement,
@@ -6120,6 +6089,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ClassIdSelectorPrefix,
     SelectorBranchTail,
     FlatMixinCall,
+    MixinCallArgument,
     NamespacedMixinCall,
     MixinCallValue,
     Color,
@@ -6140,7 +6110,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     BodyStatement,
     EachCallback,
     EachFunctionStatement,
-    IfFunctionStatement,
     SupportsValue,
     SupportsFeature,
     EnclosedContent,
@@ -6210,6 +6179,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     RelativeSelector,
     ForgivingSelectorRest,
     NestedRulesetWithExtends,
+    DeclarationPreludeBlock,
     Quoted,
     LiteralQuoted,
     EscapedQuoted,

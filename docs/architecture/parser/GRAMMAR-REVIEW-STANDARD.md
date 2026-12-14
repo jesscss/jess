@@ -984,8 +984,7 @@ byte-identity oracle works because `oracle-byte-identity.baseline.json` is a
 - **Baselines are NAMED CASES** — dialect × fixture — never one aggregate
   number. A single number cannot distinguish "nothing moved" from "one case got
   faster and another got slower".
-- **Rebaselining requires owner sign-off**, exactly as with the byte-identity
-  baseline. Without that rule an agent simply rebaselines the drift away and
+- **Rebaselining requires owner sign-off.** Without that rule an agent simply rebaselines the drift away and
   the ratchet is theatre. A commit that needs a new baseline is a commit that
   needs a decision, not a commit that needs a bigger number.
 - **Direction is signal even when magnitude is not.** A sub-noise result that
@@ -1071,8 +1070,9 @@ interpreter.
 The Less byte-identity oracle is `pnpm run oracle:less:byte-identity`, backed by
 the Less parser corpus under `packages/syntax/less/less-parser/test/`. CSS has
 its own since `test/byte-identity/` landed: `pnpm --filter @jesscss/css-parser
-oracle:byte-identity`, which runs in the package suite as well. `.scss` and
-`.jess` still have no equivalent.
+oracle:byte-identity`, which runs in the package suite as well. `.scss` has
+`pnpm run oracle:scss:byte-identity` over the sass-spec inputs; the Less and SCSS
+oracles both gate in CI, each over a pinned corpus. `.jess` still has no equivalent.
 
 The two are different instruments and neither substitutes for the other. The
 Less oracle is a **relative** differential — it digests parse output against a
@@ -1086,6 +1086,22 @@ on every run — including one that drops a nested rule, which is the ident-star
 defect's signature. Its four open findings are recorded by file and construct in
 `test/byte-identity.divergences.json`; that file is a record, not an allowlist.
 
+**Rebaselining the Less or SCSS oracle needs the owner's OK for every moved
+entry no ruling covers.** Asked on 2026-11-25 whether output that moves needs
+their OK, the owner answered, verbatim: *"typically. i need to see source input and output and how
+it changed and why"*, *"unless it's a CATEGORY of thing i've ruled on and its
+just more cases that follow the same output"*, and *"i feel like you could more
+intelligently map the intended outputs vs ambiguous or unintended and only show
+me the latter"*. So a re-record matches every moved entry, a corpus move
+included, to the owner ruling that covers it: an entry is covered when its new
+output is the output that ruling prescribes, not merely when it falls in the
+ruling's area. Search the ledger, its notes and
+the design docs (`docs/design/`), not the ledger alone: an owner ruling can live
+in any of them. An entry no ruling covers goes to the owner with its input, old
+output, new output and why it changed, grouped by kind of change. The write
+refuses without `JESS_ORACLE_AUTHORITY`, which names the owner's OK or the
+covering rulings, and records it in the baseline as `authority`.
+
 A `css-parser` change is **not** covered by the Less oracle. Less composes
 `cssSyntax` from `@jesscss/parser-shared/recognition`, not from
 `css-parser/src/grammar.ts`, and carries its own `Value`
@@ -1094,7 +1110,7 @@ change to CSS's value grammar therefore leaves every Less aggregate byte-
 identical while proving nothing. An unchanged oracle on a `css-parser` change
 is a null result, not a pass — say so rather than quoting it as evidence.
 
-For `.scss` and `.jess`, where no byte-identity script exists yet, an ad-hoc
+For `.jess`, where no byte-identity script exists yet, an ad-hoc
 `digestInto` differential is the substitute, and it needs a **negative control**:
 mutate the production under review in a way that must change output, and show
 the digest moves. A corpus that never exercises the production returns
