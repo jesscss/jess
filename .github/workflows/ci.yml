@@ -313,6 +313,11 @@ jobs:
       - name: Gate — diagnostic cold path
         run: pnpm run verify:diagnostic-cold-path
 
+      # One own-property shape per AST node type (V8-ARCHITECTURE invariant 1).
+      # Root `test/` is outside every package suite, so it runs only here.
+      - name: Gate — AST shape stability
+        run: pnpm run verify:shape-stability
+
       - name: Gate — hot-path antipattern rules (unit tests)
         run: pnpm run test:hot-path-rules
 

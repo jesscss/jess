@@ -106,10 +106,10 @@ const jessSources: CorpusSource[] = [
   // apply target under the default `['class']` policy. `.item-${item}`
   // (not `.item-$[item]`): `${...}` is the interpolation form; `$[...]` is the
   // LOOKUP form and is a value-position construct, not selector interpolation.
-  s('apply-and-for', 'paint() { color: red; } $held: { background: blue; }; $items: one, two; .host { $ > paint(); $held(); $apply .paint; $for ($item of $items) { .item-${item} { order: $item; } } }'),
+  s('apply-and-for', 'paint() { color: red; } $held: @{ background: blue; }; $items: one, two; .host { $ > paint(); $held(); $apply .paint; $for ($item of $items) { .item-${item} { order: $item; } } }'),
   s('apply-selectors', '$apply .rounded, #theme, button[data-x]:hover;', ALL_APPLY_KINDS),
   s('mixin-params', 'outer($tone) { .inside { color: $tone; } } .one { $ > outer(red); }'),
-  s('collection-spread', '$a: { x: 1; }; $b: { ...$a; x: 2; };'),
+  s('collection-spread', '$a: #{ x: 1; }; $b: #{ ...$a; x: 2; };'),
   s('string-templates', '.q { a: ~"x${b}y"; c: "x$(1 + 1)y"; d: ~"static"; }')
 ];
 
