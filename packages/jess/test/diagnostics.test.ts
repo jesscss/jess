@@ -358,6 +358,41 @@ describe('Diagnostic positions under injected source', () => {
     expect(await frame({ modifyVars: { m: '2px' } })).toEqual(plain);
     expect(await frame({ banner: '/* b */', globalVars: { g: '1px' }, modifyVars: { m: '2px' } })).toEqual(plain);
   });
+
+  /*
+   * A block left open runs to the end of the input, past any text appended
+   * after the file. The error belongs to the text that opened the block: the
+   * file's own unclosed `{` is reported at the file's end, as without injected
+   * text; an unclosed `{` in injected text is reported there, with the note
+   * (DESIGN-DECISIONS O16).
+   */
+  it.each([
+    ['ends in a newline', '.a {\n  c: red;\n', [3, 1, false, { 2: '  c: red;', 3: '' }]],
+    ['has no final newline', '.a {\n  c: red;', [2, 10, false, { 1: '.a {', 2: '  c: red;' }]]
+  ] as const)('reports a brace the file leaves open, in a file that %s, where it is without injected text', async (_name, source, expected) => {
+    const missing = async (options: Record<string, unknown>) => {
+      const result = await new Compiler({ language: { less: options } })
+        .renderToResult({ source, filePath: '/proj/b.less' }, { suppressWarnings: true });
+      return result.errors.map(e => [e.message, e.line, e.column, e.note !== undefined, e.lines]);
+    };
+    const plain = await missing({});
+    expect(plain).toEqual([['Missing closing brace.', ...expected]]);
+    expect(await missing({ modifyVars: { x: '1px' } })).toEqual(plain);
+    expect(await missing({ globalVars: { x: '1px' } })).toEqual(plain);
+    expect(await missing({ banner: '/* b */' })).toEqual(plain);
+    expect(await missing({ banner: '/* b */', globalVars: { x: '1px' }, modifyVars: { y: '2px' } })).toEqual(plain);
+  });
+
+  it.each([
+    ['globalVars', { globalVars: { q: 'red; } .evil { x: y' } }, [1, 18, { 1: '@q: red; } .evil { x: y;', 2: '.a { c: @q; }' }]],
+    ['globalVars ahead of modifyVars', { globalVars: { q: 'red; } .evil { x: y' }, modifyVars: { r: '1' } }, [1, 18, { 1: '@q: red; } .evil { x: y;', 2: '.a { c: @q; }' }]],
+    ['modifyVars', { modifyVars: { q: 'red; .evil { x: y' } }, [2, 16, { 1: '.a { c: @q; }', 2: '@q: red; .evil { x: y;' }]]
+  ] as const)('reports a brace a %s value leaves open in the injected text, and says so', async (_name, options, [line, column, lines]) => {
+    const result = await new Compiler({ language: { less: options } })
+      .renderToResult({ source: '.a { c: @q; }', filePath: '/proj/v.less' }, { suppressWarnings: true });
+    expect(result.errors.map(e => [e.message, e.line, e.column, e.lines])).toEqual([['Missing closing brace.', line, column, lines]]);
+    expect(result.errors[0]!.note).toContain('not in the file as written');
+  });
 });
 
 describe('Public parser diagnostic provenance', () => {

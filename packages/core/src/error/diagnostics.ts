@@ -1,6 +1,6 @@
 import type { Deprecation } from '../deprecation.js';
 import { type ParseErrorCode, type Phase, isJessErrorCode, isParseErrorCode, leadingSeparatorValueText, resolveTemplate } from './codes.js';
-import { INJECTED_TEXT_NOTE, authoredLineCol, lineColAt, extractRelevantLines, type SourceOwner } from './code-frame.js';
+import { INJECTED_TEXT_NOTE, authoredLineCol, fileAt, lineColAt, extractRelevantLines, type SourceOwner } from './code-frame.js';
 import {
   JessError,
   inlineSpanEnd,
@@ -131,6 +131,9 @@ type ParserExpectedSummary = {
 
 type ParserSourceSummary = ParserExpectedSummary & {
   readonly offset: number;
+
+  /** For a delimiter still open at the end of the source: where it opens. */
+  readonly openOffset?: number;
 };
 
 const SINGLE_QUOTE = '\u0027';
@@ -292,6 +295,11 @@ function matchingCloser(opener: string): string | undefined {
   }
 }
 
+/** The delimiter that closes the one opened at `offset`, if one is open there. */
+function closerAt(source: string, offset: number | undefined): string | undefined {
+  return offset === undefined ? undefined : matchingCloser(source[offset]!);
+}
+
 function isOpeningDelimiter(value: string): boolean {
   return value === '(' || value === '[' || value === '{';
 }
@@ -325,7 +333,8 @@ function delimiterConflictSummary(
   dialect: string,
   source: string
 ): ParserSourceSummary | undefined {
-  const stack: string[] = [];
+  /* The offset of every delimiter still open, innermost last. */
+  const opens: number[] = [];
   let quote: string | undefined;
   let quoteOffset = -1;
   let inBlockComment = false;
@@ -378,12 +387,8 @@ function delimiterConflictSummary(
       continue;
     }
     if (isOpeningDelimiter(current)) {
-      const closer = matchingCloser(current);
-      if (closer === undefined) {
-        continue;
-      }
-      const top = stack[stack.length - 1];
-      const insideBlock = stack.includes('}');
+      const top = closerAt(source, opens[opens.length - 1]);
+      const insideBlock = opens.some(open => source[open] === '{');
       if (
         top !== undefined
         && top !== '}'
@@ -394,11 +399,11 @@ function delimiterConflictSummary(
         const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
         return summary === undefined ? undefined : { ...summary, offset: i };
       }
-      stack.push(closer);
+      opens.push(i);
       continue;
     }
     if (isClosingDelimiter(current)) {
-      const top = stack[stack.length - 1];
+      const top = closerAt(source, opens[opens.length - 1]);
       if (top === undefined) {
         continue;
       }
@@ -406,7 +411,7 @@ function delimiterConflictSummary(
         const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
         return summary === undefined ? undefined : { ...summary, offset: i };
       }
-      stack.pop();
+      opens.pop();
     }
   }
 
@@ -420,12 +425,13 @@ function delimiterConflictSummary(
     };
   }
 
-  const top = stack[stack.length - 1];
+  const openOffset = opens[opens.length - 1];
+  const top = closerAt(source, openOffset);
   if (top === undefined) {
     return undefined;
   }
   const summary = expectedClosingDelimiterSummary(dialect, [`"${top}"`]);
-  return summary === undefined ? undefined : { ...summary, offset: source.length };
+  return summary === undefined ? undefined : { ...summary, offset: source.length, openOffset };
 }
 
 function sourceSyntaxSummary(
@@ -523,6 +529,36 @@ export function parserDiagnostic({
 }
 
 /**
+ * A parse error at the end of host-prepared text, for a delimiter still open
+ * there, belongs to the text that opened it, not to the text the input ends in:
+ * an unclosed `{` in the file swallows `modifyVars` appended after it, and one
+ * in `globalVars` swallows the file. One the file opened is placed at the end
+ * of the file, where it is without injected text; one injected text opened is
+ * placed at its opener, in that text (ledger O16).
+ */
+function atUnclosedOpener<T extends ErrorDiagnostic | WarningDiagnostic>(diagnostic: T, source: string, owner: SourceOwner): T {
+  const inputEnd = lineColAt(source, source.length);
+  if (diagnostic.phase !== 'parse' || diagnostic.line !== inputEnd.line || diagnostic.column !== inputEnd.column) {
+    return diagnostic;
+  }
+
+  /* The dialect only words the summary's reason, which is not read here. */
+  const opener = delimiterConflictSummary('', source)?.openOffset;
+  if (opener === undefined) {
+    return diagnostic;
+  }
+  const at = lineColAt(source, fileAt(owner, source, opener) === owner ? owner.sourceEnd ?? source.length : opener);
+  return {
+    ...diagnostic,
+    line: at.line,
+    column: at.column,
+    endLine: undefined,
+    endColumn: undefined,
+    lines: diagnostic.lines === undefined ? undefined : extractRelevantLines(source, at.line)
+  };
+}
+
+/**
  * A diagnostic a parser reported against host-prepared text (Less `banner` /
  * `globalVars` written ahead of the file), re-positioned in the file as authored
  * (ledger O16): its line, column and code frame count from where the file
@@ -531,10 +567,11 @@ export function parserDiagnostic({
  * ({@link fileAt}).
  */
 export function inAuthoredFile<T extends ErrorDiagnostic | WarningDiagnostic>(
-  diagnostic: T,
+  found: T,
   source: string,
   owner: SourceOwner
 ): T {
+  const diagnostic = atUnclosedOpener(found, source, owner);
   const start = authoredLineCol(source, diagnostic.line, diagnostic.column, owner);
   if (start === undefined) {
     return { ...diagnostic, note: diagnostic.note ?? INJECTED_TEXT_NOTE };
