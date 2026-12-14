@@ -96,6 +96,18 @@ const EXCEPTIONS = [
       + 'and run only after a read has already failed: a read that finds its value never reaches them. '
       + 'The message quotes the reference as written, which only its source text holds.'
   })),
+  ...[
+    { file: 'packages/core/src/ast/css-syntax.ts', snippet: 'text.indexOf(\'*/\', start + 2)' },
+    { file: 'packages/core/src/ast/parentless-ampersand.ts', snippet: 'source.slice(sourceStartOf(c), sourceEndOf(c))' }
+  ].map(({ file, snippet }) => ({
+    file,
+    rule: 'no-source-text-rescan',
+    snippet,
+    reason: 'Runs only once a parentless-`&` diagnostic (ledger O9) is being reported, never on a render that reports none: '
+      + 'the warning or error is already decided from the selector\'s structure, and this only locates each `&` and quotes the selector. '
+      + 'A selector `&` term has no span (-1), so the scan reads only that branch\'s own span. '
+      + 'Delete when the parser gives selector `&` terms a span.'
+  })),
   {
     file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-loop-invariant-accessor',

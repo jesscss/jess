@@ -208,6 +208,7 @@ function withoutLeadingAmpersands(text: string, found: { count: number }): strin
  * skipped. `c` itself when the source shows a different number of `&`s (one an
  * interpolation wrote, or a branch read from another sheet).
  */
+// TODO(O9): delete this scan when the parser gives selector `&` terms a span (hot-path named exception).
 function ampersandSites(c: SelectorBranch, count: number, context: Context): object[] {
   const start = sourceStartOf(c);
   const end = sourceEndOf(c);
