@@ -1231,10 +1231,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      {
-        gate: state => contextOf(state) !== 'at-rule-header',
-        combinator: noTrivia(sequence(literal('@{'), lessVariableName, many(InterpolationAccessor), literal('}')))
-      }
+      noTrivia(sequence(
+        literal('@{'),
+        // Past the `@{`, so the rule still opens on `@` and nothing else asks the gate.
+        choice({ gate: state => contextOf(state) !== 'at-rule-header', combinator: lessVariableName }),
+        many(InterpolationAccessor),
+        literal('}')
+      ))
     ),
     (children, _fields, span) => interpolationFactFromChildren(children, span)
   );
