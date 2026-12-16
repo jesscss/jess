@@ -218,7 +218,7 @@ export interface LiveReadLane {
  * `fallback`: a `callerFallback` frame's fallback is the ambient call site (mixin
  * body / detached ruleset / value-lambda / dispatch overlay), and a read reaches
  * it only under `allowCallerScope` (the legacy Less two-pass read). Reads WITHOUT
- * a `Lane` (the `lookupVar`/path/chain walks) keep traversing, and so does
+ * a `Lane` (the `lookupVarIn`/path/chain walks) keep traversing, and so does
  * `parentExcludes` (R8), so member access and namespace descent are untouched.
  */
 export function readsCaller(f: Frame, e: { readonly allowCallerScope: boolean } | undefined): boolean {
