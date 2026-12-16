@@ -1320,14 +1320,6 @@ function requireValueNode(value: unknown): ValueNode {
   return value;
 }
 
-function requireKeyword(value: unknown): Keyword {
-  const node = requireValueNode(value);
-  if (node.type !== 'Keyword') {
-    throw new TypeError('Less grammar produced a non-keyword child.');
-  }
-  return node;
-}
-
 function requireMixinCallArgumentValue(value: unknown): MixinCallArgument['value'] {
   if (!isLessValueSlotValue(value) && !isMixinCall(value)) {
     throw new TypeError('Less grammar produced an invalid mixin-call argument.');
@@ -2881,7 +2873,6 @@ export {
   requireFields,
   requireInterpolationAccessorFact,
   requireInterpolationFact,
-  requireKeyword,
   requireMixinCallArgumentValue,
   requireMixinReferenceBaseFact,
   referenceBracketTailFact,

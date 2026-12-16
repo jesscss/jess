@@ -4361,8 +4361,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   /*
    * A bare container name is one `<custom-ident>`, which may start `--`, never
    * the head of a query function: `style(--x: 1)` is a `<style-query>`, not a container named
-   * `style` followed by a stray group. Guarding on `<ident>(` keeps that
-   * function form on the query path, matching the css base's `not(QueryFunctionOpen)`.
+   * `style` followed by a stray group. The guard is the css base's own opener,
+   * `g.QueryFunctionOpen`, as in `.css`, `.less` and `.scss`.
    */
   const containerName = sequence(
     not(g.QueryFunctionOpen),

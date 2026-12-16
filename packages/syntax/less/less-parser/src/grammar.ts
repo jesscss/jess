@@ -120,7 +120,6 @@ import {
   requireField,
   requireFields,
   requireInterpolationFact,
-  requireKeyword,
   requireMixinCallArgumentValue,
   requireMixinReferenceBaseFact,
   referenceBracketTailFact,
@@ -436,6 +435,8 @@ type SharedSyntax = {
   // Inherited from the CSS base: the comma list of supports conditions an @supports prelude reads.
   SupportsPrelude: Combinator<ValueNode>;
   // Inherited from the CSS base: the `<ident-token>` / `<function-token>` opener of a value and of a pseudo's name.
+  // Inherited from the CSS base: one `<ident-token>`, escapes and `--` included.
+  IdentToken: Combinator<string>;
   identOrFunction: Combinator<string>;
   AttributeModifier: Combinator<unknown>;
   AttributeOperator: Combinator<unknown>;
@@ -4384,9 +4385,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       )),
       not(g.QueryNot),
       not(g.QueryAndOr),
-      choice(g.Keyword, g.CustomPropertyValue)
+      g.IdentToken
     ),
-    children => requireKeyword(children.at(-1))
+    children => keyword(requireToken(children.at(-1)).value)
   );
 
   /* As the css base's `ContainerQueryCondition`: a glued `and(` / `or(` after an atom is one more atom. */

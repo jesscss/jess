@@ -4191,7 +4191,11 @@ const cssFactory = (g: GrammarSelf) => {
   const containerName = sequence(
     not(g.QueryFunctionOpen),
     not(containerNameReserved),
-    choice(g.Keyword, g.CustomPropertyValue)
+    node(
+      'Keyword',
+      g.IdentToken,
+      children => keyword(tokenText(children[0]))
+    )
   );
 
   /*

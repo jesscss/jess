@@ -31,6 +31,33 @@ describe('a `--name` is an identifier in an at-rule header (css-syntax-3 §4.3.1
   });
 });
 
+describe('what follows a `--name` is kept, or is an error', () => {
+  it.each([
+    ['@container --c style(--x: 1) { b { c: d } }', '@container --c style(--x: 1) {'],
+    ['@container --c scroll-state(stuck: top) { b { c: d } }', '@container --c scroll-state(stuck: top) {'],
+    ['@supports (a: --c d) { b { c: d } }', '@supports (a: --c d) {'],
+    ['@media (a: --c d) { b { c: d } }', '@media (a: --c d) {'],
+    ['@media (a: --c#{1}) { b { c: d } }', '@media (a: --c1) {'],
+    ['b { c: --d e; f: --g#{1} h }', 'c: --d e;\n  f: --g1 h;']
+  ])('%s', async (source, emitted) => {
+    expect(await render(source, '.scss')).toContain(emitted);
+    expect(await render(source, '.scss', true)).toContain(emitted);
+  });
+
+  it.each(['.css', '.less', '.scss', '.jess'].flatMap(extension => [
+    '@container --a --b (x: y)',
+    '@container --c d (x: y)',
+    '@container --c #{1} (x: y)'
+  ].map(header => [extension, header] as const)))('%s: rejects two names in %s', async (extension, header) => {
+    await expect(render(`${header} { b { c: d } }`, extension)).rejects.toMatchObject({ code: expect.stringMatching(/^parse\//) });
+  });
+
+  it('rejects `not` and other text after a name in SCSS', async () => {
+    await expect(render('@container --c not (a) { b { c: d } }', '.scss')).rejects.toMatchObject({ code: expect.stringMatching(/^parse\//) });
+    await expect(render('@keyframes --a b { from { c: d } }', '.scss')).rejects.toMatchObject({ code: expect.stringMatching(/^parse\//) });
+  });
+});
+
 describe('`@custom-selector`', () => {
   it.each(['.css', '.less', '.scss', '.jess'])('%s: is kept', async (extension) => {
     const css = '@custom-selector :--foo h1 > .a, h2[a="b"];\n';
