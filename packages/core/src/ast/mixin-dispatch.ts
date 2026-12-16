@@ -21,9 +21,11 @@
  */
 
 import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
-import type { CallArg, CallValue, MixinCall, MixinDefinition, Param, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, MixinCall, MixinDefinition, Param, Reference, ValueSlot } from './nodes.js';
 import { any, isLiteralNode, isTypedLiteral, isValueBlock, reference } from './nodes.js';
 import { evalGuard, guardUsesDefault, type GuardEvalDeps, type ValueResolver } from './guard.js';
+import { isValueSlotArray } from './css-grammar-helpers.js';
+import type { Frame } from './serialize.js';
 import { isMixinReference } from './value-read.js';
 
 /** The call-argument shape now lives with the nodes that carry it — a
@@ -559,9 +561,37 @@ export function isValueSlot(value: CallValue): value is ValueSlot {
   return !('type' in value && value.type === 'MixinCall');
 }
 
-/** A parameter's value as its `@arguments` item: a mixin call is a reference to that call, so a read that writes `@arguments` reports it. */
+/**
+ * An `@arguments` item that holds a mixin call: a reference to the call, made for
+ * one dispatch, with the frame its parameter reads the call's arguments in
+ * (`_home`), since the item itself is read in the callee's.
+ */
+export interface HeldCall extends Reference {
+  readonly base: MixinCall;
+  _home: Frame | null;
+}
+
+export function isHeldCall(value: ValueSlot): value is HeldCall {
+  return isMixinReference(value) && '_home' in value;
+}
+
+/** A parameter's value as its `@arguments` item: a mixin call is a {@link HeldCall}, so a read that writes `@arguments` reports it. */
 function argumentSlot(value: CallValue): ValueSlot {
-  return isValueSlot(value) ? value : reference(value, [], value.name);
+  return isValueSlot(value) ? value : Object.assign(reference(value, [], value.name), { _home: null });
+}
+
+/**
+ * Keep `frame` for the `@arguments` item of the parameter that holds `call`: the
+ * first such item without one, parameters and items being in one order, since two
+ * parameters may hold one call from different frames.
+ */
+export function holdArgumentFrame(items: CallValue | undefined, call: MixinCall, frame: Frame): void {
+  for (const item of items !== undefined && isValueSlotArray(items) ? items : []) {
+    if (isHeldCall(item) && item.base === call && item._home === null) {
+      item._home = frame;
+      return;
+    }
+  }
 }
 
 /**

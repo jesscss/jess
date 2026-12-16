@@ -108,12 +108,129 @@ describe.each([false, true])('a called mixin held in a Less variable (collapseNe
     expect(result.css).toBe(`.a {\n${declarations}}\n`);
   });
 
-  it('reads the call\'s arguments where the call is written, however it is reached', async () => {
-    const result = await render('.p(@p) { g: @p; }\n@p: 1;\n@z: .p(@p);\n@w: @z;\n.q(@x) { q: @x[g]; }\n.r(@x) { r: @x[g]; }\n.d(@x: @w) { d: @x[g]; }\n'
-      + '.a { @p: 2; .q(@z); .r(@w); .d(); each(@w, { e: @value; }); }');
+  /*
+   * The call's argument `@p` reads where the call is written, so each route to the
+   * call gives one answer whatever `@p` the scopes between hold: 1 for a call a root
+   * variable holds, 2 for one written in `.a`. The callee's own `@p` (7, 8, 9) is
+   * never it.
+   */
+  const callees = '.p(@p) { g: @p; }\n@p: 1;\n@z: .p(@p);\n@w: @z;\n'
+    + '.look(@y) { @p: 8; g: @y[g]; }\n'
+    + '.call(@y) { @p: 8; @y(); }\n'
+    + '.items(@y) { @p: 8; each(@arguments, { .look(@value); }); }\n'
+    + '.again(@y, @n) when (@n > 0) { @p: 9; @j: @y; .again(@j, (@n - 1)); }\n'
+    + '.again(@y, @n) when (@n = 0) { @p: 9; @j: @y; g: @j[g]; }\n'
+    + '.default(@y: @held) { @p: 8; g: @y[g]; }\n';
+  const routes = [
+    ['a lookup', 'g: @x[g];'],
+    ['each()', 'each(@x, { @{key}: @value; });'],
+    ['a statement call', '@x();'],
+    ['a mixin it is passed to, which looks it up', '.look(@x);'],
+    ['a mixin it is passed to, which calls it', '.call(@x);'],
+    ['a lookup in an alias', '@j: @x; g: @j[g];'],
+    ['a lookup in an alias of an alias', '@j: @x; @k: @j; g: @k[g];'],
+    ['each() over an alias', '@j: @x; each(@j, { @{key}: @value; });'],
+    ['a statement call of an alias', '@j: @x; @j();'],
+    ['a mixin an alias is passed to', '@j: @x; .look(@j);'],
+    ['a map that holds it', '@r: { @foo: @x; }; g: @r[@foo][g];'],
+    ['an alias of a map member', '@r: { @foo: @x; }; @j: @r[@foo]; g: @j[g];'],
+    ['a map member that looks it up', '@r: { q: @x[g]; }; g: @r[q];'],
+    ['a detached ruleset', '@d: { g: @x[g]; }; @d();'],
+    ['a detached ruleset with an alias', '@d: { @j: @x; g: @j[g]; }; @d();'],
+    ['recursion through an alias', '.again(@x, 2);'],
+    ['an @arguments item that is looked up', 'each(@arguments, { g: @value[g]; });'],
+    ['an @arguments item that is called', 'each(@arguments, { @value(); });'],
+    ['an @arguments item that is iterated', 'each(@arguments, { @j: @value; each(@j, { @{key}: @value; }); });'],
+    ['an @arguments item that is passed on', 'each(@arguments, { .look(@value); });'],
+    ['an @arguments item of an @arguments item', 'each(@arguments, { .items(@value); });'],
+    ['an @arguments item through an alias', '@l: @arguments; each(@l, { @j: @value; g: @j[g]; });']
+  ];
+  it.each([
+    ['a root variable holds', '@z', 1],
+    ['a root variable holds through an alias', '@w', 1],
+    ['the argument writes', '.p(@p)', 2]
+  ].flatMap(([held, argument, value]) => routes.map(([route, body]) => [held, route, argument, body, value])))(
+    'the call %s reads its arguments where it is written, reached by %s', async (_held, _route, argument, body, value) => {
+      const result = await render(`${callees}.w(@x) { @p: 7; ${body} }\n.a { @p: 2; .w(${argument}); }`);
+
+      expect(result.errors).toEqual([]);
+      expect(result.css).toBe(`.a {\n  g: ${value};\n}\n`);
+    });
+
+  it.each([
+    ['a direct lookup', '.a { @p: 2; g: @z[g]; }'],
+    ['a lookup in an alias beside the read', '.a { @p: 2; @j: @z; g: @j[g]; }'],
+    ['a parameter default', '@held: @w; .a { @p: 2; .default(); }'],
+    ['a parameter default, as an @arguments item', '.o(@y: @w) { @p: 8; each(@arguments, { g: @value[g]; }); } .a { @p: 2; .o(); }'],
+    ['a variable named as the parameter', '@x: @z; .a { @p: 2; @x: @x; g: @x[g]; }']
+  ])('the call a root variable holds reads its arguments at the root, reached by %s', async (_route, written) => {
+    const result = await render(callees + written);
 
     expect(result.errors).toEqual([]);
-    expect(result.css).toBe('.a {\n  q: 1;\n  r: 1;\n  d: 1;\n  e: 1;\n}\n');
+    expect(result.css).toBe('.a {\n  g: 1;\n}\n');
+  });
+
+  it('reads an argument named as a parameter of the mixin the call is passed to', async () => {
+    const result = await render('.p(@size) { g: @size; }\n@size: 1px;\n@z: .p(@size);\n'
+      + '.card(@theme, @size) { a: @theme[g]; each(@arguments, { b-@{index}: if(@index = 1, @value[g], @value); }); }\n.a { .card(@z, 5px); }');
+
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('.a {\n  a: 1px;\n  b-1: 1px;\n  b-2: 5px;\n}\n');
+  });
+
+  it('keeps each @arguments item in its own scope when two hold one call', async () => {
+    const result = await render('.p(@p) { g: @p; }\n.in(@a, @b) { @p: 9; x: @a[g]; y: @b[g]; each(@arguments, { v-@{index}: @value[g]; }); }\n'
+      + '.out(@p) { @z: .p(@p); .out(2, @z); }\n.out(@p, @prev) { @z: .p(@p); .in(@prev, @z); }\n.a { .out(1); }');
+
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('.a {\n  x: 1;\n  y: 2;\n  v-1: 1;\n  v-2: 2;\n}\n');
+  });
+
+  it.each([
+    ['isdefined() of an alias whose target only the reading scope has', '@t: @brand; .a { @brand: red; b: isdefined(@t); }', 'false'],
+    ['isdefined() of an alias whose target its own scope has', '@brand: red; @t: @brand; .a { b: isdefined(@t); }', 'true'],
+    ['isruleset() of an alias the reading scope shadows with a ruleset', '@brand: red; @t: @brand; .a { @brand: { c: d; }; b: isruleset(@t); }', 'false'],
+    ['isruleset() of an alias the reading scope shadows with a value', '@brand: { c: d; }; @t: @brand; .a { @brand: red; b: isruleset(@t); }', 'true']
+  ])('answers %s where the alias is written', async (_case, written, answer) => {
+    const result = await render(written);
+
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe(`.a {\n  b: ${answer};\n}\n`);
+  });
+
+  it.each([
+    ['a spread of @arguments', '.i(@x) { } .w(@x) { .i(@arguments...); } .a { .w(@v); }', 24, '@arguments'],
+    ['a variable named by it', '.a { b: @@v; }', 9, '@@v'],
+    ['a map key named by it', '@r: { x: 1; } .a { b: @r[@@v]; }', 26, '@@v'],
+    ['an inline :extend() target', '.q { r: s; } .a:extend(.@{v}) { x: y; }', 25, '@v'],
+    ['a glued :extend() target', '.q { r: s; } .a:extend(.q-@{v} all) { x: y; }', 27, '@v'],
+    ['a body :extend() target', '.q { r: s; } .a { &:extend(.@{v}); }', 29, '@v'],
+    ['a body :extend() target under @media', '.q { r: s; } .a { @media print { &:extend(.@{v}); x: y; } }', 44, '@v'],
+    ['an :extend() target in a mixin', '.q { r: s; } .w() { .a:extend(.@{v}) { x: y; } } .w();', 32, '@v'],
+    ['a body :extend() target in a mixin', '.q { r: s; } .w() { &:extend(.@{v}); } .a { .w(); x: y; }', 31, '@v'],
+    ['an :extend() target in a detached ruleset', '.q { r: s; } @d: { &:extend(.@{v}); }; .a { @d(); x: y; }', 30, '@v']
+  ])('%s is an error where it is written', async (_route, written, column, name) => {
+    const result = await render(written);
+
+    expect(result.css).toBe('');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ code: 'eval/uncalled-mixin-reference', line: 3, column });
+    expect(result.errors[0]!.reason).toMatch(`${name} writes out a mixin.`);
+  });
+
+  it.each([
+    ['in a rule whose guard is false', '.q { r: s; } .a when (1 = 2) { &:extend(.@{v}); x: y; }'],
+    ['when the rule\'s own variable shadows it', '.q { r: s; } .a { @v: q; &:extend(.@{v}); }']
+  ])('an :extend() target is no error %s', async (_case, written) => {
+    expect((await render(written)).errors).toEqual([]);
+  });
+
+  it('reports an :extend() target that names an undefined variable', async () => {
+    const result = await render('.q { r: s; } .a:extend(.@{nope}) { x: y; }');
+
+    expect(result.css).toBe('');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ code: 'resolve/name-not-found', line: 3, column: 25 });
   });
 
   it('reports an undefined mixin each() iterates at the iterable', async () => {

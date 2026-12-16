@@ -238,7 +238,7 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -2036,6 +2036,9 @@ function cellsForParams(
     const declaration = variableDeclaration(name, value, { mode: 'declare' });
     const valueFrame = valueFrames?.get(name)
       ?? (!isValueSlotArray(value) && (value.type === 'MixinCall' || isValueBlock(value)) ? mixinCallFrame : undefined);
+    if (valueFrame !== undefined && !isValueSlotArray(value) && value.type === 'MixinCall') {
+      holdArgumentFrame(params.get('arguments'), value, valueFrame);
+    }
     let evaluated: ValueGroup | null = null;
     if (forBinding !== undefined && (collectionEntry !== undefined || evaluatedItem !== null)) {
       if (forBinding.kind === 'single') {
@@ -3492,7 +3495,7 @@ function declarationHit(f: Frame, name: string, declaration: VariableDeclaration
   };
 }
 
-/** {@link lookupVar} keeping the OWNING frame, for chain walks that must keep
+/** A variable's binding with its OWNING frame, for chain walks that must keep
  *  resolving in the scope each link came from rather than the scope they started in. */
 /*
  * [R16] Pass `e` ONLY when this resolves a BODY's free reference (a member-access
@@ -3506,10 +3509,6 @@ function lookupVarIn(frame: Frame | null, name: string, e?: Lane): BindingHit | 
   return lookupScopedBinding(frame, name, e)
     ?? lookupLiveCell(frame, name, e)
     ?? lookupLeakedBinding(frame, name, e);
-}
-
-function lookupVar(frame: Frame | null, name: string, e?: Lane): Binding | undefined {
-  return lookupVarIn(frame, name, e)?.value;
 }
 
 /**
@@ -4070,12 +4069,13 @@ function unresolvedSymbol(node: object, symbol: string, e: Lane): never {
  * so every caller reads one name and never re-derives the distinction.
  */
 function lookupName(node: Lookup, frame: Frame | null, e: Lane): MaybePromise<string> {
-  if (typeof node.name === 'string') {
-    return node.name;
+  const nameNode = node.name;
+  if (typeof nameNode === 'string') {
+    return nameNode;
   }
 
   /* A string names by its content, read from the typed string, never by stripping quotes. */
-  return mapMaybe(evalTyped(node.name, frame, e), value =>
+  return mapMaybe(whileReached(e, () => evalTyped(nameNode, frame, e), node), value =>
     !isValueGroupArray(value) && value.type === 'Quoted' ? value.value : emitValue(value));
 }
 
@@ -6741,7 +6741,7 @@ interface DeclMap {
 
   /**
    * [namespace-accessor] For a mixin-DISPATCH base (`#ns.m[@x]`), the callee's
-   * evaluated scope frame(s) — a `@var` member is read lazily via `lookupVar` here,
+   * evaluated scope frame(s) — a `@var` member is read lazily via `lookupVarIn` here,
    * because a mixin's local variables (and nested-call leaked vars) are NOT part of
    * its emitted-declaration output (`byVar` stays empty for this base kind). Frames
    * are in candidate/source order; last match wins (Less per-name last-declaration).
@@ -7159,17 +7159,16 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
   }
 
   /*
-   * A base `@var` bound to a mixin CALL (`@p: .mk-map(); @p[text]`): dispatch the
-   * call and treat its EMITTED declarations as the map (the same reconstruction the
-   * `each(.mixin(), …)` iterable uses — `forItemsFromMixinCall`).
+   * A base `@var` that holds a mixin CALL (`@p: .mk-map(); @p[text]`), itself or
+   * through aliases (`@q: @p;`): dispatch the call where the binding that holds it
+   * was made, which is where its arguments read, and treat its EMITTED declarations
+   * as the map (the same reconstruction the `each(.mixin(), …)` iterable uses —
+   * `forItemsFromMixinCall`).
    */
-  if (base.type === 'Lookup' && base.kind === 'var' && frame) {
-    const bound = lookupVar(frame, literalName(base), e);
-    if (bound && isMixinCallValue(bound)) {
-      return declMapFromMixinCall(bound, frame, e);
-    }
-  }
-  return null;
+  const held = base.type === 'Lookup' && base.kind === 'var' ? lookupVarIn(frame, literalName(base), e) : undefined;
+  return held !== undefined && (isMixinCallValue(held.value) || isCalleeAlias(held.value))
+    ? resolveBaseDeclMap(held.value, held.frame, e, null, held.at)
+    : null;
 }
 
 /**
@@ -7367,9 +7366,9 @@ function resolveReferenceResult(
   statementCall = false
 ): ReferenceResult | null {
   let value: ValueSlot | MixinCall = node.base;
-  let valueFrame = frame;
+  let valueFrame = isHeldCall(node) ? node._home ?? frame : frame;
   let evaluated: ValueGroup | null = null;
-  let sourceOwner = frame?.sourceOwner ?? null;
+  let sourceOwner = valueFrame?.sourceOwner ?? null;
   let call: RecursiveCall | null = null;
   let at = 0;
   let stepIndex = 0;
@@ -7919,29 +7918,16 @@ function bindingByReference(hit: BindingHit | undefined, e: Lane): BindingHit | 
  * when `node` is not one of these calls (fall through to normal dispatch).
  */
 function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): EvalValue | undefined {
-  if (node.args.length !== 1) {
+  if (node.args.length !== 1 || (node.name !== 'isdefined' && node.name !== 'isruleset')) {
     return undefined;
   }
   const arg = node.args[0]!.value;
-  if (node.name === 'isdefined') {
-    /*
-     * Defined iff the single argument resolves to a bound value. A non-`VariableReference`
-     * argument (a literal / call) is inherently defined.
-     */
-    const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
-      ? resolveBinding(arg, frame, e)
-      : arg;
-    return literal(bound !== undefined ? 'true' : 'false');
-  }
-  if (node.name === 'isruleset') {
-    const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
-      ? resolveBinding(arg, frame, e)?.value
-      : arg;
-    return literal(bound !== undefined && !isValueSlotArray(bound) && isValueBlock(bound)
-      ? 'true'
-      : 'false');
-  }
-  return undefined;
+
+  /* What a variable names, through each alias in the scope the alias is written in, as a read of it goes. Any other argument is itself, so defined. */
+  const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
+    ? resolveBinding(arg, frame, e)?.value
+    : arg;
+  return literal(bound !== undefined && (node.name === 'isdefined' || (!isValueSlotArray(bound) && isValueBlock(bound))) ? 'true' : 'false');
 }
 
 /**
@@ -15408,6 +15394,22 @@ function reachedViaMixinSplice(frame: Frame | null): boolean {
 }
 
 /**
+ * Read an interpolated `:extend()` target the planner has no resolved copy of, for
+ * the error its read raises ({@link plannedBranches} raises none, since the rule may
+ * never be written): an extend whose target is no selector would match nothing and
+ * say nothing. The own extend of `rule`'s body (`&:extend(.@{n});`) reads in that
+ * body, an inline one beside its selector.
+ */
+function readExtendTarget(inst: ExtendInstruction, frame: Frame, e: Lane, rule?: Ruleset): void {
+  if (!e.s.resolvedSelectors.has(inst.target) && inst.target.selectors.some(selectorBranchHasInterp)) {
+    const scope = rule === undefined || inst.subject !== undefined
+      ? frame
+      : makeFrame(frame, rule.rules, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
+    settled(ownStrings(inst.target, scope, e), ':extend() target', inst.target, e);
+  }
+}
+
+/**
  * [extend/dynamic] The body-form `&:extend()`s of a body the walk places: a called
  * definition's (ledger X16, jess#356), a called detached ruleset's or an at-rule
  * block's (X19). The rule the body lands in — the innermost open rule — extends, at the
@@ -15416,7 +15418,7 @@ function reachedViaMixinSplice(frame: Frame | null): boolean {
  * ruleset called as a mixin brings only its body-form extends; an inline one (with a
  * `subject`) binds to its own selector.
  */
-function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], e: Emit): void {
+function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], frame: Frame, e: Emit): void {
   const open = dyn.pathRules.length - 1;
   if (open < 0 || dyn.pathKinds[open] === PATH_ROOT_GUARD) {
     return;
@@ -15424,6 +15426,7 @@ function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly Exten
   let path: Level[] | undefined;
   for (const inst of instructions) {
     if (inst.subject === undefined) {
+      readExtendTarget(inst, frame, e);
       recordDynamicInstruction(dyn, inst, path ??= dynamicPathAt(dyn, open), e.referenceImportDepth > 0);
     }
   }
@@ -15736,6 +15739,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (!passes) {
       return;
     }
+    rule.extendInstructions?.forEach(inst => readExtendTarget(inst, frame, e, rule));
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
@@ -17577,7 +17581,7 @@ function expandCall(
           calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
-            recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
+            recordBodyExtends(e.dynamicExtend, def.extendInstructions, callFrame, e);
           }
 
           /*
@@ -18106,7 +18110,7 @@ function expandReferenceCall(
     );
     const drBody = valueBlockBody(r.dr);
     if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
     }
 
     /*
@@ -18296,7 +18300,11 @@ function resolveForNode(
     }
     return following(hit.value, hit.frame, e, resolveForNode, hit.at);
   }
-  return { node: cur, frame, evaluated: null };
+
+  /* An `@arguments` item that holds a mixin call is that call ({@link isHeldCall}). */
+  return isHeldCall(cur)
+    ? { node: cur.base, frame: cur._home ?? frame, evaluated: null }
+    : { node: cur, frame, evaluated: null };
 }
 
 /**
@@ -18609,7 +18617,7 @@ function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: Nes
   }
   return forIterations(node, frame, e, (loopFrame) => {
     if (e.dynamicExtend !== null && node.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, node.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, node.extendInstructions, loopFrame, e);
     }
     const bodyTrivia = bodySpan === undefined ? undefined : bodyTriviaReplay(node, e, bodySpan);
     const walked = mapMaybe(
@@ -19030,7 +19038,7 @@ function evalTypedSpread(
     }
     const hitValue = hit?.value;
     if (hit && hitValue !== undefined && isValueSlot(hitValue)) {
-      return withExcluded(e, hitValue, hit.frame, hit.at, () => evalTypedSpread(hitValue, hit.frame, e));
+      return whileReached(e, () => withExcluded(e, hitValue, hit.frame, hit.at, () => evalTypedSpread(hitValue, hit.frame, e)), value);
     }
   }
   return evalTypedSlot(value, frame, e, true);
@@ -22234,7 +22242,7 @@ function expandAtRuleBlock(
     const scope = dyn.scope;
     dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
     if (node.extendInstructions !== undefined) {
-      recordBodyExtends(dyn, node.extendInstructions, e);
+      recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
     }
     return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
   }));
