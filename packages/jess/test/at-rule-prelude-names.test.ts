@@ -69,6 +69,74 @@ describe('Less `@custom-selector`', () => {
   });
 });
 
+describe('a Less at-rule with no grammar of its own: its prelude is tokens', () => {
+  const vars = '@x: y; @m: { k: v }; @l: 1px 2px; @q: "s t"; ';
+
+  it.each([
+    'z (1 + 1)',
+    'fn(1+1,b)',
+    'lighten(red, 10%)',
+    'percentage(0.5)',
+    'a and(b)',
+    'selector(a > b)',
+    'calc(1px + 1px)',
+    'a,b',
+    'a .b c',
+    '~"a b"',
+    'url( a )',
+    'url(a@b/@x)',
+    '(http://a@b/)',
+    '"@x"',
+    '(a: "@x")',
+    'a @ b'
+  ])('computes nothing in `%s` (ledger P2)', async (prelude) => {
+    expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${prelude} {\n  c: d;\n}\n`);
+    expect(await render(`${vars}@foo ${prelude};`)).toBe(`@foo ${prelude};\n`);
+    expect(await render(`${vars}.q { @foo ${prelude} { c: d } }`, '.less', true)).toContain(`@foo ${prelude} {`);
+  });
+
+  it.each([
+    ['@{x} z (1 + @{x}) [@{x}] fn(@{x})', 'y z (1 + y) [y] fn(y)'],
+    ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
+    [':first (@{x})', ':first (y)']
+  ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
+    expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
+  });
+
+  it.each([
+    ['(a: @x)', '(a: y)'],
+    ['z (a:@x)', 'z (a:y)'],
+    ['z ( /* c */ a /* d */ : @x b)', 'z ( /* c */ a /* d */ : y b)'],
+    ['z (@{x}: @x)', 'z (y: y)'],
+    ['z ((a: @x) and fn(--b: 1 + (@x)))', 'z ((a: y) and fn(--b: 1 + (y)))'],
+    ['z (a: @m[k]/@l)', 'z (a: v/1px 2px)'],
+    ['z (a: @q)', 'z (a: "s t")'],
+    [':first (a: @x)', ':first (a: y)']
+  ])('reads the variable in the value of `%s` (ledger P7)', async (prelude, emitted) => {
+    expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
+  });
+
+  it.each(['@x', 'a @x', 'z (@x)', 'z (a @x)', 'fn(@x)', 'z [a: @x]', 'z (@x: b)', 'z ((a: b) @x)', 'z (a b: @x)', ':first @x'])(
+    'rejects the bare `@name` in `%s` (ledger P7)',
+    async (prelude) => {
+      for (const tail of [' { c: d }', ';', ' { $$$ }']) {
+        if (prelude.startsWith(':') && tail === ';') {
+          continue; // `@foo :first @x;` is a variable.
+        }
+        await expect(render(`${vars}@foo ${prelude}${tail}`)).rejects.toMatchObject({ code: 'parse/unsupported-bare-variable-interpolation' });
+      }
+    }
+  );
+
+  it.each(['@x :red', '@x:red', '@x: red'])('still reports a `%s` with no `;`', async (declaration) => {
+    await expect(render(`${declaration}\n.b { c: d }`)).rejects.toMatchObject({ code: 'parse/syntax-error', message: expect.stringContaining('Missing semicolon') });
+  });
+
+  it.each(['`js`', 'z (`js`)'])('still reports removed inline JavaScript in %s', async (prelude) => {
+    await expect(render(`@foo ${prelude} { c: d }`)).rejects.toMatchObject({ code: 'parse/unsupported-inline-javascript' });
+  });
+});
+
 describe('Less `@{…}` glued to a media term', () => {
   it.each([
     ['@s: een;', 'scr@{s}', 'screen'],

@@ -1,8 +1,9 @@
 /*
  * The prelude reductions a Less at-rule adds to CSS: bytes with each `@{…}` in them
- * resolved, and nothing else (ledger P2).
+ * resolved, and nothing else (ledger P2) but the variable in a `(name: value)` (ledger P7).
  */
 import { any, interpolation, semanticGapText, withoutLineComments } from '@jesscss/core/ast';
+import type { FieldMap, Span } from 'parseman';
 import type { Any, Interpolation, ValueNode } from '@jesscss/core/ast';
 import { appendInterpolationLiteral, isInterp, isInterpolationFact, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, staticText } from './grammar-helpers.js';
 
@@ -19,11 +20,13 @@ function isPreludePieces(value: unknown): value is PreludePieces {
   return typeof value === 'object' && value !== null && 'preludePieces' in value;
 }
 
-/** A `@{…}` in prelude bytes: where it starts, how many bytes spell it, and what it reads. */
+/** A `@{…}` or a variable read in prelude bytes: where it starts, how many bytes stand for it, and what it reads. */
 export interface PreludeHole {
   readonly at: number;
   readonly length: number;
   readonly ref: ValueNode;
+  /** A `@{…}` writes a string without its quotes; a variable read keeps them. */
+  readonly unquote: boolean;
 }
 
 /**
@@ -44,7 +47,7 @@ export function preludeFromBytes(text: string, holes: readonly PreludeHole[], gl
     if (marks[index]! > end) {
       parts.push({ lit: bytes.slice(end, marks[index]) });
     }
-    parts.push({ ref: hole.ref, unquote: true });
+    parts.push({ ref: hole.ref, unquote: hole.unquote });
     end = marks[index]! + hole.length;
   });
   if (end < bytes.length) {
@@ -54,7 +57,13 @@ export function preludeFromBytes(text: string, holes: readonly PreludeHole[], gl
 }
 
 /** A generic at-rule prelude ({@link preludeFromBytes}): its tokens, with a space for each trivia gap. */
-export function atRulePreludeFrom(children: readonly unknown[], triviaLog: readonly number[]): Any | Interpolation | null {
+export function atRulePreludeFrom(
+  children: readonly unknown[],
+  _fields: FieldMap | undefined,
+  _span: Span,
+  _rawChildren: readonly unknown[],
+  triviaLog: readonly number[]
+): Any | Interpolation | null {
   const gapBefore = new Set<number>();
   for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
     gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
@@ -65,8 +74,11 @@ export function atRulePreludeFrom(children: readonly unknown[], triviaLog: reado
     if (isPreludePieces(child)) {
       child.preludePieces.forEach(append);
     } else if (isInterpolationFact(child)) {
-      holes.push({ at: text.length, length: child.src.length, ref: child.ref });
+      holes.push({ at: text.length, length: child.src.length, ref: child.ref, unquote: true });
       text += child.src;
+    } else if (isValueNode(child)) {
+      holes.push({ at: text.length, length: 1, ref: child, unquote: false });
+      text += '@';
     } else {
       text += staticText(child);
     }

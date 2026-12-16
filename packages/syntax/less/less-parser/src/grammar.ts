@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isInterpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, unknownAtRuleBlock, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -153,7 +153,7 @@ import { operatorRun, runOperand } from './delim-runs.js';
 import { lessParenListFrom } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
 import { atRulePreludeFrom, gluedTerm, preludePiecesFrom } from './at-rule-prelude.js';
-import { atRuleAfterReferenceCall, atRuleBlockTailFrom, atRuleWithBody, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
+import { atRuleAfterReferenceCall, atRuleBlockTailFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
 import type {
   BodyExtendFact,
   CustomValuePart,
@@ -321,13 +321,11 @@ type LessRules = {
   AtRulePreludeUrl: Combinator<unknown>;
   AtRulePrelude: Combinator<ValueNode | null>;
   NamespacePrelude: Combinator<ValueNode>;
-  AtRuleBlock: Combinator<AtRuleBlock>;
-  UnknownAtPrelude: Combinator<string | Interpolation | null>;
+  AtRuleBlock: Combinator<AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock>;
   AtRuleName: Combinator<string>;
   CustomValueAtKeyword: Combinator<string>;
-  StaticAtRuleStatementName: Combinator<string>;
-  UnknownAtRuleBlock: Combinator<UnknownAtRuleBlock>;
   AtRuleStatement: Combinator<AtRuleStatement>;
+  GenericAtRule: Combinator<AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock>;
   PseudoSelector: Combinator<SimpleToken>;
   InterpolatedPseudo: Combinator<SimpleSelector>;
   InterpolatedNthPseudo: Combinator<SimpleSelector>;
@@ -950,6 +948,11 @@ const layerAtRuleName = word(
   IDENT_BOUNDARY,
   { caseInsensitive: true }
 );
+const namespaceAtRuleName = word(
+  '@namespace',
+  IDENT_BOUNDARY,
+  { caseInsensitive: true }
+);
 /**
  * The Less-only compiler-namespace at-rule names, declared ONCE. The CSS names
  * this must also exclude (@import, @layer, @media/@container/@supports,
@@ -961,7 +964,6 @@ const lessOwnAtKeyword = keywords(
   ['@-import', '@-compose', '@compose', '@-use', '@use', '@-export'],
   { caseInsensitive: true, boundary: IDENT_BOUNDARY }
 );
-/* `staticAtRuleStatementName` is now the composed `g.StaticAtRuleStatementName` rule. */
 /**
  * A `.` / `#` name: a mixin's, and a class or id simple selector's. It may start
  * `--`, as `staticSimpleSelector` says.
@@ -1231,13 +1233,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      noTrivia(sequence(
-        literal('@{'),
-        // Past the `@{`, so the rule still opens on `@` and nothing else asks the gate.
-        choice({ gate: state => contextOf(state) !== 'at-rule-header', combinator: lessVariableName }),
-        many(InterpolationAccessor),
-        literal('}')
-      ))
+      noTrivia(sequence(literal('@{'), lessVariableName, many(InterpolationAccessor), literal('}')))
     ),
     (children, _fields, span) => interpolationFactFromChildren(children, span)
   );
@@ -1271,12 +1267,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     children => interpolation(interpolationPartsFrom(children, true))
   );
-  /** A lone `@` in a string; in an at-rule header a `@{` there leaves the string to the byte prelude. */
-  const quotedAt = choice({ gate: state => contextOf(state) !== 'at-rule-header', combinator: literal('@') });
   /** A double-quoted string's content: text, `@{…}` / `${…}` holes, and a lone `@` / `$`. */
-  const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, quotedAt, literal('$')));
+  const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, literal('@'), literal('$')));
   /** A single-quoted string's content, as {@link doubleQuotedContent}. */
-  const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, quotedAt, literal('$')));
+  const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, literal('@'), literal('$')));
   /**
    * A Less string, `"…"` / `'…'`: one `Quoted` whether or not it interpolates
    * (ledger C2 — that it is a string is the parser's fact, not a reading of
@@ -1559,7 +1553,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         field('declaration', g.VarDeclaration),
         sequence(
           optional(oneOrMoreSep(field('name', lessVariableName), literal(','))),
-          optional(field('rest', g.UnknownAtPrelude)),
+          optional(field('rest', g.AtRulePrelude)),
           choice(field('block', unknownAtRuleBrace), declarationEnd)
         )
       )
@@ -3673,8 +3667,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.ReferenceCallOrAtRule,
     g.Keyframes,
     g.AtRuleBlock,
-    g.UnknownAtRuleBlock,
-    g.AtRuleStatement
+    g.AtRuleStatement,
+    g.GenericAtRule
   );
   // Class/id statement starts are resolved by `ClassIdStatement` below. It
   // parses the selector prefix once, then the literal-led continuation decides
@@ -4622,32 +4616,25 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     when(startsWith('--'), RoutedAtRulePreludeCustomProperty),
     otherwise(AtRulePreludeKeyword)
   );
-  // The typed subset of a generic at-rule header. Interpolation and
-  // parenthesized forms are left to `AtRulePrelude`, which keeps the header's
-  // bytes and makes a `@{…}` in them an interpolation; `@layer` gets its own
-  // typed interpolation alternative below.
+  /* A removed backtick JavaScript body in an at-rule prelude, reported where it stands. */
+  const atPreludeJavaScript = withCtx(
+    (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-javascript' as const }),
+    BacktickJavaScript
+  );
+  // `@layer`'s typed header. Every at-rule without a grammar of its own reads
+  // `AtRulePrelude` instead.
   const AtRulePreludeValueAtom = node(
     'AtRulePreludeValueAtom',
     choice(
       g.EscapedQuoted,
       g.LiteralQuoted,
-      withCtx(
-        (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-javascript' as const }),
-        BacktickJavaScript
-      ),
+      atPreludeJavaScript,
       g.Color,
       g.Dimension,
       PageSelector,
+      g.Paren,
       g.DottedAtRuleKeyword,
-
-      /*
-       * A `@{…}` in a group or a call leaves the header to the byte prelude, which
-       * resolves it and evaluates nothing else (ledger P2).
-       */
-      withCtx(
-        (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-header' as const }),
-        choice(g.Paren, AtRulePreludeIdentOrFunction)
-      )
+      AtRulePreludeIdentOrFunction
     ),
     children => requireValueNode(children[0])
   );
@@ -4678,8 +4665,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const atPreludeComma = noTrivia(literal(','));
   /*
    * A prelude's group, string and `url(…)` keep the CSS base's names; Less's delta is
-   * the `@{…}` each may hold (ledger P2). Everything else in them is bytes, a bare
-   * `@name` and a call included, so no arm here reads a value.
+   * the `@{…}` each may hold (ledger P2). Everything else in them is bytes, a call
+   * included, so nothing is computed.
    */
   const atPreludeInterpolation = noTrivia(sequence(g.VariableInterpolation, optional(regex(/\/\/+/))));
   /** A prelude string: its bytes, and each `@{…}` in it. */
@@ -4702,6 +4689,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     preludePiecesFrom
   );
   /*
+   * A bare `@name` in a group: an error (ledger P7), but the variable in the value of a
+   * `(name: value)`, where `g.AtRulePreludeGroup` sets the context. Glued to a name, as
+   * in `(http://a@b)`, it is text there.
+   */
+  const atPreludeGroupVariable = choice(
+    { gate: state => contextOf(state) !== 'at-rule-value', combinator: g.BareVariableInterpolation },
+    {
+      gate: state => contextOf(state) === 'at-rule-value',
+      combinator: sequence(peek(regex(/(?<![-\w\u0080-\uffff\\])@/)), choice(g.IndirectVariableReference, g.VariableReferenceChain))
+    }
+  );
+  /*
    * A group's text, up to what another arm may read. A line comment is
    * `preludeLineComment` in core, so a `)` in it closes nothing; after it, a `/`, `u`
    * or `@` that opened nothing.
@@ -4711,19 +4710,55 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeQuoted,
     g.BlockCommentToken,
     atPreludeInterpolation,
+    atPreludeGroupVariable,
     g.AtRulePreludeUrl,
-    regex(/(?:\\[\s\S]|[^\\/@uU()[\]"'])+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*|\/(?!\*)|[uU@]/)
+    atPreludeJavaScript,
+    regex(/(?:\\[\s\S]|[^\\/@uU()[\]"'`])+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*|\/(?!\*)|[uU@]/)
   ));
-  /** A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. */
+  /* The gap around a `(name: value)`'s name; a line comment is `preludeLineComment` in core. */
+  const atPreludeGroupGap = many(choice(
+    g.BlockCommentToken,
+    regex(/[ \t\n\r\f]+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/)
+  ));
+  /**
+   * A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. The `:`
+   * after a name makes the rest of a `(…)` a declaration value, where a bare `@name`
+   * is a variable read (ledger P7).
+   */
   const AtRulePreludeGroup = node(
     'AtRulePreludeGroup',
     noTrivia(choice(
-      sequence(literal('('), atPreludeGroupContent, literal(')')),
+      sequence(
+        literal('('),
+        atPreludeGroupGap,
+        optional(sequence(
+          oneOrMore(choice(g.AtRulePreludeUrl, atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/))),
+          atPreludeGroupGap,
+          optional(sequence(
+            literal(':'),
+            withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-value' as const }), atPreludeGroupContent)
+          ))
+        )),
+        atPreludeGroupContent,
+        literal(')')
+      ),
       sequence(literal('['), atPreludeGroupContent, literal(']'))
     )),
     preludePiecesFrom
   );
-  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'])+/));
+  /* What a prelude may hold between its text tokens. */
+  const atPreludePiece = choice(
+    atPreludeWhitespace,
+    atPreludeComma,
+    g.AtRulePreludeUrl,
+    g.AtRulePreludeGroup,
+    g.AtRulePreludeQuoted,
+    atPreludeInterpolation,
+    g.BareVariableInterpolation,
+    atPreludeJavaScript
+  );
+  /* Any other run of prelude tokens, and an `@` that opened nothing. */
+  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'`])+|@(?!\{)/));
   /*
    * An unknown at-rule's prelude is a permissive token run in which Less
    * evaluates only `@{…}` (ledger P2), so a `@{…}` makes the prelude an
@@ -4734,32 +4769,26 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const AtRulePrelude = node(
     'AtRulePrelude',
-    parser(
-      { trivia: compoundSelectorTrivia },
-      many(choice(
-        atPreludeWhitespace,
-        atPreludeComma,
-        g.AtRulePreludeUrl,
-        g.AtRulePreludeGroup,
-        g.AtRulePreludeQuoted,
-        atPreludeInterpolation,
-        g.BareVariableInterpolation,
-        atPreludeText
-      ))
-    ),
-    (children, _fields, _span, _rawChildren, triviaLog) => atRulePreludeFrom(children, triviaLog)
+    parser({ trivia: compoundSelectorTrivia }, many(choice(atPreludePiece, atPreludeText))),
+    atRulePreludeFrom
   );
-  const lessUnknownAtPreludeText = noTrivia(regex(/(?:\\[\s\S]|@(?!\{)|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'])+/));
-  const lessUnknownAtPreludeCapture = many(choice(
-    atPreludeWhitespace,
-    atPreludeComma,
-    g.AtRulePreludeUrl,
-    g.AtRulePreludeGroup,
-    g.AtRulePreludeQuoted,
-    atPreludeInterpolation,
-    g.BareVariableInterpolation,
-    lessUnknownAtPreludeText
-  ));
+  /**
+   * A prelude that opens with a pseudo-page (`@page :first`), the one colon a generic
+   * prelude may open with. The same bytes as a variable declaration that lost its `;`
+   * run on into a selector (`@name :value` and then `.b { … }`), so the text past the
+   * colon takes no `.`, `#`, combinator or `&` a selector would.
+   */
+  const AtRulePseudoPrelude = node(
+    'AtRulePrelude',
+    parser({ trivia: compoundSelectorTrivia }, sequence(
+      token(g.PagePseudoRun),
+      many(choice(
+        atPreludePiece,
+        noTrivia(regex(/(?:\\[\s\S]|[-\w\u0080-\uffff%:]|(?<=[\w\u0080-\uffff])\.|[+.]\.?\d)+|#[\da-fA-F]{3,8}(?![-\w])/))
+      ))
+    )),
+    atRulePreludeFrom
+  );
   // CSS-defined statement at-rules have grammar-owned interpolation forms that
   // the generic at-rule subset intentionally does not accept. Keep the
   // namespace prefix and URI as ordinary typed values; this preserves
@@ -4793,58 +4822,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     literal('{'),
     g.blockBody,
     literal('}')
-  );
-  const genericAtRuleBlockTail = choice(
-    attempt(sequence(
-      // The typed header first; interpolation and parenthesized forms fall to
-      // the byte prelude in the arm below, also from inside a call.
-      attempt(g.AtRulePreludeValue, { contain: true }),
-      atRuleBlockBody
-    )),
-    sequence(
-      not(regex(/[ \t\n\r\f]*:/)),
-      g.AtRulePrelude,
-      atRuleBlockBody
-    )
-  );
-  const AtRuleBlock = node(
-    'AtRuleBlock',
-    choice(
-      sequence(
-        layerAtRuleName,
-        not(noTrivia(literal('('))),
-        optional(choice(g.BareVariableInterpolation, g.InterpolatedValue, g.AtRulePreludeValue)),
-        atRuleBlockBody
-      ),
-      sequence(
-        g.AtRuleName,
-        genericAtRuleBlockTail
-      )
-    ),
-    (children, _fields, span, rawChildren) => {
-      // The name, the prelude when written, `{`, then the body. A call is also a
-      // legal prelude, so only the child before `{` can be one.
-      const brace = isLessTerminalText(children[1], '{') ? 1 : 2;
-      const head = children[1];
-      const prelude = brace === 2 && isValueNode(head) ? head : null;
-      const rules: Statement[] = [];
-      const extensions = readBody(children, brace + 1, rules);
-      return withSourceSpan(
-        withBlockBody(atRuleBlock(requireToken(children[0]).value, prelude, rules, extensions), rawChildren),
-        span
-      );
-    }
-  );
-  const UnknownAtPrelude = node(
-    'UnknownAtPrelude',
-    parser(
-      { trivia: compoundSelectorTrivia },
-      lessUnknownAtPreludeCapture
-    ),
-    (children, _fields, _span, _rawChildren, triviaLog) => {
-      const prelude = atRulePreludeFrom(children, triviaLog);
-      return prelude === null || isInterpolation(prelude) ? prelude : prelude.src;
-    }
   );
   /*
    * The at-rule names Less routes to a TYPED production, in one place. Every
@@ -4893,37 +4870,50 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   /** The at-rule names with a statement of their own, which never take the generic statement or call-head reading. */
   const ReservedAtRuleName = token(noTrivia(choice(lessOwnAtKeyword, charsetAtRuleName, g.ImportAtKeyword, g.ConditionalAtKeyword)));
-  const StaticAtRuleStatementName = token(noTrivia(sequence(
-    not(ReservedAtRuleName),
-    g.AtIdentifier
-  )));
+  /* The generic at-rule names with a statement of their own: only a block reads a generic prelude after them. */
+  const typedStatementAtRuleName = choice(charsetAtRuleName, namespaceAtRuleName);
   const AtRuleName = token(noTrivia(sequence(
     not(CustomValueAtKeyword),
     not(g.LayerAtKeyword),
+    not(typedStatementAtRuleName),
     g.AtIdentifier
   )));
-  const opaqueAtRuleBody = sequence(literal('{'), unknownAtRuleBody, literal('}'));
-  const UnknownAtRuleBlock = node(
-    'UnknownAtRuleBlock',
-    sequence(
-      g.AtRuleName,
-      not(regex(/[ \t\n\r\f]*:/)),
-      noTrivia(sequence(g.UnknownAtPrelude, opaqueAtRuleBody))
+  const opaqueAtRuleBody = noTrivia(sequence(literal('{'), field('opaque', unknownAtRuleBody), literal('}')));
+  const genericAtRuleTail = choice(atRuleBlockBody, opaqueAtRuleBody, literal(';'));
+  /* A generic at-rule's prelude, read once. The token after the name says which: only a pseudo-page may open it with a `:`. */
+  const genericAtRulePrelude = choice(
+    AtRulePseudoPrelude,
+    sequence(not(literal(':')), g.AtRulePrelude)
+  );
+  /**
+   * `@layer` with a block, and a block after `@charset` or `@namespace`, whose names
+   * have a typed statement of their own in `AtRuleStatement`.
+   */
+  const AtRuleBlock = node(
+    'AtRuleBlock',
+    choice(
+      sequence(
+        layerAtRuleName,
+        not(noTrivia(literal('('))),
+        optional(choice(g.BareVariableInterpolation, g.InterpolatedValue, g.AtRulePreludeValue)),
+        atRuleBlockBody
+      ),
+      sequence(typedStatementAtRuleName, genericAtRulePrelude, choice(atRuleBlockBody, opaqueAtRuleBody))
     ),
-    (children) => {
-      const prelude = children[1];
-      if (prelude !== null && typeof prelude !== 'string' && !isInterpolation(prelude)) {
-        throw new TypeError('Less opaque at-rule block lost its grammar-owned prelude.');
-      }
-      // The body capture emits no child when the block is empty (`@foo {}`), so
-      // the closing `}` sits at index 3; a captured body sits there instead.
-      const rawBody = children.length === 5 ? staticText(children[3]) : '';
-      return unknownAtRuleBlock(
-        requireToken(children[0]).value,
-        prelude,
-        rawBody
-      );
-    }
+    genericAtRuleFrom
+  );
+  /**
+   * Every at-rule with no grammar of its own: its name, its prelude, and the block,
+   * opaque block or `;` that the token after the prelude opens. Its name is the last an
+   * at-statement can have, so the dispatch commits and a missing `;` is reported there.
+   */
+  const GenericAtRule = node(
+    'AtRuleBlock',
+    dispatch(
+      g.AtRuleName,
+      otherwise(sequence(routed(), genericAtRulePrelude, genericAtRuleTail))
+    ),
+    genericAtRuleFrom
   );
   /** The block of an at-rule whose prelude opened as a call head (`ReferenceCallOrAtRule`). */
   const AtRuleBlockAfterCall = node(
@@ -4934,7 +4924,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** The opaque body of the same at-rule, when its body is not a block. */
   const UnknownAtRuleBlockAfterCall = node(
     'UnknownAtRuleBlock',
-    noTrivia(opaqueAtRuleBody),
+    opaqueAtRuleBody,
     children => unknownAtRuleBlockTailFrom(children)
   );
   /**
@@ -4964,7 +4954,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         )
       ))
     ),
-    (children, _fields, span, rawChildren, _triviaLog, state) => {
+    (children, _fields, span, rawChildren) => {
       const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
       return atRuleAfterReferenceCall(children, rawChildren, span)
         ?? withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span);
@@ -4983,15 +4973,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       noTrivia(sequence(word('@custom-selector', IDENT_BOUNDARY, { caseInsensitive: true }), not(literal(':')))),
       peek(literal(':')),
       g.AtRulePrelude,
-      optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, literal(';')))
+      optional(genericAtRuleTail)
     ),
-    (children, _fields, span) => {
-      const prelude = children.find(isValueNode);
-      if (prelude === undefined || (prelude.type !== 'Any' && prelude.type !== 'Interpolation')) {
-        throw new TypeError('Less `@custom-selector` lost its prelude.');
-      }
-      return atRuleWithBody(requireToken(children[0]).value, prelude, children[children.indexOf(prelude) + 1], span);
-    }
+    genericAtRuleFrom
   );
   /*
    * CSS @charset is a single static token. Less 4 interpolated inside it, but
@@ -5048,7 +5032,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     node(
       'AtRuleStatement',
       dispatch(
-        g.StaticAtRuleStatementName,
+        token(noTrivia(choice(namespaceAtRuleName, layerAtRuleName, g.KeyframesAtKeyword))),
         caseOf('@namespace', sequence(routed(), g.NamespacePrelude, literal(';'))),
         caseOf(
           '@layer',
@@ -5059,20 +5043,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
             literal(';')
           )
         ),
-        otherwise(sequence(
-          routed(),
-          choice(
-            attempt(sequence(
-              g.AtRulePreludeValue,
-              literal(';')
-            ), { contain: true }),
-            sequence(
-              not(regex(/[ \t\n\r\f]*:/)),
-              g.AtRulePrelude,
-              literal(';')
-            )
-          )
-        ))
+        otherwise(sequence(routed(), not(literal(':')), g.AtRulePrelude, literal(';')))
       ),
       (children) => {
         const routedChildren = children.flatMap(child => Array.isArray(child) ? child : [child]);
@@ -6230,12 +6201,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     AtRulePrelude,
     NamespacePrelude,
     AtRuleBlock,
-    UnknownAtPrelude,
     AtRuleName,
     CustomValueAtKeyword,
-    StaticAtRuleStatementName,
-    UnknownAtRuleBlock,
     AtRuleStatement,
+    GenericAtRule,
     PseudoSelector,
     InterpolatedPseudo,
     InterpolatedNthPseudo,

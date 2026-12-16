@@ -16,8 +16,8 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
     ['@-moz-document (a) { .b { c: d; } }', '@-moz-document (a)'],
     ['@foo (a) b { c: d; }', '@foo (a) b'],
     ['@foo (1 + 1) { c: d; }', '@foo (1 + 1)'],
-    ['@foo (a: @x) { c: d; }', '@foo (a: @x)'],
-    ['@foo (@a: @x) { c: d; }', '@foo (@a: @x)'],
+    ['@x: y; @foo (a: @x) { c: d; }', '@foo (a: y)'],
+    ['@x: y; @foo (a:@x) { c: d; }', '@foo (a:y)'],
     ['@foo ("a   b") { c: d; }', '@foo ("a   b")'],
     ['@foo (a // c\n b) { d: e; }', '@foo (a b)']
   ])('emits %s as written', async (source, prelude) => {

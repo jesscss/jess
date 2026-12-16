@@ -82,16 +82,15 @@ export interface LessParseState extends Partial<BareVariableRejection> {
    * The grammar context a derived state is read under, for the gates that
    * read it: `var-fallback` in a `var()` fallback, where a bare `@name` is a
    * Less variable; `at-rule-javascript` in an at-rule prelude, where a
-   * removed backtick JavaScript body reads to its end; `at-rule-header` in a
-   * group or call of a generic at-rule's typed header, where a `@{…}` is not
-   * read. Like
-   * {@link valueStop}, it exists only on derived states.
+   * removed backtick JavaScript body reads to its end; `at-rule-value` in the
+   * value of a generic prelude's `(name: value)`, where a bare `@name` is a Less
+   * variable. Like {@link valueStop}, it exists only on derived states.
    */
   readonly context?: LessContext;
 }
 
 /** A grammar context ({@link LessParseState.context}). */
-export type LessContext = 'var-fallback' | 'at-rule-javascript' | 'at-rule-header';
+export type LessContext = 'var-fallback' | 'at-rule-javascript' | 'at-rule-value';
 
 // The grammar context of the state a gate reads (LessParseState.context).
 export function contextOf(state: unknown): LessContext | undefined {

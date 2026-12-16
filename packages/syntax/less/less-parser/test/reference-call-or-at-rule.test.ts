@@ -144,9 +144,15 @@ describe('Less `@name (…)` is an at-rule when a block or more prelude follows'
     expect(first('@foo (@b);')).toMatchObject({ type: 'Reference' });
   });
 
-  it('keeps a named argument in the head as written', () => {
-    expect(preludeOf(first('@foo (a: @b) { c: d }'))).toMatchObject({ src: '(a: @b)' });
-    expect(preludeOf(first('@foo (@a: @b) { c: d }'))).toMatchObject({ src: '(@a: @b)' });
+  it('reads the variable in a `(name: value)` before a block, spaced or glued (ledger P7)', () => {
+    const value = { parts: [{ lit: expect.stringMatching(/^\(a: ?$/) }, { ref: { name: 'b' }, unquote: false }, { lit: ')' }] };
+    expect(preludeOf(first('@foo (a: @b) { c: d }'))).toMatchObject(value);
+    expect(preludeOf(first('@foo (a:@b) { c: d }'))).toMatchObject(value);
+    expect(preludeOf(first('@foo z (a:@b) { c: d }'))).toMatchObject({ parts: [{ lit: 'z (a:' }, { ref: { name: 'b' } }, { lit: ')' }] });
+  });
+
+  it.each(['@foo (@a: @b) { c: d }', '@foo z (@a: @b) { c: d }', '@foo (@a: b) { c: d }'])('rejects a bare `@name` as the name: %s', (source) => {
+    expect(() => parse(source)).toThrow(/Bare @variable/);
   });
 
   it('is an at-rule statement when more prelude runs to `;`', () => {
