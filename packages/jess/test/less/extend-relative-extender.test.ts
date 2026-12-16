@@ -194,6 +194,10 @@ function cascade(css: string): string[] {
 
 /* ------------------------------------------------------------------------------- cases */
 
+/** The elements `css` gives `c: 1`, themselves or one of their pseudo-elements. */
+const selects = (css: string): number[] =>
+  [...new Set(cascade(css).filter(entry => /: .*1/.test(entry)).map(entry => Number.parseInt(entry)))];
+
 const extendAll = (extender: string): string => `${extender}:extend(.b all) { c: 2; }`;
 
 /** Nested and flat output give `c` the same values, in the same order, on every element; `some` is a key that must occur. */
@@ -244,8 +248,8 @@ const headers: Array<[name: string, own: string, extender: string, header: strin
   ['a pseudo-element', '.a .b', '~ .c::after', '.a .b,\n  & .a :is(& ~ .c)::after'],
   ['a legacy pseudo-element', '.a .b', '> .c:before', '.a .b,\n  & .a :is(& > .c):before'],
   ['a pseudo-element for a whole selector', '.b', '> .c::after', '.b,\n  > .c::after'],
-  ['a pseudo-element for a whole selector', '.b', '+ .c::after', '.b,\n  + .c::after'],
-  ['a pseudo-element for a whole selector', '.b', '~ .c:before', '.b,\n  ~ .c:before'],
+  ['a pseudo-element for a whole selector', '.b', '+ .c::after', '.b,\n  & :is(& + .c)::after'],
+  ['a pseudo-element for a whole selector', '.b', '~ .c:before', '.b,\n  & :is(& ~ .c):before'],
   ['a pseudo-element for a child target', '> .b', '+ .c::after', '> .b,\n  & > :is(& + .c)::after'],
   ['a pseudo-element for part of a compound', '.a.b', '+ .c::after', '.a.b,\n  & .a:is(& + .c)::after'],
   ['a pseudo-element for the first part of a compound', '.b.a', '+ .c::after', '.b.a,\n  & :is(& + .c).a::after'],
@@ -258,6 +262,41 @@ const headers: Array<[name: string, own: string, extender: string, header: strin
   ['two pseudo-elements', '.a .b::after', '+ .c::before', '.a .b::after']
 ];
 
+const sources: Array<[name: string, dialect: Dialect, source: string, written: string]> = [
+  ['under @media', 'less', `.p { @media print { .a .b { c: 1; } } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
+  ['a pseudo-element under @media', 'less', `.p { @media print { .a .b { c: 1; } } ${extendAll('> .c::after')} }`, '& .a :is(& > .c)::after {'],
+  ['a rule with children', 'less', `.p { .a .b { c: 1; .d { c: 3; } } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
+  ['a parent list', 'less', `.p, .q { .a .b { c: 1; } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
+  ['a pseudo-element in a parent list', 'less', `.p, .q { .b { c: 1; } ${extendAll('+ .c::after')} }`, '.b,\n  & :is(& + .c)::after {'],
+  ['a parent of several compounds', 'less', `.q > .p { &.b { c: 1; } ${extendAll('> .c')} }`, '&.b,\n  &:is(& > .c) {'],
+  ['an extended parent', 'less', `.p { .a .b { c: 1; } ${extendAll('> .c')} } .q:extend(.p all) {}`, ':is(.p, .q) > .c'],
+  ['a deeper target: the parent is not its &', 'less', `.p { .q { .b { c: 1; } } ${extendAll('> .c')} }`, '.b,\n    :is(.p > .c) {'],
+  ['a deeper target in a longer selector', 'less', `.p { .q { .a .b { c: 1; } } ${extendAll('+ .c')} }`, '.a :is(.p + .c) {'],
+  ['an extender nested deeper', 'less', `.p { .a .b { c: 1; } > .c { ${extendAll('.d')} } }`, '& .a :is(& > .c .d) {'],
+  ['a pseudo-element nested deeper', 'less', `.p { .a .b { c: 1; } > .c { ${extendAll('&::after')} } }`, '& .a :is(& > .c)::after {'],
+  ['an extender list', 'less', '.p { .a .b { c: 1; } > .c, .e { &:extend(.b all); c: 2; } }', '& .a :is(& > .c)'],
+  ['a name built on the parent', 'less', `.p { .a .b { c: 1; } ${extendAll('&-c')} }`, '.a :is(.b, .p-c) {'],
+  ['a mixin-placed target', 'less', `.m() { .a .b { c: 1; } } .p { .m(); ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
+  ['a mixin-placed extender', 'less', `.m() { ${extendAll('+ .c')} } .p { .b { c: 1; } .m(); }`, '& :is(& + .c) {'],
+  ['SCSS @extend', 'scss', '.p { .a .b { c: 1; } > .c { @extend .b; c: 2; } }', '& .a :is(& > .c) {'],
+  ['SCSS @extend, sibling', 'scss', '.p { .b { c: 1; } + .c { @extend .b; c: 2; } }', '& :is(& + .c) {'],
+  ['SCSS @extend, pseudo-element', 'scss', '.p { .a .b { c: 1; } > .c::after { @extend .b; c: 2; } }', '& .a :is(& > .c)::after {'],
+  ['Jess $extend', 'jess', '.p { .a .b { c: 1; } ~ .c { $extend .b; c: 2; } }', '& .a :is(& ~ .c) {'],
+  ['Jess $extend, two compounds for a child target', 'jess', '.p { > .b { c: 1; } > .d > .c { $extend .b; c: 2; } }', '& > :is(& > .d > .c) {'],
+  ['a target that crosses a child rule', 'less', '.p { > .a { .b { c: 1; } } } .c:extend(.a .b all) { c: 2; }', '  > .a .b,\n  > .c {']
+];
+
+/** Extenders written at the top level, with a header that is the same in both modes. */
+const topLevel: Array<[name: string, extender: string, target: string, header: string]> = [
+  ['a sibling of the parent', '.q + .c', '.q .b', '.q .b,\n.q :is(.q + .c)'],
+  ['a pseudo-element on a sibling of the parent', '.q + .c::after', '.q .b', '.q .b,\n.q :is(.q + .c)::after'],
+  ['a pseudo-element', '.q .c::after', '.a .b', '.a .b,\n.a :is(.q .c)::after'],
+  ['a pseudo-element for part of a compound', '.c::after', '.b.a', '.b.a,\n.c.a::after'],
+  ['a pseudo-element for a middle target', '.c::after', '.a .b .d', '.a .b .d'],
+  ['a pseudo-element for a target with one', '.c::after', '.b::before', '.b::before'],
+  ['two compounds for a child target', '.p > .d > .c', '.p > .b', '.p > .b,\n.p > :is(.p > .d > .c)']
+];
+
 describe('an extender relative to its parent, in nested output', () => {
   for (const [name, own, extender, header] of headers) {
     it(`${name}: ${own} extended by ${extender}`, async () => {
@@ -267,43 +306,42 @@ describe('an extender relative to its parent, in nested output', () => {
     });
   }
 
-  it.each<[string, Dialect, string, string]>([
-    ['under @media', 'less', `.p { @media print { .a .b { c: 1; } } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
-    ['a pseudo-element under @media', 'less', `.p { @media print { .a .b { c: 1; } } ${extendAll('> .c::after')} }`, '& .a :is(& > .c)::after {'],
-    ['a rule with children', 'less', `.p { .a .b { c: 1; .d { c: 3; } } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
-    ['a parent list', 'less', `.p, .q { .a .b { c: 1; } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
-    ['a pseudo-element in a parent list', 'less', `.p, .q { .b { c: 1; } ${extendAll('+ .c::after')} }`, '.b,\n  + .c::after {'],
-    ['a parent of several compounds', 'less', `.q > .p { &.b { c: 1; } ${extendAll('> .c')} }`, '&.b,\n  &:is(& > .c) {'],
-    ['an extended parent', 'less', `.p { .a .b { c: 1; } ${extendAll('> .c')} } .q:extend(.p all) {}`, ':is(.p, .q) > .c'],
-    ['a deeper target: the parent is not its &', 'less', `.p { .q { .b { c: 1; } } ${extendAll('> .c')} }`, '.b,\n    :is(.p > .c) {'],
-    ['a deeper target in a longer selector', 'less', `.p { .q { .a .b { c: 1; } } ${extendAll('+ .c')} }`, '.a :is(.p + .c) {'],
-    ['an extender nested deeper', 'less', `.p { .a .b { c: 1; } > .c { ${extendAll('.d')} } }`, '& .a :is(& > .c .d) {'],
-    ['a pseudo-element nested deeper', 'less', `.p { .a .b { c: 1; } > .c { ${extendAll('&::after')} } }`, '& .a :is(& > .c)::after {'],
-    ['an extender list', 'less', '.p { .a .b { c: 1; } > .c, .e { &:extend(.b all); c: 2; } }', '& .a :is(& > .c)'],
-    ['a name built on the parent', 'less', `.p { .a .b { c: 1; } ${extendAll('&-c')} }`, '.a :is(.b, .p-c) {'],
-    ['a mixin-placed target', 'less', `.m() { .a .b { c: 1; } } .p { .m(); ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
-    ['a mixin-placed extender', 'less', `.m() { ${extendAll('+ .c')} } .p { .b { c: 1; } .m(); }`, '& :is(& + .c) {'],
-    ['SCSS @extend', 'scss', '.p { .a .b { c: 1; } > .c { @extend .b; c: 2; } }', '& .a :is(& > .c) {'],
-    ['SCSS @extend, sibling', 'scss', '.p { .b { c: 1; } + .c { @extend .b; c: 2; } }', '& :is(& + .c) {'],
-    ['SCSS @extend, pseudo-element', 'scss', '.p { .a .b { c: 1; } > .c::after { @extend .b; c: 2; } }', '& .a :is(& > .c)::after {'],
-    ['Jess $extend', 'jess', '.p { .a .b { c: 1; } ~ .c { $extend .b; c: 2; } }', '& .a :is(& ~ .c) {'],
-    ['Jess $extend, two compounds for a child target', 'jess', '.p { > .b { c: 1; } > .d > .c { $extend .b; c: 2; } }', '& > :is(& > .d > .c) {'],
-    ['a target that crosses a child rule', 'less', '.p { > .a { .b { c: 1; } } } .c:extend(.a .b all) { c: 2; }', '  > .a .b,\n  > .c {']
-  ])('%s', async (_name, dialect, source, written) => {
+  it.each(sources)('%s', async (_name, dialect, source, written) => {
     expect(await sameCascade(source, dialect, /: .*1/)).toContain(written);
   });
 
-  it.each([
-    ['a pseudo-element', '.q .c::after', '.a .b', '.a .b,\n.a :is(.q .c)::after'],
-    ['a pseudo-element for part of a compound', '.c::after', '.b.a', '.b.a,\n.c.a::after'],
-    ['a pseudo-element for a middle target', '.c::after', '.a .b .d', '.a .b .d'],
-    ['a pseudo-element for a target with one', '.c::after', '.b::before', '.b::before'],
-    ['two compounds for a child target', '.p > .d > .c', '.p > .b', '.p > .b,\n.p > :is(.p > .d > .c)']
-  ])('writes a top-level rule the same way: %s', async (_name, extender, target, header) => {
+  it.each(topLevel)('writes a top-level rule the same way: %s', async (_name, extender, target, header) => {
     const source = `${target} { c: 1; } ${extendAll(extender)}`;
     const css = `${header} {\n  c: 1;\n}\n${extender} {\n  c: 2;\n}\n`;
     expect(await render(source, 'less', false)).toBe(css);
     expect(await render(source, 'less', true)).toBe(css);
+  });
+
+  const pseudoSources: Array<[source: string, dialect: Dialect]> = [
+    ...headers.map(([, own, extender]): [string, Dialect] => [`.p { ${own} { c: 1; } ${extendAll(extender)} }`, 'less']),
+    ...sources.map(([, dialect, source]): [string, Dialect] => [source, dialect]),
+    ...topLevel.map(([, extender, target]): [string, Dialect] => [`${target} { c: 1; } ${extendAll(extender)}`, 'less']),
+    ...['.b', '.a .b', '.b.a', '> .b', '+ .b'].flatMap(own => ['+ .c::after', '> .c:before', '.d .c::after', '.q & .c::after'].flatMap((extender): Array<[string, Dialect]> => [
+      [`.p { ${own} { c: 1; } ${extendAll(extender)} }`, 'less'],
+      [`.p { ${own} { c: 1; } ${extendAll(extender)} } .e:extend(.c all) {}`, 'less']
+    ]))
+  ];
+
+  /* Left out: a target with more after it or a pseudo-element of its own, where an extender with one can never match. */
+  it.each(pseudoSources.filter(([source]) => /::?(?:after|before)/.test(source) && !/\.b(?: \.d|::?(?:after|before))/.test(source)))(
+    'a pseudo-element does not change which elements its extender selects: %s', async (source, dialect) => {
+      /* `> ::after` is a pseudo-element of any element. */
+      const stripped = source.replace(/(?<=[ >+~])::?(?:after|before)/g, '*').replace(/::?(?:after|before)/g, '');
+      for (const collapseNesting of [false, true]) {
+        const selected = selects(await render(source, dialect, collapseNesting));
+        expect(selected).toEqual(selects(await render(stripped, dialect, collapseNesting)));
+        expect(selected.length).toBeGreaterThan(0);
+      }
+    });
+
+  it.each([['', ''], ['::after', '::after']])('an extender a chained extend rewrites is placed as one unit: + .c%s', async (pseudo, written) => {
+    const css = await render(`.p { .b { c: 1; } ${extendAll(`+ .c${pseudo}`)} } .e:extend(.c all) {}`, 'less', true);
+    expect(css).toBe(`.p .b,\n.p :is(.p + :is(.c, .e))${written} {\n  c: 1;\n}\n.p + :is(.c, .e)${written} {\n  c: 2;\n}\n`);
   });
 
   it('keeps an authored selector with more after a pseudo-element', async () => {

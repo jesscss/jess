@@ -531,9 +531,9 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   (`&-c`), the extender keeps its full path: `.p { .q { .b, :is(.p > .c) {…} } }`.
   In both modes an extender that ends with a pseudo-element keeps it out of the `:is()`,
   which cannot hold one, after the compound's other simples: `> .c::after` writes
-  `& .a :is(& > .c)::after` for `.a .b` and `.a:is(& + .c)::after` for `.a.b`. Where it
-  stands for all that nests in the parent it is its own branch (`.b, + .c::after`; ledger
-  X3). Where more follows the target (`.a .b .d`), or the target's compound has a
+  `& .a :is(& > .c)::after` for `.a .b` and `.a:is(& + .c)::after` for `.a.b`. So it selects
+  exactly the elements it would without the pseudo-element: for `.b`, `+ .c::after` writes
+  `& :is(& + .c)::after`, as `+ .c` writes `& :is(& + .c)`. Where more follows the target (`.a .b .d`), or the target's compound has a
   pseudo-element of its own, it adds nothing: no element matches, and a browser drops the
   whole rule for an invalid branch.
   Flat output writes the same context once where it splices an extender in place of

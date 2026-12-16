@@ -875,9 +875,8 @@ function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch | nu
  * {@link mergeCompound}; null when one would need two element types — no element
  * matches it, so the member contributes no branch. A member that leads with the whole
  * context before the group is written without it twice ({@link sharedContext}). One that
- * ends with a pseudo-element is its own branch where it stands for all that nests in its
- * parent ({@link ownsParentContext}), and contributes none where more follows the compound
- * ({@link placeUnit}).
+ * ends with a pseudo-element selects the elements it would without it, and contributes
+ * none where more follows the compound ({@link placeUnit}).
  */
 function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boolean): Branch | null {
   /* Not the matched span itself (no `ext`): that is written back as authored. */
@@ -891,9 +890,6 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   const { body, pseudo } = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
   const arm = drop === 0 ? body.segments : body.segments.slice(drop);
   const n = arm.length;
-  if (n > 1 && irEndsWithPseudoElement(member) && ownsParentContext(b, k, member)) {
-    return withSegments(b, member.segments);
-  }
   const combinator = k === 0 && segment.combinator === ' '
     ? arm[0]!.combinator
     : drop > 0 && member.segments.length > k ? narrower(segment.combinator, arm[0]!.combinator)! : segment.combinator;
@@ -954,18 +950,6 @@ function sharedContext(b: Branch, k: number, member: Branch): number {
     return 0;
   }
   return samePrefix(member, b, k) ? drop : 0;
-}
-
-/**
- * Whether `member` leads with the whole context of the group in `b.segments[k]` and that
- * group is all that nests there (`.p .t` by `.p + .c::after`). Ending with a
- * pseudo-element it cannot sit in an `:is()` with that context, so it is written as its
- * own branch (ledger X3).
- */
-function ownsParentContext(b: Branch, k: number, member: Branch): boolean {
-  const segment = b.segments[k]!;
-  return k > 0 && k === b.segments.length - 1 && member.segments.length > k
-    && segment.combinator === ' ' && segment.compound.value.length === 1 && samePrefix(member, b, k);
 }
 
 /**
