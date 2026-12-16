@@ -506,7 +506,7 @@ NESTED mode does NOT re-derive extend semantics — it RE-NESTS the correct FLAT
 result (`emit.ts` module JSDoc is the canonical statement of these rules). A rule
 STAYS nested and its extend rewrites the local selector in place, with three refinements:
 
-- **Shared-prefix strip** (`relativizeExtender` / `sharedPrefixLen` in `emit.ts`). A
+- **Shared-prefix strip** (`relativizeExtender` / `sharedPrefixLen` in `relative.ts`). A
   folded-in extender that shares an ancestor `Level` with its target (identity-shared
   by the plan walk) drops the shared levels and contributes only its own-local
   remainder — `.attributes .attribute-test` folded into `.attributes [data="test"]`
@@ -529,8 +529,13 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `:is()` (selectors-4). Where one leading `&` is all that is left it is dropped (`> .c`).
   Where `&` is not the extender's parent (the target nests deeper) or cannot spell it
   (`&-c`), the extender keeps its full path: `.p { .q { .b, :is(.p > .c) {…} } }`.
-  An extender that stands for several compounds of the own-local selector
-  (`.c:extend(.a .b all)` into `.a .b .d`) keeps its full path too (`:is(.p > .c) .d`).
+  In both modes an extender that ends with a pseudo-element keeps it out of the `:is()`,
+  which cannot hold one, after the compound's other simples: `> .c::after` writes
+  `& .a :is(& > .c)::after` for `.a .b` and `.a:is(& + .c)::after` for `.a.b`. Where it
+  stands for all that nests in the parent it is its own branch (`.b, + .c::after`; ledger
+  X3). Where more follows the target (`.a .b .d`), or the target's compound has a
+  pseudo-element of its own, it adds nothing: no element matches, and a browser drops the
+  whole rule for an invalid branch.
   Flat output writes the same context once where it splices an extender in place of
   the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
@@ -542,6 +547,9 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   ones (`+`, `~`): `.a { > .t {…} > .r { &:extend(.t all); } }` and
   `.a { .t {…} > .r { &:extend(.t all); } }` write `.a > .r`, never `.a > .a > .r` or
   `.a .a > .r`; a mixed join (`~` against `>`) does not reduce and is written in full.
+  Behind a child or sibling join only ONE compound reduces: `.p { > .t {…} > .d > .c {
+  &:extend(.t all); } }` writes `.p > :is(.p > .d > .c)`, since `.p > .d > .c` would reach a
+  `.c` that is no child of `.p`.
 - **Flatten triggers** — a rule (and its descendants) FLATTEN to a top-level block when
   the match CROSSES the `&` (the parent-context ↔ child-appended-compound join), which
   nested structure cannot express locally:
