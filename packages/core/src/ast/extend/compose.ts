@@ -27,7 +27,7 @@ import {
   simpleText,
   textSimple
 } from './ir.js';
-import type { Branch, Level, SelectorPart, Simple } from './ir.js';
+import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
 import { pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
 import type { PseudoSelector, SimpleToken } from '../nodes.js';
 import { irEndsWithPseudoElement, isUserActionPseudoClass, tokenPseudoElement } from '../is-grouping.js';
@@ -710,6 +710,11 @@ export function buildsSharedName(path: Level[], atoms: Set<string>): boolean {
     && composePath(path).some(b => branchSharesAtom(b, atoms));
 }
 
+/** Whether a branch of `level` builds a name on the parent it nests in (`&-c`), which nested CSS cannot write as `&`. */
+export function buildsParentName(level: Level): boolean {
+  return level.some(b => buildsName(withNamesJoined(b)));
+}
+
 /** Whether a compound of `b` holds a `&` after another of its simples (`.x&`). */
 function gluesAmp(b: Branch): boolean {
   for (const seg of b.segments) {
@@ -843,6 +848,49 @@ function rootLevel(level: Level): Branch[] {
   return out;
 }
 
+/*
+ * What {@link PARENT_LEVEL}'s `&` stands for. Its own simple has no parser token, so the
+ * `:is()` grouping cannot score it and keeps it out of every group.
+ */
+const PARENT_COMPOUND: Compound = { value: [textSimple('&')] };
+
+/**
+ * The first level of a path composed RELATIVE to a nested rule's parent, which nested
+ * output writes `&`: {@link composePath} gives `& > .c` for the levels under it, where a
+ * root level has no parent and drops a `&`.
+ */
+export const PARENT_LEVEL: Level = [descendantBranch([textSimple('&', undefined, PARENT_COMPOUND)])];
+
+/**
+ * `b` without the leading `&` {@link PARENT_LEVEL} gave it, where nested output implies
+ * it (`& .b` → `.b`, `& > .c` → `> .c`). A branch that names the parent anywhere else is
+ * kept whole, since a selector that holds a `&` gets no implicit one (css-nesting-1 §3.1);
+ * so is a `&` the author wrote.
+ */
+export function impliedParent(b: Branch): Branch {
+  const head = b.segments[0]!;
+  const lead = head.compound.value[0]!;
+  if (b.segments.length < 2 || head.compound.value.length !== 1 || lead.t !== 'text' || lead.src !== PARENT_COMPOUND) {
+    return b;
+  }
+  const rest = mkBranch(b.segments.slice(1));
+  if (branchHasAmp(rest)) {
+    return b;
+  }
+  rest.hidden = b.hidden;
+  rest.ext = b.ext;
+  return rest;
+}
+
+/**
+ * Whether the levels of `path` lose their meaning composed without the parent they nest
+ * in: the first opens with a combinator (`> .c`), or one names the parent (`& > .c`,
+ * `&.c`).
+ */
+export function needsParent(path: readonly Level[]): boolean {
+  return path[0]!.some(b => b.segments[0]!.combinator !== ' ') || path.some(level => level.some(branchHasAmp));
+}
+
 /**
  * Compose an ancestor path (outermost → own local) into a flat selector list,
  * wrapping a multi-branch inner level in `:is(...)` before composing (so the
@@ -860,7 +908,11 @@ export function composePath(levels: Level[], hidden = false): Branch[] {
    */
   let result: Branch[] = [];
   let i = 0;
-  for (; i < levels.length; i++) {
+  if (levels[0] === PARENT_LEVEL) {
+    result = PARENT_LEVEL.map(cloneBranch);
+    i = 1;
+  }
+  for (; result.length === 0 && i < levels.length; i++) {
     result = rootLevel(levels[i]!);
     if (result.length > 0) {
       if (hidden) {
