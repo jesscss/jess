@@ -957,17 +957,23 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
 function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
   const applied = reaching
     .filter((inst) => {
-      const single = branchSingleCompound(inst.target);
-      return inst.partial && single !== null && compoundHitsLevel(single, s.ownLocal);
+      const { segments } = inst.target;
+      return inst.partial
+        && segments.every(seg => compoundHitsLevel(seg.compound, s.ownLocal))
+        && (segments.length === 1 || !s.ownLocal.some(branchHasAmp));
     })
 
     /*
      * [fold] re-express each extender RELATIVE to this subject's parent context —
      * a sibling under a shared ancestor folds as its own-local remainder
-     * (`.attribute-test`), not the double-prefixed full path.
+     * (`.attribute-test`), not the double-prefixed full path. One standing for several
+     * compounds keeps its full path: the simples its target leaves over join its first
+     * compound, as in flat output.
      */
-    .map(inst => relativizeExtender(inst, s, false));
-  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL);
+    .map(inst => inst.target.segments.length > 1 ? inst : relativizeExtender(inst, s, false));
+
+  /* Such a target is matched below `&`, where the own-local selector is never the whole. */
+  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL || inst.target.segments.length > 1);
   const seed = relative ? underParent(s.ownLocal) : s.ownLocal.map(cloneBranch);
   const splits: Branch[] = [];
   let rootSplits: Branch[] | null = null;

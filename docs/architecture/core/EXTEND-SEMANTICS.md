@@ -529,6 +529,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `:is()` (selectors-4). Where one leading `&` is all that is left it is dropped (`> .c`).
   Where `&` is not the extender's parent (the target nests deeper) or cannot spell it
   (`&-c`), the extender keeps its full path: `.p { .q { .b, :is(.p > .c) {…} } }`.
+  An extender that stands for several compounds of the own-local selector
+  (`.c:extend(.a .b all)` into `.a .b .d`) keeps its full path too (`:is(.p > .c) .d`).
   Flat output writes the same context once where it splices an extender in place of
   the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
