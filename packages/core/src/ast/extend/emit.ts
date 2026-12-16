@@ -955,13 +955,12 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  * until it is grouped ({@link underParent}, {@link impliedParents}).
  */
 function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
+  /* A target of several compounds is not placed in a selector that writes its own `&`. */
+  const singleOnly = reaching.some(inst => inst.target.segments.length > 1) && s.ownLocal.some(branchHasAmp);
   const applied = reaching
-    .filter((inst) => {
-      const { segments } = inst.target;
-      return inst.partial
-        && segments.every(seg => compoundHitsLevel(seg.compound, s.ownLocal))
-        && (segments.length === 1 || !s.ownLocal.some(branchHasAmp));
-    })
+    .filter(inst => inst.partial
+      && !(singleOnly && inst.target.segments.length > 1)
+      && inst.target.segments.every(seg => compoundHitsLevel(seg.compound, s.ownLocal)))
 
     /*
      * [fold] re-express each extender RELATIVE to this subject's parent context —
