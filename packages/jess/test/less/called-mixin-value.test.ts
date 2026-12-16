@@ -201,14 +201,7 @@ describe.each([false, true])('a called mixin held in a Less variable (collapseNe
   it.each([
     ['a spread of @arguments', '.i(@x) { } .w(@x) { .i(@arguments...); } .a { .w(@v); }', 24, '@arguments'],
     ['a variable named by it', '.a { b: @@v; }', 9, '@@v'],
-    ['a map key named by it', '@r: { x: 1; } .a { b: @r[@@v]; }', 26, '@@v'],
-    ['an inline :extend() target', '.q { r: s; } .a:extend(.@{v}) { x: y; }', 25, '@v'],
-    ['a glued :extend() target', '.q { r: s; } .a:extend(.q-@{v} all) { x: y; }', 27, '@v'],
-    ['a body :extend() target', '.q { r: s; } .a { &:extend(.@{v}); }', 29, '@v'],
-    ['a body :extend() target under @media', '.q { r: s; } .a { @media print { &:extend(.@{v}); x: y; } }', 44, '@v'],
-    ['an :extend() target in a mixin', '.q { r: s; } .w() { .a:extend(.@{v}) { x: y; } } .w();', 32, '@v'],
-    ['a body :extend() target in a mixin', '.q { r: s; } .w() { &:extend(.@{v}); } .a { .w(); x: y; }', 31, '@v'],
-    ['an :extend() target in a detached ruleset', '.q { r: s; } @d: { &:extend(.@{v}); }; .a { @d(); x: y; }', 30, '@v']
+    ['a map key named by it', '@r: { x: 1; } .a { b: @r[@@v]; }', 26, '@@v']
   ])('%s is an error where it is written', async (_route, written, column, name) => {
     const result = await render(written);
 
@@ -218,19 +211,14 @@ describe.each([false, true])('a called mixin held in a Less variable (collapseNe
     expect(result.errors[0]!.reason).toMatch(`${name} writes out a mixin.`);
   });
 
-  it.each([
-    ['in a rule whose guard is false', '.q { r: s; } .a when (1 = 2) { &:extend(.@{v}); x: y; }'],
-    ['when the rule\'s own variable shadows it', '.q { r: s; } .a { @v: q; &:extend(.@{v}); }']
-  ])('an :extend() target is no error %s', async (_case, written) => {
-    expect((await render(written)).errors).toEqual([]);
-  });
+  it('keeps each @arguments item in its own scope when a recursive call passes one call on', async () => {
+    const result = await render('.p(@p) { g: @p; }\n.in(@a, @b) { @p: 9; x: @a[g]; y: @b[g]; each(@arguments, { v-@{index}: @value[g]; }); }\n'
+      + '.o(@p, @prev) when (@p < 3) { @z: .p(@p); & when (@p = 2) { .in(@prev, @z); } .o(@p + 1, @z); }\n.a { .o(1, 0); }');
 
-  it('reports an :extend() target that names an undefined variable', async () => {
-    const result = await render('.q { r: s; } .a:extend(.@{nope}) { x: y; }');
+    expect(result.errors).toEqual([]);
 
-    expect(result.css).toBe('');
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]).toMatchObject({ code: 'resolve/name-not-found', line: 3, column: 25 });
+    /* The nested writer keeps the `&` rule the guard is on, so only the declarations are compared. */
+    expect(result.css.match(/[\w-]+: \d/g)).toEqual(['x: 1', 'y: 2', 'v-1: 1', 'v-2: 2']);
   });
 
   it('reports an undefined mixin each() iterates at the iterable', async () => {

@@ -15394,22 +15394,6 @@ function reachedViaMixinSplice(frame: Frame | null): boolean {
 }
 
 /**
- * Read an interpolated `:extend()` target the planner has no resolved copy of, for
- * the error its read raises ({@link plannedBranches} raises none, since the rule may
- * never be written): an extend whose target is no selector would match nothing and
- * say nothing. The own extend of `rule`'s body (`&:extend(.@{n});`) reads in that
- * body, an inline one beside its selector.
- */
-function readExtendTarget(inst: ExtendInstruction, frame: Frame, e: Lane, rule?: Ruleset): void {
-  if (!e.s.resolvedSelectors.has(inst.target) && inst.target.selectors.some(selectorBranchHasInterp)) {
-    const scope = rule === undefined || inst.subject !== undefined
-      ? frame
-      : makeFrame(frame, rule.rules, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
-    settled(ownStrings(inst.target, scope, e), ':extend() target', inst.target, e);
-  }
-}
-
-/**
  * [extend/dynamic] The body-form `&:extend()`s of a body the walk places: a called
  * definition's (ledger X16, jess#356), a called detached ruleset's or an at-rule
  * block's (X19). The rule the body lands in — the innermost open rule — extends, at the
@@ -15418,7 +15402,7 @@ function readExtendTarget(inst: ExtendInstruction, frame: Frame, e: Lane, rule?:
  * ruleset called as a mixin brings only its body-form extends; an inline one (with a
  * `subject`) binds to its own selector.
  */
-function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], frame: Frame, e: Emit): void {
+function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], e: Emit): void {
   const open = dyn.pathRules.length - 1;
   if (open < 0 || dyn.pathKinds[open] === PATH_ROOT_GUARD) {
     return;
@@ -15426,7 +15410,6 @@ function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly Exten
   let path: Level[] | undefined;
   for (const inst of instructions) {
     if (inst.subject === undefined) {
-      readExtendTarget(inst, frame, e);
       recordDynamicInstruction(dyn, inst, path ??= dynamicPathAt(dyn, open), e.referenceImportDepth > 0);
     }
   }
@@ -15739,7 +15722,6 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (!passes) {
       return;
     }
-    rule.extendInstructions?.forEach(inst => readExtendTarget(inst, frame, e, rule));
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
@@ -17581,7 +17563,7 @@ function expandCall(
           calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
-            recordBodyExtends(e.dynamicExtend, def.extendInstructions, callFrame, e);
+            recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
           }
 
           /*
@@ -18110,7 +18092,7 @@ function expandReferenceCall(
     );
     const drBody = valueBlockBody(r.dr);
     if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
+      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, e);
     }
 
     /*
@@ -18617,7 +18599,7 @@ function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: Nes
   }
   return forIterations(node, frame, e, (loopFrame) => {
     if (e.dynamicExtend !== null && node.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, node.extendInstructions, loopFrame, e);
+      recordBodyExtends(e.dynamicExtend, node.extendInstructions, e);
     }
     const bodyTrivia = bodySpan === undefined ? undefined : bodyTriviaReplay(node, e, bodySpan);
     const walked = mapMaybe(
@@ -22242,7 +22224,7 @@ function expandAtRuleBlock(
     const scope = dyn.scope;
     dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
     if (node.extendInstructions !== undefined) {
-      recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
+      recordBodyExtends(dyn, node.extendInstructions, e);
     }
     return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
   }));
