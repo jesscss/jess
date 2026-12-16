@@ -520,6 +520,15 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   where it replaces part of the own-local selector (a sub-compound `all` match) it keeps
   its own last compound, since that part sits below the parent
   (`.y { &:extend(.z all); .z.k {…} }` → `.y { :is(.z, .y).k {…} }`, i.e. `.y .y.k`).
+  A remainder that opens with a combinator or names the parent (`> .c`, `& > .c`, `&.c`)
+  means nothing without it, so it keeps the parent as `&` and is placed as flat output
+  places the full path: `.p { .a .b {…} > .c { &:extend(.b all); } }` writes
+  `.p { .a .b, & .a :is(& > .c) {…} }`, where flat output writes `.p .a :is(.p > .c)`.
+  The header's own `&` is written out because a selector that holds a `&` gets no implicit
+  one (css-nesting-1), and the extender's because a relative selector is invalid in
+  `:is()` (selectors-4). Where one leading `&` is all that is left it is dropped (`> .c`).
+  Where `&` is not the extender's parent (the target nests deeper) or cannot spell it
+  (`&-c`), the extender keeps its full path: `.p { .q { .b, :is(.p > .c) {…} } }`.
   Flat output writes the same context once where it splices an extender in place of
   the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
