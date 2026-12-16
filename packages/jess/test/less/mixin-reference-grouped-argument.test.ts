@@ -66,21 +66,24 @@ describe('other argument kinds a mixin lookup call re-spells', () => {
 });
 
 /*
- * When the looked-up member is itself a mixin call, the reference writes its
- * fallback text: the call as stored, with a math group's parens kept exactly
- * where the author wrote them.
+ * When the looked-up member is itself a mixin call, which has no value to write
+ * (jess#707), the error names the reference by its text: the call as stored,
+ * with a math group's parens kept exactly where the author wrote them.
  */
-describe('the fallback text of a mixin lookup call keeps grouped arguments', () => {
+describe('the text of a mixin lookup call keeps grouped arguments', () => {
   it.each([
     ['(1 + 2)', '.m((1 + 2))[@r]'],
     ['((1 + 2))', '.m(((1 + 2)))[@r]'],
     ['1 + 2', '.m(1 + 2)[@r]'],
     ['url(x.png)', '.m(url(x.png))[@r]'],
     ['boolean(1 > 0)', '.m(boolean(1 > 0))[@r]']
-  ])('.m(%s)[@r] writes %s', async (argument, text) => {
+  ])('.m(%s)[@r] is named %s', async (argument, text) => {
     for (const math of MATH_MODES) {
       await expect(render(`.n() { a: b; }\n.m(@a) { @r: .n(); }\n.x { v: .m(${argument})[@r]; }\n`, math))
-        .resolves.toBe(`.x {\n  v: ${text};\n}\n`);
+        .rejects.toMatchObject({
+          code: 'eval/uncalled-mixin-reference',
+          reason: `${text} writes out a mixin. Called or not, a mixin gives a set of rules, not a value.`
+        });
     }
   });
 });

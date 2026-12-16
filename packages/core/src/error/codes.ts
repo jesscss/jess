@@ -552,9 +552,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/uncalled-mixin-reference',
     {
-      summary: 'A mixin reference is not a value',
-      reason: '${name} writes out a mixin reference, which is neither called nor looked up, so it has no value.',
-      fix: 'Call the mixin in statement position, or look up one of its members (`@ref[name]`), instead of writing the reference into a value.'
+      summary: 'A mixin is not a value',
+      reason: '${name} writes out a mixin. Called or not, a mixin gives a set of rules, not a value.',
+      fix: 'Look up one of its members to get a value, as in `@ref[name]` or `.mixin()[name]`, or call the mixin as a statement to write its rules.'
     }
   ],
   [

@@ -22,7 +22,7 @@
 
 import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { CallArg, CallValue, MixinCall, MixinDefinition, Param, ValueSlot } from './nodes.js';
-import { any, isLiteralNode, isTypedLiteral, isValueBlock } from './nodes.js';
+import { any, isLiteralNode, isTypedLiteral, isValueBlock, reference } from './nodes.js';
 import { evalGuard, guardUsesDefault, type GuardEvalDeps, type ValueResolver } from './guard.js';
 import { isMixinReference } from './value-read.js';
 
@@ -299,9 +299,7 @@ export function bindArgs(
       }
     } else if (p.name !== undefined) {
       bound.set(p.name, argVal);
-      if (isValueSlot(argVal)) {
-        argumentSlots.push(argVal);
-      }
+      argumentSlots.push(argumentSlot(argVal));
     }
   }
 
@@ -336,9 +334,7 @@ function resumeFixed(
   }
   if (p.name !== undefined) {
     st.bound.set(p.name, argVal);
-    if (isValueSlot(argVal)) {
-      st.argumentSlots.push(argVal);
-    }
+    st.argumentSlots.push(argumentSlot(argVal));
   }
   return bindFixedFrom(st, k + 1);
 }
@@ -389,9 +385,7 @@ function resumePlace(
   }
   if (p.name !== undefined) {
     st.bound.set(p.name, argVal);
-    if (isValueSlot(argVal)) {
-      st.argumentSlots.push(argVal);
-    }
+    st.argumentSlots.push(argumentSlot(argVal));
   }
   return true;
 }
@@ -563,6 +557,11 @@ function valueBytes(v: CallValue): string {
 
 export function isValueSlot(value: CallValue): value is ValueSlot {
   return !('type' in value && value.type === 'MixinCall');
+}
+
+/** A parameter's value as its `@arguments` item: a mixin call is a reference to that call, so a read that writes `@arguments` reports it. */
+function argumentSlot(value: CallValue): ValueSlot {
+  return isValueSlot(value) ? value : reference(value, [], value.name);
 }
 
 /**
