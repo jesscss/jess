@@ -211,19 +211,15 @@ function leadingWrapperSegs(b: Branch, maxBnd: number): number {
   return n;
 }
 
-/** [&-boundary] Drop the first `n` segments of a branch, re-heading the remainder
- * (the new head's leading combinator becomes ' ', as a head carries none). Used to
- * strip the preserved wrapper-ancestor prefix from a hoisted crossing header — the
- * enclosing blocks the rule re-nests under already supply that prefix. */
+/** [&-boundary] Drop the first `n` segments of a branch. Used to strip the preserved
+ * wrapper-ancestor prefix from a hoisted crossing header — the enclosing blocks the
+ * rule re-nests under already supply that prefix. The new head keeps its combinator,
+ * which joins it to them (`.p > .q .r` without `.p` is `> .q .r`). */
 function dropLeadingSegs(b: Branch, n: number): Branch {
   if (n <= 0) {
     return cloneBranch(b);
   }
-  const segments = b.segments.slice(n).map(cloneSeg);
-  if (segments.length > 0) {
-    segments[0] = { combinator: ' ', compound: segments[0]!.compound };
-  }
-  const out = mkBranch(segments);
+  const out = mkBranch(b.segments.slice(n).map(cloneSeg));
   if (b.hidden) {
     out.hidden = true;
   }
