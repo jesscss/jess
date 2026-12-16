@@ -4723,7 +4723,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /**
    * A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. The `:`
    * after a name makes the rest of a `(…)` a declaration value, where a bare `@name`
-   * is a variable read (ledger P7).
+   * is a variable read (ledger P7). The other kind of closer is a token of the group
+   * (css-syntax-3 §5.4.8).
    */
   const AtRulePreludeGroup = node(
     'AtRulePreludeGroup',
@@ -4740,9 +4741,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           ))
         )),
         atPreludeGroupContent,
+        many(sequence(literal(']'), atPreludeGroupContent)),
         literal(')')
       ),
-      sequence(literal('['), atPreludeGroupContent, literal(']'))
+      sequence(literal('['), atPreludeGroupContent, many(sequence(literal(')'), atPreludeGroupContent)), literal(']'))
     )),
     preludePiecesFrom
   );

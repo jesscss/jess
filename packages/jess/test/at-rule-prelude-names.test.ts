@@ -88,6 +88,7 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     '(http://a@b/)',
     '"@x"',
     '(a: "@x")',
+    'z (it]s a) [b)c]',
     'a @ b'
   ])('computes nothing in `%s` (ledger P2)', async (prelude) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${prelude} {\n  c: d;\n}\n`);
