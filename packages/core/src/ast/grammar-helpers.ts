@@ -110,10 +110,28 @@ function opaqueRunEnd(text: string, at: number): number {
   return end;
 }
 
+/**
+ * Where in prelude bytes a dialect's interpolations start, ascending. A reader that
+ * rewrites the bytes moves each offset with the character it names, so nothing has to
+ * look for the interpolation in the result.
+ */
+export type PreludeMarks = number[];
+
+/** Shift by `by` each mark up to `to`, the end of a run about to be copied; answers the next unmoved mark. */
+function moveMarks(marks: PreludeMarks, next: number, to: number, by: number): number {
+  let at = next;
+  while (at < marks.length && marks[at]! <= to) {
+    marks[at] = marks[at]! + by;
+    at++;
+  }
+  return at;
+}
+
 /** Collapse every whitespace run to one space, leaving strings, escapes, block comments and other characters alone. */
-export function semanticGapText(text: string): string {
+export function semanticGapText(text: string, marks: PreludeMarks = []): string {
   let out = '';
   let inGap = false;
+  let mark = 0;
   for (let at = 0; at < text.length; at++) {
     const char = text[at]!;
     if (char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f') {
@@ -124,8 +142,9 @@ export function semanticGapText(text: string): string {
       continue;
     }
     inGap = false;
-    out += char;
     const end = opaqueRunEnd(text, at);
+    mark = moveMarks(marks, mark, end, out.length - at);
+    out += char;
     while (at < end && at + 1 < text.length) {
       at++;
       out += text[at]!;
@@ -152,9 +171,10 @@ const anyLineComment = /\/\/[^\n\r]*/y;
  * has read `//` as trivia, it is any `//` outside a `url()`. A string, an escape or a
  * block comment holds none.
  */
-export function withoutLineComments(text: string, gluedToo = false): string {
+export function withoutLineComments(text: string, gluedToo = false, marks: PreludeMarks = []): string {
   const comment = gluedToo ? anyLineComment : preludeLineComment;
   let out = '';
+  let mark = 0;
   for (let at = 0; at < text.length; at++) {
     const char = text[at]!;
     let end = opaqueRunEnd(text, at);
@@ -169,6 +189,7 @@ export function withoutLineComments(text: string, gluedToo = false): string {
         continue;
       }
     }
+    mark = moveMarks(marks, mark, end, out.length - at);
     out += char;
     while (at < end) {
       at++;
@@ -176,20 +197,6 @@ export function withoutLineComments(text: string, gluedToo = false): string {
     }
   }
   return out;
-}
-
-/** Whether these prelude bytes hold a `@{`, outside an escape or a block comment. */
-export function holdsInterpolationOpener(text: string): boolean {
-  for (let at = 0; at < text.length; at++) {
-    const char = text[at];
-    if (char === '@' && text[at + 1] === '{') {
-      return true;
-    }
-    if (char === '\\' || (char === '/' && text[at + 1] === '*')) {
-      at = opaqueRunEnd(text, at);
-    }
-  }
-  return false;
 }
 
 /**

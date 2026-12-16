@@ -1,5 +1,5 @@
 import { delimiterClose, delimiterOpen, isValueSlotArray, sepGlue, sourceStartOf } from '@jesscss/core/ast';
-import type { Expression, MixinCall, ValueSlot } from '@jesscss/core/ast';
+import type { Expression, Interpolation, MixinCall, ReferenceStep, ValueNode, ValueSlot } from '@jesscss/core/ast';
 
 type MixinCallArgument = MixinCall['args'][number];
 type CallValue = ValueSlot | MixinCall;
@@ -27,6 +27,33 @@ export function expressionWroteParens(node: Expression): boolean {
   return !isValueSlotArray(node.value) && sourceStartOf(node) !== sourceStartOf(node.value);
 }
 
+/** An interpolation as written: its text, and each `@{name[key]}` or `${name}`. */
+export function interpolationSource(value: Interpolation, sourceOf: (value: ValueNode) => string): string {
+  return value.parts.map((part) => {
+    if ('lit' in part) {
+      return part.lit;
+    }
+    const base = part.ref.type === 'Reference' ? part.ref.base : part.ref;
+    if (base.type !== 'Lookup' || typeof base.name !== 'string') {
+      throw new TypeError(`Less interpolation source cannot represent ${base.type}.`);
+    }
+    const steps = part.ref.type === 'Reference' ? part.ref.steps : [];
+    return `${base.kind === 'prop' ? '$' : '@'}{${base.name}${steps.map(step => `[${memberKeySource(step, sourceOf)}]`).join('')}}`;
+  }).join('');
+}
+
+/** A `[…]` key as written: `[2]`, `[@name]`, `[$@name]`, or the key's own source. */
+function memberKeySource(step: ReferenceStep, sourceOf: (value: ValueNode) => string): string {
+  if (step.type === 'Call') {
+    throw new TypeError('Less interpolation source cannot represent a call.');
+  }
+  if (typeof step.name === 'object') {
+    const ofValue = step.kind === 'prop' && step.name.type === 'Lookup' && step.name.kind === 'var';
+    return `${ofValue ? '$' : ''}${sourceOf(step.name)}`;
+  }
+  return step.kind === 'var' ? `@${step.name}` : String(step.name);
+}
+
 function mixinArgumentSource(value: CallValue): string {
   if (isValueSlotArray(value)) {
     return value.map(part => mixinArgumentSource(part)).join(' ');
@@ -52,6 +79,7 @@ function mixinArgumentSource(value: CallValue): string {
     case 'List': return value.value.map(mixinArgumentSource).join(sepGlue(value.sep));
     case 'Important': return `${mixinArgumentSource(value.value)} !important`;
     case 'Url': return `url(${mixinArgumentSource(value.value)})`;
+    case 'Interpolation': return interpolationSource(value, mixinArgumentSource);
     /* A lowered `if()` / `boolean()` keeps the call it came from (ledger P36); `not`/`and`/`or` keep it as the condition's spelling. */
     case 'IfValue':
       if (value._asCall !== null) {

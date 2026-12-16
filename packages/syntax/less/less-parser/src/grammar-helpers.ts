@@ -21,10 +21,10 @@
 
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
-import { callArgumentSource, expressionWroteParens } from './mixin-reference-source.js';
+import { callArgumentSource, expressionWroteParens, interpolationSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, withoutLineComments, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, any, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, ForBinding, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
@@ -304,7 +304,7 @@ function staticText(value: unknown): string {
   throw new TypeError('Less grammar produced a non-static import fragment.');
 }
 
-function staticTextWithTriviaGaps(children: readonly unknown[], triviaLog: readonly number[], dropLineComments = false): string {
+function staticTextWithTriviaGaps(children: readonly unknown[], triviaLog: readonly number[]): string {
   const gapBefore = new Set<number>();
   for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
     gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
@@ -321,50 +321,7 @@ function staticTextWithTriviaGaps(children: readonly unknown[], triviaLog: reado
     text += ' ';
   }
 
-  return semanticGapText(dropLineComments ? withoutLineComments(text) : text);
-}
-
-/**
- * A generic at-rule prelude: its tokens with one space per gap, trimmed, as
- * bytes. A `@{…}` in it makes the prelude an interpolation over those bytes, as
- * `@{…}` is in every other Less prelude.
- */
-function atRulePreludeFrom(children: readonly unknown[], triviaLog: readonly number[]): Any | Interpolation | null {
-  if (!children.some(isInterpolationFact)) {
-    const text = staticTextWithTriviaGaps(children, triviaLog, true).trim();
-    return text === '' ? null : any(text);
-  }
-  const gapBefore = new Set<number>();
-  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
-    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
-  }
-  const parts: Interpolation['parts'] = [];
-  for (let index = 0; index < children.length; index++) {
-    if (gapBefore.has(index)) {
-      appendInterpolationLiteral(parts, ' ');
-    }
-    const child = children[index];
-    if (isInterpolationFact(child)) {
-      parts.push({ ref: child.ref, unquote: true });
-    } else {
-      appendInterpolationLiteral(parts, staticText(child));
-    }
-  }
-  const trimmed: Interpolation['parts'] = [];
-  for (let index = 0; index < parts.length; index++) {
-    const part = parts[index]!;
-    if (!('lit' in part)) {
-      trimmed.push(part);
-      continue;
-    }
-    let lit = semanticGapText(withoutLineComments(part.lit));
-    lit = index === 0 ? lit.trimStart() : lit;
-    lit = index === parts.length - 1 ? lit.trimEnd() : lit;
-    if (lit !== '') {
-      trimmed.push({ lit });
-    }
-  }
-  return interpolation(trimmed);
+  return semanticGapText(text);
 }
 
 function isQuoted(value: unknown): value is Quoted {
@@ -2153,6 +2110,7 @@ function functionConditionSource(value: ValueSlot): string {
     case 'List': return node.value.map(functionConditionSource).join(sepGlue(node.sep));
     case 'Sequence': return node.parts.map(functionConditionSource).join(' ');
     case 'Url': return `url(${functionConditionSource(node.value)})`;
+    case 'Interpolation': return interpolationSource(node, functionConditionSource);
     default: throw new TypeError(`Less function condition cannot preserve ${node.type}.`);
   }
 }
@@ -2955,7 +2913,6 @@ export {
   staticSelectorPseudoFrom,
   staticText,
   staticTextWithTriviaGaps,
-  atRulePreludeFrom,
   triviaTextAtInsertIndex,
   valuePieceReducerWithTrivia,
   lessValueSlot,

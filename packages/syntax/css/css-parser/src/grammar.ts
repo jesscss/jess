@@ -4032,7 +4032,7 @@ const cssFactory = (g: GrammarSelf) => {
     }
   );
   const queryFunctionOpen = token(noTrivia(sequence(
-    genericIdentifier,
+    g.IdentToken,
     literal('(')
   )));
   const queryIdentOrFunction = token(noTrivia(sequence(
@@ -4186,10 +4186,12 @@ const cssFactory = (g: GrammarSelf) => {
     (children, fields, _span, _rawChildren, triviaLog, state) =>
       commaListWithComments(children, fields, triviaLog, state, isValue)
   );
+
+  /* A `<container-name>` is a `<custom-ident>` (css-conditional-5 §3.1), which may start `--`. */
   const containerName = sequence(
     not(g.QueryFunctionOpen),
     not(containerNameReserved),
-    g.Keyword
+    choice(g.Keyword, g.CustomPropertyValue)
   );
 
   /*

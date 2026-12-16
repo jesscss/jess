@@ -3,11 +3,11 @@
  * an at-rule: the head's bytes start the prelude and the rest continues it.
  */
 import type { Span } from 'parseman';
-import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isVarRef, staticText, variableNameText } from './grammar-helpers.js';
-import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
-import { rejectBareVariable, reportRecovered } from './parse-state.js';
+import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, InterpPart, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, interpolation, isInterpolation, isSpannedToken, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withSourceSpan } from '@jesscss/core/ast';
+import { appendInterpolationLiteral, isAny, readBody, isLessTerminalText, isReferenceTailFact, isVarRef, staticText, variableNameText } from './grammar-helpers.js';
+import { preludeFromBytes, type PreludeHole } from './at-rule-prelude.js';
+import { rejectBareVariable } from './parse-state.js';
 
 type BlockTail = {
   readonly rules: Statement[];
@@ -63,17 +63,39 @@ function rejectBareVariableIn(value: unknown, head: Span): void {
 }
 
 /**
+ * Each `@{…}` the head's values hold, by where it starts in the source. The values
+ * are the head's own reductions, so one in a comment or an escape is not here.
+ */
+function headInterpolations(value: unknown, found: Map<number, ValueNode>): void {
+  if (Array.isArray(value)) {
+    value.forEach(item => headInterpolations(item, found));
+    return;
+  }
+  if (typeof value !== 'object' || value === null) {
+    return;
+  }
+  if (!isInterpolation(value)) {
+    Object.values(value).forEach(item => headInterpolations(item, found));
+    return;
+  }
+  for (const part of value.parts) {
+    if ('ref' in part && sourceStartOf(part.ref) >= 0) {
+      found.set(sourceStartOf(part.ref), part.ref);
+    }
+  }
+}
+
+/**
  * What `ReferenceCallOrAtRule` read past its head, as an at-rule, or `null` when
  * the head stayed a call. The name is its token's bytes, as for any generic
- * at-rule (ledger P39, P40). The head's source reads as a prelude group does, and
- * the rest continues it with a space if one was left. A `@{…}` these bytes cannot
- * resolve must not reach the CSS, so it is reported on the at-rule (ledger P52).
+ * at-rule (ledger P39, P40). The head's source reads as a prelude group does, with
+ * each `@{…}` in it at the offset its token had, and the rest continues it with a
+ * space if one was left.
  */
 export function atRuleAfterReferenceCall(
   children: readonly unknown[],
   rawChildren: readonly unknown[],
-  span: Span,
-  state: unknown
+  span: Span
 ): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement | null {
   let at = 2;
   while (isReferenceTailFact(children[at])) {
@@ -87,6 +109,11 @@ export function atRuleAfterReferenceCall(
   if (!isSpannedToken(raw)) {
     throw new TypeError('Less reference call lost the source of its head.');
   }
+  const tails = children.slice(2, at);
+  const found = new Map<number, ValueNode>();
+  headInterpolations(tails, found);
+  const refs = [...found.values()].sort((a, b) => sourceStartOf(a) - sourceStartOf(b));
+  const holes: PreludeHole[] = [];
   let text = '';
   let end = -1;
   for (let index = 2; index < at; index++) {
@@ -94,28 +121,43 @@ export function atRuleAfterReferenceCall(
     if (!isSpannedToken(piece)) {
       throw new TypeError('Less reference call lost the source of its head.');
     }
-    text += end !== -1 && piece.span.start > end ? ` ${piece.value}` : piece.value;
+    text += end !== -1 && piece.span.start > end ? ' ' : '';
+    for (const ref of refs) {
+      const start = sourceStartOf(ref);
+      if (start >= piece.span.start && start < piece.span.end) {
+        holes.push({ at: text.length + start - piece.span.start, length: sourceEndOf(ref) - start, ref });
+      }
+    }
+    text += piece.value;
     end = piece.span.end;
   }
-  children.slice(2, at).forEach(value => rejectBareVariableIn(value, { start: span.start, end }));
-  const head = semanticGapText(withoutLineComments(text, true));
-  const opener = raw.span.start > end ? `${head} ` : head;
-  const parts = isInterpolation(next) ? next.parts : null;
-  const src = isAny(next) ? opener + next.src : head;
-  const bytes = parts === null ? src : opener + parts.map(part => 'lit' in part ? part.lit : '').join('');
-  const body = children[at + 1];
-  const atRule = atRuleWithBody(`@${variableNameText(children[1])}`, parts === null ? any(src) : interpolation([{ lit: opener }, ...parts]), src, body, span);
-  if (holdsInterpolationOpener(head)) {
-    reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
-  } else if (holdsInterpolationOpener(bytes) || (parts !== null && isOpaqueTail(body))) {
-    reportRecovered(new LessUnresolvedPreludeInterpolationError(raw.span.start, raw.span.end, atRule), state);
-  }
-  return atRule;
+  rejectBareVariableIn(tails, { start: span.start, end });
+  const prelude = joinPreludes(preludeFromBytes(text, holes, true), raw.span.start > end, next);
+  return atRuleWithBody(`@${variableNameText(children[1])}`, prelude, children[at + 1], span);
 }
 
-function atRuleWithBody(name: string, prelude: Any | Interpolation, src: string, body: unknown, span: Span): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
+/** The head's prelude and what `AtRulePrelude` read after it, as one. */
+function joinPreludes(head: Any | Interpolation | null, spaced: boolean, rest: unknown): Any | Interpolation {
+  const parts: InterpPart[] = [];
+  const append = (prelude: unknown): void => {
+    if (isAny(prelude)) {
+      appendInterpolationLiteral(parts, prelude.src);
+    } else if (isInterpolation(prelude)) {
+      prelude.parts.forEach(part => 'lit' in part ? appendInterpolationLiteral(parts, part.lit) : parts.push(part));
+    }
+  };
+  append(head);
+  if (spaced && rest !== null) {
+    appendInterpolationLiteral(parts, ' ');
+  }
+  append(rest);
+  const [only] = parts;
+  return parts.length === 1 && only !== undefined && 'lit' in only ? any(only.lit) : interpolation(parts);
+}
+
+export function atRuleWithBody(name: string, prelude: Any | Interpolation, body: unknown, span: Span): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
   if (isOpaqueTail(body)) {
-    return unknownAtRuleBlock(name, src, body.rawBody);
+    return unknownAtRuleBlock(name, isAny(prelude) ? prelude.src : prelude, body.rawBody);
   }
   if (!isBlockTail(body)) {
     return atRuleStatement(name, prelude);

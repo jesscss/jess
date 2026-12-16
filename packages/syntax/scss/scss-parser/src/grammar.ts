@@ -1119,7 +1119,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(g.Identifier, literal('.'), literal('$'), scssVarName),
     sequence(g.Identifier, literal('.'), g.Identifier, literal('(')),
     sequence(g.Identifier, optional(literal('('))),
-    g.CustomPropertyToken
+    sequence(g.CustomPropertyToken, optional(literal('(')))
   )));
   const UrlFunction = node<ValueNode>(
     'Url',
@@ -4863,6 +4863,7 @@ const scssFactory = (g: ScssInputRules) => {
       g.KeyframesAtKeyword,
       choice(
         g.Keyword,
+        g.CustomPropertyValue,
         g.LiteralQuoted
       ),
       literal('{'),

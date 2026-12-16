@@ -3831,15 +3831,15 @@ describe('Less AST grammar facts', () => {
 
   /*
    * The import postlude reads the CSS base's media query list. Terms juxtaposed
-   * with no connective (`@{media} screen`, two glued interpolations) and a `{}`
+   * with no connective (`@{media} screen`, `@{media} @{print}`) and a `{}`
    * block inside a group are that grammar's — a query that matches nothing is
-   * `not all`, never a syntax error — so each parses as a typed query list, as in
-   * css and lessc 4.9.1, and a compile-time import wraps itself in `@media`.
+   * `not all`, never a syntax error — so each parses as a typed query list, as
+   * in `.css`, and a compile-time import wraps itself in `@media`.
    */
   it.each([
     '@import "theme.less" @{media} screen;',
     '@import "theme.less" screen @{media};',
-    '@import "theme.less" @{media}@{print};',
+    '@import "theme.less" @{media} @{print};',
     '@import "theme.less" screen and (min-width: {600px});'
   ])('reads the import postlude %j as a typed media query list', (source) => {
     const result = runRaw(lessGrammar.Document, source);

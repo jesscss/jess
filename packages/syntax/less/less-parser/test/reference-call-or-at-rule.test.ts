@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AtRuleBlock, AtRuleStatement, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
+import { sourceStartOf } from '@jesscss/core/ast';
+import type { AtRuleBlock, AtRuleStatement, Interpolation, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
 import { parse } from '../src/index.js';
 
 /**
@@ -78,36 +79,51 @@ describe('Less `@name (…)` is an at-rule when a block or more prelude follows'
   });
 
   it.each([
-    ['@foo ("@{b}") c { d: e }', 0],
-    ['@foo ("@{b}") { $$$ %% }', 0],
-    ['@foo (a) b (@{c}) { d: e }', 9],
-    ['@foo (a) "@{b}";', 9],
-    ['@foo (a) url(@{b}) { c: d }', 9],
-    ['@foo (a) fn(@{b}) { c: d }', 9],
-    ['@foo (a) @{b} (@{c}) { d: e }', 9],
-    ['@foo (a) @{b} { $$$ %% }', 9]
-  ])('never keeps a `@{…}` it cannot resolve as text: %s', (source, offset) => {
-    let thrown: unknown;
-    try {
-      parse(source);
-    } catch (error) {
-      thrown = error;
+    ['@foo ("@{b}") c { d: e }', ['("', 7, '") c']],
+    ['@foo (a) b (@{c}) { d: e }', ['(a) b (', 12, ')']],
+    ['@foo (a) "@{b}";', ['(a) "', 10, '"']],
+    ['@foo (a) url(@{b}) { c: d }', ['(a) url(', 13, ')']],
+    ['@foo (a) fn(@{b}) { c: d }', ['(a) fn(', 12, ')']],
+    ['@foo (a) @{b} (@{c}) { d: e }', ['(a) ', 9, ' (', 15, ')']],
+    ['@foo (@{b}) { c: d }', ['(', 6, ')']],
+    ['@foo (@{b}, c) { d: e }', ['(', 6, ', c)']],
+    ['@foo (@{b}...) { d: e }', ['(', 6, '...)']],
+    ['@foo (url(@{b})) { c: d }', ['(url(', 10, '))']],
+    ['@foo (@{b[k]}   > c) { d: e }', ['(', 6, ' > c)']],
+    ['@foo (a // @{c}\n  /* @{c} */ "x  @{b}  y") { d: e }', ['(a /* @{c} */ "x  ', 33, '  y")']],
+    ['@foo z (a: @{b}   c) { d: e }', ['z (a: ', 11, ' c)']],
+    ['@foo z fn(@{b} 1 + 1) { c: d }', ['z fn(', 10, ' 1 + 1)']],
+    ['@foo z fn("@{b}") { c: d }', ['z fn("', 11, '")']]
+  ])('holds each `@{…}` where it stands, and its other bytes as written: %j', (source, parts) => {
+    const prelude = preludeOf(first(source));
+    if (typeof prelude !== 'object' || prelude === null || !('parts' in prelude)) {
+      throw new Error('the prelude holds no interpolation');
     }
-    expect(thrown).toMatchObject({ code: 'parse/unresolved-prelude-interpolation', offset });
-  });
-
-  it('drops the report with an at-rule the parse did not keep', () => {
-    expect(first('@foo x { @bar (a) "@{b}"; $$$ }')).toMatchObject({ type: 'UnknownAtRuleBlock' });
+    const joined: Array<string | number> = [];
+    for (const part of (prelude as Interpolation).parts) {
+      const last = joined.length - 1;
+      if ('ref' in part) {
+        joined.push(sourceStartOf(part.ref));
+      } else if (typeof joined[last] === 'string') {
+        joined[last] += part.lit;
+      } else {
+        joined.push(part.lit);
+      }
+    }
+    expect(joined).toEqual(parts);
   });
 
   it.each([
-    '@foo (@{b}) { c: d }',
-    '@foo (@{b}, c) { d: e }',
-    '@foo (@{b}...) { d: e }',
-    '@foo (@{b}) { $$$ %% }',
-    '@foo (url(@{b})) { c: d }'
-  ])('stays the error a call\'s `@{…}` argument is: %s', (source) => {
-    expect(() => parse(source)).toThrow(/cannot represent Interpolation/);
+    '@foo ("@{b}") { $$$ @{c} }',
+    '@foo (a) @{b} { $$$ @{c} }',
+    '@foo z @{b} { $$$ @{c} }',
+    '@foo z (@{b}) { $$$ @{c} }'
+  ])('interpolates the prelude of an opaque body, never the body: %s', (source) => {
+    expect(first(source)).toMatchObject({ type: 'UnknownAtRuleBlock', prelude: { type: 'Interpolation' }, rawBody: ' $$$ @{c} ' });
+  });
+
+  it('keeps a `@{…}` argument in a call', () => {
+    expect(first('@foo (@{b}, "@{c}");')).toMatchObject({ type: 'Reference', raw: '@foo(@{b}, "@{c}")' });
   });
 
   it('reports a bare `@name` in the rest of the prelude (ledger P7)', () => {
@@ -219,7 +235,7 @@ describe('prelude bytes the head read past', () => {
   });
 
   it('drops a `//` comment beside `@{…}`', () => {
-    expect(preludeOf(first('@foo (a) b // c\n @{d};'))).toMatchObject({ parts: [{ lit: '(a) ' }, { lit: 'b ' }, { ref: { name: 'd' } }] });
+    expect(preludeOf(first('@foo (a) b // c\n @{d};'))).toMatchObject({ parts: [{ lit: '(a) b ' }, { ref: { name: 'd' } }] });
   });
 
   it.each([

@@ -48,9 +48,9 @@ describe('the two readers of `//` in a prelude', () => {
 
   it('are one pattern', () => {
     const grammar = readFileSync(new URL('../src/grammar.ts', import.meta.url), 'utf8');
-    expect(grammar).toContain(`regex(/${preludeUrlToken.source}|${preludeLineComment.source}|`);
-    const [, urlBody] = preludeUrlToken.source.split('\\(');
-    expect(grammar).toContain(`sequence(urlFunctionOpen, regex(/${urlBody}/))`);
+    expect(grammar).toContain(`)+|${preludeLineComment.source}|`);
+    const [urlOpen] = preludeUrlToken.source.split('[^');
+    expect(grammar).toContain(`regex(/${urlOpen}/)`);
   });
 
   it('leaves a run with no comment as it is', () => {

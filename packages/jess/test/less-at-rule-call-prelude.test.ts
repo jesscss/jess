@@ -6,8 +6,8 @@ import lessPlugin from '@jesscss/plugin-less';
  * `@name (…)` followed by a block or more prelude is an at-rule, emitted with the
  * prelude the author wrote (ledger P2, P52).
  */
-async function render(source: string): Promise<string> {
-  return String(await new Compiler({ plugins: [lessPlugin()] }).renderString(source, { extension: '.less' }));
+async function render(source: string, collapseNesting = false): Promise<string> {
+  return String(await new Compiler({ plugins: [lessPlugin()], output: { collapseNesting } }).renderString(source, { extension: '.less' }));
 }
 
 describe('Less: an at-rule whose prelude opens with a parenthesised group', () => {
@@ -49,27 +49,37 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
   });
 
   it.each([
-    '@foo (@{x})',
-    '@foo (@{x} 1 + 1)',
-    '@foo ("@{x}" lighten(red, 10%))',
-    '@foo (@{x}, b)',
-    '@foo (@{x}...)',
-    '@foo (a) b (@{x})',
-    '@foo (a) "@{x}"',
-    '@foo (a) url(@{x})',
-    '@foo (a) fn(@{x})'
-  ])('stays an error rather than print `@{…}` unresolved: %s', async (prelude) => {
-    await expect(render(`@x: y; ${prelude} { c: d; }`)).rejects.toMatchObject({ code: expect.stringMatching(/^parse\//) });
-  });
-
-  it.fails.each([
-    ['@foo (a @{x})', '@foo (a y)'],
-    ['@foo (a: @{x})', '@foo (a: y)'],
     ['@scope (.@{x})', '@scope (.y)'],
+    ['@foo (a: @{x})', '@foo (a: y)'],
+    ['@foo (a @{x})', '@foo (a y)'],
+    ['@foo z (a @{x})', '@foo z (a y)'],
+    ['@foo z (@{x}...)', '@foo z (y...)'],
     ['@foo z "@{x}"', '@foo z "y"'],
-    ['@foo z (@{x}...)', '@foo z (y...)']
-  ])('evaluates `@{…}` where the generic route keeps it as text: %s', async (head, emitted) => {
-    expect(await render(`@x: y; ${head} { c { d: e; } }`)).toContain(emitted);
+    ['@foo z (@{x} 1 + 1)', '@foo z (y 1 + 1)'],
+    ['@foo z fn(@{x} 1 + 1)', '@foo z fn(y 1 + 1)'],
+    ['@foo z url("@{x}")', '@foo z url("y")'],
+    ['@foo url(@{x}/a)', '@foo url(y/a)'],
+    ['@foo z [a=@{x}] (b, (c "@{x}"))', '@foo z [a=y] (b, (c "y"))'],
+    ['@foo (@{x})', '@foo (y)'],
+    ['@foo (@{x}, b)', '@foo (y, b)'],
+    ['@foo (@{x}...)', '@foo (y...)'],
+    ['@foo (url(@{x}))', '@foo (url(y))'],
+    ['@foo (@{x} 1 + 1)', '@foo (y 1 + 1)'],
+    ['@foo (@{x}) c', '@foo (y) c'],
+    ['@foo (@{x} > b)', '@foo (y > b)'],
+    ['@foo (@{m[k]})', '@foo (v)'],
+    ['@foo ("@{x}")', '@foo ("y")'],
+    ['@foo ("@{x}" lighten(red, 10%))', '@foo ("y" lighten(red, 10%))'],
+    ['@foo (a) b (@{x})', '@foo (a) b (y)'],
+    ['@foo (a) "@{x}"', '@foo (a) "y"'],
+    ['@foo (a) url(@{x})', '@foo (a) url(y)'],
+    ['@foo (a) fn(@{x})', '@foo (a) fn(y)']
+  ])('resolves `@{…}` and evaluates nothing else: %s', async (head, emitted) => {
+    const vars = '@x: y; @m: { k: v }; ';
+    expect(await render(`${vars}${head} { c: d; }`)).toBe(`${emitted} {\n  c: d;\n}\n`);
+    expect(await render(`${vars}${head} { $$$ @{x} }`)).toBe(`${emitted} { $$$ @{x} }\n`);
+    expect(await render(`${vars}.a { ${head} { c: d; } }`)).toBe(`.a {\n  ${emitted} {\n    c: d;\n  }\n}\n`);
+    expect(await render(`${vars}.a { ${head} { c: d; } }`, true)).toContain(`${emitted} {\n`);
   });
 
   it('still calls a detached ruleset', async () => {
