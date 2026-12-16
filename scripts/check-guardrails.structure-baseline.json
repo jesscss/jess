@@ -12,13 +12,13 @@
     "statements": 61
   },
   "packages/core/src/ast/extend/emit.ts": {
-    "statements": 681
+    "statements": 695
   },
   "packages/core/src/ast/extend/emit.ts#nestingFold": {
     "statements": 50
   },
   "packages/core/src/ast/extend/emit.ts#splitArms": {
-    "statements": 54
+    "statements": 52
   },
   "packages/core/src/ast/extend/emit.ts#computeExtends": {
     "statements": 269

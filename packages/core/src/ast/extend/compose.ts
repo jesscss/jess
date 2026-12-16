@@ -340,6 +340,37 @@ function parentUnit(parent: Branch, end: readonly Simple[]): Simple[] {
   return [isSimple([body], false), ...pseudo.map(cloneSimple), ...end];
 }
 
+/* The element of a pseudo-element that is a whole compound (`.a ::before`), once that is split off. */
+const ANY_ELEMENT = textSimple('*');
+
+/** {@link splitPseudoElement} for an extender that becomes an `:is()` unit, where an empty last compound is `*`. */
+export function splitExtender(member: Branch): { body: Branch; pseudo: readonly Simple[] } {
+  const split = splitPseudoElement(member);
+  const { value } = split.body.segments[split.body.segments.length - 1]!.compound;
+  if (value.length === 0) {
+    value.push(ANY_ELEMENT);
+  }
+  split.body.ext = member.ext;
+  return split;
+}
+
+/**
+ * Put `pseudo`, the pseudo-element split off an extender, back into `placed`, the segments
+ * written for the rest of it where it replaced simple `p` of `value`: after the compound's
+ * other simples, which describe its element (`.a.t` by `+ .c::after` →
+ * `.a:is(& + .c)::after`), but for the user-action pseudo-classes that end it. False where
+ * the compound has a pseudo-element of its own, so nothing matches.
+ */
+export function endWithPseudoElement(placed: readonly SelectorPart[], value: readonly Simple[], p: number, pseudo: readonly Simple[]): boolean {
+  if (pseudoElementAt(value) < value.length) {
+    return false;
+  }
+  const last = placed[placed.length - 1]!.compound.value;
+  last.splice(last.length - (value.length - trailingUserAction(value, p)), 0, ...pseudo);
+  last.splice(0, last[0] === ANY_ELEMENT ? 1 : 0);
+  return true;
+}
+
 /** Where the user-action pseudo-classes that end `value` after its simple `at` begin (they may follow a pseudo-element, Selectors 4 §3.6.3). */
 function trailingUserAction(value: readonly Simple[], at: number): number {
   let end = value.length;

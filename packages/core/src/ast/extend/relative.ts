@@ -3,7 +3,7 @@
  * ancestor levels they share are dropped, and one that means nothing without its parent
  * (`> .c`, `&.c`) names it `&`.
  */
-import { branchHasAmp, buildsParentName, composePath, impliedParent, needsParent, PARENT_LEVEL } from './compose.js';
+import { branchHasAmp, buildsParentName, composePath, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
 import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch } from './ir.js';
 import type { Branch, Level } from './ir.js';
 import type { PlanInstruction, PlanSubject } from './plan.js';
@@ -84,7 +84,8 @@ export function nestedExtenderUnit(b: Branch): Branch {
   if (b.ext !== true || b.segments.length < 2 || b.segments[0]!.combinator !== ' ') {
     return b;
   }
-  const unit = descendantBranch([isSimple([mkBranch(b.segments)], false)]);
+  const { body, pseudo } = splitExtender(mkBranch(b.segments));
+  const unit = descendantBranch([isSimple([body], false), ...pseudo]);
   unit.ext = true;
   if (b.hidden === true) {
     unit.hidden = true;

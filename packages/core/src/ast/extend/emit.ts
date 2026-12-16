@@ -49,9 +49,9 @@ import {
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
-import { branchHasAmp, composePath, PARENT_LEVEL } from './compose.js';
+import { branchHasAmp, composePath, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
 import { mergeCompound, NO_SIMPLES, placeComplex } from './conflict.js';
-import { extendBranchSpecificity, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
+import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, matchBoundarySpan } from './match.js';
 import { impliedParents, nestedExtenderUnit, relativizeExtender, underParent } from './relative.js';
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
@@ -812,13 +812,10 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
      * author's — and written in place it would change what the selector matches
      * (`.c :is(#z .b)` is not `.c #z .b`; owner 2026-10-09, ledger J13).
      */
-    if (arms.length === 1 && compoundOnly && alternative.segments.length > 1) {
-      pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: [mkBranch(alternative.segments)], fold: false }), root, k, p + 1);
-      continue;
-    }
-    const spliced = spliceMember(b, k, p, alternative, root);
+    const unit = arms.length === 1 && compoundOnly && alternative.segments.length > 1;
+    const spliced = unit ? placeUnit(b, k, p, alternative) : spliceMember(b, k, p, alternative, root);
     if (spliced !== null) {
-      pushRegrouped(out, spliced, root, k, p);
+      pushRegrouped(out, spliced, root, k, unit ? p + 1 : p);
     }
   }
   return out;
@@ -844,6 +841,21 @@ function withSimple(b: Branch, k: number, p: number, simple: Simple): Branch {
 }
 
 /**
+ * `b` with its simple `p` of `b.segments[k]` replaced by `member` as one unit, `:is(member)`:
+ * the member's selector, not an arm an extend appended, so it is not split again. A
+ * pseudo-element it ends with stays out of the `:is()`, which cannot hold one
+ * ({@link endWithPseudoElement}); null where more follows that pseudo-element, since
+ * nothing is below one and a browser drops the whole rule for it.
+ */
+function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch | null {
+  const { body, pseudo } = splitExtender(member);
+  const placed = withSimple(b, k, p, { t: 'is', branches: [mkBranch(body.segments)], fold: false });
+  return pseudo.length === 0 || (k === b.segments.length - 1 && endWithPseudoElement(placed.segments, b.segments[k]!.compound.value, p, pseudo))
+    ? placed
+    : null;
+}
+
+/**
  * `b` with the group at `b.segments[k]`, simple `p`, replaced by one member, as an `all`
  * extender is written where it cannot sit in a group (ledger X3). The compound's other
  * simples describe the same element as the simple the member stands in for (owner
@@ -862,14 +874,26 @@ function withSimple(b: Branch, k: number, p: number, simple: Simple): Branch {
  * header has an implicit `&` before it, so it never opens. Each joined compound is made valid by
  * {@link mergeCompound}; null when one would need two element types — no element
  * matches it, so the member contributes no branch. A member that leads with the whole
- * context before the group is written without it twice ({@link sharedContext}).
+ * context before the group is written without it twice ({@link sharedContext}). One that
+ * ends with a pseudo-element is its own branch where it stands for all that nests in its
+ * parent ({@link ownsParentContext}), and contributes none where more follows the compound
+ * ({@link placeUnit}).
  */
 function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boolean): Branch | null {
+  /* Not the matched span itself (no `ext`): that is written back as authored. */
+  const endsWithPseudo = member.ext === true && irEndsWithPseudoElement(member);
+  if (endsWithPseudo && k < b.segments.length - 1) {
+    return null;
+  }
   const segment = b.segments[k]!;
   const value = segment.compound.value;
   const drop = sharedContext(b, k, member);
-  const arm = drop === 0 ? member.segments : member.segments.slice(drop);
+  const { body, pseudo } = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
+  const arm = drop === 0 ? body.segments : body.segments.slice(drop);
   const n = arm.length;
+  if (n > 1 && irEndsWithPseudoElement(member) && ownsParentContext(b, k, member)) {
+    return withSegments(b, member.segments);
+  }
   const combinator = k === 0 && segment.combinator === ' '
     ? arm[0]!.combinator
     : drop > 0 && member.segments.length > k ? narrower(segment.combinator, arm[0]!.combinator)! : segment.combinator;
@@ -884,10 +908,9 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   } else if (drop > 0 || (root && k === 0 && segment.combinator === ' ')) {
     placed = placeComplex(arm, [...value.slice(0, p), ...value.slice(p + 1)], combinator);
   } else {
-    /* The unit is the member's selector, not an arm an extend appended: no second split. */
-    return withSimple(b, k, p, { t: 'is', branches: [mkBranch(member.segments)], fold: false });
+    return placeUnit(b, k, p, member);
   }
-  if (placed === null) {
+  if (placed === null || (endsWithPseudo && !endWithPseudoElement(placed, value, p, pseudo))) {
     return null;
   }
   const segments = b.segments.slice(0, k);
@@ -908,7 +931,9 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
  * A member that leads with the whole context before the group, `A d R`, matches there
  * what `A c :is(A d R)` does. When `c` and `d` are both ancestor combinators (` `, `>`)
  * or both sibling ones (`+`, `~`) that is `A R` joined by the narrower of the two
- * ({@link narrower}), so it drops `A` (`.attributes { [data="test"] {…}
+ * ({@link narrower}) where `R` is one compound, the element `c` joins, or where `c` is a
+ * descendant join, which holds for any element below `A` (`.p > .t` by `.p > .d > .c` is
+ * `.p > :is(.p > .d > .c)`: a `.c` two levels down is no child of `.p`). So it drops `A` (`.attributes { [data="test"] {…}
  * .attribute-test { &:extend([data="test"] all); } }` → `.attributes .attribute-test`,
  * never `.attributes .attributes .attribute-test`; `.a { .t {…} > .r {
  * &:extend(.t all); } }` → `.a > .r`). A member that IS that context keeps its last
@@ -925,7 +950,22 @@ function sharedContext(b: Branch, k: number, member: Branch): number {
   if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
     return 0;
   }
+  if (n > k + 1 && b.segments[k]!.combinator !== ' ') {
+    return 0;
+  }
   return samePrefix(member, b, k) ? drop : 0;
+}
+
+/**
+ * Whether `member` leads with the whole context of the group in `b.segments[k]` and that
+ * group is all that nests there (`.p .t` by `.p + .c::after`). Ending with a
+ * pseudo-element it cannot sit in an `:is()` with that context, so it is written as its
+ * own branch (ledger X3).
+ */
+function ownsParentContext(b: Branch, k: number, member: Branch): boolean {
+  const segment = b.segments[k]!;
+  return k > 0 && k === b.segments.length - 1 && member.segments.length > k
+    && segment.combinator === ' ' && segment.compound.value.length === 1 && samePrefix(member, b, k);
 }
 
 /**
@@ -955,24 +995,19 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  * until it is grouped ({@link underParent}, {@link impliedParents}).
  */
 function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
-  /* A target of several compounds is not placed in a selector that writes its own `&`. */
-  const singleOnly = reaching.some(inst => inst.target.segments.length > 1) && s.ownLocal.some(branchHasAmp);
   const applied = reaching
-    .filter(inst => inst.partial
-      && !(singleOnly && inst.target.segments.length > 1)
-      && inst.target.segments.every(seg => compoundHitsLevel(seg.compound, s.ownLocal)))
+    .filter((inst) => {
+      const single = branchSingleCompound(inst.target);
+      return inst.partial && single !== null && compoundHitsLevel(single, s.ownLocal);
+    })
 
     /*
      * [fold] re-express each extender RELATIVE to this subject's parent context —
      * a sibling under a shared ancestor folds as its own-local remainder
-     * (`.attribute-test`), not the double-prefixed full path. One standing for several
-     * compounds keeps its full path: the simples its target leaves over join its first
-     * compound, as in flat output.
+     * (`.attribute-test`), not the double-prefixed full path.
      */
-    .map(inst => inst.target.segments.length > 1 ? inst : relativizeExtender(inst, s, false));
-
-  /* Such a target is matched below `&`, where the own-local selector is never the whole. */
-  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL || inst.target.segments.length > 1);
+    .map(inst => relativizeExtender(inst, s, false));
+  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL);
   const seed = relative ? underParent(s.ownLocal) : s.ownLocal.map(cloneBranch);
   const splits: Branch[] = [];
   let rootSplits: Branch[] | null = null;
