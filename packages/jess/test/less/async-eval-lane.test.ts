@@ -328,3 +328,25 @@ describe('a ruleset an awaited value reaches', () => {
     expect(result.css).toBe('a {\n  p: 1;\n}\n');
   }, 20000);
 });
+
+describe('a called mixin among awaited arguments', () => {
+  it.each([
+    ['looked up', 'g: @value[g];'],
+    ['called', '@value();']
+  ])('is its own @arguments item, %s in the scope that holds it', async (_route, read) => {
+    const result = await render(
+      '.p(@p) { g: @p; }\n@p: 1;\n@z: .p(@p);\n'
+      + `.w(@first, @x) { @p: 7; each(@arguments, { i-@{index}: @index; & when (@index = 2) { ${read} } }); }\n`
+      + '.a { @p: 2; .w(aslow(), @z); }\n'
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.css).toBe('.a {\n  i-1: 1;\n  i-2: 2;\n  g: 1;\n}\n');
+  }, 20000);
+
+  it('written out with @arguments, is an error there', async () => {
+    const result = await render('.m() { c: d; }\n.w(@first, @x) { b: @arguments; }\n.a { .w(aslow(), .m()); }\n');
+    expect(result.css).toBe('');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatchObject({ code: 'eval/uncalled-mixin-reference', line: 2, column: 21 });
+  }, 20000);
+});

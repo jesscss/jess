@@ -42,7 +42,7 @@
     "statements": 57
   },
   "packages/core/src/ast/mixin-dispatch.ts#bindArgs": {
-    "statements": 53
+    "statements": 52
   },
   "packages/core/src/ast/mixin-dispatch.ts#selectDefinitions": {
     "statements": 116,
@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9081
+    "statements": 9071
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -300,9 +300,6 @@
   },
   "packages/core/src/context.ts#Context.rememberDocumentContext": {
     "params": 7
-  },
-  "packages/core/src/error/diagnostics.ts#delimiterConflictSummary": {
-    "statements": 45
   },
   "packages/diagnostics-core/src/tolerant-cst.ts": {
     "statements": 3459
