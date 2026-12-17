@@ -60,9 +60,9 @@ describe('a mixin reference held in a Less variable', () => {
     const result = await render(mixin + '@foo: .a;\n@bar: @foo;\n.b { b: @bar; }');
 
     expect(result.errors[0]).toMatchObject({
-      message: 'A mixin reference is not a value',
-      reason: '@bar writes out a mixin reference, which is neither called nor looked up, so it has no value.',
-      fix: 'Call the mixin in statement position, or look up one of its members (`@ref[name]`), instead of writing the reference into a value.'
+      message: 'A mixin is not a value',
+      reason: '@bar writes out a mixin. Called or not, a mixin gives a set of rules, not a value.',
+      fix: 'Look up one of its members to get a value, as in `@ref[name]` or `.mixin()[name]`, or call the mixin as a statement to write its rules.'
     });
   });
 

@@ -10,9 +10,9 @@ import type { BindingHit } from './binding-order.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { CallValue, Lookup } from './nodes.js';
 import { scopedWriteCount } from './path-heads.js';
-import { evalTypedSlot, force, isMixinCallValue, withExcluded, type ArgumentMode, type BindingCell, type Frame, type Lane } from './serialize.js';
-import { literal, type ValueGroup } from './value-eval.js';
-import { ASKED, whileReached } from './value-read.js';
+import { evalTypedSlot, isMixinCallValue, withExcluded, type ArgumentMode, type BindingCell, type Frame, type Lane } from './serialize.js';
+import type { ValueGroup } from './value-eval.js';
+import { ASKED, readMixinReference, whileReached } from './value-read.js';
 
 /**
  * A cell's value as its first typed read computed it, with the context of that
@@ -153,7 +153,7 @@ function evalRead(e: Lane, b: { readonly value: CallValue; readonly at: number }
   const argument = ARGUMENT_MODES[flags >>> ARGUMENT_SHIFT]!;
   return whileReached(e, () => withExcluded(e, b.value, frame, b.at, () => {
     const value = b.value;
-    return isMixinCallValue(value) ? force(literal('')) : evalTypedSlot(value, frame, e, project, argument);
+    return isMixinCallValue(value) ? readMixinReference(e, node, value) : evalTypedSlot(value, frame, e, project, argument);
   }), node);
 }
 
