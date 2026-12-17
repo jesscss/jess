@@ -458,10 +458,9 @@ pinned"):
   .z {…} } } .y { .m(); }` gives `.z, &` as `.y { @media print { &:extend(.y .z); .z {…} } }`
   does, and a rule of a `(reference)` sheet imported inside a ruleset is revealed under its
   extender (`.wrap { @import (reference) "t.less"; }` + `.x:extend(.wrap .sm) {}` →
-  `.x { b: 2; }`). Still open (DF9): a rule the walk wrote STATICALLY that only a walk-recorded
-  extender flattens, or splits off at the top, keeps the header the walk wrote
-  (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }` keeps `.a { .b {…} }`; flat
-  `.a .b, .x`).
+  `.x { b: 2; }`). A rule the walk wrote STATICALLY moves too when a walk-recorded extender
+  flattens it, or splits off at the top (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }`
+  gives `.a .b, .x`; DF9 FIXED).
 - A match of a nested rule's whole selector by a top-level extender that shares none of
   the rule's parent levels is dropped (`.w { .k { k: 1; } } .w .y:extend(.w .k) {}` →
   `.w { .k { … } }`; flat `.w .k, .w .y`). An extender nested under the same parent folds
@@ -598,7 +597,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a { .b, .c { e } }` + `.d:extend(.a .b e)` as `.a { :is(.a .b, .a .c) e, .d {…} }`,
   which needs two `.a` ancestors. An at-rule it rises out of is not a rule block but
   goes with it: `.a { @media q { .b, .c { e {…} } } }` emits `@media q { … }` beside
-  `.a` (`serialize.ts` `HoistEntry.wrappers`). Only a sub-span match that crosses the `&`
+  `.a` (`serialize.ts` `HoistEntry.wrappers`). An exact extender of a re-nested rule splits
+  off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.

@@ -23629,8 +23629,9 @@ function emitTransparentShells(
  * reached it through a placing body or a mixin call, and keep what the deferred fold
  * needs to split or move it ({@link restructureNestedSlots}): its declarations, where an
  * extend can reach it ({@link mayBeTarget}), it is hidden, or a `;` before a block the
- * fold drops may need dropping under compress; and for a recorded rule under a rule block, where it lands if it rises out of each, reserved
- * in the hoist queues it would rise through. It nests under the subject of the rule it
+ * fold drops may need dropping under compress; and for such a rule, or a recorded one,
+ * under a rule block, where it lands if it rises out of each, reserved in the hoist
+ * queues it would rise through. It nests under the subject of the rule it
  * is written in, as a rule written there does (ledger X22); under an opaque level it is
  * no rewritable slot, so no target, and its own extends still record. Returns 1 for a
  * recorded rule of a `(reference)` import, a RESERVED block whose declarations the walk
@@ -23649,7 +23650,7 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
   } else {
     recordWalkTargets(dyn, block.frame!, e);
   }
-  if (recorded && block.slot && at.hoist !== undefined) {
+  if (block.slot && at.hoist !== undefined && (recorded || block.leaves !== undefined)) {
     block.landing = { at: [], depth: [], wrappers: [] };
     at.hoist.push({ rule: block.rule!, frame: block.frame!, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, split: null, landing: block.landing });
   }

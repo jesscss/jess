@@ -135,15 +135,51 @@ const rows: [string, string, string][] = [
   ],
   [
     '.m() { .c:extend(.d all) {} } .m(); .c { .d { &:extend(.c .c all); } } .d { x: 1; .d { y: 2; .j { z: 3 } } }',
-    '.d, .c { x: 1; .d, .c { y: 2; .j { z: 3; } } }',
+    '.d, .c { x: 1; .d, .c { y: 2; .j { z: 3; } } } .c .d { y: 2; }',
     '.d, .c { x: 1; } :is(.d, .c) :is(.d, .c), .c .d { y: 2; } :is(.d, .c) :is(.d, .c) .j { z: 3; }'
   ],
 
-  // Nested output still misses `.y` here (PINNED-DEFECTS DF9); it must keep `.z`.
+  // The extends a mixin places move a rule written in place out of its block.
   [
     '.m0() { .z { &:extend(.k all); } .y { p: 1; &:extend(.a .z); } } .m0(); .a { p6: 1; .k { p7: 1 } }',
-    '.y { p: 1; } .a { p6: 1; .k, .z { p7: 1; } }',
+    '.y { p: 1; } .a { p6: 1; } .a :is(.k, .z), .y { p7: 1; }',
     '.y { p: 1; } .a { p6: 1; } .a :is(.k, .z), .y { p7: 1; }'
+  ],
+  [
+    '.m() { &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }',
+    '.a .b, .x { y: 1; }',
+    '.a .b, .x { y: 1; }'
+  ],
+  [
+    '.b { &:extend(.b .d); .d { p: 1; } .k { } } .m() { .q:extend(.b) {} } .m(); .n() { .r:extend(.q) {} } .n();',
+    '.b .d, .b, .q, .r { p: 1; }',
+    '.b .d, .b, .q, .r { p: 1; }'
+  ],
+
+  // A top-level target keeps the extender its own at-rule's extend does not reach.
+  [
+    '.btn { color: red; @media print { &:extend(.hide all); } } .card .hide:extend(.btn) {}',
+    '.btn, .card .hide { color: red; }',
+    '.btn, .card .hide { color: red; }'
+  ],
+
+  // A rule that moves out with its children keeps an exact extender out of its header.
+  [
+    '.card { .title { .icon { width: 1px; } } .head { &:extend(.card .title); } } .panel { .theme(); } .theme() { &:extend(.card all); }',
+    ':is(.card, .panel) .title { .icon { width: 1px; } }',
+    ':is(.card, .panel) .title .icon { width: 1px; }'
+  ],
+  [
+    '.card { .title { x: 1; .icon { width: 1px; } } .head { &:extend(.card .title); } } .panel { &:extend(.card all); }',
+    ':is(.card, .panel) .title { x: 1; .icon { width: 1px; } } :is(.card, .panel) .head { x: 1; }',
+    ':is(.card, .panel) .title, :is(.card, .panel) .head { x: 1; } :is(.card, .panel) .title .icon { width: 1px; }'
+  ],
+
+  // A rule that moves out of a rule that moved out itself keeps the whole selector.
+  [
+    '.z .y:extend(.c .d all) {} .q:extend(.a all) {} .a { x: 1; .c { y: 1; .d { z: 1; } } }',
+    '.a, .q { x: 1; } :is(.a, .q) .c { y: 1; } :is(.a, .q) .c .d, :is(.a, .q) :is(.z .y) { z: 1; }',
+    '.a, .q { x: 1; } :is(.a, .q) .c { y: 1; } :is(.a, .q) .c .d, :is(.a, .q) :is(.z .y) { z: 1; }'
   ]
 ];
 

@@ -45,7 +45,6 @@ import {
   descendantBranch,
   dropLeadingSegs,
   isSimple,
-  leadingWrapperSegs,
   mkBranch,
   simpleText
 } from './ir.js';
@@ -53,7 +52,8 @@ import type { Branch, Compound, Level, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import { branchHasAmp, composePath, PARENT_LEVEL } from './compose.js';
 import { extendBranchSpecificity, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
-import { branchWholeMatches, matchBoundarySpan } from './match.js';
+import { branchWholeMatches, crossHoist } from './match.js';
+import type { CrossHoist } from './match.js';
 import { dedupBranchTexts, holdSpecificity, otherAlternatives, placeArm, spliceMember, withSimple, writtenBranches } from './place.js';
 import type { PlacedAt } from './place.js';
 import { foreignBranches, impliedParents, nestedExtenderUnit, relativizeExtender, samePrefix, underParent } from './relative.js';
@@ -104,9 +104,6 @@ export interface NestedRulePlan {
    * wrapper ancestor segments STRIPPED — the enclosing blocks re-supply them.
    */
   hoistBubble?: number;
-
-  /** The header a rule flattened only by extends the walk found keeps where the fold cannot move its block (no landing). */
-  unmoved?: () => string[];
 
   /**
    * A decl-less parent whose single child is a pure-`&` self-compound (`.e { &&
@@ -1301,51 +1298,10 @@ export function computeExtends(
     return 'none';
   };
 
-  /*
-   * ---- trigger C: structural ampersand-CROSSING sub-span (per-boundary hoist) ----
-   * The `bnd`-read replacement for the match-span heuristics: a MULTI-segment `all`
-   * sub-span match whose span straddles the `&` (some own-local `bnd === 0`, some
-   * ancestor `bnd > 0`) — the exact gap triggers P (single-compound) and X (whole
-   * branch) do NOT cover, so on dev such a crossing was SILENTLY DROPPED in nested
-   * mode. `bubble` = the deepest ancestor `&` the span reaches (`maxBnd`): the rule
-   * hoists out of that many enclosing blocks; `drop` = the leading wrapper-ancestor
-   * segments (`bnd > maxBnd`) the enclosing blocks re-supply and the header strips.
-   */
-  const crossOf = new Map<PlanSubject, { bubble: number; drop: number }>();
-  const detectCrossHoist = (s: PlanSubject): { bubble: number; drop: number } | null => {
-    if (s.parent === null) {
-      return null;
-    }
-    const raw = rawOf(s);
-    let maxBnd = 0;
-    let crosses = false;
-    for (const inst of reachingOf(s)) {
-      /*
-       * Single-compound (one segment) can never straddle the boundary; whole-branch
-       * matches stay with trigger X (which keeps the extender-descends-from-parent
-       * guard the match span alone cannot express).
-       */
-      if (!inst.partial || inst.target.segments.length < 2) {
-        continue;
-      }
-      for (const b of raw) {
-        const span = matchBoundarySpan(b, inst.target, inst.partial);
-        crosses ||= span.boundary === 'crossing' && !branchWholeMatches(b, inst.target, inst.partial);
-
-        /* Every span is written as one group, so the wrappers kept lie above them all. */
-        maxBnd = Math.max(maxBnd, span.maxBnd);
-      }
-    }
-    if (!crosses) {
-      return null;
-    }
-
-    /*
-     * The ancestor prefix is shared across a subject's own-local alternatives (same
-     * `s.path`), so the wrapper-segment count reads off any composed branch.
-     */
-    return { bubble: maxBnd, drop: leadingWrapperSegs(raw[0]!, maxBnd) };
-  };
+  // ---- trigger C: structural ampersand-CROSSING sub-span (per-boundary hoist, {@link crossHoist}) ----
+  const crossOf = new Map<PlanSubject, CrossHoist>();
+  const risenBy = (s: PlanSubject): CrossHoist | undefined =>
+    crossOf.get(s) ?? (flattenModeOf.has(s) ? { bubble: s.path.length - 1, drop: 0 } : undefined);
   for (const s of plan.subjects) {
     /*
      * Only candidates can flatten (a non-candidate has no seed on its path, so
@@ -1362,7 +1318,7 @@ export function computeExtends(
     } else if (s.parent !== null && flattenModeOf.get(s.parent) === 'collapse') {
       flattenModeOf.set(s, 'collapse');
     } else {
-      const cross = detectCrossHoist(s);
+      const cross = crossHoist(s, rawOf(s), reachingOf(s), risenBy);
       if (cross) {
         crossOf.set(s, cross);
       }
@@ -1372,6 +1328,12 @@ export function computeExtends(
   const isFlattened = (s: PlanSubject): boolean => flattenModeOf.has(s);
   const hasSurvivingChild = (s: PlanSubject): boolean =>
     (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
+
+  /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
+  const splitRisen = (s: PlanSubject): { header: Branch[]; rootSplits: string[][] } => {
+    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, hasSurvivingChild(s) ? reachingOf(s) : [], contribMemo);
+    return { header, rootSplits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
+  };
 
   // ---- per-subject nested header + splits ----
   for (const s of plan.subjects) {
@@ -1404,7 +1366,8 @@ export function computeExtends(
        * interpolated selector list as its selectors, so they fold as written ones do (no
        * `units`).
        */
-      const hoisted = extendedHeaderTexts(s, written(groupedBranches(siblingCompact(nestingFold(flatBySubject.get(s)!, s, rawOf(s), guardedNesting, undefined), true), true)));
+      const hoistedHeader = (list: Branch[]): string[] => extendedHeaderTexts(s, written(groupedBranches(siblingCompact(nestingFold(list, s, rawOf(s), guardedNesting, undefined), true), true)));
+      const hoisted = hoistedHeader(flatBySubject.get(s)!);
       projectionFor(s).hoistHeader.set(s.rule, hoisted);
 
       /*
@@ -1414,16 +1377,19 @@ export function computeExtends(
        * with the grandparent's selector repeated in its header.
        */
       const hoistBubble = s.path.length - 1;
-      const unmoved = (): string[] => solveNested(s, rawOf(s), flatBySubject.get(s)!, reachingOf(s), false).header.map(branchOut);
       if (mode === 'renest') {
         /*
          * RE-NEST: emit the subtree at the hoist position with the composed cross-`&`
          * header, children stay literal-nested. `flatten` still defers it to the
          * enclosing block's hoist queue; `hoistNested` picks the nested emission.
+         * An exact extender cannot carry the children, so it SPLITS here too (§7b).
          */
-        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, hoistNested: true, header: hoisted, splits: [], hoistBubble, unmoved });
+        const { header, rootSplits } = splitRisen(s);
+        projectionFor(s).nestedPlan.set(s.rule, {
+          flatten: true, hoistNested: true, header: rootSplits.length === 0 ? hoisted : hoistedHeader(header), splits: [], rootSplits, hoistBubble
+        });
       } else {
-        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, header: [], splits: [], hoistBubble, unmoved });
+        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, header: [], splits: [], hoistBubble });
       }
       continue;
     }
@@ -1437,11 +1403,11 @@ export function computeExtends(
        * (the span reaches the outermost ancestor) hoists the whole rule to root with the
        * full flat header, exactly like the trigger-P/X path.
        */
-      const solved = flatBySubject.get(s)!;
+      const { header: solved, rootSplits } = splitRisen(s);
       const subPath = cross.drop > 0 ? solved.map(b => dropLeadingSegs(b, cross.drop)) : solved;
       const header = extendedHeaderTexts(s, written(groupedBranches(siblingCompact(subPath, true), cross.drop === 0), cross.drop !== 0));
       projectionFor(s).nestedPlan.set(s.rule, {
-        flatten: true, hoistNested: true, header, splits: [], hoistBubble: cross.bubble
+        flatten: true, hoistNested: true, header, splits: [], rootSplits, hoistBubble: cross.bubble
       });
       continue;
     }

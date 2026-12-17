@@ -102,22 +102,17 @@ export function visibleHeaderCore(
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
- * the block where it lands (a placeholder rule's has no header to keep); one with no
- * landing stays, with the extenders that fit there. A hidden rule's mask
- * ({@link ExtendResults.hiddenByRule}) lines up with its flat header; where the nested
- * header lines up with it too it is read branch by branch, and where an exact extender split off left the nested header
- * shorter, the rule's own branches — the ones the walk wrote — are dropped by text.
+ * the block where it lands (a placeholder rule's has no header to keep). A hidden rule's
+ * mask ({@link ExtendResults.hiddenByRule}) lines up with its flat header; where the
+ * nested header lines up with it too it is read branch by branch, and where an exact
+ * extender split off left the nested header shorter, the rule's own branches — the ones
+ * the walk wrote — are dropped by text.
  */
 export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot): string[] | null {
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
   if (plan === undefined || plan.flatten) {
-    if (slot.reserved) {
-      return plan === undefined || !slot.hiddenRef ? null : slot.emitted;
-    }
-    return plan?.unmoved === undefined || slot.landing !== null || slot.walked === null || slot.walked?.flatten === true
-      ? slot.emitted
-      : writtenHeader(plan.unmoved());
+    return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
   if (!slot.hiddenRef) {
     return writtenHeader(plan.header);
@@ -402,11 +397,12 @@ export function restructureNestedSlots(out: NestedOutput, slots: readonly DynExt
         ed.header.set(slot.chunkIndex, writer.selectors(header, slot.indent));
         const [chunk, pieces] = landing(slot, plan.hoistBubble ?? 1, writer, (_depth, levels) => [{ from: slot.mark, to: slot.blockEnd, levels, id }]);
         insertAt(ed, chunk, pieces);
+        splitOff(out, slot, plan, writer, start);
       }
       dropEmptied(out, ed, slot.enclosing!);
       continue;
     }
-    if (plan !== undefined && !plan.flatten && (plan.splits.length > 0 || (plan.rootSplits?.length ?? 0) > 0)) {
+    if (plan !== undefined) {
       splitOff(out, slot, plan, writer, start);
     }
     if (shown === null || (slot.hiddenRef && plan?.flatten === true)) {
