@@ -54,7 +54,7 @@ import { branchHasAmp, composePath, endWithPseudoElement, PARENT_LEVEL, splitExt
 import { mergeCompound, NO_SIMPLES, placeComplex } from './conflict.js';
 import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, matchBoundarySpan } from './match.js';
-import { impliedParents, narrower, nestedExtenderUnit, relativizeExtender, samePrefix, sharedContext, statesContext, underParent } from './relative.js';
+import { dedupBranchTexts, foreignBranches, impliedParents, narrower, nestedExtenderUnit, relativizeExtender, samePrefix, sharedContext, statesContext, underParent } from './relative.js';
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
 import { documentHasExtend } from './document.js';
 import type { PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
@@ -251,19 +251,6 @@ function descendsFrom(b: string, headerSet: string[]): boolean {
 
 /** The shared empty {@link NestedRulePlan.rootSplits}; read only. */
 const NO_ROOT_SPLITS: readonly string[][] = [];
-
-function dedupBranchTexts(list: Branch[], relative: boolean): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const b of writtenBranches(list, relative)) {
-    const k = branchText(b);
-    if (!seen.has(k)) {
-      seen.add(k);
-      out.push(branchOut(b));
-    }
-  }
-  return out;
-}
 
 /**
  * Two whole sibling branches sharing every segment except ONE compound (differing
@@ -712,6 +699,9 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
   let kept: Array<Branch | null> | null = null;
   let alone: Branch[] | null = null;
   let added: Branch[] | null = null;
+
+  /* The arms an element can match. */
+  let live = arms.length;
   for (let a = 0; a < arms.length; a++) {
     const arm = arms[a]!;
     if (arm.ext === true) {
@@ -726,7 +716,8 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
       continue;
     }
     kept ??= arms.slice(0, a);
-    kept.push(alternatives[0]!);
+    kept.push(...alternatives.slice(0, 1));
+    live -= alternatives.length === 0 ? 1 : 0;
     for (let j = 1; j < alternatives.length; j++) {
       (alone ??= []).push(alternatives[j]!);
     }
@@ -769,11 +760,25 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
   }
   const out: Branch[] = [];
 
+  /* One arm left of several needs no `:is()`. */
+  if (live === 1 && arms.length > 1) {
+    alone = [...list.splice(0), ...alone ?? []];
+  }
+
   /* Every arm left the list (a hidden seed's own arms are not shown): its members stand alone. */
   if (list.length > 0) {
     pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: list, fold: false }), root, k, p + 1);
   }
-  for (const alternative of alone ?? []) {
+  placeAlone(out, { b, k, p }, alone ?? [], live === 1 && compoundOnly, root);
+  return out;
+}
+
+/**
+ * Push into `out` the branches of `b` with the `:is()` at `b.segments[k]`, simple `p`,
+ * replaced by each of `alone` ({@link splitArms}). `oneUnit`: the `:is()` has one arm and does not lead `b`.
+ */
+function placeAlone(out: Branch[], { b, k, p }: { b: Branch; k: number; p: number }, alone: readonly Branch[], oneUnit: boolean, root: boolean): void {
+  for (const alternative of alone) {
     /*
      * Written where the `:is()` stood, by X3's placement ({@link spliceMember}), except
      * a complex alternative of a one-arm `:is()` that does not lead the selector: that
@@ -782,7 +787,7 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
      * (`.c :is(#z .b)` is not `.c #z .b`; owner 2026-10-09, ledger J13). One whose
      * pseudo-element another compound would follow matches nothing ({@link spliceMember}).
      */
-    const unit = arms.length === 1 && compoundOnly && alternative.segments.length > 1;
+    const unit = oneUnit && alternative.segments.length > 1;
     const spliced = k < b.segments.length - 1 && irEndsWithPseudoElement(alternative)
       ? null
       : unit ? placeUnit(b, k, p, splitExtender(alternative)) : spliceMember(b, k, p, alternative, root);
@@ -790,7 +795,6 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
       pushRegrouped(out, spliced, root, k, unit ? p + 1 : p);
     }
   }
-  return out;
 }
 
 /** A regrouped branch keeps its source's provenance (`hidden`, `ext`); `bnd` is not
@@ -959,9 +963,10 @@ function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstr
     }
   }
   const grouped = groupedBranches(writtenBranches(header, true), false);
+  const beyond = rootSplits && foreignBranches(rootSplits, raw);
   return relative
-    ? { header: impliedParents(grouped), splits: impliedParents(splits), rootSplits }
-    : { header: grouped, splits, rootSplits };
+    ? { header: impliedParents(grouped), splits: foreignBranches(impliedParents(splits), impliedParents(underParent(s.ownLocal))), rootSplits: beyond }
+    : { header: grouped, splits: foreignBranches(splits, s.ownLocal), rootSplits: beyond };
 }
 
 /* ---------------------------------------------------------------- top level */
@@ -1593,9 +1598,7 @@ export function computeExtends(
             continue;
           }
           if (identity.some(b => branchText(b) === branchText(inst.target))) {
-            for (const e of composePath(inst.extenderPath)) {
-              splits.push(e);
-            }
+            splits.push(...foreignBranches(composePath(inst.extenderPath), identity));
           }
         }
       }

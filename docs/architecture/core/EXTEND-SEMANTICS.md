@@ -629,6 +629,11 @@ fold into the header and DO propagate to children. This is the corrected form ga
 against `proposed-alpha-corrections/{extend.css,extend-exact.css}`, superseding alpha's
 hand-converted leak (see §12.1).
 
+An exact extender that is one of the rule's own selectors does not split: the rule has it
+already, children included. `.t { x: y; &:extend(.t); .k {…} }` is written as it stands,
+and so is `.a, .b { …; .k {…} }` where `.a` and `.b` extend each other
+(`extend/relative.ts` `foreignBranches`).
+
 The split's header is the extender's own header. In nested output an extender that
 shares a parent with the target is written relative to it, beside the target; one
 that shares no level with the target's ancestors has a top-level header, so its

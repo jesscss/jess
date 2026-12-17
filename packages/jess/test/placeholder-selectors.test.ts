@@ -8,8 +8,8 @@ import { Compiler } from '../src/index.js';
  * so both dialects reduce to the same node and extend across each other. Two
  * backslashes because `\\` is the CSS escape for a literal `\` (css-syntax-3
  * 4.3.7): the result is a well-formed identifier that no element type can match
- * (selectors-4 5.1), so a placeholder is inert BY CONSTRUCTION. Suppression
- * exists to match dart-sass's output, not to make the selector safe.
+ * (selectors-4 5.1), so a placeholder is inert BY CONSTRUCTION. It is a
+ * name for extends to match, and no CSS reader has a use for it, so it is not written.
  *
  * The expectations up to `never reaches the output` were taken from dart-sass 1.101.0
  * on the same source.
@@ -182,6 +182,14 @@ describe('placeholder selectors', () => {
       // Joined to another name.
       ['.a%ph { d: 1; } .x { @extend %ph; }', '.a.x { d: 1; }', '.a.x { d: 1; }'],
       ['.a:is(%ph) { d: 1; } .x { @extend %ph; }', '.a.x { d: 1; }', '.a.x { d: 1; }'],
+
+      // Beside an element name a `&` ends with: a placeholder is no second element.
+      ['.nav a { &%link { x: y; } } .z { @extend %link; }', '.nav a.z { x: y; }', '.nav a.z { x: y; }'],
+      ['.nav a { &%link { x: y; } }', '', ''],
+
+      // An alternative whose every extender would need a second element name is dropped.
+      ['.w { :is(a, %m) { @extend %n; } } .q, u%n { &:hover { x: y; } }', '.q { &:hover { x: y; } }', '.q:hover { x: y; }'],
+      ['.w { :is(a, %m) { @extend %n; } } .c :is(.q .r, u%n):hover { x: y; }', '.c :is(.q .r):hover { x: y; }', '.c :is(.q .r):hover { x: y; }'],
 
       // Under an at-rule.
       ['@media print { %ph, .a { .c { d: 1; } } }', '@media print { .a { .c { d: 1; } } }', '@media print { .a .c { d: 1; } }'],

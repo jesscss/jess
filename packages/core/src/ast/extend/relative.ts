@@ -5,7 +5,7 @@
  * the place it is written into is written once ({@link sharedContext}, {@link statesContext}).
  */
 import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
-import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText } from './ir.js';
+import { branchOut, branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText, writtenBranches } from './ir.js';
 import type { Branch, Level, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import type { PlanInstruction, PlanSubject } from './plan.js';
@@ -120,6 +120,32 @@ export function impliedParents(list: Branch[]): Branch[] {
       out.push(...only.branches);
     } else {
       out.push(local);
+    }
+  }
+  return out;
+}
+
+/**
+ * The extenders of `list` that are not one of the rule's `own` branches. A rule an extend
+ * adds its own selector to (`.t:extend(.t)`) already has it, children and all: it keeps it.
+ */
+export function foreignBranches(list: Branch[], own: readonly Branch[]): Branch[] {
+  if (list.length === 0) {
+    return list;
+  }
+  const known = new Set(own.map(branchText));
+  return list.filter(b => !known.has(branchText(b)));
+}
+
+/** The text of each branch of `list` as it is written, once. `relative`: {@link writtenBranches}. */
+export function dedupBranchTexts(list: Branch[], relative: boolean): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const b of writtenBranches(list, relative)) {
+    const k = branchText(b);
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(branchOut(b));
     }
   }
   return out;

@@ -29,6 +29,7 @@
  */
 
 import type { Combinator } from '../node.js';
+import { PLACEHOLDER_SIGIL } from '../nodes.js';
 import type { SelectorPart, Simple } from './ir.js';
 
 const enum Kind {
@@ -38,14 +39,15 @@ const enum Kind {
   /** An id selector (`#foo`) — at most one distinct id per compound. */
   Id,
 
-  /** Class / attribute / pseudo / `&` / `*` / interpolated-empty — never a conflict source. */
+  /** Class / placeholder / attribute / pseudo / `&` / `*` / interpolated-empty — never a conflict source. */
   Other
 }
 
 /**
  * Classify one plain-text simple by its leading character. Mirrors tree-v1's
  * `BasicSelector.isTag` / `isId`: `#` ⇒ id, `.`/`[`/`:`/`&`/`*`/empty ⇒ non-conflicting,
- * everything else (a bare ident head) ⇒ an element type selector.
+ * everything else (a bare ident head) ⇒ an element type selector. A placeholder is no
+ * element: it stands beside one (`a%link`), as a class does.
  */
 function classify(text: string, at = 0): Kind {
   if (text.length <= at) {
@@ -60,6 +62,8 @@ function classify(text: string, at = 0): Kind {
     case 0x26 /* & */:
     case 0x2a /* * */:
       return Kind.Other;
+    case 0x5c /* \ */:
+      return text.startsWith(PLACEHOLDER_SIGIL, at) ? Kind.Other : Kind.Type;
     default:
       return Kind.Type;
   }
