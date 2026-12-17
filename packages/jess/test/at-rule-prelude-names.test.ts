@@ -146,7 +146,7 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
     ['z (a { b: @x @{x} })', 'z (a { b: @x y })'],
     ['z // c\n @{x} (a // d\n @{x})', 'z y (a y)'],
-    ['z (@{x}//c) (a "@{x}"//d)\n)', 'z (y//c) (a "y" )'],
+    ['z (@{x}//c)\n) (a "@{x}"//d)\n)', 'z (y ) (a "y" )'],
     [':first (@{x})', ':first (y)'],
     ['(a) b (@{x}) "@{x}" fn(@{x})', '(a) b (y) "y" fn(y)']
   ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
@@ -237,6 +237,58 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['@foo (a "b) { c: d }', 'parse/unterminated-string', 1, 9]
   ])('reports an unclosed token: %j', async (source, code, line, column) => {
     await expect(render(source)).rejects.toMatchObject({ code, line, column });
+  });
+});
+
+describe('a `//` in a Less prelude', () => {
+  it.each([
+    ['@property --x', '{ a: b }'],
+    ['@counter-style x', '{ a: b }'],
+    ['@page toc', '{ a: b }'],
+    ['@utility foo', '{ a: b }'],
+    ['@variant dark', '{ a: b }'],
+    ['@include foo', '{ a: b }'],
+    ['@position-try --x', '{ a: b }'],
+    ['@layer a', '{ a { b: c } }'],
+    ['@layer a!1', '{ a { b: c } }'],
+    ['@foo a/b', '{ a: b }'],
+    ['@foo a%', '{ a: b }'],
+    ['@foo @{x}', '{ a: b }'],
+    ['@custom-media --x screen', ';'],
+    ['@tailwind base', ';'],
+    ['@layer a, b', ';'],
+    ['.a { @apply px-2', '; }'],
+    ['@foo z a(b', ' d) { a: b }'],
+    ['@foo z a(', ' b) { a: b }'],
+    ['@foo z a(@{x}', ') { a: b }'],
+    ['@foo z [a', ' b] { a: b }'],
+    ['@foo z (a', ': b) { a: b }'],
+    ['@foo z (a: 1px', ') { a: b }'],
+    ['@foo z (a: {b', '}) { a: b }'],
+    ['@foo z (width >= 1px', ') { a: b }'],
+    ['@foo (b', ' d) { a: b }']
+  ])('is a comment glued to the end of `%s`', async (before, after) => {
+    const read = (source: string) => render(`@x: y; ${source}`).catch(() => 'an error');
+    for (const newline of ['\n', '\r\n']) {
+      const css = await read(`${before}//c${newline}${after}`);
+      expect(css).not.toContain('//');
+      expect(css).toBe(await render(`@x: y; ${before}${newline}${after}`));
+    }
+    const atEnd = await read(`${before}//c`);
+    expect(atEnd).not.toContain('//');
+    expect(atEnd).toBe(await read(before));
+  });
+
+  it.each(['http://a.b/c', 'z (a: url(http://a//b))', 'z (http://a.b/c)', 'z [a:b://c]', '"a//b"', 'url(//a)', '(a: url(http://a//b))'])(
+    'is text in `%s`',
+    async (prelude) => {
+      expect(await render(`@foo ${prelude};`)).toBe(`@foo ${prelude};\n`);
+    }
+  );
+
+  it.each(['a//b', '@{x}//b', 'z (c//d)', 'z (a: @x//b)'])('takes the rest of the line, so `@foo %s;` is an error', async (prelude) => {
+    await expect(render(`@x: y; @foo ${prelude};`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
+    await expect(render(`@x: y; @foo ${prelude} { c: d }`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
   });
 });
 

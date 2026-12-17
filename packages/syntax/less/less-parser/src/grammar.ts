@@ -4555,21 +4555,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * the `@{…}` each may hold (ledger P2). Everything else in them is bytes, a call
    * included, so nothing is computed.
    */
-  const atPreludeInterpolation = noTrivia(sequence(g.VariableInterpolation, optional(regex(/\/\/+/))));
-  /** A `//` comment in a prelude's group: the gap it leaves, so nothing past the grammar looks for one. */
+  /**
+   * A `//` comment in a prelude's group: the gap it leaves, so nothing past the grammar
+   * looks for one. In a prelude a `//` is a comment everywhere but in a string, in a
+   * `url(` and right after a `:`, as in `http://a`, which the text before it reads.
+   */
   const AtRulePreludeLineComment = node(
     'AtRulePreludeLineComment',
     regex(/\/\/[^\n\r]*/),
     () => preludePiecesFrom([' '])
-  );
-  /*
-   * Where a `//` in a group is a comment: where a token could start, which is after a gap,
-   * a `,`, a closer, a string, or a `(` or `[` with no name glued to it. Anywhere else, as
-   * in `http://a`, it is text.
-   */
-  const atPreludeLineComment = sequence(
-    peek(regex(/(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/(?=\/)/)),
-    g.AtRulePreludeLineComment
   );
   /** A prelude string: its bytes, and each `@{…}` in it. */
   const AtRulePreludeQuoted = node(
@@ -4583,8 +4577,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /*
    * A bare `@name` in a group: an error (ledger P7), but the variable in the value of a
    * `(name: value)`, where `g.AtRulePreludeGroup` sets the context. Glued to a name, as
-   * in `(http://a@b)`, it is text there. A `//` ends the variable, so it is a comment. A typed at-keyword (`@media`) is text, as in a
-   * custom property's value, and so is every `@name` inside a `{…}`.
+   * in `(http://a@b)`, it is text there. A typed at-keyword (`@media`) is text, as
+   * in a custom property's value, and so is every `@name` inside a `{…}`.
    */
   const atPreludeGroupVariable = choice(
     g.CustomAtKeywordText,
@@ -4593,8 +4587,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       gate: state => contextOf(state) === 'at-rule-value',
       combinator: sequence(
         peek(regex(/(?<![-\w\u0080-\uffff\\@])@/)),
-        choice(g.IndirectVariableReference, g.VariableReferenceChain),
-        optional(g.AtRulePreludeLineComment)
+        choice(g.IndirectVariableReference, g.VariableReferenceChain)
       )
     }
   );
@@ -4603,17 +4596,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
     g.BlockCommentToken,
-    atPreludeLineComment,
+    g.AtRulePreludeLineComment,
     g.VariableInterpolation,
     atPreludeGroupVariable,
     g.AtRulePreludeUrl,
     g.AtRulePreludeBraces,
-    regex(/(?:\\[\s\S]|[^\\/@uU()[\]{}"'])+|\/(?!\*)|[uU@]/)
+    regex(/(?:\\[\s\S]|:\/\/|[^\\/@uU()[\]{}"'])+|\/(?![*/])|[uU@]/)
   ));
   /* The gap around a `(name: value)`'s name. */
   const atPreludeGroupGap = many(choice(
     g.BlockCommentToken,
-    atPreludeLineComment,
+    g.AtRulePreludeLineComment,
     regex(/[ \t\n\r\f]+/)
   ));
   /*
@@ -4679,7 +4672,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
             atPreludeIdentifier,
             atPreludeGroupGap,
             optional(sequence(
-              literal(':'),
+              regex(/:(?:\/\/)?/),
               withCtx(
                 (state: LessParseState | undefined) => state?.context === 'at-rule-braces' ? state : { ...state, context: 'at-rule-value' as const },
                 atPreludeGroupContent
@@ -4703,21 +4696,21 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeUrl,
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
-    atPreludeInterpolation,
+    g.VariableInterpolation,
     g.BareVariableInterpolation
   );
-  /* A run of names. It takes a glued `/`, so a `//` in it is not read as a comment. */
-  const atPreludeName = noTrivia(regex(/(?:[-\w\u0080-\uffff:]|\/(?!\*))+/));
+  /* A run of names, with a `/` or a `://` glued in it. Any other `//` is a comment. */
+  const atPreludeName = noTrivia(regex(/(?::\/\/|[-\w\u0080-\uffff:]|\/(?![*/]))+/));
   /* Any other run of prelude tokens, and an `@` that opened nothing. */
-  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'])+|@(?!\{)/));
+  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|:\/\/|\/(?![*/])|[^\\/@ \t\n\r\f,;{}()[\]"'])+|@(?!\{)/));
   /*
    * An unknown at-rule's prelude is a permissive token run in which Less
    * evaluates only `@{…}` (ledger P2), so a `@{…}` makes the prelude an
    * interpolation over its bytes. A bare `@name` there is the bare-variable
-   * diagnostic (ledger P7), whose advice is that `@{…}` form. A `//` where a token
-   * could start is a Less line comment; glued to text or to a `@{…}`, as in `http://a`
-   * and `@{scheme}//a`, it is text. A backtick that opens an at-rule's prelude, or
-   * follows only names there, is the removed inline JavaScript; any other is text.
+   * diagnostic (ledger P7), whose advice is that `@{…}` form. A `//` is a Less
+   * line comment, but right after a `:`, as in `http://a`, it is text. A backtick that
+   * opens an at-rule's prelude, or follows only names there, is the removed inline
+   * JavaScript; any other is text.
    */
   const AtRulePrelude = node(
     'AtRulePrelude',
@@ -4743,7 +4736,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     layerNameFrom
   );
   /* As `atPreludeText`, but no backtick, and no `~` that opens a name or a string: each is Less's and an error here. */
-  const layerText = noTrivia(regex(/(?:(?:\\[\s\S]|\/(?!\*)|[^\\/@~` \t\n\r\f,;{}()[\]"'])(?:~(?!["'`]))*)+|~(?![-\w\u0080-\uffff\\"'`])|@(?!\{)/));
+  const layerText = noTrivia(regex(/(?:(?:\\[\s\S]|:\/\/|\/(?![*/])|[^\\/@~` \t\n\r\f,;{}()[\]"'])(?:~(?!["'`]))*)+|~(?![-\w\u0080-\uffff\\"'`])|@(?!\{)/));
   /**
    * An `@layer` header: names between commas (css-cascade-5 §6.4.4). Anything else in it
    * is a prelude's tokens, as `.css` keeps them, so nothing is computed (ledger P2).

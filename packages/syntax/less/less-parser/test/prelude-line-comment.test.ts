@@ -15,7 +15,10 @@ const battery: ReadonlyArray<readonly [source: string, text: string]> = [
   ['("c" // )\n e)', '("c" e)'],
   ['[c // ]\n e]', '[c e]'],
   ['(http://a/b)', '(http://a/b)'],
-  ['(c//d)', '(c//d)'],
+  ['(a:b://c [d://e])', '(a:b://c [d://e])'],
+  ['(c//d\n e)', '(c e)'],
+  ['fn(//a)\n b)', 'fn( b)'],
+  ['image-url(//a/b)\n)', 'image-url( )'],
   ['(c/d)', '(c/d)'],
   ['("c // d")', '("c // d")'],
   ['(c /* // */ d)', '(c /* // */ d)'],
@@ -25,14 +28,6 @@ const battery: ReadonlyArray<readonly [source: string, text: string]> = [
   ['(url( //a/b)\n)', '(url( //a/b) )'],
   ['(url(c //a/b))', '(url(c //a/b))'],
   ['(url("c" // d\n e))', '(url("c" e))'],
-  ['image-url(//a/b)', 'image-url(//a/b)'],
-  ['xurl(//a)', 'xurl(//a)'],
-  ['-url(//a)', '-url(//a)'],
-  ['_url(//a)', '_url(//a)'],
-  ['a-url(//a)', 'a-url(//a)'],
-  ['\\url(//a)', '\\url(//a)'],
-  ['(myurl(//a)\n)', '(myurl(//a) )'],
-  ['fn(//a)', 'fn(//a)'],
   ['url("a)b")', 'url("a)b")'],
   ['url(a\\)//b)', 'url(a\\)//b)'],
   ['(url(\\)//b))', '(url(\\)//b))'],
@@ -45,6 +40,13 @@ describe('a `//` in a prelude', () => {
     const statement = parse(`@foo (a) z ${source} c;`).rules[0];
     expect(statement).toMatchObject({ type: 'AtRuleStatement', prelude: { src: `(a) z ${text} c` } });
   });
+
+  it.each(['(c//d)', '[c//d]', 'fn(//a)', 'image-url(//a/b)', 'xurl(//a)', '-url(//a)', '_url(//a)', 'a-url(//a)', '\\url(//a)'])(
+    'takes the closer in `%s`, so the group is unclosed',
+    (source) => {
+      expect(() => parse(`@foo (a) z ${source} c;`)).toThrow(/Missing closing/);
+    }
+  );
 
   it('is address in the one `url(` the grammar and core both read', () => {
     const grammar = readFileSync(new URL('../src/grammar.ts', import.meta.url), 'utf8');
