@@ -23,6 +23,7 @@ import {
   branchSharesAtom,
   descendantBranch,
   isSimple,
+  joinedBnd,
   levelFromSelectorList,
   mkBranch,
   simpleText,
@@ -107,7 +108,7 @@ function bndAt(b: Branch, k: number): number {
 function withBnd(b: Branch, arr: number[]): Branch {
   for (const v of arr) {
     if (v !== 0) {
-      b.bnd = Int8Array.from(arr);
+      b.bnd = Int32Array.from(arr);
       return b;
     }
   }
@@ -236,9 +237,9 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
       keepPseudoElementLast(value, ref, refEnd);
     }
 
-    /* A fused/own segment is the ruleset's own element target, own-local (`bnd = 0`). */
+    /* A fused/own segment is the ruleset's own element target, own-local; one that joins the parent's compound is of both. */
     outSegs.push({ combinator: seg.combinator, compound: { value } });
-    outBnd.push(0);
+    outBnd.push(refToken !== undefined && simpleText(refToken) === '&' ? joinedBnd(bndAt(parent, 0)) : 0);
   }
   return withBnd(mkBranch(outSegs), outBnd);
 }
@@ -435,7 +436,7 @@ function placeFusedAmp(seg: SelectorPart, head: boolean, parent: Branch, outSegs
     placed[last] = { combinator: tail.combinator, compound: { value: [...tail.compound.value, ...pseudo.map(cloneSimple), ...end] } };
   }
   outSegs.push(placed[last]!);
-  outBnd.push(others.length > 0 || named !== parent ? 0 : bndAt(parent, last) + 1);
+  outBnd.push(named !== parent ? 0 : others.length > 0 ? joinedBnd(bndAt(parent, last)) : bndAt(parent, last) + 1);
 }
 
 /**

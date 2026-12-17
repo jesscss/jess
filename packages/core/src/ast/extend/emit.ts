@@ -45,15 +45,14 @@ import {
   compoundText,
   descendantBranch,
   dropLeadingSegs,
-  isSimple,
-  mkBranch,
-  simpleText
+  mergeCompoundsToIs,
+  mkBranch
 } from './ir.js';
-import type { Branch, Compound, Level, Simple } from './ir.js';
+import type { Branch, Level, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import { branchHasAmp, composePath, PARENT_LEVEL } from './compose.js';
 import { extendBranchSpecificity, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
-import { branchWholeMatches, crossHoist } from './match.js';
+import { branchWholeMatches, crossHoist, spanHitsLevel } from './match.js';
 import type { CrossHoist } from './match.js';
 import { dedupBranchTexts, holdSpecificity, otherAlternatives, placeArm, spliceMember, withSimple, writtenBranches } from './place.js';
 import type { PlacedAt } from './place.js';
@@ -313,57 +312,6 @@ function tryMergeSiblings(a: Branch, b: Branch, allowMultiSeg: boolean): Branch 
     out.hidden = true;
   }
   return out;
-}
-
-/**
- * Merge two compounds that share a common suffix into `:is(<lead-a>, <lead-b>)<suffix>`.
- * `.button` / `.submit` (no shared suffix) → `:is(.button, .submit)`.
- * `.replace` / `.c` → `:is(.replace, .c)`.
- * A leading extend group (`fold`) on either side is flattened into the new group;
- * an authored or nesting `:is()` joins it as one member, so regrouping at emission
- * ({@link groupedBranches}) never splits a selector the author wrote.
- */
-function mergeCompoundsToIs(a: Compound, b: Compound, allowNoSuffix: boolean): Compound | null {
-  // Find the longest shared trailing simple run (by text).
-  const as = a.value;
-  const bs = b.value;
-  let suffix = 0;
-  while (
-    suffix < as.length
-    && suffix < bs.length
-    && simpleText(as[as.length - 1 - suffix]!) === simpleText(bs[bs.length - 1 - suffix]!)
-  ) {
-    suffix++;
-  }
-  if (suffix === 0 && !allowNoSuffix) {
-    return null;
-  }
-  const aLead = as.slice(0, as.length - suffix);
-  const bLead = bs.slice(0, bs.length - suffix);
-  if (aLead.length === 0 || bLead.length === 0) {
-    return null;
-  }
-  const leadBranch = (lead: Simple[]): Branch[] => {
-    // A single leading extend group flattens into the merged group.
-    const only = lead.length === 1 ? lead[0]! : null;
-    if (only !== null && only.t === 'is' && only.fold) {
-      return only.branches.map(cloneBranch);
-    }
-    return [descendantBranch(lead.map(cloneSimple))];
-  };
-
-  /* A lead already in the group (`#b.x` folded twice) is the same member once. */
-  const members = leadBranch(aLead);
-  const seen = new Set(members.map(branchText));
-  for (const member of leadBranch(bLead)) {
-    if (!seen.has(branchText(member))) {
-      seen.add(branchText(member));
-      members.push(member);
-    }
-  }
-  const isGroup = isSimple(members, true);
-  const suffixTokens = as.slice(as.length - suffix).map(cloneSimple);
-  return { value: [isGroup, ...suffixTokens] };
 }
 
 /* ------------------------------------------------- nesting fold of a header */
@@ -771,7 +719,7 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
 function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
   const alls = reaching.filter(inst => inst.partial);
   const appliedTo = (level: Level): PlanInstruction[] => alls
-    .filter(({ target }) => target.segments.length === 1 && compoundHitsLevel(target.segments[0]!.compound, level))
+    .filter(({ target }) => target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, level) : spanHitsLevel(target, level))
 
     /*
      * [fold] re-express each extender RELATIVE to this subject's parent context —
@@ -780,7 +728,9 @@ function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: re
      */
     .map(inst => relativizeExtender(inst, s, false));
   const applied = appliedTo(s.ownLocal);
-  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL);
+
+  /* A target of several compounds is placed against the parent too, so that the rule's leading combinator stays (`> .t .u`). */
+  let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL || inst.target.segments.length > 1);
   const seed = relative ? underParent(s.ownLocal) : s.ownLocal.map(cloneBranch);
   const splits: Branch[] = [];
   const rootSplits: Branch[] = [];
@@ -844,6 +794,17 @@ function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: re
   return relative
     ? { header: impliedParents(grouped), splits: foreignBranches(impliedParents(beside), impliedParents([...underParent(s.ownLocal), ...grouped])), rootSplits: beyond }
     : { header: grouped, splits: foreignBranches(beside, [...s.ownLocal, ...grouped]), rootSplits: beyond };
+}
+
+/**
+ * A composed header branch without the `drop` leading compounds the blocks around the rule
+ * supply. An extender there that names them too is written once, as flat output writes it
+ * (`.a .b .c` by `.a .d:extend(.b .c all)` in `.a` is `.b .c, .d`), where grouping at the
+ * root leaves them all at the front.
+ */
+function underWrappers(b: Branch, drop: number): Branch[] {
+  const grouped = groupedBranches([b], true);
+  return (grouped.every(g => samePrefix(g, b, drop) && g.segments.length > drop) ? grouped : [b]).map(g => dropLeadingSegs(g, drop));
 }
 
 /* ---------------------------------------------------------------- top level */
@@ -1415,7 +1376,7 @@ export function computeExtends(
        */
       const { header: solved, splits } = splitRisen(s);
       const atRoot = cross.drop === 0;
-      const subPath = cross.drop > 0 ? solved.map(b => dropLeadingSegs(b, cross.drop)) : solved;
+      const subPath = cross.drop > 0 ? solved.flatMap(b => underWrappers(b, cross.drop)) : solved;
       const header = extendedHeaderTexts(s, written(groupedBranches(siblingCompact(subPath, true), atRoot), !atRoot));
       projectionFor(s).nestedPlan.set(s.rule, {
         flatten: true, hoistNested: true, header, splits: atRoot ? splits : [], rootSplits: atRoot ? NO_ROOT_SPLITS : splits, ahead: atRoot && splits.length > 0 && ahead(s), rootAhead: !atRoot && splits.length > 0 && ahead(s), hoistBubble: cross.bubble

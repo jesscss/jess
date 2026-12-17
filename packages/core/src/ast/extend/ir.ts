@@ -76,17 +76,20 @@ export interface Branch {
   key?: string;
 
   /**
-   * [&-boundary] Per-SEGMENT ampersand-compose origin, one `Int8Array` entry per
+   * [&-boundary] Per-SEGMENT ampersand-compose origin, one entry per
    * `segments[i]`. `bnd[i] === 0` ⇒ the segment is the ruleset's OWN-LOCAL selector;
    * `bnd[i] === k > 0` ⇒ it was spliced in from the k-th enclosing ancestor by an
-   * `&`-compose (`composePath`). PRE-DECLARED `undefined` by the sole `mkBranch`
+   * `&`-compose (`composePath`). A compound an `&` joined to its parent's (`&.c`) holds
+   * both: the low 16 bits are its nearest origin and the high ones how many ancestors
+   * further its simples come from ({@link nearBnd}, {@link deepBnd}), so adding 1 moves
+   * the whole of it one hop out. PRE-DECLARED `undefined` by the sole `mkBranch`
    * factory (exactly like `key`) so a later `b.bnd = …` write lands on an existing
    * field — never a hidden-class transition (V8 invariant 1 / R4). A branch with no
    * boundary information (a bare target, an `:is()`-arg sub-branch) leaves it
    * `undefined`, which every reader treats as "all own-local". `branchText`,
    * `collectBranchAtoms`, `textSimpleTokens`, `branchSharesAtom` all IGNORE it (it is
    * origin provenance, not selector text); `cloneBranch` copies it. */
-  bnd?: Int8Array;
+  bnd?: Int32Array;
   hidden?: boolean;
 
   /** [import:reference] true when this branch was PRODUCED by an extend (a folded-in
@@ -258,10 +261,10 @@ export function cloneBranch(b: Branch): Branch {
 
   /*
    * [&-boundary] `bnd` is per-segment origin provenance, not text — carry it across
-   * every clone (a fresh `Int8Array`, since a clone's segments are a fresh array too).
+   * every clone (a fresh array, since a clone's segments are a fresh array too).
    */
   if (b.bnd) {
-    out.bnd = Int8Array.from(b.bnd);
+    out.bnd = Int32Array.from(b.bnd);
   }
   if (b.hidden) {
     out.hidden = true;
@@ -542,7 +545,7 @@ export function compoundHitsLevel(target: Compound, level: Level): boolean {
 }
 
 /** True when every plain-text simple of `need` occurs in `have` at least as often. */
-function compoundCovers(have: Compound, need: Compound): boolean {
+export function compoundCovers(have: Compound, need: Compound): boolean {
   for (const s of need.value) {
     if (s.t === 'text' && textCount(have, s.text) < textCount(need, s.text)) {
       return false;
@@ -615,6 +618,66 @@ export function simpleTexts(c: Compound): string[] {
   return c.value.map(simpleText);
 }
 
+/**
+ * Merge two compounds that share a common suffix into `:is(<lead-a>, <lead-b>)<suffix>`.
+ * `.button` / `.submit` (no shared suffix) → `:is(.button, .submit)`.
+ * `.replace` / `.c` → `:is(.replace, .c)`.
+ * A leading extend group (`fold`) on either side is flattened into the new group;
+ * an authored or nesting `:is()` joins it as one member, so regrouping at emission
+ * (`emit.ts` `groupedBranches`) never splits a selector the author wrote.
+ */
+export function mergeCompoundsToIs(a: Compound, b: Compound, allowNoSuffix: boolean): Compound | null {
+  // Find the longest shared trailing simple run (by text).
+  const as = a.value;
+  const bs = b.value;
+  let suffix = 0;
+  while (
+    suffix < as.length
+    && suffix < bs.length
+    && simpleText(as[as.length - 1 - suffix]!) === simpleText(bs[bs.length - 1 - suffix]!)
+  ) {
+    suffix++;
+  }
+  if (suffix === 0 && !allowNoSuffix) {
+    return null;
+  }
+  const aLead = as.slice(0, as.length - suffix);
+  const bLead = bs.slice(0, bs.length - suffix);
+  if (aLead.length === 0 || bLead.length === 0) {
+    return null;
+  }
+  const leadBranch = (lead: Simple[]): Branch[] => {
+    // A single leading extend group flattens into the merged group.
+    const only = lead.length === 1 ? lead[0]! : null;
+    if (only !== null && only.t === 'is' && only.fold) {
+      return only.branches.map(cloneBranch);
+    }
+    return [descendantBranch(lead.map(cloneSimple))];
+  };
+
+  /* A lead already in the group (`#b.x` folded twice) is the same member once. */
+  const members = leadBranch(aLead);
+  const seen = new Set(members.map(branchText));
+  for (const member of leadBranch(bLead)) {
+    if (!seen.has(branchText(member))) {
+      seen.add(branchText(member));
+      members.push(member);
+    }
+  }
+  const isGroup = isSimple(members, true);
+  const suffixTokens = as.slice(as.length - suffix).map(cloneSimple);
+  return { value: [isGroup, ...suffixTokens] };
+}
+
+/** [&-boundary] The nearest ancestor hop an origin of {@link Branch.bnd} names; 0 is the rule itself. */
+export const nearBnd = (origin: number): number => origin & 0xffff;
+
+/** [&-boundary] The furthest ancestor hop an origin of {@link Branch.bnd} names. */
+export const deepBnd = (origin: number): number => (origin & 0xffff) + (origin >> 16);
+
+/** [&-boundary] The origin of a compound that holds simples of the rule and of the parent's compound at `origin`. */
+export const joinedBnd = (origin: number): number => (deepBnd(origin) + 1) << 16;
+
 /** [&-boundary] The number of LEADING segments of a composed branch whose `bnd`
  * origin is deeper than `maxBnd` — the strictly-outer ancestor wrappers a crossing
  * hoist does NOT reach (and so leaves in place as enclosing blocks). `bnd` is
@@ -625,7 +688,7 @@ export function leadingWrapperSegs(b: Branch, maxBnd: number): number {
     return 0;
   }
   let n = 0;
-  while (n < b.segments.length && (b.bnd[n] ?? 0) > maxBnd) {
+  while (n < b.segments.length && nearBnd(b.bnd[n] ?? 0) > maxBnd) {
     n++;
   }
   return n;

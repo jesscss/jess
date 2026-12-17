@@ -610,6 +610,10 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a`. An exact extender of a re-nested rule splits
   off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
+  A compound an `&` joins to its parent's is part of both, so a target that takes a part of
+  each crosses there, whether it has one compound or several: `.card { .btn { &.lg {…} } }`
+  by `.link:extend(.btn.lg all)` is `.card { .btn.lg, .link {…} }`. The rule rises out of
+  every block it holds a part of, `.btn`, and stays in `.card`.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
 

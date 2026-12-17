@@ -88,6 +88,105 @@ const less: Row[] = [
   ]
 ];
 
+/** An `all` target that takes part of a compound the `&` joined to its parent's, or several compounds of one selector, under a further parent. */
+const partsOfParent: Row[] = [
+  [
+    '.card { .btn { &.lg { p: 1; } } } .link:extend(.btn.lg all) {}',
+    '.card { .btn.lg, .link { p: 1; } }',
+    '.card .btn.lg, .card .link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.btn.lg all) {}',
+    '.card { .btn.lg, .link { p: 1; .icon { p: 2; } } .btn { .tab { p: 3; } } }',
+    '.card .btn.lg, .card .link { p: 1; } .card .btn.lg .icon, .card .link .icon { p: 2; } .card .btn .tab { p: 3; }'
+  ],
+  [
+    '.card { .btn { &.lg .icon { p: 1; } } } .link:extend(.btn .icon all) {}',
+    '.card { .btn.lg .icon, .lg.link { p: 1; } }',
+    '.card .btn.lg .icon, .card .lg.link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { .icon { p: 1; } } } } .link:extend(.btn .icon all) {}',
+    '.card { .btn.lg .icon, .lg.link { p: 1; } }',
+    '.card .btn.lg .icon, .card .lg.link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { .head .icon { &:hover { p: 1; } } } } } .link:extend(.icon:hover all) {}',
+    '.card { .btn { &.lg { .head .icon:hover, .head .link { p: 1; } } } }',
+    '.card .btn.lg .head .icon:hover, .card .btn.lg .head .link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { &.on { p: 1; } } } } .link:extend(.btn.on all) {}',
+    '.card { .btn.on.lg, .link.lg { p: 1; } }',
+    '.card .btn.on.lg, .card .link.lg { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { &.on { p: 1; } } } } .link:extend(.lg.on all) {}',
+    '.card { .btn.lg.on, .btn.link { p: 1; } }',
+    '.card .btn.lg.on, .card .btn.link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { @layer { p: 1; } } } } .link:extend(.btn.lg all) {}',
+    '@layer { .card { .btn.lg, .link { p: 1; } } }',
+    '@layer { .card .btn.lg, .card .link { p: 1; } }'
+  ],
+  [
+    '.card { > .btn { @media print { &.lg { p: 1; } } } } .link:extend(.btn.lg all) {}',
+    '.card { @media print { > .btn.lg, > .link { p: 1; } } }',
+    '@media print { .card > .btn.lg, .card > .link { p: 1; } }'
+  ],
+  [
+    '.card { .btn { &.lg, .icon { p: 1; } } } .link:extend(.btn.lg all) {}',
+    '.card { .btn.lg, .link, .btn .icon { p: 1; } }',
+    '.card .btn.lg, .card .link, .card .btn .icon { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { p: 1; } } .tab { &:extend(.btn.lg all); } }',
+    '.card { .btn.lg, .tab { p: 1; } }',
+    '.card .btn.lg, .card .tab { p: 1; }'
+  ],
+  [
+    '.m() { &.lg { p: 1; } } .card { .btn { .m(); } } .link:extend(.btn.lg all) {}',
+    '.card { .btn.lg, .link { p: 1; } }',
+    '.card .btn.lg, .card .link { p: 1; }'
+  ],
+  [
+    '.card { .btn { &.lg { p: 1; } } } .link:extend(.btn.lg) {}',
+    '.card { .btn { &.lg { p: 1; } } }',
+    '.card .btn.lg { p: 1; }'
+  ],
+  [
+    '.card { .head .btn { p: 1; .icon { p: 2; } } } .link:extend(.head .btn all) {}',
+    '.card { .head .btn, .link { p: 1; .icon { p: 2; } } }',
+    '.card .head .btn, .card .link { p: 1; } .card .head .btn .icon, .card .link .icon { p: 2; }'
+  ],
+  [
+    '.card { .btn { &.lg .icon { p: 1; } } } .link:extend(.lg .icon all) {}',
+    '.card { .btn.lg .icon, .btn.link { p: 1; } }',
+    '.card .btn.lg .icon, .card .btn.link { p: 1; }'
+  ],
+  [
+    '.page { .card { .head { .btn { p: 1; } } .tab { &:extend(.head .btn all); } } }',
+    '.page { .card { .head .btn, .tab { p: 1; } } }',
+    '.page .card .head .btn, .page .card .tab { p: 1; }'
+  ],
+  [
+    '.card { > .head .btn { p: 1; } } .link:extend(.head .btn all) {}',
+    '.card { > .head .btn, > .link { p: 1; } }',
+    '.card > .head .btn, .card > .link { p: 1; }'
+  ],
+  [
+    '.card { > .head .btn { p: 1; .icon { p: 2; } } .tab { &:extend(.head .btn all); } }',
+    '.card { > .head .btn, > .tab { p: 1; .icon { p: 2; } } }',
+    '.card > .head .btn, .card > .tab { p: 1; } .card > .head .btn .icon, .card > .tab .icon { p: 2; }'
+  ],
+  [
+    '.card { &.lg .btn { p: 1; } .tab { &:extend(.lg .btn all); } }',
+    '.card { &.lg .btn, .tab { p: 1; } }',
+    ':is(.card.lg .btn, .card.card .tab) { p: 1; }'
+  ]
+];
+
 const scss: Row[] = [
   [
     'button.btn { &:hover { x: y } } button.primary { @extend .btn; }',
@@ -98,7 +197,7 @@ const scss: Row[] = [
 ];
 
 describe('an extend that joins a compound with `&` children', () => {
-  for (const [extension, rows] of [['.less', less], ['.scss', scss]] as const) {
+  for (const [extension, rows] of [['.less', less], ['.less', partsOfParent], ['.scss', scss]] as const) {
     for (const [source, nested, flat] of rows) {
       for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
         it(`${source} (${extension}, collapseNesting: ${String(collapseNesting)})`, async () => {
