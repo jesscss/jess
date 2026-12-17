@@ -11,8 +11,9 @@
 import { branchSharesAtom, branchText, cloneBranch, collectBranchAtoms } from './ir.js';
 import type { Branch } from './ir.js';
 import { composePath } from './compose.js';
-import { applyInstruction } from './match.js';
+import { applyInstruction, branchWholeMatches } from './match.js';
 import { placeholderSpecificity } from './place.js';
+import { foreignBranches } from './relative.js';
 import { boundaryReaches, reaches, recordAstExtendProfile } from './plan.js';
 import type { Plan, PlanInstruction, PlanSubject } from './plan.js';
 
@@ -50,7 +51,7 @@ export type ContribMap = Map<PlanInstruction, Contrib>;
  * The `ext`/`hidden` stamps below are pure functions of `inst`, so a per-subject
  * recompute produced byte-identical flags anyway; only the allocation was per-subject.
  */
-export function buildContribs(instructions: PlanInstruction[], memo?: ContribMap): ContribMap {
+export function buildContribs(instructions: readonly PlanInstruction[], memo?: ContribMap): ContribMap {
   recordAstExtendProfile?.('astExtend.buildContribs.calls');
   const contribs: ContribMap = memo ?? new Map();
   for (const inst of instructions) {
@@ -172,7 +173,7 @@ export interface InstGroup {
  * (document) order so a folded append list is byte-identical to the one-per-round
  * append order. Insertion order of the returned array is each group's first-seen
  * document position, so the fixpoint visits groups in document order. */
-export function groupInstructions(reachable: PlanInstruction[], contribs: ContribMap): InstGroup[] {
+export function groupInstructions(reachable: readonly PlanInstruction[], contribs: ContribMap): InstGroup[] {
   const byKey = new Map<string, InstGroup>();
   for (const inst of reachable) {
     const c = contribs.get(inst)!;
@@ -269,4 +270,38 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
     }
   }
   return { list, changed: ever };
+}
+
+/** `seed` solved with `instructions` alone; `seed` itself when there are none. */
+export function solveWith(seed: Branch[], instructions: readonly PlanInstruction[], memo?: ContribMap): Branch[] {
+  return seed.length === 0 || instructions.length === 0 ? seed : runFixpoint(seed, groupInstructions(instructions, buildContribs(instructions, memo))).list;
+}
+
+/**
+ * `list`, the solve of a rule with child rules whose own selectors are `raw`, as the header
+ * its block keeps and the extenders written beside it with its declarations alone: each
+ * exact extender and every extender of one, since none of them reaches a child rule
+ * (ledger X2). What `all` extends alone bring into `raw` carries the children.
+ */
+export function splitExact(raw: Branch[], list: Branch[], reaching: readonly PlanInstruction[], memo: ContribMap): { header: Branch[]; splits: Branch[] } {
+  if (list.length === raw.length || !reaching.some(inst => !inst.partial)) {
+    return { header: list, splits: [] };
+  }
+  const header = solveWith(raw.map(cloneBranch), reaching.filter(inst => inst.partial), memo);
+  const splits = foreignBranches(list, header);
+  return { header: splits.length === 0 ? list : header, splits };
+}
+
+/** Whether an instruction's target is the whole of a visible branch of `list`, each target looked for once. */
+export function extenderMatcher(list: readonly Branch[]): (inst: PlanInstruction) => boolean {
+  const known = new Map<string, boolean>();
+  return ({ target, partial }) => {
+    const key = `${partial ? 1 : 0}|${branchText(target)}`;
+    let hit = known.get(key);
+    if (hit === undefined) {
+      hit = list.some(b => b.hidden !== true && branchWholeMatches(b, target, partial));
+      known.set(key, hit);
+    }
+    return hit;
+  };
 }

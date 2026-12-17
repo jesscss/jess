@@ -102,16 +102,22 @@ export function visibleHeaderCore(
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
- * the block where it lands (a placeholder rule's has no header to keep). A hidden rule's mask ({@link ExtendResults.hiddenByRule})
- * lines up with its flat header; where the nested header lines up with it too it is
- * read branch by branch, and where an exact extender split off left the nested header
+ * the block where it lands (a placeholder rule's has no header to keep); one with no
+ * landing stays, with the extenders that fit there. A hidden rule's mask
+ * ({@link ExtendResults.hiddenByRule}) lines up with its flat header; where the nested
+ * header lines up with it too it is read branch by branch, and where an exact extender split off left the nested header
  * shorter, the rule's own branches — the ones the walk wrote — are dropped by text.
  */
 export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot): string[] | null {
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
   if (plan === undefined || plan.flatten) {
-    return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
+    if (slot.reserved) {
+      return plan === undefined || !slot.hiddenRef ? null : slot.emitted;
+    }
+    return plan?.unmoved === undefined || slot.landing !== null || slot.walked === null || slot.walked?.flatten === true
+      ? slot.emitted
+      : writtenHeader(plan.unmoved());
   }
   if (!slot.hiddenRef) {
     return writtenHeader(plan.header);
@@ -502,17 +508,11 @@ function splitOff(out: NestedOutput, slot: DynExtendSlot, plan: NestedRulePlan, 
   const walked = slot.walked;
   const known = walked ? new Set([...walked.splits, ...walked.rootSplits ?? []].map(h => h.join(','))) : null;
   const splits = known === null ? plan.splits : plan.splits.filter(h => !known.has(h.join(',')));
-  const roots = known === null ? plan.rootSplits ?? [] : (plan.rootSplits ?? []).filter(h => !known.has(h.join(',')));
-  if (splits.length === 0 && roots.length === 0) {
-    return;
-  }
-  if (slot.leaves === undefined || (roots.length > 0 && slot.landing === null)) {
-    /* ponytail: no record to split from (no known target reached the rule while the walk wrote it): the header the walk wrote stands. Recording every block would cost an array per block. */
-    out.chunks[slot.chunkIndex] = writer.selectors(slot.emitted, slot.indent);
-    return;
-  }
-  const leaves = slot.leaves;
-  if (leaves === null) {
+
+  /* ponytail: with no landing, or no record of the declarations (no known target reached the rule while the walk wrote it), the split is not written. Recording every block would cost an array per block. */
+  const roots = slot.landing === null ? [] : (plan.rootSplits ?? []).filter(h => known?.has(h.join(',')) !== true);
+  const leaves = slot.leaves ?? null;
+  if (leaves === null || (splits.length === 0 && roots.length === 0)) {
     return;
   }
 

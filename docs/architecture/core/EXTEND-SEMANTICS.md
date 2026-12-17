@@ -635,14 +635,18 @@ fold into the header and DO propagate to children. This is the corrected form ga
 against `proposed-alpha-corrections/{extend.css,extend-exact.css}`, superseding alpha's
 hand-converted leak (see §12.1).
 
+What extends an exact extender goes where that one does, `all` or not: with
+`.b { x: 1; .k {…} } .a:extend(.b) {} .q:extend(.a) {}` both `.a` and `.q` get `x: 1` and
+neither gets `.k` (`solve.ts` `splitExact`, `emit.ts` `solveNested`).
+
 An exact extender that is one of the rule's own selectors does not split: the rule has it
 already, children included. `.t { x: y; &:extend(.t); .k {…} }` is written as it stands,
 and so is `.a, .b { …; .k {…} }` where `.a` and `.b` extend each other
 (`extend/relative.ts` `foreignBranches`).
 
 The split's header is the extender's own header. In nested output an extender that
-shares a parent with the target is written relative to it, beside the target; one
-that shares no level with the target's ancestors has a top-level header, so its
+shares the target's parent is written relative to it, beside the target; one
+that does not share every ancestor of the target has a top-level header, so its
 block rises out of every rule block the target nests in, staying inside the
 at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`, `serialize.ts`
 `HoistEntry.split`): `.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b) {}` writes

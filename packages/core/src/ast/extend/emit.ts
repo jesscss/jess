@@ -43,7 +43,9 @@ import {
   compoundHitsLevel,
   compoundText,
   descendantBranch,
+  dropLeadingSegs,
   isSimple,
+  leadingWrapperSegs,
   mkBranch,
   simpleText
 } from './ir.js';
@@ -58,7 +60,7 @@ import { foreignBranches, impliedParents, nestedExtenderUnit, relativizeExtender
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
 import { documentHasExtend } from './document.js';
 import type { PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
-import { buildContribs, groupInstructions, runFixpoint, solveComposed } from './solve.js';
+import { extenderMatcher, solveComposed, solveWith, splitExact } from './solve.js';
 import type { ContribMap } from './solve.js';
 import type { SelectorList, Stylesheet, Ruleset, Statement } from '../nodes.js';
 import type { AtRuleBlock } from '../at-rule.js';
@@ -102,6 +104,9 @@ export interface NestedRulePlan {
    * wrapper ancestor segments STRIPPED — the enclosing blocks re-supply them.
    */
   hoistBubble?: number;
+
+  /** The header a rule flattened only by extends the walk found keeps where the fold cannot move its block (no landing). */
+  unmoved?: () => string[];
 
   /**
    * A decl-less parent whose single child is a pure-`&` self-compound (`.e { &&
@@ -194,37 +199,6 @@ export interface ExtendResults {
 /** The single compound of a one-segment branch, or null. */
 function branchSingleCompound(b: Branch): Compound | null {
   return b.segments.length === 1 ? b.segments[0]!.compound : null;
-}
-
-/** [&-boundary] The number of LEADING segments of a composed branch whose `bnd`
- * origin is deeper than `maxBnd` — the strictly-outer ancestor wrappers a crossing
- * hoist does NOT reach (and so leaves in place as enclosing blocks). `bnd` is
- * monotonically decreasing left-to-right (outermost ancestor first), so these form a
- * clean prefix. Zero when the crossing reaches the outermost ancestor (hoist to root). */
-function leadingWrapperSegs(b: Branch, maxBnd: number): number {
-  if (!b.bnd) {
-    return 0;
-  }
-  let n = 0;
-  while (n < b.segments.length && (b.bnd[n] ?? 0) > maxBnd) {
-    n++;
-  }
-  return n;
-}
-
-/** [&-boundary] Drop the first `n` segments of a branch. Used to strip the preserved
- * wrapper-ancestor prefix from a hoisted crossing header — the enclosing blocks the
- * rule re-nests under already supply that prefix. The new head keeps its combinator,
- * which joins it to them (`.p > .q .r` without `.p` is `> .q .r`). */
-function dropLeadingSegs(b: Branch, n: number): Branch {
-  if (n <= 0) {
-    return cloneBranch(b);
-  }
-  const out = mkBranch(b.segments.slice(n).map(cloneSeg));
-  if (b.hidden) {
-    out.hidden = true;
-  }
-  return out;
 }
 
 /** True when composed branch text `b` descends from (nests under) some parent
@@ -785,7 +759,7 @@ function placeAlone(out: Branch[], at: PlacedAt, alone: readonly Branch[], oneAr
 }
 
 /** A nested rule's own-local header, and the exact extenders that split off it: beside it, or at the root. */
-interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[] | null }
+interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[] }
 
 /**
  * A surviving nested rule (`raw` — its composed selectors): rewrite ONLY the own-local
@@ -795,11 +769,12 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  * Where an extender is written relative to the parent, `&`, so is the rest of the header
  * until it is grouped ({@link underParent}, {@link impliedParents}).
  */
-function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
-  const applied = reaching
+function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
+  const alls = reaching.filter(inst => inst.partial);
+  const appliedTo = (level: Level): PlanInstruction[] => alls
     .filter((inst) => {
       const single = branchSingleCompound(inst.target);
-      return inst.partial && single !== null && compoundHitsLevel(single, s.ownLocal);
+      return single !== null && compoundHitsLevel(single, level);
     })
 
     /*
@@ -808,24 +783,35 @@ function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstr
      * (`.attribute-test`), not the double-prefixed full path.
      */
     .map(inst => relativizeExtender(inst, s, false));
+  const applied = appliedTo(s.ownLocal);
   let relative = applied.some(inst => inst.extenderPath[0] === PARENT_LEVEL);
   const seed = relative ? underParent(s.ownLocal) : s.ownLocal.map(cloneBranch);
   const splits: Branch[] = [];
-  let rootSplits: Branch[] | null = null;
-  const header = runFixpoint(seed, groupInstructions(applied, buildContribs(applied))).list.map(nestedExtenderUnit);
+  const rootSplits: Branch[] = [];
+  const header = solveWith(seed, applied).map(nestedExtenderUnit);
 
   /*
    * A match of the rule's whole composed selector by an extender nested under the
    * same parent (`.w { .y { &:extend(.w .k); } .k {} }`; trigger X kept it here,
    * since it descends from the parent) folds in as that extender's own-local
    * remainder, `.y` beside `.k` (an exact one SPLITS when the rule has children).
-   * An extender that shares no parent level is not foldable here.
+   * An extender that shares no parent level is not foldable here. An extender of one of
+   * those extenders goes where that one does.
    */
+  const solved = new Set(list.map(branchText));
+  const folded: Branch[] = [];
+  const ofExtender = extenderMatcher(list);
   for (const inst of reaching) {
-    if (!raw.some(b => branchWholeMatches(b, inst.target, inst.partial))) {
+    const own = raw.some(b => branchWholeMatches(b, inst.target, inst.partial));
+    if (!own && !ofExtender(inst)) {
       continue;
     }
+    const split = survivors && !(own && inst.partial);
     const rel = relativizeExtender(inst, s, true);
+    const full = composePath(inst.extenderPath);
+
+    /* The solve rewrote part of the extender (`.p.y` by `.q:extend(.p all)`). */
+    const part = !full.every(e => solved.has(branchText(e)));
     relative ||= rel.extenderPath[0] === PARENT_LEVEL;
     if (rel === inst) {
       /*
@@ -833,25 +819,26 @@ function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstr
        * rule with children (trigger X left it here to split, §7b): its split block
        * carries the full extender header, so it rises out of every rule block the
        * rule nests in (`.a { .b { y: 1; .c {…} } } .q:extend(.a .b) {}` writes
-       * `.q { y: 1; }` beside `.a`).
+       * `.q { y: 1; }` beside `.a`). It does so too when every child rose out already.
        */
-      if (!inst.partial && survivors) {
-        for (const e of composePath(inst.extenderPath)) {
-          (rootSplits ??= []).push(e);
-        }
+      if (split || !inst.partial) {
+        rootSplits.push(...part ? solveWith(full, alls) : full);
       }
       continue;
     }
-    const into = !inst.partial && survivors ? splits : header;
-    for (const e of composePath(rel.extenderPath)) {
-      into.push(e);
+    const found = composePath(rel.extenderPath);
+    (split ? splits : folded).push(...part ? solveWith(found, appliedTo(found)) : found);
+    if (own && !split) {
+      header.push(...found);
     }
   }
+  header.push(...foreignBranches(folded, header));
   const grouped = writtenBranches(groupedBranches(header, false), true);
-  const beyond = rootSplits && foreignBranches(rootSplits, raw);
+  const beside = groupedBranches(splits, false);
+  const beyond = foreignBranches(groupedBranches(rootSplits, true), raw);
   return relative
-    ? { header: impliedParents(grouped), splits: foreignBranches(impliedParents(splits), impliedParents(underParent(s.ownLocal))), rootSplits: beyond }
-    : { header: grouped, splits: foreignBranches(splits, s.ownLocal), rootSplits: beyond };
+    ? { header: impliedParents(grouped), splits: foreignBranches(impliedParents(beside), impliedParents([...underParent(s.ownLocal), ...grouped])), rootSplits: beyond }
+    : { header: grouped, splits: foreignBranches(beside, [...s.ownLocal, ...grouped]), rootSplits: beyond };
 }
 
 /* ---------------------------------------------------------------- top level */
@@ -1287,8 +1274,12 @@ export function computeExtends(
      */
     const raw = rawOf(s);
     const phSet = extendedParentHeader(s.parent);
+    const leaf = !hasChildSubjects(s);
+    const ofExtender = extenderMatcher(leaf ? flatBySubject.get(s) ?? raw : raw);
+    const ofParent = extenderMatcher(rawOf(s.parent));
     for (const inst of reachingOf(s)) {
-      if (!raw.some(b => branchWholeMatches(b, inst.target, inst.partial))) {
+      const own = raw.some(b => branchWholeMatches(b, inst.target, inst.partial));
+      if (!own && !ofExtender(inst)) {
         continue;
       }
 
@@ -1297,15 +1288,14 @@ export function computeExtends(
        * flatten — the exact extender cannot carry the children, so it SPLITS to a
        * sibling rule (the target's direct decls only) while this rule stays put. Only
        * an `all` whole-match (which propagates into children) or an exact match into
-       * a LEAF crosses the `&`.
+       * a LEAF crosses the `&`. So does a leaf's extender that has no remainder under
+       * the parent, unless the parent's own header brings it.
        */
-      if (!inst.partial && hasChildSubjects(s)) {
+      if (!inst.partial && !leaf) {
         continue;
       }
-      for (const e of composePath(inst.extenderPath)) {
-        if (!descendsFrom(branchText(e), phSet)) {
-          return cross();
-        }
+      if ((leaf && !(inst.partial && ofParent(inst)) && relativizeExtender(inst, s, true) === inst) || (own && composePath(inst.extenderPath).some(e => !descendsFrom(branchText(e), phSet)))) {
+        return cross();
       }
     }
     return 'none';
@@ -1424,15 +1414,16 @@ export function computeExtends(
        * with the grandparent's selector repeated in its header.
        */
       const hoistBubble = s.path.length - 1;
+      const unmoved = (): string[] => solveNested(s, rawOf(s), flatBySubject.get(s)!, reachingOf(s), false).header.map(branchOut);
       if (mode === 'renest') {
         /*
          * RE-NEST: emit the subtree at the hoist position with the composed cross-`&`
          * header, children stay literal-nested. `flatten` still defers it to the
          * enclosing block's hoist queue; `hoistNested` picks the nested emission.
          */
-        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, hoistNested: true, header: hoisted, splits: [], hoistBubble });
+        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, hoistNested: true, header: hoisted, splits: [], hoistBubble, unmoved });
       } else {
-        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, header: [], splits: [], hoistBubble });
+        projectionFor(s).nestedPlan.set(s.rule, { flatten: true, header: [], splits: [], hoistBubble, unmoved });
       }
       continue;
     }
@@ -1470,24 +1461,13 @@ export function computeExtends(
       /*
        * A top-level rule's header is its FULL flat solve (so transitive chaining +
        * sub-part substitution carry), minus any EXACT extender that folds into a
-       * whole-complex match but cannot carry surviving nested children — those
-       * SPLIT to sibling rules with the target's direct declarations. Match the
-       * exact target against the rule's COMPOSED complex (identical to own-local
-       * for a real top rule; the composed `.e.e` for a collapsed `&&` child).
+       * whole-complex match but cannot carry surviving nested children, and every
+       * extender of one — those SPLIT to sibling rules with the target's direct
+       * declarations. Exact targets match the rule's COMPOSED complex (identical to
+       * own-local for a real top rule; the composed `.e.e` for a collapsed `&&` child).
        */
-      const identity = rawOf(s);
-      if (survivors) {
-        for (const inst of reaching) {
-          if (inst.partial) {
-            continue;
-          }
-          if (identity.some(b => branchText(b) === branchText(inst.target))) {
-            splits.push(...foreignBranches(composePath(inst.extenderPath), identity));
-          }
-        }
-      }
-      const splitKeys = new Set(splits.map(branchText));
-      header = flatBySubject.get(s)!.filter(b => !splitKeys.has(branchText(b)));
+      ({ header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, survivors ? reaching : [], contribMemo));
+      splits = groupedBranches(splits, s.parent === null);
 
       /*
        * A rule the extend changed compacts its siblings (§7c) exactly as its flat
@@ -1498,7 +1478,7 @@ export function computeExtends(
       }
       header = written(groupedBranches(header, s.parent === null), s.parent !== null);
     } else {
-      ({ header, splits, rootSplits } = solveNested(s, rawOf(s), reaching, survivors));
+      ({ header, splits, rootSplits } = solveNested(s, rawOf(s), flatBySubject.get(s) ?? rawOf(s), reaching, survivors));
     }
 
     /* A list the author wrote and no extend rewrote is left as written (ledger O10). */
