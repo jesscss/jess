@@ -4,8 +4,8 @@
  * (`> .c`, `&.c`) names it `&`. In both output modes, the context an extender shares with
  * the place it is written into is written once ({@link sharedContext}, {@link statesContext}).
  */
-import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
-import { branchOut, branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText, writtenBranches } from './ir.js';
+import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, PARENT_PATH, splitExtender } from './compose.js';
+import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText } from './ir.js';
 import type { Branch, Level, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import type { PlanInstruction, PlanSubject } from './plan.js';
@@ -35,9 +35,6 @@ function sameLevel(a: Level, b: Level): boolean {
   }
   return true;
 }
-
-/** The extender path that is the parent itself, written `&`. composePath clones it. */
-const PARENT_PATH: Level[] = [PARENT_LEVEL];
 
 /**
  * Re-express an instruction's extender path RELATIVE to a nested subject's parent
@@ -79,7 +76,7 @@ export function relativizeExtender(inst: PlanInstruction, subject: PlanSubject, 
  * An extender of several compounds appended to a nested header, as one `:is()` unit: the
  * header has an implicit `&` before it, so written as it is it would be placed under the
  * parent (`.a { .b { [d], .a .e {} } }` is `.a .b .a .e`), while the flattened header
- * keeps it one unit (`.a .b :is(.a .e)`, `emit.ts` `spliceMember`). One that opens with a
+ * keeps it one unit (`.a .b :is(.a .e)`, `place.ts` `spliceMember`). One that opens with a
  * combinator (`> .r`) is relative to the parent already.
  */
 export function nestedExtenderUnit(b: Branch): Branch {
@@ -98,7 +95,7 @@ export function nestedExtenderUnit(b: Branch): Branch {
 /**
  * The own-local selector list of a nested rule with its implicit `&` written out, so an
  * extender relative to the parent (`& > .c`) is placed against it exactly as flat output
- * places `.p > .c` against `.p` (`emit.ts` `spliceMember`). {@link impliedParents} drops it again.
+ * places `.p > .c` against `.p` (`place.ts` `spliceMember`). {@link impliedParents} drops it again.
  */
 export function underParent(ownLocal: Level): Branch[] {
   const out: Branch[] = [];
@@ -135,20 +132,6 @@ export function foreignBranches(list: Branch[], own: readonly Branch[]): Branch[
   }
   const known = new Set(own.map(branchText));
   return list.filter(b => !known.has(branchText(b)));
-}
-
-/** The text of each branch of `list` as it is written, once. `relative`: {@link writtenBranches}. */
-export function dedupBranchTexts(list: Branch[], relative: boolean): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const b of writtenBranches(list, relative)) {
-    const k = branchText(b);
-    if (!seen.has(k)) {
-      seen.add(k);
-      out.push(branchOut(b));
-    }
-  }
-  return out;
 }
 
 /** `b`'s last compound as a branch of its own. */

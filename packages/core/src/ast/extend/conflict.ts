@@ -157,7 +157,7 @@ export const NO_SIMPLES: readonly Simple[] = [];
  * Where the compound does not open its selector the caller keeps `x` one unit,
  * `:is(x)`, instead: `.c .m:is(.a .b)` is not `.c .a .b.m`. A `&` that references a
  * parent of several compounds (`compose.ts` `placeFusedAmp`) and an `all` extender
- * written in place of the simple it matched (`emit.ts` `spliceMember`) both place by
+ * written in place of the simple it matched (`place.ts` `spliceMember`) both place by
  * this rule.
  */
 export function placeComplex(x: readonly SelectorPart[], others: readonly Simple[], first: Combinator): SelectorPart[] | null {

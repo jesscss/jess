@@ -843,10 +843,16 @@ written, in either output mode:
 - `:not()` of what matches nothing matches everything: `.a:not(%p)` is `.a`,
   `.a:not(%p, .b)` is `.a:not(.b)`, and `:not(%p)` alone is `*`.
 - An `:is()` an extend left one alternative is written without it where that reads the
-  same: `.a%p` extended by `.x` is `.a.x`.
+  same: `.a%p` extended by `.x` is `.a.x`, and `a%p` extended by `a.x` is `a.x`.
+- A header is grouped first, where a placeholder weighs what a class does, and what needs
+  one is left out after. So the output is that of the same sheet with a class in its place,
+  less what needs the class (ledger X3): `:is(%p.c, .d)` extended by `.x` is
+  `:is(.x.c, .d)`, and by `.x .y` is `.d, .x .y.c`. Of several extenders of one arm, one at
+  the specificity of the other arms stays in the list and the rest stand alone, in any order:
+  `:is(u%p, u)` extended by `u` and `.c` is `:is(u, u), u.c`.
 
 Extends match the placeholder first, and what is left is decided on the parsed selector
-(`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/ir.ts` for the
+(`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/place.ts` for the
 headers an extend rewrites), never on its text. Where a selector has no parsed form, the
 placeholder stays text and is written: `#{$s} {}` with `$s: "%p"`, the `&` of `.q#{&}`
 under an extended placeholder, and the raw argument of

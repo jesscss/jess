@@ -11,8 +11,8 @@ import { Compiler } from '../src/index.js';
  * (selectors-4 5.1), so a placeholder is inert BY CONSTRUCTION. It is a
  * name for extends to match, and no CSS reader has a use for it, so it is not written.
  *
- * The expectations up to `never reaches the output` were taken from dart-sass 1.101.0
- * on the same source.
+ * Each expectation follows from that: a rule is written for its extenders and for its
+ * selectors that need no placeholder, and for nothing else.
  */
 const render = (src: string, extension = '.scss') =>
   new Compiler().renderString(src, { extension });
@@ -23,7 +23,7 @@ describe('placeholder selectors', () => {
   });
 
   it('emits only the extender when extended', async () => {
-    // dart-sass: `.a { color: red; }` -- the `%ph` branch never appears.
+    // No element matches `%ph`, so only `.a` needs the rule.
     expect(await render('%ph { color: red; }\n.a { @extend %ph; }\n'))
       .toBe('.a {\n  color: red;\n}\n');
   });
@@ -32,14 +32,16 @@ describe('placeholder selectors', () => {
     /*
      * The case that proves suppression is per-BRANCH, not per-rule, and the
      * reason `Ruleset.reference` could not carry it: a whole-rule flag would
-     * drop `.a` too. dart-sass: `.a { color: red; }`.
+     * drop `.a` too, which matches without the placeholder.
      */
     expect(await render('%ph, .a { color: red; }\n')).toBe('.a {\n  color: red;\n}\n');
   });
 
   it('suppresses a placeholder branch in nested output', async () => {
-    // Nested output is the v5 default and takes a different emit path from the
-    // flattened one, so it needs its own coverage.
+    /*
+     * Nested output is the v5 default and takes a different emit path from the
+     * flattened one, so it needs its own coverage.
+     */
     expect(await render('.o { %ph { color: red; } }\n')).toBe('');
   });
 
@@ -49,17 +51,21 @@ describe('placeholder selectors', () => {
   });
 
   it('accepts a placeholder $extend target under the default policy', async () => {
-    // `allowExtendSelectors` defaults to class-only for `$apply`, but a
-    // placeholder is the one purpose-built extend target, so it is admitted by
-    // default rather than being the shape you had to opt into.
+    /*
+     * `allowExtendSelectors` defaults to class-only for `$apply`, but a
+     * placeholder is the one purpose-built extend target, so it is admitted by
+     * default rather than being the shape you had to opt into.
+     */
     await expect(render('\\\\ph { color: red; }\n.a { $extend \\\\ph; }\n', '.jess'))
       .resolves.toBeTypeOf('string');
   });
 
   it('parses `@extend ... !optional` and records it', async () => {
-    // A missing target is currently silent for BOTH spellings, so this matches
-    // dart-sass while plain `@extend` does not yet (dart-sass errors). The
-    // authored flag is recorded so that diagnostic is an engine change alone.
+    /*
+     * The author said the target may be missing, so nothing is reported. A plain
+     * `@extend` of a missing target is silent too; the flag is recorded so that a
+     * diagnostic for it is an engine change alone.
+     */
     expect(await render('.a { @extend %missing !optional; }\n')).toBe('');
   });
 
@@ -186,6 +192,36 @@ describe('placeholder selectors', () => {
       // Beside an element name a `&` ends with: a placeholder is no second element.
       ['.nav a { &%link { x: y; } } .z { @extend %link; }', '.nav a.z { x: y; }', '.nav a.z { x: y; }'],
       ['.nav a { &%link { x: y; } }', '', ''],
+
+      // One extender left beside an element name joins it: an `:is()` round it would add its specificity.
+      ['button%btn { color: red; } button.primary { @extend %btn; color: blue; }', 'button.primary { color: red; } button.primary { color: blue; }', 'button.primary { color: red; } button.primary { color: blue; }'],
+      ['a%link { x: y; } a.ext { @extend %link; }', 'a.ext { x: y; }', 'a.ext { x: y; }'],
+      ['a%l:hover { x: y; } a.b { @extend %l; }', 'a.b:hover { x: y; }', 'a.b:hover { x: y; }'],
+      ['a%l { x: y; } a { @extend %l; }', 'a { x: y; }', 'a { x: y; }'],
+      ['.q a%l { x: y; } a.j { @extend %l; }', '.q a.j { x: y; }', '.q a.j { x: y; }'],
+      ['.nav a%l { x: y; } a.ext { @extend %l; }', '.nav a.ext { x: y; }', '.nav a.ext { x: y; }'],
+      ['.nav { a%l { x: y; } a.ext { @extend %l; } }', '.nav { a.ext { x: y; } }', '.nav a.ext { x: y; }'],
+      ['b%l { x: y; } a.ext { @extend %l; }', '', ''],
+
+      // An extender with a combinator, or a pseudo-element.
+      ['a%l { x: y; } .p > a.x { @extend %l; }', '.p > a.x { x: y; }', '.p > a.x { x: y; }'],
+      ['.nav a%l { x: y; } .nav a.x { @extend %l; }', '.nav a.x { x: y; }', '.nav a.x { x: y; }'],
+      ['.nav a%l { x: y; } .p > a.x { @extend %l; }', '.nav a:is(.p > a.x) { x: y; }', '.nav a:is(.p > a.x) { x: y; }'],
+      ['a%l { x: y; } a.x::before { @extend %l; }', 'a.x::before { x: y; }', 'a.x::before { x: y; }'],
+      ['.nav a%l { x: y; } .p a.x::before { @extend %l; }', '.nav a:is(.p a.x)::before { x: y; }', '.nav a:is(.p a.x)::before { x: y; }'],
+
+      // In a list, an extender takes the placeholder's place only at its weight, a class's.
+      [':is(%a.c, .d) { x: y; } .x { @extend %a; }', ':is(.x.c, .d) { x: y; }', ':is(.x.c, .d) { x: y; }'],
+      [':is(%a.c, .d) { x: y; } .x .y { @extend %a; }', '.d, .x .y.c { x: y; }', '.d, .x .y.c { x: y; }'],
+      [':is(a%l, .d) { x: y; } a.x { @extend %l; }', '.d, a.x { x: y; }', '.d, a.x { x: y; }'],
+      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; }', '.q + .z, .q + :is(.x b.y) { x: y; }', '.q + .z, .q + :is(.x b.y) { x: y; }'],
+      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; } .w { @extend %p; }', '.q + :is(b.w, .z), .q + :is(.x b.y) { x: y; }', '.q + :is(b.w, .z), .q + :is(.x b.y) { x: y; }'],
+      [':is(u%a, u) { x: y; } u { @extend %a; } .c { @extend %a; }', ':is(u, u), u.c { x: y; }', ':is(u, u), u.c { x: y; }'],
+      [':is(u%a, u) { x: y; } .c { @extend %a; } u { @extend %a; }', ':is(u, u), u.c { x: y; }', ':is(u, u), u.c { x: y; }'],
+      ['u%b u, .c > u%b.d { > u { x: y; } } .e { @extend %b; }', 'u.e u, .c > u.e.d { > u { x: y; } }', ':is(u.e u, .c > u.e.d) > u { x: y; }'],
+      [':is(%a, .d) .k { x: y; } .x { @extend %a; }', ':is(.d, .x) .k { x: y; }', ':is(.d, .x) .k { x: y; }'],
+      [':is(%a.c, .d) { x: y; } .x::before { @extend %a; }', '.d, .x.c::before { x: y; }', '.d, .x.c::before { x: y; }'],
+      ['.o { %a { .q & { x: y; } } } .o::before { @extend %a; } .b .c { @extend %a; }', '.o { .o::before, :is(.b .c) { .q & { x: y; } } }', '.q :is(.o .o)::before, .q :is(.o :is(.b .c)) { x: y; }'],
 
       // An alternative whose every extender would need a second element name is dropped.
       ['.w { :is(a, %m) { @extend %n; } } .q, u%n { &:hover { x: y; } }', '.q { &:hover { x: y; } }', '.q:hover { x: y; }'],
