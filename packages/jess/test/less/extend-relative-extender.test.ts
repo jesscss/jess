@@ -314,6 +314,9 @@ const topLevel: Array<[name: string, extender: string, target: string, header: s
   ['a pseudo-element for a target with one', '.c::after', '.b::before', '.b::before {\n  c: 1;\n}\n.c::after::before'],
   ['a part with a pseudo-element', '.c::part(x)', '.a .b::before', '.a .b::before {\n  c: 1;\n}\n.a .c::part(x)::before'],
   ['a pseudo-element with a marker, for a list', '.c::before', '.b::marker, .q', '.b::marker,\n.q {\n  c: 1;\n}\n.c::before::marker'],
+  ['below a pseudo-element its author wrote', '.q ::v-deep .c', '.b', '.b,\n.q ::v-deep .c'],
+  ['below a pseudo-element its author wrote, for part of a compound', '.q ::v-deep .c', '.b.a', '.b.a,\n.q ::v-deep .c.a'],
+  ['a pseudo-element for a target below one', '.c::after', '.q ::v-deep .b .d', '.q ::v-deep .b .d'],
   ['two compounds for a child target', '.p > .d > .c', '.p > .b', '.p > .b,\n.p > :is(.p > .d > .c)'],
   ['siblings for a child target, reduced', '.p > .d + .c', '.p > .b', '.p > .b,\n.p > .d + .c'],
   ['siblings for a later sibling target, reduced', '.p ~ .d + .c', '.p ~ .b', '.p ~ .b,\n.p ~ .d + .c'],
@@ -400,6 +403,20 @@ describe('an extender relative to its parent, in nested output', () => {
     const css = '.a::before .d,\n.q .d {\n  c: 1;\n}\n.q {\n  c: 2;\n}\n';
     expect(await render(source, 'less', false)).toBe(css);
     expect(await render(source, 'less', true)).toBe(css);
+  });
+
+  it.each<[name: string, dialect: Dialect, source: string, headers: string[]]>([
+    ['SCSS, with a child rule', 'scss', '%b { c: 1; &:hover { c: 3; } } :host ::ng-deep .c { @extend %b; c: 2; }', [':host ::ng-deep .c {\n  c: 1;', ':host ::ng-deep .c:hover {\n  c: 3;']],
+    ['SCSS, nested', 'scss', '%b { c: 1; } :host { ::ng-deep { .c { @extend %b; c: 2; } } }', [':host ::ng-deep .c {\n  c: 1;']],
+    ['Less, nested', 'less', '.b { c: 1; } .p { ::v-deep .c { &:extend(.b); c: 2; } }', ['.b,\n.p ::v-deep .c {\n  c: 1;']],
+    ['under @media', 'less', '@media print { .b { c: 1; } } .p ::v-deep .c:extend(.b all) { c: 2; }', ['.b,\n  .p ::v-deep .c {\n    c: 1;']]
+  ])('keeps an extender written below a pseudo-element: %s', async (_name, dialect, source, headers) => {
+    for (const collapseNesting of [false, true]) {
+      const css = await render(source, dialect, collapseNesting);
+      for (const header of headers) {
+        expect(css).toContain(header);
+      }
+    }
   });
 
   it('splits an exact extender off a target with children, relative to the parent they share', async () => {
