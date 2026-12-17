@@ -266,7 +266,7 @@ describe('a Less `@layer` header', () => {
     '"a"', '\'a  b\'', 'a, "b"', 'url(a)', 'url(a\\)b)', 'url("a" b)', 'a url(http://b/c)',
     '1', '1.0', '+.50px', '50%', '1e3', 'a 1', 'a.1', '1a', 'a(b)', 'a()', 'a(1 + 1)', 'lighten(red, 10%)', 'a (1 + 1)', 'a (b: c)', 'a [b;c]', '[a]', '(a: b)',
     'a:b', 'a: b', 'a:first', 'a::b', 'a and(b)', 'a not (b)',
-    'a..b', 'a.', '.a', 'a/b', 'a / b', 'a!b', '&', '*', '#a', 'a + b', 'a>b', 'a=b', '$a', '|a', '-', 'a~b', 'a ~ b', 'a @ b', 'http:', '<!-- a -->',
+    'a..b', 'a.', '.a', 'a/b', 'a / b', 'a!b', '&', '*', '#a', 'a + b', 'a>b', 'a=b', '$a', '|a', '-', 'a~b', 'a ~ b', 'a~~b', '1~b', 'a~ b', 'a @ b', 'http:', '<!-- a -->',
     '/* c */ a', 'a /* c */ b', 'a(/* c */ b)', '"/* c */"', 'a)', 'a]', '(a', '"a'
   ])('with no Less syntax reads as in CSS: `%s`', async (header) => {
     for (const source of [`@layer ${header};`, `@layer ${header} { b { c: d } }`, `.q { @layer ${header} { b { c: d } } }`]) {

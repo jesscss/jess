@@ -4728,7 +4728,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     atRulePreludeFrom
   );
-  const layerNamePart = noTrivia(choice(atPreludeIdentifier, g.EscapedQuoted));
+  /* A `~` glued to the end of a name is text, unless a string or a backtick follows it. */
+  const layerNamePart = noTrivia(choice(
+    sequence(atPreludeIdentifier, optional(regex(/(?:~(?!["'`]))+/))),
+    g.EscapedQuoted
+  ));
   /**
    * A `<layer-name>`: identifiers joined by dots (css-cascade-5 §6.4.1), with any gap at a
    * dot dropped. Each may hold an `@{…}`, or be a `~"…"`, which is the text it holds.
@@ -4739,7 +4743,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     layerNameFrom
   );
   /* As `atPreludeText`, but no backtick, and no `~` that opens a name or a string: each is Less's and an error here. */
-  const layerText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|~(?:(?<=[-\w\u0080-\uffff]~)|(?![-\w\u0080-\uffff\\]))(?!["'`])|[^\\/@~` \t\n\r\f,;{}()[\]"'])+|@(?!\{)/));
+  const layerText = noTrivia(regex(/(?:(?:\\[\s\S]|\/(?!\*)|[^\\/@~` \t\n\r\f,;{}()[\]"'])(?:~(?!["'`]))*)+|~(?![-\w\u0080-\uffff\\"'`])|@(?!\{)/));
   /**
    * An `@layer` header: names between commas (css-cascade-5 §6.4.4). Anything else in it
    * is a prelude's tokens, as `.css` keeps them, so nothing is computed (ledger P2).
