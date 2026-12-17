@@ -22,6 +22,7 @@ import type { ExtendPlacementResults, ExtendResults, NestedRulePlan } from './em
 import { branchFromSelector, branchSharesAtom, collectBranchAtoms, descendantBranch, levelFromSelectorList, selectorLevel, textSimple } from './ir.js';
 import type { Level } from './ir.js';
 import { buildsSharedName } from './compose.js';
+import { hasInterpTarget } from './document.js';
 import { plannedParent, recordAstExtendProfile } from './plan.js';
 import type { AtRuleScopes, ExtendBoundary, PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
 
@@ -903,17 +904,21 @@ export function ownLevelOf(dyn: DynamicExtendState, rule: Ruleset): Level {
 }
 
 /**
- * [extend/dynamic] Set what the interpolated `target` the recorder records next reads as.
+ * [extend/dynamic] Set what the target of `inst`, which the recorder records next, reads
+ * as, if it is interpolated.
  * A body-form extend is recorded before its body runs, so a target that does not read yet
  * may name what the body goes on to bind (a `$v:`, a variable a called mixin sets): it is
  * read again once the walk is done ({@link resolveDynamicExtends}), and its error then
  * stands.
  */
-export function setWalkTarget(dyn: DynamicExtendState, target: SelectorList, read: () => SelectorList): void {
+export function setWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, read: () => SelectorList): void {
+  if (!hasInterpTarget(inst)) {
+    return;
+  }
   try {
-    dyn.targets.set(target, read());
+    dyn.targets.set(inst.target, read());
   } catch {
-    dyn.targets.set(target, read);
+    dyn.targets.set(inst.target, read);
   }
 }
 
@@ -921,9 +926,9 @@ export function setWalkTarget(dyn: DynamicExtendState, target: SelectorList, rea
  * [extend/dynamic] Record the extend facts for a rule reached through a dynamic
  * expansion (a placing body or mixin call, or an import inside a ruleset), at the
  * at-rule scope, sheet boundary and placement it lands in. Its extend path is the
- * open rules ({@link dynamicPathAt}). This only registers the fact — it never re-drives evaluation (ledger X12 /
- * EXTEND-SEMANTICS §1a). A rule the static plan already holds at this placement is
- * skipped by the callers.
+ * open rules ({@link dynamicPathAt}). This only registers the fact — it never re-drives
+ * evaluation (ledger X12 / EXTEND-SEMANTICS §1a). A rule the static plan already holds at
+ * this placement is skipped by the callers.
  */
 export function recordDynamicExtendFacts(
   dyn: DynamicExtendState,

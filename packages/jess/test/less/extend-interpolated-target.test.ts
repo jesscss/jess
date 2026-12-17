@@ -64,6 +64,12 @@ const less: Row[] = [
     '.a { @media print { .qb, .a { x: y; } } }',
     '@media print { .a :is(.qb, .a) { x: y; } }'
   ],
+  ['a recursive mixin', `${bc}.m(@l, @i: 1) when (@i <= length(@l)) { .a@{i} { @v: extract(@l, @i); &:extend(.q@{v}); } .m(@l, @i + 1); } .m(b c);`, '.qb, .a1 { x: y; } .qc, .a2 { w: 1; }'],
+  [
+    'set by a called mixin, in an at-rule a hoisted rule is in',
+    '.d { p: 1; @media print { .b { .s(); &:extend(.@{v}); } } } .s() { @v: d; } .c:extend(.d all) {}',
+    '.d, .c { p: 1; }'
+  ],
   ['a variable set later, at the root', `${b}.a:extend(.q@{v}) {} @v: b;`, extended],
   ['a variable a called mixin sets', `${b}.s() { @v: b; } .a { .s(); &:extend(.q@{v}); }`, extended],
   ['a property of the body', `${b}.a { p: b; @v: $p; &:extend(.q@{v}); }`, '.qb, .a { x: y; } .a { p: b; }'],
@@ -96,6 +102,37 @@ const scss: Row[] = [
   ['a variable the rule sets', `${b}.a { $v: b; @extend .q#{$v}; }`, extended],
   ['a list, with a variable the rule sets', `${bc}.a { $v: b; @extend .qc, .q#{$v}; }`, '.qb, .a { x: y; } .qc, .a { w: 1; }'],
   ['a loop', `${bc}@each $v in b, c { .a-#{$v} { @extend .q#{$v}; } }`, '.qb, .a-b { x: y; } .qc, .a-c { w: 1; }'],
+  [
+    '`@while`, with a variable the rule sets',
+    '.q1 { x: 1 } .q2 { x: 2 } $i: 1; @while $i < 3 { .a#{$i} { $v: $i; t: $v; @extend .q#{$v}; } $i: $i + 1; }',
+    '.q1, .a1 { x: 1; } .q2, .a2 { x: 2; } .a1 { t: 1; } .a2 { t: 2; }'
+  ],
+  [
+    '`@while`, where each pass writes a rule extends target',
+    '.q1 { x: 1 } .q2 { x: 2 } $i: 1; @while $i < 3 { .q#{$i} { t: $i; } .a#{$i} { $v: $i; @extend .q#{$v}; } $i: $i + 1; }',
+    '.q1, .a1 { x: 1; } .q2, .a2 { x: 2; } .q1, .a1 { t: 1; } .q2, .a2 { t: 2; }'
+  ],
+  [
+    '`@while`, three passes, whole',
+    '.q1 { x: 1 } .q2 { x: 2 } .q3 { x: 3 } $i: 1; @while $i < 4 { .a#{$i} { $s: ".q#{$i}"; @extend #{$s}; } $i: $i + 1; }',
+    '.q1, .a1 { x: 1; } .q2, .a2 { x: 2; } .q3, .a3 { x: 3; }'
+  ],
+  [
+    '`@while` in a mixin',
+    '.q1 { x: 1 } .q2 { x: 2 } @mixin m($n) { $i: 1; @while $i < $n { .a#{$i} { $v: $i; t: $v; @extend .q#{$v}; } $i: $i + 1; } } @include m(3);',
+    '.q1, .a1 { x: 1; } .q2, .a2 { x: 2; } .a1 { t: 1; } .a2 { t: 2; }'
+  ],
+  [
+    '`@while` in `@while`, under `@if`',
+    '.q1 { x: 1 } .q2 { x: 2 } $i: 1; @while $i < 3 { $j: 1; @while $j < 3 { @if $j > 0 { .a#{$i}#{$j} { $v: $j; @extend .q#{$v}; } } $j: $j + 1; } $i: $i + 1; }',
+    '.q1, .a11, .a21 { x: 1; } .q2, .a12, .a22 { x: 2; }'
+  ],
+  [
+    '`@while`, with an import in the rule',
+    `${bc}$i: 1; @while $i < 3 { .a#{$i} { @import "ext"; @extend .qc; } $i: $i + 1; }`,
+    '.qb, .a1 .a, .a2 .a { x: y; } .qc, .a1, .a2 { w: 1; } .a1 { .a { p: 1; } } .a2 { .a { p: 1; } }',
+    '.qb, .a1 .a, .a2 .a { x: y; } .qc, .a1, .a2 { w: 1; } .a1 .a { p: 1; } .a2 .a { p: 1; }'
+  ],
   ['a variable set later, at the root', `${bc}$v: b; .a { @extend .q#{$v}; } $v: c;`, '.qb, .a { x: y; } .qc { w: 1; }'],
   ['a variable set later, in the body', `${bc}$v: b; .a { @extend .q#{$v}; $v: c; }`, '.qb, .a { x: y; } .qc { w: 1; }'],
   ['an imported extend', `${b}@import "ext";`, '.qb, .a { x: y; } .a { p: 1; }'],
@@ -131,6 +168,17 @@ describe('an extend target that holds a variable', () => {
   /* KNOWN GAP: the SCSS parser records no position for a declaration, so an outer one, which reads before the body runs, wins. */
   it.fails('reads the rule\'s own `$v` set before the extend over an outer one', async () => {
     expect(await render(`$v: c; ${bc}.a { $v: b; @extend .q#{$v}; }`, 'scss', false)).toBe('.qb, .a { x: y; } .qc { w: 1; }');
+  });
+
+  /* KNOWN GAP: as `t: $v` there reads `c` too, the last value the body gives it. */
+  it.fails('reads the rule\'s own `$v` as set before the extend, not after', async () => {
+    expect(await render(`${bc}.a { $v: b; @extend .q#{$v}; $v: c; }`, 'scss', false)).toBe('.qb, .a { x: y; } .qc { w: 1; }');
+  });
+
+  /* KNOWN GAP: flat output writes a nested rule when its parent's body is done, so every pass reads the last `$i` (PINNED-DEFECTS-AUDIT DF28). */
+  it.fails('reads each pass of a `@while` nested in a rule, in flat output', async () => {
+    const source = '.q1 { x: 1 } .q2 { x: 2 } .w { $i: 1; @while $i < 3 { .a#{$i} { @extend .q#{$i}; } $i: $i + 1; } }';
+    expect(await render(source, 'scss', true)).toBe('.q1, .w .a1 { x: 1; } .q2, .w .a2 { x: 2; }');
   });
 
   /* KNOWN GAP: escaped text is one selector, commas included, as it is in a rule's selector (ledgers O8, X7). */

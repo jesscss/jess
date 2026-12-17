@@ -854,7 +854,9 @@ adjacent/child targets each match their respective combinator form.
   no selector may hold (`~"b{"`) matches nothing, and a detached ruleset reads as no text;
   neither is reported, as a rule's selector does not report it. A `$v` a rule sets before
   its `@extend` is not read when an outer `$v` is set too: the outer one reads before the
-  body runs.
+  body runs. Where the rule sets its `$v` both before and after the `@extend`, the target
+  reads the last value, as a declaration there does (`.a { $v: b; @extend .q#{$v}; $v: c; }`
+  extends `.qc`).
 
 ### 10a. Placeholders (LANDED)
 

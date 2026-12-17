@@ -267,7 +267,7 @@ import {
 } from './extend/dynamic.js';
 import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } from './extend/dynamic.js'; // [extend/selector-interp]
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
@@ -1032,8 +1032,8 @@ export interface Frame {
   importScope: Frame | undefined;
 
   /**
-   * Identity of one executed `$for`/`each()` iteration or mixin call when this frame
-   * descends from it, issued while walk-time extend recording is armed. This is
+   * Identity of one executed `$for`/`each()`/`$while` iteration or mixin call when this frame
+   * descends from it (a `$while` runs in this frame, so it holds each iteration's in turn), issued while walk-time extend recording is armed. This is
    * render-local placement state, never a property of the canonical `For` or
    * `Ruleset` AST: the same rule body may execute repeatedly with distinct bindings
    * and selectors and therefore needs distinct extend-plan facts.
@@ -13261,8 +13261,6 @@ function interpBranches(c: SelectorBranch, frame: Frame, e: Lane): SelectorBranc
     : settledSelectorSync(lone, termTokens(selectorBranchTerms(c)[0]!)[0]!).map(text => simpleSelector(text));
 }
 
-const EXTEND_TARGET = ':extend() target';
-
 /**
  * [extend/selector-interp] The extend engine ({@link computeExtends}) reads each rule
  * selector's IR BEFORE the frame walk, so a `@{…}` token (`[data=@{attr-data}]`,
@@ -13333,8 +13331,7 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
       for (const inst of st.extendInstructions ?? []) {
         if (hasInterpTarget(inst)) {
           const context = [inst.target, st];
-          const at = inst.subject ? frame : childFrame;
-          const branches = inst.target.selectors.map(c => plannedBranches(c, at, e, EXTEND_TARGET, context));
+          const branches = inst.target.selectors.map(c => plannedBranches(c, inst.subject ? frame : childFrame, e, EXTEND_TARGET, context));
           if (branches.some(branch => !Array.isArray(branch) && selectorBranchHasInterp(branch))) {
             (e.s.walkTargets ??= new Set()).add(inst.target);
           } else {
@@ -14971,7 +14968,10 @@ const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
  * body's declarations publish into the containing frame, and that is precisely
  * what lets the next condition read the counter the last iteration wrote. This
  * is the same frame discipline `$if` uses; `$for` differs only because its
- * bindings are per-iteration.
+ * bindings are per-iteration. A rule in the body is a scope, and each iteration runs it
+ * in a new frame, so the last one's placement of it is dropped first: its variables are
+ * not this iteration's. Each iteration also places its rules apart for the extends
+ * ({@link Frame.extendPlacement}), or the headers of two would be one's.
  *
  * The synchronous path stays a LOOP, not recursion: a bounded 10 000 iterations
  * of sync body emission would otherwise be 10 000 stack frames.
@@ -14990,11 +14990,15 @@ function runWhile(
   if (frame.activation?.selectedDeclIndex === undefined && frame.declIndex?.controlFlow === true) {
     selectControlFlow(frame, e);
   }
+  const outerPlacement = frame.extendPlacement;
   const step = (start: number): MaybePromise<void> => {
     for (let i = start; i < MAX_WHILE_ITERATIONS; i++) {
       if (!settled(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), '$while condition', node, e)) {
+        frame.extendPlacement = outerPlacement;
         return;
       }
+      dropRulePlacements(node.rules, frame.rulePlacements);
+      frame.extendPlacement = e.dynamicExtend === null ? undefined : {};
       const emitted = emitBody(node.rules);
       if (isThenable(emitted)) {
         return emitted.then(() => step(i + 1));
@@ -15189,10 +15193,7 @@ function recordOpenRule(
  * made once for each run of the body that holds the extend ({@link setWalkTarget}).
  */
 function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame: Frame, e: Emit): void {
-  if (!hasInterpTarget(inst)) {
-    return;
-  }
-  setWalkTarget(dyn, inst.target, () => {
+  setWalkTarget(dyn, inst, () => {
     try {
       return selist(...inst.target.selectors.flatMap(c => selectorBranchHasInterp(c) ? interpBranches(c, frame, e) : c));
     } catch (error) {
@@ -15204,8 +15205,7 @@ function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame:
 
 /** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */
 function recordWalkTargets(dyn: DynamicExtendState, frame: Frame, e: Emit): void {
-  const { walkTargets } = e.s;
-  const late = walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => walkTargets.has(inst.target));
+  const late = e.s.walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => e.s.walkTargets!.has(inst.target));
   if (late !== undefined && late.length > 0) {
     recordOpenRule(dyn, frame, e, false, late);
   }
@@ -22210,22 +22210,28 @@ function expandAtRuleBlock(
     const bodyFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules), null);
     bodyFrame.outputOf = node;
     bodyFrame.outputPrelude = prelude;
-    const write = (): MaybePromise<void> => nestedSource === undefined
+    return inAtRuleScope(node, e, () => nestedSource === undefined
       ? writeCollapsedAtRuleBlock(node, frame, bodyFrame, e, ctx, prelude)
-      : writeNestedAtRuleBlock(node, frame, bodyFrame, e, nestedSource, prelude, nestedHoist);
-    const dyn = e.dynamicExtend;
-    if (dyn === null) {
-      return write();
-    }
-
-    /* [extend/dynamic] Facts recorded in the body take this block's scope (§8). */
-    const scope = dyn.scope;
-    dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
-    if (node.extendInstructions !== undefined) {
-      recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
-    }
-    return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
+      : writeNestedAtRuleBlock(node, frame, bodyFrame, e, nestedSource, prelude, nestedHoist), bodyFrame);
   }));
+}
+
+/**
+ * [extend/dynamic] Run `write`, which writes at-rule block `node` or a rule hoisted inside
+ * it: the facts recorded there take this block's scope (§8). `bodyFrame`, given where the
+ * block's own body runs, is where its body-form extends are read.
+ */
+function inAtRuleScope(node: AtRuleBlock, e: Emit, write: () => MaybePromise<void>, bodyFrame?: Frame): MaybePromise<void> {
+  const dyn = e.dynamicExtend;
+  if (dyn === null) {
+    return write();
+  }
+  const scope = dyn.scope;
+  dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
+  if (bodyFrame !== undefined && node.extendInstructions !== undefined) {
+    recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
+  }
+  return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
 }
 
 /**
@@ -23362,7 +23368,7 @@ function emitHoistEntry(h: HoistEntry, e: Emit, imp: boolean, wrapper = 0): Mayb
   const wrappers = h.wrappers;
   if (wrappers !== null && wrapper < wrappers.length) {
     const { node, prelude } = wrappers[wrapper]!;
-    return nestedAtRuleShell(node, prelude, e, () => emitHoistEntry(h, e, imp, wrapper + 1));
+    return inAtRuleScope(node, e, () => nestedAtRuleShell(node, prelude, e, () => emitHoistEntry(h, e, imp, wrapper + 1)));
   }
   if (h.split !== null) {
     return flushBlock(h.split.header, h.split.leaves, e);

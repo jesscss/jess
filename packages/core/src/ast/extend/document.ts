@@ -185,6 +185,27 @@ export function placingBody(st: Statement, index: number): readonly Statement[] 
 }
 
 /**
+ * Drop from `placements` every rule of `rules` that a run of them places in the scope it
+ * runs in: directly, in a nested control block, or in an at-rule block.
+ */
+export function dropRulePlacements(rules: readonly Statement[], placements: Map<Ruleset, unknown> | undefined): void {
+  if (placements === undefined) {
+    return;
+  }
+  for (const st of rules) {
+    if (st.type === 'Ruleset') {
+      placements.delete(st);
+    } else if (st.type === 'AtRuleBlock') {
+      dropRulePlacements(st.rules, placements);
+    } else {
+      for (let i = 0, body = placingBody(st, 0); body !== null; body = placingBody(st, ++i)) {
+        dropRulePlacements(body, placements);
+      }
+    }
+  }
+}
+
+/**
  * [extend/dynamic] The ONE traversal that classifies a document's extend surface,
  * run once per document ({@link documentExtendClass}). It reads each statement's type
  * once: a declaration, the commonest statement, is passed over at that read. Once
@@ -319,6 +340,9 @@ function collectPlacingSets(st: Statement, staticRules: Set<Ruleset>, targetAtom
     collectDynamicExtendSets(body, true, staticRules, targetAtoms);
   }
 }
+
+/** How a diagnostic names the place an extend target is read. */
+export const EXTEND_TARGET = ':extend() target';
 
 /** Whether an extend's target holds an interpolation, so only a frame can say what it names. */
 export const hasInterpTarget = (inst: ExtendInstruction): boolean => inst.target.selectors.some(selectorBranchHasInterp);
