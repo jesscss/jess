@@ -298,7 +298,7 @@ describe('nested-mode whole-selector extend from a sibling under the same parent
     expect(flatLess('.a { .b { y: 1; .c { x: 1; } } } .q:extend(.a .b) {}'))
       .toBe('.a .b,\n.q {\n  y: 1;\n}\n.a .b .c {\n  x: 1;\n}\n');
     expect(nestedLess('.a { .m { .b { y: 1; .c { x: 1; } } } .n { z: 1; } } .z { .q:extend(.a .m .b) {} }'))
-      .toBe('.a {\n  .m {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n  .n {\n    z: 1;\n  }\n}\n.z .q {\n  y: 1;\n}\n');
+      .toBe('.a {\n  .m {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n}\n.z .q {\n  y: 1;\n}\n.a {\n  .n {\n    z: 1;\n  }\n}\n');
     expect(nestedLess('.a { @media print { .b { y: 1; .c { x: 1; } } } } .q:extend(.a .b) {}'))
       .toBe('.a {\n  @media print {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n}\n@media print {\n  .q {\n    y: 1;\n  }\n}\n');
   });

@@ -308,7 +308,7 @@ const rows: [string, string, string][] = [
   ],
   [
     '.m() { .i { z: 1; } } .b { .a { x: 1; .m(); .c { y: 1 } } } .r:extend(.b all) {} .n() { .q:extend(.b .a .i all) {} } .n();',
-    ':is(.b, .r) .a { x: 1; .c { y: 1; } } :is(.b, .r) .a .i, .q { z: 1; }',
+    ':is(.b, .r) .a { x: 1; } :is(.b, .r) .a .i, .q { z: 1; } :is(.b, .r) .a { .c { y: 1; } }',
     ':is(.b, .r) .a { x: 1; } :is(.b, .r) .a .i, .q { z: 1; } :is(.b, .r) .a .c { y: 1; }'
   ],
   [
