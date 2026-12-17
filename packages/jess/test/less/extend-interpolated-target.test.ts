@@ -133,6 +133,17 @@ const scss: Row[] = [
     '.qb, .a1 .a, .a2 .a { x: y; } .qc, .a1, .a2 { w: 1; } .a1 { .a { p: 1; } } .a2 { .a { p: 1; } }',
     '.qb, .a1 .a, .a2 .a { x: y; } .qc, .a1, .a2 { w: 1; } .a1 .a { p: 1; } .a2 .a { p: 1; }'
   ],
+  [
+    '`@while`, with an import in the rule and no extend around it',
+    '.qb { x: y } $i: 1; @while $i < 3 { .a#{$i} { @import "ext"; } $i: $i + 1; }',
+    '.qb, .a1 .a, .a2 .a { x: y; } .a1 { .a { p: 1; } } .a2 { .a { p: 1; } }',
+    '.qb, .a1 .a, .a2 .a { x: y; } .a1 .a { p: 1; } .a2 .a { p: 1; }'
+  ],
+  [
+    'no variable, placed by a mixin in `@media`',
+    '@mixin x { @extend .qb !optional; } .d { c: 1; @media print { .b { @include x; } } } .qb { o: 1; } .c { @extend .d; }',
+    '.d, .c { c: 1; } .qb { o: 1; }'
+  ],
   ['a variable set later, at the root', `${bc}$v: b; .a { @extend .q#{$v}; } $v: c;`, '.qb, .a { x: y; } .qc { w: 1; }'],
   ['a variable set later, in the body', `${bc}$v: b; .a { @extend .q#{$v}; $v: c; }`, '.qb, .a { x: y; } .qc { w: 1; }'],
   ['an imported extend', `${b}@import "ext";`, '.qb, .a { x: y; } .a { p: 1; }'],
