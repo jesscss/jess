@@ -1328,6 +1328,7 @@ export function computeExtends(
     }
     const raw = rawOf(s);
     let maxBnd = 0;
+    let crosses = false;
     for (const inst of reachingOf(s)) {
       /*
        * Single-compound (one segment) can never straddle the boundary; whole-branch
@@ -1338,16 +1339,14 @@ export function computeExtends(
         continue;
       }
       for (const b of raw) {
-        if (branchWholeMatches(b, inst.target, inst.partial)) {
-          continue;
-        }
         const span = matchBoundarySpan(b, inst.target, inst.partial);
-        if (span.boundary === 'crossing' && span.maxBnd > maxBnd) {
-          maxBnd = span.maxBnd;
-        }
+        crosses ||= span.boundary === 'crossing' && !branchWholeMatches(b, inst.target, inst.partial);
+
+        /* Every span is written as one group, so the wrappers kept lie above them all. */
+        maxBnd = Math.max(maxBnd, span.maxBnd);
       }
     }
-    if (maxBnd === 0) {
+    if (!crosses) {
       return null;
     }
 
