@@ -247,21 +247,21 @@ export class LessImportantMixinReferenceError extends SyntaxError {
 }
 
 /**
- * A variable in the `(…)` right after an at-rule's name that the call reading kept as
- * bytes (ledger P52). The at-rule is kept, so the rest of the document still evaluates (P45).
+ * A `@{…}` in the prelude of `@name (…) …` that the prelude keeps as bytes (ledger
+ * P52). The at-rule is kept, so the rest of the document still evaluates (P45).
  */
 export class LessUnresolvedPreludeInterpolationError extends SyntaxError {
   readonly code = 'parse/unresolved-prelude-interpolation' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'There, the text of an unquoted `url(…)`, of a `var()` fallback and of a custom property is kept as it is written, so a `@` in it reads nothing.';
-  readonly fix = 'Quote the address of the `url(…)`, or put the value in a variable and write that.';
+  readonly reason = 'In the parenthesized group right after an at-rule\'s name, a `@{…}` does not resolve.';
+  readonly fix = 'Write the `@{…}` on its own in the prelude, or put it in a variable that holds the whole prelude.';
 
   /** The at-rule the parse kept for it; a report whose at-rule is not in the accepted tree is dropped. */
   readonly recoveredValue: object;
 
   constructor(offset: number, endOffset: number, recoveredValue: object) {
-    super('This variable cannot be resolved right after the name of an at-rule.');
+    super('This `@{…}` cannot be resolved in an at-rule prelude that opens with a group.');
     this.name = 'LessUnresolvedPreludeInterpolationError';
     this.offset = offset;
     this.endOffset = endOffset;

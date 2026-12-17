@@ -17,7 +17,7 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
     ['@foo (a) b { c: d; }', '@foo (a) b'],
     ['@foo (1 + 1) { c: d; }', '@foo (1 + 1)'],
     ['@x: y; @foo (a: @x) { c: d; }', '@foo (a: y)'],
-    ['@x: y; @foo (a:@x) { c: d; }', '@foo (a:y)'],
+    ['@foo (@a: @x) { c: d; }', '@foo (@a: @x)'],
     ['@foo ("a   b") { c: d; }', '@foo ("a   b")'],
     ['@foo (a // c\n b) { d: e; }', '@foo (a b)']
   ])('emits %s as written', async (source, prelude) => {
@@ -49,6 +49,16 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
   });
 
   it.each([
+    '@foo (@{x})',
+    '@foo (@{x} 1 + 1)',
+    '@foo ("@{x}" lighten(red, 10%))',
+    '@foo (@{x}, b)',
+    '@foo (@{x}...)'
+  ])('stays an error rather than print `@{…}` unresolved: %s', async (prelude) => {
+    await expect(render(`@x: y; ${prelude} { c: d; }`)).rejects.toMatchObject({ code: expect.stringMatching(/^parse\//) });
+  });
+
+  it.each([
     ['@scope (.@{x})', '@scope (.y)'],
     ['@foo (a: @{x})', '@foo (a: y)'],
     ['@foo (a @{x})', '@foo (a y)'],
@@ -60,16 +70,6 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
     ['@foo z url("@{x}")', '@foo z url("y")'],
     ['@foo url(@{x}/a)', '@foo url(y/a)'],
     ['@foo z [a=@{x}] (b, (c "@{x}"))', '@foo z [a=y] (b, (c "y"))'],
-    ['@foo (@{x})', '@foo (y)'],
-    ['@foo (@{x}, b)', '@foo (y, b)'],
-    ['@foo (@{x}...)', '@foo (y...)'],
-    ['@foo (url(@{x}))', '@foo (url(y))'],
-    ['@foo (@{x} 1 + 1)', '@foo (y 1 + 1)'],
-    ['@foo (@{x}) c', '@foo (y) c'],
-    ['@foo (@{x} > b)', '@foo (y > b)'],
-    ['@foo (@{m[k]})', '@foo (v)'],
-    ['@foo ("@{x}")', '@foo ("y")'],
-    ['@foo ("@{x}" lighten(red, 10%))', '@foo ("y" lighten(red, 10%))'],
     ['@foo (a) b (@{x})', '@foo (a) b (y)'],
     ['@foo (a) "@{x}"', '@foo (a) "y"'],
     ['@foo (a) url(@{x})', '@foo (a) url(y)'],

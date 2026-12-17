@@ -326,9 +326,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'parse/unresolved-prelude-interpolation',
     {
-      summary: 'This variable cannot be resolved right after the name of an at-rule.',
-      reason: 'There, the text of an unquoted `url(…)`, of a `var()` fallback and of a custom property is kept as it is written, so a `@` in it reads nothing.',
-      fix: 'Quote the address of the `url(…)`, or put the value in a variable and write that.'
+      summary: 'This `@{…}` cannot be resolved in an at-rule prelude that opens with a group.',
+      reason: 'In the parenthesized group right after an at-rule\'s name, a `@{…}` does not resolve.',
+      fix: 'Write the `@{…}` on its own in the prelude, or put it in a variable that holds the whole prelude.'
     }
   ],
   [

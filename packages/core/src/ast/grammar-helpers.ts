@@ -199,29 +199,15 @@ export function withoutLineComments(text: string, gluedToo = false, marks: Prelu
   return out;
 }
 
-/** Whether a name ends right before `at` in these prelude bytes, so a `@name` there is text of it, as in `me@x.com`. */
-export function isGluedToName(text: string, at: number): boolean {
-  return at > 0 && isNameCode(text[at - 1]!.charCodeAt(0));
-}
-
-/** Whether the `@name` from `start` to `end` in these prelude bytes is a part of a longer read: `@@name`, `@name[…]` or `@name(…)`. */
-export function isPartOfRead(text: string, start: number, end: number): boolean {
-  return text[start - 1] === '@' || text[end] === '[' || text[end] === '(';
-}
-
-/** Whether these prelude bytes hold a `@{`, or past no string and not `inUrl` any `@`, outside an escape. */
-export function holdsVariable(text: string, inUrl: boolean): boolean {
-  let quote = '';
+/** Whether these prelude bytes hold a `@{`, outside an escape or a block comment. */
+export function holdsInterpolationOpener(text: string): boolean {
   for (let at = 0; at < text.length; at++) {
-    const char = text[at]!;
-    if (char === '\\') {
-      at++;
-    } else if (char === '@' && (text[at + 1] === '{' || (quote === '' && !inUrl))) {
+    const char = text[at];
+    if (char === '@' && text[at + 1] === '{') {
       return true;
-    } else if (char === quote) {
-      quote = '';
-    } else if (quote === '' && isQuote(char)) {
-      quote = char;
+    }
+    if (char === '\\' || (char === '/' && text[at + 1] === '*')) {
+      at = opaqueRunEnd(text, at);
     }
   }
   return false;

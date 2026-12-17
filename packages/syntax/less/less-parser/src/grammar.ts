@@ -4710,6 +4710,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /* A `<layer-name>`: `<ident-token>`s joined by glued dots (css-cascade-5 §6.4.1). */
   const layerName = token(noTrivia(sequence(g.IdentToken, many(sequence(literal('.'), g.IdentToken)))));
   const layerNamePiece = choice(
+    g.EscapedQuoted,
     g.AtRulePreludeUrl,
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
@@ -4720,7 +4721,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   /**
    * One name of an `@layer` header. Whatever else stands there is a prelude's tokens,
-   * so a name may hold an `@{…}` and nothing in it is computed (ledger P2).
+   * so a name may hold an `@{…}` and nothing in it is computed (ledger P2). A `~"…"` is
+   * the text it holds.
    */
   const AtRulePreludeValueTerm = node(
     'AtRulePreludeValueTerm',

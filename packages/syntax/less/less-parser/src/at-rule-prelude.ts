@@ -20,10 +20,9 @@ function isPreludePieces(value: unknown): value is PreludePieces {
   return typeof value === 'object' && value !== null && 'preludePieces' in value;
 }
 
-/** A `@{…}` or a variable read in prelude bytes: where it starts, how many bytes stand for it, and what it reads. */
-export interface PreludeHole {
+/** A `@{…}` or a variable read in prelude bytes: where the one `@` that stands for it is, and what it reads. */
+interface PreludeHole {
   readonly at: number;
-  readonly length: number;
   readonly ref: ValueNode;
   /** A `@{…}` writes a string without its quotes; a variable read keeps them. */
   readonly unquote: boolean;
@@ -34,10 +33,9 @@ export interface PreludeHole {
  * `@{…}` makes it an interpolation over those bytes (ledger P2), and each is cut out
  * at the offset its token had, so bytes that only spell one stay text.
  */
-export function preludeFromBytes(text: string, holes: readonly PreludeHole[], gluedComments = false): Any | Interpolation | null {
-  /* Each hole's first and last byte: a gap inside one can shrink. */
-  const marks = holes.flatMap(hole => [hole.at, hole.at + hole.length - 1]);
-  const bytes = semanticGapText(withoutLineComments(text, gluedComments, marks), marks).trimEnd();
+function preludeFromBytes(text: string, holes: readonly PreludeHole[]): Any | Interpolation | null {
+  const marks = holes.map(hole => hole.at);
+  const bytes = semanticGapText(withoutLineComments(text, false, marks), marks).trimEnd();
   const start = bytes.length - bytes.trimStart().length;
   if (holes.length === 0) {
     return bytes === '' ? null : any(bytes.slice(start));
@@ -45,12 +43,12 @@ export function preludeFromBytes(text: string, holes: readonly PreludeHole[], gl
   const parts: Interpolation['parts'] = [];
   let end = start;
   holes.forEach((hole, index) => {
-    const at = marks[2 * index]!;
+    const at = marks[index]!;
     if (at > end) {
       parts.push({ lit: bytes.slice(end, at) });
     }
     parts.push({ ref: hole.ref, unquote: hole.unquote });
-    end = marks[2 * index + 1]! + 1;
+    end = at + 1;
   });
   if (end < bytes.length) {
     parts.push({ lit: bytes.slice(end) });
@@ -80,10 +78,10 @@ function preludeFromPieces(children: readonly unknown[], gapBefore: ReadonlySet<
     if (isPreludePieces(child)) {
       child.preludePieces.forEach(append);
     } else if (isInterpolationFact(child)) {
-      holes.push({ at: text.length, length: 1, ref: child.ref, unquote: true });
+      holes.push({ at: text.length, ref: child.ref, unquote: true });
       text += '@';
     } else if (isValueNode(child)) {
-      holes.push({ at: text.length, length: 1, ref: child, unquote: false });
+      holes.push({ at: text.length, ref: child, unquote: false });
       text += '@';
     } else {
       text += staticText(child);

@@ -116,6 +116,11 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     '"@x"',
     '(a: "@x")',
     'z (it]s a) [b)c]',
+    'z (a:a@x)',
+    'z (mailto:me@x.com)',
+    'z (a:url(@x/b))',
+    'z (a:b@@l)',
+    'z (a:.mx()[r])',
     'z (a } b) (a {b: c; d: "}"})',
     'a @ b',
     '= `js`',
@@ -141,7 +146,8 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
     ['z (a { b: @x @{x} })', 'z (a { b: @x y })'],
     ['z // c\n @{x} (a // d\n @{x})', 'z y (a y)'],
-    [':first (@{x})', ':first (y)']
+    [':first (@{x})', ':first (y)'],
+    ['(a) b (@{x}) "@{x}" fn(@{x})', '(a) b (y) "y" fn(y)']
   ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
   });
@@ -154,13 +160,15 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['z (a: url("b" @x))', 'z (a: url("b" y))'],
     ['z ((a: @x) and fn(--b: 1 + (@x)))', 'z ((a: y) and fn(--b: 1 + (y)))'],
     ['z (a: @m[k]/@l)', 'z (a: v/1px 2px)'],
+    ['z (a:b, @x) (not (a:@x))', 'z (a:b, y) (not (a:y))'],
+    ['(a) (b: @x)', '(a) (b: y)'],
     ['z (a: @q)', 'z (a: "s t")'],
     [':first (a: @x)', ':first (a: y)']
   ])('reads the variable in the value of `%s` (ledger P7)', async (prelude, emitted) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
   });
 
-  it.each(['@x', 'a @x', 'z (@x)', 'z (a @x)', 'fn(@x)', 'z [a: @x]', 'z (@x: b)', 'z ((a: b) @x)', 'z (a b: @x)', 'z [color:@x]', 'z (1: @x)', 'z ([a]: @x)', 'z (url(a): @x)', 'z url("a" @x)'])(
+  it.each(['@x', 'a @x', 'z (@x)', 'z (a @x)', 'fn(@x)', 'z [a: @x]', 'z (@x: b)', 'z ((a: b) @x)', 'z (a b: @x)', 'z [color:@x]', 'z (1: @x)', 'z ([a]: @x)', 'z (url(a): @x)', 'z url("a" @x)', 'z ("a":@x)', 'z (a/b:@x)', 'z (a, b:@x)', 'z (@x...)', '(a) fn(@x)'])(
     'rejects the bare `@name` in `%s` (ledger P7)',
     async (prelude) => {
       for (const tail of [' { c: d }', ';', ' { $$$ }']) {
@@ -169,33 +177,21 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     }
   );
 
+  /* The call reading of the group right after the name, where `@{…}` does not resolve (ledger P52). */
   it.each([
-    '(a:.mx()[r])', '(a:$p)', '(a:a@x)', '(mailto:me@x.com)', '(a:url(@x))', '(a:url(@x/b))', '(a:url(@{x}/@x))', '(url(@x))', '(a:b@@n)', '(a:@x(b   ) c)', '(a:@m[k]-@{x})', '(a:"b"@x)', '(a:"@x"@x)', '(a:@@n)', '(a:@m[k]/@x)',
-    '((a:@x))', '(a fn(b:@x))', '(a:@x, b:@x)', '(a:(@x))', '(a:@x)(b:@x)', '(a:@x)b', '(a/**/:@x)', '(@{x}:@x)', '(-@{x}b:@x)', '(a:@{x}@x)',
-    '(a:@x*2)', '(a:-@x)', '(var(--a, b:@x))', '(var(--a, @x))',
-    '(a b:@x)', '(2px:@x)', '(1:@x)', '("a":@x)', '(a/b:@x)', '(a, b:@x)', '(a.b:@x)', '[a:@x]', '(@x)', '(@x...)', '(@a:@x)', '(.mx(@a:@x)[r])'
-  ])('reads `%s` the same right after the name and later in the prelude', async (group) => {
-    const outcome = async (source: string): Promise<string> => {
-      try {
-        return await render(`@n: x; ${vars}${source}`);
-      } catch (error) {
-        return String(Object(error).code);
-      }
-    };
-    for (const tail of [' { c: d }', ' z;']) {
-      expect(await outcome(`@foo ${group}${tail}`)).toBe((await outcome(`@foo z ${group}${tail}`)).replace('@foo z ', '@foo '));
-    }
-  });
-
-  it.each(['(a:url(b@{x}))', '(var(--q, "@{x}" c))', '(style(--a:@x))', '(a:var(--q, @m[k]))', '(a:var(--q, @@l))', '(a:var(--q, "@{x}"and@m[k]))'])('reports the variable %s keeps as text right after the name', async (group) => {
-    await expect(render(`${vars}@foo ${group} { c: d }`)).rejects.toMatchObject({ code: 'parse/unresolved-prelude-interpolation' });
-  });
-
-  it('computes nothing in a glued `(name:value)` right after the name', async () => {
-    const mixins = '.mx() { r: 1 } ';
-    expect(await render(`${mixins}${vars}@foo (a:.mx()[r]) { c: d }`)).toContain('@foo (a:.mx()[r]) {');
-    expect(await render(`.q { p: 1; @foo (a:$p) { c: d } }`)).toContain('@foo (a:$p) {');
-    expect(await render(`${vars}@foo (mailto:me@x.com) { c: d }`)).toContain('@foo (mailto:me@x.com) {');
+    ['("@{x}")', 'parse/unresolved-prelude-interpolation'],
+    ['(a:"@{x}")', 'parse/unresolved-prelude-interpolation'],
+    ['(a:url(b@{x}))', 'parse/unresolved-prelude-interpolation'],
+    ['(var(--q, "@{x}" c))', 'parse/unresolved-prelude-interpolation'],
+    ['(@{x})', 'parse/syntax-error'],
+    ['(@{x}) b', 'parse/syntax-error'],
+    ['(@{x} > b)', 'parse/syntax-error'],
+    ['(@x)', 'parse/unsupported-bare-variable-interpolation'],
+    ['(a:@x)', 'parse/unsupported-bare-variable-interpolation'],
+    ['(mailto:me@x.com)', 'parse/unsupported-bare-variable-interpolation']
+  ])('stops at `%s` right after the name', async (prelude, code) => {
+    await expect(render(`${vars}@foo ${prelude} { c: d }`)).rejects.toMatchObject({ code });
+    await expect(render(`${vars}.q { @foo ${prelude} { c: d } }`, '.less', true)).rejects.toMatchObject({ code });
   });
 
   it('still passes a glued `a:b` to a mixin called through a variable', async () => {
@@ -241,6 +237,8 @@ describe('a Less `@layer` header', () => {
     ['A.b.c , d', 'A.b.c, d'],
     ['@{x}', 'y'],
     ['a.@{x}, @{x}.b', 'a.y, y.b'],
+    ['~"a b"', 'a b'],
+    ['~"@{x}.b", c', 'y.b, c'],
     ['', '']
   ])('%s', async (header, emitted) => {
     const prelude = emitted === '' ? '' : ` ${emitted}`;

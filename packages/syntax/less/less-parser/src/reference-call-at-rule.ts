@@ -3,10 +3,9 @@
  * an at-rule: the head's bytes start the prelude and the rest continues it.
  */
 import type { FieldMap, Span } from 'parseman';
-import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, InterpPart, Interpolation, Lookup, Operation, Reference, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsVariable, interpolation, isGluedToName, isInterpolation, isPartOfRead, isSpannedToken, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withSourceSpan } from '@jesscss/core/ast';
-import { appendInterpolationLiteral, isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
-import { preludeFromBytes, type PreludeHole } from './at-rule-prelude.js';
+import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
+import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
 import { rejectBareVariable, reportRecovered } from './parse-state.js';
 
@@ -36,177 +35,39 @@ function isOpaqueTail(value: unknown): value is OpaqueTail {
   return typeof value === 'object' && value !== null && 'rawBody' in value;
 }
 
-/** The `(…)` or `[…]` a head value stands in: whether it is in the value of a `(name: value)`, and what the group opened with. */
-interface HeadGroup {
-  inValue: boolean;
-  opening: 'start' | 'name' | 'past';
-}
-
-/** One call of a head: its bytes, and each variable to write there, by its source offset. */
-interface HeadPiece {
-  readonly source: string;
-  readonly span: Span;
-  readonly holes: Map<number, Omit<PreludeHole, 'at'>>;
-
-  /** Set when the call reading kept a variable as text. */
-  unread: boolean;
-}
-
-function addHole(piece: HeadPiece, ref: ValueNode, unquote: boolean): void {
-  const start = sourceStartOf(ref);
-  piece.holes.set(start, { length: sourceEndOf(ref) - start, ref, unquote });
-}
-
-/** A reference in a head piece: a variable read, an error, or the text of another lookup. A value may carry no span; the error then points at the piece. */
-function readHeadReference(value: Reference | Lookup, piece: HeadPiece, group: HeadGroup): void {
-  const { source, span } = piece;
-  const start = sourceStartOf(value);
-  const variable = value.type === 'Reference' ? value.base : value;
-  if (variable.type !== 'Lookup' || variable.kind !== 'var') {
-    if (value.type === 'Reference') {
-      readHead(value.base, piece, group);
-      readHead(value.steps, piece, group);
-    }
-    return;
-  }
-  const located = start >= 0;
-  if (!group.inValue || !located) {
-    rejectBareVariable(located ? start : span.start, located ? sourceEndOf(value) : span.end, isVarRef(variable) ? variable.name : variable.raw);
-  }
-  if (isGluedToName(source, start - span.start)) {
-    /* Text, but a group reads the arguments and the keys in it. */
-    piece.unread ||= value.type === 'Reference' && value.steps.some(step => step.type !== 'LookupStep' || step.kind === 'var');
-  } else {
-    /* A `var()` fallback reads only the `@m` of `@m[k]`; a group reads it all. */
-    piece.unread ||= isPartOfRead(source, start - span.start, sourceEndOf(value) - span.start);
-    addHole(piece, value, false);
-  }
-}
-
-/** Whether a variable was written `@{…}`, whose token is longer than the name in it. */
-function isBraced(ref: ValueNode): boolean {
-  return 'raw' in ref && sourceEndOf(ref) - sourceStartOf(ref) > ref.raw.length;
-}
-
-/** Past no quote, a `url(…)` is text, and only `@{…}` is read in it. */
-function readHeadUrl(value: ValueNode, piece: HeadPiece, group: HeadGroup): void {
-  if (value.type === 'Quoted') {
-    readHead(value, piece, group);
-  } else if (isAny(value)) {
-    piece.unread ||= holdsVariable(value.src, true);
-  } else if (isInterpolation(value)) {
-    for (const part of value.parts) {
-      if ('lit' in part) {
-        piece.unread ||= holdsVariable(part.lit, true);
-      } else if (isBraced(part.ref)) {
-        addHole(piece, part.ref, true);
-      }
-    }
-  }
-}
-
-function readHeadInterpolation(value: Interpolation, piece: HeadPiece, group: HeadGroup): void {
-  for (const part of value.parts) {
-    if ('lit' in part) {
-      /* A `var()` fallback keeps a string as text. */
-      piece.unread ||= holdsVariable(part.lit, true);
-    } else if (part.unquote) {
-      addHole(piece, part.ref, true);
-    } else {
-      readHead(part.ref, piece, group);
-    }
-  }
-}
-
-/** Whether a `*` stands for the `-` of a name, as in `-@{x}`: the call reading negates it, and gives no span to what the author did not write. */
-function isDashedName(value: Operation): boolean {
-  return value.operator === '*' && isInterpolation(value.right) && sourceStartOf(value) < 0;
-}
-
-/** A head value that is no value node: an argument, a step of a chain, or a mixin call. */
-function readHeadFact(value: object, piece: HeadPiece, group: HeadGroup): void {
-  if ('name' in value && typeof value.name === 'string' && ('spread' in value || ('kind' in value && value.kind === 'var'))) {
-    rejectBareVariable(piece.span.start, piece.span.end, value.name);
-  }
-  Object.values(value).forEach(item => readHead(item, piece, group));
-}
-
 /**
- * Finds the variables of a head piece by the rule `g.AtRulePreludeGroup` reads a later
- * group by: each `@{…}`, and a `@name` in the value of a `(name: value)` that is glued to
- * no name (ledger P7). All else is the bytes the author wrote, whatever the call reading
- * made of it, and a bare `@name` anywhere else is an error. The values are visited as
- * written, so `group` knows what stood before each.
+ * The head of an at-rule is its prelude, where a bare `@name` is an error (ledger
+ * P7). Walks what the head read, not its bytes, so a string's `@x` is not one, and
+ * neither is a `@{…}`. A named argument is a declaration value, which P7 exempts.
+ * A value the head read may carry no span of its own; the error then points at the head.
  */
-function readHead(value: unknown, piece: HeadPiece, group: HeadGroup): void {
+function rejectBareVariableIn(value: unknown, head: Span): void {
   if (Array.isArray(value)) {
-    value.forEach(item => readHead(item, piece, group));
+    value.forEach(item => rejectBareVariableIn(item, head));
     return;
   }
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== 'object' || value === null || isInterpolation(value)) {
     return;
   }
-  if (!isValueNode(value)) {
-    readHeadFact(value, piece, group);
-    group.opening = 'past';
+  if ('spread' in value && 'name' in value && value.name !== undefined) {
     return;
   }
-  const opensValue = group.opening === 'name';
-  let next: HeadGroup['opening'] = 'past';
-  switch (value.type) {
-    case 'Interpolation':
-      readHeadInterpolation(value, piece, group);
-      next = group.opening === 'start' ? 'name' : 'past';
-      break;
-    case 'Keyword':
-      next = group.opening === 'start' ? 'name' : 'past';
-      break;
-    case 'Any':
-      group.inValue ||= value.src === ':' && opensValue;
-      piece.unread ||= holdsVariable(value.src, false);
-      break;
-    case 'Lookup':
-    case 'Reference':
-      readHeadReference(value, piece, group);
-      break;
-    case 'Url':
-      readHeadUrl(value.value, piece, group);
-      break;
-    case 'Block':
-      readHead(value.value, piece, { inValue: group.inValue, opening: value.delimiter === 'paren' ? 'start' : 'past' });
-      break;
-    case 'FunctionCall':
-      readHead(value.args, piece, { inValue: group.inValue, opening: 'start' });
-      break;
-    case 'Expression':
-      readHead(value.value, piece, group);
-      return;
-    case 'Branch':
-      readHeadPair(value.condition, true, value.value, piece, group);
-      break;
-    case 'Operation':
-      readHeadPair(isDashedName(value) ? null : value.left, value.operator === ':', value.right, piece, group);
-      return;
-    default:
-      Object.values(value).forEach(item => readHead(item, piece, group));
+  if (isVarRef(value)) {
+    const start = sourceStartOf(value);
+    if (start < 0) {
+      rejectBareVariable(head.start, head.end, value.name);
+    }
+    rejectBareVariable(start, sourceEndOf(value), value.name);
   }
-  group.opening = next;
-}
-
-/** Two values with an operator between them; a `:` after a name opens its value. */
-function readHeadPair(left: unknown, colon: boolean, right: unknown, piece: HeadPiece, group: HeadGroup): void {
-  readHead(left, piece, group);
-  group.inValue ||= colon && group.opening === 'name';
-  readHead(right, piece, group);
+  Object.values(value).forEach(item => rejectBareVariableIn(item, head));
 }
 
 /**
  * What `ReferenceCallOrAtRule` read past its head, as an at-rule, or `null` when
  * the head stayed a call. The name is its token's bytes, as for any generic
- * at-rule (ledger P39, P40). The head's source reads as a prelude group does, with
- * each `@{…}` in it at the offset its token had, and the rest continues it with a
- * space if one was left. A variable the call reading kept as text is reported on the
- * at-rule: it must not reach the CSS unread (ledger P52).
+ * at-rule (ledger P39, P40). The head's source reads as a prelude group does, and
+ * the rest continues it with a space if one was left. A `@{…}` these bytes cannot
+ * resolve must not reach the CSS, so it is reported on the at-rule (ledger P52).
  */
 export function atRuleAfterReferenceCall(
   children: readonly unknown[],
@@ -226,51 +87,25 @@ export function atRuleAfterReferenceCall(
   if (!isSpannedToken(raw)) {
     throw new TypeError('Less reference call lost the source of its head.');
   }
-  const holes: PreludeHole[] = [];
-  let unread = false;
   let text = '';
   let end = -1;
   for (let index = 2; index < at; index++) {
-    const token = rawChildren[index];
-    if (!isSpannedToken(token) || typeof token.value !== 'string') {
+    const piece = rawChildren[index];
+    if (!isSpannedToken(piece)) {
       throw new TypeError('Less reference call lost the source of its head.');
     }
-    const { span: pieceSpan, value: source } = token;
-    text += end !== -1 && pieceSpan.start > end ? ' ' : '';
-    const piece: HeadPiece = { source, span: pieceSpan, holes: new Map(), unread: false };
-    readHead(children[index], piece, { inValue: false, opening: source.startsWith('(') ? 'start' : 'past' });
-    unread ||= piece.unread;
-    for (const [start, hole] of [...piece.holes].sort(([a], [b]) => a - b)) {
-      holes.push({ at: text.length + start - pieceSpan.start, ...hole });
-    }
-    text += source;
-    end = pieceSpan.end;
+    text += end !== -1 && piece.span.start > end ? ` ${piece.value}` : piece.value;
+    end = piece.span.end;
   }
-  const prelude = joinPreludes(preludeFromBytes(text, holes, true), raw.span.start > end, next);
+  children.slice(2, at).forEach(value => rejectBareVariableIn(value, { start: span.start, end }));
+  const head = semanticGapText(withoutLineComments(text, true));
+  const opener = raw.span.start > end ? `${head} ` : head;
+  const prelude = isInterpolation(next) ? interpolation([{ lit: opener }, ...next.parts]) : any(isAny(next) ? opener + next.src : head);
   const atRule = atRuleWithBody(`@${variableNameText(children[1])}`, prelude, children[at + 1], span);
-  if (unread) {
+  if (holdsInterpolationOpener(head)) {
     reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
   }
   return atRule;
-}
-
-/** The head's prelude and what `AtRulePrelude` read after it, as one. */
-function joinPreludes(head: Any | Interpolation | null, spaced: boolean, rest: unknown): Any | Interpolation {
-  const parts: InterpPart[] = [];
-  const append = (prelude: unknown): void => {
-    if (isAny(prelude)) {
-      appendInterpolationLiteral(parts, prelude.src);
-    } else if (isInterpolation(prelude)) {
-      prelude.parts.forEach(part => 'lit' in part ? appendInterpolationLiteral(parts, part.lit) : parts.push(part));
-    }
-  };
-  append(head);
-  if (spaced && rest !== null) {
-    appendInterpolationLiteral(parts, ' ');
-  }
-  append(rest);
-  const [only] = parts;
-  return parts.length === 1 && only !== undefined && 'lit' in only ? any(only.lit) : interpolation(parts);
 }
 
 /**
