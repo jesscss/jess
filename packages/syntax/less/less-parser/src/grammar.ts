@@ -151,7 +151,7 @@ import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
 import { operatorRun, runOperand } from './delim-runs.js';
 import { lessParenListFrom } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
-import { atRulePreludeFrom, gluedTerm, layerNameFrom, preludePiecesFrom } from './at-rule-prelude.js';
+import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
 import { atRuleAfterReferenceCall, atRuleBlockTailFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
 import type {
   BodyExtendFact,
@@ -311,9 +311,8 @@ type LessRules = {
   MediaContainerBlock: Combinator<AtRuleBlock>;
   KeyframeBlock: Combinator<Ruleset>;
   Keyframes: Combinator<AtRuleBlock>;
-  AtRulePreludeValueTerm: Combinator<ValueNode | null>;
   LayerName: Combinator<unknown>;
-  AtRulePreludeValue: Combinator<ValueNode>;
+  AtRulePreludeValue: Combinator<ValueNode | null>;
   AtRulePreludeGroup: Combinator<unknown>;
   AtRulePreludeLineComment: Combinator<unknown>;
   AtRulePreludeQuoted: Combinator<unknown>;
@@ -4729,36 +4728,36 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     atRulePreludeFrom
   );
-  /** A `<layer-name>`: identifiers joined by dots (css-cascade-5 §6.4.1), each of which may hold an `@{…}`. */
+  const layerNamePart = noTrivia(choice(atPreludeIdentifier, g.EscapedQuoted));
+  /**
+   * A `<layer-name>`: identifiers joined by dots (css-cascade-5 §6.4.1), with any gap at a
+   * dot dropped. Each may hold an `@{…}`, or be a `~"…"`, which is the text it holds.
+   */
   const LayerName = node(
     'LayerName',
-    sequence(noTrivia(atPreludeIdentifier), many(sequence(literal('.'), noTrivia(atPreludeIdentifier)))),
-    preludePiecesFrom
-  );
-  /**
-   * One name of an `@layer` header, or a `~"…"`, which is the text it holds. A removed
-   * backtick body and a bare `@name` are reported where they stand (ledger P7).
-   */
-  const AtRulePreludeValueTerm = node(
-    'AtRulePreludeValueTerm',
-    oneOrMore(choice(g.LayerName, g.EscapedQuoted, g.BareVariableInterpolation, atPreludeJavaScript)),
+    parser({ trivia: whitespace }, sequence(layerNamePart, many(sequence(literal('.'), layerNamePart)))),
     layerNameFrom
   );
-  /** An `@layer` header: a comma-separated list of names (css-cascade-5 §6.4.4), each of which may hold an `@{…}`. */
+  /* As `atPreludeText`, but no backtick, and no `~` that opens a name or a string: each is Less's and an error here. */
+  const layerText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|~(?:(?<=[-\w\u0080-\uffff]~)|(?![-\w\u0080-\uffff\\]))(?!["'`])|[^\\/@~` \t\n\r\f,;{}()[\]"'])+|@(?!\{)/));
+  /**
+   * An `@layer` header: names between commas (css-cascade-5 §6.4.4). Anything else in it
+   * is a prelude's tokens, as `.css` keeps them, so nothing is computed (ledger P2).
+   */
   const AtRulePreludeValue = node(
     'AtRulePreludeValue',
-    oneOrMoreSep(g.AtRulePreludeValueTerm, commaSeparator),
-    (children, fields) => {
-      const values = children.filter(isValueNode);
-      if (values.length === 1) {
-        return values[0]!;
-      }
-      const result = list(values, ',');
-      const separators = fields?.separator === undefined
-        ? []
-        : requireFields(fields, 'separator').map(separator => requireTerminalText(separator.value));
-      return separators.length === values.length - 1 ? withValueLayout(result, separators) : result;
-    }
+    parser({ trivia: compoundSelectorTrivia }, many(choice(
+      atPreludeWhitespace,
+      noTrivia(commaSeparator),
+      g.AtRulePreludeUrl,
+      g.LayerName,
+      g.AtRulePreludeGroup,
+      g.AtRulePreludeQuoted,
+      g.BareVariableInterpolation,
+      atPreludeJavaScript,
+      layerText
+    ))),
+    layerNamesFrom
   );
   /**
    * A prelude that opens with a pseudo-page (`@page :first`), the one colon a generic
@@ -4902,7 +4901,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.AtRuleName,
       caseOf('@layer', sequence(
         routed(),
-        optional(g.AtRulePreludeValue),
+        optional(choice(pseudoPreludeBeforeBlock, sequence(not(literal(':')), g.AtRulePreludeValue))),
         choice(atRuleBlockBody, literal(';'))
       )),
       otherwise(sequence(routed(), genericAtRulePrelude, genericAtRuleTail))
@@ -6176,7 +6175,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     MediaContainerBlock,
     KeyframeBlock,
     Keyframes,
-    AtRulePreludeValueTerm,
     LayerName,
     AtRulePreludeValue,
     AtRulePreludeGroup,

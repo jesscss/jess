@@ -251,6 +251,8 @@ describe('a Less `@layer` header', () => {
     ['~"@{x}.b", c', 'y.b, c'],
     ['a. b, c .d', 'a.b, c.d'],
     ['a@{x}-b.@{x}1', 'ay-b.y1'],
+    ['"@{x}", url(@{x}), a(@{x})', '"y", url(y), a(y)'],
+    ['~"a".@{x}', 'a.y'],
     ['@{x}//c)\n', 'y'],
     ['', '']
   ])('%s', async (header, emitted) => {
@@ -259,8 +261,40 @@ describe('a Less `@layer` header', () => {
     expect(await render(`@x: y; .q { @layer ${header} { b { c: d } } }`)).toContain(`@layer${prelude} {`);
   });
 
-  it.each(['~a', '~`js`', 'a..b', 'a.', '.a', 'a/b', 'a!b', '&', '*', 'a (1 + 1)', '"a"', 'a:b', 'a.~"b"'])('takes no `%s`', async (header) => {
-    await expect(render(`@layer ${header};`)).rejects.toMatchObject({ code: 'parse/syntax-error', line: 1 });
+  it.each([
+    'a', 'A.b.c', '--a.--b', 'a\\.b', 'é', 'a, b.c', 'a b', 'a, ,b', 'a,,b', ',a', 'a,',
+    '"a"', '\'a  b\'', 'a, "b"', 'url(a)', 'url(a\\)b)', 'url("a" b)', 'a url(http://b/c)',
+    '1', '1.0', '+.50px', '50%', '1e3', 'a 1', 'a.1', '1a', 'a(b)', 'a()', 'a(1 + 1)', 'lighten(red, 10%)', 'a (1 + 1)', 'a (b: c)', 'a [b;c]', '[a]', '(a: b)',
+    'a:b', 'a: b', 'a:first', 'a::b', 'a and(b)', 'a not (b)',
+    'a..b', 'a.', '.a', 'a/b', 'a / b', 'a!b', '&', '*', '#a', 'a + b', 'a>b', 'a=b', '$a', '|a', '-', 'a~b', 'a ~ b', 'a @ b', 'http:', '<!-- a -->',
+    '/* c */ a', 'a /* c */ b', 'a(/* c */ b)', '"/* c */"', 'a)', 'a]', '(a', '"a'
+  ])('with no Less syntax reads as in CSS: `%s`', async (header) => {
+    for (const source of [`@layer ${header};`, `@layer ${header} { b { c: d } }`, `.q { @layer ${header} { b { c: d } } }`]) {
+      const read = (extension: string) => render(source, extension).catch(() => 'an error');
+      expect(await read('.less')).toBe(await read('.css'));
+    }
+  });
+
+  it.each(['a~"b"', '~"a"b'])('sets a glued `~"…"` apart: %s', async (header) => {
+    expect(await render(`@layer ${header};`)).toBe('@layer a b;\n');
+  });
+
+  it('writes the gaps between names one way', async () => {
+    expect(await render('@layer a,b , c .d,"e";')).toBe('@layer a, b, c.d, "e";\n');
+    expect(String(await new Compiler({ output: { compress: true } }).renderString('@layer a , b. c;', { extension: '.less' }))).toBe('@layer a,b.c;');
+  });
+
+  it.each([
+    ['~a', 'parse/syntax-error'],
+    ['a ~b', 'parse/syntax-error'],
+    ['~`js`', 'parse/syntax-error'],
+    ['`js`', 'parse/unsupported-inline-javascript'],
+    ['"a" `js`', 'parse/unsupported-inline-javascript'],
+    ['@x', 'parse/unsupported-bare-variable-interpolation'],
+    ['a, @x', 'parse/unsupported-bare-variable-interpolation']
+  ])('rejects `%s`', async (header, code) => {
+    await expect(render(`@layer ${header};`)).rejects.toMatchObject({ code });
+    await expect(render(`@layer ${header} { b { c: d } }`)).rejects.toMatchObject({ code });
   });
 
   it('reports a variable that lost its `;` at its colon', async () => {
