@@ -103,8 +103,33 @@ function isName(text: string, from: number): boolean {
  * Whether the text an interpolation resolved to is one type, universal, class or id
  * selector, or the rest of a name it continues (`.c-@{n}`).
  */
-export const isOneName = (text: string): boolean =>
+const isOneName = (text: string): boolean =>
   text === '*' || isName(text, text.charCodeAt(0) === 46 /* . */ || text.charCodeAt(0) === 35 /* # */ ? 1 : 0);
+
+/**
+ * The text of an interpolated token when each interpolated part is one name, or the first
+ * `textOf` answer that is not text. `textOf` is given the value `valueOf` read for a part.
+ */
+export function namesText<R extends object, V>(
+  parts: readonly ({ lit: string } | R)[], valueOf: (ref: R) => V, textOf: (value: V, ref: R) => string | null | undefined
+): string | null | undefined {
+  let text = '';
+  for (const part of parts) {
+    if ('lit' in part) {
+      text += part.lit;
+      continue;
+    }
+    const bytes = textOf(valueOf(part), part);
+    if (typeof bytes !== 'string') {
+      return bytes;
+    }
+    if (!isOneName(bytes)) {
+      return null;
+    }
+    text += bytes;
+  }
+  return text;
+}
 
 /**
  * Specificity of one parsed simple token, or -1 when it cannot sit in a group.

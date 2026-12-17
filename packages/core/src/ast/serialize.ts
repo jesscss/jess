@@ -269,7 +269,7 @@ import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } fr
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
 import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
-import { isOneName, isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
+import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
 import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
@@ -10638,7 +10638,7 @@ const PSEUDO_CAPTURE = 4;
  * the parser's tokens, and for a one-colon interpolated pseudo (`:@{pe}`) from the
  * name it resolves to, so `&:@{state}` with `@state: valid` does not count. A token
  * whose interpolation awaits a plugin counts. A token an interpolation opens is
- * {@link PSEUDO_TEXT}, but where each is one name (`@{e}` as `li`, {@link isOneName}),
+ * {@link PSEUDO_TEXT}, but where each is one name (`@{e}` as `li`, {@link namesText}),
  * which is the selector it names, and a lone `@{s}` that resolves to a `selector(…)`
  * capture, whose branches are selectors ({@link PSEUDO_CAPTURE}).
  *
@@ -10688,27 +10688,10 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
  * this shows in a profile.
  */
 function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: Lane): number {
-  let text = '';
-  for (const part of parts) {
-    if ('lit' in part) {
-      text += part.lit;
-      continue;
-    }
-    const value = interpRefValue(part, frame, e, ARG_SELECTOR);
-    if (isThenable(value)) {
-      observeRejectedThenable(value);
-      return PSEUDO_TEXT;
-    }
-    if (parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value))) {
-      return PSEUDO_CAPTURE;
-    }
-    const bytes = interpRefBytes(value, part.unquote);
-    if (!isOneName(bytes)) {
-      return PSEUDO_TEXT;
-    }
-    text += bytes;
-  }
-  return pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
+  const text = namesText(parts, (ref: InterpRef) => interpRefValue(ref, frame, e, ARG_SELECTOR), (value, ref) => isThenable(value)
+    ? (observeRejectedThenable(value), null)
+    : parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value)) ? undefined : interpRefBytes(value, ref.unquote));
+  return text === undefined ? PSEUDO_CAPTURE : text === null ? PSEUDO_TEXT : pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
 }
 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
