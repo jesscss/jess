@@ -187,7 +187,7 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     }
   });
 
-  it.each(['(a:url(b@{x}))', '(var(--q, "@{x}" c))', '(style(--a:@x))', '(a:var(--q, @m[k]))'])('reports the variable %s keeps as text right after the name', async (group) => {
+  it.each(['(a:url(b@{x}))', '(var(--q, "@{x}" c))', '(style(--a:@x))', '(a:var(--q, @m[k]))', '(a:var(--q, "@{x}"and@m[k]))'])('reports the variable %s keeps as text right after the name', async (group) => {
     await expect(render(`${vars}@foo ${group} { c: d }`)).rejects.toMatchObject({ code: 'parse/unresolved-prelude-interpolation' });
   });
 
