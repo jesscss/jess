@@ -255,8 +255,6 @@ import {
   nestedSubjectParent,
   noteUnmatched,
   openDynamicPath,
-  PATH_NESTED,
-  PATH_ROOT,
   PATH_ROOT_GUARD,
   placementProjection,
   recordDynamicExtendFacts,
@@ -267,8 +265,8 @@ import {
   visibleHeaderCore
 } from './extend/dynamic.js';
 import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } from './extend/dynamic.js'; // [extend/selector-interp]
-import { type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { collectInstructionAtoms, documentExtendClass, documentWalkFacts, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
+import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
@@ -4399,6 +4397,12 @@ interface EvalSession extends BindingOrderState {
 
   /** [extend/selector-interp] Where each branch of a resolved copy that expanded came from ({@link SelectorUnits}), by its parsed list. */
   resolvedUnits: Map<SelectorList, SelectorUnits>;
+
+  /**
+   * The interpolated extend targets the pre-pass could not read, which the walk reads
+   * and records where it reaches their rule ({@link recordWalkTargets}).
+   */
+  walkTargets: Set<SelectorList> | null;
 
   /*
    * [property-interp] declarations whose INTERPOLATED name (`${prop}: …` /
@@ -11096,6 +11100,7 @@ function scratchEmit(e: Lane): Emit {
       placeholderLists: e.s.placeholderLists,
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
+      walkTargets: e.s.walkTargets,
       propNames: e.s.propNames,
       scopedFunctionNames: e.s.scopedFunctionNames, // [plugin/P1] preserve the registered-name gate
       lambdaFunctionNames: e.s.lambdaFunctionNames, // [lambda-fn] preserve the user-`@function` gate
@@ -12994,10 +12999,13 @@ function resolveCompoundInterpCopy(comp: CompoundSelector, frame: Frame | null, 
   });
 }
 
+/** Whether text that opens with `code` continues a name it is glued onto. */
+const startsName = (code: number): boolean => isInterpNameByte(code) || code === 0x5C; /* \ */
+
 /**
  * The tokens of a compound once its interpolated simples resolved to `texts` (undefined
  * for a token that is not one). Less interpolation is textual: an interpolation glued
- * straight onto a class or id name (`.c-@{n}`) continues that name, as the parser keeps
+ * straight onto a class, id, placeholder or element name (`.c-@{n}`) continues that name, as the parser keeps
  * `.c-@{n}` one token everywhere but at the head of a statement-position compound
  * (`.a.c-@{n}`), so the resolved text joins the name (`.c-1`) instead of standing as a
  * token of its own (`1`), which no extend target could name. Only text that starts as
@@ -13015,13 +13023,10 @@ function resolvedCompoundTokens(value: readonly SimpleToken[], texts: ReadonlyAr
     }
     const parts = value[i]!.interp?.parts;
     const prev = out[out.length - 1];
-    const next = text.charCodeAt(0);
-    if (prev !== undefined && prev.type === 'SimpleSelector' && prev.interp === null && prev.text !== null
-      && (prev.text.charCodeAt(0) === 0x2E /* . */ || prev.text.charCodeAt(0) === 0x23 /* # */)
-      && parts !== undefined && parts.length > 0 && 'ref' in parts[0]!
-      && (next === 0x2D /* - */ || next === 0x5F /* _ */ || next === 0x5C /* \ */ || next >= 0x80
-        || (next >= 0x30 && next <= 0x39) || ((next | 32) >= 0x61 && (next | 32) <= 0x7A))) {
-      out[out.length - 1] = simpleSelector(prev.text + text);
+    const open = prev?.type === 'SimpleSelector' && prev.interp === null ? prev.text?.charCodeAt(0) : undefined;
+    if (open !== undefined && (open === 0x2E /* . */ || open === 0x23 /* # */ || open === 0x25 /* % */ || startsName(open))
+      && parts !== undefined && parts.length > 0 && 'ref' in parts[0]! && startsName(text.charCodeAt(0))) {
+      out[out.length - 1] = simpleSelector(prev!.text + text);
     } else {
       out.push(simpleSelector(text));
     }
@@ -13240,15 +13245,22 @@ function plannedBranches(c: SelectorBranch, frame: Frame, e: Lane, where: string
     return c;
   }
   try {
-    const lone = loneInterpBranches(c, frame, e);
-    return lone === null
-      ? resolveSelectorBranchInterpCopy(c, frame, e)
-      : settledSelectorSync(lone, termTokens(selectorBranchTerms(c)[0]!)[0]!).map(text => simpleSelector(text));
+    return interpBranches(c, frame, e);
   } catch (error) {
     rejectAsyncSelectorInterp(error, where, [c, ...context], e);
     return c;
   }
 }
+
+/** The branches interpolated branch `c` resolves to in `frame`, or its resolution's error ({@link plannedBranches}). */
+function interpBranches(c: SelectorBranch, frame: Frame, e: Lane): SelectorBranch | SelectorBranch[] {
+  const lone = loneInterpBranches(c, frame, e);
+  return lone === null
+    ? resolveSelectorBranchInterpCopy(c, frame, e)
+    : settledSelectorSync(lone, termTokens(selectorBranchTerms(c)[0]!)[0]!).map(text => simpleSelector(text));
+}
+
+const EXTEND_TARGET = ':extend() target';
 
 /**
  * [extend/selector-interp] The extend engine ({@link computeExtends}) reads each rule
@@ -13308,17 +13320,27 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
         }
       }
 
-      /* The same planner reads extend targets before matching, resolved in this cold pass and lexical frame alongside rule selectors. */
-      for (const inst of st.extendInstructions ?? []) {
-        if (inst.target.selectors.some(selectorBranchHasInterp)) {
-          const context = [inst.target, st];
-          resolvedSelectorBranchesOf(inst.target, inst.target.selectors.map(c => plannedBranches(c, frame, e, 'extend pre-pass :extend() target', context)), e);
-        }
-      }
-
       /* The rule's body is its `&` ({@link parentSelectorBranches}), as the walk's frame is ({@link activateRuleFrame}). */
       const childFrame = makeFrame(frame, st.rules, collectMixins(st.rules), collectDeclIndex(st.rules), null);
       childFrame.outputOf = st;
+
+      /*
+       * The same planner reads extend targets before matching: an inline one is written
+       * beside the rule's selector, a body-form one in the body. One that does not read
+       * here is left to the walk, which reports it if the rule is ever reached.
+       */
+      for (const inst of st.extendInstructions ?? []) {
+        if (hasInterpTarget(inst)) {
+          const context = [inst.target, st];
+          const at = inst.subject ? frame : childFrame;
+          const branches = inst.target.selectors.map(c => plannedBranches(c, at, e, EXTEND_TARGET, context));
+          if (branches.some(branch => !Array.isArray(branch) && selectorBranchHasInterp(branch))) {
+            (e.s.walkTargets ??= new Set()).add(inst.target);
+          } else {
+            resolvedSelectorBranchesOf(inst.target, branches, e);
+          }
+        }
+      }
       resolveSelectorInterpForExtend(st.rules, childFrame, e);
     } else if (st.type === 'AtRuleBlock') {
       /*
@@ -13504,6 +13526,9 @@ function planImportedStaticExtend(
           const extenderPath = inst.subject
             ? [...path, selectorLevel(plannedSelectorList(inst.subject, e))]
             : rulePath;
+          if (e.s.walkTargets?.has(inst.target) === true) {
+            continue;
+          }
           for (const target of selectorLevel(plannedSelectorList(inst.target, e))) {
             overlay.instructions.push({
               target, partial: inst.partial, extenderPath, scope,
@@ -13551,24 +13576,6 @@ function planImportedStaticExtend(
 const NO_AT_RULES: readonly AtRuleBlock[] = [];
 
 /**
- * Whether the rules the import planner plans — the Ruleset and at-rule spine of a
- * sheet — hold an interpolated rule selector. A boolean walk over the memoized
- * per-branch flag; it allocates nothing.
- */
-function bodyHasInterpRule(statements: readonly Statement[]): boolean {
-  for (const statement of statements) {
-    if (statement.type === 'Ruleset') {
-      if (statement.selector.selectors.some(selectorBranchHasInterp) || bodyHasInterpRule(statement.rules)) {
-        return true;
-      }
-    } else if (statement.type === 'AtRuleBlock' && bodyHasInterpRule(statement.rules)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * Whether the import planner's walk reaches an `@import`/`@use`: at document level or
  * inside an at-rule block (where `@import "x" screen;` lands), the same statements
  * {@link planImportedFacts}'s `visit` descends into.
@@ -13582,70 +13589,6 @@ function bodyHasPlannedImport(statements: readonly Statement[]): boolean {
       return true;
     }
   }
-  return false;
-}
-
-/**
- * Whether an imported document carries an `:extend()` anywhere — statically placed or
- * in a placing body. The import-side answer to the root's {@link classifyExtend}
- * (`static || dynamic`): the same statements, a boolean only, and stack-safe.
- */
-function bodyMayPlanExtend(statements: readonly Statement[]): boolean {
-  /*
-   * Imported component bodies can be deeply nested. This admission scan must be
-   * stack-safe and allocation-light: one explicit typed-statement cursor, no
-   * selector IR and no recursive descent.
-   */
-  recordAstExtendProfile?.('astExtend.preflight.bodyAdmissions');
-  const pending: Statement[] = [...statements];
-  while (pending.length) {
-    const statement = pending.pop()!;
-    for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
-      if (held.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of held.rules) {
-        pending.push(child);
-      }
-    }
-    if (statement.type === 'Ruleset') {
-      if (statement.extendInstructions?.length) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else if (statement.type === 'AtRuleBlock') {
-      if (statement.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else {
-      /*
-       * Placing bodies (loops, mixin definitions, control blocks, detached rulesets)
-       * must admit imported extend planning before they execute — an imported mixin
-       * whose body carries `&:extend()` (e.g. Bootstrap's `#make-grid-columns()` grid
-       * columns), or whose definition carries one of its own (ledger X16), arms the
-       * walk-time dynamic recorder the same way a loop does. So does an at-rule block's
-       * own (X19); a detached ruleset's is read above, wherever it is held.
-       */
-      if (walkAppliedExtends(statement) !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
-        for (const child of body) {
-          pending.push(child);
-        }
-      }
-    }
-  }
-  recordAstExtendProfile?.('astExtend.preflight.bodyNoFeatureMisses');
   return false;
 }
 
@@ -14243,6 +14186,7 @@ function createRenderSession(
       placeholderLists: new Set(), // parents no element matches
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
+      walkTargets: null,
       propNames: new Set(), // [property-interp] interpolated-name re-entrancy guard
       scopedFunctionNames: scopedFunctionNames(rootFns), // absent idle ⇒ fn-dispatch walk skipped
       lambdaFunctionNames: new Set(), // [lambda-fn] empty idle ⇒ user-`@function` lookup skipped
@@ -14444,9 +14388,9 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
      * this null and is byte- and cost-identical to the pre-walk path (ledger X12 /
      * EXTEND-SEMANTICS §1a).
      */
-    if (extendClass.dynamic || e.importedWalkPlacement || (extendClass.places && e.extends !== null)) {
+    if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || (extendClass.places && e.extends !== null)) {
       const walkFacts = documentWalkFacts(plannedRoot);
-      const dynamicAtoms = new Set<string>(walkFacts.targetAtoms);
+      const dynamicAtoms = new Set<string>(e.s.walkTargets === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
       for (const atom of planned.imports?.dynamicTargetAtoms ?? []) {
         dynamicAtoms.add(atom);
       }
@@ -14476,6 +14420,8 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
         plannedLevels: false,
         resolvedSelectors: e.s.resolvedSelectors,
         resolvedUnits: e.s.resolvedUnits,
+        targets: new Map(),
+        unread: [],
         walkPlacements: null,
         subjects: [],
         instructions: [],
@@ -15213,20 +15159,57 @@ function isSelfComposed(rule: Ruleset, parent: string[], frame: Frame, e: Emit):
 const EMPTY_SCOPE: number[] = [];
 
 /**
- * [extend/dynamic] Record the extend facts of the innermost open rule, `rule`: its
- * path is the open rules it composed under, its placement the innermost one it lands
+ * [extend/dynamic] Record the extend facts of the innermost open rule, written in `frame`:
+ * its path is the open rules it composed under, its placement the innermost one it lands
  * in. An inline extend narrows to its own branch only on a structured path. `parent`
  * — the subject the rule nests under as a match subject, or false when it is none
  * (the fold could not rewrite its header, so solving it would be wasted work).
+ * `instructions` are the rule's extends to record.
  */
-function recordOpenRule(dyn: DynamicExtendState, rule: Ruleset, frame: Frame, e: Emit, parent: PlanSubject | null | false = null): void {
-  const open = dyn.pathRules.length - 1;
-  const kind = dyn.pathKinds[open]!;
-  recordDynamicExtendFacts(
-    dyn, rule, innermostExtendPlacement(frame, e), e.referenceImportDepth > 0,
-    dynamicPathAt(dyn, open), kind === PATH_ROOT || kind === PATH_ROOT_GUARD || kind === PATH_NESTED, parent,
-    dyn.pathSelectors[open]
-  );
+function recordOpenRule(
+  dyn: DynamicExtendState,
+  frame: Frame,
+  e: Emit,
+  parent: PlanSubject | null | false = null,
+  instructions: readonly ExtendInstruction[] | undefined = dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions
+): void {
+  if (instructions?.some(hasInterpTarget) === true) {
+    const body = activateRuleFrame(dyn.pathRules[dyn.pathRules.length - 1]!, frame, e);
+    for (const inst of instructions) {
+      readWalkTarget(dyn, inst, inst.subject ? frame : body, e);
+    }
+  }
+  recordDynamicExtendFacts(dyn, instructions, innermostExtendPlacement(frame, e), e.referenceImportDepth > 0, parent);
+}
+
+/**
+ * [extend/dynamic] Read `inst`'s target, if it is interpolated, in `frame`, for the
+ * recorder to record next: the reading of a rule header's branches ({@link interpBranches}),
+ * made once for each run of the body that holds the extend. A body-form extend is recorded
+ * before its body runs, so a target that does not read yet may name what the body goes on
+ * to bind (a `$v:`, a variable a called mixin sets): it is read again once the walk is
+ * done ({@link resolveDynamicExtends}), and its error then stands.
+ */
+function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame: Frame, e: Emit): void {
+  if (!hasInterpTarget(inst)) {
+    return;
+  }
+  const read = (): SelectorList => selist(...inst.target.selectors.flatMap(c => selectorBranchHasInterp(c) ? interpBranches(c, frame, e) : c));
+  try {
+    dyn.targets.set(inst.target, read());
+  } catch (error) {
+    rejectAsyncSelectorInterp(error, EXTEND_TARGET, [inst.target], e);
+    dyn.targets.set(inst.target, read);
+  }
+}
+
+/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */
+function recordWalkTargets(dyn: DynamicExtendState, frame: Frame, e: Emit): void {
+  const { walkTargets } = e.s;
+  const late = walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => walkTargets.has(inst.target));
+  if (late !== undefined && late.length > 0) {
+    recordOpenRule(dyn, frame, e, false, late);
+  }
 }
 
 /**
@@ -15411,9 +15394,10 @@ function reachedViaMixinSplice(frame: Frame | null): boolean {
  * walk's current scope, as if the extend were written in that rule's own body (lessc
  * copies the Extend into the caller). A body outside every rule extends nothing. A
  * ruleset called as a mixin brings only its body-form extends; an inline one (with a
- * `subject`) binds to its own selector.
+ * `subject`) binds to its own selector. An interpolated target is read in `frame`, this
+ * run's of the body.
  */
-function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], e: Emit): void {
+function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], frame: Frame, e: Emit): void {
   const open = dyn.pathRules.length - 1;
   if (open < 0 || dyn.pathKinds[open] === PATH_ROOT_GUARD) {
     return;
@@ -15421,6 +15405,7 @@ function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly Exten
   let path: Level[] | undefined;
   for (const inst of instructions) {
     if (inst.subject === undefined) {
+      readWalkTarget(dyn, inst, frame, e);
       recordDynamicInstruction(dyn, inst, path ??= dynamicPathAt(dyn, open), e.referenceImportDepth > 0);
     }
   }
@@ -16001,8 +15986,8 @@ function flattenWithHeader(
       ? hoist ?? flat ?? headerComposed
       : flat ?? headerComposed;
   const recorded = dyn !== null && (!isStatic || viaCall);
-  if (recorded) {
-    recordOpenRule(dyn, rule, frame, e);
+  if (dyn !== null) {
+    (recorded ? recordOpenRule : recordWalkTargets)(dyn, frame, e);
   }
 
   /*
@@ -17577,7 +17562,7 @@ function expandCall(
           calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
-            recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
+            recordBodyExtends(e.dynamicExtend, def.extendInstructions, callFrame, e);
           }
 
           /*
@@ -18106,7 +18091,7 @@ function expandReferenceCall(
     );
     const drBody = valueBlockBody(r.dr);
     if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
     }
 
     /*
@@ -18613,7 +18598,7 @@ function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: Nes
   }
   return forIterations(node, frame, e, (loopFrame) => {
     if (e.dynamicExtend !== null && node.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, node.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, node.extendInstructions, loopFrame, e);
     }
     const bodyTrivia = bodySpan === undefined ? undefined : bodyTriviaReplay(node, e, bodySpan);
     const walked = mapMaybe(
@@ -22238,7 +22223,7 @@ function expandAtRuleBlock(
     const scope = dyn.scope;
     dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
     if (node.extendInstructions !== undefined) {
-      recordBodyExtends(dyn, node.extendInstructions, e);
+      recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
     }
     return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
   }));
@@ -23650,7 +23635,9 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
   block.slot = parent !== false;
   block.leaves = block.slot && (e.compress === true || e.referenceImportDepth > 0 || mayBeTarget(dyn, block.rule!, e.extends)) ? null : undefined;
   if (recorded) {
-    recordOpenRule(dyn, block.rule!, block.frame!, e, parent);
+    recordOpenRule(dyn, block.frame!, e, parent);
+  } else {
+    recordWalkTargets(dyn, block.frame!, e);
   }
   if (recorded && block.slot && at.hoist !== undefined) {
     block.landing = { at: [], depth: [], wrappers: [] };

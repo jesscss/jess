@@ -836,6 +836,25 @@ adjacent/child targets each match their respective combinator form.
   from its written header, as opaque text: at the root it is a target (`.z, .q, .w`),
   and nested under a rule in a mixin body it is not yet a target part by part.
   (See §12 for the interpolated-attribute extend in `extend-selector`.)
+- **Interpolated targets** — `:extend(.q@{v})` and `@extend .q#{$v}` read the target as a
+  rule's selector `.q@{v} {}` is read, with the variables of the place the extend is
+  written, and then match as the same target written out. An inline extend reads the scope
+  its rule is written in; a body-form one reads its body's. An extend in a mixin, loop or
+  detached ruleset reads its target once for each run of the body (`readWalkTarget`), so a
+  mixin called with `b` and then `c` extends `.qb` and `.qc`. One on the root spine, or in
+  a planned import, is read before planning (`resolveSelectorInterpForExtend`); a target
+  that does not read there is left to the walk. The walk records a body's extend before it
+  runs the body, so a target that still does not read (it names a `$v` the rule sets, or a
+  variable a called mixin sets) is read once more when the walk is done. What fails then is
+  the error the same selector gives: an undefined name, or a variable that holds a mixin
+  call. A rule that never runs reports nothing.
+  KNOWN GAPS: a value is held as text, as in a rule's selector, so `@s: ~".p .q"` matches
+  `.p .q` whole and misses it as a part of `.z .p .q`, and a list written as text
+  (`~".a, .b"`) is one selector that matches neither (`selector(.a, .b)` is two). A value
+  no selector may hold (`~"b{"`) matches nothing, and a detached ruleset reads as no text;
+  neither is reported, as a rule's selector does not report it. A `$v` a rule sets before
+  its `@extend` is not read when an outer `$v` is set too: the outer one reads before the
+  body runs.
 
 ### 10a. Placeholders (LANDED)
 

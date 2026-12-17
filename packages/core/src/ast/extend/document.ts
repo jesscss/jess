@@ -11,9 +11,9 @@
  * edited after it is first rendered, so the facts never go stale.
  */
 
-import { isStaticQuoted } from '../nodes.js';
+import { isStaticQuoted, selectorBranchHasInterp } from '../nodes.js';
 import type { AnonymousMixin, CallValue, ExtendInstruction, Ruleset, Statement, StyleImport, Stylesheet } from '../nodes.js';
-import { collectBranchAtoms, selectorLevel } from './ir.js';
+import { ANY_ATOM, collectBranchAtoms, selectorLevel } from './ir.js';
 import { recordAstExtendProfile } from './plan.js';
 
 /** The document's extend surface, classified on the first read and then kept. */
@@ -320,9 +320,100 @@ function collectPlacingSets(st: Statement, staticRules: Set<Ruleset>, targetAtom
   }
 }
 
+/** Whether an extend's target holds an interpolation, so only a frame can say what it names. */
+export const hasInterpTarget = (inst: ExtendInstruction): boolean => inst.target.selectors.some(selectorBranchHasInterp);
+
+/**
+ * Whether the rules the import planner plans — the Ruleset and at-rule spine of a
+ * sheet — hold an interpolated rule selector or extend target. A boolean walk over the
+ * memoized per-branch flag; it allocates nothing.
+ */
+export function bodyHasInterpRule(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    if (statement.type === 'Ruleset') {
+      if (statement.selector.selectors.some(selectorBranchHasInterp)
+        || statement.extendInstructions?.some(hasInterpTarget) === true
+        || bodyHasInterpRule(statement.rules)) {
+        return true;
+      }
+    } else if (statement.type === 'AtRuleBlock' && bodyHasInterpRule(statement.rules)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether an imported document carries an `:extend()` anywhere — statically placed or
+ * in a placing body. The import-side answer to the root's {@link classifyExtend}
+ * (`static || dynamic`): the same statements, a boolean only, and stack-safe.
+ */
+export function bodyMayPlanExtend(statements: readonly Statement[]): boolean {
+  /*
+   * Imported component bodies can be deeply nested. This admission scan must be
+   * stack-safe and allocation-light: one explicit typed-statement cursor, no
+   * selector IR and no recursive descent.
+   */
+  recordAstExtendProfile?.('astExtend.preflight.bodyAdmissions');
+  const pending: Statement[] = [...statements];
+  while (pending.length) {
+    const statement = pending.pop()!;
+    for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
+      if (held.extendInstructions !== undefined) {
+        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
+        return true;
+      }
+      for (const child of held.rules) {
+        pending.push(child);
+      }
+    }
+    if (statement.type === 'Ruleset') {
+      if (statement.extendInstructions?.length) {
+        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
+        return true;
+      }
+      for (const child of statement.rules) {
+        pending.push(child);
+      }
+    } else if (statement.type === 'AtRuleBlock') {
+      if (statement.extendInstructions !== undefined) {
+        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
+        return true;
+      }
+      for (const child of statement.rules) {
+        pending.push(child);
+      }
+    } else {
+      /*
+       * Placing bodies (loops, mixin definitions, control blocks, detached rulesets)
+       * must admit imported extend planning before they execute — an imported mixin
+       * whose body carries `&:extend()` (e.g. Bootstrap's `#make-grid-columns()` grid
+       * columns), or whose definition carries one of its own (ledger X16), arms the
+       * walk-time dynamic recorder the same way a loop does. So does an at-rule block's
+       * own (X19); a detached ruleset's is read above, wherever it is held.
+       */
+      if (walkAppliedExtends(statement) !== undefined) {
+        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
+        return true;
+      }
+      for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
+        for (const child of body) {
+          pending.push(child);
+        }
+      }
+    }
+  }
+  recordAstExtendProfile?.('astExtend.preflight.bodyNoFeatureMisses');
+  return false;
+}
+
 /** Add the selector atoms of every `:extend()` target in `instructions` to `atoms`. */
 export function collectInstructionAtoms(instructions: readonly ExtendInstruction[], atoms: Set<string>): void {
   for (const inst of instructions) {
+    if (hasInterpTarget(inst)) {
+      atoms.add(ANY_ATOM);
+      continue;
+    }
     for (const target of selectorLevel(inst.target)) {
       collectBranchAtoms(target, atoms);
     }

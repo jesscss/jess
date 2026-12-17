@@ -55,7 +55,6 @@
     "quote-scan: if (char === '\"' || char === '\\'') {",
     "comment-scan: const close = source.indexOf('*/', index + 2);",
     "quote-scan: if (char === '\"' || char === '\\'') {",
-    "name-code-point: && (next === 0x2D /* - */ || next === 0x5F /* _ */ || next === 0x5C /* \\ */ || next >= 0x80",
     "import-option-split: if (importHasOption(options, 'inline')) {",
     "import-option-split: const reference = importHasOption(options, 'reference');",
     "import-option-split: if (reference || again || importHasOption(options, 'multiple')) {",
