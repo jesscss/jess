@@ -325,17 +325,17 @@ export function splitExact(raw: Branch[], list: Branch[], reaching: readonly Pla
 }
 
 /**
- * Whether a rule written in the block of `s` may have the specificity of an extender split
- * off `s` ({@link splitExact}), so that which of the two is written last decides. `listOf`
- * is a rule's solved list, whose first `written` branches are `s`'s own, and `childrenOf`
- * the rules written in its block. A specificity nothing reads counts as a tie.
+ * Whether a rule written in the block of `s` may have the specificity of one of `splits`,
+ * the extenders split off `s` ({@link splitExact}), so that which of the two is written last
+ * decides. `listOf` is a rule's solved list, and `childrenOf` the rules written in its
+ * block. A specificity nothing reads counts as a tie.
  */
-export function tiesChild(s: PlanSubject, written: number, listOf: (s: PlanSubject) => readonly Branch[], childrenOf: (s: PlanSubject) => readonly PlanSubject[]): boolean {
+export function tiesChild(s: PlanSubject, splits: readonly Branch[], listOf: (s: PlanSubject) => readonly Branch[], childrenOf: (s: PlanSubject) => readonly PlanSubject[]): boolean {
   const range = (list: readonly Branch[]): [number, number] => {
     const specificities = list.map(b => extendBranchSpecificity(b, false));
     return [Math.min(...specificities), Math.max(...specificities)];
   };
-  const [low, high] = range(listOf(s).slice(written));
+  const [low, high] = range(splits);
   const rules = [...childrenOf(s)];
   for (const rule of rules) {
     const [least, most] = range(listOf(rule));

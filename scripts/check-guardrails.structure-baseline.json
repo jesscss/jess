@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9057
+    "statements": 9045
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -236,9 +236,6 @@
   "packages/core/src/ast/serialize.ts#evalQueryPreludeParts": {
     "statements": 61
   },
-  "packages/core/src/ast/serialize.ts#expandAtRuleBlock": {
-    "params": 6
-  },
   "packages/core/src/ast/serialize.ts#writeCollapsedAtRuleBlock": {
     "params": 6
   },
@@ -256,10 +253,7 @@
     "params": 12
   },
   "packages/core/src/ast/serialize.ts#writeNestedRule": {
-    "statements": 83
-  },
-  "packages/core/src/ast/serialize.ts#writeNestedAtRuleBlock": {
-    "params": 7
+    "statements": 65
   },
   "packages/core/src/ast/traversal.ts#walkValueSlot": {
     "params": 6

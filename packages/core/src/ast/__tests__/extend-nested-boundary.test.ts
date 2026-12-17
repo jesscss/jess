@@ -21,7 +21,7 @@ import { parse as parseLess } from '../../../../syntax/less/less-parser/src/inde
  *   - crossing at 1 level: hoists to root;
  *   - crossing 2 levels deep (Case G): hoists ONE level, preserving the outer wrapper —
  *     it must NOT double-compose that wrapper (`.outer { .outer :is(…) }` was the bug);
- *   - crossing 2 BOUNDARIES (bubble = 2): re-hoists two levels via the serializer queue;
+ *   - crossing 2 BOUNDARIES (bubble = 2): rises out of two levels;
  *   - within-ampersand: the parent carries the extend, the child inherits in place;
  *   - local: substituted in place, no hoist;
  *   - multiple / interior `&`: crosses correctly across a spliced multi-segment parent.
@@ -154,7 +154,7 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     /*
      * `.outer { .mid { & .leaf {c} ; & .other {e} } }`. `.z:extend(.mid .leaf all)` crosses
      * and hoists `.leaf` up to `.outer`; `.other` (unmatched) stays nested under `.mid`,
-     * so the `.mid` wrapper is preserved for it while the crossing sibling lands beside it.
+     * so the `.mid` wrapper is opened for it after the crossing sibling, at whose place it closes.
      */
     const document = () => stylesheet([
       rule('.outer', [rule('.mid', [
@@ -165,14 +165,14 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     ]);
 
     expect(nested(document())).toBe('.outer {\n'
+      + '  .mid .leaf,\n'
+      + '  .z {\n'
+      + '    c: d;\n'
+      + '  }\n'
       + '  .mid {\n'
       + '    & .other {\n'
       + '      e: f;\n'
       + '    }\n'
-      + '  }\n'
-      + '  .mid .leaf,\n'
-      + '  .z {\n'
-      + '    c: d;\n'
       + '  }\n'
       + '}\n');
   });
