@@ -339,9 +339,19 @@ describe('an extender relative to its parent, in nested output', () => {
       }
     });
 
-  it.each([['', ''], ['::after', '::after']])('an extender a chained extend rewrites is placed as one unit: + .c%s', async (pseudo, written) => {
-    const css = await render(`.p { .b { c: 1; } ${extendAll(`+ .c${pseudo}`)} } .e:extend(.c all) {}`, 'less', true);
-    expect(css).toBe(`.p .b,\n.p :is(.p + :is(.c, .e))${written} {\n  c: 1;\n}\n.p + :is(.c, .e)${written} {\n  c: 2;\n}\n`);
+  /** What flat output writes. */
+  const flat: Array<[name: string, source: string, css: string]> = [
+    ['a chained extender is placed as one unit', `.p { .b { c: 1; } ${extendAll('+ .c')} } .e:extend(.c all) {}`,
+      '.p .b,\n.p :is(.p + :is(.c, .e)) {\n  c: 1;\n}\n.p + :is(.c, .e) {\n  c: 2;\n}\n'],
+    ['a chained extender with a pseudo-element', `.p { .b { c: 1; } ${extendAll('+ .c::after')} } .e:extend(.c all) {}`,
+      '.p .b,\n.p :is(.p + :is(.c, .e))::after {\n  c: 1;\n}\n.p + :is(.c, .e)::after {\n  c: 2;\n}\n'],
+    ['a chained extender of a list', '.p { .b, .a { c: 1; } } .x .c:extend(.b all) {} .q .d:extend(.c all) {}',
+      '.p :is(.b, .a),\n.p :is(.x .c),\n.p :is(.x :is(.q .d)) {\n  c: 1;\n}\n'],
+    ['a chained extender of a child target', '.p { > .b { c: 1; } > .q .c:extend(.b all) {} } .a .d:extend(.c all) {}',
+      '.p > .b,\n.p > :is(.p > .q .c),\n.p > :is(.p > .q :is(.a .d)) {\n  c: 1;\n}\n']
+  ];
+  it.each(flat)('flat output: %s', async (_name, source, css) => {
+    expect(await render(source, 'less', true)).toBe(css);
   });
 
   it('keeps an authored selector with more after a pseudo-element', async () => {

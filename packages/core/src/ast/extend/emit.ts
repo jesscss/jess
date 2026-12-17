@@ -821,13 +821,12 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
   return out;
 }
 
-/** A regrouped branch keeps its source's visibility; `bnd` is not carried, since
- * emission reads only text. */
+/** A regrouped branch keeps its source's provenance (`hidden`, `ext`); `bnd` is not
+ * carried, since emission reads only text. */
 function withSegments(b: Branch, segments: SelectorPart[]): Branch {
   const out = mkBranch(segments);
-  if (b.hidden === true) {
-    out.hidden = true;
-  }
+  out.hidden = b.hidden;
+  out.ext = b.ext;
   return out;
 }
 
