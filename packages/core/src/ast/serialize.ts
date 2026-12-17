@@ -23663,11 +23663,11 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
 
 /**
  * A nested rule's own header branches as written ({@link writtenSelectorList}). A rule
- * left with none is noted in {@link EvalSession.placeholderLists}: it
+ * left with none (or `unmatched`) is noted in {@link EvalSession.placeholderLists}: it
  * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
  * at all, while an extended one reaches output through its plan's header.
  */
-function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, frame: Frame, e: Emit): MaybePromise<string[]> {
+function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
   const written = writtenSelectorList(own);
 
   /*
@@ -23678,7 +23678,7 @@ function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, 
    */
   return mapMaybe(
     source === null || source.transparent ? rootStringsNested(written ?? own, frame, e) : ownStrings(written ?? own, frame, e),
-    list => noteUnmatched(list, written === null, e.s.placeholderLists)
+    list => noteUnmatched(list, unmatched || written === null, e.s.placeholderLists)
   );
 }
 
@@ -23719,16 +23719,16 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
    */
   let resolved: SelectorList | null = null;
 
-  /* A plan left no branch (a rule that extends only itself, or an extended placeholder) says nothing of the rule's own selector, which then writes it or drops it. */
+  /* [placeholder] A plan left no branch held only placeholders: a rule keeps every selector of its own that an element can match. */
   const ownMaybe = plan === undefined && e.dynamicExtend !== null
     && rule.selector.selectors.some(selectorBranchHasInterp)
     ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), (copy) => {
         resolved = copy;
-        return nestedOwnStrings(copy ?? rule.selector, at.source, frame, e);
+        return nestedOwnStrings(copy ?? rule.selector, at.source, false, frame, e);
       })
     : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : nestedOwnStrings(rule.selector, at.source, frame, e);
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
   return mapMaybe(ownMaybe, (own) => {
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 

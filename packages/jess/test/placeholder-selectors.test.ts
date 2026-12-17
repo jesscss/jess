@@ -199,6 +199,7 @@ describe('placeholder selectors', () => {
 
       // In a sheet whose extends a mixin places.
       ['@mixin m { @extend .c; } .z { @include m; } .c { x: y; %b { a: b; } }', '.c, .z { x: y; }', '.c, .z { x: y; }'],
+      ['@mixin m { .q { d: 1; } } %b { .c { x: y; .r { @extend %b; } } } @include m;', '.q { d: 1; }', '.q { d: 1; }'],
       ['@mixin m { :is(%ph, .a) .c { d: 1; } } .w { @include m; }', '.w { :is(.a) .c { d: 1; } }', '.w :is(.a) .c { d: 1; }'],
 
       // Two backslashes in a string are no placeholder.
