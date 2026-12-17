@@ -336,7 +336,7 @@ class Rebuild {
     const { edits, stack } = this;
     for (let i = from; i < to; i++) {
       if (this.edited[i] === 0) {
-        this.copy(i, levels, order);
+        this.writeOld(i, levels, order);
         continue;
       }
       const raised = i === self ? undefined : edits.raised.get(i);
@@ -358,14 +358,14 @@ class Rebuild {
         stack.pop();
         i = last;
       } else {
-        this.copy(i, levels, order);
+        this.writeOld(i, levels, order);
       }
       this.place(edits.after.get(i), levels);
     }
   }
 
   /** Write old chunk `i`, unless edit `order` or one before it dropped it. */
-  private copy(i: number, levels: number, order: number): void {
+  private writeOld(i: number, levels: number, order: number): void {
     this.map[i] = this.chunks.length;
     const gone = this.edits.gone[i]!;
     if (gone !== 0 && gone <= order) {
