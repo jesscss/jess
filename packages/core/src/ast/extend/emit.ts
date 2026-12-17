@@ -1339,8 +1339,8 @@ export function computeExtends(
     (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
 
   /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
-  const splitRisen = (s: PlanSubject): { header: Branch[]; splits: string[][] } => {
-    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, hasSurvivingChild(s) ? reachingOf(s) : [], contribMemo);
+  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; splits: string[][] } => {
+    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
     return { header, splits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
   };
   const ahead = (s: PlanSubject, splits: readonly Branch[] = flatBySubject.get(s)!.slice(rawOf(s).length)): boolean =>
@@ -1394,11 +1394,13 @@ export function computeExtends(
        * header, children stay literal-nested. `flatten` still raises it out of the
        * enclosing blocks; `hoistNested` picks the nested emission.
        * An exact extender cannot carry the children, so it SPLITS here too (§7b).
+       * The flat writer reads neither for a collapsed rule; the deferred fold does,
+       * since the walk wrote that rule with its children nested in it.
        */
-      const renest = mode === 'renest' ? splitRisen(s) : null;
-      projectionFor(s).nestedPlan.set(s.rule, renest === null
-        ? { flatten: true, header: [], splits: [], hoistBubble }
-        : { flatten: true, hoistNested: true, header: renest.splits.length === 0 ? hoisted : hoistedHeader(renest.header), splits: renest.splits, ahead: renest.splits.length > 0 && ahead(s), hoistBubble });
+      const { header, splits } = splitRisen(s, mode === 'collapse' ? hasChildSubjects(s) : undefined);
+      projectionFor(s).nestedPlan.set(s.rule, {
+        flatten: true, hoistNested: mode === 'renest', header: splits.length === 0 ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
+      });
       continue;
     }
     const cross = crossOf.get(s);

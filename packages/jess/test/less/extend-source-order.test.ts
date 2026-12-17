@@ -182,6 +182,11 @@ const splitPlace: Row[] = [
     '.w { @media print { .btn { &:hover { a: 1; } color: red; @supports (display: grid) { b: 2; &.lg { color: blue; } } } } } .x .y .z:extend(.w .btn) {}',
     '.w { @media print { .btn { &:hover { a: 1; } color: red; @supports (display: grid) { b: 2; } } } } @media print { .x .y .z { color: red; @supports (display: grid) { b: 2; } } } .w { @media print { .btn { @supports (display: grid) { &.lg { color: blue; } } } } }',
     '@media print { .w .btn:hover { a: 1; } .w .btn, .x .y .z { color: red; } @supports (display: grid) { .w .btn, .x .y .z { b: 2; } .w .btn.lg { color: blue; } } }'
+  ],
+  [
+    '.m() { @layer { &.k { a: 1; } } b: 2; } .card { .btn { p: 1; .head { .m(); } q: 2; } } .link:extend(.btn .head all) {} .my .tab:extend(.card .btn) {}',
+    '.card { .btn { p: 1; } } .my .tab { p: 1; } @layer { .card { .btn .head.k, .link.k { a: 1; } } } .card { .btn .head, .link { b: 2; } .btn { q: 2; } } .my .tab { q: 2; }',
+    '.card .btn, .my .tab { p: 1; } @layer { .card .btn .head.k, .card .link.k { a: 1; } } .card .btn .head, .card .link { b: 2; } .card .btn, .my .tab { q: 2; }'
   ]
 ];
 
@@ -214,17 +219,149 @@ const anonymousLayer: Row[] = [
   ]
 ];
 
+/** A rule raised where something before it was written outside all its blocks stays in the parents the match leaves it. */
+const raisedAfterHoist: Row[] = [
+  [
+    '.states() { &-icon { w: 1; } &:hover { p: 1; } } .card { .head { .btn { .states(); } } } .link:extend(.head .btn all) {}',
+    '.card .head .btn-icon { w: 1; } .card { .head .btn:hover, .link:hover { p: 1; } }',
+    '.card .head .btn-icon { w: 1; } .card .head .btn:hover, .card .link:hover { p: 1; }'
+  ],
+  [
+    '@s: { &-icon { w: 1; } &:hover { p: 1; } }; .card { .head { .btn { @s(); } } } .link:extend(.head .btn all) {}',
+    '.card .head .btn-icon { w: 1; } .card { .head .btn:hover, .link:hover { p: 1; } }',
+    '.card .head .btn-icon { w: 1; } .card .head .btn:hover, .card .link:hover { p: 1; }'
+  ],
+  [
+    '@s: { @layer { x: 1; } &:hover { p: 1; } }; .card { .head { .btn { @s(); } } } .link:extend(.head .btn all) {}',
+    '@layer { .card { .head .btn, .link { x: 1; } } } .card { .head .btn:hover, .link:hover { p: 1; } }',
+    '@layer { .card .head .btn, .card .link { x: 1; } } .card .head .btn:hover, .card .link:hover { p: 1; }'
+  ],
+  [
+    '.card { .head { .btn { each(a b, { &-icon { w: 1; } &:hover { p: @value; } }); } } } .link:extend(.head .btn all) {}',
+    '.card .head .btn-icon { w: 1; } .card { .head .btn:hover, .link:hover { p: a; } } .card .head .btn-icon { w: 1; } .card { .head .btn:hover, .link:hover { p: b; } }',
+    '.card .head .btn-icon { w: 1; } .card .head .btn:hover, .card .link:hover { p: a; } .card .head .btn-icon { w: 1; } .card .head .btn:hover, .card .link:hover { p: b; }'
+  ],
+  [
+    '.card { .head { .btn { each(a, { @layer { x: 1; } &:hover { p: @value; } }); } } } .link:extend(.head .btn all) {}',
+    '@layer { .card { .head .btn, .link { x: 1; } } } .card { .head .btn:hover, .link:hover { p: a; } }',
+    '@layer { .card .head .btn, .card .link { x: 1; } } .card .head .btn:hover, .card .link:hover { p: a; }'
+  ],
+  [
+    '.states() { &-icon { w: 1; } &:hover { p: 1; } } .page { .card { .head { .btn { .states(); } } } } .link:extend(.head .btn all) {}',
+    '.page .card .head .btn-icon { w: 1; } .page { .card { .head .btn:hover, .link:hover { p: 1; } } }',
+    '.page .card .head .btn-icon { w: 1; } .page .card .head .btn:hover, .page .card .link:hover { p: 1; }'
+  ],
+  [
+    '.states() { &.k { a: 1; @layer { .z { c: 3; } } } } .card { .head { .btn { .states(); } } } .link:extend(.head .btn all) {}',
+    '.card { .head .btn.k, .link.k { a: 1; } } @layer { .card { .head .btn.k, .link.k { .z { c: 3; } } } }',
+    '.card .head .btn.k, .card .link.k { a: 1; } @layer { .card .head .btn.k .z, .card .link.k .z { c: 3; } }'
+  ],
+  [
+    '.card { .head { .btn { @layer { .k { c: 3; } } } } } .link:extend(.head .btn all) {} .alt:extend(.head .btn .k all) {}',
+    '@layer { .card { .head .btn .k, .link .k { c: 3; } } }',
+    '@layer { .card .head .btn .k, .card .link .k { c: 3; } }'
+  ],
+  [
+    '.card { .head { .btn { @layer { .k { @layer { .z { d: 1; } } } } } } } .link:extend(.head .btn all) {} .alt:extend(.head .btn .k .z all) {}',
+    '@layer { @layer { .card { .head .btn .k .z, .link .k .z { d: 1; } } } }',
+    '@layer { @layer { .card .head .btn .k .z, .card .link .k .z { d: 1; } } }'
+  ]
+];
+
+/** A name built with `&` in a raised rule keeps every parent it is written in. */
+const nameInRaised: Row[] = [
+  [
+    '.card { .btn { &-icon { w: 1; } } } .link:extend(.card .btn all) {}',
+    '.card .btn-icon { w: 1; }',
+    '.card .btn-icon { w: 1; }'
+  ],
+  [
+    '.card { .btn { p: 1; &__icon { w: 1; &:hover { w: 2; } } p: 2; } } .link:extend(.card .btn all) {}',
+    '.card .btn, .link { p: 1; } .card .btn__icon { w: 1; } .card .btn__icon:hover { w: 2; } .card .btn, .link { p: 2; }',
+    '.card .btn, .link { p: 1; } .card .btn__icon { w: 1; } .card .btn__icon:hover { w: 2; } .card .btn, .link { p: 2; }'
+  ],
+  [
+    '.card { .head { .btn { &-icon { w: 1; } } } } .link:extend(.head .btn all) {}',
+    '.card .head .btn-icon { w: 1; }',
+    '.card .head .btn-icon { w: 1; }'
+  ],
+  [
+    '.card { .head { .btn { &-icon { w: 1; } } } } .link:extend(.card .head .btn all) {}',
+    '.card .head .btn-icon { w: 1; }',
+    '.card .head .btn-icon { w: 1; }'
+  ],
+  [
+    '.m() { &-icon { w: 1; } } .card { .btn { .m(); } } .link:extend(.card .btn all) {}',
+    '.card .btn-icon { w: 1; }',
+    '.card .btn-icon { w: 1; }'
+  ],
+  [
+    '.m() { &-icon { w: 1; } } .card { .head { .btn { .m(); } } } .link:extend(.head .btn all) {}',
+    '.card .head .btn-icon { w: 1; }',
+    '.card .head .btn-icon { w: 1; }'
+  ],
+  [
+    '.m() { .btn { &-icon { w: 1; } } } .card { .m(); } .link:extend(.card .btn all) {}',
+    '.card .btn-icon { w: 1; }',
+    '.card .btn-icon { w: 1; }'
+  ],
+  [
+    '.card, .box { .btn { &-icon { w: 1; } } } .link:extend(.card .btn all) {}',
+    '.card .btn-icon, .box .btn-icon { w: 1; }',
+    '.card .btn-icon, .box .btn-icon { w: 1; }'
+  ],
+  [
+    '.card { .btn { &-icon { w: 1; } } } .link:extend(.card .btn-icon all) {}',
+    '.card .btn-icon, .link { w: 1; }',
+    '.card .btn-icon, .link { w: 1; }'
+  ],
+  [
+    '.card { .btn { p: 1; &-icon { w: 1; } } } .link:extend(.card .btn all, .card .btn-icon all) {}',
+    '.card .btn, .link { p: 1; } .card .btn-icon, .link { w: 1; }',
+    '.card .btn, .link { p: 1; } .card .btn-icon, .link { w: 1; }'
+  ],
+  [
+    '.card { .btn { @media print { &-icon { w: 1; } } } } .link:extend(.card .btn all) {}',
+    '@media print { .card .btn-icon { w: 1; } }',
+    '@media print { .card .btn-icon { w: 1; } }'
+  ]
+];
+
+/** A mixin places an extend in an at-rule of the rule it extends: an exact extender still gets no child rule of it. */
+const placedInOwnAtRule: Row[] = [
+  [
+    '.m() { .tag:extend(.btn) { p: 1; } } .btn { @media print { p: 2; .m(); } p: 3; .icon { p: 4; } } .link:extend(.btn) {}',
+    '.btn { @media print { p: 2; } } .link { @media print { p: 2; } } @media print { .btn .tag { p: 1; } } .btn { p: 3; .icon { p: 4; } } .link { p: 3; }',
+    '@media print { .btn, .link { p: 2; } .btn .tag { p: 1; } } .btn, .link { p: 3; } .btn .icon { p: 4; }'
+  ],
+  [
+    '.m() { .tag:extend(.card .btn) { p: 1; } } .card { .btn { @layer { p: 2; .m(); } p: 3; .icon { p: 4; } } } .link:extend(.card .btn) {}',
+    '@layer { .card .btn { p: 2; } .link { p: 2; } .card .btn .tag { p: 1; } } .card .btn { p: 3; .icon { p: 4; } } .link { p: 3; }',
+    '@layer { .card .btn, .link { p: 2; } .card .btn .tag { p: 1; } } .card .btn, .link { p: 3; } .card .btn .icon { p: 4; }'
+  ],
+  [
+    '.l() { .link:extend(.btn) {} } .l(); .m() { .tag:extend(.btn) { p: 1; } } .btn { @media print { p: 2; .m(); } p: 3; .icon { p: 4; } }',
+    '.btn { @media print { p: 2; } } .link { @media print { p: 2; } } @media print { .btn .tag { p: 1; } } .btn { p: 3; .icon { p: 4; } } .link { p: 3; }',
+    '@media print { .btn, .link { p: 2; } .btn .tag { p: 1; } } .btn, .link { p: 3; } .btn .icon { p: 4; }'
+  ]
+];
+
 const render = (source: string, collapseNesting: boolean, compress = false, extension = '.less'): Promise<string> =>
   new Compiler({ output: { collapseNesting, compress } }).renderString(source, { filePath: `entry${extension}`, extension });
 
 const oneLine = (css: string): string => css.replace(/\s+/g, ' ').trim();
 
 describe('nested output writes a raised rule at its source position', () => {
-  describe.each([['a raised rule', raised], ['a split', split], ['where a split stands', splitPlace], ['an anonymous @layer', anonymousLayer]] as const)('%s', (_name, rows) => {
+  describe.each([['a raised rule', raised], ['a split', split], ['where a split stands', splitPlace], ['an anonymous @layer', anonymousLayer], ['a raised rule after one written outside its blocks', raisedAfterHoist], ['a name built in a raised rule', nameInRaised], ['a rule extended from its own at-rule', placedInOwnAtRule]] as const)('%s', (_name, rows) => {
     it.each(rows)('%s', async (source, nested, flat) => {
       expect(oneLine(await render(source, false))).toBe(nested);
       expect(oneLine(await render(source, true))).toBe(flat);
     });
+  });
+
+  it('a raised rule after an anonymous @layer a mixin places keeps its outer parent', async () => {
+    expect(oneLine(await render('.states() { @layer { x: 1; } &:hover { p: 1; } } .card { .head { .btn { .states(); } } } .link:extend(.head .btn all) {}', false)))
+      .toBe('@layer { .card { .head .btn, .link { x: 1; } } } .card { .head .btn:hover, .link:hover { p: 1; } }');
   });
 
   it('.jess `$extend … !exact` splits off outside the at-rule of the child it follows', async () => {

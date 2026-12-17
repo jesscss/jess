@@ -12,8 +12,9 @@
 
 /**
  * The extent of one part of a block the walk wrote: its first chunk, its body's, the
- * chunk after its close (-1 while open), its indent, and what it holds
- * ({@link DynExtendSlot.leaves}).
+ * chunk after its close (-1 while open), its indent, what it holds
+ * ({@link DynExtendSlot.leaves}), and how many closed rules it stands directly inside
+ * that are not among the blocks around it.
  */
 export interface BlockExtent {
   rule: boolean;
@@ -22,6 +23,7 @@ export interface BlockExtent {
   end: number;
   idt: string;
   leaves: number[] | null | undefined;
+  above: number;
 }
 
 /** How the nested writer writes a block's open and close, so the fold writes what it would. */

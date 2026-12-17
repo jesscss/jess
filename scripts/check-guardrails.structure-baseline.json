@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9045
+    "statements": 9039
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -253,7 +253,7 @@
     "params": 12
   },
   "packages/core/src/ast/serialize.ts#writeNestedRule": {
-    "statements": 65
+    "statements": 64
   },
   "packages/core/src/ast/traversal.ts#walkValueSlot": {
     "params": 6

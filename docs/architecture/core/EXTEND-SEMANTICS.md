@@ -597,6 +597,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   - **trigger A** — a rule (top-level included) one of whose at-rule blocks holds an
     extend, in its own scope, that reaches the rule's declarations written in that
     block (§8). Always `'collapse'`: only the flat writer's bubbled block carries it.
+    Where only the deferred fold learns of that extend, the walk has written the rule with
+    its children nested in it, so an exact extender splits off there too (§7b).
   A flatten whose subject STILL HAS surviving nested children RE-NESTS the corrected
   subtree under its hoisted header (`emit.ts` `'renest'` mode) rather than composing
   the children flat (`'collapse'`, which cascades to descendants). A trigger-P/X
@@ -623,6 +625,11 @@ written on that side. The walk writes it so where the plan is known (`serialize.
 §6.4.2), so it cannot close and open again: in a sheet with extends it is written once, outside
 the rules it is in, with those opened inside it: `.a { @layer { .b {…} .c {…} } }` with
 `.t:extend(.a .b)` gives `@layer { .a .b, .t {…} .a { .c {…} } }`.
+A rule an enclosing one has risen out of is closed there, so it is not opened inside the
+`@layer`, but a rule raised in it still counts it among the levels it rises. A name built
+with `&` in a raised rule is composed against every parent it is written in, as outside an
+extend: `.card { .btn { &-icon {…} } }` with `.link:extend(.card .btn all)` writes
+`.card .btn-icon {…}`.
 
 Known cost: every block around a raised rule is written again, so output grows with depth
 where raised rules alternate with siblings: 200 of them 12 levels deep take a sheet from

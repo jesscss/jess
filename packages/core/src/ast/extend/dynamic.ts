@@ -232,15 +232,16 @@ interface OpenPart {
   readonly body: number;
   readonly idt: string;
   readonly leaves: number[] | null | undefined;
+  readonly above: number;
   extent: BlockExtent | null;
 }
 
 /** The extent of `block`, kept on it once made. */
 export const extentOf = (block: OpenPart): BlockExtent =>
-  block.extent ??= { rule: block.rule !== null, mark: block.mark, body: block.body, end: -1, idt: block.idt, leaves: undefined };
+  block.extent ??= { rule: block.rule !== null, mark: block.mark, body: block.body, end: -1, idt: block.idt, leaves: undefined, above: block.above };
 
 /** The extents of the block at `index`, just closed at chunk `end`, and of the blocks it is written in, outermost first. */
-export function blockExtents(open: readonly OpenPart[], index: number, end: number): BlockExtent[] {
+function blockExtents(open: readonly OpenPart[], index: number, end: number): BlockExtent[] {
   const extents: BlockExtent[] = [];
   for (let i = 0; i <= index; i++) {
     extents.push(extentOf(open[i]!));
@@ -248,6 +249,66 @@ export function blockExtents(open: readonly OpenPart[], index: number, end: numb
   extents[index]!.end = end;
   extents[index]!.leaves = open[index]!.leaves;
   return extents;
+}
+
+/** The render state {@link extentsAt} reads. */
+interface WalkState {
+  readonly openBlocks: readonly OpenPart[] | null;
+  readonly dynamicExtend: DynamicExtendState | null;
+  readonly referenceImportDepth: number;
+  readonly s: { readonly placeholderLists: ReadonlySet<readonly string[]> };
+}
+
+/** A block whose part closes, and the plan its rule is written under. */
+interface ClosingPart {
+  readonly index: number;
+  readonly slot: boolean;
+  readonly tracked: boolean;
+  readonly own: readonly string[] | null;
+  readonly plan: NestedRulePlan | undefined;
+}
+
+/**
+ * The extents of `block`, whose part ends at `end`, and of the blocks it is written in,
+ * where the fold may restructure it; else null. Read as the part closes: a rule written
+ * next may close the blocks around it, too, and open them again, as later parts.
+ */
+export function extentsAt(block: ClosingPart, end: number, e: WalkState): BlockExtent[] | null {
+  return block.slot && (e.dynamicExtend === null ? splitsOff(block.plan) : block.tracked || e.referenceImportDepth > 0 || isUnmatched(block.own, e.s.placeholderLists))
+    ? blockExtents(e.openBlocks!, block.index, end)
+    : null;
+}
+
+/**
+ * The first `count` blocks of `open` that a rule written outside the `bubble` innermost
+ * rule blocks closes, outermost first, from a rule block on. One already closed, for a
+ * rule this one is written in, is not among them.
+ */
+export function blocksToClose<B extends OpenPart & { closed: boolean }>(open: readonly B[], count: number, bubble: number): B[] {
+  let first = count;
+  for (let left = bubble; first > 0 && left > 0;) {
+    const block = open[--first]!;
+    if (block.rule !== null) {
+      left -= 1 + block.above;
+    }
+  }
+  const blocks: B[] = [];
+  for (; first < count; first++) {
+    const block = open[first]!;
+    if (!block.closed && (blocks.length > 0 || block.rule !== null)) {
+      blocks.push(block);
+    }
+  }
+  return blocks;
+}
+
+/** How many closed rules the rule block at `index` stands directly inside, up to the block at `outer`: one opened again in an anonymous `@layer` has no block for them there. */
+export function closedAbove(open: readonly OpenPart[], outer: number, index: number): number {
+  let above = open[index]!.above;
+  for (let i = outer + 1; i < index; i++) {
+    above += open[i]!.rule === null ? 0 : 1 + open[i]!.above;
+  }
+  return above;
 }
 
 /** The fold's output, with the extends it was re-solved with. */
@@ -293,14 +354,21 @@ function mayEmpty(edits: Edits, block: BlockExtent): void {
   }
 }
 
-/** The first chunk of the outermost of the `bubble` innermost rule blocks `slot` is written in: where it rises out from. */
-function risesFrom(within: readonly BlockExtent[], bubble: number): number {
-  let from = within[within.length - 1]!.mark;
-  let left = bubble;
+/**
+ * The first chunk of the outermost of the `bubble` innermost rule blocks of `slot` that is
+ * around it: where it rises out from. One closed before it ({@link isAround}) counts
+ * as one it has left already; its first chunk is before blocks that are opened again since.
+ */
+function risesFrom(slot: DynExtendSlot, bubble: number): number {
+  const within = slot.within!;
+  const own = within[within.length - 1]!;
+  let from = own.mark;
+  let left = bubble - own.above;
   for (let k = within.length - 2; k >= 0 && left > 0; k--) {
-    if (within[k]!.rule) {
-      from = within[k]!.mark;
-      left--;
+    const block = within[k]!;
+    if (block.rule) {
+      from = isAround(block, slot) ? block.mark : from;
+      left -= 1 + block.above;
     }
   }
   return from;
@@ -346,7 +414,7 @@ export function restructureNestedSlots(out: FoldOutput, slots: readonly DynExten
     }
     const last = !slot.part || parts.get(slot.first)!.at(-1) === slot;
     if (plan?.flatten === true && slot.walked?.flatten !== true && slot.tracked) {
-      const header = visibleHeaderCore(slot.rule, plan.hoistNested ? plan.header : projection!.hoistHeader.get(slot.rule) ?? [], projection, slot.hiddenRef);
+      const header = visibleHeaderCore(slot.rule, plan.header, projection, slot.hiddenRef);
       raise(fold, slot, header, plan.hoistBubble ?? 1);
       if (header === null) {
         continue;
@@ -382,7 +450,7 @@ function raise(fold: Fold, slot: DynExtendSlot, header: string[] | null, bubble:
   }
   markCut(edits, slot);
   edits.header.set(slot.chunkIndex, fold.writer.selectors(header, slot.indent));
-  edits.raised.set(slot.mark, { from: risesFrom(slot.within!, bubble), depth: depthOf(fold, slot), to, order: edits.order });
+  edits.raised.set(slot.mark, { from: risesFrom(slot, bubble), depth: depthOf(fold, slot), to, order: edits.order });
 }
 
 /** The depth the block of `slot` was written at. */
@@ -454,7 +522,7 @@ function atRulesMayEmpty(edits: Edits, leaves: readonly number[], idt: string, i
       bodies.push(leaves[k + 1]!);
     } else if (leaves[k + 2] === AT_RULE_CLOSE) {
       const body = bodies.pop()!;
-      mayEmpty(edits, { rule: false, mark: leaves[k]!, body, end: leaves[k + 1]!, idt: idt + indent.repeat(bodies.length), leaves: undefined });
+      mayEmpty(edits, { rule: false, mark: leaves[k]!, body, end: leaves[k + 1]!, idt: idt + indent.repeat(bodies.length), leaves: undefined, above: 0 });
     }
   }
 }
@@ -535,7 +603,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
   parts.forEach(slot => editsAt(fold, slot));
   atRulesMayEmpty(edits, leaves, writer.indent.repeat(depth + 1), writer.indent);
   const met = new SplitItems(out);
-  const flush = (at: Edits['after'], chunk: number, { within, mark }: DynExtendSlot): void => {
+  const flush = (at: Edits['after'], chunk: number, of: DynExtendSlot): void => {
     const items = met.take();
     if (items.length === 0) {
       return;
@@ -544,7 +612,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
       markCut(edits, last);
     }
     for (const header of splits) {
-      insertAt(at, chunk, { from: risesFrom(within!, bubble), own: mark, depth, write: to => splitBlock(writer, header, items, depth, to) });
+      insertAt(at, chunk, { from: risesFrom(of, bubble), own: of.mark, depth, write: to => splitBlock(writer, header, items, depth, to) });
     }
   };
   let part = 0;

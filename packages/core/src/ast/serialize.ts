@@ -257,9 +257,11 @@ import {
   ownSharesAtom,
   nestedSubjectParent,
   noteUnmatched,
-  blockExtents,
+  blocksToClose,
   closeAtRule,
+  closedAbove,
   extentOf,
+  extentsAt,
   openAtRule,
   openDynamicPath,
   PATH_ROOT_GUARD,
@@ -15457,7 +15459,7 @@ function recordDynExtendSlot(e: Emit, rule: Ruleset, frame: Frame, emitted: stri
  * plan splits an extender off it. The deferred rewrite
  * recomposes it from the re-solved own-local `nestedPlan` header, and restructures it
  * ({@link restructureNestedSlots}) from the blocks `block` is written in. */
-function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, part: boolean): void {
+function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, part: boolean, within: BlockExtent[] | null): void {
   const dyn = e.dynamicExtend;
   if (!block.slot || block.headerChunk < 0 || (dyn === null && !splitsOff(block.plan))) {
     return;
@@ -15477,7 +15479,7 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, 
     nested: true,
     mark: block.mark,
     leaves: block.leaves,
-    within: reserved || dyn === null || block.tracked ? blockExtents(e.openBlocks!, block.index, blockEnd) : null,
+    within,
     tracked: block.tracked,
     walked: block.plan,
     part,
@@ -15738,6 +15740,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
         /* Written nested where it lands, under no rule. */
         const landing = nestedPlacement(null, frame);
         landing.important = at.important;
+        landing.risenFrom = source;
         return expandRule(rule, frame, landing, e);
       });
     }
@@ -15751,7 +15754,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
-          return emitTransparentShells(shells, { parent: source, selector: rule.selector, frame, transparent: (source === null || source.transparent) && isLoneAmpersandList(rule.selector) }, frame, e, at.important);
+          return emitTransparentShells(shells, headerSource(rule, rule.selector, frame, at), frame, e, at.important);
         }
 
         /*
@@ -16563,6 +16566,9 @@ interface Placement {
    */
   readonly nested: boolean;
   readonly source: NestedHeaderSource | null;
+
+  /** For a raised rule, written nested under no rule (`source` null): the header it was written under, which a name built on it is composed against. */
+  readonly risenFrom: NestedHeaderSource | null;
   readonly sharedLeaves: NestedLeafBuffer | undefined;
   readonly owner: object | undefined;
 }
@@ -16598,6 +16604,7 @@ function makePlacement(
     bodyTrivia: undefined,
     nested: false,
     source: null,
+    risenFrom: null,
     sharedLeaves: undefined,
     owner: undefined
   };
@@ -22253,7 +22260,7 @@ function expandAtRuleBlock(
         activateBodyDependencies(node.rules, bodyFrame, e),
         () => walkBody(node.rules, bodyFrame, body, e)
       );
-      const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e, Infinity).filter(block => block.rule !== null) : [];
+      const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e.openBlocks ?? [], e.openCount, Infinity).filter(block => block.rule !== null) : [];
       return rules.length === 0
         ? nestedAtRuleShell(node, prelude, e, write)
         : riseOut(e, Infinity, () => nestedAtRuleShell(node, prelude, e, () => insideRules(rules, 0, e, write)));
@@ -23162,6 +23169,9 @@ interface OpenBlock {
   /** A rule that rises out of it is being written: the block is closed, to be opened again after. */
   closed: boolean;
 
+  /** For a rule opened again in an anonymous `@layer` ({@link insideRules}): how many closed rules it stands directly inside, which are not opened there. */
+  above: number;
+
   /** The plan the block is written under. */
   plan: NestedRulePlan | undefined;
 
@@ -23190,7 +23200,7 @@ function openBlock(
   const pool = e.openBlocks ??= [];
   let block = pool[e.openCount];
   if (block === undefined) {
-    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, plan: undefined, tracked: false, extent: null };
+    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, above: 0, plan: undefined, tracked: false, extent: null };
     pool.push(block);
   } else {
     block.atRule = atRule;
@@ -23210,6 +23220,7 @@ function openBlock(
     block.leaves = undefined;
     block.opened = -1;
     block.closed = false;
+    block.above = 0;
     block.plan = undefined;
     block.tracked = false;
     block.extent = null;
@@ -23286,7 +23297,7 @@ function reopenBlock(block: OpenBlock, e: Emit): void {
  * left with nothing in it is dropped; when the rule writes nothing, the blocks stay whole.
  */
 function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): MaybePromise<void> {
-  const blocks = blocksToClose(e, bubble);
+  const blocks = blocksToClose(e.openBlocks ?? [], e.openCount, bubble);
   if (blocks.length === 0) {
     const from = e.chunks.length;
     return mapMaybe(write(), () => recordRisen(e.openBlocks, e.openCount, e.openCount, from, e.chunks.length));
@@ -23302,9 +23313,11 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
   const closesFrom = e.chunks.length;
   const posFrom = e.positions ? e.positions.length : 0;
   const ends: number[] = [];
+  const extents: Array<BlockExtent[] | null> = [];
   for (let i = top - 1; i >= 0; i--) {
     semi = Math.max(semi, emitBlockClose(e, blocks[i]!.idt));
     ends[i] = e.chunks.length;
+    extents[i] = extentsAt(blocks[i]!, e.chunks.length, e);
   }
   const closed = e.chunks.length;
   e.depth = blocks[0]!.depth;
@@ -23330,7 +23343,7 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
       const block = blocks[i]!;
       closeAtRule(block, ends[i] ?? block.body);
       if (i < top) {
-        endPart(block, ends[i]!, true, e);
+        endPart(block, ends[i]!, true, e, extents[i]);
       }
     }
     recordRisen(e.openBlocks, blocks[0]!.index, e.openCount, closed, e.chunks.length);
@@ -23340,30 +23353,6 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
     }
     e.depth = depth;
   });
-}
-
-/**
- * The open blocks a rule written outside the `bubble` innermost rule blocks closes,
- * outermost first, from a rule block on. One already closed, for a rule this one is
- * written in, is not among them.
- */
-function blocksToClose(e: Emit, bubble: number): OpenBlock[] {
-  const open = e.openBlocks!;
-  const count = e.openCount;
-  let first = count;
-  for (let left = bubble; first > 0 && left > 0;) {
-    if (open[--first]!.rule !== null) {
-      left--;
-    }
-  }
-  const blocks: OpenBlock[] = [];
-  for (; first < count; first++) {
-    const block = open[first]!;
-    if (!block.closed && (blocks.length > 0 || block.rule !== null)) {
-      blocks.push(block);
-    }
-  }
-  return blocks;
 }
 
 /** Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds nothing. */
@@ -23396,6 +23385,7 @@ function insideRules(rules: readonly OpenBlock[], index: number, e: Emit, body: 
   }
   const of = rules[index]!;
   const block = openBlock(e, null, '', '', of.rule, of.frame, of.own, of.slot, of.split, -1, 0, -1);
+  block.above = closedAbove(e.openBlocks!, rules[index - 1]?.index ?? of.index, of.index);
   block.plan = of.plan;
   block.tracked = of.tracked;
   block.leaves = of.leaves === undefined ? undefined : null;
@@ -23419,7 +23409,7 @@ function insideRules(rules: readonly OpenBlock[], index: number, e: Emit, body: 
  * written in; and for a rule, as a target slot, and in the block it is written in, which
  * a rule rising out of both may have closed.
  */
-function endPart(block: OpenBlock, end: number, part: boolean, e: Emit): void {
+function endPart(block: OpenBlock, end: number, part: boolean, e: Emit, within: BlockExtent[] | null = extentsAt(block, end, e)): void {
   if (block.split !== null) {
     block.split.end = end;
   }
@@ -23427,7 +23417,7 @@ function endPart(block: OpenBlock, end: number, part: boolean, e: Emit): void {
     block.extent.end = end;
     block.extent.leaves = block.leaves;
   }
-  recordNestedDynExtendSlot(e, block, end, part);
+  recordNestedDynExtendSlot(e, block, end, part, within);
   const host = block.index > 0 && block.rule !== null ? e.openBlocks![block.index - 1]! : undefined;
   if (host?.closed === false) {
     recordLeaf(host, block.mark, end, CHILD_RULE);
@@ -23713,6 +23703,12 @@ function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, 
   );
 }
 
+/** The header the body of `rule`, placed at `at`, is written under: `selector`, its own, in the one around it or, for a raised rule, the one it was written under. */
+function headerSource(rule: Ruleset, selector: SelectorList, frame: Frame, at: Placement): NestedHeaderSource {
+  const parent = at.source ?? at.risenFrom;
+  return { parent, selector, frame, transparent: (parent === null || parent.transparent) && isLoneAmpersandList(rule.selector) };
+}
+
 /**
  * Write `rule` through the authored-nesting projection at `at`, under its extend
  * `plan` (undefined when the rule has none at this placement).
@@ -23815,14 +23811,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
     }
     const reserved = trackForFold(e, block, at, depth, recorded);
     const childFrame = activateRuleFrame(rule, frame, e);
-    const childSource: NestedHeaderSource = {
-      parent: at.source,
-      selector: resolved ?? rule.selector,
-      frame,
-      transparent: (at.source === null || at.source.transparent) && isLoneAmpersandList(rule.selector)
-    };
-
-    const inner = nestedPlacement(childSource, childFrame);
+    const inner = nestedPlacement(headerSource(rule, resolved ?? rule.selector, frame, at), childFrame);
     inner.important = at.important;
     inner.owner = rule;
     e.depth++;
