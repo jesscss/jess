@@ -669,6 +669,19 @@ export function mergeCompoundsToIs(a: Compound, b: Compound, allowNoSuffix: bool
   return { value: [isGroup, ...suffixTokens] };
 }
 
+/** [import:reference] `list`, its branches marked {@link Branch.hidden} where `hidden`. */
+export function markHidden(list: Branch[], hidden: boolean): Branch[] {
+  for (const b of hidden ? list : []) {
+    b.hidden = true;
+  }
+  return list;
+}
+
+/** [import:reference] The branches of `list` that are not {@link Branch.hidden}; `list` itself where none is. */
+export function visibleOnly(list: Branch[]): Branch[] {
+  return list.some(b => b.hidden === true) ? list.filter(b => b.hidden !== true) : list;
+}
+
 /** [&-boundary] The nearest ancestor hop an origin of {@link Branch.bnd} names; 0 is the rule itself. */
 export const nearBnd = (origin: number): number => origin & 0xffff;
 

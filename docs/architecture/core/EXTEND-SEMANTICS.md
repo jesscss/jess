@@ -974,6 +974,11 @@ EXTENDER's selector only — the referenced target header never surfaces on its 
 // `.target` never appears in output
 ```
 
+Declarations in an at-rule written in the target are the target's (§8), so the extender
+takes them too: `.target { @media print { color: red; } }` gives
+`@media print { .ext { color: red; } }`. The target's own declarations in an at-rule stay
+hidden where only a rule inside it is extended.
+
 Hiding follows the import placement, not the rule. Each `(reference)` or `(multiple)`
 import is its own placement of the sheet's rules, so an extend inside one `@media` block
 reaches only that block's copy — a `(reference)` import inside a sheet imported

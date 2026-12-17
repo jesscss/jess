@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9039
+    "statements": 9011
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -163,7 +163,7 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#foldDynamicExtends": {
-    "statements": 60
+    "statements": 50
   },
   "packages/core/src/ast/serialize.ts#flattenResolved": {
     "params": 7
@@ -240,14 +240,14 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#emitAtRuleBody": {
-    "statements": 76
+    "statements": 73
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody": {
-    "statements": 283,
+    "statements": 267,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody.run": {
-    "statements": 227
+    "statements": 210
   },
   "packages/core/src/ast/serialize.ts#openBlock": {
     "params": 12

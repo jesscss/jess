@@ -89,38 +89,74 @@ export function visibleHeaderCore(
 }
 
 /**
+ * [import:reference] A hidden at-rule written only as a reserved container goes with its
+ * reserved rules when none of them was revealed. Slots are recorded in emission order, so
+ * the `revealed` chunks ascend and each container binary-searches them.
+ */
+export function blankUnrevealed(dyn: DynamicExtendState, revealed: readonly number[] | null, chunks: string[]): void {
+  for (let c = 0; c < dyn.containerStarts.length; c++) {
+    const start = dyn.containerStarts[c]!;
+    const end = dyn.containerEnds[c]!;
+    let lo = 0;
+    let hi = revealed?.length ?? 0;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (revealed![mid]! < start) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (revealed === null || lo === revealed.length || revealed[lo]! >= end) {
+      for (let i = start; i < end; i++) {
+        chunks[i] = '';
+      }
+    }
+  }
+}
+
+/** The part of the writer's state that says which hidden `(reference)` rules write their declarations. */
+interface ShownRules { referenceImportDepth: number; shownContexts: Map<readonly string[], number> | null }
+
+/** The context of an at-rule written as a declaration of its rule (`@starting-style`): its body takes no selector. */
+export const LEAF_OF_RULE: string[] = [];
+
+/** [import:reference] `ctx`, the context a hidden rule's body composes under, noted as that of a rule the walk writes (`shown`) or only walks for a rule in it. */
+export function noteShown(ctx: string[] | null, shown: boolean, e: ShownRules): string[] | null {
+  if (e.referenceImportDepth > 0 && ctx !== null) {
+    (e.shownContexts ??= new Map()).set(ctx, shown ? e.referenceImportDepth : 0);
+  }
+  return ctx;
+}
+
+/**
+ * [import:reference] Whether an at-rule body in the rule of context `ctx` writes that
+ * rule's declarations: outside a `(reference)` sheet, or in a hidden rule the walk writes
+ * (`.h { @media print { p: 1; } }` with a visible `.y:extend(.h)`). A hidden rule walked
+ * only for a rule in it, and the root of a sheet imported in a rule, write none.
+ */
+export function writesOwn(ctx: readonly string[] | null, e: ShownRules): boolean {
+  return e.referenceImportDepth === 0
+    || (ctx !== null && (ctx === LEAF_OF_RULE || e.shownContexts?.get(ctx) === e.referenceImportDepth));
+}
+
+/**
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
  * the block out of the ones it crosses (a placeholder rule's has no header to keep). A block the walk
- * already wrote there takes the new header. A hidden rule's
- * mask ({@link ExtendResults.hiddenByRule}) lines up with its flat header; where the
- * nested header lines up with it too it is read branch by branch, and where an exact
- * extender split off left the nested header shorter, the rule's own branches — the ones
- * the walk wrote — are dropped by text.
+ * already wrote there takes the new header. The plan's header holds no hidden branch.
  */
 export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot): string[] | null {
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
   if (plan?.hoistNested && slot.walked?.hoistNested && plan.hoistBubble === slot.walked.hoistBubble) {
-    return visibleHeaderCore(slot.rule, plan.header, projection, slot.hiddenRef);
+    return writtenHeader(plan.header);
   }
   if (plan === undefined || plan.flatten) {
     return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
-  if (!slot.hiddenRef) {
-    return writtenHeader(plan.header);
-  }
-  const mask = projection!.hiddenByRule.get(slot.rule);
-  if (mask === undefined || !mask.includes(false)) {
-    return null;
-  }
-  if (mask.length === plan.header.length) {
-    return visibleHeaderCore(slot.rule, plan.header, projection, true);
-  }
-  const own = new Set(slot.emitted);
-  const shown = plan.header.filter(branch => !own.has(branch));
-  return writtenHeader(shown);
+  return slot.hiddenRef && projection!.hiddenByRule.get(slot.rule)?.includes(false) !== true ? null : writtenHeader(plan.header);
 }
 
 /**
@@ -414,10 +450,14 @@ export function restructureNestedSlots(out: FoldOutput, slots: readonly DynExten
     }
     const last = !slot.part || parts.get(slot.first)!.at(-1) === slot;
     if (plan?.flatten === true && slot.walked?.flatten !== true && slot.tracked) {
-      const header = visibleHeaderCore(slot.rule, plan.header, projection, slot.hiddenRef);
-      raise(fold, slot, header, plan.hoistBubble ?? 1);
-      if (header === null) {
-        continue;
+      const header = writtenHeader(plan.header);
+      if (header === null && slot.hiddenRef) {
+        hide(fold, slot, last);
+      } else {
+        raise(fold, slot, header, plan.hoistBubble ?? 1);
+        if (header === null) {
+          continue;
+        }
       }
     } else if (shown === null || (slot.hiddenRef && plan?.flatten === true)) {
       hide(fold, slot, last);
@@ -472,7 +512,7 @@ function revealedHidden(ext: ExtendResults | null, slots: readonly DynExtendSlot
       continue;
     }
     const visible = plan.flatten
-      ? visibleHeaderCore(slot.rule, plan.hoistNested ? plan.header : projection!.hoistHeader.get(slot.rule) ?? [], projection, true) !== null
+      ? plan.header.length > 0
       : underShown(slot, shown) || nestedSlotHeader(ext, slot) !== null;
     if (visible) {
       shown.add(slot.mark);
