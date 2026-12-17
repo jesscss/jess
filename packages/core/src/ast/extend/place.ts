@@ -173,7 +173,7 @@ export function holdSpecificity(list: Branch[], alone: Branch[], compoundOnly: b
   if (written.length === 0 || heaviest(written) >= specificity) {
     return;
   }
-  const same = alone.findIndex(arm => extendBranchSpecificity(arm, compoundOnly) === specificity);
+  const same = alone.findIndex(arm => extendBranchSpecificity(arm, compoundOnly) === specificity && writtenMember(arm) !== null);
   const at = same >= 0 ? same : alone.findIndex(arm => arm.weight === specificity && writtenMember(arm) !== null);
   if (at >= 0 && !irEndsWithPseudoElement(alone[at]!)) {
     list.splice(place, 0, ...alone.splice(at, 1));

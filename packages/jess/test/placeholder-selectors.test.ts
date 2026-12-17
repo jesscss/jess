@@ -228,6 +228,12 @@ describe('placeholder selectors', () => {
       [':is(h3, %a) .k { x: y; } .p #b { @extend h3; } .r .s { @extend %a; }', ':is(h3, .r .s) .k, .p #b .k { x: y; }', ':is(h3, .r .s) .k, .p #b .k { x: y; }'],
       [':is(b%a, .c u%a, .d) .k { x: y; } u.e.f { @extend %a; } b.g { @extend %a; }', ':is(.c u.e.f, .d) .k, b.g .k { x: y; }', ':is(.c u.e.f, .d) .k, b.g .k { x: y; }'],
 
+      // Nor does one that needs a placeholder itself.
+      [':is(button%base, .link) .ic { color: blue; } button%primary { @extend %base; } .nav .ok { @extend %base; } .link .ic { color: gray; }', ':is(.nav button.ok, .link) .ic { color: blue; } .link .ic { color: gray; }', ':is(.nav button.ok, .link) .ic { color: blue; } .link .ic { color: gray; }'],
+      ['button%base, .link { .ic { color: blue; } } button%primary { @extend %base; } .nav .ok { @extend %base; } .link .ic { color: gray; }', '.nav button.ok, .link { .ic { color: blue; } } .link .ic { color: gray; }', ':is(.nav button.ok, .link) .ic { color: blue; } .link .ic { color: gray; }'],
+      ['button%base, .link { .ic { color: blue; } } .nav .ok { @extend %base; } button%primary { @extend %base; } .link .ic { color: gray; }', '.nav button.ok, .link { .ic { color: blue; } } .link .ic { color: gray; }', ':is(.nav button.ok, .link) .ic { color: blue; } .link .ic { color: gray; }'],
+      ['button%base, .link { .ic { color: blue; } } button%primary { @extend %base; } .toolbar .save { @extend %primary; } .link .ic { color: gray; }', '.toolbar button.save, .link { .ic { color: blue; } } .link .ic { color: gray; }', ':is(.toolbar button.save, .link) .ic { color: blue; } .link .ic { color: gray; }'],
+
       // The same for the list a parent selector is in flat output, as `&` reads it in nested output.
       ['button%btn, .link { .ic { color: blue; } } button.primary { @extend %btn; } .link .ic { color: gray; }', 'button.primary, .link { .ic { color: blue; } } .link .ic { color: gray; }', ':is(button.primary, .link) .ic { color: blue; } .link .ic { color: gray; }'],
       ['.nav :is(a%link, .btn) { color: blue; } a.ext { @extend %link; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }'],

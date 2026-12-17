@@ -849,8 +849,11 @@ written, in either output mode:
   less what needs the class (ledger X3): `:is(%p.c, .d)` extended by `.x` is
   `:is(.x.c, .d)`.
 - The other arms of an `:is()` keep the specificity the placeholder gives the list. Where no
-  arm left in it has that specificity, one extender takes the placeholder's place: the first
-  that has it, or else the placeholder's first, as in nested output. The rest stand alone.
+  arm left in it has that specificity, one extender takes the placeholder's place. Where the
+  `:is()` opens its selector, that is the first extender with that specificity; elsewhere, the
+  first that is also a single compound. Where there is none, it is the placeholder's first, as
+  in nested output: `.nav :is(.card a%p, .b)` extended by `.p .q .t` and then `a.u` is
+  `.nav :is(.card a:is(.p .q .t), .b), .nav .card a.u`. The rest stand alone.
   `:is(u%p, u)` extended by `u` and `.c`, in any order, is `:is(u.c, u), u`;
   `:is(%p.c, .d)` extended by `.x .y` is `:is(.x .y.c, .d)`; and
   `button%p, .link { .ic {} }` extended by `button.primary` is
