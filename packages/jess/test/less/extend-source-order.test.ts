@@ -121,6 +121,70 @@ const split: Row[] = [
   ]
 ];
 
+/** A split stands in the blocks and at-rules its rule does: not in a child that follows it, and not in an at-rule the child alone is in. */
+const splitPlace: Row[] = [
+  [
+    '.card { &:hover { o: 1; } color: red; .body { .item { .icon { w: 1; } } } } .side .panel:extend(.card) {} .glyph:extend(.item .icon all) {}',
+    '.card { &:hover { o: 1; } color: red; } .side .panel { color: red; } .card { .body { .item .icon, .glyph { w: 1; } } }',
+    '.card:hover { o: 1; } .card, .side .panel { color: red; } .card .body .item .icon, .card .body .glyph { w: 1; }'
+  ],
+  [
+    '.card { &:hover { o: 1; } color: red; .body { .item { .icon { w: 1; } } } } .side .panel:extend(.card) {} .m() { .glyph:extend(.item .icon all) {} } .m();',
+    '.card { &:hover { o: 1; } color: red; } .side .panel { color: red; } .card { .body { .item .icon, .glyph { w: 1; } } }',
+    '.card:hover { o: 1; } .card, .side .panel { color: red; } .card .body .item .icon, .card .body .glyph { w: 1; }'
+  ],
+  [
+    '.card { &:hover { o: 1; } color: red; .body { .item { .icon { w: 1; } } } } .m() { .side .panel:extend(.card) {} } .m(); .glyph:extend(.item .icon all) {}',
+    '.card { &:hover { o: 1; } color: red; } .side .panel { color: red; } .card { .body { .item .icon, .glyph { w: 1; } } }',
+    '.card:hover { o: 1; } .card, .side .panel { color: red; } .card .body .item .icon, .card .body .glyph { w: 1; }'
+  ],
+  [
+    '.nav { .item { color: red; @layer { pad: 1; .icon { p: 1; } } } .link { &:extend(.nav .item); } } .menu:extend(.nav .item) {}',
+    '.nav { .item { color: red; } .link { color: red; } } .menu { color: red; } @layer { .nav { .item { pad: 1; .icon { p: 1; } } .link { pad: 1; } } .menu { pad: 1; } }',
+    '.nav .item, .nav .link, .menu { color: red; } @layer { .nav .item, .nav .link, .menu { pad: 1; } .nav .item .icon { p: 1; } }'
+  ],
+  [
+    '.a { x: 1; .b { x: 1; @layer { y: 1; .c { z: 1; } } } } .a:extend(.a .b) {} .q:extend(.a) {}',
+    '.a { x: 1; } .q { x: 1; } .a { .b { x: 1; } & { x: 1; } } .q { x: 1; } @layer { .a { .b { y: 1; .c { z: 1; } } & { y: 1; } } .q { y: 1; } }',
+    '.a, .q { x: 1; } .a .b, .a, .q { x: 1; } @layer { .a .b, .a, .q { y: 1; } .a .b .c { z: 1; } }'
+  ],
+  [
+    '.btn { &:hover { a: 1; } color: red; @media (min-width: 1px) { &.lg { color: blue; } } } .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @media (min-width: 1px) { &.lg { color: blue; } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @media (min-width: 1px) { .btn.lg { color: blue; } }'
+  ],
+  [
+    '.btn { &:hover { a: 1; } color: red; @supports (display: grid) { &.lg { color: blue; } } } .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @supports (display: grid) { &.lg { color: blue; } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @supports (display: grid) { .btn.lg { color: blue; } }'
+  ],
+  [
+    '.btn { &:hover { a: 1; } color: red; @container (min-width: 1px) { &.lg { color: blue; } } } .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @container (min-width: 1px) { &.lg { color: blue; } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @container (min-width: 1px) { .btn.lg { color: blue; } }'
+  ],
+  [
+    '.btn { &:hover { a: 1; } color: red; @layer x { &.lg { color: blue; } } } .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @layer x { &.lg { color: blue; } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @layer x { .btn.lg { color: blue; } }'
+  ],
+  [
+    '.btn { &:hover { a: 1; } color: red; @media print { @supports (display: grid) { &.lg { color: blue; } } } } .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @media print { @supports (display: grid) { &.lg { color: blue; } } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @media print { @supports (display: grid) { .btn.lg { color: blue; } } }'
+  ],
+  [
+    '.m() { .btn { &:hover { a: 1; } color: red; @media print { &.lg { color: blue; } } } } .m(); .my .link:extend(.btn) {}',
+    '.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @media print { &.lg { color: blue; } } }',
+    '.btn:hover { a: 1; } .btn, .my .link { color: red; } @media print { .btn.lg { color: blue; } }'
+  ],
+  [
+    '.w { @media print { .btn { &:hover { a: 1; } color: red; @supports (display: grid) { b: 2; &.lg { color: blue; } } } } } .x .y .z:extend(.w .btn) {}',
+    '.w { @media print { .btn { &:hover { a: 1; } color: red; @supports (display: grid) { b: 2; } } } } @media print { .x .y .z { color: red; @supports (display: grid) { b: 2; } } } .w { @media print { .btn { @supports (display: grid) { &.lg { color: blue; } } } } }',
+    '@media print { .w .btn:hover { a: 1; } .w .btn, .x .y .z { color: red; } @supports (display: grid) { .w .btn, .x .y .z { b: 2; } .w .btn.lg { color: blue; } } }'
+  ]
+];
+
 /* Each anonymous `@layer` block is a layer of its own, so it is written once, its rules opened inside it. */
 const anonymousLayer: Row[] = [
   [
@@ -156,11 +220,16 @@ const render = (source: string, collapseNesting: boolean, compress = false, exte
 const oneLine = (css: string): string => css.replace(/\s+/g, ' ').trim();
 
 describe('nested output writes a raised rule at its source position', () => {
-  describe.each([['a raised rule', raised], ['a split', split], ['an anonymous @layer', anonymousLayer]] as const)('%s', (_name, rows) => {
+  describe.each([['a raised rule', raised], ['a split', split], ['where a split stands', splitPlace], ['an anonymous @layer', anonymousLayer]] as const)('%s', (_name, rows) => {
     it.each(rows)('%s', async (source, nested, flat) => {
       expect(oneLine(await render(source, false))).toBe(nested);
       expect(oneLine(await render(source, true))).toBe(flat);
     });
+  });
+
+  it('.jess `$extend … !exact` splits off outside the at-rule of the child it follows', async () => {
+    expect(oneLine(await render('.btn { &:hover { a: 1; } color: red; @media print { &.lg { color: blue; } } } .my .link { $extend .btn !exact; }', false, false, '.jess')))
+      .toBe('.btn { &:hover { a: 1; } color: red; } .my .link { color: red; } .btn { @media print { &.lg { color: blue; } } }');
   });
 
   it('indents a block it opens again as the one it closed', async () => {

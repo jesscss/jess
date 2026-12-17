@@ -51,11 +51,12 @@ interface Run { from: number; to: number; levels: number }
 export type Piece = string | Run | { close: number };
 
 /**
- * A block the fold writes outside the open rule block whose first chunk is `from` and the
- * ones in it, inside the at-rules between. Its pieces are for the depth it lands at,
+ * A block the fold writes for the rule block whose first chunk is `own`, outside the open
+ * rule block at `from` and the ones in it, inside the at-rules between `from` and `own`;
+ * the pieces hold the at-rules in the rule itself. They are for the depth it lands at,
  * `depth` where none of those blocks is open.
  */
-export interface Cut { from: number; depth: number; write(depth: number): Piece[] }
+export interface Cut { from: number; own: number; depth: number; write(depth: number): Piece[] }
 
 /** A block `[mark, to)` written outside the block at `from`; `order` is the last edit made in it ({@link Edits.gone}). */
 interface Raised { from: number; depth: number; to: number; order: number }
@@ -263,9 +264,10 @@ class Rebuild {
 
   /**
    * Write a block, met in a run `levels` levels out, outside the open rule block at `from`
-   * and the ones in it: they close here and open again for what follows it.
+   * and the ones in it, inside the at-rules of those that start before `own`: they close
+   * here and open again for what follows it.
    */
-  private outside(from: number, outer: number, levels: number, write: (depth: number) => void): void {
+  private outside(from: number, own: number, outer: number, levels: number, write: (depth: number) => void): void {
     const { stack } = this;
     let count = 0;
     while (count < stack.length && !(stack[count]!.block.rule && stack[count]!.block.mark >= from)) {
@@ -275,7 +277,7 @@ class Rebuild {
     this.closeTo(count);
     const inside = stack.splice(count);
     for (const { block } of inside) {
-      if (!block.rule) {
+      if (!block.rule && block.mark < own) {
         stack.push({ block, depth: depth++, copy: true, start: -1, exit: -1 });
       }
     }
@@ -287,7 +289,7 @@ class Rebuild {
 
   private place(cuts: readonly Cut[] | undefined, levels: number): void {
     for (const cut of cuts ?? []) {
-      this.outside(cut.from, cut.depth, levels, depth => this.compose(cut.write(depth)));
+      this.outside(cut.from, cut.own, cut.depth, levels, depth => this.compose(cut.write(depth)));
     }
   }
 
@@ -337,7 +339,7 @@ class Rebuild {
       }
       const raised = i === self ? undefined : edits.raised.get(i);
       if (raised !== undefined) {
-        this.outside(raised.from, raised.depth, levels, depth => this.run(i, raised.to, raised.depth - depth, raised.order, i));
+        this.outside(raised.from, i, raised.depth, levels, depth => this.run(i, raised.to, raised.depth - depth, raised.order, i));
         i = raised.to - 1;
         continue;
       }

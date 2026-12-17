@@ -23289,7 +23289,7 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
   const blocks = blocksToClose(e, bubble);
   if (blocks.length === 0) {
     const from = e.chunks.length;
-    return mapMaybe(write(), () => recordRisen(e.openBlocks, e.openCount, from, e.chunks.length));
+    return mapMaybe(write(), () => recordRisen(e.openBlocks, e.openCount, e.openCount, from, e.chunks.length));
   }
   const depth = e.depth;
   let top = blocks.length;
@@ -23333,7 +23333,7 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
         endPart(block, ends[i]!, true, e);
       }
     }
-    recordRisen(e.openBlocks, e.openCount, closed, e.chunks.length);
+    recordRisen(e.openBlocks, blocks[0]!.index, e.openCount, closed, e.chunks.length);
     for (let i = from; i < blocks.length; i++) {
       e.depth = blocks[i]!.depth;
       reopenBlock(blocks[i]!, e);

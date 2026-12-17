@@ -150,9 +150,18 @@ export function recordLeaf(block: BlockRecord | undefined, start: number, end: n
   }
 }
 
-/** A rule that rose out of some of the `count` blocks `open` still comes between their declarations. One still closed, for a rule this one is written in, has that rule there. */
-export function recordRisen(open: ReadonlyArray<BlockRecord & { closed: boolean }> | null, count: number, start: number, end: number): void {
-  for (let i = 0; i < count; i++) {
+/**
+ * Record a rule written out of the blocks `open` from `from` to `count` in them, as it
+ * comes between their declarations, and in the block it stands in. The blocks around that
+ * one hold it as a part of the child it is in. One still closed, for a rule this one is
+ * written in, has that rule there.
+ */
+export function recordRisen(open: ReadonlyArray<BlockRecord & { closed: boolean }> | null, from: number, count: number, start: number, end: number): void {
+  let standsIn = from - 1;
+  while (standsIn >= 0 && open![standsIn]!.closed) {
+    standsIn--;
+  }
+  for (let i = Math.max(standsIn, 0); i < count; i++) {
     if (!open![i]!.closed) {
       recordLeaf(open![i], start, end, CHILD_RULE);
     }
@@ -511,7 +520,8 @@ class SplitItems {
  * may tie with an extender (`ahead`, {@link NestedRulePlan.ahead}) or a rule raised out
  * of it has the blocks closed there anyway. Those before the first child rule go
  * ahead of the block, which then stays whole. So the child rule wins over them as it does
- * in flat output.
+ * in flat output. Each is written from the part of the rule it follows, so it stands in the
+ * blocks and at-rules that part does.
  */
 function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly string[][] | undefined, ahead: boolean | undefined, bubble: number): void {
   const last = parts.at(-1)!;
@@ -525,7 +535,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
   parts.forEach(slot => editsAt(fold, slot));
   atRulesMayEmpty(edits, leaves, writer.indent.repeat(depth + 1), writer.indent);
   const met = new SplitItems(out);
-  const flush = (at: Edits['after'], chunk: number, { within }: DynExtendSlot): void => {
+  const flush = (at: Edits['after'], chunk: number, { within, mark }: DynExtendSlot): void => {
     const items = met.take();
     if (items.length === 0) {
       return;
@@ -534,7 +544,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
       markCut(edits, last);
     }
     for (const header of splits) {
-      insertAt(at, chunk, { from: risesFrom(within!, bubble), depth, write: to => splitBlock(writer, header, items, depth, to) });
+      insertAt(at, chunk, { from: risesFrom(within!, bubble), own: mark, depth, write: to => splitBlock(writer, header, items, depth, to) });
     }
   };
   let part = 0;
@@ -553,7 +563,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
     if (first && ahead === true && !cut) {
       flush(edits.before, parts[0]!.mark, parts[0]!);
     } else if (ahead === true || cut) {
-      flush(edits.after, from - 1, parts[part]!);
+      flush(edits.after, Math.min(from, parts[part]!.blockEnd) - 1, parts[part]!);
     }
     first = false;
   }
