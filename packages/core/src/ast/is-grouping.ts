@@ -104,7 +104,7 @@ function isName(text: string, from: number): boolean {
  * selector, or the rest of a name it continues (`.c-@{n}`).
  */
 const isOneName = (text: string): boolean =>
-  text === '*' || isName(text, text.charCodeAt(0) === 46 /* . */ || text.charCodeAt(0) === 35 /* # */ ? 1 : 0);
+  text === '*' || isName(text, text[0] === '.' || text[0] === '#' ? 1 : 0);
 
 /**
  * The text of an interpolated token when each interpolated part is one name, or the first
