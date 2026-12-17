@@ -914,11 +914,25 @@ export function impliedParent(b: Branch): Branch {
 
 /**
  * Whether the levels of `path` lose their meaning composed without the parent they nest
- * in: the first opens with a combinator (`> .c`), or one names the parent (`& > .c`,
- * `&.c`).
+ * in: they open with a combinator (`> .c`), name the parent (`& > .c`, `&.c`), or hold an
+ * ancestor of their own, which is below the parent too (`.m .c`). The `&` that opens a
+ * deeper level (`& + .c`, `&.c`) is the level before it.
  */
 export function needsParent(path: readonly Level[]): boolean {
-  return path[0]!.some(b => b.segments[0]!.combinator !== ' ') || path.some(level => level.some(branchHasAmp));
+  return path.some((level, i) => level.some((b) => {
+    const { combinator, compound } = b.segments[0]!;
+    const rest = b.segments.slice(1);
+    const lead = compound.value[0]!;
+    if (i > 0 && lead.t === 'text' && lead.text === '&') {
+      return rest.some(opensBelow) || branchHasAmp(mkBranch([{ combinator, compound: { value: compound.value.slice(1) } }, ...rest]));
+    }
+    return (i === 0 ? combinator !== ' ' : opensBelow(b.segments[0]!)) || rest.some(opensBelow) || branchHasAmp(b);
+  }));
+}
+
+/** Whether what is before a compound is its ancestor. */
+function opensBelow({ combinator }: SelectorPart): boolean {
+  return combinator === ' ' || combinator === '>';
 }
 
 /**

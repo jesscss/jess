@@ -252,6 +252,11 @@ const headers: Array<[name: string, own: string, extender: string, header: strin
   ['siblings for a later sibling target, reduced', '~ .b', '+ .d ~ .c', '~ .b,\n  + .d ~ .c'],
   ['siblings for part of a child target, reduced', '> .a.b', '> .d + .c', '> .a.b,\n  > .d + .c.a'],
 
+  /* An ancestor the extender names is below the parent too. */
+  ['a plain extender of several compounds', '.a .b', '.d .c', '.a .b,\n  & .a :is(& .d .c)'],
+  ['a plain extender of several compounds', '.a .b', '.d > .c::after', '.a .b,\n  & .a :is(& .d > .c)::after'],
+  ['a plain extender of several compounds for a child target', '> .b', '.d .c', '> .b,\n  & > :is(& .d .c)'],
+  ['a plain extender of several compounds, reduced', '.b', '.d .c', '.b,\n  .d .c'],
 
   /* A pseudo-element stays out of the :is(), last in its compound. */
   ['a pseudo-element', '.a .b', '> .c::after', '.a .b,\n  & .a :is(& > .c)::after'],
@@ -378,6 +383,16 @@ describe('an extender relative to its parent, in nested output', () => {
   ];
   it.each(flat)('flat output: %s', async (_name, source, css) => {
     expect(await render(source, 'less', true)).toBe(css);
+  });
+
+  it.each([
+    ['siblings', '.d + .c:extend(.b all) {}', '.a .b,\n  .a :is(.d + .c)'],
+    ['a list of siblings', '.d, .e { & + .c:extend(.b all) {} }', '.a .b,\n  .a :is(:is(.d, .e) + .c)']
+  ])('leaves the parent out where the rule implies it: %s', async (_name, extender, header) => {
+    const source = `.p { .a .b { c: 1; } ${extender} }`;
+    const nested = await render(source, 'less', false);
+    expect(nested).toBe(`.p {\n  ${header} {\n    c: 1;\n  }\n}\n`);
+    expect(selects(nested)).toEqual(selects(await render(source, 'less', true)));
   });
 
   it('keeps an authored selector with more after a pseudo-element', async () => {
