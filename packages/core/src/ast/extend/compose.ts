@@ -233,7 +233,7 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
       }
     }
     if (ref > 0) {
-      leadParentElement(value, ref, refEnd, parent, refToken!);
+      refEnd = leadParentElement(value, ref, refEnd, parent, refToken!);
     }
     if (ref !== -1) {
       keepPseudoElementLast(value, ref, refEnd);
@@ -267,19 +267,22 @@ function keepPseudoElementLast(value: Simple[], ref: number, refEnd: number): vo
  * opens with a type or universal selector it leads the compound (Selectors 4 §3.1), its
  * pseudo-element aside, so `.active&` under `li.x` is `li.x.active`, and under `li` is
  * `li.active`, never the class `.activeli`; where the simples before it open with one too,
- * the parent is one unit (`div&` under `li` → `div:is(li)`).
+ * the parent is one unit (`div&` under `li` → `div:is(li)`), its pseudo-element after it
+ * ({@link parentUnit}). Returns where the placed parent ends.
  */
-function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): void {
+function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): number {
   const element = value[ref]!;
   if (element.t !== 'text' || !leadsWithElement(element.text, 0)) {
-    return;
+    return refEnd;
   }
   const first = value[0]!;
   if (first.t === 'text' && leadsWithElement(first.text, 0)) {
-    value.splice(ref, refEnd - ref, isSimple([namedParent(parent, token)], false));
-    return;
+    const unit = parentUnit(namedParent(parent, token), NO_END);
+    value.splice(ref, refEnd - ref, ...unit);
+    return ref + unit.length;
   }
   value.unshift(...value.splice(ref, pseudoElementAt(value.slice(ref, refEnd))));
+  return refEnd;
 }
 
 export function compoundHasAmp(value: readonly Simple[]): boolean {
