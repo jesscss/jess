@@ -211,6 +211,60 @@ const repeatedParent: Row[] = [
   ]
 ];
 
+/** An extender of an extender takes the place of a parent a raised rule would stay in. */
+const replacedParent: Row[] = [
+  [
+    '.page { .card { .btn { &.lg { p: 1; } } } } .link:extend(.card .btn all) {} .link.tab:extend(.page .link all) {}',
+    '.page .card .btn.lg, .page .link.lg { p: 1; }',
+    '.page .card .btn.lg, .page .link.lg { p: 1; }'
+  ],
+  [
+    '.page { .card { .btn { &-lg { p: 1; } } } } .link:extend(.card .btn all) {} .link.tab:extend(.page .link all) {}',
+    '.page .card .btn-lg { p: 1; }',
+    '.page .card .btn-lg { p: 1; }'
+  ],
+  [
+    '.page { .card { .btn { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.card .btn all) {} .nav .link:extend(.page .link all) {}',
+    '.page .card .btn, .page .link, .nav .link { p: 1; .icon { p: 2; } } .page { .card { .tab { p: 3; } } }',
+    '.page .card .btn, .page .link, .nav .link { p: 1; } .page .card .btn .icon, .page .link .icon { p: 2; } .page .card .tab { p: 3; }'
+  ],
+  [
+    '.page { .card { .btn { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.card .btn all) {} .nav .link:extend(.page .link) {}',
+    '.page { .card .btn, .link { p: 1; .icon { p: 2; } } } .nav .link { p: 1; } .page { .card { .tab { p: 3; } } }',
+    '.page .card .btn, .page .link, .nav .link { p: 1; } .page .card .btn .icon, .page .link .icon { p: 2; } .page .card .tab { p: 3; }'
+  ],
+  [
+    '.page { .card { .btn { p: 1; .icon { p: 2; } } } } .link:extend(.card .btn all) {} .main:extend(.page all) {}',
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link { p: 1; .icon { p: 2; } }',
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link { p: 1; } :is(.page, .main) .card .btn .icon, :is(.page, .main) .link .icon { p: 2; }'
+  ],
+  [
+    '.page { .card { .btn { p: 1; .icon { p: 2; } } } } .link:extend(.card .btn all) {} .main:extend(.page all) {} .nav .link:extend(.page .link all) {}',
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link { p: 1; .icon { p: 2; } }',
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link { p: 1; } :is(.page, .main) .card .btn .icon, :is(.page, .main) .link .icon { p: 2; }'
+  ],
+  [
+    '.m() { .btn { &.lg { p: 1; } } } .page { .card { .m(); } } .link:extend(.card .btn all) {} .link.tab:extend(.page .link all) {}',
+    '.page .card .btn.lg, .page .link.lg { p: 1; }',
+    '.page .card .btn.lg, .page .link.lg { p: 1; }'
+  ],
+  [
+    '.page { .card { @media print { .btn { p: 1; } } } } .link:extend(.card .btn all) {} .link.tab:extend(.page .link all) {}',
+    '@media print { .page .card .btn, .page .link, .link.tab { p: 1; } }',
+    '@media print { .page .card .btn, .page .link, .link.tab { p: 1; } }'
+  ],
+  [
+    '.page { .card { .btn { .icon { p: 1; } } } } .link:extend(.btn .icon all) {} .main:extend(.page all) {}',
+    ':is(.page, .main) .card { .btn .icon, .link { p: 1; } }',
+    ':is(.page, .main) .card .btn .icon, :is(.page, .main) .card .link { p: 1; }'
+  ],
+  [
+    '.a { .b { > .b { .c:extend(.a .b > .b .c) {} } } } .a:extend(.a .b > .b) {} .b:extend(.b > .b all) { p: 1; }',
+    '.b { p: 1; }',
+    '.b { p: 1; }'
+  ]
+];
+
 const scss: Row[] = [
   [
     'button.btn { &:hover { x: y } } button.primary { @extend .btn; }',
@@ -221,7 +275,7 @@ const scss: Row[] = [
 ];
 
 describe('an extend that joins a compound with `&` children', () => {
-  for (const [extension, rows] of [['.less', less], ['.less', repeatedParent], ['.less', partsOfParent], ['.scss', scss]] as const) {
+  for (const [extension, rows] of [['.less', less], ['.less', replacedParent], ['.less', repeatedParent], ['.less', partsOfParent], ['.scss', scss]] as const) {
     for (const [source, nested, flat] of rows) {
       for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
         it(`${source} (${extension}, collapseNesting: ${String(collapseNesting)})`, async () => {

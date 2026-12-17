@@ -8,13 +8,13 @@
  * self-wrapped.
  */
 
-import { branchSharesAtom, branchText, cloneBranch, collectBranchAtoms } from './ir.js';
+import { branchSharesAtom, branchText, cloneBranch, cloneSeg, collectBranchAtoms, mkBranch } from './ir.js';
 import type { Branch } from './ir.js';
-import { composePath } from './compose.js';
+import { composePath, PARENT_LEVEL } from './compose.js';
 import { applyInstruction, branchWholeMatches } from './match.js';
 import { placeholderSpecificity } from './place.js';
 import { extendBranchSpecificity } from '../is-grouping.js';
-import { foreignBranches } from './relative.js';
+import { foreignBranches, samePrefix } from './relative.js';
 import { boundaryReaches, reaches, recordAstExtendProfile } from './plan.js';
 import type { Plan, PlanInstruction, PlanSubject } from './plan.js';
 
@@ -322,6 +322,23 @@ export function splitExact(raw: Branch[], list: Branch[], reaching: readonly Pla
   const header = solveWith(raw.map(cloneBranch), reaching.filter(inst => inst.partial), memo);
   const splits = foreignBranches(list, header);
   return { header: splits.length === 0 ? list : header, splits };
+}
+
+/**
+ * Whether every selector of `header`, the solve of `raw`, still begins with the `drop`
+ * leading compounds the blocks around the rule supply. An extend of an extender may replace
+ * them (`.o { .a { .b {…} } }` with `.l:extend(.a .b all)` is in `.o .l`, and with
+ * `.k:extend(.o .l all)` in `.k` alone). One of those compounds an extend rewrote where it
+ * stands is still supplied, so they are compared as the same extends leave them before any
+ * other compound.
+ */
+export function keepsWrappers(header: readonly Branch[], raw: Branch, drop: number, reaching: readonly PlanInstruction[], memo: ContribMap): boolean {
+  const begins = (lead: Branch): boolean => header.every(b => b.segments.length > drop && samePrefix(b, lead, drop));
+  if (drop === 0 || begins(raw)) {
+    return true;
+  }
+  const [lead] = solveWith([mkBranch([...raw.segments.slice(0, drop), ...PARENT_LEVEL[0]!.segments].map(cloneSeg))], reaching, memo);
+  return lead!.segments.length > drop && begins(lead!);
 }
 
 /**

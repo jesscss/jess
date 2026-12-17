@@ -614,6 +614,9 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   each crosses there, whether it has one compound or several: `.card { .btn { &.lg {…} } }`
   by `.link:extend(.btn.lg all)` is `.card { .btn.lg, .link {…} }`. The rule rises out of
   every block it holds a part of, `.btn`, and stays in `.card`.
+  It keeps no wrapper where an extend of an extender gives a selector the wrappers do not
+  begin: `.page { .card { .btn {…} } }` by `.link:extend(.card .btn all)` and
+  `.nav .link:extend(.page .link all)` is `.page .card .btn, .page .link, .nav .link {…}`.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
 

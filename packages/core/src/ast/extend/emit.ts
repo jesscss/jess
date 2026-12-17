@@ -60,7 +60,7 @@ import { foreignBranches, impliedParents, nestedExtenderUnit, relativizeExtender
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
 import { documentHasExtend } from './document.js';
 import type { PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
-import { extenderMatcher, solveComposed, solveWith, splitExact, tiesChild } from './solve.js';
+import { extenderMatcher, keepsWrappers, solveComposed, solveWith, splitExact, tiesChild } from './solve.js';
 import type { ContribMap } from './solve.js';
 import type { SelectorList, Stylesheet, Ruleset, Statement } from '../nodes.js';
 import type { AtRuleBlock } from '../at-rule.js';
@@ -1272,6 +1272,16 @@ export function computeExtends(
   const crossOf = new Map<PlanSubject, CrossHoist>();
   const risenBy = (s: PlanSubject): CrossHoist | undefined =>
     crossOf.get(s) ?? (flattenModeOf.has(s) ? { bubble: s.path.length - 1, drop: 0 } : undefined);
+  const isFlattened = (s: PlanSubject): boolean => flattenModeOf.has(s);
+  const hasSurvivingChild = (s: PlanSubject): boolean =>
+    (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
+
+  /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
+  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; splits: string[][] } => {
+    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
+    return { header, splits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
+  };
+
   for (const s of plan.subjects) {
     /*
      * Only candidates can flatten (a non-candidate has no seed on its path, so
@@ -1290,20 +1300,12 @@ export function computeExtends(
     } else {
       const cross = crossHoist(s, rawOf(s), reachingOf(s), risenBy);
       if (cross) {
-        crossOf.set(s, cross);
+        /* A selector the blocks around it do not begin takes the rule out of them all. */
+        crossOf.set(s, keepsWrappers(splitRisen(s, hasChildSubjects(s)).header, rawOf(s)[0]!, cross.drop, reachingOf(s), contribMemo) ? cross : { bubble: s.path.length - 1, drop: 0 });
       }
     }
   }
 
-  const isFlattened = (s: PlanSubject): boolean => flattenModeOf.has(s);
-  const hasSurvivingChild = (s: PlanSubject): boolean =>
-    (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
-
-  /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
-  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; splits: string[][] } => {
-    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
-    return { header, splits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
-  };
   const ahead = (s: PlanSubject, splits: readonly Branch[] = flatBySubject.get(s)!.slice(rawOf(s).length)): boolean =>
     tiesChild(s, splits, kid => flatBySubject.get(kid) ?? rawOf(kid), kid => (childrenOf.get(kid) ?? []).filter(c => !isFlattened(c)));
 
@@ -1374,8 +1376,8 @@ export function computeExtends(
        * (the span reaches the outermost ancestor) hoists the whole rule to root with the
        * full flat header, exactly like the trigger-P/X path.
        */
-      const { header: solved, splits } = splitRisen(s);
       const atRoot = cross.drop === 0;
+      const { header: solved, splits } = splitRisen(s, atRoot ? undefined : hasChildSubjects(s));
       const subPath = cross.drop > 0 ? solved.flatMap(b => underWrappers(b, cross.drop)) : solved;
       const header = extendedHeaderTexts(s, written(groupedBranches(siblingCompact(subPath, true), atRoot), !atRoot));
       projectionFor(s).nestedPlan.set(s.rule, {
