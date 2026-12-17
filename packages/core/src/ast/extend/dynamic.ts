@@ -101,7 +101,7 @@ export function visibleHeaderCore(
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
- * the block where it lands. A hidden rule's mask ({@link ExtendResults.hiddenByRule})
+ * the block where it lands (a placeholder rule's has no header to keep). A hidden rule's mask ({@link ExtendResults.hiddenByRule})
  * lines up with its flat header; where the nested header lines up with it too it is
  * read branch by branch, and where an exact extender split off left the nested header
  * shorter, the rule's own branches — the ones the walk wrote — are dropped by text.
@@ -110,7 +110,7 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
   if (plan === undefined || plan.flatten) {
-    return slot.reserved ? null : slot.emitted;
+    return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
   if (!slot.hiddenRef) {
     return writtenHeader(plan.header);
