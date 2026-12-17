@@ -41,19 +41,20 @@ const inst = (
 });
 
 describe('branch-key cache (mkBranch / branchText)', () => {
-  it('mkBranch pre-declares `key`, `bnd`, `hidden` and `ext` as own properties initialized undefined', () => {
+  it('mkBranch pre-declares `key`, `bnd`, `hidden`, `ext` and `weight` as own properties initialized undefined', () => {
     const b = mkBranch([{ combinator: ' ', compound: { value: [{ t: 'text', text: '.a' }] } }]);
 
     /*
-     * One stable hidden class: every branch is born `{ segments, key, bnd, hidden, ext }`,
+     * One stable hidden class: every branch is born `{ segments, key, bnd, hidden, ext, weight }`,
      * so the memo write below, a later `bnd` origin store and the provenance stamps are
      * in-place stores, never a `{segments}`->`{segments,key}`->… transition.
      */
-    expect(Object.keys(b)).toEqual(['segments', 'key', 'bnd', 'hidden', 'ext']);
+    expect(Object.keys(b)).toEqual(['segments', 'key', 'bnd', 'hidden', 'ext', 'weight']);
     expect(b.key).toBeUndefined();
     expect(b.bnd).toBeUndefined();
     expect(b.hidden).toBeUndefined();
     expect(b.ext).toBeUndefined();
+    expect(b.weight).toBeUndefined();
   });
 
   it('cloneBranch carries the source key: a clone has the same text', () => {

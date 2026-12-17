@@ -847,9 +847,17 @@ written, in either output mode:
 - A header is grouped first, where a placeholder weighs what a class does, and what needs
   one is left out after. So the output is that of the same sheet with a class in its place,
   less what needs the class (ledger X3): `:is(%p.c, .d)` extended by `.x` is
-  `:is(.x.c, .d)`, and by `.x .y` is `.d, .x .y.c`. Of several extenders of one arm, one at
-  the specificity of the other arms stays in the list and the rest stand alone, in any order:
-  `:is(u%p, u)` extended by `u` and `.c` is `:is(u, u), u.c`.
+  `:is(.x.c, .d)`.
+- The other arms of an `:is()` keep the specificity the placeholder gives the list. Where no
+  arm left in it has that specificity, one extender takes the placeholder's place: the first
+  that has it, or else the placeholder's first, as in nested output. The rest stand alone.
+  `:is(u%p, u)` extended by `u` and `.c`, in any order, is `:is(u.c, u), u`;
+  `:is(%p.c, .d)` extended by `.x .y` is `:is(.x .y.c, .d)`; and
+  `button%p, .link { .ic {} }` extended by `button.primary` is
+  `:is(button.primary, .link) .ic` in flat output. An extender of another arm never does:
+  `:is(.c, %p.x.y) .k` with `#b` extending `.c` is `.c .k, #b .k`. Where the placeholder has
+  no extender that can stand there (none, or the first ends with a pseudo-element), the arms
+  weigh what they say.
 
 Extends match the placeholder first, and what is left is decided on the parsed selector
 (`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/place.ts` for the

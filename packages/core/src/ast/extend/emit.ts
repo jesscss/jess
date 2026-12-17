@@ -52,7 +52,7 @@ import type { Combinator } from '../node.js';
 import { branchHasAmp, composePath, PARENT_LEVEL } from './compose.js';
 import { extendBranchSpecificity, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, matchBoundarySpan } from './match.js';
-import { dedupBranchTexts, placeArm, spliceMember, takeStaying, withSimple, writtenBranches } from './place.js';
+import { dedupBranchTexts, holdSpecificity, otherAlternatives, placeArm, spliceMember, withSimple, writtenBranches } from './place.js';
 import type { PlacedAt } from './place.js';
 import { foreignBranches, impliedParents, nestedExtenderUnit, relativizeExtender, samePrefix, underParent } from './relative.js';
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
@@ -682,10 +682,10 @@ function splitGroup(b: Branch, k: number, p: number, group: Simple & { t: 'is' }
  * An authored or nesting `:is()` at `b.segments[k]`, simple `p`, with an extend group
  * inside an arm that splits, or an arm an `all` extend appended; null when neither. The
  * arms stay one list, each taking its first alternative — the group holding the matched
- * selector, at the arm's own specificity ({@link takeStaying}). Every other alternative replaces the whole
- * `:is()` on its own: put back among the other arms it would raise the specificity of
- * elements the extend never touched (`:is(.c.k, .z) .d` + `#b:extend(.c all)` →
- * `:is(.c.k, .z) .d, #b.k .d`).
+ * selector, at the arm's own specificity, which {@link holdSpecificity} keeps where that is a
+ * placeholder's. Every other alternative replaces the whole `:is()` on its own: put back
+ * among the other arms it would raise the specificity of elements the extend never touched
+ * (`:is(.c.k, .z) .d` + `#b:extend(.c all)` → `:is(.c.k, .z) .d, #b.k .d`).
  *
  * An arm an extend appended (an extender matched a whole arm: `ext`) is extend's own
  * grouping, so it follows the same guard (orchestrator judgment 2026-10-05): it joins the
@@ -716,9 +716,9 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
       continue;
     }
     kept ??= arms.slice(0, a);
+    kept.push(...alternatives.slice(0, 1));
     live -= alternatives.length === 0 ? 1 : 0;
-    kept.push(...takeStaying(alternatives, arms));
-    (alone ??= []).push(...alternatives);
+    (alone ??= []).push(...otherAlternatives(alternatives));
   }
   if (kept === null) {
     return null;
@@ -739,13 +739,12 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
       }
       listSpecificity = Math.max(listSpecificity, s);
     }
-    let next = 0;
     for (const arm of kept) {
       if (arm !== null) {
         list.push(arm);
         continue;
       }
-      const appended = added[next++]!;
+      const appended = added.shift()!;
       for (const alternative of regroupBranch(appended, true, 0, 0) ?? [appended]) {
         recordAstExtendProfile?.('astExtend.emit.groupMemberScores');
         if (listSpecificity >= 0 && extendBranchSpecificity(alternative, compoundOnly) === listSpecificity) {
@@ -757,6 +756,7 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
     }
   }
   const out: Branch[] = [];
+  holdSpecificity(list, alone ?? [], compoundOnly);
 
   /* One arm left of several needs no `:is()`. */
   if (live === 1 && arms.length > 1) {

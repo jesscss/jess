@@ -210,18 +210,32 @@ describe('placeholder selectors', () => {
       ['a%l { x: y; } a.x::before { @extend %l; }', 'a.x::before { x: y; }', 'a.x::before { x: y; }'],
       ['.nav a%l { x: y; } .p a.x::before { @extend %l; }', '.nav a:is(.p a.x)::before { x: y; }', '.nav a:is(.p a.x)::before { x: y; }'],
 
-      // In a list, an extender takes the placeholder's place only at its weight, a class's.
+      // The rest of an `:is()` keeps the specificity the placeholder gave it: an extender takes its place.
       [':is(%a.c, .d) { x: y; } .x { @extend %a; }', ':is(.x.c, .d) { x: y; }', ':is(.x.c, .d) { x: y; }'],
-      [':is(%a.c, .d) { x: y; } .x .y { @extend %a; }', '.d, .x .y.c { x: y; }', '.d, .x .y.c { x: y; }'],
-      [':is(a%l, .d) { x: y; } a.x { @extend %l; }', '.d, a.x { x: y; }', '.d, a.x { x: y; }'],
-      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; }', '.q + .z, .q + :is(.x b.y) { x: y; }', '.q + .z, .q + :is(.x b.y) { x: y; }'],
-      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; } .w { @extend %p; }', '.q + :is(b.w, .z), .q + :is(.x b.y) { x: y; }', '.q + :is(b.w, .z), .q + :is(.x b.y) { x: y; }'],
-      [':is(u%a, u) { x: y; } u { @extend %a; } .c { @extend %a; }', ':is(u, u), u.c { x: y; }', ':is(u, u), u.c { x: y; }'],
-      [':is(u%a, u) { x: y; } .c { @extend %a; } u { @extend %a; }', ':is(u, u), u.c { x: y; }', ':is(u, u), u.c { x: y; }'],
+      [':is(%a.c, .d) { x: y; } .x .y { @extend %a; }', ':is(.x .y.c, .d) { x: y; }', ':is(.x .y.c, .d) { x: y; }'],
+      [':is(a%l, .d) { x: y; } a.x { @extend %l; }', ':is(a.x, .d) { x: y; }', ':is(a.x, .d) { x: y; }'],
+      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; }', '.q + :is(.x b.y, .z) { x: y; }', '.q + :is(.x b.y, .z) { x: y; }'],
+      ['.q + :is(b%p, .z) { x: y; } .x .y { @extend %p; } .w { @extend %p; }', '.q + :is(b.w, .z), .q + .x b.y { x: y; }', '.q + :is(b.w, .z), .q + .x b.y { x: y; }'],
+      [':is(u%a, u) { x: y; } u { @extend %a; } .c { @extend %a; }', ':is(u.c, u), u { x: y; }', ':is(u.c, u), u { x: y; }'],
+      [':is(u%a, u) { x: y; } .c { @extend %a; } u { @extend %a; }', ':is(u.c, u), u { x: y; }', ':is(u.c, u), u { x: y; }'],
       ['u%b u, .c > u%b.d { > u { x: y; } } .e { @extend %b; }', 'u.e u, .c > u.e.d { > u { x: y; } }', ':is(u.e u, .c > u.e.d) > u { x: y; }'],
       [':is(%a, .d) .k { x: y; } .x { @extend %a; }', ':is(.d, .x) .k { x: y; }', ':is(.d, .x) .k { x: y; }'],
       [':is(%a.c, .d) { x: y; } .x::before { @extend %a; }', '.d, .x.c::before { x: y; }', '.d, .x.c::before { x: y; }'],
       ['.o { %a { .q & { x: y; } } } .o::before { @extend %a; } .b .c { @extend %a; }', '.o { .o::before, :is(.b .c) { .q & { x: y; } } }', '.q :is(.o .o)::before, .q :is(.o :is(.b .c)) { x: y; }'],
+
+      // Only an extender of the placeholder takes its place: another arm's keeps its specificity to itself.
+      [':is(.c, %a.x.y) .k { x: y; } #b { @extend .c; }', '.c .k, #b .k { x: y; }', '.c .k, #b .k { x: y; }'],
+      [':is(h3, %a) .k { x: y; } .p #b { @extend h3; } .r .s { @extend %a; }', ':is(h3, .r .s) .k, .p #b .k { x: y; }', ':is(h3, .r .s) .k, .p #b .k { x: y; }'],
+      [':is(b%a, .c u%a, .d) .k { x: y; } u.e.f { @extend %a; } b.g { @extend %a; }', ':is(.c u.e.f, .d) .k, b.g .k { x: y; }', ':is(.c u.e.f, .d) .k, b.g .k { x: y; }'],
+
+      // The same for the list a parent selector is in flat output, as `&` reads it in nested output.
+      ['button%btn, .link { .ic { color: blue; } } button.primary { @extend %btn; } .link .ic { color: gray; }', 'button.primary, .link { .ic { color: blue; } } .link .ic { color: gray; }', ':is(button.primary, .link) .ic { color: blue; } .link .ic { color: gray; }'],
+      ['.nav :is(a%link, .btn) { color: blue; } a.ext { @extend %link; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }'],
+      ['a%link, .btn { &.on { x: y; } } a.ext { @extend %link; }', 'a.ext, .btn { &.on { x: y; } }', ':is(a.ext, .btn).on { x: y; }'],
+      ['a%link, .btn { &.on { x: y; } } .toolbar .tool { @extend %link; }', '.toolbar a.tool, .btn { &.on { x: y; } }', ':is(.toolbar a.tool, .btn).on { x: y; }'],
+      ['.btn, a%link { &.on { x: y; } } .toolbar .tool { @extend %link; } a.ext { @extend %link; }', '.btn, .toolbar a.tool, a.ext { &.on { x: y; } }', ':is(.btn, a.ext).on, .toolbar a.tool.on { x: y; }'],
+      ['button%btn, .link { &:not(.off) { x: y; } } button.primary { @extend %btn; }', 'button.primary, .link { &:not(.off) { x: y; } }', ':is(button.primary, .link):not(.off) { x: y; }'],
+      ['.card %title, .heading { .ic { x: y; } } h2 { @extend %title; }', '.card h2, .heading { .ic { x: y; } }', ':is(.card h2, .heading) .ic { x: y; }'],
 
       // An alternative whose every extender would need a second element name is dropped.
       ['.w { :is(a, %m) { @extend %n; } } .q, u%n { &:hover { x: y; } }', '.q { &:hover { x: y; } }', '.q:hover { x: y; }'],

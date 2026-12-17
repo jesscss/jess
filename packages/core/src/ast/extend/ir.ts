@@ -95,15 +95,20 @@ export interface Branch {
    * `visibilityInfo`), whereas an extend off an original hidden seed keeps the
    * extender's own visibility — so the two must be told apart. */
   ext?: boolean;
+
+  /** The specificity of the placeholder an extender stands for, or of the selector it is in:
+   * what it gave an `:is()` it was an arm of (`place.ts` `holdSpecificity`). Provenance,
+   * like `ext`; absent where the extended selector holds none. */
+  weight?: number;
 }
 
 /**
- * The SOLE Branch factory. Every branch is born with all five fields — `key` (the
- * `branchText` memo, or the text a clone already knows), `bnd`, `hidden`, `ext` — so
+ * The SOLE Branch factory. Every branch is born with all its fields — `key` (the
+ * `branchText` memo, or the text a clone already knows), `bnd`, `hidden`, `ext`, `weight` — so
  * the memo write and the provenance stamps (`cloneBranch`, `buildContribs`) land on
  * declared fields: one hidden class on the fixpoint's hot path. */
 export function mkBranch(segments: SelectorPart[], key?: string): Branch {
-  return { segments, key, bnd: undefined, hidden: undefined, ext: undefined };
+  return { segments, key, bnd: undefined, hidden: undefined, ext: undefined, weight: undefined };
 }
 
 /** A selector list level (a rule's own-local alternatives / an `:is()` arg). */
@@ -264,6 +269,7 @@ export function cloneBranch(b: Branch): Branch {
   if (b.ext) {
     out.ext = true;
   }
+  out.weight = b.weight;
   return out;
 }
 
