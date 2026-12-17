@@ -283,7 +283,7 @@ function leadParentElement(value: Simple[], ref: number, refEnd: number, parent:
   value.unshift(element);
 }
 
-function compoundHasAmp(value: readonly Simple[]): boolean {
+export function compoundHasAmp(value: readonly Simple[]): boolean {
   for (const s of value) {
     if (holdsAmp(s)) {
       return true;
@@ -355,20 +355,19 @@ export function splitExtender(member: Branch): { body: Branch; pseudo: readonly 
 }
 
 /**
- * Put `pseudo`, the pseudo-element split off an extender, back into `placed`, the segments
- * written for the rest of it where it replaced simple `p` of `value`: after the compound's
- * other simples, which describe its element (`.a.t` by `+ .c::after` →
- * `.a:is(& + .c)::after`), but for the user-action pseudo-classes that end it. False where
- * the compound has a pseudo-element of its own, so nothing matches.
+ * Put `pseudo`, the pseudo-element split off an extender, back into `placed`, the compound
+ * written for the rest of it where it replaced simple `p` of `value`: after the other
+ * simples that describe the element (`.a.t` by `+ .c::after` → `.a:is(& + .c)::after`),
+ * before a pseudo-element `value` has (`.c::part(x)::before`) and the user-action
+ * pseudo-classes that end it.
  */
-export function endWithPseudoElement(placed: readonly SelectorPart[], value: readonly Simple[], p: number, pseudo: readonly Simple[]): boolean {
-  if (pseudoElementAt(value) < value.length) {
-    return false;
+export function endWithPseudoElement(placed: SelectorPart, value: readonly Simple[], p: number, pseudo: readonly Simple[]): void {
+  if (pseudo.length === 0) {
+    return;
   }
-  const last = placed[placed.length - 1]!.compound.value;
-  last.splice(last.length - (value.length - trailingUserAction(value, p)), 0, ...pseudo);
+  const last = placed.compound.value;
+  last.splice(last.length - (value.length - Math.min(pseudoElementAt(value), trailingUserAction(value, p))), 0, ...pseudo);
   last.splice(0, last[0] === ANY_ELEMENT ? 1 : 0);
-  return true;
 }
 
 /** Where the user-action pseudo-classes that end `value` after its simple `at` begin (they may follow a pseudo-element, Selectors 4 §3.6.3). */

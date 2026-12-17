@@ -298,6 +298,24 @@ export function irEndsWithPseudoElement(branch: Branch): boolean {
   return irCompoundHasPseudoElement(branch.segments[branch.segments.length - 1]!.compound);
 }
 
+/** Whether another compound follows a pseudo-element (`.a::before .b`), which no selector may hold. */
+function irPseudoElementIsInner(branch: Branch): boolean {
+  return branch.segments.some(({ compound }, k) => k < branch.segments.length - 1 && irCompoundHasPseudoElement(compound));
+}
+
+/**
+ * An extended header without the branches in which another compound follows a
+ * pseudo-element. Nothing is below or beside one, and a browser drops the whole rule for
+ * such a branch, so an extender that composes to one is left out, however it got there. A
+ * rule whose author wrote one (`authored`, its selectors before any extend) is dropped
+ * already, and stays as written.
+ */
+export function withoutInnerPseudoElements(header: Branch[], authored: readonly Branch[]): Branch[] {
+  return header.some(irPseudoElementIsInner) && !authored.some(irPseudoElementIsInner)
+    ? header.filter(branch => !irPseudoElementIsInner(branch))
+    : header;
+}
+
 /* A simple that stands for a whole compound (a lone `&` substituted) is read through it. */
 function irCompoundHasPseudoElement(compound: Compound): boolean {
   for (const s of compound.value) {

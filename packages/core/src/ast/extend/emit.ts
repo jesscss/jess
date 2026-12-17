@@ -49,9 +49,9 @@ import {
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
-import { branchHasAmp, composePath, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
+import { branchHasAmp, composePath, compoundHasAmp, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
 import { mergeCompound, NO_SIMPLES, placeComplex } from './conflict.js';
-import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
+import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups, withoutInnerPseudoElements } from '../is-grouping.js';
 import { branchWholeMatches, matchBoundarySpan } from './match.js';
 import { impliedParents, nestedExtenderUnit, relativizeExtender, underParent } from './relative.js';
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
@@ -553,9 +553,10 @@ function sameCompound(a: readonly Simple[], b: readonly Simple[]): boolean {
  * where the group leads the whole selector — first in the head compound of a
  * top-level header — because only there `:is(.t .b).k .box` matches what
  * `.t .b.k .box` does. A nested header has an implicit `&` before it.
- * Returns `list` itself when no group splits.
+ * Returns `list` itself when no group splits. `authored` is the rule's selectors before
+ * any extend.
  */
-function groupedBranches(list: Branch[], root: boolean): Branch[] {
+function groupedBranches(list: Branch[], root: boolean, authored: readonly Branch[]): Branch[] {
   groupPlans = null;
   let out: Branch[] | null = null;
   for (let i = 0; i < list.length; i++) {
@@ -570,7 +571,7 @@ function groupedBranches(list: Branch[], root: boolean): Branch[] {
     }
   }
   groupPlans = null;
-  return out ?? list;
+  return withoutInnerPseudoElements(out ?? list, authored);
 }
 
 /**
@@ -843,15 +844,13 @@ function withSimple(b: Branch, k: number, p: number, simple: Simple): Branch {
  * `b` with its simple `p` of `b.segments[k]` replaced by `member` as one unit, `:is(member)`:
  * the member's selector, not an arm an extend appended, so it is not split again. A
  * pseudo-element it ends with stays out of the `:is()`, which cannot hold one
- * ({@link endWithPseudoElement}); null where more follows that pseudo-element, since
- * nothing is below one and a browser drops the whole rule for it.
+ * ({@link endWithPseudoElement}).
  */
-function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch | null {
+function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch {
   const { body, pseudo } = splitExtender(member);
   const placed = withSimple(b, k, p, { t: 'is', branches: [mkBranch(body.segments)], fold: false });
-  return pseudo.length === 0 || (k === b.segments.length - 1 && endWithPseudoElement(placed.segments, b.segments[k]!.compound.value, p, pseudo))
-    ? placed
-    : null;
+  endWithPseudoElement(placed.segments[k]!, b.segments[k]!.compound.value, p, pseudo);
+  return placed;
 }
 
 /**
@@ -874,18 +873,14 @@ function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch | nu
  * {@link mergeCompound}; null when one would need two element types — no element
  * matches it, so the member contributes no branch. A member that leads with the whole
  * context before the group is written without it twice ({@link sharedContext}). One that
- * ends with a pseudo-element selects the elements it would without it, and contributes
- * none where more follows the compound ({@link placeUnit}).
+ * ends with a pseudo-element selects the elements it would without it.
  */
 function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boolean): Branch | null {
   /* Not the matched span itself (no `ext`): that is written back as authored. */
   const endsWithPseudo = member.ext === true && irEndsWithPseudoElement(member);
-  if (endsWithPseudo && k < b.segments.length - 1) {
-    return null;
-  }
   const segment = b.segments[k]!;
   const value = segment.compound.value;
-  const drop = sharedContext(b, k, member);
+  const drop = sharedContext(b, k, member, root);
   const { body, pseudo } = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
   const arm = drop === 0 ? body.segments : body.segments.slice(drop);
   const n = arm.length;
@@ -905,9 +900,10 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   } else {
     return placeUnit(b, k, p, member);
   }
-  if (placed === null || (endsWithPseudo && !endWithPseudoElement(placed, value, p, pseudo))) {
+  if (placed === null) {
     return null;
   }
+  endWithPseudoElement(placed[placed.length - 1]!, value, p, pseudo);
   const segments = b.segments.slice(0, k);
   for (const part of placed) {
     segments.push(part);
@@ -926,16 +922,16 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
  * A member that leads with the whole context before the group, `A d R`, matches there
  * what `A c :is(A d R)` does. When `c` and `d` are both ancestor combinators (` `, `>`)
  * or both sibling ones (`+`, `~`) that is `A R` joined by the narrower of the two
- * ({@link narrower}) where `R` is one compound, the element `c` joins, or where `c` is a
- * descendant join, which holds for any element below `A` (`.p > .t` by `.p > .d > .c` is
- * `.p > :is(.p > .d > .c)`: a `.c` two levels down is no child of `.p`). So it drops `A` (`.attributes { [data="test"] {…}
+ * ({@link narrower}) where `c` still holds for the element `R` ends on
+ * ({@link remainderJoins}; `.p > .t` by `.p > .d > .c` is `.p > :is(.p > .d > .c)`: a `.c`
+ * two levels down is no child of `.p`). So it drops `A` (`.attributes { [data="test"] {…}
  * .attribute-test { &:extend([data="test"] all); } }` → `.attributes .attribute-test`,
  * never `.attributes .attributes .attribute-test`; `.a { .t {…} > .r {
  * &:extend(.t all); } }` → `.a > .r`). A member that IS that context keeps its last
  * compound (`.p .y` in `.p .y .z.k` → `.p .y .y.k`), which only a descendant join
  * allows. 0 otherwise.
  */
-function sharedContext(b: Branch, k: number, member: Branch): number {
+function sharedContext(b: Branch, k: number, member: Branch, root: boolean): number {
   const n = member.segments.length;
   if (k === 0 || n < 2 || n < k) {
     return 0;
@@ -945,10 +941,21 @@ function sharedContext(b: Branch, k: number, member: Branch): number {
   if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
     return 0;
   }
-  if (n > k + 1 && b.segments[k]!.combinator !== ' ') {
-    return 0;
-  }
-  return samePrefix(member, b, k) ? drop : 0;
+  return remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value)) && samePrefix(member, b, k)
+    ? drop
+    : 0;
+}
+
+/**
+ * Whether `member.segments` from `from` on, `R`, may stand behind the join `c` without the
+ * context they share ({@link sharedContext}): `R` is one compound, `c` is a descendant
+ * join, or `c` is `>` or `~` and `R` holds only siblings, which have one parent and
+ * follow what its first compound follows. A nested header and an extender from outside its
+ * parent can name the same `A` at two levels (`oneContext` is false: `.p { .a .t {} }` by
+ * `.a .q .c` is `.p .a :is(.a .q .c)`), so there a descendant join needs the siblings too.
+ */
+function remainderJoins(member: Branch, from: number, c: Combinator, oneContext: boolean): boolean {
+  return (c === ' ' && oneContext) || member.segments.slice(from + 1).every(({ combinator }) => c !== '+' && (combinator === '+' || combinator === '~'));
 }
 
 /**
@@ -1029,7 +1036,7 @@ function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstr
       into.push(e);
     }
   }
-  const grouped = groupedBranches(header, false);
+  const grouped = groupedBranches(header, false, s.ownLocal);
   return relative
     ? { header: impliedParents(grouped), splits: impliedParents(splits), rootSplits }
     : { header: grouped, splits, rootSplits };
@@ -1288,7 +1295,7 @@ export function computeExtends(
      * nested rules render through `nestedPlan`/`hoistHeader`.
      */
     if (changed) {
-      const compacted = groupedBranches(siblingCompact(nestingFold(flat, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true);
+      const compacted = groupedBranches(siblingCompact(nestingFold(flat, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true, rawOf(s));
       const projection = projectionFor(s);
 
       /*
@@ -1382,7 +1389,7 @@ export function computeExtends(
       if (!changed || (list.length === own.length && list.every((branch, index) => branchText(branch) === branchText(own[index]!)))) {
         continue;
       }
-      const compacted = groupedBranches(siblingCompact(nestingFold(list, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true);
+      const compacted = groupedBranches(siblingCompact(nestingFold(list, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true, rawOf(s));
       (projectionFor(s).bubbleHeaders ??= new Map()).set(b.atRule, compacted.map(branchOut));
       (bubbled ??= new Set()).add(s);
     }
@@ -1609,7 +1616,7 @@ export function computeExtends(
        * interpolated selector list as its selectors, so they fold as written ones do (no
        * `units`).
        */
-      const hoisted = extendedHeaderTexts(s, groupedBranches(siblingCompact(nestingFold(flatBySubject.get(s)!, s, rawOf(s), guardedNesting, undefined), true), true));
+      const hoisted = extendedHeaderTexts(s, groupedBranches(siblingCompact(nestingFold(flatBySubject.get(s)!, s, rawOf(s), guardedNesting, undefined), true), true, rawOf(s)));
       projectionFor(s).hoistHeader.set(s.rule, hoisted);
 
       /*
@@ -1643,7 +1650,7 @@ export function computeExtends(
        */
       const solved = flatBySubject.get(s)!;
       const subPath = cross.drop > 0 ? solved.map(b => dropLeadingSegs(b, cross.drop)) : solved;
-      const header = extendedHeaderTexts(s, groupedBranches(siblingCompact(subPath, true), cross.drop === 0));
+      const header = extendedHeaderTexts(s, groupedBranches(siblingCompact(subPath, true), cross.drop === 0, rawOf(s)));
       projectionFor(s).nestedPlan.set(s.rule, {
         flatten: true, hoistNested: true, header, splits: [], hoistBubble: cross.bubble
       });
@@ -1693,7 +1700,7 @@ export function computeExtends(
       if (projectionFor(s).flatByRule.has(s.rule)) {
         header = siblingCompact(header, false);
       }
-      header = groupedBranches(header, s.parent === null);
+      header = groupedBranches(header, s.parent === null, identity);
     } else {
       ({ header, splits, rootSplits } = solveNested(s, rawOf(s), reaching, survivors));
     }
