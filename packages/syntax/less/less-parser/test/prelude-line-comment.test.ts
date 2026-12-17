@@ -36,6 +36,8 @@ const battery: ReadonlyArray<readonly [source: string, text: string]> = [
   ['(myurl(//a)\n)', '(myurl(//a) )'],
   ['fn(//a)', 'fn(//a)'],
   ['url("a)b")', 'url("a)b")'],
+  ['url(a\\)//b)', 'url(a\\)//b)'],
+  ['(url(\\)//b))', '(url(\\)//b))'],
   ['url("a//b)")', 'url("a//b)")'],
   ['fn( // )\n a)', 'fn( a)']
 ];
@@ -49,8 +51,8 @@ describe('the two readers of `//` in a prelude', () => {
   it('are one pattern', () => {
     const grammar = readFileSync(new URL('../src/grammar.ts', import.meta.url), 'utf8');
     expect(grammar).toContain(`)+|${preludeLineComment.source}|`);
-    const [urlOpen] = preludeUrlToken.source.split('[^');
-    expect(grammar).toContain(`regex(/${urlOpen}/)`);
+    const [urlOpen] = preludeUrlToken.source.split('(?:');
+    expect(grammar).toContain(`regex(/${urlOpen}[ \\t\\n\\r\\f]*/)`);
   });
 
   it('leaves a run with no comment as it is', () => {

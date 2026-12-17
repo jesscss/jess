@@ -161,7 +161,7 @@ export function semanticGapText(text: string, marks: PreludeMarks = []): string 
  * productions in `less-parser/src/grammar.ts` spell these two patterns, because a grammar
  * regex must be a literal; `prelude-line-comment.test.ts` holds them equal.
  */
-export { preludeUrlToken };
+export { isNameCode, preludeUrlToken };
 export const preludeLineComment = /(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/y;
 const anyLineComment = /\/\/[^\n\r]*/y;
 

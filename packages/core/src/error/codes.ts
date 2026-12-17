@@ -32,6 +32,7 @@ export type JessErrorCode =
   | 'parse/source-import-css-syntax'
   | 'parse/invalid-mixin-argument'
   | 'parse/ambiguous-not'
+  | 'parse/unresolved-prelude-interpolation'
   | 'parse/expose-declaration'
   | 'parse/malformed-expose'
   | 'parse/condition-keyword-case'
@@ -320,6 +321,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: '`@return` is outside a place a function can read it',
       reason: 'A function yields a `@return` written directly in its body or in an `@if`/`@else` branch of it. Anywhere else, there is no value to yield and nothing for the compiler to write.',
       fix: 'Write the `@return` directly in the function body or an `@if`/`@else` branch: assign in the loop, and return after it.'
+    }
+  ],
+  [
+    'parse/unresolved-prelude-interpolation',
+    {
+      summary: 'This variable cannot be resolved right after the name of an at-rule.',
+      reason: 'There, the text of an unquoted `url(…)`, of a `var()` fallback and of a custom property is kept as it is written, so a `@` in it reads nothing.',
+      fix: 'Quote the address of the `url(…)`, or put the value in a variable and write that.'
     }
   ],
   [

@@ -53,7 +53,7 @@ export {
   selectorCaptureOf,
   selectorStringComponents,
   semanticGapText,
-  withoutLineComments, preludeLineComment, preludeUrlToken,
+  withoutLineComments, preludeLineComment, preludeUrlToken, isNameCode,
   withBlockBody
 } from './ast/grammar-helpers.js';
 export type { SelectorCaptureProblem, SourceSpan, SpannedToken, Token } from './ast/grammar-helpers.js';

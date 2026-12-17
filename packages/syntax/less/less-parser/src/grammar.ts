@@ -318,6 +318,7 @@ type LessRules = {
   AtRulePreludeGroup: Combinator<unknown>;
   AtRulePreludeQuoted: Combinator<unknown>;
   AtRulePreludeUrl: Combinator<unknown>;
+  AtRulePreludeBraces: Combinator<unknown>;
   AtRulePrelude: Combinator<ValueNode | null>;
   NamespacePrelude: Combinator<ValueNode>;
   AtRuleBlock: Combinator<AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock>;
@@ -434,9 +435,9 @@ type SharedSyntax = {
   SupportsCondition: Combinator<ValueNode>;
   // Inherited from the CSS base: the comma list of supports conditions an @supports prelude reads.
   SupportsPrelude: Combinator<ValueNode>;
-  // Inherited from the CSS base: the `<ident-token>` / `<function-token>` opener of a value and of a pseudo's name.
   // Inherited from the CSS base: one `<ident-token>`, escapes and `--` included.
   IdentToken: Combinator<string>;
+  // Inherited from the CSS base: the `<ident-token>` / `<function-token>` opener of a value and of a pseudo's name.
   identOrFunction: Combinator<string>;
   AttributeModifier: Combinator<unknown>;
   AttributeOperator: Combinator<unknown>;
@@ -4235,7 +4236,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         attempt(g.MixinReferenceChain),
         g.QueryIdentOrFunctionTerm
       ),
-      many(choice(mediaTypeTermText, g.AtRuleInterpolation))
+      many(choice(mediaTypeTermText, g.AtRuleInterpolation)),
+      optional(sequence(peek(regex(/(?<=[-\w\u0080-\uffff])\(/)), g.AtRulePreludeGroup))
     )),
     children => children.length === 1 ? requireValueNode(children[0]) : gluedTerm(children)
   );
@@ -4679,26 +4681,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     preludePiecesFrom
   );
-  /** A `url(…)` where a token starts is the whole token, before the group its `(` would open, as `preludeUrlToken` in core defines it. */
-  const AtRulePreludeUrl = node(
-    'AtRulePreludeUrl',
-    noTrivia(sequence(
-      regex(/(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\(/),
-      many(choice(g.VariableInterpolation, literal('@'), regex(/[^)"'@]+/))),
-      literal(')')
-    )),
-    preludePiecesFrom
-  );
   /*
    * A bare `@name` in a group: an error (ledger P7), but the variable in the value of a
    * `(name: value)`, where `g.AtRulePreludeGroup` sets the context. Glued to a name, as
-   * in `(http://a@b)`, it is text there.
+   * in `(http://a@b)`, it is text there. A typed at-keyword (`@media`) is text, as in a
+   * custom property's value, and so is every `@name` inside a `{…}`.
    */
   const atPreludeGroupVariable = choice(
-    { gate: state => contextOf(state) !== 'at-rule-value', combinator: g.BareVariableInterpolation },
+    g.CustomAtKeywordText,
+    { gate: state => contextOf(state) !== 'at-rule-value' && contextOf(state) !== 'at-rule-braces', combinator: g.BareVariableInterpolation },
     {
       gate: state => contextOf(state) === 'at-rule-value',
-      combinator: sequence(peek(regex(/(?<![-\w\u0080-\uffff\\])@/)), choice(g.IndirectVariableReference, g.VariableReferenceChain))
+      combinator: sequence(peek(regex(/(?<![-\w\u0080-\uffff\\@])@/)), choice(g.IndirectVariableReference, g.VariableReferenceChain))
     }
   );
   /*
@@ -4713,39 +4707,91 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     atPreludeInterpolation,
     atPreludeGroupVariable,
     g.AtRulePreludeUrl,
-    atPreludeJavaScript,
-    regex(/(?:\\[\s\S]|[^\\/@uU()[\]"'`])+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*|\/(?!\*)|[uU@]/)
+    g.AtRulePreludeBraces,
+    regex(/(?:\\[\s\S]|[^\\/@uU()[\]{}"'])+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*|\/(?!\*)|[uU@]/)
   ));
   /* The gap around a `(name: value)`'s name; a line comment is `preludeLineComment` in core. */
   const atPreludeGroupGap = many(choice(
     g.BlockCommentToken,
     regex(/[ \t\n\r\f]+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/)
   ));
+  /*
+   * The closer of a group: the other one was read as text before it. Naming both leaves
+   * an unclosed group to the source's delimiters, which say where it should have closed.
+   */
+  const atPreludeClose = choice(literal(')'), literal(']'));
+  /**
+   * A `url(…)` where a token starts, before the group its `(` would open, as
+   * `preludeUrlToken` in core defines it. Past a quote it is a function's arguments
+   * (css-syntax-3 §4.3.4); past anything else it is text, where no `(` stands
+   * (§4.3.6). The opener commits, so an unclosed one is reported in it.
+   */
+  const AtRulePreludeUrl = node(
+    'AtRulePreludeUrl',
+    noTrivia(dispatch(
+      regex(/(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\([ \t\n\r\f]*/),
+      otherwise(sequence(
+        routed(),
+        choice(
+          sequence(g.AtRulePreludeQuoted, atPreludeGroupContent, many(sequence(regex(/[\]}]/), atPreludeGroupContent))),
+          many(choice(g.VariableInterpolation, regex(/(?:\\[\s\S]|@(?!\{)|[^()"'@\\])+/)))
+        ),
+        atPreludeClose
+      ))
+    )),
+    preludePiecesFrom
+  );
+  /** A `{…}` inside a prelude group. An `@name` in it opens an at-rule, as in any block, so it is text. */
+  const AtRulePreludeBraces = node(
+    'AtRulePreludeBraces',
+    noTrivia(sequence(
+      literal('{'),
+      withCtx(
+        (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-braces' as const }),
+        sequence(atPreludeGroupContent, many(sequence(regex(/[)\]]/), atPreludeGroupContent)))
+      ),
+      literal('}')
+    )),
+    preludePiecesFrom
+  );
+  /* The name of a `(name: value)`, which an `@{…}` may stand in. */
+  const atPreludeGroupName = sequence(
+    choice(g.IdentToken, sequence(optional(literal('-')), atPreludeInterpolation)),
+    many(choice(atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
+  );
   /**
    * A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. The `:`
    * after a name makes the rest of a `(…)` a declaration value, where a bare `@name`
-   * is a variable read (ledger P7). The other kind of closer is a token of the group
-   * (css-syntax-3 §5.4.8).
+   * is a variable read (ledger P7). The other kinds of closer are tokens of the group
+   * (css-syntax-3 §5.4.8). The opener commits, so an unclosed one is reported in it.
    */
   const AtRulePreludeGroup = node(
     'AtRulePreludeGroup',
-    noTrivia(choice(
-      sequence(
-        literal('('),
+    noTrivia(dispatch(
+      choice(literal('('), literal('[')),
+      when('(', sequence(
+        routed(),
         atPreludeGroupGap,
-        optional(sequence(
-          oneOrMore(choice(g.AtRulePreludeUrl, atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/))),
-          atPreludeGroupGap,
-          optional(sequence(
-            literal(':'),
-            withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-value' as const }), atPreludeGroupContent)
-          ))
+        optional(choice(
+          g.AtRulePreludeUrl,
+          sequence(
+            atPreludeGroupName,
+            atPreludeGroupGap,
+            optional(sequence(
+              literal(':'),
+              withCtx(
+                (state: LessParseState | undefined) => state?.context === 'at-rule-braces' ? state : { ...state, context: 'at-rule-value' as const },
+                atPreludeGroupContent
+              )
+            ))
+          ),
+          atPreludeJavaScript
         )),
         atPreludeGroupContent,
-        many(sequence(literal(']'), atPreludeGroupContent)),
-        literal(')')
-      ),
-      sequence(literal('['), atPreludeGroupContent, many(sequence(literal(')'), atPreludeGroupContent)), literal(']'))
+        many(sequence(regex(/[\]}]/), atPreludeGroupContent)),
+        atPreludeClose
+      )),
+      when('[', sequence(routed(), atPreludeGroupContent, many(sequence(regex(/[)}]/), atPreludeGroupContent)), atPreludeClose))
     )),
     preludePiecesFrom
   );
@@ -4757,36 +4803,48 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
     atPreludeInterpolation,
-    g.BareVariableInterpolation,
-    atPreludeJavaScript
+    g.BareVariableInterpolation
   );
+  /* A run of names. It takes a glued `/`, so a `//` in it is not read as a comment. */
+  const atPreludeName = noTrivia(regex(/(?:[-\w\u0080-\uffff:]|\/(?!\*))+/));
   /* Any other run of prelude tokens, and an `@` that opened nothing. */
-  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'`])+|@(?!\{)/));
+  const atPreludeText = noTrivia(regex(/(?:\\[\s\S]|\/(?!\*)|[^\\/@ \t\n\r\f,;{}()[\]"'])+|@(?!\{)/));
   /*
    * An unknown at-rule's prelude is a permissive token run in which Less
    * evaluates only `@{…}` (ledger P2), so a `@{…}` makes the prelude an
    * interpolation over its bytes. A bare `@name` there is the bare-variable
    * diagnostic (ledger P7), whose advice is that `@{…}` form. A `//` where a token
    * could start is a Less line comment; glued to text or to a `@{…}`, as in `http://a`
-   * and `@{scheme}//a`, it is text.
+   * and `@{scheme}//a`, it is text. A backtick that opens an at-rule's prelude, or
+   * follows only names there, is the removed inline JavaScript; any other is text.
    */
   const AtRulePrelude = node(
     'AtRulePrelude',
-    parser({ trivia: compoundSelectorTrivia }, many(choice(atPreludePiece, atPreludeText))),
+    parser({ trivia: compoundSelectorTrivia }, sequence(
+      many(choice(g.AtRulePreludeUrl, atPreludeComma, atPreludeWhitespace, atPreludeName)),
+      optional(choice({ gate: state => contextOf(state) !== 'at-rule-rest', combinator: atPreludeJavaScript })),
+      many(choice(atPreludePiece, atPreludeText))
+    )),
     atRulePreludeFrom
   );
   /**
    * A prelude that opens with a pseudo-page (`@page :first`), the one colon a generic
    * prelude may open with. The same bytes as a variable declaration that lost its `;`
    * run on into a selector (`@name :value` and then `.b { … }`), so the text past the
-   * colon takes no `.`, `#`, combinator or `&` a selector would.
+   * colon takes no `.`, `#`, `[`, combinator or `&` a selector would, and no `@` after
+   * a gap, where the next statement starts.
    */
   const AtRulePseudoPrelude = node(
     'AtRulePrelude',
     parser({ trivia: compoundSelectorTrivia }, sequence(
       token(g.PagePseudoRun),
       many(choice(
-        atPreludePiece,
+        atPreludeWhitespace,
+        atPreludeComma,
+        g.AtRulePreludeUrl,
+        sequence(peek(literal('(')), g.AtRulePreludeGroup),
+        g.AtRulePreludeQuoted,
+        sequence(peek(regex(/(?<![ \t\n\r\f/])@/)), atPreludeInterpolation),
         noTrivia(regex(/(?:\\[\s\S]|[-\w\u0080-\uffff%:]|(?<=[\w\u0080-\uffff])\.|[+.]\.?\d)+|#[\da-fA-F]{3,8}(?![-\w])/))
       ))
     )),
@@ -4883,11 +4941,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   )));
   const opaqueAtRuleBody = noTrivia(sequence(literal('{'), field('opaque', unknownAtRuleBody), literal('}')));
   const genericAtRuleTail = choice(atRuleBlockBody, opaqueAtRuleBody, literal(';'));
-  /* A generic at-rule's prelude, read once. The token after the name says which: only a pseudo-page may open it with a `:`. */
-  const genericAtRulePrelude = choice(
-    AtRulePseudoPrelude,
+  /*
+   * A generic at-rule's prelude. Only a pseudo-page may open it with a `:`, and only
+   * before a block: any other `@name:` is a variable declaration (ledger P40) that lost
+   * its `;`, which is reported at that colon.
+   */
+  const genericAtRulePrelude = optional(choice(
+    sequence(AtRulePseudoPrelude, peek(literal('{'))),
     sequence(not(literal(':')), g.AtRulePrelude)
-  );
+  ));
   /**
    * `@layer` with a block, and a block after `@charset` or `@namespace`, whose names
    * have a typed statement of their own in `AtRuleStatement`.
@@ -4952,14 +5014,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         literal(';'),
         sequence(
           not(regex(/@(?!\{)|[}!]|$/)),
-          g.AtRulePrelude,
+          withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
           optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, literal(';')))
         )
       ))
     ),
-    (children, _fields, span, rawChildren) => {
+    (children, _fields, span, rawChildren, _triviaLog, state) => {
       const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
-      return atRuleAfterReferenceCall(children, rawChildren, span)
+      return atRuleAfterReferenceCall(children, rawChildren, span, state)
         ?? withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span);
     }
   );
@@ -6201,6 +6263,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     AtRulePreludeGroup,
     AtRulePreludeQuoted,
     AtRulePreludeUrl,
+    AtRulePreludeBraces,
     AtRulePrelude,
     NamespacePrelude,
     AtRuleBlock,

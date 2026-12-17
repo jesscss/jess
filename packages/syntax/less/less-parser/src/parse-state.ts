@@ -84,13 +84,15 @@ export interface LessParseState extends Partial<BareVariableRejection> {
    * Less variable; `at-rule-javascript` in an at-rule prelude, where a
    * removed backtick JavaScript body reads to its end; `at-rule-value` in the
    * value of a generic prelude's `(name: value)`, where a bare `@name` is a Less
-   * variable. Like {@link valueStop}, it exists only on derived states.
+   * variable; `at-rule-braces` in a `{…}` of such a prelude, where it is text;
+   * `at-rule-rest` in what follows the call head that opened one, where a backtick is.
+   * Like {@link valueStop}, it exists only on derived states.
    */
   readonly context?: LessContext;
 }
 
 /** A grammar context ({@link LessParseState.context}). */
-export type LessContext = 'var-fallback' | 'at-rule-javascript' | 'at-rule-value';
+export type LessContext = 'var-fallback' | 'at-rule-javascript' | 'at-rule-value' | 'at-rule-braces' | 'at-rule-rest';
 
 // The grammar context of the state a gate reads (LessParseState.context).
 export function contextOf(state: unknown): LessContext | undefined {

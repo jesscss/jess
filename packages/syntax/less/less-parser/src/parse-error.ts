@@ -246,6 +246,29 @@ export class LessImportantMixinReferenceError extends SyntaxError {
   }
 }
 
+/**
+ * A variable in the `(…)` right after an at-rule's name that the call reading kept as
+ * bytes (ledger P52). The at-rule is kept, so the rest of the document still evaluates (P45).
+ */
+export class LessUnresolvedPreludeInterpolationError extends SyntaxError {
+  readonly code = 'parse/unresolved-prelude-interpolation' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly reason = 'There, the text of an unquoted `url(…)`, of a `var()` fallback and of a custom property is kept as it is written, so a `@` in it reads nothing.';
+  readonly fix = 'Quote the address of the `url(…)`, or put the value in a variable and write that.';
+
+  /** The at-rule the parse kept for it; a report whose at-rule is not in the accepted tree is dropped. */
+  readonly recoveredValue: object;
+
+  constructor(offset: number, endOffset: number, recoveredValue: object) {
+    super('This variable cannot be resolved right after the name of an at-rule.');
+    this.name = 'LessUnresolvedPreludeInterpolationError';
+    this.offset = offset;
+    this.endOffset = endOffset;
+    this.recoveredValue = recoveredValue;
+  }
+}
+
 /** Ungrouped Less mixin guards are recognized so diagnostics can point at the guard. */
 export class LessUnparenthesizedMixinGuardError extends SyntaxError {
   readonly code = 'parse/unparenthesized-mixin-guard' as const;
@@ -390,7 +413,7 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
  */
 export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
-  | ExposeDeclarationError | MalformedExposeError | InvalidRulePreludeError;
+  | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError | InvalidRulePreludeError;
 
 /**
  * Fired when a COMPILE-TIME (resolved) import carries a postlude that has no

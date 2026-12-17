@@ -116,7 +116,20 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     '"@x"',
     '(a: "@x")',
     'z (it]s a) [b)c]',
-    'a @ b'
+    'z (a } b) (a {b: c; d: "}"})',
+    'a @ b',
+    '= `js`',
+    '~`js`',
+    '(a: `js`)',
+    '(a)`js`',
+    '(a) `js`',
+    'z [`js`]',
+    'url(a\\)b)',
+    'z url(a\\)b) (url(\\)))',
+    'url(a{b}) url(a;b) url()',
+    'url("a" b(c))',
+    'z (@media (hover: hover) { @slot; } a { b: @x })',
+    '(a: {@x; (b: @x)})'
   ])('computes nothing in `%s` (ledger P2)', async (prelude) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${prelude} {\n  c: d;\n}\n`);
     expect(await render(`${vars}@foo ${prelude};`)).toBe(`@foo ${prelude};\n`);
@@ -126,6 +139,8 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
   it.each([
     ['@{x} z (1 + @{x}) [@{x}] fn(@{x})', 'y z (1 + y) [y] fn(y)'],
     ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
+    ['z (a { b: @x @{x} })', 'z (a { b: @x y })'],
+    ['z // c\n @{x} (a // d\n @{x})', 'z y (a y)'],
     [':first (@{x})', ':first (y)']
   ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
@@ -135,7 +150,8 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['(a: @x)', '(a: y)'],
     ['z (a:@x)', 'z (a:y)'],
     ['z ( /* c */ a /* d */ : @x b)', 'z ( /* c */ a /* d */ : y b)'],
-    ['z (@{x}: @x)', 'z (y: y)'],
+    ['z (@{x}: @x) (a@{x}: @x) (-@{x}: @x)', 'z (y: y) (ay: y) (-y: y)'],
+    ['z (a: url("b" @x))', 'z (a: url("b" y))'],
     ['z ((a: @x) and fn(--b: 1 + (@x)))', 'z ((a: y) and fn(--b: 1 + (y)))'],
     ['z (a: @m[k]/@l)', 'z (a: v/1px 2px)'],
     ['z (a: @q)', 'z (a: "s t")'],
@@ -144,24 +160,77 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
   });
 
-  it.each(['@x', 'a @x', 'z (@x)', 'z (a @x)', 'fn(@x)', 'z [a: @x]', 'z (@x: b)', 'z ((a: b) @x)', 'z (a b: @x)', ':first @x'])(
+  it.each(['@x', 'a @x', 'z (@x)', 'z (a @x)', 'fn(@x)', 'z [a: @x]', 'z (@x: b)', 'z ((a: b) @x)', 'z (a b: @x)', 'z [color:@x]', 'z (1: @x)', 'z ([a]: @x)', 'z (url(a): @x)', 'z url("a" @x)'])(
     'rejects the bare `@name` in `%s` (ledger P7)',
     async (prelude) => {
       for (const tail of [' { c: d }', ';', ' { $$$ }']) {
-        if (prelude.startsWith(':') && tail === ';') {
-          continue; // `@foo :first @x;` is a variable.
-        }
         await expect(render(`${vars}@foo ${prelude}${tail}`)).rejects.toMatchObject({ code: 'parse/unsupported-bare-variable-interpolation' });
       }
     }
   );
 
-  it.each(['@x :red', '@x:red', '@x: red'])('still reports a `%s` with no `;`', async (declaration) => {
-    await expect(render(`${declaration}\n.b { c: d }`)).rejects.toMatchObject({ code: 'parse/syntax-error', message: expect.stringContaining('Missing semicolon') });
+  it.each([
+    '(a:.mx()[r])', '(a:$p)', '(a:a@x)', '(mailto:me@x.com)', '(a:url(@x))', '(a:url(@x/b))', '(a:url(@{x}/@x))', '(url(@x))', '(a:b@@n)', '(a:@x(b   ) c)', '(a:@m[k]-@{x})', '(a:"b"@x)', '(a:"@x"@x)', '(a:@@n)', '(a:@m[k]/@x)',
+    '((a:@x))', '(a fn(b:@x))', '(a:@x, b:@x)', '(a:(@x))', '(a:@x)(b:@x)', '(a:@x)b', '(a/**/:@x)', '(@{x}:@x)', '(-@{x}b:@x)', '(a:@{x}@x)',
+    '(a:@x*2)', '(a:-@x)', '(var(--a, b:@x))', '(var(--a, @x))',
+    '(a b:@x)', '(2px:@x)', '(1:@x)', '("a":@x)', '(a/b:@x)', '(a, b:@x)', '(a.b:@x)', '[a:@x]', '(@x)', '(@x...)', '(@a:@x)', '(.mx(@a:@x)[r])'
+  ])('reads `%s` the same right after the name and later in the prelude', async (group) => {
+    const outcome = async (source: string): Promise<string> => {
+      try {
+        return await render(`@n: x; ${vars}${source}`);
+      } catch (error) {
+        return String(Object(error).code);
+      }
+    };
+    for (const tail of [' { c: d }', ' z;']) {
+      expect(await outcome(`@foo ${group}${tail}`)).toBe((await outcome(`@foo z ${group}${tail}`)).replace('@foo z ', '@foo '));
+    }
   });
 
-  it.each(['`js`', 'z (`js`)'])('still reports removed inline JavaScript in %s', async (prelude) => {
+  it.each(['(a:url(b@{x}))', '(var(--q, "@{x}" c))', '(style(--a:@x))', '(a:var(--q, @m[k]))'])('reports the variable %s keeps as text right after the name', async (group) => {
+    await expect(render(`${vars}@foo ${group} { c: d }`)).rejects.toMatchObject({ code: 'parse/unresolved-prelude-interpolation' });
+  });
+
+  it('computes nothing in a glued `(name:value)` right after the name', async () => {
+    const mixins = '.mx() { r: 1 } ';
+    expect(await render(`${mixins}${vars}@foo (a:.mx()[r]) { c: d }`)).toContain('@foo (a:.mx()[r]) {');
+    expect(await render(`.q { p: 1; @foo (a:$p) { c: d } }`)).toContain('@foo (a:$p) {');
+    expect(await render(`${vars}@foo (mailto:me@x.com) { c: d }`)).toContain('@foo (mailto:me@x.com) {');
+  });
+
+  it('still passes a glued `a:b` to a mixin called through a variable', async () => {
+    expect(await render('.mx(@a) { c: "@{a}" } @d: .mx; .q { @d(a:b); }')).toMatch(/^\.q \{\n  c: "a ?: ?b";\n\}\n$/);
+  });
+
+  it.each(['`js`', 'a`js` b', 'a, `js`', '(`js`)', 'z (`js`)', 'fn(`js`)'])('still reports removed inline JavaScript in %s', async (prelude) => {
     await expect(render(`@foo ${prelude} { c: d }`)).rejects.toMatchObject({ code: 'parse/unsupported-inline-javascript' });
+  });
+
+  it.each([
+    '@x :red\n.b { c: d }',
+    '@x:red\n.b { c: d }',
+    '@x: red\n.b { c: d }',
+    '@x:red\n[data-x] { c: d }',
+    '@x:red\n@{b} { c: d }',
+    '@x:red\n@b: 2;',
+    '@x:red\n@media screen { a { c: d } }',
+    '@x:red\n.m();',
+    '@x:red\ncolor: blue;',
+    '@x:red\ncolor: blue'
+  ])('reports %j, a variable with no `;`, at its colon', async (source) => {
+    const at = { code: 'parse/syntax-error', message: expect.stringContaining('Missing semicolon'), line: 1 };
+    await expect(render(source)).rejects.toMatchObject({ ...at, column: source.indexOf(':') + 1 });
+    await expect(render(`.q { ${source} }`)).rejects.toMatchObject({ ...at, column: source.indexOf(':') + 6 });
+  });
+
+  it.each([
+    ['.m() { @foo url(a { c: d } }\n.q { .m(); }', 'parse/syntax-error', 2, 8],
+    ['@foo url(@{x) { c: d }', 'parse/syntax-error', 1, 10],
+    ['@foo (a { c: d }', 'parse/syntax-error', 1, 9],
+    ['@foo z [(a { c: d }', 'parse/syntax-error', 1, 12],
+    ['@foo (a "b) { c: d }', 'parse/unterminated-string', 1, 9]
+  ])('reports an unclosed token: %j', async (source, code, line, column) => {
+    await expect(render(source)).rejects.toMatchObject({ code, line, column });
   });
 });
 
@@ -173,7 +242,11 @@ describe('Less `@{…}` glued to a media term', () => {
     ['@s: scr;', '@{s}een', 'screen'],
     ['@s: r; @t: ee;', 'sc@{s}@{t}n', 'screen'],
     ['@s: een;', 'not scr@{s}', 'not screen'],
-    ['@s: screen;', 'a @{s}', 'a screen']
+    ['@s: screen;', 'a @{s}', 'a screen'],
+    ['@s: y;', '@{s}foo(bar)', 'yfoo(bar)'],
+    ['@s: scr;', '@{s}een(a)', 'screen(a)'],
+    ['@s: cr;', 's@{s}een(a) and (b: c)', 'screen(a) and (b: c)'],
+    ['@s: y;', '@{s}(a)', 'y (a)']
   ])('%s @media %s', async (vars, query, emitted) => {
     const rule = '{ .a { b: c } }';
     expect(await render(`${vars} @media ${query} ${rule}`)).toBe(`@media ${emitted} {\n  .a {\n    b: c;\n  }\n}\n`);

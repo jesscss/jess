@@ -20,10 +20,9 @@ function isPreludePieces(value: unknown): value is PreludePieces {
   return typeof value === 'object' && value !== null && 'preludePieces' in value;
 }
 
-/** A `@{…}` or a variable read in prelude bytes: where it starts, how many bytes stand for it, and what it reads. */
+/** A `@{…}` or a variable read in prelude bytes: where the one `@` that stands for it is, and what it reads. */
 export interface PreludeHole {
   readonly at: number;
-  readonly length: number;
   readonly ref: ValueNode;
   /** A `@{…}` writes a string without its quotes; a variable read keeps them. */
   readonly unquote: boolean;
@@ -48,7 +47,7 @@ export function preludeFromBytes(text: string, holes: readonly PreludeHole[], gl
       parts.push({ lit: bytes.slice(end, marks[index]) });
     }
     parts.push({ ref: hole.ref, unquote: hole.unquote });
-    end = marks[index]! + hole.length;
+    end = marks[index]! + 1;
   });
   if (end < bytes.length) {
     parts.push({ lit: bytes.slice(end) });
@@ -68,16 +67,20 @@ export function atRulePreludeFrom(
   for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
     gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
   }
+  return preludeFromPieces(children, gapBefore);
+}
+
+function preludeFromPieces(children: readonly unknown[], gapBefore: ReadonlySet<number>): Any | Interpolation | null {
   const holes: PreludeHole[] = [];
   let text = '';
   const append = (child: unknown): void => {
     if (isPreludePieces(child)) {
       child.preludePieces.forEach(append);
     } else if (isInterpolationFact(child)) {
-      holes.push({ at: text.length, length: child.src.length, ref: child.ref, unquote: true });
-      text += child.src;
+      holes.push({ at: text.length, ref: child.ref, unquote: true });
+      text += '@';
     } else if (isValueNode(child)) {
-      holes.push({ at: text.length, length: 1, ref: child, unquote: false });
+      holes.push({ at: text.length, ref: child, unquote: false });
       text += '@';
     } else {
       text += staticText(child);
@@ -94,12 +97,15 @@ export function atRulePreludeFrom(
 export function gluedTerm(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   for (const child of children) {
-    if (isInterp(child)) {
-      parts.push(...child.parts);
-    } else if (isValueNode(child) && child.type !== 'Keyword') {
-      parts.push({ ref: child, unquote: false });
+    const item = isPreludePieces(child) ? preludeFromPieces([child], new Set()) : child;
+    if (isInterp(item)) {
+      parts.push(...item.parts);
+    } else if (!isValueNode(item)) {
+      appendInterpolationLiteral(parts, requireToken(item).value);
+    } else if (item.type === 'Keyword' || item.type === 'Any') {
+      appendInterpolationLiteral(parts, item.src);
     } else {
-      appendInterpolationLiteral(parts, isValueNode(child) && child.type === 'Keyword' ? child.src : requireToken(child).value);
+      parts.push({ ref: item, unquote: false });
     }
   }
   return interpolation(parts);
