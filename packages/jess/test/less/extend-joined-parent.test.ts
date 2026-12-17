@@ -187,6 +187,30 @@ const partsOfParent: Row[] = [
   ]
 ];
 
+/** A target that begins with the selector's own first compound: the part it matches stays as it is written. */
+const repeatedParent: Row[] = [
+  [
+    '.item .item .icon { p: 1; } .link:extend(.item .icon all) {}',
+    '.item .item .icon, .item .link { p: 1; }',
+    '.item .item .icon, .item .link { p: 1; }'
+  ],
+  [
+    '.item > .item .icon { p: 1; } .link:extend(.item .icon all) {}',
+    '.item > .item .icon, .item > .link { p: 1; }',
+    '.item > .item .icon, .item > .link { p: 1; }'
+  ],
+  [
+    '.item { .item { .icon { p: 1; } } } .link:extend(.item .icon all) {}',
+    '.item { .item .icon, .link { p: 1; } }',
+    '.item .item .icon, .item .link { p: 1; }'
+  ],
+  [
+    '.item { > .item { .icon { p: 1; } } .link { &:extend(.item .icon all); } }',
+    '.item { > .item .icon, > .link { p: 1; } }',
+    '.item > .item .icon, .item > .link { p: 1; }'
+  ]
+];
+
 const scss: Row[] = [
   [
     'button.btn { &:hover { x: y } } button.primary { @extend .btn; }',
@@ -197,7 +221,7 @@ const scss: Row[] = [
 ];
 
 describe('an extend that joins a compound with `&` children', () => {
-  for (const [extension, rows] of [['.less', less], ['.less', partsOfParent], ['.scss', scss]] as const) {
+  for (const [extension, rows] of [['.less', less], ['.less', repeatedParent], ['.less', partsOfParent], ['.scss', scss]] as const) {
     for (const [source, nested, flat] of rows) {
       for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
         it(`${source} (${extension}, collapseNesting: ${String(collapseNesting)})`, async () => {

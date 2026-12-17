@@ -1095,10 +1095,16 @@ function substituteMultiCompound(
       const bs = segments[start + k]!;
       spanSegs.push({ combinator: k === 0 ? ' ' : bs.combinator, compound: { value: bs.compound.value.map(cloneSimple) } });
     }
+    const matched = mkBranch(spanSegs);
+
+    /* A rule that extends itself: the span is an extender too, and placed as one. */
+    if (placed.some(e => branchText(e) === branchText(matched))) {
+      matched.ext = true;
+    }
     const isSeg: SelectorPart = {
       combinator: start === 0 ? ' ' : segments[start]!.combinator,
       compound: {
-        value: isOrPlainSimpleTokens(retainMatched ? [mkBranch(spanSegs), ...placed] : placed)
+        value: isOrPlainSimpleTokens(retainMatched ? [matched, ...placed] : placed)
       }
     };
     const outSegs: SelectorPart[] = [];
