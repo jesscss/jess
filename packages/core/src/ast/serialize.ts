@@ -76,13 +76,13 @@ import serializerNodes, {
   simpleSelector,
   simpleTokenHasInterp,
   textHoldsParentRef,
-  branchTextIsPlaceholder,
   isCssColorCall,
   isCssColorFunction,
   isConditionOperand,
   colorAlphaSlash,
   copyNode,
-  withFields
+  withFields,
+  writtenSelectorList
 } from './nodes.js';
 import {
   type CompoundIn,
@@ -247,11 +247,13 @@ import {
   arraysEqualText,
   dynamicPathAt,
   enclosingExtents,
+  isUnmatched,
   mayBeTarget,
   mayRevealPlaceholder,
   nestedSlotHeader,
   ownSharesAtom,
   nestedSubjectParent,
+  noteUnmatched,
   openDynamicPath,
   PATH_NESTED,
   PATH_ROOT,
@@ -262,8 +264,7 @@ import {
   reserveLanding,
   resolveDynamicExtends,
   restructureNestedSlots,
-  visibleHeaderCore,
-  withoutPlaceholders
+  visibleHeaderCore
 } from './extend/dynamic.js';
 import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } from './extend/dynamic.js'; // [extend/selector-interp]
 import { type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
@@ -4378,6 +4379,14 @@ interface EvalSession extends BindingOrderState {
    * a pseudo-element.
    */
   pseudoElementLists: Map<readonly string[], Uint8Array>;
+
+  /**
+   * The composed lists every branch of which needs a placeholder to match, keyed as
+   * {@link pseudoElementLists} is: a rule under such a header writes nothing unless an
+   * extend gives it one ({@link writtenSelectorList}). Empty while the walk has composed
+   * no placeholder rule.
+   */
+  placeholderLists: Set<readonly string[]>;
 
   /**
    * [extend/selector-interp] The selector lists the extend pre-pass resolved
@@ -11084,6 +11093,7 @@ function scratchEmit(e: Lane): Emit {
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
+      placeholderLists: e.s.placeholderLists,
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
       propNames: e.s.propNames,
@@ -14230,6 +14240,7 @@ function createRenderSession(
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
+      placeholderLists: new Set(), // parents no element matches
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
       propNames: new Set(), // [property-interp] interpolated-name re-entrancy guard
@@ -15460,7 +15471,7 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, emitted: string[],
     hoistMode: e.hoistMode,
     emitted,
     hiddenRef: e.referenceImportDepth > 0,
-    reserved: e.referenceImportDepth > 0 || withoutPlaceholders(emitted) === null,
+    reserved: e.referenceImportDepth > 0 || isUnmatched(emitted, e.s.placeholderLists),
     blockEnd,
     nested: true,
     mark: block.mark,
@@ -15510,7 +15521,9 @@ function foldDynamicExtends(e: Emit): void {
       const header0 = slot.hoistMode
         ? projection?.hoistHeader.get(slot.rule) ?? projection?.flatByRule.get(slot.rule) ?? slot.emitted
         : projection?.flatByRule.get(slot.rule) ?? slot.emitted;
-      visible = visibleHeaderCore(slot.rule, header0, projection, slot.hiddenRef);
+      visible = header0 === slot.emitted && isUnmatched(header0, e.s.placeholderLists)
+        ? null
+        : visibleHeaderCore(slot.rule, header0, projection, slot.hiddenRef);
     }
     if (visible === null) {
       /*
@@ -15753,36 +15766,36 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
         return writeNestedRule(rule, frame, at, e, plan);
       });
     }
-    const parent = at.composed;
 
     /*
      * [extend/dynamic] With recording armed, an interpolated selector is resolved once,
      * structurally, and both the header and the recorder read that one resolution.
      */
-    if (e.dynamicExtend !== null && rule.selector.selectors.some(selectorBranchHasInterp)) {
-      return mapMaybe(resolvedSelectorList(rule.selector, frame, e), (resolved) => {
-        const selector = resolved ?? rule.selector;
-        const rawComposed =
-          parent === null ? rootStrings(selector, frame, e) : compose(parent, selector, frame, e);
-        return mapMaybe(rawComposed, rawComposed =>
-          flattenResolved(rule, selector, resolved !== null, frame, at, e, rawComposed));
-      });
-    }
-    const rawComposed =
-      parent === null ? rootStrings(rule.selector, frame, e) : compose(parent, rule.selector, frame, e);
-    return mapMaybe(rawComposed, rawComposed =>
-      flattenResolved(rule, rule.selector, false, frame, at, e, rawComposed));
+    return e.dynamicExtend !== null && rule.selector.selectors.some(selectorBranchHasInterp)
+      ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), resolved => flattenRule(rule, resolved, frame, at, e))
+      : flattenRule(rule, null, frame, at, e);
   });
+}
+
+/** Compose the rule's selector as it is written ({@link writtenSelectorList}), or its one resolution when extend recording is armed (`resolved`), and flatten it. */
+function flattenRule(rule: Ruleset, resolved: SelectorList | null, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
+  const written = writtenSelectorList(resolved ?? rule.selector);
+  const selector = written ?? resolved ?? rule.selector;
+  return mapMaybe(
+    at.composed === null ? rootStrings(selector, frame, e) : compose(at.composed, selector, frame, e),
+    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, frame, at, e,
+      noteUnmatched(rawComposed, written === null || isUnmatched(at.composed, e.s.placeholderLists), e.s.placeholderLists))
+  );
 }
 
 /** Continue a flatten after its selector interpolation has resolved. Keeping this
  * separate preserves the static selector fast path: `mapMaybe` invokes it inline
- * when the selector has no async slot. `selector` is the rule's selector, or its
- * one resolution when extend recording is armed (`resolved`). */
+ * when the selector has no async slot. `selector` is the rule's, as written, and
+ * `resolved` is the resolution the extend recorder reads. */
 function flattenResolved(
   rule: Ruleset,
   selector: SelectorList,
-  resolved: boolean,
+  resolved: SelectorList | undefined,
   frame: Frame,
   at: Placement,
   e: Emit,
@@ -15849,6 +15862,7 @@ function flattenResolved(
     childAncestor = null;
   }
   return mapMaybe(headerComposed, (headerComposed) => {
+    noteUnmatched(headerComposed, isUnmatched(rawComposed, e.s.placeholderLists), e.s.placeholderLists);
     const dyn = e.dynamicExtend;
     const ancestorOfChildren = childAncestor ?? wrapIsList(headerComposed);
     if (dyn === null) {
@@ -15858,7 +15872,7 @@ function flattenResolved(
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
     return withDynamicPlacement(
       dyn,
-      openDynamicPath(dyn, rule, parent === null, headerComposed, false, resolved ? selector : undefined),
+      openDynamicPath(dyn, rule, parent === null, headerComposed, false, resolved),
       dyn.scope,
       dyn.boundary,
       () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
@@ -16001,12 +16015,12 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = visibleHeader(rule, header0, frame, e);
+  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
   if (reserved) {
-    header = withoutPlaceholders(header0) ?? header0;
+    header = header0.length > 0 ? header0 : headerComposed;
   }
   const referenceAncestor = header === null
     && (projection?.visibleReferenceRuleAncestors?.has(rule) === true
@@ -17582,7 +17596,7 @@ function expandCall(
              * share it and merge.
              */
           const composed = at.composed;
-          const bodyComposed = composed === null ? null : composed.slice();
+          const bodyComposed = composed === null ? null : noteUnmatched(composed.slice(), isUnmatched(composed, e.s.placeholderLists), e.s.placeholderLists);
           const composedFlags = composed === null || e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(composed);
           if (composedFlags !== undefined) {
             e.s.pseudoElementLists.set(bodyComposed!, composedFlags);
@@ -22576,7 +22590,7 @@ function emitBubbleBody(
       );
       const slot = (): void => {
         if (owner !== undefined) {
-          recordDynExtendSlot(e, owner, frame, directHeader!, false);
+          recordDynExtendSlot(e, owner, frame, directHeader!, isUnmatched(directHeader!, e.s.placeholderLists));
         }
       };
       if (isThenable(emitted)) {
@@ -23466,10 +23480,13 @@ function emitNestedLeafOwned(leaf: Leaf, e: Emit): void {
  * braces rewound — matching v5.
  */
 function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
-  const parents = source.parent === null
-    ? ownStringsSync(source.selector, source.frame, e)
-    : composeSync(nestedSourceStrings(source.parent, e), source.selector, source.frame, e);
-  return parents;
+  const written = writtenSelectorList(source.selector);
+  const outer = source.parent === null ? null : nestedSourceStrings(source.parent, e);
+  return noteUnmatched(
+    outer === null ? ownStringsSync(written ?? source.selector, source.frame, e) : composeSync(outer, written ?? source.selector, source.frame, e),
+    written === null || isUnmatched(outer, e.s.placeholderLists),
+    e.s.placeholderLists
+  );
 }
 
 /** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
@@ -23645,6 +23662,27 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
 }
 
 /**
+ * A nested rule's own header branches as written ({@link writtenSelectorList}). A rule
+ * left with none (or `unmatched`) is noted in {@link EvalSession.placeholderLists}: it
+ * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
+ * at all, while an extended one reaches output through its plan's header.
+ */
+function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
+  const written = writtenSelectorList(own);
+
+  /*
+   * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
+   * body top, or only lone `&`s above, ledger O9): a parentless `&` followed
+   * by other content drops to that content; a LONE `&` is preserved
+   * (`rootStringsNested`). A real parent keeps `&` verbatim (`ownStrings`).
+   */
+  return mapMaybe(
+    source === null || source.transparent ? rootStringsNested(written ?? own, frame, e) : ownStrings(written ?? own, frame, e),
+    list => noteUnmatched(list, unmatched || written === null, e.s.placeholderLists)
+  );
+}
+
+/**
  * Write `rule` through the authored-nesting projection at `at`, under its extend
  * `plan` (undefined when the rule has none at this placement).
  */
@@ -23680,40 +23718,22 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
    * and the recorder alike.
    */
   let resolved: SelectorList | null = null;
+
+  /* [placeholder] A plan left no branch holds only placeholders: the rule is written by its own selector, if at all. */
   const ownMaybe = plan === undefined && e.dynamicExtend !== null
     && rule.selector.selectors.some(selectorBranchHasInterp)
     ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), (copy) => {
         resolved = copy;
-        const selector = copy ?? rule.selector;
-        return at.source === null || at.source.transparent ? rootStringsNested(selector, frame, e) : ownStrings(selector, frame, e);
+        return nestedOwnStrings(copy ?? rule.selector, at.source, false, frame, e);
       })
-    : plan
+    : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : at.source === null || at.source.transparent
-
-        /*
-         * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
-         * body top, or only lone `&`s above, ledger O9): a parentless `&` followed
-         * by other content drops to that content; a LONE `&` is preserved
-         * (`rootStringsNested`). A real parent keeps `&` verbatim (`ownStrings`).
-         */
-        ? rootStringsNested(rule.selector, frame, e)
-        : ownStrings(rule.selector, frame, e);
-  return mapMaybe(ownMaybe, (ownAll) => {
-    /*
-     * [placeholder] Nested output is the v5 DEFAULT and never reaches
-     * `visibleHeader`, so the branch filter is applied here too — otherwise a
-     * placeholder would emit nothing when a rule happened to flatten and emit
-     * invalid CSS when it did not. A rule left with no visible branch drops
-     * WITH its subtree: an un-extended `%ph { … .nested { … } }` contributes
-     * nothing at all, while an extended one reaches output through the
-     * extender's own header, which `plan.header` already carries.
-     */
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
+  return mapMaybe(ownMaybe, (own) => {
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 
     /* A placeholder rule an extend may reveal is written RESERVED: the fold rewrites it to its extenders or drops it (jess#499). */
-    const own = withoutPlaceholders(ownAll) ?? (e.dynamicExtend !== null && mayRevealPlaceholder(e.dynamicExtend, rule, e.extends) ? ownAll : null);
-    if (own === null) {
+    if (isUnmatched(own, e.s.placeholderLists) && !(e.dynamicExtend !== null && mayRevealPlaceholder(e.dynamicExtend, rule, e.extends))) {
       return;
     }
 

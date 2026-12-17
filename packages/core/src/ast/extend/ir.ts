@@ -9,7 +9,7 @@
 
 import { renderCombinator } from '../node.js';
 import type { Combinator } from '../node.js';
-import { pseudoHasInterp, simpleTokenText } from '../nodes.js';
+import { ANY_ELEMENT, nameIsPlaceholder, pseudoHasInterp, simpleTokenText, writtenItems, writtenToken } from '../nodes.js';
 import type { SelectorBranch, SelectorList, SelectorTerm, SimpleToken } from '../nodes.js';
 
 /* --------------------------------------------------------------------- types */
@@ -188,6 +188,102 @@ export function opaqueCompound(c: Compound): Simple {
  */
 export function branchOut(b: Branch): string {
   return hasAuthoredSpelling(b) ? joinSegments(b, compoundOut) : branchText(b);
+}
+
+/* ------------------------------------------------------------ placeholders */
+
+/** The text token of {@link ANY_ELEMENT}: it writes nothing beside another simple, and `*` alone. */
+export const anySimple = (): Simple => textSimple('', undefined, ANY_ELEMENT);
+
+const isAnySimple = (s: Simple): boolean => s.t === 'text' && s.src === ANY_ELEMENT;
+
+/**
+ * `branches` as they are written, without what a placeholder keeps from matching
+ * (`../nodes.ts` `writtenSelectorList`); `branches` itself when that is all of them.
+ * `relative`: they are written under their parent, which an opening `:is()` is read below.
+ */
+export const writtenBranches = (branches: Branch[], relative = false): Branch[] =>
+  writtenItems(branches, relative ? writtenRelative : writtenBranch);
+
+function writtenRelative(b: Branch): Branch | null {
+  const segments = writtenItems(b.segments, writtenSegment);
+  if (segments === b.segments) {
+    return b;
+  }
+  if (segments.length !== b.segments.length) {
+    return null;
+  }
+  const out = mkBranch(segments);
+  out.bnd = b.bnd;
+  out.hidden = b.hidden;
+  out.ext = b.ext;
+  return out;
+}
+
+/** {@link writtenRelative}, with the one alternative left where a complete selector opens as its own start (`:is(%p, .o .a) .c` → `.o .a .c`). */
+function writtenBranch(b: Branch): Branch | null {
+  const out = writtenRelative(b);
+  const value = out === b ? undefined : out?.segments[0]!.compound.value;
+  const only = value?.length === 1 && value[0]!.t === 'is' && value[0]!.branches.length === 1 ? value[0]!.branches[0]! : undefined;
+  if (only === undefined || out!.segments[0]!.combinator !== ' ' || out!.segments[0] === b.segments[0]) {
+    return out;
+  }
+  const opened = mkBranch([...only.segments, ...out!.segments.slice(1)]);
+  opened.hidden = b.hidden;
+  opened.ext = b.ext;
+  return opened;
+}
+
+function writtenSegment(seg: SelectorPart): SelectorPart | null {
+  const value = writtenCompound(seg.compound.value);
+  return value === seg.compound.value ? seg : value === null ? null : { combinator: seg.combinator, compound: { value } };
+}
+
+function writtenCompound(value: Simple[]): Simple[] | null {
+  const simples = writtenItems(value, writtenSimple);
+  if (simples.length !== value.length) {
+    return null;
+  }
+  if (simples.length > 0 && simples.every(isAnySimple)) {
+    return [textSimple('*', undefined, ANY_ELEMENT)];
+  }
+  if (simples === value) {
+    return value;
+  }
+  return simples.flatMap((s, i) => s === value[i] ? s : unwrapped(s, i));
+}
+
+/** The simples `s` says at `at` in its compound: those of the one alternative left of an `:is()`, where they can stand without it. */
+function unwrapped(s: Simple, at: number): Simple | Simple[] {
+  if (s.t === 'text' || s.branches.length !== 1) {
+    return s;
+  }
+  const { segments } = s.branches[0]!;
+  const simples = segments[0]!.compound.value;
+  return segments.length === 1 && segments[0]!.combinator === ' ' && (at === 0 || /^[.#:[]/u.test(simpleText(simples[0]!))) ? simples : s;
+}
+
+function writtenSimple(s: Simple): Simple | null {
+  if (s.t === 'is') {
+    const arms = writtenBranches(s.branches);
+    return arms === s.branches ? s : arms.length === 0 ? null : { t: 'is', branches: arms, fold: s.fold };
+  }
+  if (nameIsPlaceholder(s.text)) {
+    return null;
+  }
+  const { src } = s;
+  if (src === undefined) {
+    return s;
+  }
+  if ('value' in src) {
+    const value = writtenCompound(src.value);
+    return value === src.value ? s : value === null ? null : opaqueCompound({ value });
+  }
+  if (src.type !== 'PseudoSelector') {
+    return s;
+  }
+  const token = writtenToken(src);
+  return token === src ? s : token === null ? null : token === ANY_ELEMENT ? anySimple() : textSimple(simpleTokenText(token), undefined, token);
 }
 
 /* ---------------------------------------------------------------- construct */

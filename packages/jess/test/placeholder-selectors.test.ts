@@ -11,7 +11,8 @@ import { Compiler } from '../src/index.js';
  * (selectors-4 5.1), so a placeholder is inert BY CONSTRUCTION. Suppression
  * exists to match dart-sass's output, not to make the selector safe.
  *
- * Every expectation below was taken from dart-sass 1.101.0 on the same source.
+ * The expectations up to `never reaches the output` were taken from dart-sass 1.101.0
+ * on the same source.
  */
 const render = (src: string, extension = '.scss') =>
   new Compiler().renderString(src, { extension });
@@ -133,6 +134,80 @@ describe('placeholder selectors', () => {
       const src = '@mixin m { %ph { a: b; } }\n.w { @include m; }\n.x { @extend %ph; }\n';
       expect(await renderIn(src, 'native')).toBe('.w .x {\n  a: b;\n}\n');
       expect(await renderIn(src, false)).toBe('.w {\n  .x {\n    a: b;\n  }\n}\n');
+    });
+  });
+
+  /*
+   * A placeholder never reaches the CSS, wherever it stands in a selector: an alternative
+   * that needs one leaves its list, and a selector left with none is not written.
+   * Each row is [source, nested output, flat output], with white space collapsed.
+   */
+  describe('never reaches the output', () => {
+    const rows: [string, string, string][] = [
+      // An extender of a rule under a placeholder is not written through the placeholder.
+      [
+        '%card { .title { .ic { color: red; } } .head { @extend .title; .ic { color: green; } } } .x { @extend %card; }',
+        '.x .title, .x .head { .ic { color: red; } } .x .head { .ic { color: green; } }',
+        '.x .title .ic, .x .head .ic { color: red; } .x .head .ic { color: green; }'
+      ],
+
+      // In a list of a pseudo-class, with no extend.
+      [':is(%ph, .a) .c { d: 1; }', ':is(.a) .c { d: 1; }', ':is(.a) .c { d: 1; }'],
+      [':is(.b, :is(%ph, .c)) .d { e: 1; }', ':is(.b, :is(.c)) .d { e: 1; }', ':is(.b, :is(.c)) .d { e: 1; }'],
+      [':is(%ph, %q) .c { d: 1; }', '', ''],
+      ['.a:has(%ph) { d: 1; }', '', ''],
+      ['.a:has(> %ph, > .b) { d: 1; }', '.a:has(> .b) { d: 1; }', '.a:has(> .b) { d: 1; }'],
+      ['.a:nth-child(2 of %ph, .b) { d: 1; }', '.a:nth-child(2 of .b) { d: 1; }', '.a:nth-child(2 of .b) { d: 1; }'],
+
+      // `:not()` of what matches nothing matches everything.
+      ['.a:not(%ph) { d: 1; }', '.a { d: 1; }', '.a { d: 1; }'],
+      ['.a:not(%ph, .b) { d: 1; }', '.a:not(.b) { d: 1; }', '.a:not(.b) { d: 1; }'],
+      [':not(%ph) { d: 1; }', '* { d: 1; }', '* { d: 1; }'],
+      ['%ph { .q:not(&) { d: 1; } } .x { @extend %ph; }', '.q { d: 1; }', '.q { d: 1; }'],
+
+      // Nested and in a selector list.
+      ['%ph, .a { .c { d: 1; } }', '.a { .c { d: 1; } }', '.a .c { d: 1; }'],
+      ['%a { %b { .c { d: 1; } } } .x { @extend %a; } .y { @extend %b; }', '.x .y { .c { d: 1; } }', '.x .y .c { d: 1; }'],
+      ['%a { %b { .c { d: 1; } } } .y { @extend %b; }', '', ''],
+      ['.o { &%ph, &.b { d: 1; } }', '.o.b { d: 1; }', '.o.b { d: 1; }'],
+
+      // An alternative left alone is written without its `:is()` where that reads the same: `.p A B` is not `.p :is(A B)`.
+      [':is(%a, %b) .c { d: 1; } .x .y { @extend %a; }', '.x .y .c { d: 1; }', '.x .y .c { d: 1; }'],
+      ['.p { %a { d: 1; } } .r, .s%b { > .t { @extend %a; } }', '.p { :is(.r > .t) { d: 1; } }', '.p :is(.r > .t) { d: 1; }'],
+
+      // Chained.
+      ['%a { d: 1; } %b { @extend %a; } .x { @extend %b; }', '.x { d: 1; }', '.x { d: 1; }'],
+      ['%a { d: 1; } %b { @extend %a; }', '', ''],
+
+      // Joined to another name.
+      ['.a%ph { d: 1; } .x { @extend %ph; }', '.a.x { d: 1; }', '.a.x { d: 1; }'],
+      ['.a:is(%ph) { d: 1; } .x { @extend %ph; }', '.a.x { d: 1; }', '.a.x { d: 1; }'],
+
+      // Under an at-rule.
+      ['@media print { %ph, .a { .c { d: 1; } } }', '@media print { .a { .c { d: 1; } } }', '@media print { .a .c { d: 1; } }'],
+      ['.o { @media print { %ph { d: 1; } .b:not(%ph) { d: 2; } } }', '.o { @media print { .b { d: 2; } } }', '@media print { .o .b { d: 2; } }'],
+      ['%ph { @media print { .c { d: 1; } } } .x { @extend %ph; }', '@media print { .x .c { d: 1; } }', '@media print { .x .c { d: 1; } }'],
+      ['%ph { @media print { .c { d: 1; } } } @media print { .x { @extend %ph; } }', '', ''],
+
+      // In a sheet whose extends a mixin places.
+      ['@mixin m { @extend .c; } .z { @include m; } .c { x: y; %b { a: b; } }', '.c, .z { x: y; }', '.c, .z { x: y; }'],
+      ['@mixin m { :is(%ph, .a) .c { d: 1; } } .w { @include m; }', '.w { :is(.a) .c { d: 1; } }', '.w :is(.a) .c { d: 1; }'],
+
+      // Two backslashes in a string are no placeholder.
+      ['a[title="x \\\\y"] { d: 1; }', 'a[title="x \\\\y"] { d: 1; }', 'a[title="x \\\\y"] { d: 1; }']
+    ];
+    for (const [src, nested, flat] of rows) {
+      it(src, async () => {
+        for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
+          const css = await new Compiler({ output: { collapseNesting } }).renderString(src, { extension: '.scss' });
+          expect(css.replace(/\s+/gu, ' ').trim(), `collapseNesting: ${String(collapseNesting)}`).toBe(expected);
+        }
+      });
+    }
+
+    it('holds for the `.jess` spelling', async () => {
+      expect(await render('.a:not(\\\\ph) { d: 1; }\n', '.jess')).toBe('.a {\n  d: 1;\n}\n');
+      expect(await render(':is(\\\\ph, .a) .c { d: 1; }\n', '.jess')).toBe(':is(.a) .c {\n  d: 1;\n}\n');
     });
   });
 });

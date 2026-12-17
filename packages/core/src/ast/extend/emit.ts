@@ -45,9 +45,10 @@ import {
   descendantBranch,
   isSimple,
   mkBranch,
-  simpleText
+  simpleText,
+  writtenBranches
 } from './ir.js';
-import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
+import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import { branchHasAmp, composePath, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
 import { mergeCompound, NO_SIMPLES, placeComplex } from './conflict.js';
@@ -60,7 +61,6 @@ import type { PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
 import { buildContribs, groupInstructions, runFixpoint, solveComposed } from './solve.js';
 import type { ContribMap } from './solve.js';
 import type { SelectorList, Stylesheet, Ruleset, Statement } from '../nodes.js';
-import { branchTextIsPlaceholder } from '../nodes.js';
 import type { AtRuleBlock } from '../at-rule.js';
 
 export interface NestedRulePlan {
@@ -252,10 +252,10 @@ function descendsFrom(b: string, headerSet: string[]): boolean {
 /** The shared empty {@link NestedRulePlan.rootSplits}; read only. */
 const NO_ROOT_SPLITS: readonly string[][] = [];
 
-function dedupBranchTexts(list: Branch[]): string[] {
+function dedupBranchTexts(list: Branch[], relative: boolean): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const b of list) {
+  for (const b of writtenBranches(list, relative)) {
     const k = branchText(b);
     if (!seen.has(k)) {
       seen.add(k);
@@ -785,7 +785,7 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
     const unit = arms.length === 1 && compoundOnly && alternative.segments.length > 1;
     const spliced = k < b.segments.length - 1 && irEndsWithPseudoElement(alternative)
       ? null
-      : unit ? placeUnit(b, k, p, alternative) : spliceMember(b, k, p, alternative, root);
+      : unit ? placeUnit(b, k, p, splitExtender(alternative)) : spliceMember(b, k, p, alternative, root);
     if (spliced !== null) {
       pushRegrouped(out, spliced, root, k, unit ? p + 1 : p);
     }
@@ -812,13 +812,12 @@ function withSimple(b: Branch, k: number, p: number, simple: Simple): Branch {
 }
 
 /**
- * `b` with its simple `p` of `b.segments[k]` replaced by `member` as one unit, `:is(member)`:
+ * `b` with its simple `p` of `b.segments[k]` replaced by a split member ({@link splitExtender}) as one unit, `:is(member)`:
  * the member's selector, not an arm an extend appended, so it is not split again. A
  * pseudo-element it ends with stays out of the `:is()`, which cannot hold one
  * ({@link endWithPseudoElement}).
  */
-function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch {
-  const { body, pseudo } = splitExtender(member);
+function placeUnit(b: Branch, k: number, p: number, { body, pseudo }: ReturnType<typeof splitExtender>): Branch {
   const placed = withSimple(b, k, p, { t: 'is', branches: [mkBranch(body.segments)], fold: false });
   endWithPseudoElement(placed.segments[k]!, b.segments[k]!.compound.value, p, pseudo);
   return placed;
@@ -859,7 +858,8 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   const segment = b.segments[k]!;
   const value = segment.compound.value;
   const drop = sharedContext(b, k, member, root);
-  const { body, pseudo } = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
+  const split = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
+  const { body, pseudo } = split;
   const arm = drop === 0 ? body.segments : body.segments.slice(drop);
   const n = arm.length;
   const context = drop === 0 && member.ext === true && statesContext(b, k, body, root)
@@ -879,7 +879,7 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   } else if (drop > 0 || context < k || (root && k === 0 && segment.combinator === ' ')) {
     placed = placeComplex(arm, [...value.slice(0, p), ...value.slice(p + 1)], combinator);
   } else {
-    return placeUnit(b, k, p, member);
+    return placeUnit(b, k, p, member.ext === true ? split : splitExtender(member));
   }
   if (placed === null) {
     return null;
@@ -958,7 +958,7 @@ function solveNested(s: PlanSubject, raw: Branch[], reaching: readonly PlanInstr
       into.push(e);
     }
   }
-  const grouped = groupedBranches(header, false);
+  const grouped = groupedBranches(writtenBranches(header, true), false);
   return relative
     ? { header: impliedParents(grouped), splits: impliedParents(splits), rootSplits }
     : { header: grouped, splits, rootSplits };
@@ -1065,6 +1065,13 @@ export function computeExtends(
     return texts;
   };
 
+  /* A header is made of the levels of subjects and extenders, so where none holds a placeholder, no header does. */
+  const holdsPlaceholder = (level: Level): boolean => writtenBranches(level) !== level;
+  const written: typeof writtenBranches = plan.subjects.some(s => s.path.some(holdsPlaceholder))
+    || plan.instructions.some(inst => inst.extenderPath.some(holdsPlaceholder))
+    ? writtenBranches
+    : list => list;
+
   /*
    * LAZY + MEMOIZED composePath. `composePath(s.path)` (full ancestor fold + Branch-
    * IR allocation) is THE expensive primitive; it is computed at most once per
@@ -1083,31 +1090,6 @@ export function computeExtends(
        * without exposing its hidden siblings. Authored `:is()` arms are untouched.
        */
       r = composePath(s.path, s.hidden);
-
-      /*
-       * [placeholder] A placeholder seed branch is hidden PER BRANCH, not per
-       * subject: `%ph, .a { … }` keeps `.a`. That granularity is why the
-       * subject's `hidden` flag could not be reused — it hides a whole rule.
-       *
-       * This marks provenance so the per-branch mask carries a placeholder the
-       * same way it carries an `@import (reference)` rule. It is NOT sufficient
-       * on its own: an un-extended placeholder is never composed at all (it is
-       * not a candidate and has no mask), so the serializer keeps its own
-       * header-level filter for that case. Both read the same predicate.
-       *
-       * KNOWN GAP: `:is()` compaction does not consult this flag, so a
-       * segment-substituted placeholder still prints as `:is(\\ph, .a) .c`
-       * rather than `.a .c`. The selector MATCHES correctly (a placeholder is
-       * inert by construction), so this is a cosmetic divergence from
-       * dart-sass, tracked on FOUNDATION-CORPUS-REPORT.md blocker #12.
-       * Declining the merge when `a.hidden !== b.hidden` was tried and does NOT
-       * fix it — the branches reaching that merge do not carry this flag.
-       */
-      for (const b of r) {
-        if (branchTextIsPlaceholder(branchText(b))) {
-          b.hidden = true;
-        }
-      }
       rawCache.set(s, r);
     }
     return r;
@@ -1215,9 +1197,14 @@ export function computeExtends(
      * Top-level own header: no multi-segment cross-row factoring (alpha keeps
      * `.foo .bar` / `.foo .baz` a comma list). Consumed only by top-level rules —
      * nested rules render through `nestedPlan`/`hoistHeader`.
+     *
+     * A rule an extend did not change is written from here too where every branch of its
+     * parent needs a placeholder and its own do not: a `&` inside a `:not()` alone
+     * (`%p { .q:not(&) {} }` → `.q`).
      */
-    if (changed) {
-      const compacted = groupedBranches(siblingCompact(nestingFold(flat, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true);
+    if (changed || (s.parent !== null && candidate.has(s.parent)
+      && written(rawOf(s.parent)).length === 0 && written(flat).length > 0)) {
+      const compacted = groupedBranches(siblingCompact(written(nestingFold(flat, s, rawOf(s), guardedNesting, units?.get(s.rule.selector))), false), true);
       const projection = projectionFor(s);
 
       /*
@@ -1311,7 +1298,7 @@ export function computeExtends(
       if (!changed || (list.length === own.length && list.every((branch, index) => branchText(branch) === branchText(own[index]!)))) {
         continue;
       }
-      const compacted = groupedBranches(siblingCompact(nestingFold(list, s, rawOf(s), guardedNesting, units?.get(s.rule.selector)), false), true);
+      const compacted = groupedBranches(siblingCompact(written(nestingFold(list, s, rawOf(s), guardedNesting, units?.get(s.rule.selector))), false), true);
       (projectionFor(s).bubbleHeaders ??= new Map()).set(b.atRule, compacted.map(branchOut));
       (bubbled ??= new Set()).add(s);
     }
@@ -1522,7 +1509,7 @@ export function computeExtends(
       if (s.parent !== null) {
         projectionFor(s).nestedPlan.set(s.rule, {
           flatten: false,
-          header: s.ownLocal.map(branchOut),
+          header: written(s.ownLocal, true).map(branchOut),
           splits: []
         });
       }
@@ -1538,7 +1525,7 @@ export function computeExtends(
        * interpolated selector list as its selectors, so they fold as written ones do (no
        * `units`).
        */
-      const hoisted = extendedHeaderTexts(s, groupedBranches(siblingCompact(nestingFold(flatBySubject.get(s)!, s, rawOf(s), guardedNesting, undefined), true), true));
+      const hoisted = extendedHeaderTexts(s, groupedBranches(siblingCompact(written(nestingFold(flatBySubject.get(s)!, s, rawOf(s), guardedNesting, undefined)), true), true));
       projectionFor(s).hoistHeader.set(s.rule, hoisted);
 
       /*
@@ -1572,7 +1559,7 @@ export function computeExtends(
        */
       const solved = flatBySubject.get(s)!;
       const subPath = cross.drop > 0 ? solved.map(b => dropLeadingSegs(b, cross.drop)) : solved;
-      const header = extendedHeaderTexts(s, groupedBranches(siblingCompact(subPath, true), cross.drop === 0));
+      const header = extendedHeaderTexts(s, groupedBranches(siblingCompact(written(subPath), true), cross.drop === 0));
       projectionFor(s).nestedPlan.set(s.rule, {
         flatten: true, hoistNested: true, header, splits: [], hoistBubble: cross.bubble
       });
@@ -1613,7 +1600,7 @@ export function computeExtends(
         }
       }
       const splitKeys = new Set(splits.map(branchText));
-      header = flatBySubject.get(s)!.filter(b => !splitKeys.has(branchText(b)));
+      header = written(flatBySubject.get(s)!.filter(b => !splitKeys.has(branchText(b))));
 
       /*
        * A rule the extend changed compacts its siblings (§7c) exactly as its flat
@@ -1628,14 +1615,15 @@ export function computeExtends(
     }
 
     /* A list the author wrote and no extend rewrote is left as written (ledger O10). */
+    const own = written(s.ownLocal, true);
     const rewritten = asTop
       ? projectionFor(s).flatByRule.has(s.rule)
-      : header.length !== s.ownLocal.length || header.some((b, i) => branchOut(b) !== branchOut(s.ownLocal[i]!));
+      : header.length !== own.length || header.some((b, i) => branchOut(b) !== branchOut(own[i]!));
     projectionFor(s).nestedPlan.set(s.rule, {
       flatten: false,
       header: rewritten ? extendedHeaderTexts(s, header) : header.map(branchOut),
-      splits: dedupBranchTexts(splits).map(t => [t]),
-      rootSplits: rootSplits === null ? NO_ROOT_SPLITS : dedupBranchTexts(rootSplits).map(t => [t]),
+      splits: dedupBranchTexts(splits, !asTop).map(t => [t]),
+      rootSplits: rootSplits === null ? NO_ROOT_SPLITS : dedupBranchTexts(rootSplits, false).map(t => [t]),
       collapseTransparent: collapsedParent.has(s.rule)
     });
   }

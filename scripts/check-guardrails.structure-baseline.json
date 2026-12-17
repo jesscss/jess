@@ -12,7 +12,7 @@
     "statements": 61
   },
   "packages/core/src/ast/extend/emit.ts": {
-    "statements": 658
+    "statements": 657
   },
   "packages/core/src/ast/extend/emit.ts#nestingFold": {
     "statements": 50
@@ -259,7 +259,7 @@
     "params": 12
   },
   "packages/core/src/ast/serialize.ts#writeNestedRule": {
-    "statements": 96
+    "statements": 94
   },
   "packages/core/src/ast/serialize.ts#writeNestedAtRuleBlock": {
     "params": 7

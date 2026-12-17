@@ -15,6 +15,7 @@
  */
 
 import {
+  anySimple,
   branchText,
   cloneBranch,
   cloneSeg,
@@ -25,10 +26,11 @@ import {
   levelFromSelectorList,
   mkBranch,
   simpleText,
-  textSimple
+  textSimple,
+  writtenBranches
 } from './ir.js';
 import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
-import { pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
+import { emptiedPseudo, PLACEHOLDER_SIGIL, pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
 import type { PseudoSelector, SimpleToken } from '../nodes.js';
 import { irEndsWithPseudoElement, isUserActionPseudoClass, tokenPseudoElement } from '../is-grouping.js';
 import { leadsWithElement, placeComplex } from './conflict.js';
@@ -490,7 +492,12 @@ function withParent(s: Simple, parent: Branch): Simple {
   if (pseudo === null) {
     return isSimple([namedParent(parent, s)], false);
   }
-  return textSimple(pseudoJoin(pseudo, argsWithParent(levelFromSelectorList(pseudo.args!), parent).map(branchText)));
+
+  /* No extend reaches a sealed argument, so a placeholder parent's part of it goes here, where its structure is at hand. */
+  const args = writtenBranches(argsWithParent(levelFromSelectorList(pseudo.args!), parent));
+  return args.length > 0
+    ? textSimple(pseudoJoin(pseudo, args.map(branchText)))
+    : emptiedPseudo(pseudo) === null ? textSimple(`${PLACEHOLDER_SIGIL}${pseudo.name}`) : anySimple();
 }
 
 function branchesHaveAmp(branches: readonly Branch[]): boolean {

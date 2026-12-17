@@ -133,13 +133,6 @@ const EXCEPTIONS = [
       + 'then breaks out of the inner loop: one copy per changed compound, which the following splice mutates.'
   },
   {
-    file: 'packages/core/src/ast/nodes.ts',
-    rule: 'no-rescan-in-loop',
-    snippet: 'text.indexOf(PLACEHOLDER_SIGIL, at + 2)',
-    reason: 'branchTextIsPlaceholder advances a cursor past each sigil it finds, so the scan reads each '
-      + 'character once in total. The receiver is a string, not a collection the rule can hoist into a Set.'
-  },
-  {
     file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-rescan-in-loop',
     snippet: 'text.indexOf(\'\\n\', at)',

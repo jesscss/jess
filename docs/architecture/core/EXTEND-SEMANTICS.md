@@ -826,6 +826,29 @@ adjacent/child targets each match their respective combinator form.
   and nested under a rule in a mixin body it is not yet a target part by part.
   (See §12 for the interpolated-attribute extend in `extend-selector`.)
 
+### 10a. Placeholders (LANDED)
+
+A placeholder (`%name` in SCSS, `\\name` in `.jess`) matches no element, and none is
+written, in either output mode:
+
+- An alternative that needs one leaves its list: `:is(%p, .a) .c` is `:is(.a) .c`,
+  `%p, .a {}` is `.a {}`. A selector, or an `:is()`, `:has()` or other pseudo-class, left
+  with no alternative is not written, and a rule left with no selector is not written
+  with its subtree.
+- `:not()` of what matches nothing matches everything: `.a:not(%p)` is `.a`,
+  `.a:not(%p, .b)` is `.a:not(.b)`, and `:not(%p)` alone is `*`.
+- An `:is()` an extend left one alternative is written without it where that reads the
+  same: `.a%p` extended by `.x` is `.a.x`.
+
+Extends match the placeholder first, and what is left is decided on the parsed selector
+(`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/ir.ts` for the
+headers an extend rewrites), never on its text. Where a selector has no parsed form, the
+placeholder stays text and is written: `#{$s} {}` with `$s: "%p"`, the `&` of `.q#{&}`
+under an extended placeholder, and the raw argument of
+an unknown pseudo-class, `.a:foo(%p)`.
+
+Covered by `packages/jess/test/placeholder-selectors.test.ts`.
+
 ## 11. Reference-mode (`@import (reference)`) visibility
 
 `@import (reference)` hides the imported sheet's own rules from output. An extend

@@ -173,16 +173,16 @@
     {
       "file": "packages/core/src/ast/extend/emit.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "d34c54f28c059097",
-      "ordinal": 0,
-      "snippet": "identity.some(b => branchText(b) === branchText(inst.target))"
+      "fingerprint": "bf7c22d08aa3b2f9",
+      "ordinal": 1,
+      "snippet": "raw.some(b => branchWholeMatches(b, inst.target, inst.partial))"
     },
     {
       "file": "packages/core/src/ast/extend/emit.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "bf7c22d08aa3b2f9",
-      "ordinal": 1,
-      "snippet": "raw.some(b => branchWholeMatches(b, inst.target, inst.partial))"
+      "fingerprint": "d34c54f28c059097",
+      "ordinal": 0,
+      "snippet": "identity.some(b => branchText(b) === branchText(inst.target))"
     },
     {
       "file": "packages/core/src/ast/extend/ir.ts",
@@ -365,27 +365,6 @@
       "fingerprint": "476c7905bc8980f2",
       "ordinal": 0,
       "snippet": "fixedParams.some(p => p.name === key)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "b322dce3fb8689a9",
-      "ordinal": 0,
-      "snippet": "text.indexOf(PLACEHOLDER_SIGIL)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "e0fa0d99be08ec14",
-      "ordinal": 0,
-      "snippet": "text.indexOf(PLACEHOLDER_SIGIL, at + 2)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "d282995024fa8ce2",
-      "ordinal": 0,
-      "snippet": "text.charCodeAt(at - 1)"
     },
     {
       "file": "packages/core/src/ast/nodes.ts",

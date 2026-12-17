@@ -23,7 +23,6 @@ import {
   textSimpleTokens
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
-import { branchTextIsPlaceholder } from '../nodes.js';
 import { mergeCompound, NO_SIMPLES, wouldConflict } from './conflict.js';
 import { recordAstExtendProfile } from './plan.js';
 
@@ -774,8 +773,6 @@ function recurseIntoGrafts(
   const last = b.segments.length - 1;
   const hidden = b.hidden === true;
 
-  /* A placeholder seed is hidden by its placeholder, not by these arms: they stay its own selectors (`%ph :is(.sm, .x, .p) .k`). */
-  const armsHidden = hidden && !branchTextIsPlaceholder(branchText(b));
   return mkBranch(b.segments.map((seg, k) => {
     const simples = seg.compound.value;
     const value: Simple[] = [];
@@ -786,7 +783,7 @@ function recurseIntoGrafts(
         continue;
       }
       const inner = applyInstruction(
-        armsHidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
+        hidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
         sideText(simples, 0, index, k === 0 ? outerBefore : NO_TEXT, true),
         sideText(simples, index + 1, simples.length, k === last ? outerAfter : NO_TEXT, false)
       );
