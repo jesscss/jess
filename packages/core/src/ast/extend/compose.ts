@@ -152,7 +152,6 @@ function structuredParentValue(parent: Branch, own: readonly Simple[]): Simple[]
  */
 function substituteAmp(child: Branch, parent: Branch): Branch {
   const parentMultiSeg = parent.segments.length > 1;
-  let parentStr: string | undefined;
   let structuredParent: Simple[] | null | undefined;
   const outSegs: SelectorPart[] = [];
   const outBnd: number[] = [];
@@ -219,13 +218,11 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
           continue;
         }
       }
-      parentStr ??= branchText(parent);
 
-      /* A lone `&` under a one-compound parent stands for that compound. */
-      const parentValue = parent.segments[0]!.compound.value;
-      value.push(s.text === '&'
-        ? textSimple(parentStr, undefined, parent.segments[0]!.compound)
-        : joinedSimple(parentStr + s.text.slice(1), s.text, parentValue.length === 1 ? parentValue[0] : undefined));
+      /* A lone `&` under a one-compound parent stands for that compound; a suffix continues its last simple (`&-k` under `.a.x` is `.a` and `.x-k`). */
+      value.push(...s.text === '&'
+        ? [textSimple(branchText(parent), undefined, parent.segments[0]!.compound)]
+        : namedParent(parent, s).segments[0]!.compound.value.map(cloneSimple));
       if (ref === -1) {
         ref = at;
         refEnd = value.length;
@@ -537,7 +534,7 @@ function argsWithParent(branches: readonly Branch[], parent: Branch): Branch[] {
 }
 
 /** The selector a `&` token stands for: the parent itself, or for `&-x` the parent with
- * `-x` continuing its last simple (`.b .p-x`). */
+ * `-x` continuing its last simple (`.b .p-x`), one the grouping knows only where that simple stands alone (ledger X17). */
 function namedParent(parent: Branch, s: Simple): Branch {
   const text = simpleText(s);
   if (text.length === 1) {
@@ -547,7 +544,7 @@ function namedParent(parent: Branch, s: Simple): Branch {
   const last = segments.length - 1;
   const value = segments[last]!.compound.value.slice();
   const tail = value[value.length - 1]!;
-  value[value.length - 1] = joinedSimple(simpleText(tail) + text.slice(1), text, tail);
+  value[value.length - 1] = joinedSimple(simpleText(tail) + text.slice(1), text, value.length === 1 ? tail : undefined);
   segments[last] = { combinator: segments[last]!.combinator, compound: { value } };
   return mkBranch(segments);
 }
@@ -592,7 +589,7 @@ function spliceFusedAmp(seg: SelectorPart, parent: Branch, outSegs: SelectorPart
     const suffix = text.slice(1);
     if (suffix.length > 0) {
       const tail = value[value.length - 1]!;
-      value[value.length - 1] = joinedSimple(simpleText(tail) + suffix, text, tail);
+      value[value.length - 1] = joinedSimple(simpleText(tail) + suffix, text, value.length === 1 ? tail : undefined);
       own = true;
     }
   }

@@ -9,7 +9,7 @@
     "params": 9
   },
   "packages/core/src/ast/extend/compose.ts#substituteAmp": {
-    "statements": 61
+    "statements": 58
   },
   "packages/core/src/ast/extend/emit.ts": {
     "statements": 588

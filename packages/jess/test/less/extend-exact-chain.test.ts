@@ -307,6 +307,38 @@ const rows: [string, string, string][] = [
     ':is(.b, .r) .a { x: 1; } :is(.b, .r) .a .i, .q { z: 1; } :is(.b, .r) .a .c { y: 1; }'
   ],
 
+  // `&-k` under `.a.x` is `.a.x-k`: the class `.a`, and a class that is not `.x`.
+  [
+    '.a.x { &-k { c: 1 } } .z:extend(.a all) {}',
+    ':is(.a, .z).x-k { c: 1; }',
+    ':is(.a, .z).x-k { c: 1; }'
+  ],
+  [
+    '.a.x { &-k { c: 1 } } .z:extend(.a.x-k) {}',
+    '.a.x-k, .z { c: 1; }',
+    '.a.x-k, .z { c: 1; }'
+  ],
+  [
+    '.a.x { &-k { c: 1 } } .z:extend(.x-k all) {}',
+    '.a.x-k, .a.z { c: 1; }',
+    '.a.x-k, .a.z { c: 1; }'
+  ],
+  [
+    '.p .a.x { &-k.q { c: 1; .j { d: 1 } } } .z:extend(.a all) {}',
+    '.p :is(.a, .z).x-k.q { c: 1; } .p :is(.a, .z).x-k.q .j { d: 1; }',
+    '.p :is(.a, .z).x-k.q { c: 1; } .p :is(.a, .z).x-k.q .j { d: 1; }'
+  ],
+  [
+    'li.x { .b&-k { c: 1 } } .z:extend(li all) {}',
+    'li.x-k.b, .z.x-k.b { c: 1; }',
+    'li.x-k.b, .z.x-k.b { c: 1; }'
+  ],
+  [
+    '.a.x { &-k { c: 1 } } .z:extend(.x all) {}',
+    '.a.x-k { c: 1; }',
+    '.a.x-k { c: 1; }'
+  ],
+
   // A rule a written extend already raised takes the header a placed one gives it.
   [
     '.a { .b { p: 1; .c { x: 1 } } } .y .z:extend(.a .b all) {} .m() { .q:extend(.a .b all) {} } .m();',
