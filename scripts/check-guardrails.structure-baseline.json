@@ -12,16 +12,16 @@
     "statements": 61
   },
   "packages/core/src/ast/extend/emit.ts": {
-    "statements": 658
+    "statements": 606
   },
   "packages/core/src/ast/extend/emit.ts#nestingFold": {
     "statements": 50
   },
   "packages/core/src/ast/extend/emit.ts#splitArms": {
-    "statements": 52
+    "statements": 51
   },
   "packages/core/src/ast/extend/emit.ts#computeExtends": {
-    "statements": 269
+    "statements": 268
   },
   "packages/core/src/ast/extend/match.ts#applyInstruction": {
     "params": 9
@@ -259,7 +259,7 @@
     "params": 12
   },
   "packages/core/src/ast/serialize.ts#writeNestedRule": {
-    "statements": 96
+    "statements": 94
   },
   "packages/core/src/ast/serialize.ts#writeNestedAtRuleBlock": {
     "params": 7

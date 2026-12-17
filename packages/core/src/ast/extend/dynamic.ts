@@ -13,7 +13,7 @@
  * evaluated: the moved and copied bytes are the ones the walk wrote.
  */
 
-import { branchTextIsPlaceholder, selectorBranchHasAmpersand, selectorBranchHasInterp } from '../nodes.js';
+import { selectorBranchHasAmpersand, selectorBranchHasInterp } from '../nodes.js';
 import type { ExtendInstruction, Ruleset, SelectorList, Stylesheet } from '../nodes.js';
 import type { AtRuleBlock } from '../at-rule.js';
 import type { SelectorUnits } from '../selector-text.js';
@@ -49,22 +49,20 @@ export function placementProjection(
   return token === undefined ? ext : ext.byPlacement?.get(token) ?? null;
 }
 
-/**
- * Drop every placeholder branch from a composed header; `null` when that leaves
- * nothing, which is how a placeholder rule emits no output of its own.
- *
- * This runs on the FLAT composed header rather than on the authored selector
- * list on purpose: after extend folds an extender in, the header is longer than
- * the authored list, and the extender branch is exactly the one that must
- * survive. Filtering by text keeps that alignment free.
- */
-export function withoutPlaceholders(header: string[]): string[] | null {
-  if (!header.some(branchTextIsPlaceholder)) {
-    return header;
+/** Whether no element matches the composed `list`: every branch of it needs a placeholder, as {@link noteUnmatched} noted in `lists`. */
+export const isUnmatched = (list: readonly string[] | null, lists: ReadonlySet<readonly string[]>): boolean =>
+  list !== null && lists.size > 0 && lists.has(list);
+
+/** `list`, noted in `lists` where it is one no element matches. */
+export function noteUnmatched<T extends readonly string[] | null>(list: T, unmatched: boolean, lists: Set<readonly string[]>): T {
+  if (unmatched && list !== null) {
+    lists.add(list);
   }
-  const vis = header.filter(branch => !branchTextIsPlaceholder(branch));
-  return vis.length > 0 ? vis : null;
+  return list;
 }
+
+/** A header the extend plan wrote; null when it has no branch, as a placeholder rule nothing extends has none. */
+const writtenHeader = (header: string[]): string[] | null => header.length > 0 ? header : null;
 
 /**
  * [import:reference] Filter a rule's composed header down to its VISIBLE branches.
@@ -91,19 +89,19 @@ export function visibleHeaderCore(
   const mask = projection?.hiddenByRule.get(rule);
   if (mask?.length === header.length) {
     const vis = header.filter((_, i) => mask[i] !== true);
-    return vis.length > 0 ? withoutPlaceholders(vis) : null;
+    return writtenHeader(vis);
   }
   if (hidden && projection?.flatByRule.has(rule) !== true) {
     return null;
   }
-  return withoutPlaceholders(header);
+  return writtenHeader(header);
 }
 
 /**
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
- * the block where it lands. A hidden rule's mask ({@link ExtendResults.hiddenByRule})
+ * the block where it lands (a placeholder rule's has no header to keep). A hidden rule's mask ({@link ExtendResults.hiddenByRule})
  * lines up with its flat header; where the nested header lines up with it too it is
  * read branch by branch, and where an exact extender split off left the nested header
  * shorter, the rule's own branches — the ones the walk wrote — are dropped by text.
@@ -112,10 +110,10 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
   if (plan === undefined || plan.flatten) {
-    return slot.reserved && plan === undefined ? null : slot.emitted;
+    return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
   if (!slot.hiddenRef) {
-    return withoutPlaceholders(plan.header);
+    return writtenHeader(plan.header);
   }
   const mask = projection!.hiddenByRule.get(slot.rule);
   if (mask === undefined || !mask.includes(false)) {
@@ -126,7 +124,7 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   }
   const own = new Set(slot.emitted);
   const shown = plan.header.filter(branch => !own.has(branch));
-  return shown.length > 0 ? withoutPlaceholders(shown) : null;
+  return writtenHeader(shown);
 }
 
 /** Reserve, at the current block depth, the chunk a rule rising this far lands in. */
@@ -385,7 +383,7 @@ export function restructureNestedSlots(out: NestedOutput, slots: readonly DynExt
     let shown = slot.reserved ? nestedSlotHeader(out.extends, slot) : slot.emitted;
     if (slot.hiddenRef && plan !== undefined && !plan.flatten && underShown(slot, revealed ??= revealedHidden(out.extends, slots))) {
       /* Under a hidden rule an extender revealed, the rule's own selector is written: it composes with the extender. */
-      shown = withoutPlaceholders(plan.header);
+      shown = writtenHeader(plan.header);
       out.chunks[slot.chunkIndex] = shown === null ? out.chunks[slot.chunkIndex]! : writer.selectors(shown, slot.indent);
     }
     if (plan?.flatten === true && slot.walked?.flatten !== true && slot.landing !== null) {

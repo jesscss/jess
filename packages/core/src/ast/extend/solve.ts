@@ -12,6 +12,7 @@ import { branchSharesAtom, branchText, cloneBranch, collectBranchAtoms } from '.
 import type { Branch } from './ir.js';
 import { composePath } from './compose.js';
 import { applyInstruction } from './match.js';
+import { placeholderSpecificity } from './place.js';
 import { boundaryReaches, reaches, recordAstExtendProfile } from './plan.js';
 import type { Plan, PlanInstruction, PlanSubject } from './plan.js';
 
@@ -67,8 +68,10 @@ export function buildContribs(instructions: PlanInstruction[], memo?: ContribMap
      * pulled from a hidden `(reference)` rule invisible.
      */
     const keys = new Set<string>();
+    const weight = placeholderSpecificity(inst.target);
     for (const e of extenders) {
       e.ext = true;
+      e.weight = weight;
       if (inst.extenderHidden) {
         e.hidden = true;
       }

@@ -20,7 +20,7 @@
  * was built from, never from serialized text.
  */
 
-import { selectorBranchHasInterp, type SelectorBranch, type SelectorTerm, type SimpleToken } from './nodes.js';
+import { nameIsPlaceholder, selectorBranchHasInterp, type SelectorBranch, type SelectorTerm, type SimpleToken } from './nodes.js';
 import type { Branch, Compound, Simple } from './extend/ir.js';
 
 /*
@@ -165,10 +165,11 @@ function tokenSpecificity(sim: SimpleToken, inHas: boolean): number {
   }
 
   /*
-   * `&`, a placeholder's `\\`, escapes, digits, and a namespace prefix: `svg|*`
-   * is universal, and `ns|a` is invalid when `ns` is undeclared.
+   * A placeholder weighs what a class does, so a group is planned as if it were one
+   * before it is left out of the output. Out: `&`, escapes, digits, and a namespace
+   * prefix: `svg|*` is universal, and `ns|a` is invalid when `ns` is undeclared.
    */
-  return -1;
+  return nameIsPlaceholder(text) ? SPECIFICITY_CLASS : -1;
 }
 
 /**

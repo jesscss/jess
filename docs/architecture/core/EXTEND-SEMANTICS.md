@@ -629,6 +629,11 @@ fold into the header and DO propagate to children. This is the corrected form ga
 against `proposed-alpha-corrections/{extend.css,extend-exact.css}`, superseding alpha's
 hand-converted leak (see §12.1).
 
+An exact extender that is one of the rule's own selectors does not split: the rule has it
+already, children included. `.t { x: y; &:extend(.t); .k {…} }` is written as it stands,
+and so is `.a, .b { …; .k {…} }` where `.a` and `.b` extend each other
+(`extend/relative.ts` `foreignBranches`).
+
 The split's header is the extender's own header. In nested output an extender that
 shares a parent with the target is written relative to it, beside the target; one
 that shares no level with the target's ancestors has a top-level header, so its
@@ -825,6 +830,46 @@ adjacent/child targets each match their respective combinator form.
   from its written header, as opaque text: at the root it is a target (`.z, .q, .w`),
   and nested under a rule in a mixin body it is not yet a target part by part.
   (See §12 for the interpolated-attribute extend in `extend-selector`.)
+
+### 10a. Placeholders (LANDED)
+
+A placeholder (`%name` in SCSS, `\\name` in `.jess`) matches no element, and none is
+written, in either output mode:
+
+- An alternative that needs one leaves its list: `:is(%p, .a) .c` is `:is(.a) .c`,
+  `%p, .a {}` is `.a {}`. A selector, or an `:is()`, `:has()` or other pseudo-class, left
+  with no alternative is not written, and a rule left with no selector is not written
+  with its subtree.
+- `:not()` of what matches nothing matches everything: `.a:not(%p)` is `.a`,
+  `.a:not(%p, .b)` is `.a:not(.b)`, and `:not(%p)` alone is `*`.
+- An `:is()` an extend left one alternative is written without it where that reads the
+  same: `.a%p` extended by `.x` is `.a.x`, and `a%p` extended by `a.x` is `a.x`.
+- A header is grouped first, where a placeholder weighs what a class does, and what needs
+  one is left out after. So the output is that of the same sheet with a class in its place,
+  less what needs the class (ledger X3): `:is(%p.c, .d)` extended by `.x` is
+  `:is(.x.c, .d)`.
+- The other arms of an `:is()` keep the specificity the placeholder gives the list. Where no
+  arm left in it has that specificity, one extender takes the placeholder's place. Where the
+  `:is()` opens its selector, that is the first extender with that specificity; elsewhere, the
+  first that is also a single compound. Where there is none, it is the placeholder's first, as
+  in nested output: `.nav :is(.card a%p, .b)` extended by `.p .q .t` and then `a.u` is
+  `.nav :is(.card a:is(.p .q .t), .b), .nav .card a.u`. The rest stand alone.
+  `:is(u%p, u)` extended by `u` and `.c`, in any order, is `:is(u.c, u), u`;
+  `:is(%p.c, .d)` extended by `.x .y` is `:is(.x .y.c, .d)`; and
+  `button%p, .link { .ic {} }` extended by `button.primary` is
+  `:is(button.primary, .link) .ic` in flat output. An extender of another arm never does:
+  `:is(.c, %p.x.y) .k` with `#b` extending `.c` is `.c .k, #b .k`. Where the placeholder has
+  no extender that can stand there (none, or the first ends with a pseudo-element), the arms
+  weigh what they say.
+
+Extends match the placeholder first, and what is left is decided on the parsed selector
+(`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/place.ts` for the
+headers an extend rewrites), never on its text. Where a selector has no parsed form, the
+placeholder stays text and is written: `#{$s} {}` with `$s: "%p"`, the `&` of `.q#{&}`
+under an extended placeholder, and the raw argument of
+an unknown pseudo-class, `.a:foo(%p)`.
+
+Covered by `packages/jess/test/placeholder-selectors.test.ts`.
 
 ## 11. Reference-mode (`@import (reference)`) visibility
 

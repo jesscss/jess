@@ -15,6 +15,7 @@
  */
 
 import {
+  anySimple,
   branchText,
   cloneBranch,
   cloneSeg,
@@ -28,10 +29,11 @@ import {
   textSimple
 } from './ir.js';
 import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
-import { pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
+import { emptiedPseudo, PLACEHOLDER_SIGIL, pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
 import type { PseudoSelector, SimpleToken } from '../nodes.js';
 import { irEndsWithPseudoElement, isUserActionPseudoClass, tokenPseudoElement } from '../is-grouping.js';
 import { leadsWithElement, placeComplex } from './conflict.js';
+import { writtenBranches } from './place.js';
 
 /**
  * The parser token a name continuation of `s` stands for: `s` is a text token the
@@ -490,7 +492,12 @@ function withParent(s: Simple, parent: Branch): Simple {
   if (pseudo === null) {
     return isSimple([namedParent(parent, s)], false);
   }
-  return textSimple(pseudoJoin(pseudo, argsWithParent(levelFromSelectorList(pseudo.args!), parent).map(branchText)));
+
+  /* No extend reaches a sealed argument, so a placeholder parent's part of it goes here, where its structure is at hand. */
+  const args = writtenBranches(argsWithParent(levelFromSelectorList(pseudo.args!), parent));
+  return args.length > 0
+    ? textSimple(pseudoJoin(pseudo, args.map(branchText)))
+    : emptiedPseudo(pseudo) === null ? textSimple(`${PLACEHOLDER_SIGIL}${pseudo.name}`) : anySimple();
 }
 
 function branchesHaveAmp(branches: readonly Branch[]): boolean {
@@ -890,6 +897,9 @@ const PARENT_COMPOUND: Compound = { value: [textSimple('&')] };
  * root level has no parent and drops a `&`.
  */
 export const PARENT_LEVEL: Level = [descendantBranch([textSimple('&', undefined, PARENT_COMPOUND)])];
+
+/** The extender path that is the parent itself, written `&`. composePath clones it. */
+export const PARENT_PATH: Level[] = [PARENT_LEVEL];
 
 /**
  * `b` without the leading `&` {@link PARENT_LEVEL} gave it, where nested output implies
