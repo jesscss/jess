@@ -624,6 +624,11 @@ written on that side. The walk writes it so where the plan is known (`serialize.
 the rules it is in, with those opened inside it: `.a { @layer { .b {…} .c {…} } }` with
 `.t:extend(.a .b)` gives `@layer { .a .b, .t {…} .a { .c {…} } }`.
 
+Known cost: every block around a raised rule is written again, so output grows with depth
+where raised rules alternate with siblings: 200 of them 12 levels deep take a sheet from
+34.5 KB to 106.6 KB. The remedy, if a real sheet needs it, is to reopen only where what
+follows may tie the raised rule, the test `tiesChild` makes for splits (§7b).
+
 **A placed target is written as a written one (ledger X22, Claude's decision under owner
 delegation 2026-10-29).** A rule a mixin call, a detached-ruleset call, an `@if`/`@else` or
 loop body, or an `@import` inside a rule places — `(reference)` included — takes exactly the
