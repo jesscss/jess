@@ -48,6 +48,14 @@ const rows: [string, string, string][] = [
     '.a .b { x: y; } .a .b .k { a: b; }'
   ],
 
+  // Two extends match spans of one selector that overlap: the block rises out of every rule the longer one reaches.
+  [
+    '.a { .b { &:extend(.a .b all); } .a { &:extend(.a .a all); &.c, .b { x: 1 } } }',
+    ':is(.a .a.c), .a .b { x: 1; }',
+    ':is(.a .a.c), .a .b { x: 1; }'
+  ],
+  ['.a { .a { .b { x: 1 } } } .z:extend(.a .a all) {} .y:extend(.a .b all) {}', '.a .a .b, .z .b { x: 1; }', '.a .a .b, .z .b { x: 1; }'],
+
   // Placed by a mixin.
   ['.m() { &:extend(.t); } .t { x: y; .m(); .k { a: b } }', '.t { x: y; .k { a: b; } }', '.t { x: y; } .t .k { a: b; }']
 ];

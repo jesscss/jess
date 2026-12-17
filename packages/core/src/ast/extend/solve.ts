@@ -11,8 +11,10 @@
 import { branchSharesAtom, branchText, cloneBranch, collectBranchAtoms } from './ir.js';
 import type { Branch } from './ir.js';
 import { composePath } from './compose.js';
-import { applyInstruction } from './match.js';
+import { applyInstruction, branchWholeMatches } from './match.js';
 import { placeholderSpecificity } from './place.js';
+import { extendBranchSpecificity } from '../is-grouping.js';
+import { foreignBranches } from './relative.js';
 import { boundaryReaches, reaches, recordAstExtendProfile } from './plan.js';
 import type { Plan, PlanInstruction, PlanSubject } from './plan.js';
 
@@ -50,7 +52,7 @@ export type ContribMap = Map<PlanInstruction, Contrib>;
  * The `ext`/`hidden` stamps below are pure functions of `inst`, so a per-subject
  * recompute produced byte-identical flags anyway; only the allocation was per-subject.
  */
-export function buildContribs(instructions: PlanInstruction[], memo?: ContribMap): ContribMap {
+export function buildContribs(instructions: readonly PlanInstruction[], memo?: ContribMap): ContribMap {
   recordAstExtendProfile?.('astExtend.buildContribs.calls');
   const contribs: ContribMap = memo ?? new Map();
   for (const inst of instructions) {
@@ -172,7 +174,7 @@ export interface InstGroup {
  * (document) order so a folded append list is byte-identical to the one-per-round
  * append order. Insertion order of the returned array is each group's first-seen
  * document position, so the fixpoint visits groups in document order. */
-export function groupInstructions(reachable: PlanInstruction[], contribs: ContribMap): InstGroup[] {
+export function groupInstructions(reachable: readonly PlanInstruction[], contribs: ContribMap): InstGroup[] {
   const byKey = new Map<string, InstGroup>();
   for (const inst of reachable) {
     const c = contribs.get(inst)!;
@@ -228,14 +230,13 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
    * Byte-identity to the old fire-one-per-round loop rests on TWO facts:
    * (1) every instruction in a group has the identical target/partial/hidden, so
    * they always become applicable together — folding never fires one early;
-   * (2) extend application is CONFLUENT (branch-SET order independence, pinned by
-   * the legacy engine's confluence differential before its deletion), so applying
-   * groups all-in-one-pass yields the same final branch set as one-at-a-time,
-   * and document-ordered extender concatenation keeps the append order.
+   * (2) the branch SET does not depend on the order the groups fire in, and
+   * document-ordered extender concatenation keeps the append order.
    *
    * Fire-once per GROUP: a group that has already CHANGED the subject never fires
    * again. A group whose target is not yet present stays UNFIRED so a later chained
-   * change can still trigger it. `applyInstruction` returns null EXACTLY when it
+   * change can still trigger it, and an extender added after an `all` group fired is
+   * taken through that group then ({@link settleAdded}). `applyInstruction` returns null EXACTLY when it
    * changed nothing, so a non-null result IS the change signal — the IR is threaded
    * through every step and only the final list is serialized by the emit layer.
    */
@@ -261,6 +262,9 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
         g.extenderHidden
       );
       if (next) {
+        if (fired.size > 0) {
+          settleAdded(next, list.length, fired, seed);
+        }
         list = next;
         fired.add(g);
         roundChanged = true;
@@ -269,4 +273,96 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
     }
   }
   return { list, changed: ever };
+}
+
+/**
+ * Take each extender standing in `list` from `from` on, added by the group that just fired,
+ * through the `all` groups that `fired` before it, so that a source order of the extends
+ * gives no other selectors than another: `.q:extend(.e all) {} .e:extend(.a) {}` adds `.q`
+ * to `.a` too. What those add is settled in turn. A group never takes its own extender, and
+ * each extender is added once, so this ends. One that is a `seed` selector went through
+ * them as that.
+ */
+function settleAdded(list: Branch[], from: number, fired: ReadonlySet<InstGroup>, seed: readonly Branch[]): void {
+  const texts = new Set(list.map(branchText));
+  const own = new Set(seed.map(branchText));
+  for (let i = from; i < list.length; i++) {
+    const text = branchText(list[i]!);
+    for (const g of list[i]!.ext && !own.has(text) ? fired : []) {
+      const met = !g.partial || g.keys.has(text) ? null : applyInstruction([list[i]!], g.target, g.extenders, true, g.keys, g.targetAtoms, g.extenderHidden);
+      if (met === null) {
+        continue;
+      }
+      list[i] = met[0]!;
+      for (const added of met.slice(1)) {
+        if (!texts.has(branchText(added))) {
+          texts.add(branchText(added));
+          list.push(added);
+        }
+      }
+    }
+  }
+}
+
+/** `seed` solved with `instructions` alone; `seed` itself when there are none. */
+export function solveWith(seed: Branch[], instructions: readonly PlanInstruction[], memo?: ContribMap): Branch[] {
+  return seed.length === 0 || instructions.length === 0 ? seed : runFixpoint(seed, groupInstructions(instructions, buildContribs(instructions, memo))).list;
+}
+
+/**
+ * `list`, the solve of a rule with child rules whose own selectors are `raw`, as the header
+ * its block keeps and the extenders written beside it with its declarations alone: each
+ * exact extender and every extender of one, since none of them reaches a child rule
+ * (ledger X2). What `all` extends alone bring into `raw` carries the children.
+ */
+export function splitExact(raw: Branch[], list: Branch[], reaching: readonly PlanInstruction[], memo: ContribMap): { header: Branch[]; splits: Branch[] } {
+  if (list.length === raw.length || !reaching.some(inst => !inst.partial)) {
+    return { header: list, splits: [] };
+  }
+  const header = solveWith(raw.map(cloneBranch), reaching.filter(inst => inst.partial), memo);
+  const splits = foreignBranches(list, header);
+  return { header: splits.length === 0 ? list : header, splits };
+}
+
+/**
+ * Whether a rule written in the block of `s` may have the specificity of an extender split
+ * off `s` ({@link splitExact}), so that which of the two is written last decides. `listOf`
+ * is a rule's solved list, whose first `written` branches are `s`'s own, and `childrenOf`
+ * the rules written in its block. A specificity nothing reads counts as a tie.
+ */
+export function tiesChild(s: PlanSubject, written: number, listOf: (s: PlanSubject) => readonly Branch[], childrenOf: (s: PlanSubject) => readonly PlanSubject[]): boolean {
+  const range = (list: readonly Branch[]): [number, number] => {
+    const specificities = list.map(b => extendBranchSpecificity(b, false));
+    return [Math.min(...specificities), Math.max(...specificities)];
+  };
+  const [low, high] = range(listOf(s).slice(written));
+  const rules = [...childrenOf(s)];
+  for (const rule of rules) {
+    const [least, most] = range(listOf(rule));
+    if (low < 0 || least < 0 || (low <= most && high >= least)) {
+      return true;
+    }
+    rules.push(...childrenOf(rule));
+  }
+  return false;
+}
+
+/**
+ * Whether an instruction's target is the whole of a visible branch of `list`, each target
+ * looked for once. Never, when extends appended nothing to the `raw` selectors.
+ */
+export function extenderMatcher(list: readonly Branch[], raw: readonly Branch[]): (inst: PlanInstruction) => boolean {
+  if (list.length <= raw.length) {
+    return () => false;
+  }
+  const known = new Map<string, boolean>();
+  return ({ target, partial }) => {
+    const key = `${partial ? 1 : 0}|${branchText(target)}`;
+    let hit = known.get(key);
+    if (hit === undefined) {
+      hit = list.some(b => b.hidden !== true && branchWholeMatches(b, target, partial));
+      known.set(key, hit);
+    }
+    return hit;
+  };
 }

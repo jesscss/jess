@@ -373,6 +373,14 @@ product matches `.c`'s target and `.c` chains all the way in.
 // → .f, .e, .d { color: black; }
 ```
 
+So is the order of two extends that chain: an extender one extend adds is taken through
+every `all` extend, also one that was applied before it was there (`solve.ts` `settleAdded`).
+
+```less
+.q:extend(.e all) {}  .e:extend(.a) {}  .a { color: black; }
+// → .a, .e, .q { color: black; }
+```
+
 **Termination** — fire-once per instruction + value dedup guarantee the fixpoint
 halts even on circular references:
 
@@ -458,10 +466,9 @@ pinned"):
   .z {…} } } .y { .m(); }` gives `.z, &` as `.y { @media print { &:extend(.y .z); .z {…} } }`
   does, and a rule of a `(reference)` sheet imported inside a ruleset is revealed under its
   extender (`.wrap { @import (reference) "t.less"; }` + `.x:extend(.wrap .sm) {}` →
-  `.x { b: 2; }`). Still open (DF9): a rule the walk wrote STATICALLY that only a walk-recorded
-  extender flattens, or splits off at the top, keeps the header the walk wrote
-  (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }` keeps `.a { .b {…} }`; flat
-  `.a .b, .x`).
+  `.x { b: 2; }`). A rule the walk wrote STATICALLY moves too when a walk-recorded extender
+  flattens it, or splits off at the top (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }`
+  gives `.a .b, .x`; DF9 FIXED).
 - A match of a nested rule's whole selector by a top-level extender that shares none of
   the rule's parent levels is dropped (`.w { .k { k: 1; } } .w .y:extend(.w .k) {}` →
   `.w { .k { … } }`; flat `.w .k, .w .y`). An extender nested under the same parent folds
@@ -598,7 +605,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a { .b, .c { e } }` + `.d:extend(.a .b e)` as `.a { :is(.a .b, .a .c) e, .d {…} }`,
   which needs two `.a` ancestors. An at-rule it rises out of is not a rule block but
   goes with it: `.a { @media q { .b, .c { e {…} } } }` emits `@media q { … }` beside
-  `.a` (`serialize.ts` `HoistEntry.wrappers`). Only a sub-span match that crosses the `&`
+  `.a` (`serialize.ts` `HoistEntry.wrappers`). An exact extender of a re-nested rule splits
+  off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
@@ -630,10 +638,17 @@ continuation lines where it was written (PINNED-DEFECTS-AUDIT DF11).
 An EXACT extender folds into a target's block header ONLY if the block has no
 surviving nested children (exact never propagates into sub-parts). If it HAS children,
 the extender SPLITS to a SEPARATE sibling rule carrying only the target's DIRECT
-declarations (dropped if empty) — it does not leak into the children. `all`-extenders
+declarations, with those of the at-rules written in it, each in its at-rule and in the
+target's order (dropped if empty) — it does not leak into the children, nor into a rule
+written in one of those at-rules: `.btn { p: 1; .k {…} @media print { p: 2; .j {…} } }`
+extended by `.link` gives `.link { p: 1; @media print { p: 2; } }`. `all`-extenders
 fold into the header and DO propagate to children. This is the corrected form gated
 against `proposed-alpha-corrections/{extend.css,extend-exact.css}`, superseding alpha's
 hand-converted leak (see §12.1).
+
+What extends an exact extender goes where that one does, `all` or not: with
+`.b { x: 1; .k {…} } .a:extend(.b) {} .q:extend(.a) {}` both `.a` and `.q` get `x: 1` and
+neither gets `.k` (`solve.ts` `splitExact`, `emit.ts` `solveNested`).
 
 An exact extender that is one of the rule's own selectors does not split: the rule has it
 already, children included. `.t { x: y; &:extend(.t); .k {…} }` is written as it stands,
@@ -641,13 +656,20 @@ and so is `.a, .b { …; .k {…} }` where `.a` and `.b` extend each other
 (`extend/relative.ts` `foreignBranches`).
 
 The split's header is the extender's own header. In nested output an extender that
-shares a parent with the target is written relative to it, beside the target; one
-that shares no level with the target's ancestors has a top-level header, so its
+shares the target's parent is written relative to it, beside the target; one
+that does not share every ancestor of the target has a top-level header, so its
 block rises out of every rule block the target nests in, staying inside the
-at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`, `serialize.ts`
-`HoistEntry.split`): `.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b) {}` writes
+at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`): `.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b) {}` writes
 `.q { y: 1; }` beside `.a`. Flat output folds the same extender into the target's
 block, which has no child rules there: `.a .b, .q { y: 1; }`.
+
+The split follows the target's block. Where a child rule may have the extender's
+specificity, which of the two is written last decides, so the declarations written before
+the target's first child rule go ahead of its block, as flat output has them before that
+child (`solve.ts` `tiesChild`): `.btn { color: red; .icon { color: blue; &:extend(.btn); } }`
+gives `.btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }`. The writer
+records what each such block holds, and every split is copied from that once the walk is
+done (`extend/dynamic.ts` `splitOff`), so nothing is evaluated twice.
 
 ### 7c. Sibling `:is()` compaction, guarded (LANDED)
 

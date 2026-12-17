@@ -517,6 +517,11 @@ export function branchHasAtom(b: Branch, text: string): boolean {
   return false;
 }
 
+/** The single compound of a one-segment branch, or null. */
+export function branchSingleCompound(b: Branch): Compound | null {
+  return b.segments.length === 1 ? b.segments[0]!.compound : null;
+}
+
 /**
  * True when `target` has plain-text simples and they are a sub-multiset of some
  * compound in `level` — `multisetSubset(textSimpleTokens(target), textSimpleTokens(c))`
@@ -608,4 +613,35 @@ export function multisetEqual(a: string[], b: string[]): boolean {
  */
 export function simpleTexts(c: Compound): string[] {
   return c.value.map(simpleText);
+}
+
+/** [&-boundary] The number of LEADING segments of a composed branch whose `bnd`
+ * origin is deeper than `maxBnd` — the strictly-outer ancestor wrappers a crossing
+ * hoist does NOT reach (and so leaves in place as enclosing blocks). `bnd` is
+ * monotonically decreasing left-to-right (outermost ancestor first), so these form a
+ * clean prefix. Zero when the crossing reaches the outermost ancestor (hoist to root). */
+export function leadingWrapperSegs(b: Branch, maxBnd: number): number {
+  if (!b.bnd) {
+    return 0;
+  }
+  let n = 0;
+  while (n < b.segments.length && (b.bnd[n] ?? 0) > maxBnd) {
+    n++;
+  }
+  return n;
+}
+
+/** [&-boundary] Drop the first `n` segments of a branch. Used to strip the preserved
+ * wrapper-ancestor prefix from a hoisted crossing header — the enclosing blocks the
+ * rule re-nests under already supply that prefix. The new head keeps its combinator,
+ * which joins it to them (`.p > .q .r` without `.p` is `> .q .r`). */
+export function dropLeadingSegs(b: Branch, n: number): Branch {
+  if (n <= 0) {
+    return cloneBranch(b);
+  }
+  const out = mkBranch(b.segments.slice(n).map(cloneSeg));
+  if (b.hidden) {
+    out.hidden = true;
+  }
+  return out;
 }

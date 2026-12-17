@@ -55,11 +55,12 @@ function sameLevel(a: Level, b: Level): boolean {
  * A remainder that opens with a combinator or names the parent (`> .c`, `&.c`) means
  * nothing without it, so it keeps the parent as `&` ({@link PARENT_LEVEL}) — and, where
  * `&` is not its parent (the subject nests deeper) or cannot spell it (`&-c`), its full
- * composed path.
+ * composed path. So does every extender of the WHOLE selector of a deeper subject,
+ * whose remainder would land under the subject's parent, not its own.
  */
 export function relativizeExtender(inst: PlanInstruction, subject: PlanSubject, whole: boolean): PlanInstruction {
   const drop = Math.min(sharedPrefixLen(subject.path, inst.extenderPath), subject.path.length - 1);
-  if (drop === 0) {
+  if (drop === 0 || (whole && drop < subject.path.length - 1)) {
     return inst;
   }
   if (drop < inst.extenderPath.length) {

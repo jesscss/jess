@@ -9,10 +9,10 @@
     "params": 9
   },
   "packages/core/src/ast/extend/compose.ts#substituteAmp": {
-    "statements": 61
+    "statements": 58
   },
   "packages/core/src/ast/extend/emit.ts": {
-    "statements": 606
+    "statements": 588
   },
   "packages/core/src/ast/extend/emit.ts#nestingFold": {
     "statements": 50
@@ -21,7 +21,7 @@
     "statements": 51
   },
   "packages/core/src/ast/extend/emit.ts#computeExtends": {
-    "statements": 268
+    "statements": 253
   },
   "packages/core/src/ast/extend/match.ts#applyInstruction": {
     "params": 9
@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9059
+    "statements": 9057
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -256,7 +256,7 @@
     "params": 12
   },
   "packages/core/src/ast/serialize.ts#writeNestedRule": {
-    "statements": 94
+    "statements": 83
   },
   "packages/core/src/ast/serialize.ts#writeNestedAtRuleBlock": {
     "params": 7

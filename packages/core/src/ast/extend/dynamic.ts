@@ -102,14 +102,19 @@ export function visibleHeaderCore(
  * The header the deferred rewrite writes for a nested slot: its re-solved own-local
  * header, or null for a hidden `(reference)` rule left with no visible branch. A
  * flattened plan keeps the header the walk wrote: {@link restructureNestedSlots} moves
- * the block where it lands (a placeholder rule's has no header to keep). A hidden rule's mask ({@link ExtendResults.hiddenByRule})
- * lines up with its flat header; where the nested header lines up with it too it is
- * read branch by branch, and where an exact extender split off left the nested header
- * shorter, the rule's own branches — the ones the walk wrote — are dropped by text.
+ * the block where it lands (a placeholder rule's has no header to keep). A block the walk
+ * already wrote there takes the new header. A hidden rule's
+ * mask ({@link ExtendResults.hiddenByRule}) lines up with its flat header; where the
+ * nested header lines up with it too it is read branch by branch, and where an exact
+ * extender split off left the nested header shorter, the rule's own branches — the ones
+ * the walk wrote — are dropped by text.
  */
 export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot): string[] | null {
   const projection = ext === null ? null : placementProjection(ext, slot.token);
   const plan = projection?.nestedPlan.get(slot.rule);
+  if (plan?.hoistNested && slot.walked?.hoistNested && plan.hoistBubble === slot.walked.hoistBubble) {
+    return visibleHeaderCore(slot.rule, plan.header, projection, slot.hiddenRef);
+  }
   if (plan === undefined || plan.flatten) {
     return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
@@ -126,6 +131,64 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   const own = new Set(slot.emitted);
   const shown = plan.header.filter(branch => !own.has(branch));
   return writtenHeader(shown);
+}
+
+/**
+ * What an entry `start, end, kind` of a block's record stands for ({@link DynExtendSlot.leaves}):
+ * a declaration; a custom property; where a child rule was written; the opening of an
+ * at-rule block holding the entries up to its close, its header and `{`; that close, the
+ * whole block.
+ */
+export const DECLARATION = 0;
+export const CUSTOM_PROPERTY = 1;
+export const CHILD_RULE = 2;
+const AT_RULE_OPEN = 3;
+const AT_RULE_CLOSE = 4;
+
+/** An open block's record: its current part's first chunk and its body's, what it holds (undefined when untracked), and for an at-rule block the entry it opened with, else -1. */
+interface BlockRecord {
+  mark: number;
+  body: number;
+  leaves: number[] | null | undefined;
+  opened: number;
+}
+
+/** Record `[start, end)` in `block`, if it is tracked and anything was written. */
+export function recordLeaf(block: BlockRecord | undefined, start: number, end: number, kind: number): void {
+  if (block?.leaves !== undefined && end > start) {
+    (block.leaves ??= []).push(start, end, kind);
+  }
+}
+
+/** A rule that rose out of the `count` blocks `open` still comes between their declarations. */
+export function recordRisen(open: ReadonlyArray<BlockRecord> | null, count: number, start: number, end: number): void {
+  for (let i = 0; i < count; i++) {
+    recordLeaf(open![i], start, end, CHILD_RULE);
+  }
+}
+
+/** An at-rule block shares the record of the block it is written in. */
+export function openAtRule(block: BlockRecord, host: BlockRecord): void {
+  if (host.leaves !== undefined) {
+    block.leaves = host.leaves ??= [];
+    block.opened = block.leaves.push(block.mark, block.body, AT_RULE_OPEN) - 3;
+  }
+}
+
+/** The at-rule block was opened again, a new part of it, or closed at chunk `end`. One that holds nothing recorded leaves no entry. */
+export function moveAtRule(block: BlockRecord, end: number | null): void {
+  const { leaves, opened } = block;
+  if (!leaves || opened < 0) {
+    return;
+  }
+  if (end === null) {
+    leaves[opened] = block.mark;
+    leaves[opened + 1] = block.body;
+  } else if (leaves.length === opened + 3) {
+    leaves.length = opened;
+  } else {
+    leaves.push(block.mark, end, AT_RULE_CLOSE);
+  }
 }
 
 /** Reserve, at the current block depth, the chunk a rule rising this far lands in. */
@@ -240,13 +303,16 @@ type Piece = { from: number; to: number; levels: number; id: number } | string;
 
 /**
  * The edits of one fold. `gone` marks each chunk a block moved out of (by the block's
- * positive id) or dropped (by a negative id) where it was written; `at` holds what is
- * written after a chunk; `header` the header a moved block is written with. The output
+ * positive id) or dropped (by a negative id) where it was written; `at` and `before` hold
+ * what is written after and before a chunk; `header` the header a moved block is written with. The output
  * is rebuilt once, from them ({@link rebuild}).
  */
 interface Edits {
   gone: Int32Array;
   at: Map<number, Piece[]>;
+
+  /** What is written before a chunk. */
+  before: Map<number, Piece[]>;
   header: Map<number, string>;
   ids: number;
 
@@ -274,10 +340,10 @@ function isBlank(chunk: string): boolean {
   return true;
 }
 
-function insertAt(edits: Edits, chunk: number, pieces: Piece[]): void {
-  const list = edits.at.get(chunk);
+function insertAt(at: Map<number, Piece[]>, chunk: number, pieces: Piece[]): void {
+  const list = at.get(chunk);
   if (list === undefined) {
-    edits.at.set(chunk, pieces);
+    at.set(chunk, pieces);
   } else {
     list.push(...pieces);
   }
@@ -294,7 +360,7 @@ function dropEmptied(out: NestedOutput, edits: Edits, enclosing: readonly BlockE
   for (let k = enclosing.length - 1; k >= 0; k--) {
     const block = enclosing[k]!;
     const close = block.end - (block.idt === '' ? 1 : 2);
-    while (block.scan < close && (edits.gone[block.scan] !== 0 || (isBlank(chunks[block.scan]!) && !edits.at.has(block.scan)))) {
+    while (block.scan < close && (edits.gone[block.scan] !== 0 || (isBlank(chunks[block.scan]!) && !edits.at.has(block.scan) && !edits.before.has(block.scan)))) {
       block.scan++;
     }
     if (block.scan < close) {
@@ -318,7 +384,7 @@ function dropLastSemicolon(chunks: readonly string[], edits: Edits, block: Block
   }
   block.tail = last;
   for (let k = leaves.length - 3; k >= 0; k -= 3) {
-    if (leaves[k + 1] === last + 1 && chunks[last] === ';' && leaves[k + 2] === 0) {
+    if (leaves[k + 1] === last + 1 && chunks[last] === ';' && leaves[k + 2] === DECLARATION) {
       edits.gone[last] = -++edits.ids;
       return;
     }
@@ -351,11 +417,12 @@ function landing(slot: DynExtendSlot, bubble: number, writer: NestedWriter, make
  * header; an exact extender that cannot carry the block's child rules gets a block of
  * its own with the block's direct declarations (§7b), beside the block or, for one
  * that shares no level with the block's ancestors, where the block would land at the
- * top; a hidden `(reference)` rule nothing revealed goes. A block that leaves its
- * enclosing blocks empty drops them. The chunks are rebuilt once, positions and
- * pseudo-element split blocks carried with them. A slot the walk did not track keeps
+ * top; a hidden `(reference)` rule nothing revealed goes. The extenders the static plan
+ * splits off are written here too. A block that leaves its enclosing blocks empty drops
+ * them. The chunks are rebuilt once, positions and pseudo-element split blocks carried
+ * with them. A slot the walk did not track keeps
  * what the walk wrote. `resolved` — the fold re-solved; without it only hidden rules
- * can change.
+ * and static splits can change.
  */
 export function restructureNestedSlots(out: NestedOutput, slots: readonly DynExtendSlot[], resolved: boolean, writer: NestedWriter): void {
   let edits: Edits | null = null;
@@ -363,31 +430,44 @@ export function restructureNestedSlots(out: NestedOutput, slots: readonly DynExt
   const start = (): Edits => edits ??= {
     gone: new Int32Array(out.chunks.length + 1),
     at: new Map(),
+    before: new Map(),
     header: new Map(),
     ids: 0,
     headers: nestedHeaders(slots)
   };
+
+  /* The last part of each rule, which its splits are written beside. */
+  const last = new Map<number, DynExtendSlot>();
   for (const slot of slots) {
-    if (!slot.nested || (!resolved && !slot.reserved)) {
+    last.set(slot.first, slot);
+  }
+  for (const slot of slots) {
+    if (!slot.nested || (!resolved && !slot.reserved && !splitsOff(slot.walked))) {
       continue;
     }
-    if (slot.walked === null) {
+    const projection = out.extends === null ? null : placementProjection(out.extends, slot.token);
+    const plan = projection?.nestedPlan.get(slot.rule) ?? slot.walked;
+
+    /* A block with nowhere to land, or cut into parts, stays as the walk planned it. */
+    const rises = plan?.flatten === true && slot.walked?.flatten !== true;
+    if (last.get(slot.first) === slot && (!rises || slot.part || slot.landing === null)) {
+      splitOff(out, slot, rises ? slot.walked : plan, writer, start);
+    }
+    if (slot.part) {
       /* A part of a placeholder rule that a risen `&` child split goes when nothing extends the rule. */
       if (slot.reserved && !slot.hiddenRef && nestedSlotHeader(out.extends, slot) === null) {
-        hide(out, slot, start());
+        hide(out, slot, start(), writer);
         dropEmptied(out, edits!, blocksAround(slot, slots));
       }
       continue;
     }
-    const projection = out.extends === null ? null : placementProjection(out.extends, slot.token);
-    const plan = projection?.nestedPlan.get(slot.rule);
     let shown = slot.reserved ? nestedSlotHeader(out.extends, slot) : slot.emitted;
     if (slot.hiddenRef && plan !== undefined && !plan.flatten && underShown(slot, revealed ??= revealedHidden(out.extends, slots))) {
       /* Under a hidden rule an extender revealed, the rule's own selector is written: it composes with the extender. */
       shown = writtenHeader(plan.header);
       out.chunks[slot.chunkIndex] = shown === null ? out.chunks[slot.chunkIndex]! : writer.selectors(shown, slot.indent);
     }
-    if (plan?.flatten === true && slot.walked?.flatten !== true && slot.landing !== null) {
+    if (plan !== undefined && rises && slot.landing !== null) {
       const header = visibleHeaderCore(slot.rule, plan.hoistNested ? plan.header : projection!.hoistHeader.get(slot.rule) ?? [], projection, slot.hiddenRef);
       const ed = start();
       const id = ++ed.ids;
@@ -395,16 +475,14 @@ export function restructureNestedSlots(out: NestedOutput, slots: readonly DynExt
       if (header !== null) {
         ed.header.set(slot.chunkIndex, writer.selectors(header, slot.indent));
         const [chunk, pieces] = landing(slot, plan.hoistBubble ?? 1, writer, (_depth, levels) => [{ from: slot.mark, to: slot.blockEnd, levels, id }]);
-        insertAt(ed, chunk, pieces);
+        insertAt(ed.at, chunk, pieces);
+        splitOff(out, slot, plan, writer, start);
       }
       dropEmptied(out, ed, slot.enclosing!);
       continue;
     }
-    if (plan !== undefined && !plan.flatten && (plan.splits.length > 0 || (plan.rootSplits?.length ?? 0) > 0)) {
-      splitOff(out, slot, plan, writer, start);
-    }
     if (shown === null || (slot.hiddenRef && plan?.flatten === true)) {
-      hide(out, slot, start());
+      hide(out, slot, start(), writer);
     }
   }
   if (edits !== null) {
@@ -480,10 +558,18 @@ function underShown(slot: DynExtendSlot, shown: ReadonlySet<number>): boolean {
  * ancestors. A placeholder rule nothing extends goes whole: every rule in it composes
  * with the placeholder, so none is shown.
  */
-function hide(out: NestedOutput, slot: DynExtendSlot, edits: Edits): void {
+function hide(out: NestedOutput, slot: DynExtendSlot, edits: Edits, writer: NestedWriter): void {
   const leaves = slot.hiddenRef ? slot.leaves : undefined;
+  const opens: number[] = [];
   for (let k = 0; leaves && k < leaves.length; k += 3) {
-    take(edits, leaves[k]!, leaves[k + 1]!, -++edits.ids);
+    if (leaves[k + 2]! <= CUSTOM_PROPERTY) {
+      take(edits, leaves[k]!, leaves[k + 1]!, -++edits.ids);
+    } else if (leaves[k + 2] === AT_RULE_OPEN) {
+      opens.push(leaves[k + 1]!);
+    } else if (leaves[k + 2] === AT_RULE_CLOSE) {
+      const body = opens.pop()!;
+      dropEmptied(out, edits, [{ rule: false, mark: leaves[k]!, body, end: leaves[k + 1]!, idt: writer.indent, leaves, scan: body, tail: -1 }]);
+    }
   }
   const own: BlockExtent = { rule: true, mark: slot.mark, body: slot.body, end: slot.blockEnd, idt: slot.indent, leaves: null, scan: slot.body, tail: -1 };
   dropEmptied(out, edits, leaves === undefined ? [] : [own]);
@@ -497,43 +583,86 @@ function hide(out: NestedOutput, slot: DynExtendSlot, edits: Edits): void {
   }
 }
 
-/** Write the exact extenders `plan` splits off the block of `slot` that the walk did not, each a block of the block's declarations (§7b). */
-function splitOff(out: NestedOutput, slot: DynExtendSlot, plan: NestedRulePlan, writer: NestedWriter, start: () => Edits): void {
-  const walked = slot.walked;
-  const known = walked ? new Set([...walked.splits, ...walked.rootSplits ?? []].map(h => h.join(','))) : null;
-  const splits = known === null ? plan.splits : plan.splits.filter(h => !known.has(h.join(',')));
-  const roots = known === null ? plan.rootSplits ?? [] : (plan.rootSplits ?? []).filter(h => !known.has(h.join(',')));
-  if (splits.length === 0 && roots.length === 0) {
+/** Whether `plan` splits an exact extender off the rule's block (§7b). */
+export function splitsOff(plan: NestedRulePlan | undefined): plan is NestedRulePlan {
+  return plan !== undefined && (plan.splits.length > 0 || (plan.rootSplits?.length ?? 0) > 0);
+}
+
+/**
+ * The declarations entries `[lo, hi)` of `leaves` record, as the walk wrote them, each in
+ * the at-rules of the block it was written in. Under compress the last `;` before a `}`
+ * goes, but a custom property's.
+ */
+function splitBody(out: NestedOutput, writer: NestedWriter, leaves: readonly number[], [lo, hi]: readonly [number, number], [idt, levels]: readonly [string, number]): Piece[] {
+  const body: Piece[] = [];
+  const around: number[] = [];
+  let opened = 0;
+  const close = (): void => {
+    if (body[body.length - 1] === ';') {
+      body.pop();
+    }
+    body.push(writer.close(idt + writer.indent.repeat(opened--)));
+  };
+  for (let k = 0; k < hi; k += 3) {
+    const from = leaves[k]!;
+    const to = leaves[k + 1]!;
+    const kind = leaves[k + 2]!;
+    if (kind === AT_RULE_OPEN) {
+      around.push(from, to);
+    } else if (kind === AT_RULE_CLOSE) {
+      if (opened * 2 === around.length) {
+        close();
+      }
+      around.length -= 2;
+    } else if (kind !== CHILD_RULE && k >= lo && out.chunks[from] !== '') {
+      for (; opened * 2 < around.length; opened++) {
+        body.push({ from: around[opened * 2]!, to: around[opened * 2 + 1]!, levels, id: 0 });
+      }
+      if (out.compress === true && kind === DECLARATION) {
+        body.push({ from, to: to - 1, levels, id: 0 }, ';');
+      } else {
+        body.push({ from, to, levels, id: 0 });
+      }
+    }
+  }
+  while (opened > 0) {
+    close();
+  }
+  if (body[body.length - 1] === ';') {
+    body.pop();
+  }
+  return body;
+}
+
+/**
+ * Write the exact extenders `plan` splits off the block of `slot`, each a block of the
+ * block's declarations (§7b), after it. Where a child rule may tie with one
+ * ({@link NestedRulePlan.ahead}), the declarations before the first child rule go ahead of
+ * the block, so the child rule wins over them as it does in flat output.
+ */
+function splitOff(out: NestedOutput, slot: DynExtendSlot, plan: NestedRulePlan | undefined, writer: NestedWriter, start: () => Edits): void {
+  if (!slot.leaves || !splitsOff(plan)) {
     return;
   }
-  if (slot.leaves === undefined || (roots.length > 0 && slot.landing === null)) {
-    /* ponytail: no record to split from (no known target reached the rule while the walk wrote it): the header the walk wrote stands. Recording every block would cost an array per block. */
-    out.chunks[slot.chunkIndex] = writer.selectors(slot.emitted, slot.indent);
-    return;
+  const { leaves } = slot;
+  const block = (header: readonly string[], span: readonly [number, number], idt: string, levels: number): Piece[] => {
+    const body = splitBody(out, writer, leaves, span, [idt, levels]);
+    return body.length === 0 ? body : [`${idt}${writer.selectors([...header], idt)}${writer.open}`, ...body, writer.close(idt)];
+  };
+  let child = 0;
+  while (plan.ahead === true && child < leaves.length && leaves[child + 2] !== CHILD_RULE) {
+    child += 3;
   }
-  const leaves = slot.leaves;
-  if (leaves === null) {
-    return;
+  const ed = start();
+  for (const header of plan.splits) {
+    insertAt(ed.before, slot.first, block(header, [0, child], slot.indent, 0));
+    insertAt(ed.at, slot.blockEnd - 1, block(header, [child, leaves.length], slot.indent, 0));
   }
 
-  /* A block of `header` at indent `idt` holding the declarations, `levels` levels out. Under compress its last `;` goes, but a custom property's. */
-  const block = (header: readonly string[], idt: string, levels: number): Piece[] => {
-    const pieces: Piece[] = [`${idt}${writer.selectors([...header], idt)}${writer.open}`];
-    for (let k = 0; k < leaves.length; k += 3) {
-      const to = leaves[k + 1]!;
-      const last = k === leaves.length - 3 && out.compress === true && out.chunks[to - 1] === ';' && leaves[k + 2] === 0;
-      pieces.push({ from: leaves[k]!, to: last ? to - 1 : to, levels, id: 0 });
-    }
-    pieces.push(writer.close(idt));
-    return pieces;
-  };
-  const ed = start();
-  for (const header of splits) {
-    insertAt(ed, slot.blockEnd - 1, block(header, slot.indent, 0));
-  }
-  for (const header of roots) {
-    const [chunk, pieces] = landing(slot, Number.MAX_SAFE_INTEGER, writer, (depth, levels) => block(header, writer.indent.repeat(depth), levels));
-    insertAt(ed, chunk, pieces);
+  /* ponytail: with no landing (a rule cut by a risen child keeps none), the split is not written. */
+  for (const header of slot.landing === null ? [] : plan.rootSplits ?? []) {
+    const [chunk, pieces] = landing(slot, Number.MAX_SAFE_INTEGER, writer, (depth, levels) => block(header, [0, leaves.length], writer.indent.repeat(depth), levels));
+    insertAt(ed.at, chunk, pieces);
   }
 }
 
@@ -603,21 +732,8 @@ function rebuild(out: NestedOutput, edits: Edits): void {
       strip = strips.get(levels) ?? new RegExp(`(^|\\n) {${levels * 2}}`, 'g');
       strips.set(levels, strip);
     }
-    for (let i = from; i < to; i++) {
-      const gone = edits.gone[i]!;
-      const write = id === 0 || gone === (id < 0 ? 0 : id);
-      if (id !== 0 && map[i] === -1 && (write || (id < 0 && gone < 0))) {
-        map[i] = chunks.length;
-      }
-      if (!write) {
-        continue;
-      }
-      let text = edits.header.get(i) ?? old[i]!;
-      if (strip !== null && ((lastNewline && text !== '' && isBlank(text)) || edits.headers.has(i))) {
-        text = text.replace(strip, '$1');
-      }
-      push(text);
-      for (const piece of id === 0 ? [] : edits.at.get(i) ?? []) {
+    const place = (pieces: readonly Piece[] | undefined): void => {
+      for (const piece of pieces ?? []) {
         if (typeof piece === 'string') {
           push(strip === null ? piece : piece.replace(strip, '$1'));
           continue;
@@ -627,6 +743,23 @@ function rebuild(out: NestedOutput, edits: Edits): void {
         if (piece.id === 0) {
           copied.push([piece.from, piece.to, at]);
         }
+      }
+    };
+    for (let i = from; i < to; i++) {
+      const gone = edits.gone[i]!;
+
+      /* What is placed at a dropped chunk is still written there. */
+      const here = id !== 0 && (id < 0 ? gone <= 0 : gone === id);
+      if (here) {
+        place(edits.before.get(i));
+        map[i] = chunks.length;
+      }
+      if (id === 0 || (here && gone >= 0)) {
+        const text = edits.header.get(i) ?? old[i]!;
+        push(strip !== null && ((lastNewline && text !== '' && isBlank(text)) || edits.headers.has(i)) ? text.replace(strip, '$1') : text);
+      }
+      if (here) {
+        place(edits.at.get(i));
       }
     }
   };
@@ -684,16 +817,22 @@ export interface DynExtendSlot {
 
   /**
    * [nesting] What the deferred fold restructures a nested block from
-   * ({@link restructureNestedSlots}): its first chunk and its body's, `start, end,
-   * custom` of each declaration it holds (undefined when untracked), and the blocks it is
-   * written in. -1, undefined and null for a flat slot.
+   * ({@link restructureNestedSlots}): its first chunk and its body's, what it holds
+   * ({@link DECLARATION}; undefined when untracked), the blocks it is written in, and
+   * the plan the walk wrote it under. -1, undefined and null for a flat slot.
    */
   mark: number;
   body: number;
   leaves: number[] | null | undefined;
   enclosing: BlockExtent[] | null;
   landing: NestedLanding | null;
-  walked: NestedRulePlan | null | undefined;
+  walked: NestedRulePlan | undefined;
+
+  /** A part of a rule that a risen `&` child cut. */
+  part: boolean;
+
+  /** The rule's first chunk, the same on each of its parts. */
+  first: number;
 }
 
 /** [extend/dynamic] Facts collected during the one render walk for the deferred fold. */
@@ -808,6 +947,30 @@ export const PATH_ROOT = 1; // at a root context: its own selector alone
 export const PATH_OPAQUE = 2; // its header text, held as one opaque level
 export const PATH_OPAQUE_NESTED = 3; // its own-local header text, opaque, under the enclosing open rule
 export const PATH_ROOT_GUARD = 4; // a root `&` guard block: its own selector alone; its children are root rules
+const PATH_RISEN = 5; // the rule a raised one was written in, reopened where that one lands
+
+/** A rule open on the recorder's path: its extend path, and the subject it was recorded as. */
+export interface OpenRule { readonly rule: Ruleset; readonly path: Level[]; readonly subject: PlanSubject | undefined }
+
+/** [extend/dynamic] The innermost rule open on the recorder's path, or null. */
+export function innermostOpenRule(dyn: DynamicExtendState | null): OpenRule | null {
+  const open = dyn === null ? -1 : dyn.pathRules.length - 1;
+  return open < 0 ? null : { rule: dyn!.pathRules[open]!, path: dynamicPathAt(dyn!, open), subject: dyn!.pathSubjects[open] };
+}
+
+/**
+ * [extend/dynamic] Open `within`, the rule a raised rule is written in, again where that
+ * one lands, so that it and the rules in it keep their whole path. Returns the open-rule
+ * depth to restore.
+ */
+export function reopenAround(dyn: DynamicExtendState, within: OpenRule): number {
+  dyn.pathHeaders.push([]);
+  dyn.pathKinds.push(PATH_RISEN);
+  dyn.pathMemo.push(within.path);
+  dyn.pathSelectors.push(undefined);
+  dyn.pathSubjects.push(within.subject);
+  return dyn.pathRules.push(within.rule) - 1;
+}
 
 /**
  * [extend/dynamic] Open `rule` on the recorder's path, written with `header`: the
@@ -830,8 +993,12 @@ export function openDynamicPath(
    * Under a root `&` guard block (`& when (…) { … }`), which the nested writer keeps
    * as a lone `&` wrapper, a rule composes as a root rule, as the flat writer has it.
    */
-  if (!rooted && depth > 0 && dyn.pathKinds[depth - 1] === PATH_ROOT_GUARD) {
+  const above = dyn.pathKinds[depth - 1];
+  if (above === PATH_ROOT_GUARD) {
     rooted = true;
+  } else if (above === PATH_RISEN && rooted) {
+    /* A raised rule is written with its whole header, at no rule's level. */
+    rooted = local = false;
   }
   let kind = rooted ? PATH_ROOT : PATH_NESTED;
   if (rooted && local && header.length === 1 && header[0] === '&') {
@@ -848,6 +1015,16 @@ export function openDynamicPath(
   dyn.pathSelectors.push(resolved);
   dyn.pathSubjects.push(undefined);
   return depth;
+}
+
+/** [extend/dynamic] Close the rules open on the recorder's path past `depth`. */
+export function closeDynamicPath(dyn: DynamicExtendState, depth: number): void {
+  dyn.pathRules.length = depth;
+  dyn.pathHeaders.length = depth;
+  dyn.pathKinds.length = depth;
+  dyn.pathMemo.length = depth;
+  dyn.pathSelectors.length = depth;
+  dyn.pathSubjects.length = depth;
 }
 
 /**
