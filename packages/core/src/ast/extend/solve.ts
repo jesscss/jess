@@ -292,8 +292,14 @@ export function splitExact(raw: Branch[], list: Branch[], reaching: readonly Pla
   return { header: splits.length === 0 ? list : header, splits };
 }
 
-/** Whether an instruction's target is the whole of a visible branch of `list`, each target looked for once. */
-export function extenderMatcher(list: readonly Branch[]): (inst: PlanInstruction) => boolean {
+/**
+ * Whether an instruction's target is the whole of a visible branch of `list`, each target
+ * looked for once. Never, when extends appended nothing to the `raw` selectors.
+ */
+export function extenderMatcher(list: readonly Branch[], raw: readonly Branch[]): (inst: PlanInstruction) => boolean {
+  if (list.length <= raw.length) {
+    return () => false;
+  }
   const known = new Map<string, boolean>();
   return ({ target, partial }) => {
     const key = `${partial ? 1 : 0}|${branchText(target)}`;

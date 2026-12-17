@@ -798,9 +798,9 @@ function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: re
    * An extender that shares no parent level is not foldable here. An extender of one of
    * those extenders goes where that one does.
    */
-  const solved = new Set(list.map(branchText));
   const folded: Branch[] = [];
-  const ofExtender = extenderMatcher(list);
+  const ofExtender = extenderMatcher(list, raw);
+  let solved: Set<string> | undefined;
   for (const inst of reaching) {
     const own = raw.some(b => branchWholeMatches(b, inst.target, inst.partial));
     if (!own && !ofExtender(inst)) {
@@ -811,7 +811,7 @@ function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: re
     const full = composePath(inst.extenderPath);
 
     /* The solve rewrote part of the extender (`.p.y` by `.q:extend(.p all)`). */
-    const part = !full.every(e => solved.has(branchText(e)));
+    const part = !full.every(e => (solved ??= new Set(list.map(branchText))).has(branchText(e)));
     relative ||= rel.extenderPath[0] === PARENT_LEVEL;
     if (rel === inst) {
       /*
@@ -1275,8 +1275,8 @@ export function computeExtends(
     const raw = rawOf(s);
     const phSet = extendedParentHeader(s.parent);
     const leaf = !hasChildSubjects(s);
-    const ofExtender = extenderMatcher(leaf ? flatBySubject.get(s) ?? raw : raw);
-    const ofParent = extenderMatcher(rawOf(s.parent));
+    const ofExtender = extenderMatcher(leaf ? flatBySubject.get(s) ?? raw : raw, raw);
+    const ofParent = extenderMatcher(rawOf(s.parent), []);
     for (const inst of reachingOf(s)) {
       const own = raw.some(b => branchWholeMatches(b, inst.target, inst.partial));
       if (!own && !ofExtender(inst)) {
@@ -1294,7 +1294,7 @@ export function computeExtends(
       if (!inst.partial && !leaf) {
         continue;
       }
-      if ((leaf && !(inst.partial && ofParent(inst)) && relativizeExtender(inst, s, true) === inst) || (own && composePath(inst.extenderPath).some(e => !descendsFrom(branchText(e), phSet)))) {
+      if ((leaf && relativizeExtender(inst, s, true) === inst && !(inst.partial && ofParent(inst))) || (own && composePath(inst.extenderPath).some(e => !descendsFrom(branchText(e), phSet)))) {
         return cross();
       }
     }
