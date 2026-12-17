@@ -100,12 +100,12 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     expect(nested(document())).not.toContain('.outer .mid'); // the double-compose regression guard
   });
 
-  it('CROSSING two BOUNDARIES re-hoists two levels, preserving only the un-crossed outermost', () => {
+  it('CROSSING two BOUNDARIES rises out of two levels, preserving only the un-crossed outermost', () => {
     /*
      * `.top { .outer { .mid { & .leaf { … } } } }` composes to `.top .outer .mid .leaf`
      * (origins 3,2,1,0). `.z:extend(.outer .mid .leaf all)` crosses `.outer`+`.mid`(anc)
-     * +`.leaf`(own): maxBnd 2, so the rule re-hoists out of BOTH `.mid` and `.outer`
-     * (bubble 2 through the serializer queue) and re-nests under the un-crossed `.top`.
+     * +`.leaf`(own): maxBnd 2, so the rule rises out of BOTH `.mid` and `.outer`
+     * (bubble 2) and is written under the un-crossed `.top`.
      */
     const document = () => stylesheet([
       rule('.top', [rule('.outer', [rule('.mid', [rule(ampThen('.leaf'), [decl('c', keyword('d'))])])])]),

@@ -691,7 +691,9 @@ the block closes before the child and opens again, as around a raised rule (§7a
 `.link:extend(.btn) {} .btn { &:hover { a: 1; } color: red; .icon { color: blue; &:extend(.link); } }`
 gives `.btn { &:hover { a: 1; } color: red; } .link { color: red; } .btn .icon { color: red; }
 .btn { .icon { color: blue; } }`. Where no child rule may tie, the block is cut only where a
-rule raised out of it closes it anyway. The writer
+rule raised out of it closes it anyway. A split stands in the blocks and at-rules its rule
+stands in, whatever child it precedes: the at-rules in the rule itself hold the split's
+declarations only where they held the rule's. The writer
 records what each such block holds, and every split is copied from that once the walk is
 done (`extend/dynamic.ts` `splitOff`), so nothing is evaluated twice.
 
