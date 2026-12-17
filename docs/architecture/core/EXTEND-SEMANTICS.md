@@ -520,9 +520,10 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   where it replaces part of the own-local selector (a sub-compound `all` match) it keeps
   its own last compound, since that part sits below the parent
   (`.y { &:extend(.z all); .z.k {…} }` → `.y { :is(.z, .y).k {…} }`, i.e. `.y .y.k`).
-  A remainder that opens with a combinator or names the parent (`> .c`, `& > .c`, `&.c`)
-  means nothing without it, so it keeps the parent as `&` and is placed as flat output
-  places the full path: `.p { .a .b {…} > .c { &:extend(.b all); } }` writes
+  A remainder that opens with a combinator, names the parent or holds an ancestor of its
+  own (`> .c`, `&.c`, `.m .c`, whose `.m` is below the parent too) loses its meaning
+  without the parent, so it keeps it as `&` and is placed as flat output places the full
+  path: `.p { .a .b {…} > .c { &:extend(.b all); } }` writes
   `.p { .a .b, & .a :is(& > .c) {…} }`, where flat output writes `.p .a :is(.p > .c)`.
   The header's own `&` is written out because a selector that holds a `&` gets no implicit
   one (css-nesting-1), and the extender's because a relative selector is invalid in
@@ -533,9 +534,11 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   which cannot hold one, after the compound's other simples: `> .c::after` writes
   `& .a :is(& > .c)::after` for `.a .b` and `.a:is(& + .c)::after` for `.a.b`. So it selects
   exactly the elements it would without the pseudo-element: for `.b`, `+ .c::after` writes
-  `& :is(& + .c)::after`, as `+ .c` writes `& :is(& + .c)`. Where more follows the target (`.a .b .d`), or the target's compound has a
-  pseudo-element of its own, it adds nothing: no element matches, and a browser drops the
-  whole rule for an invalid branch.
+  `& :is(& + .c)::after`, as `+ .c` writes `& :is(& + .c)`. Where another compound follows
+  the target (`.a .b .d`, or a child rule of `.a .b`) it adds nothing: no element matches,
+  and a browser drops the whole rule for an invalid branch. Where only a pseudo-element
+  follows, the two are written together in a rule of their own, since a browser may not
+  support the pair: `.t::before` by `.c::part(x)` writes `.c::part(x)::before`.
   Flat output writes the same context once where it splices an extender in place of
   the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
@@ -547,9 +550,13 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   ones (`+`, `~`): `.a { > .t {…} > .r { &:extend(.t all); } }` and
   `.a { .t {…} > .r { &:extend(.t all); } }` write `.a > .r`, never `.a > .a > .r` or
   `.a .a > .r`; a mixed join (`~` against `>`) does not reduce and is written in full.
-  Behind a child or sibling join only ONE compound reduces: `.p { > .t {…} > .d > .c {
-  &:extend(.t all); } }` writes `.p > :is(.p > .d > .c)`, since `.p > .d > .c` would reach a
-  `.c` that is no child of `.p`.
+  The target's join must still hold for the extender's last compound: `.p { > .t {…}
+  > .d > .c { &:extend(.t all); } }` writes `.p > :is(.p > .d > .c)`, since `.p > .d > .c`
+  would reach a `.c` that is no child of `.p`. Siblings have one parent, so behind `>` or
+  `~` an extender whose other compounds are all siblings reduces: `.p > .t` by
+  `.p > .d + .c` is `.p > .d + .c`. A nested header and an extender from outside its parent
+  can name one class at two levels, so they share it only where that is one element:
+  `.p { .a .t {…} }` by `.a .q .c` writes `.a :is(.a .q .c)`.
 - **Flatten triggers** — a rule (and its descendants) FLATTEN to a top-level block when
   the match CROSSES the `&` (the parent-context ↔ child-appended-compound join), which
   nested structure cannot express locally:
