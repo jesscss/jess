@@ -103,6 +103,15 @@ const scss: Row[] = [
   ['a list, with a variable the rule sets', `${bc}.a { $v: b; @extend .qc, .q#{$v}; }`, '.qb, .a { x: y; } .qc, .a { w: 1; }'],
   ['a loop', `${bc}@each $v in b, c { .a-#{$v} { @extend .q#{$v}; } }`, '.qb, .a-b { x: y; } .qc, .a-c { w: 1; }'],
   [
+    'a responsive grid, where each size also extends the base container',
+    '$sizes: ("": 0, "-sm": 576px, "-md": 768px); $widths: ("-sm": 540px, "-md": 720px); @mixin make { width: 100%; } '
+    + '@if true { .container, .container-fluid { @include make; } @each $size, $width in $widths { .container#{$size} { @extend .container-fluid; } '
+    + '@media (min-width: map-get($sizes, $size)) { %responsive#{$size} { max-width: $width; } $more: true; '
+    + '@each $name, $_ in $sizes { @if $more { .container#{$name} { @extend %responsive#{$size}; } @if $name == $size { $more: false; } } } } } }',
+    '.container, .container-fluid, .container-sm, .container-md { width: 100%; } @media (min-width: 576px) { .container, .container-sm { max-width: 540px; } } '
+    + '@media (min-width: 768px) { .container, .container-sm, .container-md { max-width: 720px; } }'
+  ],
+  [
     '`@while`, with a variable the rule sets',
     '.q1 { x: 1 } .q2 { x: 2 } $i: 1; @while $i < 3 { .a#{$i} { $v: $i; t: $v; @extend .q#{$v}; } $i: $i + 1; }',
     '.q1, .a1 { x: 1; } .q2, .a2 { x: 2; } .a1 { t: 1; } .a2 { t: 2; }'

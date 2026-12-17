@@ -26,7 +26,7 @@ const rows: [string, string, string][] = [
   ],
   [
     '.b { x: 1; .k { y: 2 } } .a.x:extend(.b) {} .q:extend(.a all) {}',
-    '.b { x: 1; .k { y: 2; } } :is(.a, .q).x { x: 1; }',
+    ':is(.a, .q).x { x: 1; } .b { x: 1; .k { y: 2; } }',
     '.b, :is(.a, .q).x { x: 1; } .b .k { y: 2; }'
   ],
   [
@@ -180,16 +180,111 @@ const rows: [string, string, string][] = [
     '.z .y:extend(.c .d all) {} .q:extend(.a all) {} .a { x: 1; .c { y: 1; .d { z: 1; } } }',
     '.a, .q { x: 1; } :is(.a, .q) .c { y: 1; } :is(.a, .q) .c .d, :is(.a, .q) :is(.z .y) { z: 1; }',
     '.a, .q { x: 1; } :is(.a, .q) .c { y: 1; } :is(.a, .q) .c .d, :is(.a, .q) :is(.z .y) { z: 1; }'
+  ],
+
+  // The extender gets the declarations of the target's at-rules too, and none of the rules in them.
+  [
+    '.btn { p: 1; &:hover { q: 1; } @media print { p: 2; } } .link:extend(.btn) {}',
+    '.btn { p: 1; &:hover { q: 1; } @media print { p: 2; } } .link { p: 1; @media print { p: 2; } }',
+    '.btn, .link { p: 1; } .btn:hover { q: 1; } @media print { .btn, .link { p: 2; } }'
+  ],
+  [
+    '.w { .btn { p: 1; &:hover { q: 1; } @media print { p: 2; } } .link:extend(.w .btn) {} }',
+    '.w { .btn { p: 1; &:hover { q: 1; } @media print { p: 2; } } .link { p: 1; @media print { p: 2; } } }',
+    '.w .btn, .w .link { p: 1; } .w .btn:hover { q: 1; } @media print { .w .btn, .w .link { p: 2; } }'
+  ],
+  [
+    '.btn { @media print { p: 2; } .k { q: 1 } } .link:extend(.btn) {}',
+    '.btn { @media print { p: 2; } .k { q: 1; } } .link { @media print { p: 2; } }',
+    '@media print { .btn, .link { p: 2; } } .btn .k { q: 1; }'
+  ],
+  [
+    '.btn { p: 1; .k { q: 1 } @media print { p: 2; .j { z: 1 } @supports (a: b) { p: 3; .i { z: 2 } } } p: 4; } .link:extend(.btn) {} .z:extend(.link) {}',
+    '.btn { p: 1; .k { q: 1; } @media print { p: 2; .j { z: 1; } @supports (a: b) { p: 3; .i { z: 2; } } } p: 4; } .link { p: 1; @media print { p: 2; @supports (a: b) { p: 3; } } p: 4; } .z { p: 1; @media print { p: 2; @supports (a: b) { p: 3; } } p: 4; }',
+    '.btn, .link, .z { p: 1; } .btn .k { q: 1; } @media print { .btn, .link, .z { p: 2; } .btn .j { z: 1; } @supports (a: b) { .btn, .link, .z { p: 3; } .btn .i { z: 2; } } } .btn, .link, .z { p: 4; }'
+  ],
+  [
+    '.btn { @layer x { p: 1; } @container (a: b) { p+: 2; p+: 3; .j { z: 1 } } @starting-style { p: 4; } .k { q: 1 } } .link:extend(.btn) {}',
+    '.btn { @layer x { p: 1; } @container (a: b) { p: 2, 3; .j { z: 1; } } @starting-style { p: 4; } .k { q: 1; } } .link { @layer x { p: 1; } @container (a: b) { p: 2, 3; } @starting-style { p: 4; } }',
+    '@layer x { .btn, .link { p: 1; } } @container (a: b) { .btn, .link { p: 2, 3; } .btn .j { z: 1; } } .btn, .link { @starting-style { p: 4; } } .btn .k { q: 1; }'
+  ],
+  [
+    '.a { @media print { .btn { p: 1; .k { q: 1 } @media (x) { r: 1 } } } } .link:extend(.a .btn) {}',
+    '.a { @media print { .btn { p: 1; .k { q: 1; } @media (x) { r: 1; } } } } @media print { .link { p: 1; @media (x) { r: 1; } } }',
+    '@media print { .a .btn, .link { p: 1; } .a .btn .k { q: 1; } @media (x) { .a .btn, .link { r: 1; } } }'
+  ],
+  [
+    '.btn { p: 1; .k { q: 1 } @font-face { f: 1 } @media print { .j { z: 1 } } } .link:extend(.btn) {}',
+    '.btn { p: 1; .k { q: 1; } @font-face { f: 1; } @media print { .j { z: 1; } } } .link { p: 1; }',
+    '.btn, .link { p: 1; } .btn .k { q: 1; } @font-face { f: 1; } @media print { .btn .j { z: 1; } }'
+  ],
+  [
+    '.btn { p: 1; .k { q: 1 } @apply foo; } .link:extend(.btn) {}',
+    '.btn { p: 1; .k { q: 1; } @apply foo; } .link { p: 1; @apply foo; }',
+    '.btn, .link { p: 1; } .btn .k { q: 1; } .btn, .link { @apply foo; }'
+  ],
+
+  // A child rule that ties with the extender still wins over the declarations written before it.
+  [
+    '.link:extend(.btn) {} .btn { color: red; .icon { color: blue; &:extend(.link); } }',
+    '.link { color: red; } .btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }',
+    '.btn, .link, .btn .icon { color: red; } .btn .icon { color: blue; }'
+  ],
+  [
+    '.btn { color: red; .icon { color: blue; &:extend(.btn); } }',
+    '.btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }',
+    '.btn, .btn .icon { color: red; } .btn .icon { color: blue; }'
+  ],
+  [
+    '.w { .btn { color: red; .icon { color: blue; &:extend(.w .btn); } } } .v:extend(.w all) {}',
+    ':is(.w, .v) .btn .icon { color: red; } :is(.w, .v) .btn { color: red; .icon { color: blue; } }',
+    ':is(.w, .v) .btn, :is(.w, .v) .btn .icon { color: red; } :is(.w, .v) .btn .icon { color: blue; }'
+  ],
+  [
+    '.btn { p: 1; @media print { p: 2; } .k { q: 1 } p: 3; } .x .y:extend(.btn) {}',
+    '.x .y { p: 1; @media print { p: 2; } } .btn { p: 1; @media print { p: 2; } .k { q: 1; } p: 3; } .x .y { p: 3; }',
+    '.btn, .x .y { p: 1; } @media print { .btn, .x .y { p: 2; } } .btn .k { q: 1; } .btn, .x .y { p: 3; }'
+  ],
+  [
+    '.btn { p: 1; .k { q: 1 } &-el { e: 1 } r: 2; } .m() { .link:extend(.btn) {} } .m();',
+    '.link { p: 1; } .btn { p: 1; .k { q: 1; } } .btn-el { e: 1; } .btn { r: 2; } .link { r: 2; }',
+    '.btn, .link { p: 1; } .btn .k { q: 1; } .btn-el { e: 1; } .btn, .link { r: 2; }'
+  ],
+
+  // A rule a written extend already raised takes the header a placed one gives it.
+  [
+    '.a { .b { p: 1; .c { x: 1 } } } .y .z:extend(.a .b all) {} .m() { .q:extend(.a .b all) {} } .m();',
+    '.a .b, .y .z, .q { p: 1; .c { x: 1; } }',
+    '.a .b, .y .z, .q { p: 1; } :is(.a .b, .y .z) .c, .q .c { x: 1; }'
   ]
 ];
+
+const render = async (source: string, collapseNesting: boolean): Promise<string> =>
+  (await new Compiler({ output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' })).replace(/\s+/gu, ' ').trim();
 
 describe('an extend of an exact extender', () => {
   for (const [source, nested, flat] of rows) {
     for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
       it(`${source} (collapseNesting: ${String(collapseNesting)})`, async () => {
-        const css = await new Compiler({ output: { collapseNesting } }).renderString(source, { filePath: 'entry.less', extension: '.less' });
-        expect(css.replace(/\s+/gu, ' ').trim()).toBe(expected);
+        expect(await render(source, collapseNesting)).toBe(expected);
       });
     }
   }
+
+  const placedAtRule = '.mx() { m: 1; @supports (a: b) { m: 2; } } .btn { p: 1; .mx(); .k { q: 1 } } .link:extend(.btn) {}';
+
+  it('gives the extender an at-rule a mixin places, in nested output', async () => {
+    expect(await render(placedAtRule, false)).toBe('.btn { p: 1; m: 1; @supports (a: b) { m: 2; } .k { q: 1; } } .link { p: 1; m: 1; @supports (a: b) { m: 2; } }');
+  });
+
+  // The target is written alone there.
+  it.fails('gives the extender an at-rule a mixin places, in flat output', async () => {
+    expect(await render(placedAtRule, true)).toBe('.btn, .link { p: 1; m: 1; } @supports (a: b) { .btn, .link { m: 2; } } .btn .k { q: 1; }');
+  });
+
+  it('keeps the separators of a split block under compress', async () => {
+    const css = await new Compiler({ output: { collapseNesting: false, compress: true } })
+      .renderString('.btn { p+: 1; p+: 2; .k { q: 1 } @media print { p: 3; --c: 4; .j { z: 1 } @supports (a: b) { r: 5; } } s: 6; } .link:extend(.btn) {}', { filePath: 'entry.less', extension: '.less' });
+    expect(css).toBe('.btn{p:1, 2;.k{q:1}@media print{p:3;--c: 4;.j{z:1}@supports(a:b){r:5}}s:6}.link{p:1, 2;@media print{p:3;--c: 4;@supports(a:b){r:5}}s:6}');
+  });
 });

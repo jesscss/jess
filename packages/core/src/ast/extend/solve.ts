@@ -13,6 +13,7 @@ import type { Branch } from './ir.js';
 import { composePath } from './compose.js';
 import { applyInstruction, branchWholeMatches } from './match.js';
 import { placeholderSpecificity } from './place.js';
+import { extendBranchSpecificity } from '../is-grouping.js';
 import { foreignBranches } from './relative.js';
 import { boundaryReaches, reaches, recordAstExtendProfile } from './plan.js';
 import type { Plan, PlanInstruction, PlanSubject } from './plan.js';
@@ -290,6 +291,29 @@ export function splitExact(raw: Branch[], list: Branch[], reaching: readonly Pla
   const header = solveWith(raw.map(cloneBranch), reaching.filter(inst => inst.partial), memo);
   const splits = foreignBranches(list, header);
   return { header: splits.length === 0 ? list : header, splits };
+}
+
+/**
+ * Whether a rule written in the block of `s` may have the specificity of an extender split
+ * off `s` ({@link splitExact}), so that which of the two is written last decides. `listOf`
+ * is a rule's solved list, whose first `written` branches are `s`'s own, and `childrenOf`
+ * the rules written in its block. A specificity nothing reads counts as a tie.
+ */
+export function tiesChild(s: PlanSubject, written: number, listOf: (s: PlanSubject) => readonly Branch[], childrenOf: (s: PlanSubject) => readonly PlanSubject[]): boolean {
+  const range = (list: readonly Branch[]): [number, number] => {
+    const specificities = list.map(b => extendBranchSpecificity(b, false));
+    return [Math.min(...specificities), Math.max(...specificities)];
+  };
+  const [low, high] = range(listOf(s).slice(written));
+  const rules = [...childrenOf(s)];
+  for (const rule of rules) {
+    const [least, most] = range(listOf(rule));
+    if (low < 0 || least < 0 || (low <= most && high >= least)) {
+      return true;
+    }
+    rules.push(...childrenOf(rule));
+  }
+  return false;
 }
 
 /**
