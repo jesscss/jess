@@ -135,8 +135,8 @@ const rows: [string, string, string][] = [
   ],
   [
     '.m() { .c:extend(.d all) {} } .m(); .c { .d { &:extend(.c .c all); } } .d { x: 1; .d { y: 2; .j { z: 3 } } }',
-    '.d, .c { x: 1; .d, .c { y: 2; .j { z: 3; } } } .c .d { y: 2; }',
-    '.d, .c { x: 1; } :is(.d, .c) :is(.d, .c), .c .d { y: 2; } :is(.d, .c) :is(.d, .c) .j { z: 3; }'
+    '.d, .c { x: 1; .d, .c { y: 2; .j { z: 3; } } } .c :is(.d, .c) { y: 2; } .c .d { y: 2; }',
+    '.d, .c { x: 1; } :is(.d, .c) :is(.d, .c), .c :is(.d, .c) { y: 2; } :is(.d, .c) :is(.d, .c) .j { z: 3; }'
   ],
 
   // The extends a mixin places move a rule written in place out of its block.
@@ -249,6 +249,28 @@ const rows: [string, string, string][] = [
     '.btn { p: 1; .k { q: 1 } &-el { e: 1 } r: 2; } .m() { .link:extend(.btn) {} } .m();',
     '.link { p: 1; } .btn { p: 1; .k { q: 1; } } .btn-el { e: 1; } .btn { r: 2; } .link { r: 2; }',
     '.btn, .link { p: 1; } .btn .k { q: 1; } .btn-el { e: 1; } .btn, .link { r: 2; }'
+  ],
+
+  // An extender another extend adds is a target of every `all` extend, in any source order.
+  [
+    '.q:extend(.e all) {} .a { .a .e { p: 1; .b { } } } .e { &:extend(.a .a .e); }',
+    '.a { .a :is(.e, .q) { p: 1; } } .q { p: 1; } .e { p: 1; }',
+    '.a .a :is(.e, .q), .e, .q { p: 1; }'
+  ],
+  [
+    '.e { &:extend(.a .a .e); } .a { .a .e { p: 1; .b { } } } .q:extend(.e all) {}',
+    '.a { .a :is(.e, .q) { p: 1; } } .e { p: 1; } .q { p: 1; }',
+    '.a .a :is(.e, .q), .e, .q { p: 1; }'
+  ],
+  [
+    '.a { p: 1; } .r:extend(.q all) {} .q:extend(.b all) {} .b:extend(.a) {}',
+    '.a, .b, .q, .r { p: 1; }',
+    '.a, .b, .q, .r { p: 1; }'
+  ],
+  [
+    '.a { p: 1; } .x .b:extend(.b all) {} .b:extend(.a) {} .y .x:extend(.x all) {} .b .y:extend(.y all) {}',
+    '.a, .b, .x .b, .y .x .b, .b .y .x .b { p: 1; }',
+    '.a, .b, .x .b, .y .x .b, .b .y .x .b { p: 1; }'
   ],
 
   // A rule a written extend already raised takes the header a placed one gives it.

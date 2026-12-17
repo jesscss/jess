@@ -230,14 +230,13 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
    * Byte-identity to the old fire-one-per-round loop rests on TWO facts:
    * (1) every instruction in a group has the identical target/partial/hidden, so
    * they always become applicable together — folding never fires one early;
-   * (2) extend application is CONFLUENT (branch-SET order independence, pinned by
-   * the legacy engine's confluence differential before its deletion), so applying
-   * groups all-in-one-pass yields the same final branch set as one-at-a-time,
-   * and document-ordered extender concatenation keeps the append order.
+   * (2) the branch SET does not depend on the order the groups fire in, and
+   * document-ordered extender concatenation keeps the append order.
    *
    * Fire-once per GROUP: a group that has already CHANGED the subject never fires
    * again. A group whose target is not yet present stays UNFIRED so a later chained
-   * change can still trigger it. `applyInstruction` returns null EXACTLY when it
+   * change can still trigger it, and an extender added after an `all` group fired is
+   * taken through that group then ({@link settleAdded}). `applyInstruction` returns null EXACTLY when it
    * changed nothing, so a non-null result IS the change signal — the IR is threaded
    * through every step and only the final list is serialized by the emit layer.
    */
@@ -263,6 +262,9 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
         g.extenderHidden
       );
       if (next) {
+        if (fired.size > 0) {
+          settleAdded(next, list.length, fired, seed);
+        }
         list = next;
         fired.add(g);
         roundChanged = true;
@@ -271,6 +273,35 @@ export function runFixpoint(seed: Branch[], groups: readonly InstGroup[]): Solve
     }
   }
   return { list, changed: ever };
+}
+
+/**
+ * Take each extender standing in `list` from `from` on, added by the group that just fired,
+ * through the `all` groups that `fired` before it, so that a source order of the extends
+ * gives no other selectors than another: `.q:extend(.e all) {} .e:extend(.a) {}` adds `.q`
+ * to `.a` too. What those add is settled in turn. A group never takes its own extender, and
+ * each extender is added once, so this ends. One that is a `seed` selector went through
+ * them as that.
+ */
+function settleAdded(list: Branch[], from: number, fired: ReadonlySet<InstGroup>, seed: readonly Branch[]): void {
+  const texts = new Set(list.map(branchText));
+  const own = new Set(seed.map(branchText));
+  for (let i = from; i < list.length; i++) {
+    const text = branchText(list[i]!);
+    for (const g of list[i]!.ext && !own.has(text) ? fired : []) {
+      const met = !g.partial || g.keys.has(text) ? null : applyInstruction([list[i]!], g.target, g.extenders, true, g.keys, g.targetAtoms, g.extenderHidden);
+      if (met === null) {
+        continue;
+      }
+      list[i] = met[0]!;
+      for (const added of met.slice(1)) {
+        if (!texts.has(branchText(added))) {
+          texts.add(branchText(added));
+          list.push(added);
+        }
+      }
+    }
+  }
 }
 
 /** `seed` solved with `instructions` alone; `seed` itself when there are none. */

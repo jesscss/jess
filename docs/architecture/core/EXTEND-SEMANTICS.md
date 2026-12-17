@@ -373,6 +373,14 @@ product matches `.c`'s target and `.c` chains all the way in.
 // → .f, .e, .d { color: black; }
 ```
 
+So is the order of two extends that chain: an extender one extend adds is taken through
+every `all` extend, also one that was applied before it was there (`solve.ts` `settleAdded`).
+
+```less
+.q:extend(.e all) {}  .e:extend(.a) {}  .a { color: black; }
+// → .a, .e, .q { color: black; }
+```
+
 **Termination** — fire-once per instruction + value dedup guarantee the fixpoint
 halts even on circular references:
 
