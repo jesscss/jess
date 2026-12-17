@@ -311,6 +311,11 @@ const rows: [string, string, string][] = [
     ':is(.b, .r) .a { x: 1; .c { y: 1; } } :is(.b, .r) .a .i, .q { z: 1; }',
     ':is(.b, .r) .a { x: 1; } :is(.b, .r) .a .i, .q { z: 1; } :is(.b, .r) .a .c { y: 1; }'
   ],
+  [
+    '.c1 { &:extend(.c1.c5 all); &.c5 { p: 1; .c6 { &:extend(.c1.c5); } } }',
+    '.c1 { &.c5, &, &.c5 .c6 { p: 1; } } .c1 .c6 { p: 1; }',
+    '.c1.c5, .c1, .c1.c5 .c6, .c1 .c6 { p: 1; }'
+  ],
 
   // `&-k` under `.a.x` is `.a.x-k`: the class `.a`, and a class that is not `.x`.
   [

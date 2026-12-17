@@ -794,7 +794,10 @@ function solveNested(s: PlanSubject, raw: Branch[], list: Branch[], reaching: re
   const folded: Branch[] = [];
   const ofExtender = extenderMatcher(list, raw);
   let solved: Set<string> | undefined;
-  const across = alls.filter(inst => branchSingleCompound(inst.target) === null);
+
+  /* The targets that can hold a part of the parent beside a part of the rule: several compounds, or simples no own selector has together. */
+  const across = alls.filter(({ target: { segments } }) =>
+    segments.length > 1 || (segments[0]!.compound.value.length > 1 && !compoundHitsLevel(segments[0]!.compound, s.ownLocal)));
   for (const inst of reaching) {
     const own = raw.some(b => branchWholeMatches(b, inst.target, inst.partial));
     if (!own && !ofExtender(inst)) {
