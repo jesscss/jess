@@ -273,6 +273,23 @@ const rows: [string, string, string][] = [
     '.a, .b, .x .b, .y .x .b, .b .y .x .b { p: 1; }'
   ],
 
+  // An extender whose selector starts with the target's parent, and one an `all` extend makes of such a selector.
+  [
+    '.a { .t { p: 1; .k { q: 1 } } } .a .x:extend(.a .t all) {}',
+    '.a :is(.t, .x) { p: 1; .k { q: 1; } }',
+    '.a .t, .a .x { p: 1; } :is(.a .t, .a .x) .k { q: 1; }'
+  ],
+  [
+    '.a { .t { p: 1; .k { q: 1 } } } .m() { .a .x:extend(.a .t all) {} } .m();',
+    '.a :is(.t, .x) { p: 1; .k { q: 1; } }',
+    '.a .t, .a .x { p: 1; } :is(.a .t, .a .x) .k { q: 1; }'
+  ],
+  [
+    '.a { .t { p: 1; .k { q: 1 } } .x.y:extend(.a .t) {} } .q:extend(.a .x all) {}',
+    '.a { .x.y { p: 1; } .t { p: 1; .k { q: 1; } } } .q.y { p: 1; }',
+    '.a .t, .a .x.y, .q.y { p: 1; } .a .t .k { q: 1; }'
+  ],
+
   // A rule a written extend already raised takes the header a placed one gives it.
   [
     '.a { .b { p: 1; .c { x: 1 } } } .y .z:extend(.a .b all) {} .m() { .q:extend(.a .b all) {} } .m();',

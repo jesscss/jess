@@ -517,6 +517,11 @@ export function branchHasAtom(b: Branch, text: string): boolean {
   return false;
 }
 
+/** The single compound of a one-segment branch, or null. */
+export function branchSingleCompound(b: Branch): Compound | null {
+  return b.segments.length === 1 ? b.segments[0]!.compound : null;
+}
+
 /**
  * True when `target` has plain-text simples and they are a sub-multiset of some
  * compound in `level` — `multisetSubset(textSimpleTokens(target), textSimpleTokens(c))`

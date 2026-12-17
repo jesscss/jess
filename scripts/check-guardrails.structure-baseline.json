@@ -12,7 +12,7 @@
     "statements": 61
   },
   "packages/core/src/ast/extend/emit.ts": {
-    "statements": 589
+    "statements": 588
   },
   "packages/core/src/ast/extend/emit.ts#nestingFold": {
     "statements": 50
