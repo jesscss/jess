@@ -188,7 +188,7 @@ export function sharedContext(b: Branch, k: number, member: Branch, root: boolea
   if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
     return 0;
   }
-  return remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value)) && samePrefix(member, b, k)
+  return samePrefix(member, b, k) && remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value))
     ? drop
     : 0;
 }
@@ -208,23 +208,59 @@ export function statesContext(b: Branch, k: number, member: Branch, root: boolea
   if (k === 0 || segments.length < 2 || !(root || compoundHasAmp(b.segments[0]!.compound.value)) || !remainderJoins(member, k, c, true)) {
     return false;
   }
-  const context = b.segments.slice(0, k);
-  const unit = { combinator: ' ' as const, compound: { value: [isSimple([mkBranch(context)], false)] } };
-  return segments.some((_, at) => (at === 0 || c === ' ')
-    && (holdsContext(segments, at, context, c) || (k > 1 && c === ' ' && holdsContext(segments, at, [unit], c))));
+  const last = c === ' ' ? segments.length - 2 : 0;
+  for (let at = 0; at <= last; at++) {
+    if (joinsAsNarrowly(c, segments[at + k]) && holdsContext(segments, at, b.segments, k)) {
+      return true;
+    }
+    if (k > 1 && c === ' ' && (at > 0 || segments[0]!.combinator === ' ') && joinsAsNarrowly(c, segments[at + 1]) && holdsUnit(segments[at]!, b, k)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-/** Whether `segments` from `at` on say all `context` does, then join what follows as narrowly as `c`. */
-function holdsContext(segments: readonly SelectorPart[], at: number, context: readonly SelectorPart[], c: Combinator): boolean {
-  const next = segments[at + context.length]?.combinator;
-  return next !== undefined && narrower(c, next) === next && context.every(({ combinator, compound }, i) => {
+const joinsAsNarrowly = (c: Combinator, next: SelectorPart | undefined): boolean =>
+  next !== undefined && narrower(c, next.combinator) === next.combinator;
+
+/**
+ * Whether `segments` from `at` on say all the first `k` of `context` do. This runs for
+ * every place an extender takes, nearly all of which fail on the first simple, so it
+ * builds nothing.
+ */
+function holdsContext(segments: readonly SelectorPart[], at: number, context: readonly SelectorPart[], k: number): boolean {
+  for (let i = 0; i < k; i++) {
+    const { combinator, compound } = context[i]!;
     const own = segments[at + i]!;
     if (own.combinator !== combinator && (at === 0 || i > 0 || combinator !== ' ')) {
       return false;
     }
-    const says = new Set(own.compound.value.map(simpleText));
-    return compound.value.every(simple => says.has(simpleText(simple)));
-  });
+    for (const simple of compound.value) {
+      if (!saysSimple(own.compound.value, simple)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function saysSimple(compound: readonly Simple[], simple: Simple): boolean {
+  for (const own of compound) {
+    if (own.t === 'text' && simple.t === 'text' ? own.text === simple.text : simpleText(own) === simpleText(simple)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether `segment` has the first `k` segments of `b` as one unit, `:is(A)`. */
+function holdsUnit(segment: SelectorPart, b: Branch, k: number): boolean {
+  for (const own of segment.compound.value) {
+    if (own.t === 'is' && own.branches.length === 1 && own.branches[0]!.segments.length === k && samePrefix(own.branches[0]!, b, k)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -236,7 +272,16 @@ function holdsContext(segments: readonly SelectorPart[], at: number, context: re
  * `.a .q .c` is `.p .a :is(.a .q .c)`), so there a descendant join needs the siblings too.
  */
 function remainderJoins(member: Branch, from: number, c: Combinator, oneContext: boolean): boolean {
-  return (c === ' ' && oneContext) || member.segments.slice(from + 1).every(({ combinator }) => c !== '+' && (combinator === '+' || combinator === '~'));
+  if (c === ' ' && oneContext) {
+    return true;
+  }
+  for (let i = from + 1; i < member.segments.length; i++) {
+    const { combinator } = member.segments[i]!;
+    if (c === '+' || (combinator !== '+' && combinator !== '~')) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
