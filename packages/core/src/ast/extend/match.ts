@@ -178,6 +178,9 @@ export function applyInstruction(
             /* Keep the authored hidden seed for chaining, beside its visible product. */
             out.push(b);
           }
+
+          /* An extender a chained extend rewrites is still an extender, placed as one. */
+          rewritten.ext = b.ext;
           out.push(rewritten);
           changed = true;
           continue;

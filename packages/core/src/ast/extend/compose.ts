@@ -27,7 +27,7 @@ import {
   simpleText,
   textSimple
 } from './ir.js';
-import type { Branch, Level, SelectorPart, Simple } from './ir.js';
+import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
 import { pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
 import type { PseudoSelector, SimpleToken } from '../nodes.js';
 import { irEndsWithPseudoElement, isUserActionPseudoClass, tokenPseudoElement } from '../is-grouping.js';
@@ -283,7 +283,7 @@ function leadParentElement(value: Simple[], ref: number, refEnd: number, parent:
   value.unshift(element);
 }
 
-function compoundHasAmp(value: readonly Simple[]): boolean {
+export function compoundHasAmp(value: readonly Simple[]): boolean {
   for (const s of value) {
     if (holdsAmp(s)) {
       return true;
@@ -338,6 +338,36 @@ function splitPseudoElement(parent: Branch): { body: Branch; pseudo: readonly Si
 function parentUnit(parent: Branch, end: readonly Simple[]): Simple[] {
   const { body, pseudo } = splitPseudoElement(parent);
   return [isSimple([body], false), ...pseudo.map(cloneSimple), ...end];
+}
+
+/* The element of a pseudo-element that is a whole compound (`.a ::before`), once that is split off. */
+const ANY_ELEMENT = textSimple('*');
+
+/** {@link splitPseudoElement} for an extender that becomes an `:is()` unit, where an empty last compound is `*`. */
+export function splitExtender(member: Branch): { body: Branch; pseudo: readonly Simple[] } {
+  const split = splitPseudoElement(member);
+  const { value } = split.body.segments[split.body.segments.length - 1]!.compound;
+  if (value.length === 0) {
+    value.push(ANY_ELEMENT);
+  }
+  split.body.ext = member.ext;
+  return split;
+}
+
+/**
+ * Put `pseudo`, the pseudo-element split off an extender, back into `placed`, the compound
+ * written for the rest of it where it replaced simple `p` of `value`: after the other
+ * simples that describe the element (`.a.t` by `+ .c::after` → `.a:is(& + .c)::after`),
+ * before a pseudo-element `value` has (`.c::part(x)::before`) and the user-action
+ * pseudo-classes that end it.
+ */
+export function endWithPseudoElement(placed: SelectorPart, value: readonly Simple[], p: number, pseudo: readonly Simple[]): void {
+  if (pseudo.length === 0) {
+    return;
+  }
+  const last = placed.compound.value;
+  last.splice(last.length - (value.length - Math.min(pseudoElementAt(value), trailingUserAction(value, p))), 0, ...pseudo);
+  last.splice(0, last[0] === ANY_ELEMENT ? 1 : 0);
 }
 
 /** Where the user-action pseudo-classes that end `value` after its simple `at` begin (they may follow a pseudo-element, Selectors 4 §3.6.3). */
@@ -710,6 +740,11 @@ export function buildsSharedName(path: Level[], atoms: Set<string>): boolean {
     && composePath(path).some(b => branchSharesAtom(b, atoms));
 }
 
+/** Whether a branch of `level` builds a name on the parent it nests in (`&-c`), which nested CSS cannot write as `&`. */
+export function buildsParentName(level: Level): boolean {
+  return level.some(b => buildsName(withNamesJoined(b)));
+}
+
 /** Whether a compound of `b` holds a `&` after another of its simples (`.x&`). */
 function gluesAmp(b: Branch): boolean {
   for (const seg of b.segments) {
@@ -843,6 +878,63 @@ function rootLevel(level: Level): Branch[] {
   return out;
 }
 
+/*
+ * What {@link PARENT_LEVEL}'s `&` stands for. Its own simple has no parser token, so the
+ * `:is()` grouping cannot score it and keeps it out of every group.
+ */
+const PARENT_COMPOUND: Compound = { value: [textSimple('&')] };
+
+/**
+ * The first level of a path composed RELATIVE to a nested rule's parent, which nested
+ * output writes `&`: {@link composePath} gives `& > .c` for the levels under it, where a
+ * root level has no parent and drops a `&`.
+ */
+export const PARENT_LEVEL: Level = [descendantBranch([textSimple('&', undefined, PARENT_COMPOUND)])];
+
+/**
+ * `b` without the leading `&` {@link PARENT_LEVEL} gave it, where nested output implies
+ * it (`& .b` → `.b`, `& > .c` → `> .c`). A branch that names the parent anywhere else is
+ * kept whole, since a selector that holds a `&` gets no implicit one (css-nesting-1 §3.1);
+ * so is a `&` the author wrote.
+ */
+export function impliedParent(b: Branch): Branch {
+  const head = b.segments[0]!;
+  const lead = head.compound.value[0]!;
+  if (b.segments.length < 2 || head.compound.value.length !== 1 || lead.t !== 'text' || lead.src !== PARENT_COMPOUND) {
+    return b;
+  }
+  const rest = mkBranch(b.segments.slice(1));
+  if (branchHasAmp(rest)) {
+    return b;
+  }
+  rest.hidden = b.hidden;
+  rest.ext = b.ext;
+  return rest;
+}
+
+/**
+ * Whether the levels of `path` lose their meaning composed without the parent they nest
+ * in: they open with a combinator (`> .c`), name the parent (`& > .c`, `&.c`), or hold an
+ * ancestor of their own, which is below the parent too (`.m .c`). The `&` that opens a
+ * deeper level (`& + .c`, `&.c`) is the level before it.
+ */
+export function needsParent(path: readonly Level[]): boolean {
+  return path.some((level, i) => level.some((b) => {
+    const { combinator, compound } = b.segments[0]!;
+    const rest = b.segments.slice(1);
+    const lead = compound.value[0]!;
+    if (i > 0 && lead.t === 'text' && lead.text === '&') {
+      return rest.some(opensBelow) || branchHasAmp(mkBranch([{ combinator, compound: { value: compound.value.slice(1) } }, ...rest]));
+    }
+    return (i === 0 ? combinator !== ' ' : opensBelow(b.segments[0]!)) || rest.some(opensBelow) || branchHasAmp(b);
+  }));
+}
+
+/** Whether what is before a compound is its ancestor. */
+function opensBelow({ combinator }: SelectorPart): boolean {
+  return combinator === ' ' || combinator === '>';
+}
+
 /**
  * Compose an ancestor path (outermost → own local) into a flat selector list,
  * wrapping a multi-branch inner level in `:is(...)` before composing (so the
@@ -860,7 +952,11 @@ export function composePath(levels: Level[], hidden = false): Branch[] {
    */
   let result: Branch[] = [];
   let i = 0;
-  for (; i < levels.length; i++) {
+  if (levels[0] === PARENT_LEVEL) {
+    result = PARENT_LEVEL.map(cloneBranch);
+    i = 1;
+  }
+  for (; result.length === 0 && i < levels.length; i++) {
     result = rootLevel(levels[i]!);
     if (result.length > 0) {
       if (hidden) {
