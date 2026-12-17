@@ -22,6 +22,7 @@ import type { ExtendPlacementResults, ExtendResults, NestedRulePlan } from './em
 import { branchFromSelector, branchSharesAtom, collectBranchAtoms, descendantBranch, levelFromSelectorList, selectorLevel, textSimple } from './ir.js';
 import type { Level } from './ir.js';
 import { buildsSharedName } from './compose.js';
+import { hasInterpTarget } from './document.js';
 import { plannedParent, recordAstExtendProfile } from './plan.js';
 import type { AtRuleScopes, ExtendBoundary, PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
 
@@ -764,6 +765,12 @@ export interface DynamicExtendState {
   /** {@link EvalSession.resolvedUnits}. */
   resolvedUnits: ReadonlyMap<SelectorList, SelectorUnits>;
 
+  /** Each interpolated extend target as the run of its body being recorded reads it, or the read to make once the walk is done when it does not read yet. */
+  targets: Map<SelectorList, SelectorList | (() => SelectorList)>;
+
+  /** The `count` instructions from `at` that hold a target in place of such a read. */
+  unread: Array<{ at: number; count: number; read: () => SelectorList }>;
+
   /** The import placements the walk issued, which the static plan never projected:
    * a rule they place is a dynamic emission even when `staticRules` holds it, since
    * the plan holds it at another copy of its sheet. */
@@ -897,24 +904,42 @@ export function ownLevelOf(dyn: DynamicExtendState, rule: Ruleset): Level {
 }
 
 /**
+ * [extend/dynamic] Set what the target of `inst`, which the recorder records next, reads
+ * as, if it is interpolated.
+ * A body-form extend is recorded before its body runs, so a target that does not read yet
+ * may name what the body goes on to bind (a `$v:`, a variable a called mixin sets): it is
+ * read again once the walk is done ({@link resolveDynamicExtends}), and its error then
+ * stands.
+ */
+export function setWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, read: () => SelectorList): void {
+  if (!hasInterpTarget(inst)) {
+    return;
+  }
+  try {
+    dyn.targets.set(inst.target, read());
+  } catch {
+    dyn.targets.set(inst.target, read);
+  }
+}
+
+/**
  * [extend/dynamic] Record the extend facts for a rule reached through a dynamic
  * expansion (a placing body or mixin call, or an import inside a ruleset), at the
- * at-rule scope, sheet boundary and placement it lands in. `path` is its extend path:
- * the flat writer's open rules (`dynamicPathAt`), or the nested writer's own-local
- * header. This only registers the fact — it never re-drives evaluation (ledger X12 /
- * EXTEND-SEMANTICS §1a). A rule the static plan already holds at this placement is
- * skipped by the callers.
+ * at-rule scope, sheet boundary and placement it lands in. Its extend path is the
+ * open rules ({@link dynamicPathAt}). This only registers the fact — it never re-drives
+ * evaluation (ledger X12 / EXTEND-SEMANTICS §1a). A rule the static plan already holds at
+ * this placement is skipped by the callers.
  */
 export function recordDynamicExtendFacts(
   dyn: DynamicExtendState,
-  rule: Ruleset,
+  instructions: readonly ExtendInstruction[] | undefined,
   placement: object | undefined,
   hidden: boolean,
-  path: Level[],
-  structured: boolean,
-  parent: PlanSubject | null | false,
-  resolved: SelectorList | undefined
+  parent: PlanSubject | null | false
 ): void {
+  const open = dyn.pathRules.length - 1;
+  const rule = dyn.pathRules[open]!;
+  const path = dynamicPathAt(dyn, open);
   const scope = dyn.scope;
   const boundary = dyn.boundary;
   if (parent !== false) {
@@ -931,10 +956,13 @@ export function recordDynamicExtendFacts(
       placement
     };
     dyn.subjects.push(subject);
-    dyn.pathSubjects[dyn.pathRules.length - 1] = subject;
+    dyn.pathSubjects[open] = subject;
   }
-  if (rule.extendInstructions) {
-    for (const inst of rule.extendInstructions) {
+  if (instructions) {
+    const kind = dyn.pathKinds[open]!;
+    const structured = kind === PATH_ROOT || kind === PATH_ROOT_GUARD || kind === PATH_NESTED;
+    const resolved = dyn.pathSelectors[open];
+    for (const inst of instructions) {
       /*
        * An inline extend binds to its own branch, as `collectPlan` reads it: in the
        * walk's resolution of the rule's selector when there is one.
@@ -951,7 +979,11 @@ export function recordDynamicExtendFacts(
 /** [extend/dynamic] Record one `:extend()` the walk reached, extended by `extenderPath`
  * at the walk's current scope and sheet boundary. */
 export function recordDynamicInstruction(dyn: DynamicExtendState, inst: ExtendInstruction, extenderPath: Level[], hidden: boolean): void {
-  for (const target of selectorLevel(dyn.resolvedSelectors.get(inst.target) ?? inst.target)) {
+  const read = dyn.targets.get(inst.target) ?? inst.target;
+  if (typeof read === 'function') {
+    dyn.unread.push({ at: dyn.instructions.length, count: inst.target.selectors.length, read });
+  }
+  for (const target of selectorLevel(typeof read === 'function' ? inst.target : read)) {
     dyn.instructions.push({
       target,
       partial: inst.partial,
@@ -980,6 +1012,10 @@ export function ownSharesAtom(s: PlanSubject, atoms: Set<string>): boolean {
  * results already stand and nothing is re-solved.
  */
 export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResults | null, guardedNesting: boolean): ExtendResults | null {
+  for (const { at, count, read } of dyn.unread.reverse()) {
+    const recorded = dyn.instructions[at]!;
+    dyn.instructions.splice(at, count, ...selectorLevel(read()).map(target => ({ ...recorded, target })));
+  }
   const atoms = new Set<string>(base?.targetAtoms);
   for (const inst of dyn.instructions) {
     collectBranchAtoms(inst.target, atoms);

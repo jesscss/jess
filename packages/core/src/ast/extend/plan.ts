@@ -322,12 +322,12 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
               continue;
             }
             const target = resolved?.get(inst.target) ?? inst.target;
-            for (let index = 0; index < target.selectors.length; index++) {
-              /* An unresolved target names nothing, and its `''` would match an unresolved subject. */
-              if (selectorBranchHasInterp(target.selectors[index]!)) {
-                continue;
-              }
-              const targetBranch = selectorLevel(target)[index]!;
+
+            /* A target the pre-pass could not read is the walk's to record. */
+            if (target.selectors.some(selectorBranchHasInterp)) {
+              continue;
+            }
+            for (const targetBranch of selectorLevel(target)) {
               instructions.push({
                 target: targetBranch,
                 partial: inst.partial,

@@ -430,6 +430,16 @@ export function textSimpleTokens(c: Compound): string[] {
 }
 
 /**
+ * The atom of a target that may match a rule none of its own atoms name, so a set that
+ * holds it rejects no rule: one the walk has not read yet (`.q@{v}`), or one whose value
+ * is held as text ({@link HELD_WHOLE}).
+ */
+export const ANY_ATOM = '';
+
+/** A text token an interpolation wrote that is more than one simple (`@{s}` as `.p .q`), so it is matched whole. */
+const HELD_WHOLE = /^[^:[](?:.*[^\\])?[\s,>+~.#:[]/;
+
+/**
  * Collect every individual plain-text simple atom in a branch into `out`,
  * RECURSING into `:is()` grafts. This is the atom granularity/normalization the
  * matcher actually uses: compounds are split per-simple (`.a.b` → `.a`, `.b`,
@@ -444,6 +454,9 @@ export function collectBranchAtoms(b: Branch, out: Set<string>): void {
     for (const s of seg.compound.value) {
       if (s.t === 'text') {
         out.add(s.text);
+        if (HELD_WHOLE.test(s.text)) {
+          out.add(ANY_ATOM);
+        }
       } else {
         for (const inner of s.branches) {
           collectBranchAtoms(inner, out);
@@ -460,6 +473,9 @@ export function collectBranchAtoms(b: Branch, out: Set<string>): void {
  * seed can neither match nor chain any instruction target before running solve.
  */
 export function branchSharesAtom(b: Branch, atoms: Set<string>): boolean {
+  if (atoms.has(ANY_ATOM)) {
+    return true;
+  }
   for (const seg of b.segments) {
     for (const s of seg.compound.value) {
       if (s.t === 'text') {
