@@ -25,13 +25,13 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
   });
 
   it.each([
-    ['@s: ~"https"; @foo @{s}://a.b/c;\n.d { e: f }', ['@foo https://a.b/c;', '.d {']],
-    ['@s: ~"https"; .q { @foo @{s}://a.b/c; g: h }', ['@foo https://a.b/c;', 'g: h;']],
-    ['@s: ~"https"; @foo x @{s}://a.b/c { e: f }\n.d { g: h }', ['@foo x https://a.b/c {', '.d {']],
-    ['@s: a; @page @{s}//b\n { c: d }', ['@page a {']],
-    ['@x: y; @foo @{x}//c\n d;', ['@foo y d;']],
-    ['@x: y; @foo (a) @{x}//c\n d;', ['@foo (a) y d;']]
-  ])('reads a `//` after `@{…}` as text only past a `:`: %j', async (source, pieces) => {
+    ['@s: ~"https:"; @foo @{s}//a.b/c;\n.d { e: f }', ['@foo https://a.b/c;', '.d {']],
+    ['@s: ~"https:"; .q { @foo @{s}//a.b/c; g: h }', ['@foo https://a.b/c;', 'g: h;']],
+    ['@s: ~"https:"; @foo x @{s}//a.b/c { e: f }\n.d { g: h }', ['@foo x https://a.b/c {', '.d {']],
+    ['@s: a; @page @{s}//b { c: d }', ['@page a//b {']],
+    ['@x: y; @foo @{x}//c\n d;', ['@foo y//c d;']],
+    ['@x: y; @foo (a) @{x}//c\n d;', ['@foo (a) y//c d;']]
+  ])('keeps a `//` glued to `@{…}` as text: %j', async (source, pieces) => {
     const css = await render(source);
     for (const piece of pieces) {
       expect(css).toContain(piece);

@@ -4554,11 +4554,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * A prelude's group, string and `url(…)` keep the CSS base's names; Less's delta is
    * the `@{…}` each may hold (ledger P2). Everything else in them is bytes, a call
    * included, so nothing is computed.
+   *
+   * A `//` glued to an `@{…}` is text, as its value may end in a `:`.
    */
+  const atPreludeInterpolation = noTrivia(sequence(g.VariableInterpolation, optional(regex(/\/\/+/))));
   /**
    * A `//` comment in a prelude's group: the gap it leaves, so nothing past the grammar
    * looks for one. In a prelude a `//` is a comment everywhere but in a string, in a
-   * `url(` and right after a `:`, as in `http://a`, which the text before it reads.
+   * `url(` and right after a `:` or an `@{…}`, as in `http://a` and `@{scheme}//a`, which
+   * what stands before it reads.
    */
   const AtRulePreludeLineComment = node(
     'AtRulePreludeLineComment',
@@ -4597,7 +4601,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeQuoted,
     g.BlockCommentToken,
     g.AtRulePreludeLineComment,
-    g.VariableInterpolation,
+    atPreludeInterpolation,
     atPreludeGroupVariable,
     g.AtRulePreludeUrl,
     g.AtRulePreludeBraces,
@@ -4650,8 +4654,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   /* An identifier an `@{…}` may stand in: the name of a `(name: value)`, and each part of a layer's. */
   const atPreludeIdentifier = sequence(
-    choice(g.IdentToken, sequence(optional(literal('-')), g.VariableInterpolation)),
-    many(choice(g.VariableInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
+    choice(g.IdentToken, sequence(optional(literal('-')), atPreludeInterpolation)),
+    many(choice(atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
   );
   /**
    * A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. The `:`
@@ -4696,7 +4700,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtRulePreludeUrl,
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
-    g.VariableInterpolation,
+    atPreludeInterpolation,
     g.BareVariableInterpolation
   );
   /* A run of names, with a `/` or a `://` glued in it. Any other `//` is a comment. */
@@ -4708,9 +4712,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * evaluates only `@{…}` (ledger P2), so a `@{…}` makes the prelude an
    * interpolation over its bytes. A bare `@name` there is the bare-variable
    * diagnostic (ledger P7), whose advice is that `@{…}` form. A `//` is a Less
-   * line comment, but right after a `:`, as in `http://a`, it is text. A backtick that
-   * opens an at-rule's prelude, or follows only names there, is the removed inline
-   * JavaScript; any other is text.
+   * line comment, but right after a `:` or an `@{…}`, as in `http://a` and `@{scheme}//a`,
+   * it is text. A backtick that opens an at-rule's prelude, or follows only names there,
+   * is the removed inline JavaScript; any other is text.
    */
   const AtRulePrelude = node(
     'AtRulePrelude',

@@ -146,7 +146,8 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
     ['z (a { b: @x @{x} })', 'z (a { b: @x y })'],
     ['z // c\n @{x} (a // d\n @{x})', 'z y (a y)'],
-    ['z (@{x}//c)\n) (a "@{x}"//d)\n)', 'z (y ) (a "y" )'],
+    ['z (@{x}//c) (a "@{x}"//d)\n)', 'z (y//c) (a "y" )'],
+    ['z a(@{x}//c\n) (a: @{x}//d) [@{x}//e]', 'z a(y//c ) (a: y//d) [y//e]'],
     [':first (@{x})', ':first (y)'],
     ['(a) b (@{x}) "@{x}" fn(@{x})', '(a) b (y) "y" fn(y)']
   ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
@@ -253,14 +254,12 @@ describe('a `//` in a Less prelude', () => {
     ['@layer a!1', '{ a { b: c } }'],
     ['@foo a/b', '{ a: b }'],
     ['@foo a%', '{ a: b }'],
-    ['@foo @{x}', '{ a: b }'],
     ['@custom-media --x screen', ';'],
     ['@tailwind base', ';'],
     ['@layer a, b', ';'],
     ['.a { @apply px-2', '; }'],
     ['@foo z a(b', ' d) { a: b }'],
     ['@foo z a(', ' b) { a: b }'],
-    ['@foo z a(@{x}', ') { a: b }'],
     ['@foo z [a', ' b] { a: b }'],
     ['@foo z (a', ': b) { a: b }'],
     ['@foo z (a: 1px', ') { a: b }'],
@@ -286,7 +285,14 @@ describe('a `//` in a Less prelude', () => {
     }
   );
 
-  it.each(['a//b', '@{x}//b', 'z (c//d)', 'z (a: @x//b)'])('takes the rest of the line, so `@foo %s;` is an error', async (prelude) => {
+  it('is text glued to an `@{…}`, whose value may end in a `:`', async () => {
+    const css = '@foo https://a.b/c;\n.d {\n  e: f;\n}\n';
+    expect(await render('@s: ~"https:"; @foo @{s}//a.b/c;\n.d { e: f }')).toBe(css);
+    expect(await render('@s: ~"https:"; @foo z (@{s}//a.b/c);\n.d { e: f }')).toBe(css.replace('https://a.b/c', 'z (https://a.b/c)'));
+    expect(await render('@s: ~"https:"; @layer @{s}//a.b/c;\n.d { e: f }')).toBe(css.replace('@foo', '@layer'));
+  });
+
+  it.each(['a//b', 'z (c//d)', 'z (a: @x//b)'])('takes the rest of the line, so `@foo %s;` is an error', async (prelude) => {
     await expect(render(`@x: y; @foo ${prelude};`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
     await expect(render(`@x: y; @foo ${prelude} { c: d }`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
   });
@@ -305,7 +311,7 @@ describe('a Less `@layer` header', () => {
     ['a@{x}-b.@{x}1', 'ay-b.y1'],
     ['"@{x}", url(@{x}), a(@{x})', '"y", url(y), a(y)'],
     ['~"a".@{x}', 'a.y'],
-    ['@{x}//c)\n', 'y'],
+    ['@{x}//c, b.@{x}//d', 'y//c, b.y//d'],
     ['', '']
   ])('%s', async (header, emitted) => {
     const prelude = emitted === '' ? '' : ` ${emitted}`;
