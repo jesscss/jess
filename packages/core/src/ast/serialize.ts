@@ -258,6 +258,7 @@ import {
   PATH_ROOT_GUARD,
   placementProjection,
   recordDynamicExtendFacts,
+  setWalkTarget,
   recordDynamicInstruction,
   reserveLanding,
   resolveDynamicExtends,
@@ -13005,8 +13006,8 @@ const startsName = (code: number): boolean => isInterpNameByte(code) || code ===
 /**
  * The tokens of a compound once its interpolated simples resolved to `texts` (undefined
  * for a token that is not one). Less interpolation is textual: an interpolation glued
- * straight onto a class, id, placeholder or element name (`.c-@{n}`) continues that name, as the parser keeps
- * `.c-@{n}` one token everywhere but at the head of a statement-position compound
+ * straight onto a class, id, placeholder or element name (`.c-@{n}`) continues that name,
+ * as the parser keeps `.c-@{n}` one token everywhere but at the head of a statement-position compound
  * (`.a.c-@{n}`), so the resolved text joins the name (`.c-1`) instead of standing as a
  * token of its own (`1`), which no extend target could name. Only text that starts as
  * a name goes on: a value opening with a selector delimiter (`@v: ~".b"` in `.a@{v}`,
@@ -13023,7 +13024,7 @@ function resolvedCompoundTokens(value: readonly SimpleToken[], texts: ReadonlyAr
     }
     const parts = value[i]!.interp?.parts;
     const prev = out[out.length - 1];
-    const open = prev?.type === 'SimpleSelector' && prev.interp === null ? prev.text?.charCodeAt(0) : undefined;
+    const open = prev?.type === 'SimpleSelector' && prev.interp === null && prev.text !== null ? prev.text.charCodeAt(0) : undefined;
     if (open !== undefined && (open === 0x2E /* . */ || open === 0x23 /* # */ || open === 0x25 /* % */ || startsName(open))
       && parts !== undefined && parts.length > 0 && 'ref' in parts[0]! && startsName(text.charCodeAt(0))) {
       out[out.length - 1] = simpleSelector(prev!.text + text);
@@ -15185,22 +15186,20 @@ function recordOpenRule(
 /**
  * [extend/dynamic] Read `inst`'s target, if it is interpolated, in `frame`, for the
  * recorder to record next: the reading of a rule header's branches ({@link interpBranches}),
- * made once for each run of the body that holds the extend. A body-form extend is recorded
- * before its body runs, so a target that does not read yet may name what the body goes on
- * to bind (a `$v:`, a variable a called mixin sets): it is read again once the walk is
- * done ({@link resolveDynamicExtends}), and its error then stands.
+ * made once for each run of the body that holds the extend ({@link setWalkTarget}).
  */
 function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame: Frame, e: Emit): void {
   if (!hasInterpTarget(inst)) {
     return;
   }
-  const read = (): SelectorList => selist(...inst.target.selectors.flatMap(c => selectorBranchHasInterp(c) ? interpBranches(c, frame, e) : c));
-  try {
-    dyn.targets.set(inst.target, read());
-  } catch (error) {
-    rejectAsyncSelectorInterp(error, EXTEND_TARGET, [inst.target], e);
-    dyn.targets.set(inst.target, read);
-  }
+  setWalkTarget(dyn, inst.target, () => {
+    try {
+      return selist(...inst.target.selectors.flatMap(c => selectorBranchHasInterp(c) ? interpBranches(c, frame, e) : c));
+    } catch (error) {
+      rejectAsyncSelectorInterp(error, EXTEND_TARGET, [inst.target], e);
+      throw error;
+    }
+  });
 }
 
 /** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */

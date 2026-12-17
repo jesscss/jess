@@ -896,14 +896,6 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "9a857e0c6c27698d",
-      "ordinal": 1,
-      "snippet": "text.charCodeAt(0)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
       "fingerprint": "ca62f74526bd7a5a",
       "ordinal": 0,
       "snippet": "prev.text.charCodeAt(0)",
@@ -912,9 +904,9 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "ca62f74526bd7a5a",
+      "fingerprint": "9a857e0c6c27698d",
       "ordinal": 1,
-      "snippet": "prev.text.charCodeAt(0)",
+      "snippet": "text.charCodeAt(0)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {

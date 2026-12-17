@@ -903,11 +903,25 @@ export function ownLevelOf(dyn: DynamicExtendState, rule: Ruleset): Level {
 }
 
 /**
+ * [extend/dynamic] Set what the interpolated `target` the recorder records next reads as.
+ * A body-form extend is recorded before its body runs, so a target that does not read yet
+ * may name what the body goes on to bind (a `$v:`, a variable a called mixin sets): it is
+ * read again once the walk is done ({@link resolveDynamicExtends}), and its error then
+ * stands.
+ */
+export function setWalkTarget(dyn: DynamicExtendState, target: SelectorList, read: () => SelectorList): void {
+  try {
+    dyn.targets.set(target, read());
+  } catch {
+    dyn.targets.set(target, read);
+  }
+}
+
+/**
  * [extend/dynamic] Record the extend facts for a rule reached through a dynamic
  * expansion (a placing body or mixin call, or an import inside a ruleset), at the
- * at-rule scope, sheet boundary and placement it lands in. `path` is its extend path:
- * the flat writer's open rules (`dynamicPathAt`), or the nested writer's own-local
- * header. This only registers the fact — it never re-drives evaluation (ledger X12 /
+ * at-rule scope, sheet boundary and placement it lands in. Its extend path is the
+ * open rules ({@link dynamicPathAt}). This only registers the fact — it never re-drives evaluation (ledger X12 /
  * EXTEND-SEMANTICS §1a). A rule the static plan already holds at this placement is
  * skipped by the callers.
  */
