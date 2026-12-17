@@ -151,7 +151,7 @@ import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
 import { operatorRun, runOperand } from './delim-runs.js';
 import { lessParenListFrom } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
-import { atRulePreludeFrom, gluedTerm, preludePiecesFrom } from './at-rule-prelude.js';
+import { atRulePreludeFrom, gluedTerm, layerNameFrom, preludePiecesFrom } from './at-rule-prelude.js';
 import { atRuleAfterReferenceCall, atRuleBlockTailFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
 import type {
   BodyExtendFact,
@@ -312,8 +312,10 @@ type LessRules = {
   KeyframeBlock: Combinator<Ruleset>;
   Keyframes: Combinator<AtRuleBlock>;
   AtRulePreludeValueTerm: Combinator<ValueNode | null>;
+  LayerName: Combinator<unknown>;
   AtRulePreludeValue: Combinator<ValueNode>;
   AtRulePreludeGroup: Combinator<unknown>;
+  AtRulePreludeLineComment: Combinator<unknown>;
   AtRulePreludeQuoted: Combinator<unknown>;
   AtRulePreludeUrl: Combinator<unknown>;
   AtRulePreludeBraces: Combinator<unknown>;
@@ -4207,7 +4209,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     choice(QueryBareFeature, g.QueryColonFeature, QueryComparisonFeature, QueryRangeFeature, QueryLogicalGroup, QueryNegatedFeature),
     children => requireValueNode(children[0])
   );
-  const mediaTypeTermText = regex(/(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/);
+  const mediaTypeTermText = regex(/(?<!(?<!\\)\))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/);
   /*
    * `@media` reads the CSS base's media query list (`QueryPrelude`, with its
    * `<media-in-parens>` groups and `and`/`or` connectives). Less adds its own
@@ -4218,7 +4220,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * through the tail-required chain: a term has no Color alternative, so the
    * merged hex arm would over-accept a bare `#fff`; the `attempt` localizes the
    * shared-head rollback to that arm. Name code points and `@{…}` glued to a
-   * term continue it, so `scr@{s}` is one identifier.
+   * name continue it, so `scr@{s}` is one identifier, and a `(` glued to what they
+   * continued makes it a function. Nothing continues a function past its `)`.
    */
   const MediaTypeTerm = node(
     'MediaTypeTerm',
@@ -4229,8 +4232,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         attempt(g.MixinReferenceChain),
         g.QueryIdentOrFunctionTerm
       ),
-      many(choice(mediaTypeTermText, g.AtRuleInterpolation)),
-      optional(sequence(peek(regex(/(?<=[-\w\u0080-\uffff])\(/)), g.AtRulePreludeGroup))
+      optional(sequence(
+        oneOrMore(choice(mediaTypeTermText, sequence(peek(regex(/(?<!(?<!\\)\))@/)), g.AtRuleInterpolation))),
+        optional(sequence(peek(literal('(')), g.AtRulePreludeGroup))
+      ))
     )),
     children => children.length === 1 ? requireValueNode(children[0]) : gluedTerm(children)
   );
@@ -4552,6 +4557,21 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * included, so nothing is computed.
    */
   const atPreludeInterpolation = noTrivia(sequence(g.VariableInterpolation, optional(regex(/\/\/+/))));
+  /** A `//` comment in a prelude's group: the gap it leaves, so nothing past the grammar looks for one. */
+  const AtRulePreludeLineComment = node(
+    'AtRulePreludeLineComment',
+    regex(/\/\/[^\n\r]*/),
+    () => preludePiecesFrom([' '])
+  );
+  /*
+   * Where a `//` in a group is a comment: where a token could start, which is after a gap,
+   * a `,`, a closer, a string, or a `(` or `[` with no name glued to it. Anywhere else, as
+   * in `http://a`, it is text.
+   */
+  const atPreludeLineComment = sequence(
+    peek(regex(/(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/(?=\/)/)),
+    g.AtRulePreludeLineComment
+  );
   /** A prelude string: its bytes, and each `@{…}` in it. */
   const AtRulePreludeQuoted = node(
     'AtRulePreludeQuoted',
@@ -4564,7 +4584,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /*
    * A bare `@name` in a group: an error (ledger P7), but the variable in the value of a
    * `(name: value)`, where `g.AtRulePreludeGroup` sets the context. Glued to a name, as
-   * in `(http://a@b)`, it is text there. A typed at-keyword (`@media`) is text, as in a
+   * in `(http://a@b)`, it is text there. A `//` ends the variable, so it is a comment. A typed at-keyword (`@media`) is text, as in a
    * custom property's value, and so is every `@name` inside a `{…}`.
    */
   const atPreludeGroupVariable = choice(
@@ -4572,28 +4592,30 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     { gate: state => contextOf(state) !== 'at-rule-value' && contextOf(state) !== 'at-rule-braces', combinator: g.BareVariableInterpolation },
     {
       gate: state => contextOf(state) === 'at-rule-value',
-      combinator: sequence(peek(regex(/(?<![-\w\u0080-\uffff\\@])@/)), choice(g.IndirectVariableReference, g.VariableReferenceChain))
+      combinator: sequence(
+        peek(regex(/(?<![-\w\u0080-\uffff\\@])@/)),
+        choice(g.IndirectVariableReference, g.VariableReferenceChain),
+        optional(g.AtRulePreludeLineComment)
+      )
     }
   );
-  /*
-   * A group's text, up to what another arm may read. A line comment is
-   * `preludeLineComment` in core, so a `)` in it closes nothing; after it, a `/`, `u`
-   * or `@` that opened nothing.
-   */
+  /* A group's text, up to what another arm may read, then a `/`, `u` or `@` that opened nothing. */
   const atPreludeGroupContent = many(choice(
     g.AtRulePreludeGroup,
     g.AtRulePreludeQuoted,
     g.BlockCommentToken,
-    atPreludeInterpolation,
+    atPreludeLineComment,
+    g.VariableInterpolation,
     atPreludeGroupVariable,
     g.AtRulePreludeUrl,
     g.AtRulePreludeBraces,
-    regex(/(?:\\[\s\S]|[^\\/@uU()[\]{}"'])+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*|\/(?!\*)|[uU@]/)
+    regex(/(?:\\[\s\S]|[^\\/@uU()[\]{}"'])+|\/(?!\*)|[uU@]/)
   ));
-  /* The gap around a `(name: value)`'s name; a line comment is `preludeLineComment` in core. */
+  /* The gap around a `(name: value)`'s name. */
   const atPreludeGroupGap = many(choice(
     g.BlockCommentToken,
-    regex(/[ \t\n\r\f]+|(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/)
+    atPreludeLineComment,
+    regex(/[ \t\n\r\f]+/)
   ));
   /*
    * The closer of a group: the other one was read as text before it. Naming both leaves
@@ -4634,10 +4656,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     preludePiecesFrom
   );
-  /* The name of a `(name: value)`, which an `@{…}` may stand in. */
-  const atPreludeGroupName = sequence(
-    choice(g.IdentToken, sequence(optional(literal('-')), atPreludeInterpolation)),
-    many(choice(atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
+  /* An identifier an `@{…}` may stand in: the name of a `(name: value)`, and each part of a layer's. */
+  const atPreludeIdentifier = sequence(
+    choice(g.IdentToken, sequence(optional(literal('-')), g.VariableInterpolation)),
+    many(choice(g.VariableInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
   );
   /**
    * A `(…)` or `[…]` group in a prelude: its bytes, and each `@{…}` in it. The `:`
@@ -4655,7 +4677,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         optional(choice(
           g.AtRulePreludeUrl,
           sequence(
-            atPreludeGroupName,
+            atPreludeIdentifier,
             atPreludeGroupGap,
             optional(sequence(
               literal(':'),
@@ -4707,32 +4729,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )),
     atRulePreludeFrom
   );
-  /* A `<layer-name>`: `<ident-token>`s joined by glued dots (css-cascade-5 §6.4.1). */
-  const layerName = token(noTrivia(sequence(g.IdentToken, many(sequence(literal('.'), g.IdentToken)))));
-  const layerNamePiece = choice(
-    g.EscapedQuoted,
-    g.AtRulePreludeUrl,
-    g.AtRulePreludeGroup,
-    g.AtRulePreludeQuoted,
-    atPreludeInterpolation,
-    g.BareVariableInterpolation,
-    atPreludeJavaScript,
-    atPreludeText
+  /** A `<layer-name>`: identifiers joined by dots (css-cascade-5 §6.4.1), each of which may hold an `@{…}`. */
+  const LayerName = node(
+    'LayerName',
+    sequence(noTrivia(atPreludeIdentifier), many(sequence(literal('.'), noTrivia(atPreludeIdentifier)))),
+    preludePiecesFrom
   );
   /**
-   * One name of an `@layer` header. Whatever else stands there is a prelude's tokens,
-   * so a name may hold an `@{…}` and nothing in it is computed (ledger P2). A `~"…"` is
-   * the text it holds.
+   * One name of an `@layer` header, or a `~"…"`, which is the text it holds. A removed
+   * backtick body and a bare `@name` are reported where they stand (ledger P7).
    */
   const AtRulePreludeValueTerm = node(
     'AtRulePreludeValueTerm',
-    choice(
-      sequence(field('name', layerName), many(layerNamePiece)),
-      oneOrMore(layerNamePiece)
-    ),
-    (children, fields, span, rawChildren, triviaLog) => children.length === 1 && fields?.name !== undefined
-      ? keyword(requireToken(children[0]).value)
-      : atRulePreludeFrom(children, fields, span, rawChildren, triviaLog)
+    oneOrMore(choice(g.LayerName, g.EscapedQuoted, g.BareVariableInterpolation, atPreludeJavaScript)),
+    layerNameFrom
   );
   /** An `@layer` header: a comma-separated list of names (css-cascade-5 §6.4.4), each of which may hold an `@{…}`. */
   const AtRulePreludeValue = node(
@@ -4754,8 +4764,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * A prelude that opens with a pseudo-page (`@page :first`), the one colon a generic
    * prelude may open with. The same bytes as a variable declaration that lost its `;`
    * run on into a selector (`@name :value` and then `.b { … }`), so the text past the
-   * colon takes no `.`, `#`, `[`, combinator or `&` a selector would, and no `@` after
-   * a gap, where the next statement starts.
+   * colon takes no `.`, `#`, `[`, `::`, combinator or `&` a selector would, and no `@`
+   * outside a group, where the next statement starts.
    */
   const AtRulePseudoPrelude = node(
     'AtRulePrelude',
@@ -4767,8 +4777,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         g.AtRulePreludeUrl,
         sequence(peek(literal('(')), g.AtRulePreludeGroup),
         g.AtRulePreludeQuoted,
-        sequence(peek(regex(/(?<![ \t\n\r\f/])@/)), atPreludeInterpolation),
-        noTrivia(regex(/(?:\\[\s\S]|[-\w\u0080-\uffff%:]|(?<=[\w\u0080-\uffff])\.|[+.]\.?\d)+|#[\da-fA-F]{3,8}(?![-\w])/))
+        noTrivia(regex(/(?:\\[\s\S]|[-\w\u0080-\uffff%]|:(?!:)|(?<=[\w\u0080-\uffff])\.|[+.]\.?\d)+|#[\da-fA-F]{3,8}(?![-\w])/))
       ))
     )),
     atRulePreludeFrom
@@ -4893,7 +4902,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.AtRuleName,
       caseOf('@layer', sequence(
         routed(),
-        optional(choice(pseudoPreludeBeforeBlock, sequence(not(literal(':')), g.AtRulePreludeValue))),
+        optional(g.AtRulePreludeValue),
         choice(atRuleBlockBody, literal(';'))
       )),
       otherwise(sequence(routed(), genericAtRulePrelude, genericAtRuleTail))
@@ -6168,8 +6177,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     KeyframeBlock,
     Keyframes,
     AtRulePreludeValueTerm,
+    LayerName,
     AtRulePreludeValue,
     AtRulePreludeGroup,
+    AtRulePreludeLineComment,
     AtRulePreludeQuoted,
     AtRulePreludeUrl,
     AtRulePreludeBraces,

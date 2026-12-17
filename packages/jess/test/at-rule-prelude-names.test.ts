@@ -146,6 +146,7 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['"@{x}" url(@{x}/b) url("@{x}")', '"y" url(y/b) url("y")'],
     ['z (a { b: @x @{x} })', 'z (a { b: @x y })'],
     ['z // c\n @{x} (a // d\n @{x})', 'z y (a y)'],
+    ['z (@{x}//c) (a "@{x}"//d)\n)', 'z (y//c) (a "y" )'],
     [':first (@{x})', ':first (y)'],
     ['(a) b (@{x}) "@{x}" fn(@{x})', '(a) b (y) "y" fn(y)']
   ])('interpolates `%s` at any depth (ledger P2)', async (prelude, emitted) => {
@@ -163,6 +164,11 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     ['z (a:b, @x) (not (a:@x))', 'z (a:b, y) (not (a:y))'],
     ['(a) (b: @x)', '(a) (b: y)'],
     ['z (a: @q)', 'z (a: "s t")'],
+    ['z (a: @m[k]//c)\n)', 'z (a: v )'],
+    ['z (a: @m[k]// note\n and b)', 'z (a: v and b)'],
+    ['z (a: @x()//c)\n)', 'z (a: y )'],
+    ['z (a:@x//c)\n)', 'z (a:y )'],
+    ['z ( //c)\n a //d)\n: @x)', 'z ( a : y)'],
     [':first (a: @x)', ':first (a: y)']
   ])('reads the variable in the value of `%s` (ledger P7)', async (prelude, emitted) => {
     expect(await render(`${vars}@foo ${prelude} { c: d }`)).toBe(`@foo ${emitted} {\n  c: d;\n}\n`);
@@ -208,6 +214,10 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     '@x: red\n.b { c: d }',
     '@x:red\n[data-x] { c: d }',
     '@x:red\n@{b} { c: d }',
+    '@x:red\na-@{b} { c: d }',
+    '@x:red\na::after { c: d }',
+    '@x:red\n::selection { c: d }',
+    '@x:first-@{b} { c: d }',
     '@x:red\n@b: 2;',
     '@x:red\n@media screen { a { c: d } }',
     '@x:red\n.m();',
@@ -239,11 +249,18 @@ describe('a Less `@layer` header', () => {
     ['a.@{x}, @{x}.b', 'a.y, y.b'],
     ['~"a b"', 'a b'],
     ['~"@{x}.b", c', 'y.b, c'],
+    ['a. b, c .d', 'a.b, c.d'],
+    ['a@{x}-b.@{x}1', 'ay-b.y1'],
+    ['@{x}//c)\n', 'y'],
     ['', '']
   ])('%s', async (header, emitted) => {
     const prelude = emitted === '' ? '' : ` ${emitted}`;
     expect(await render(`@x: y; @layer ${header};`)).toBe(`@layer${prelude};\n`);
     expect(await render(`@x: y; .q { @layer ${header} { b { c: d } } }`)).toContain(`@layer${prelude} {`);
+  });
+
+  it.each(['~a', '~`js`', 'a..b', 'a.', '.a', 'a/b', 'a!b', '&', '*', 'a (1 + 1)', '"a"', 'a:b', 'a.~"b"'])('takes no `%s`', async (header) => {
+    await expect(render(`@layer ${header};`)).rejects.toMatchObject({ code: 'parse/syntax-error', line: 1 });
   });
 
   it('reports a variable that lost its `;` at its colon', async () => {
@@ -263,12 +280,19 @@ describe('Less `@{…}` glued to a media term', () => {
     ['@s: y;', '@{s}foo(bar)', 'yfoo(bar)'],
     ['@s: scr;', '@{s}een(a)', 'screen(a)'],
     ['@s: cr;', 's@{s}een(a) and (b: c)', 'screen(a) and (b: c)'],
-    ['@s: y;', '@{s}(a)', 'y (a)']
+    ['@s: y;', '@{s}(a)', 'y (a)'],
+    ['@s: y;', 'a@{s}(b) and (c)', 'ay(b) and (c)'],
+    ['@s: y;', 'foo(bar)@{s}', 'foo(bar) y'],
+    ['', 'foo(bar)baz', 'foo(bar) baz']
   ])('%s @media %s', async (vars, query, emitted) => {
     const rule = '{ .a { b: c } }';
     expect(await render(`${vars} @media ${query} ${rule}`)).toBe(`@media ${emitted} {\n  .a {\n    b: c;\n  }\n}\n`);
     expect(await render(`${vars} .q { @media ${query} ${rule} }`, '.less', true)).toBe(`@media ${emitted} {\n  .q .a {\n    b: c;\n  }\n}\n`);
     expect(await render(`${vars} @import "a.css" ${query};`)).toBe(`@import "a.css" ${emitted};\n`);
+  });
+
+  it('takes no number glued to a function', async () => {
+    await expect(render('@media foo(bar)1 { a { b: c } }')).rejects.toMatchObject({ code: 'parse/syntax-error' });
   });
 });
 

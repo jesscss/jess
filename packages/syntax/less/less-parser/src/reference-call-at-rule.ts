@@ -98,7 +98,7 @@ export function atRuleAfterReferenceCall(
     end = piece.span.end;
   }
   children.slice(2, at).forEach(value => rejectBareVariableIn(value, { start: span.start, end }));
-  const head = semanticGapText(withoutLineComments(text, true));
+  const head = semanticGapText(withoutLineComments(text));
   const opener = raw.span.start > end ? `${head} ` : head;
   const prelude = isInterpolation(next) ? interpolation([{ lit: opener }, ...next.parts]) : any(isAny(next) ? opener + next.src : head);
   const atRule = atRuleWithBody(`@${variableNameText(children[1])}`, prelude, children[at + 1], span);

@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { preludeLineComment, preludeUrlToken, withoutLineComments } from '@jesscss/core/ast';
+import { preludeUrlToken, withoutLineComments } from '@jesscss/core/ast';
 import { parse } from '../src/index.js';
 
 /**
- * Two readers decide what a `//` in at-rule prelude bytes is: the regex in the group
- * production, which says where a group ends, and `withoutLineComments`, which builds
- * the text. A disagreement loses bytes or unbalances the CSS, so one battery runs
- * through both.
+ * What a `//` in an at-rule prelude is, which the grammar alone decides: a comment, which
+ * leaves a gap and closes nothing, or text.
  */
 const battery: ReadonlyArray<readonly [source: string, text: string]> = [
   ['(c // d\n e)', '(c e)'],
@@ -42,22 +40,21 @@ const battery: ReadonlyArray<readonly [source: string, text: string]> = [
   ['fn( // )\n a)', 'fn( a)']
 ];
 
-describe('the two readers of `//` in a prelude', () => {
-  it.each(battery)('agree on %j', (source, text) => {
+describe('a `//` in a prelude', () => {
+  it.each(battery)('%j', (source, text) => {
     const statement = parse(`@foo (a) z ${source} c;`).rules[0];
     expect(statement).toMatchObject({ type: 'AtRuleStatement', prelude: { src: `(a) z ${text} c` } });
   });
 
-  it('are one pattern', () => {
+  it('is address in the one `url(` the grammar and core both read', () => {
     const grammar = readFileSync(new URL('../src/grammar.ts', import.meta.url), 'utf8');
-    expect(grammar).toContain(`)+|${preludeLineComment.source}|`);
     const [urlOpen] = preludeUrlToken.source.split('(?:');
     expect(grammar).toContain(`regex(/${urlOpen}[ \\t\\n\\r\\f]*/)`);
   });
 
-  it('leaves a run with no comment as it is', () => {
-    expect(withoutLineComments('http://a')).toBe('http://a');
-    expect(withoutLineComments('//a b')).toBe('//a b');
+  it('is dropped from a call head outside a string and a `url(`', () => {
+    expect(withoutLineComments('a//b')).toBe('a ');
+    expect(withoutLineComments('url(http://a)')).toBe('url(http://a)');
     expect(withoutLineComments('"//" //')).toBe('"//"  ');
   });
 });

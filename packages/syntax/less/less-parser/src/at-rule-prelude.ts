@@ -2,10 +2,10 @@
  * The prelude reductions a Less at-rule adds to CSS: bytes with each `@{…}` in them
  * resolved, and nothing else (ledger P2) but the variable in a `(name: value)` (ledger P7).
  */
-import { any, interpolation, semanticGapText, withoutLineComments } from '@jesscss/core/ast';
+import { any, interpolation, keyword, semanticGapText } from '@jesscss/core/ast';
 import type { FieldMap, Span } from 'parseman';
-import type { Any, Interpolation, ValueNode } from '@jesscss/core/ast';
-import { appendInterpolationLiteral, isInterp, isInterpolationFact, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, staticText } from './grammar-helpers.js';
+import type { Any, Interpolation, Keyword, ValueNode } from '@jesscss/core/ast';
+import { appendInterpolationLiteral, isAny, isInterp, isInterpolationFact, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, staticText } from './grammar-helpers.js';
 
 /** What a byte-prelude group, string or `url(…)` read: its tokens, and the `@{…}`s between them. */
 interface PreludePieces {
@@ -29,13 +29,13 @@ interface PreludeHole {
 }
 
 /**
- * Prelude bytes as a prelude: line comments dropped, one space per gap, trimmed. A
+ * Prelude bytes as a prelude: one space per gap, trimmed. A
  * `@{…}` makes it an interpolation over those bytes (ledger P2), and each is cut out
  * at the offset its token had, so bytes that only spell one stay text.
  */
 function preludeFromBytes(text: string, holes: readonly PreludeHole[]): Any | Interpolation | null {
   const marks = holes.map(hole => hole.at);
-  const bytes = semanticGapText(withoutLineComments(text, false, marks), marks).trimEnd();
+  const bytes = semanticGapText(text, marks).trimEnd();
   const start = bytes.length - bytes.trimStart().length;
   if (holes.length === 0) {
     return bytes === '' ? null : any(bytes.slice(start));
@@ -92,6 +92,12 @@ function preludeFromPieces(children: readonly unknown[], gapBefore: ReadonlySet<
     append(child);
   });
   return preludeFromBytes(text, holes);
+}
+
+/** The names between two commas of an `@layer` header, one space apart. */
+export function layerNameFrom(children: readonly unknown[]): Keyword | Interpolation | null {
+  const name = preludeFromPieces(children, new Set(children.keys()));
+  return isAny(name) ? keyword(name.src) : name;
 }
 
 /** One media term from what is glued together: `scr@{s}` is one identifier, not two (css-syntax-3 §4.3.11). */
