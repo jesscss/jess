@@ -246,10 +246,12 @@ import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoun
 import {
   arraysEqualText,
   CHILD_RULE,
+  closeDynamicPath,
   CUSTOM_PROPERTY,
   DECLARATION,
   dynamicPathAt,
   enclosingExtents,
+  innermostOpenRule,
   isUnmatched,
   mayBeTarget,
   mayRevealPlaceholder,
@@ -267,13 +269,14 @@ import {
   recordDynamicInstruction,
   recordLeaf,
   recordRisen,
+  reopenAround,
   reserveLanding,
   resolveDynamicExtends,
   restructureNestedSlots,
   splitsOff,
   visibleHeaderCore
 } from './extend/dynamic.js';
-import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding, NestedWriter } from './extend/dynamic.js'; // [extend/selector-interp]
+import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding, NestedWriter, OpenRule } from './extend/dynamic.js'; // [extend/selector-interp]
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
 import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
@@ -15243,12 +15246,7 @@ function withDynamicPlacement<T>(
   return afterSettled(run, () => {
     dyn.scope = scope;
     dyn.boundary = boundary;
-    dyn.pathRules.length = depth;
-    dyn.pathHeaders.length = depth;
-    dyn.pathKinds.length = depth;
-    dyn.pathMemo.length = depth;
-    dyn.pathSelectors.length = depth;
-    dyn.pathSubjects.length = depth;
+    closeDynamicPath(dyn, depth);
   });
 }
 
@@ -15735,7 +15733,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     const nestedPlan = extendProjection(e)?.nestedPlan.get(rule);
     if (nestedPlan?.flatten && !reachedViaMixinSplice(frame)) {
       recordAstExtendProfile?.('astExtend.emit.nestedHoistPlacements');
-      at.hoist.push({ rule, frame, bubble: nestedPlan.hoistBubble ?? 1, wrappers: null, source, landing: null });
+      at.hoist.push({ rule, frame, bubble: nestedPlan.hoistBubble ?? 1, wrappers: null, source, within: innermostOpenRule(e.dynamicExtend), landing: null });
       return;
     }
   }
@@ -23141,6 +23139,9 @@ interface HoistEntry {
    */
   wrappers: HoistWrapper[] | null;
 
+  /** The rule it was written in, as the recorder had it open; null with nothing to record. */
+  within: OpenRule | null;
+
   /** A rule the fold may move out, or split an extender off, reserves where that lands ({@link NestedLanding}); null for a rule hoisted now. */
   landing: NestedLanding | null;
 }
@@ -23402,13 +23403,18 @@ function emitHoistEntry(h: HoistEntry, e: Emit, imp: boolean, wrapper = 0): Mayb
     const { node, prelude } = wrappers[wrapper]!;
     return inAtRuleScope(node, e, () => nestedAtRuleShell(node, prelude, e, () => emitHoistEntry(h, e, imp, wrapper + 1)));
   }
-  if (extendProjection(e)?.nestedPlan.get(h.rule)?.hoistNested) {
+  const dyn = e.dynamicExtend;
+  const write = (): MaybePromise<void> => {
+    if (!extendProjection(e)?.nestedPlan.get(h.rule)?.hoistNested) {
+      return emitHoisted(h.rule, h.frame, e, h.source);
+    }
+
     /* Written nested where it lands, under no rule. */
     const landing = nestedPlacement(null, h.frame);
     landing.important = imp;
     return expandRule(h.rule, h.frame, landing, e);
-  }
-  return emitHoisted(h.rule, h.frame, e, h.source);
+  };
+  return h.within === null ? write() : withDynamicPlacement(dyn!, reopenAround(dyn!, h.within), dyn!.scope, dyn!.boundary, write);
 }
 
 /** Keep what was written from chunk `start` in the open block, while the fold may split that block ({@link OpenBlock.leaves}). */
@@ -23821,7 +23827,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
     const risesTo = at.hoist ?? ((plan?.rootSplits?.length ?? 0) > 0 ? hoist : undefined);
     if (risesTo !== undefined && block.slot && (recorded || block.leaves !== undefined)) {
       block.landing = { at: [], depth: [], wrappers: [] };
-      risesTo.push({ rule, frame, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, landing: block.landing });
+      risesTo.push({ rule, frame, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, within: null, landing: block.landing });
     }
     const inner = nestedPlacement(childSource, childFrame);
     inner.important = at.important;
@@ -23873,7 +23879,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
           const h = hoist[hoistIndex]!;
           if (h.bubble > 1 && at.hoist) {
             reserveLanding(h.landing, e.chunks, e.depth, h.wrappers);
-            at.hoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble - 1, wrappers: h.wrappers, source: h.source, landing: h.landing });
+            at.hoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble - 1, wrappers: h.wrappers, source: h.source, within: h.within, landing: h.landing });
             continue;
           }
           const emitted = emitHoistEntry(h, e, at.important);
@@ -23941,7 +23947,7 @@ function writeNestedAtRuleBlock(
     }
     const wrapper: HoistWrapper = { node, prelude };
     for (const h of hoist) {
-      outerHoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble, wrappers: h.wrappers === null ? [wrapper] : [wrapper, ...h.wrappers], source: h.source, landing: h.landing });
+      outerHoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble, wrappers: h.wrappers === null ? [wrapper] : [wrapper, ...h.wrappers], source: h.source, within: h.within, landing: h.landing });
     }
   };
   const body = nestedPlacement(source, bodyFrame);

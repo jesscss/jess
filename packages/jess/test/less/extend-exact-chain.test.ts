@@ -290,6 +290,23 @@ const rows: [string, string, string][] = [
     '.a .t, .a .x.y, .q.y { p: 1; } .a .t .k { q: 1; }'
   ],
 
+  // A rule a written extend raises keeps its parents for the extends and the rules a mixin places in it.
+  [
+    '.m() { &:extend(.a .a li); } .a { .a li { p: 3; } } .a.a { > .a { .m(); &:extend(.a .a li); .b { } } } .r:extend(.a.a all) {}',
+    '.a .a li, .a.a > .a, .r > .a { p: 3; }',
+    '.a .a li, .a.a > .a, .r > .a { p: 3; }'
+  ],
+  [
+    '.m() { &:extend(.t); } .t { p: 3; } .b { .a { .m(); .c { } } } .r:extend(.b all) {}',
+    '.t, :is(.b, .r) .a { p: 3; }',
+    '.t, :is(.b, .r) .a { p: 3; }'
+  ],
+  [
+    '.m() { .i { z: 1; } } .b { .a { x: 1; .m(); .c { y: 1 } } } .r:extend(.b all) {} .n() { .q:extend(.b .a .i all) {} } .n();',
+    ':is(.b, .r) .a { x: 1; .c { y: 1; } } :is(.b, .r) .a .i, .q { z: 1; }',
+    ':is(.b, .r) .a { x: 1; } :is(.b, .r) .a .i, .q { z: 1; } :is(.b, .r) .a .c { y: 1; }'
+  ],
+
   // A rule a written extend already raised takes the header a placed one gives it.
   [
     '.a { .b { p: 1; .c { x: 1 } } } .y .z:extend(.a .b all) {} .m() { .q:extend(.a .b all) {} } .m();',

@@ -947,6 +947,30 @@ export const PATH_ROOT = 1; // at a root context: its own selector alone
 export const PATH_OPAQUE = 2; // its header text, held as one opaque level
 export const PATH_OPAQUE_NESTED = 3; // its own-local header text, opaque, under the enclosing open rule
 export const PATH_ROOT_GUARD = 4; // a root `&` guard block: its own selector alone; its children are root rules
+const PATH_RISEN = 5; // the rule a raised one was written in, reopened where that one lands
+
+/** A rule open on the recorder's path: its extend path, and the subject it was recorded as. */
+export interface OpenRule { readonly rule: Ruleset; readonly path: Level[]; readonly subject: PlanSubject | undefined }
+
+/** [extend/dynamic] The innermost rule open on the recorder's path, or null. */
+export function innermostOpenRule(dyn: DynamicExtendState | null): OpenRule | null {
+  const open = dyn === null ? -1 : dyn.pathRules.length - 1;
+  return open < 0 ? null : { rule: dyn!.pathRules[open]!, path: dynamicPathAt(dyn!, open), subject: dyn!.pathSubjects[open] };
+}
+
+/**
+ * [extend/dynamic] Open `within`, the rule a raised rule is written in, again where that
+ * one lands, so that it and the rules in it keep their whole path. Returns the open-rule
+ * depth to restore.
+ */
+export function reopenAround(dyn: DynamicExtendState, within: OpenRule): number {
+  dyn.pathHeaders.push([]);
+  dyn.pathKinds.push(PATH_RISEN);
+  dyn.pathMemo.push(within.path);
+  dyn.pathSelectors.push(undefined);
+  dyn.pathSubjects.push(within.subject);
+  return dyn.pathRules.push(within.rule) - 1;
+}
 
 /**
  * [extend/dynamic] Open `rule` on the recorder's path, written with `header`: the
@@ -969,8 +993,12 @@ export function openDynamicPath(
    * Under a root `&` guard block (`& when (…) { … }`), which the nested writer keeps
    * as a lone `&` wrapper, a rule composes as a root rule, as the flat writer has it.
    */
-  if (!rooted && depth > 0 && dyn.pathKinds[depth - 1] === PATH_ROOT_GUARD) {
+  const above = dyn.pathKinds[depth - 1];
+  if (above === PATH_ROOT_GUARD) {
     rooted = true;
+  } else if (above === PATH_RISEN && rooted) {
+    /* A raised rule is written with its whole header, at no rule's level. */
+    rooted = local = false;
   }
   let kind = rooted ? PATH_ROOT : PATH_NESTED;
   if (rooted && local && header.length === 1 && header[0] === '&') {
@@ -987,6 +1015,16 @@ export function openDynamicPath(
   dyn.pathSelectors.push(resolved);
   dyn.pathSubjects.push(undefined);
   return depth;
+}
+
+/** [extend/dynamic] Close the rules open on the recorder's path past `depth`. */
+export function closeDynamicPath(dyn: DynamicExtendState, depth: number): void {
+  dyn.pathRules.length = depth;
+  dyn.pathHeaders.length = depth;
+  dyn.pathKinds.length = depth;
+  dyn.pathMemo.length = depth;
+  dyn.pathSelectors.length = depth;
+  dyn.pathSubjects.length = depth;
 }
 
 /**
