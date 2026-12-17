@@ -1098,10 +1098,12 @@ function substituteMultiCompound(
     }
     const matched = mkBranch(spanSegs);
 
-    /* A rule that extends itself under its own context: the span is an extender too, written without the context twice. */
-    if (placed.some(e => branchText(e) === branchText(matched)) && sharedContext(b, start, matched, true) > 0) {
-      matched.ext = true;
-    }
+    /*
+     * The span is written back as authored (`ext` false), with every ancestor it repeats.
+     * A rule that extends itself under its own context is its own extender too, written
+     * without the context twice.
+     */
+    matched.ext = placed.some(e => branchText(e) === branchText(matched)) && sharedContext(b, start, matched, true) > 0;
     const isSeg: SelectorPart = {
       combinator: start === 0 ? ' ' : segments[start]!.combinator,
       compound: {

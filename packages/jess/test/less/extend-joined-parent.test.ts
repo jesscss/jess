@@ -265,6 +265,30 @@ const replacedParent: Row[] = [
   ]
 ];
 
+/** An extender placed in one selector of a parent list, under a parent an `all` extend matches: the parent is written once */
+const listedExtender: Row[] = [
+  [
+    '.card { .btn.lg, .x { p: 1; } .link { &:extend(.btn all); } } .big:extend(.card all) {}',
+    ':is(.card, .big) .btn.lg, :is(.card, .big) .link.lg, :is(.card, .big) .x { p: 1; }',
+    ':is(.card, .big) .btn.lg, :is(.card, .big) .link.lg, :is(.card, .big) .x { p: 1; }'
+  ],
+  [
+    '.c { &:extend(.c all); .b.k, .a { p: 1; } .i { &:extend(.b all); } }',
+    '.c .b.k, .c .i.k, .c .a { p: 1; }',
+    '.c .b.k, .c .i.k, .c .a { p: 1; }'
+  ],
+  [
+    '.c { &:extend(.c all); .b.b, .a { p13: 13; } .c { &:extend(.b all); } }',
+    '.c .b.b, .c .c.b, .c .c.b, .c .c.c, .c .a { p13: 13; }',
+    '.c .b.b, .c .b.c, .c .c.b, .c .c.c, .c .a { p13: 13; }'
+  ],
+  [
+    '.card { .btn.lg { p: 1; } .link { &:extend(.btn all); } } .big:extend(.card all) {}',
+    ':is(.card, .big) .btn.lg, :is(.card, .big) .link.lg { p: 1; }',
+    ':is(.card, .big) .btn.lg, :is(.card, .big) .link.lg { p: 1; }'
+  ]
+];
+
 const scss: Row[] = [
   [
     'button.btn { &:hover { x: y } } button.primary { @extend .btn; }',
@@ -275,7 +299,7 @@ const scss: Row[] = [
 ];
 
 describe('an extend that joins a compound with `&` children', () => {
-  for (const [extension, rows] of [['.less', less], ['.less', replacedParent], ['.less', repeatedParent], ['.less', partsOfParent], ['.scss', scss]] as const) {
+  for (const [extension, rows] of [['.less', less], ['.less', listedExtender], ['.less', replacedParent], ['.less', repeatedParent], ['.less', partsOfParent], ['.scss', scss]] as const) {
     for (const [source, nested, flat] of rows) {
       for (const [collapseNesting, expected] of [[false, nested], [true, flat]] as const) {
         it(`${source} (${extension}, collapseNesting: ${String(collapseNesting)})`, async () => {

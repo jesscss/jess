@@ -96,7 +96,9 @@ export interface Branch {
    * extender), false/absent for an original seed branch. Chaining an extend off a
    * HIDDEN extender branch yields a hidden result (matching less.js's per-chain
    * `visibilityInfo`), whereas an extend off an original hidden seed keeps the
-   * extender's own visibility — so the two must be told apart. */
+   * extender's own visibility — so the two must be told apart. False on the span of a
+   * selector an `all` target of several compounds matched: it is written back with every
+   * ancestor it repeats (`place.ts` `spliceMember`). */
   ext?: boolean;
 
   /** The specificity of the placeholder an extender stands for, or of the selector it is in:
@@ -269,9 +271,7 @@ export function cloneBranch(b: Branch): Branch {
   if (b.hidden) {
     out.hidden = true;
   }
-  if (b.ext) {
-    out.ext = true;
-  }
+  out.ext = b.ext;
   out.weight = b.weight;
   return out;
 }
