@@ -223,6 +223,11 @@ const rows: [string, string, string][] = [
     '.btn { p: 1; .k { q: 1; } @apply foo; } .link { p: 1; @apply foo; }',
     '.btn, .link { p: 1; } .btn .k { q: 1; } .btn, .link { @apply foo; }'
   ],
+  [
+    '.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b .c) {} .r:extend(.a .b) {}',
+    '.a { .b { y: 1; } } .r { y: 1; } .a .b .c, .q { x: 1; }',
+    '.a .b, .r { y: 1; } .a .b .c, .q { x: 1; }'
+  ],
 
   // A child rule that ties with the extender still wins over the declarations written before it.
   [
