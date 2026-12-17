@@ -50,6 +50,31 @@ const less: Row[] = [
   ['li.x { .on& { x: y } } .z:extend(.on all) {}', 'li.x { :is(.on, .z)& { x: y; } }', 'li.x:is(.on, .z) { x: y; }'],
   ['li.x::before { .on& { x: y } } .z:extend(.on all) {}', 'li.x::before { :is(.on, .z)& { x: y; } }', 'li.x:is(.on, .z)::before { x: y; }'],
 
+  // After another element the parent is one unit, its pseudo-element after it: `:is()` cannot hold one.
+  [
+    'a.x { &::before { a& { c: 1 } } } .z:extend(.x all) {}',
+    'a:is(.x, .z) { &::before { a& { c: 1; } } }',
+    'a:is(a:is(.x, .z))::before { c: 1; }'
+  ],
+  [
+    'a.x::before { a& { c: 1 } } .z:extend(.x all) {}',
+    'a:is(.x, .z)::before { a& { c: 1; } }',
+    'a:is(a:is(.x, .z))::before { c: 1; }'
+  ],
+  [
+    'a.x { &::before { a&:hover { c: 1 } } } .z:extend(.x all) {}',
+    'a:is(.x, .z) { &::before { a&:hover { c: 1; } } }',
+    'a:is(a:is(.x, .z))::before:hover { c: 1; }'
+  ],
+  [
+    'a.x::before { a&.k:hover { c: 1 } } .z:extend(.x all) {}',
+    'a:is(.x, .z)::before { a&.k:hover { c: 1; } }',
+    'a:is(a:is(.x, .z)).k::before:hover { c: 1; }'
+  ],
+
+  // An exact target matches in any order of its simples.
+  ['.a.b { .k& { c: 1 } } .z:extend(.a.b.k) {}', '.k.a.b, .z { c: 1; }', '.k.a.b, .z { c: 1; }'],
+
   // An exact extend adds a whole selector: the rule's, without its children, or a child's own.
   ['.z:extend(li.x) {} li.x { &:hover { x: y } }', 'li.x { &:hover { x: y; } }', 'li.x:hover { x: y; }'],
   ['.z:extend(.x) {} li.x { &:hover { x: y } }', 'li.x { &:hover { x: y; } }', 'li.x:hover { x: y; }'],
