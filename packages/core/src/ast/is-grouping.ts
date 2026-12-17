@@ -100,6 +100,13 @@ function isName(text: string, from: number): boolean {
 }
 
 /**
+ * Whether the text an interpolation resolved to is one type, universal, class or id
+ * selector, or the rest of a name it continues (`.c-@{n}`).
+ */
+export const isOneName = (text: string): boolean =>
+  text === '*' || isName(text, text.charCodeAt(0) === 46 /* . */ || text.charCodeAt(0) === 35 /* # */ ? 1 : 0);
+
+/**
  * Specificity of one parsed simple token, or -1 when it cannot sit in a group.
  * `inHas` is set inside a `:has()` argument, where another `:has()` is invalid.
  */

@@ -269,7 +269,7 @@ import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } fr
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
 import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
-import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
+import { isOneName, isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
 import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
@@ -9780,12 +9780,6 @@ const selectorPart = (value: EvalValue, unquote: boolean, place: SelectorPlace):
   ? placeSelectorList(selectorBranches(value.value, unquote), isSelectorValue(value), place)
   : isSelectorItem(value) ? placeSelectorList([interpRefBytes(value, unquote)], true, place) : interpRefBytes(value, unquote);
 
-/** Whether a selector interpolation ref is a group, in a synchronous position; one that awaits a plugin is not. */
-function isGroupInterpSync(part: InterpRef, frame: Frame | null, e: Lane): boolean {
-  const value = interpRefValue(part, frame, e, ARG_SELECTOR);
-  return isThenable(value) ? (observeRejectedThenable(value), false) : isSelectorListValue(value) || isSelectorItem(value);
-}
-
 /** [selector-capture] The ref a LONE complex splices — a `@{name}` that is the ENTIRE
  *  selector (no leading combinator, no tail, a single simple whose interpolation is
  *  one ref; a pseudo's interpolation is its name). This is the whole-selector
@@ -10644,8 +10638,9 @@ const PSEUDO_CAPTURE = 4;
  * the parser's tokens, and for a one-colon interpolated pseudo (`:@{pe}`) from the
  * name it resolves to, so `&:@{state}` with `@state: valid` does not count. A token
  * whose interpolation awaits a plugin counts. A token an interpolation opens is
- * {@link PSEUDO_TEXT}, but a lone `@{s}` that resolves to a `selector(…)` capture, whose
- * branches are selectors ({@link PSEUDO_CAPTURE}).
+ * {@link PSEUDO_TEXT}, but where each is one name (`@{e}` as `li`, {@link isOneName}),
+ * which is the selector it names, and a lone `@{s}` that resolves to a `selector(…)`
+ * capture, whose branches are selectors ({@link PSEUDO_CAPTURE}).
  *
  * ponytail: a one-colon interpolation is read a second time here, since the
  * selector's own resolution does not report its tokens' kinds.
@@ -10669,14 +10664,9 @@ function pseudoElementFlag(c: SelectorBranch, frame: Frame | null, e: Lane): num
 
 function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane): number {
   const known = tokenPseudoElement(sim);
-  const first = sim.interp?.parts[0];
-  if (known === true && first !== undefined && 'ref' in first) {
-    /*
-     * ponytail: a lone `@{s}` is evaluated a second time here to know whether it is a
-     * selector list (an async one counts as text); carry that from the selector's own
-     * resolution if this shows in a profile.
-     */
-    return sim.interp!.parts.length === 1 && isGroupInterpSync(first, frame, e) ? PSEUDO_CAPTURE : PSEUDO_TEXT;
+  const parts = sim.interp?.parts;
+  if (known === true && parts !== undefined && parts.length > 0 && 'ref' in parts[0]!) {
+    return interpOpenedFlag(parts, frame, e);
   }
   if (known !== undefined) {
     return known ? PSEUDO_LAST : PSEUDO_NONE;
@@ -10687,6 +10677,38 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
     return PSEUDO_LAST;
   }
   return isPseudoElementName(text) ? PSEUDO_LAST : PSEUDO_NONE;
+}
+
+/**
+ * [nesting] The {@link pseudoElementFlag} of a token an interpolation opens (`@{e}`, and
+ * `@{e}.a`, which the parser keeps as one token at the head of a statement).
+ *
+ * ponytail: its values are read a second time here, since the selector's own resolution
+ * does not report what each was (an async one counts as text); carry that from there if
+ * this shows in a profile.
+ */
+function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: Lane): number {
+  let text = '';
+  for (const part of parts) {
+    if ('lit' in part) {
+      text += part.lit;
+      continue;
+    }
+    const value = interpRefValue(part, frame, e, ARG_SELECTOR);
+    if (isThenable(value)) {
+      observeRejectedThenable(value);
+      return PSEUDO_TEXT;
+    }
+    if (parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value))) {
+      return PSEUDO_CAPTURE;
+    }
+    const bytes = interpRefBytes(value, part.unquote);
+    if (!isOneName(bytes)) {
+      return PSEUDO_TEXT;
+    }
+    text += bytes;
+  }
+  return pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
 }
 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
