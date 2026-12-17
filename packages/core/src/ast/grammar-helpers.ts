@@ -161,7 +161,7 @@ export function semanticGapText(text: string, marks: PreludeMarks = []): string 
  * productions in `less-parser/src/grammar.ts` spell these two patterns, because a grammar
  * regex must be a literal; `prelude-line-comment.test.ts` holds them equal.
  */
-export { isNameCode, preludeUrlToken };
+export { preludeUrlToken };
 export const preludeLineComment = /(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/y;
 const anyLineComment = /\/\/[^\n\r]*/y;
 
@@ -197,6 +197,34 @@ export function withoutLineComments(text: string, gluedToo = false, marks: Prelu
     }
   }
   return out;
+}
+
+/** Whether a name ends right before `at` in these prelude bytes, so a `@name` there is text of it, as in `me@x.com`. */
+export function isGluedToName(text: string, at: number): boolean {
+  return at > 0 && isNameCode(text[at - 1]!.charCodeAt(0));
+}
+
+/** Whether the `@name` from `start` to `end` in these prelude bytes is a part of a longer read: `@@name`, `@name[…]` or `@name(…)`. */
+export function isPartOfRead(text: string, start: number, end: number): boolean {
+  return text[start - 1] === '@' || text[end] === '[' || text[end] === '(';
+}
+
+/** Whether these prelude bytes hold a `@{`, or past no string and not `inUrl` any `@`, outside an escape. */
+export function holdsVariable(text: string, inUrl: boolean): boolean {
+  let quote = '';
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at]!;
+    if (char === '\\') {
+      at++;
+    } else if (char === '@' && (text[at + 1] === '{' || (quote === '' && !inUrl))) {
+      return true;
+    } else if (char === quote) {
+      quote = '';
+    } else if (quote === '' && isQuote(char)) {
+      quote = char;
+    }
+  }
+  return false;
 }
 
 /**

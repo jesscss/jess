@@ -4,7 +4,7 @@
  */
 import type { FieldMap, Span } from 'parseman';
 import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, InterpPart, Interpolation, Lookup, Operation, Reference, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, interpolation, isInterpolation, isNameCode, isSpannedToken, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withSourceSpan } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsVariable, interpolation, isGluedToName, isInterpolation, isPartOfRead, isSpannedToken, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withSourceSpan } from '@jesscss/core/ast';
 import { appendInterpolationLiteral, isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { preludeFromBytes, type PreludeHole } from './at-rule-prelude.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
@@ -52,32 +52,9 @@ interface HeadPiece {
   unread: boolean;
 }
 
-/** Whether text the call reading kept holds a variable a prelude group reads: a `@{`, or past no quote and in no `url(…)`, any `@`. */
-function holdsVariable(text: string, inUrl: boolean): boolean {
-  let quote = '';
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index]!;
-    if (char === '\\') {
-      index++;
-    } else if (char === '@' && (text[index + 1] === '{' || (quote === '' && !inUrl))) {
-      return true;
-    } else if (char === quote) {
-      quote = '';
-    } else if (quote === '' && (char === '"' || char === '\'')) {
-      quote = char;
-    }
-  }
-  return false;
-}
-
 function addHole(piece: HeadPiece, ref: ValueNode, unquote: boolean): void {
   const start = sourceStartOf(ref);
   piece.holes.set(start, { length: sourceEndOf(ref) - start, ref, unquote });
-}
-
-/** The character before a source offset of the piece, which opens with a `(` or a `[`. */
-function charBefore({ source, span }: HeadPiece, start: number): string {
-  return source[start - span.start - 1]!;
 }
 
 /** A reference in a head piece: a variable read, an error, or the text of another lookup. A value may carry no span; the error then points at the piece. */
@@ -93,17 +70,15 @@ function readHeadReference(value: Reference | Lookup, piece: HeadPiece, group: H
     return;
   }
   const located = start >= 0;
-  const before = located ? charBefore(piece, start) : '@';
-  if (!group.inValue || before === '@') {
+  if (!group.inValue || !located) {
     rejectBareVariable(located ? start : span.start, located ? sourceEndOf(value) : span.end, isVarRef(variable) ? variable.name : variable.raw);
   }
-  if (isNameCode(before.charCodeAt(0))) {
+  if (isGluedToName(source, start - span.start)) {
     /* Text, but a group reads the arguments and the keys in it. */
     piece.unread ||= value.type === 'Reference' && value.steps.some(step => step.type !== 'LookupStep' || step.kind === 'var');
   } else {
-    const after = sourceEndOf(value) - span.start;
-    /* A `var()` fallback reads `@m[k]` as `@m` and text; a group reads the chain. */
-    piece.unread ||= source[after] === '[' || source[after] === '(';
+    /* A `var()` fallback reads only the `@m` of `@m[k]`; a group reads it all. */
+    piece.unread ||= isPartOfRead(source, start - span.start, sourceEndOf(value) - span.start);
     addHole(piece, value, false);
   }
 }
@@ -143,10 +118,9 @@ function readHeadInterpolation(value: Interpolation, piece: HeadPiece, group: He
   }
 }
 
-/** Whether a `*` stands for the `-` of a name, as in `-@{x}`: the call reading negates it. */
-function isDashedName(value: Operation, piece: HeadPiece): boolean {
-  const name = value.operator === '*' && isInterpolation(value.right) ? value.right.parts.find(part => 'ref' in part) : undefined;
-  return name !== undefined && 'ref' in name && charBefore(piece, sourceStartOf(name.ref)) === '-';
+/** Whether a `*` stands for the `-` of a name, as in `-@{x}`: the call reading negates it, and gives no span to what the author did not write. */
+function isDashedName(value: Operation): boolean {
+  return value.operator === '*' && isInterpolation(value.right) && sourceStartOf(value) < 0;
 }
 
 /** A head value that is no value node: an argument, a step of a chain, or a mixin call. */
@@ -211,7 +185,7 @@ function readHead(value: unknown, piece: HeadPiece, group: HeadGroup): void {
       readHeadPair(value.condition, true, value.value, piece, group);
       break;
     case 'Operation':
-      readHeadPair(isDashedName(value, piece) ? null : value.left, value.operator === ':', value.right, piece, group);
+      readHeadPair(isDashedName(value) ? null : value.left, value.operator === ':', value.right, piece, group);
       return;
     default:
       Object.values(value).forEach(item => readHead(item, piece, group));
