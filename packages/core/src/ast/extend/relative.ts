@@ -1,11 +1,13 @@
 /**
  * An extender folded into a NESTED rule is written relative to that rule's parent: the
  * ancestor levels they share are dropped, and one that means nothing without its parent
- * (`> .c`, `&.c`) names it `&`.
+ * (`> .c`, `&.c`) names it `&`. In both output modes, the context an extender shares with
+ * the place it is written into is written once ({@link sharedContext}, {@link statesContext}).
  */
-import { branchHasAmp, buildsParentName, composePath, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
-import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch } from './ir.js';
-import type { Branch, Level } from './ir.js';
+import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
+import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText } from './ir.js';
+import type { Branch, Level, SelectorPart, Simple } from './ir.js';
+import type { Combinator } from '../node.js';
 import type { PlanInstruction, PlanSubject } from './plan.js';
 
 /** Number of leading ancestor levels two paths share. The plan walk threads the SAME
@@ -126,4 +128,128 @@ export function impliedParents(list: Branch[]): Branch[] {
 /** `b`'s last compound as a branch of its own. */
 function lastCompound(b: Branch): Branch {
   return mkBranch([{ combinator: ' ', compound: b.segments[b.segments.length - 1]!.compound }]);
+}
+
+/** True when `a` and `b` agree on their first `cut` segments (the parent they nest in;
+ * `a` is at least that long). */
+export function samePrefix(a: Branch, b: Branch, cut: number): boolean {
+  if (a.segments.length < cut) {
+    return false;
+  }
+  for (let k = 0; k < cut; k++) {
+    const as = a.segments[k]!;
+    const bs = b.segments[k]!;
+    if (as.combinator !== bs.combinator || !sameCompound(as.compound.value, bs.compound.value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Simple-by-simple compound equality; builds no text for plain tokens. */
+function sameCompound(a: readonly Simple[], b: readonly Simple[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.t === 'text' ? y.t !== 'text' || x.text !== y.text : y.t !== 'is' || simpleText(x) !== simpleText(y)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * How many leading compounds of `member` to leave out where it replaces the group in
+ * `b.segments[k]`: an extender standing for its target where the target appears
+ * writes the context it shares with that position once, so nested and flat output
+ * agree (PINNED-DEFECTS DF8; orchestrator judgment under owner delegation 2026-10-07).
+ * A member that leads with the whole context before the group, `A d R`, matches there
+ * what `A c :is(A d R)` does. When `c` and `d` are both ancestor combinators (` `, `>`)
+ * or both sibling ones (`+`, `~`) that is `A R` joined by the narrower of the two
+ * ({@link narrower}) where `c` still holds for the element `R` ends on
+ * ({@link remainderJoins}; `.p > .t` by `.p > .d > .c` is `.p > :is(.p > .d > .c)`: a `.c`
+ * two levels down is no child of `.p`). So it drops `A` (`.attributes { [data="test"] {…}
+ * .attribute-test { &:extend([data="test"] all); } }` → `.attributes .attribute-test`,
+ * never `.attributes .attributes .attribute-test`; `.a { .t {…} > .r {
+ * &:extend(.t all); } }` → `.a > .r`). A member that IS that context keeps its last
+ * compound (`.p .y` in `.p .y .z.k` → `.p .y .y.k`), which only a descendant join
+ * allows. 0 otherwise.
+ */
+export function sharedContext(b: Branch, k: number, member: Branch, root: boolean): number {
+  const n = member.segments.length;
+  if (k === 0 || n < 2 || n < k) {
+    return 0;
+  }
+  const drop = n > k ? k : k - 1;
+  const joined = member.segments[drop]!.combinator;
+  if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
+    return 0;
+  }
+  return remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value)) && samePrefix(member, b, k)
+    ? drop
+    : 0;
+}
+
+/**
+ * Whether `member` itself says it is where `b.segments[k]` is, so that it is written in
+ * place of the context before the group too. `A c :is(A' d R)` selects what `A' d R` does
+ * when each compound of `A'` has every simple of `A`'s (`.card .title` by
+ * `.card.open .head` → `.card.open .head`), `d` says at least what `c` does, and `c` holds
+ * for the element `R` ends on ({@link remainderJoins}). Where `c` is a descendant join `A'`
+ * may come later in the member, as long as an ancestor join follows it (`.nav .lnk` by
+ * `.dark .nav .alt`), and be one unit (`.o .nav .lnk` by `.dark :is(.o .nav) .alt`).
+ */
+export function statesContext(b: Branch, k: number, member: Branch, root: boolean): boolean {
+  const { segments } = member;
+  const c = b.segments[k]!.combinator;
+  if (k === 0 || segments.length < 2 || !(root || compoundHasAmp(b.segments[0]!.compound.value)) || !remainderJoins(member, k, c, true)) {
+    return false;
+  }
+  const context = b.segments.slice(0, k);
+  const unit = { combinator: ' ' as const, compound: { value: [isSimple([mkBranch(context)], false)] } };
+  return segments.some((_, at) => (at === 0 || c === ' ')
+    && (holdsContext(segments, at, context, c) || (k > 1 && c === ' ' && holdsContext(segments, at, [unit], c))));
+}
+
+/** Whether `segments` from `at` on say all `context` does, then join what follows as narrowly as `c`. */
+function holdsContext(segments: readonly SelectorPart[], at: number, context: readonly SelectorPart[], c: Combinator): boolean {
+  const next = segments[at + context.length]?.combinator;
+  return next !== undefined && narrower(c, next) === next && context.every(({ combinator, compound }, i) => {
+    const own = segments[at + i]!;
+    if (own.combinator !== combinator && (at === 0 || i > 0 || combinator !== ' ')) {
+      return false;
+    }
+    const says = new Set(own.compound.value.map(simpleText));
+    return compound.value.every(simple => says.has(simpleText(simple)));
+  });
+}
+
+/**
+ * Whether `member.segments` from `from` on, `R`, may stand behind the join `c` without the
+ * context they share ({@link sharedContext}): `R` is one compound, `c` is a descendant
+ * join, or `c` is `>` or `~` and `R` holds only siblings, which have one parent and
+ * follow what its first compound follows. A nested header and an extender from outside its
+ * parent can name the same `A` at two levels (`oneContext` is false: `.p { .a .t {} }` by
+ * `.a .q .c` is `.p .a :is(.a .q .c)`), so there a descendant join needs the siblings too.
+ */
+function remainderJoins(member: Branch, from: number, c: Combinator, oneContext: boolean): boolean {
+  return (c === ' ' && oneContext) || member.segments.slice(from + 1).every(({ combinator }) => c !== '+' && (combinator === '+' || combinator === '~'));
+}
+
+/**
+ * The combinator `A c :is(A d R)` reduces to, `A ? R`, or `undefined` when it does not
+ * reduce: the narrower of two ancestor combinators (`>` over ` `) or of two sibling ones
+ * (`+` over `~`), since the element the narrower one names satisfies the wider one too.
+ */
+export function narrower(c: Combinator, d: Combinator): Combinator | undefined {
+  if ((c === ' ' || c === '>') && (d === ' ' || d === '>')) {
+    return c === '>' ? c : d;
+  }
+  if ((c === '+' || c === '~') && (d === '+' || d === '~')) {
+    return c === '+' ? c : d;
+  }
+  return undefined;
 }

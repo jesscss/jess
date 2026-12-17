@@ -49,11 +49,11 @@ import {
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
-import { branchHasAmp, composePath, compoundHasAmp, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
+import { branchHasAmp, composePath, endWithPseudoElement, PARENT_LEVEL, splitExtender } from './compose.js';
 import { mergeCompound, NO_SIMPLES, placeComplex } from './conflict.js';
 import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, matchBoundarySpan } from './match.js';
-import { impliedParents, nestedExtenderUnit, relativizeExtender, underParent } from './relative.js';
+import { impliedParents, narrower, nestedExtenderUnit, relativizeExtender, samePrefix, sharedContext, statesContext, underParent } from './relative.js';
 import { boundaryReaches, collectPlan, reaches, recordAstExtendProfile } from './plan.js';
 import { documentHasExtend } from './document.js';
 import type { PlanInstruction, PlanOverlay, PlanSubject } from './plan.js';
@@ -503,37 +503,6 @@ function nestingFold(list: Branch[], s: PlanSubject, raw: Branch[], guarded: boo
   return out;
 }
 
-/** True when `a` and `b` agree on their first `cut` segments (the parent they nest in;
- * `a` is at least that long). */
-function samePrefix(a: Branch, b: Branch, cut: number): boolean {
-  if (a.segments.length < cut) {
-    return false;
-  }
-  for (let k = 0; k < cut; k++) {
-    const as = a.segments[k]!;
-    const bs = b.segments[k]!;
-    if (as.combinator !== bs.combinator || !sameCompound(as.compound.value, bs.compound.value)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Simple-by-simple compound equality; builds no text for plain tokens. */
-function sameCompound(a: readonly Simple[], b: readonly Simple[]): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i]!;
-    const y = b[i]!;
-    if (x.t === 'text' ? y.t !== 'text' || x.text !== y.text : y.t !== 'is' || simpleText(x) !== simpleText(y)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /* --------------------------------------------- guarded `:is()` group emission */
 
 /**
@@ -874,7 +843,8 @@ function placeUnit(b: Branch, k: number, p: number, member: Branch): Branch {
  * header has an implicit `&` before it, so it never opens. Each joined compound is made valid by
  * {@link mergeCompound}; null when one would need two element types — no element
  * matches it, so the member contributes no branch. A member that leads with the whole
- * context before the group is written without it twice ({@link sharedContext}). One that
+ * context before the group is written without it twice ({@link sharedContext}), and one that
+ * says more about it stands for it ({@link statesContext}). One that
  * ends with a pseudo-element selects the elements it would without it, and contributes no
  * branch where another compound follows: nothing is below or beside a pseudo-element, and a
  * browser drops the whole rule for it. (One the extender's author wrote before a compound of
@@ -892,7 +862,10 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
   const { body, pseudo } = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
   const arm = drop === 0 ? body.segments : body.segments.slice(drop);
   const n = arm.length;
-  const combinator = k === 0 && segment.combinator === ' '
+  const context = drop === 0 && member.ext === true && statesContext(b, k, body, root)
+    ? 0
+    : k;
+  const combinator = context < k || (k === 0 && segment.combinator === ' ')
     ? arm[0]!.combinator
     : drop > 0 && member.segments.length > k ? narrower(segment.combinator, arm[0]!.combinator)! : segment.combinator;
   let placed: SelectorPart[] | null;
@@ -903,7 +876,7 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
     for (let j = 1; j < n && placed !== null; j++) {
       placed.push(arm[j]!);
     }
-  } else if (drop > 0 || (root && k === 0 && segment.combinator === ' ')) {
+  } else if (drop > 0 || context < k || (root && k === 0 && segment.combinator === ' ')) {
     placed = placeComplex(arm, [...value.slice(0, p), ...value.slice(p + 1)], combinator);
   } else {
     return placeUnit(b, k, p, member);
@@ -912,7 +885,7 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
     return null;
   }
   endWithPseudoElement(placed[placed.length - 1]!, value, p, pseudo);
-  const segments = b.segments.slice(0, k);
+  const segments = b.segments.slice(0, context);
   for (const part of placed) {
     segments.push(part);
   }
@@ -920,65 +893,6 @@ function spliceMember(b: Branch, k: number, p: number, member: Branch, root: boo
     segments.push(b.segments[j]!);
   }
   return withSegments(b, segments);
-}
-
-/**
- * How many leading compounds of `member` to leave out where it replaces the group in
- * `b.segments[k]`: an extender standing for its target where the target appears
- * writes the context it shares with that position once, so nested and flat output
- * agree (PINNED-DEFECTS DF8; orchestrator judgment under owner delegation 2026-10-07).
- * A member that leads with the whole context before the group, `A d R`, matches there
- * what `A c :is(A d R)` does. When `c` and `d` are both ancestor combinators (` `, `>`)
- * or both sibling ones (`+`, `~`) that is `A R` joined by the narrower of the two
- * ({@link narrower}) where `c` still holds for the element `R` ends on
- * ({@link remainderJoins}; `.p > .t` by `.p > .d > .c` is `.p > :is(.p > .d > .c)`: a `.c`
- * two levels down is no child of `.p`). So it drops `A` (`.attributes { [data="test"] {…}
- * .attribute-test { &:extend([data="test"] all); } }` → `.attributes .attribute-test`,
- * never `.attributes .attributes .attribute-test`; `.a { .t {…} > .r {
- * &:extend(.t all); } }` → `.a > .r`). A member that IS that context keeps its last
- * compound (`.p .y` in `.p .y .z.k` → `.p .y .y.k`), which only a descendant join
- * allows. 0 otherwise.
- */
-function sharedContext(b: Branch, k: number, member: Branch, root: boolean): number {
-  const n = member.segments.length;
-  if (k === 0 || n < 2 || n < k) {
-    return 0;
-  }
-  const drop = n > k ? k : k - 1;
-  const joined = member.segments[drop]!.combinator;
-  if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
-    return 0;
-  }
-  return remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value)) && samePrefix(member, b, k)
-    ? drop
-    : 0;
-}
-
-/**
- * Whether `member.segments` from `from` on, `R`, may stand behind the join `c` without the
- * context they share ({@link sharedContext}): `R` is one compound, `c` is a descendant
- * join, or `c` is `>` or `~` and `R` holds only siblings, which have one parent and
- * follow what its first compound follows. A nested header and an extender from outside its
- * parent can name the same `A` at two levels (`oneContext` is false: `.p { .a .t {} }` by
- * `.a .q .c` is `.p .a :is(.a .q .c)`), so there a descendant join needs the siblings too.
- */
-function remainderJoins(member: Branch, from: number, c: Combinator, oneContext: boolean): boolean {
-  return (c === ' ' && oneContext) || member.segments.slice(from + 1).every(({ combinator }) => c !== '+' && (combinator === '+' || combinator === '~'));
-}
-
-/**
- * The combinator `A c :is(A d R)` reduces to, `A ? R`, or `undefined` when it does not
- * reduce: the narrower of two ancestor combinators (`>` over ` `) or of two sibling ones
- * (`+` over `~`), since the element the narrower one names satisfies the wider one too.
- */
-function narrower(c: Combinator, d: Combinator): Combinator | undefined {
-  if ((c === ' ' || c === '>') && (d === ' ' || d === '>')) {
-    return c === '>' ? c : d;
-  }
-  if ((c === '+' || c === '~') && (d === '+' || d === '~')) {
-    return c === '+' ? c : d;
-  }
-  return undefined;
 }
 
 /** A nested rule's own-local header, and the exact extenders that split off it: beside it, or at the root. */

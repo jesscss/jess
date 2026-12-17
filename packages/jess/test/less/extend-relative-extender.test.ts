@@ -252,6 +252,20 @@ const headers: Array<[name: string, own: string, extender: string, header: strin
   ['siblings for a later sibling target, reduced', '~ .b', '+ .d ~ .c', '~ .b,\n  + .d ~ .c'],
   ['siblings for part of a child target, reduced', '> .a.b', '> .d + .c', '> .a.b,\n  > .d + .c.a'],
 
+  /* An extender that says more about the parent than the target does stands for both. */
+  ['a state of the parent', '.b', '&.q .c', '.b,\n  &.q .c'],
+  ['a state of the parent', '.b', '&.q > .c', '.b,\n  &.q > .c'],
+  ['a state of the parent and siblings', '> .b', '&.q > .d + .c', '> .b,\n  &.q > .d + .c'],
+  ['a state of the parent for part of a compound', '.a.b', '&.q .c', '.a.b,\n  &.q .c.a'],
+  ['a state of the parent for a middle compound', '.b .d', '&.q .c', '.b .d,\n  &.q .c .d'],
+  ['a state of the parent with a pseudo-element', '.b', '&.q .c::after', '.b,\n  &.q .c::after'],
+  ['a state of the parent, not on the parent of a child target', '> .b', '&.q .c', '> .b,\n  & > :is(&.q .c)'],
+  ['a state of the parent, for a target with an ancestor of its own', '.a .b', '&.q .c', '.a .b,\n  & .a :is(&.q .c)'],
+  ['the parent under another selector', '.b', '.q & .c', '.b,\n  .q & .c'],
+  ['the parent under another selector', '.b', '.q & > .d + .c', '.b,\n  .q & > .d + .c'],
+  ['the parent under another selector, for a child target', '> .b', '.q & > .c', '> .b,\n  & > :is(.q & > .c)'],
+  ['the parent under another selector, beside the extender', '.b', '.q & + .c', '.b,\n  & :is(.q & + .c)'],
+
   /* An ancestor the extender names is below the parent too. */
   ['a plain extender of several compounds', '.a .b', '.d .c', '.a .b,\n  & .a :is(& .d .c)'],
   ['a plain extender of several compounds', '.a .b', '.d > .c::after', '.a .b,\n  & .a :is(& .d > .c)::after'],
@@ -285,6 +299,12 @@ const sources: Array<[name: string, dialect: Dialect, source: string, written: s
   ['a parent list', 'less', `.p, .q { .a .b { c: 1; } ${extendAll('> .c')} }`, '& .a :is(& > .c) {'],
   ['a pseudo-element in a parent list', 'less', `.p, .q { .b { c: 1; } ${extendAll('+ .c::after')} }`, '.b,\n  & :is(& + .c)::after {'],
   ['a parent of several compounds', 'less', `.q > .p { &.b { c: 1; } ${extendAll('> .c')} }`, '&.b,\n  &:is(& > .c) {'],
+  ['a state of a parent list', 'less', `.p, .a { .b { c: 1; } ${extendAll('&.q .c')} }`, '.b,\n  &.q .c {'],
+  ['a parent list under another selector', 'less', `.p, .a { .b { c: 1; } ${extendAll('.q & .c')} }`, '.b,\n  .q & .c {'],
+  ['a state of a parent of several compounds', 'less', `.a .p { .b { c: 1; } ${extendAll('&.q .c')} }`, '.b,\n  &.q .c {'],
+  ['a parent of several compounds under another selector', 'less', `.a .p { .b { c: 1; } ${extendAll('.q & .c')} }`, '.b,\n  .q & .c {'],
+  ['a state of the parent, nested deeper', 'less', `.p { .b { c: 1; } &.q { ${extendAll('> .c')} } }`, '.b,\n  &.q > .c {'],
+  ['SCSS placeholder, a state of the parent', 'scss', '.p { %b { c: 1; } &.q .c { @extend %b; c: 2; } }', '.p {\n  &.q .c {\n    c: 1;'],
   ['an extended parent', 'less', `.p { .a .b { c: 1; } ${extendAll('> .c')} } .q:extend(.p all) {}`, ':is(.p, .q) > .c'],
   ['a deeper target: the parent is not its &', 'less', `.p { .q { .b { c: 1; } } ${extendAll('> .c')} }`, '.b,\n    :is(.p > .c) {'],
   ['a deeper target under the class the parent has', 'less', `.a { .p { .a .b { c: 1; } } ${extendAll('> .d > .c')} }`, '.a :is(.a > .d > .c) {'],
@@ -367,6 +387,11 @@ describe('an extender relative to its parent, in nested output', () => {
 
   /** What flat output writes. */
   const flat: Array<[name: string, source: string, css: string]> = [
+    ['a state of the parent', '.p { .b { c: 1; } &:hover .c:extend(.b all) {} }', '.p .b,\n.p:hover .c {\n  c: 1;\n}\n'],
+    ['a state of a parent list', '.p, .q { .b { c: 1; } &.a .c:extend(.b all) {} }', ':is(.p, .q) .b,\n:is(.p, .q).a .c {\n  c: 1;\n}\n'],
+    ['the parent under another selector', '.p { .b { c: 1; } .q & .c:extend(.b all) {} }', '.p .b,\n.q .p .c {\n  c: 1;\n}\n'],
+    ['a parent of several compounds under another selector', '.a .p { .b { c: 1; } .q & .c:extend(.b all) {} }', '.a .p .b,\n.q :is(.a .p) .c {\n  c: 1;\n}\n'],
+    ['a name built on the parent', '.p { .b { c: 1; } &-in &-alt:extend(.b all) {} }', '.p .b,\n.p :is(.p-in .p-alt) {\n  c: 1;\n}\n'],
     ['a chained extender is placed as one unit', `.p { .b { c: 1; } ${extendAll('+ .c')} } .e:extend(.c all) {}`,
       '.p .b,\n.p :is(.p + :is(.c, .e)) {\n  c: 1;\n}\n.p + :is(.c, .e) {\n  c: 2;\n}\n'],
     ['a chained extender with a pseudo-element', `.p { .b { c: 1; } ${extendAll('+ .c::after')} } .e:extend(.c all) {}`,
