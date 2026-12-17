@@ -234,6 +234,25 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
   });
 });
 
+describe('a Less `@layer` header', () => {
+  it.each([
+    ['a.--b', 'a.--b'],
+    ['a,b', 'a, b'],
+    ['A.b.c , d', 'A.b.c, d'],
+    ['@{x}', 'y'],
+    ['a.@{x}, @{x}.b', 'a.y, y.b'],
+    ['', '']
+  ])('%s', async (header, emitted) => {
+    const prelude = emitted === '' ? '' : ` ${emitted}`;
+    expect(await render(`@x: y; @layer ${header};`)).toBe(`@layer${prelude};\n`);
+    expect(await render(`@x: y; .q { @layer ${header} { b { c: d } } }`)).toContain(`@layer${prelude} {`);
+  });
+
+  it('reports a variable that lost its `;` at its colon', async () => {
+    await expect(render('@layer:red\n.b { c: d }')).rejects.toMatchObject({ code: 'parse/syntax-error', line: 1, column: 7 });
+  });
+});
+
 describe('Less `@{…}` glued to a media term', () => {
   it.each([
     ['@s: een;', 'scr@{s}', 'screen'],

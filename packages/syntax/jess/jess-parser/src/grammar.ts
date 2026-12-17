@@ -4271,8 +4271,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * sub-layer spelling is ONE identifier, not a class selector or a post-parse
    * string. It is glued — `b.c`, never `b . c` — so the dots and idents parse
    * under `noTrivia`, and it reduces to the same plain `Keyword` every other
-   * generic prelude name takes, matching the `DottedAtRuleKeyword` Less produces
-   * for the same header.
+   * generic prelude name takes, as Less does for the same header.
    */
   const DottedAtRuleKeyword = node<Keyword>(
     'DottedAtRuleKeyword',
