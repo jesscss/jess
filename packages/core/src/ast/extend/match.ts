@@ -31,6 +31,7 @@ import { compoundHasAmp } from './compose.js';
 import { mergeCompound, NO_SIMPLES, wouldConflict } from './conflict.js';
 import { recordAstExtendProfile } from './plan.js';
 import type { PlanInstruction, PlanSubject } from './plan.js';
+import { sharedContext } from './relative.js';
 
 /**
  * Apply one instruction to a selector list (a rule's branches OR an `:is()`
@@ -1097,8 +1098,8 @@ function substituteMultiCompound(
     }
     const matched = mkBranch(spanSegs);
 
-    /* A rule that extends itself: the span is an extender too, and placed as one. */
-    if (placed.some(e => branchText(e) === branchText(matched))) {
+    /* A rule that extends itself under its own context: the span is an extender too, written without the context twice. */
+    if (placed.some(e => branchText(e) === branchText(matched)) && sharedContext(b, start, matched, true) > 0) {
       matched.ext = true;
     }
     const isSeg: SelectorPart = {
