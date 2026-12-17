@@ -122,21 +122,20 @@ function isBareAmp(seg: SelectorPart): boolean {
   return s.length === 1 && s[0]!.t === 'text' && s[0]!.text === '&';
 }
 
-/** The single-compound parent's structured selector value, or null when its
- * substitution can stay on the existing text-only path. Called only after a fused
- * ampersand is found; bare `&` and amp-free branches never pay this scan. A parent
- * that ends with a pseudo-element stays structured too, so an `all` extend still
- * reaches the simples before it (`.a::before { &:hover {} }` and
- * `.z:extend(.a all)` give `:is(.a, .z)::before:hover`), as it does through a
- * parent list's `:is()`. */
-function structuredParentValue(parent: Branch): Simple[] | null {
+/** The single-compound parent's simples, for a `&` fused into a compound of the simples
+ * `own`, or null when its text is the same one simple: an `all` extend of one simple of
+ * the parent reaches it in the child too (`button.btn { &:hover {} }` and
+ * `button.primary:extend(.btn all)` give `button.primary:hover`). Called only after a
+ * fused ampersand is found.
+ * ponytail: null as well where a pseudo's argument in `own` holds a `&` (`&:not(&.off)`),
+ * so an extend misses that child: no extend reaches the argument ({@link withParent}), and
+ * the extender's copy would exclude the parent's `.off` but not its own. */
+function structuredParentValue(parent: Branch, own: readonly Simple[]): Simple[] | null {
   const value = parent.segments[0]!.compound.value;
-  for (let index = 0; index < value.length; index++) {
-    if (value[index]!.t === 'is') {
-      return value;
-    }
-  }
-  return value.length > 1 && irEndsWithPseudoElement(parent) ? value : null;
+  return value.some(s => s.t === 'is')
+    || (value.length > 1 && !own.some(s => pseudoWithArgs(s) !== null && holdsAmp(s)))
+    ? value
+    : null;
 }
 
 /**
@@ -148,9 +147,8 @@ function structuredParentValue(parent: Branch): Simple[] | null {
  * one `:is(parent)` unit, and a `&` FUSED into a compound under one is placed as the
  * serializer composes it ({@link placeFusedAmp}); a parent ending with a pseudo-element
  * keeps the old splice ({@link spliceFusedAmp}), since `:is()` cannot hold it. A
- * single-compound structured parent keeps its `:is()` graft typed so the extend matcher
- * can still cross its arms; an ordinary text-only parent keeps the direct string
- * substitution. Own segments are `bnd = 0`.
+ * single-compound parent keeps its simples apart, its `:is()` graft typed, so the extend
+ * matcher can still reach them ({@link structuredParentValue}). Own segments are `bnd = 0`.
  */
 function substituteAmp(child: Branch, parent: Branch): Branch {
   const parentMultiSeg = parent.segments.length > 1;
@@ -207,7 +205,7 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
       }
       if (s.text === '&') {
         if (structuredParent === undefined) {
-          structuredParent = structuredParentValue(parent);
+          structuredParent = structuredParentValue(parent, seg.compound.value);
         }
         if (structuredParent !== null) {
           for (let index = 0; index < structuredParent.length; index++) {
@@ -234,11 +232,11 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
         refToken = s;
       }
     }
+    if (ref > 0) {
+      refEnd = leadParentElement(value, ref, refEnd, parent, refToken!);
+    }
     if (ref !== -1) {
       keepPseudoElementLast(value, ref, refEnd);
-    }
-    if (ref > 0) {
-      leadParentElement(value, ref, refEnd, parent, refToken!);
     }
 
     /* A fused/own segment is the ruleset's own element target, own-local (`bnd = 0`). */
@@ -265,24 +263,26 @@ function keepPseudoElementLast(value: Simple[], ref: number, refEnd: number): vo
 /**
  * A one-compound parent a `&` glued after other simples stands for (`value[ref..refEnd)`),
  * placed as the serializer places it (`serialize.ts` `placeParent`; owner 2026-10-09:
- * `.active&` "doesn't form a new name, so it's a plain reference to the parent"): a
- * type or universal selector it opens with leads the compound (Selectors 4 §3.1), so
- * `.active&` under `li` is `li.active`, never the class `.activeli`; where the simples
- * before it open with one too, the parent is one unit (`div&` under `li` →
- * `div:is(li)`).
+ * `.active&` "doesn't form a new name, so it's a plain reference to the parent"): where it
+ * opens with a type or universal selector it leads the compound (Selectors 4 §3.1), its
+ * pseudo-element aside, so `.active&` under `li.x` is `li.x.active`, and under `li` is
+ * `li.active`, never the class `.activeli`; where the simples before it open with one too,
+ * the parent is one unit (`div&` under `li` → `div:is(li)`), its pseudo-element after it
+ * ({@link parentUnit}). Returns where the placed parent ends.
  */
-function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): void {
+function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): number {
   const element = value[ref]!;
   if (element.t !== 'text' || !leadsWithElement(element.text, 0)) {
-    return;
+    return refEnd;
   }
   const first = value[0]!;
   if (first.t === 'text' && leadsWithElement(first.text, 0)) {
-    value.splice(ref, refEnd - ref, isSimple([namedParent(parent, token)], false));
-    return;
+    const unit = parentUnit(namedParent(parent, token), NO_END);
+    value.splice(ref, refEnd - ref, ...unit);
+    return ref + unit.length;
   }
-  value.splice(ref, 1);
-  value.unshift(element);
+  value.unshift(...value.splice(ref, pseudoElementAt(value.slice(ref, refEnd))));
+  return refEnd;
 }
 
 export function compoundHasAmp(value: readonly Simple[]): boolean {

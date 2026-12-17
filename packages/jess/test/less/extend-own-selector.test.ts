@@ -28,6 +28,7 @@ const rows: [string, string, string][] = [
   ],
 
   // Only one of the rule's selectors extends itself: both keep the children.
+  ['.a, .b { x: 1; .k { x: 2 } } .a { &:extend(.b); }', '.a, .b { x: 1; .k { x: 2; } }', '.a, .b { x: 1; } :is(.a, .b) .k { x: 2; }'],
   ['.t, .u { x: y; .k { a: b } } .t { &:extend(.t); }', '.t, .u { x: y; .k { a: b; } }', '.t, .u { x: y; } :is(.t, .u) .k { a: b; }'],
 
   // Nested, and from a rule written elsewhere.

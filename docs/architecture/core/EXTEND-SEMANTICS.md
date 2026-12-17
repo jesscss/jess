@@ -293,6 +293,12 @@ the extend engine both call it.
   `.x` in `.x { .arrow { &::before {} } }` gives `:is(.x, .y) .arrow::before`, never a
   one-arm `:is(:is(.x, .y) .arrow)::before`. A parent ending with a pseudo-element
   keeps the earlier splice, since `:is()` cannot hold it (O17).
+  Under a parent of one compound each simple of the parent can be extended in the child
+  too: `button.btn { &:hover {} }` + `button.primary:extend(.btn all)` gives
+  `button.btn:hover, button.primary:hover`. Not yet where an argument beside the `&`
+  holds one (`&:not(&.off)`): no extend reaches an argument, so a copy for the extender
+  would exclude `button.btn.off` and not `button.primary.off`, and flat output leaves
+  that child as authored.
 - An `all` match of a whole authored or nesting `:is()` arm appends the extender to
   that list; the append is extend's own grouping and follows the same guard
   (orchestrator judgment 2026-10-05). The extender joins the list only at the list's
