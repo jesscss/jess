@@ -539,8 +539,11 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   and a browser drops the whole rule for an invalid branch. Where only a pseudo-element
   follows, the two are written together in a rule of their own, since a browser may not
   support the pair: `.t::before` by `.c::part(x)` writes `.c::part(x)::before`.
+  A pseudo-element the extender's author wrote before a compound of its own is kept
+  (`:host ::ng-deep .mat-btn`): only where the extend would put the compound after it is the
+  extender left out.
   Flat output writes the same context once where it splices an extender in place of
-  the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
+  the target (`relative.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
   orchestrator judgment under owner delegation 2026-10-07): the extender stands for
   the target where it appears, so `A T` extended by `A R` is `A R` (what
@@ -557,6 +560,14 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.p > .d + .c` is `.p > .d + .c`. A nested header and an extender from outside its parent
   can name one class at two levels, so they share it only where that is one element:
   `.p { .a .t {…} }` by `.a .q .c` writes `.a :is(.a .q .c)`.
+  An extender that says MORE about the target's context stands for both (`relative.ts`
+  `statesContext`): `.card .title` by `.card.open .head` is `.card.open .head`, since a
+  `.card.open` is a `.card`, and nested output writes `.card { .title, &.open .head {…} }`.
+  Written `.card :is(.card.open .head)` it would select the same elements one class too
+  strongly, and override the extender's own declarations. For a descendant target the
+  context may come later in the extender, before a descendant or child join: `.nav .lnk` by
+  `.dark .nav .alt` is `.dark .nav .alt`. A name built on the parent (`.card-in .x`) says
+  nothing about it.
 - **Flatten triggers** — a rule (and its descendants) FLATTEN to a top-level block when
   the match CROSSES the `&` (the parent-context ↔ child-appended-compound join), which
   nested structure cannot express locally:
