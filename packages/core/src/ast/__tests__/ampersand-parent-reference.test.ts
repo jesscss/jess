@@ -178,6 +178,19 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
     expect(headers('@list: selector(apple, pear); @{list} { K }', '.fruit-cap-&').own).toBe('apple.fruit-cap-, pear.fruit-cap-');
   });
 
+  it.each([
+    ['@{e}', 'li.on'],
+    ['@{e}.a', 'li.a.on'],
+    ['@{e}.a-@{e}', 'li.a-li.on'],
+    ['@{e}-x.a', 'li-x.a.on'],
+    ['.w @{e}.a', '.w li.a.on'],
+    ['@{e}.a::before', 'li.a.on::before'],
+    ['@{e}:@{pe}', 'li.on:before'],
+    ['@{any}.a', '*.a.on']
+  ])('places `.on&` under %s as under the name written out', (parent, written) => {
+    expect(headers(`@e: li; @any: "*"; @pe: before; ${parent} { K }`, '.on&')).toEqual({ own: written, extended: written });
+  });
+
   it('writes escaped text a `&` references as written (owner 2026-10-09: "everywhere that is text should print AS WRITTEN")', () => {
     expect(headers('@s: ~".a .b"; @{s} { K }', '.active&').own).toBe('.active.a .b');
     expect(headers('@s: ~".a .b::before"; @{s} { K }', '.active&').own).toBe('.active.a .b::before');

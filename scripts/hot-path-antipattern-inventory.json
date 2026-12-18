@@ -89,13 +89,6 @@
     {
       "file": "packages/core/src/ast/extend/compose.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "ecd9ef009f3fc791",
-      "ordinal": 0,
-      "snippet": "s.text.slice(1)"
-    },
-    {
-      "file": "packages/core/src/ast/extend/compose.ts",
-      "rule": "no-source-text-rescan",
       "fingerprint": "39354101fe826a36",
       "ordinal": 0,
       "snippet": "text.slice(1)"
@@ -139,7 +132,7 @@
       "file": "packages/core/src/ast/extend/compose.ts",
       "rule": "no-source-text-rescan",
       "fingerprint": "ecd9ef009f3fc791",
-      "ordinal": 1,
+      "ordinal": 0,
       "snippet": "s.text.slice(1)"
     },
     {
@@ -169,13 +162,6 @@
       "fingerprint": "bf7c22d08aa3b2f9",
       "ordinal": 0,
       "snippet": "raw.some(b => branchWholeMatches(b, inst.target, inst.partial))"
-    },
-    {
-      "file": "packages/core/src/ast/extend/emit.ts",
-      "rule": "no-rescan-in-loop",
-      "fingerprint": "d34c54f28c059097",
-      "ordinal": 0,
-      "snippet": "identity.some(b => branchText(b) === branchText(inst.target))"
     },
     {
       "file": "packages/core/src/ast/extend/emit.ts",
@@ -365,27 +351,6 @@
       "fingerprint": "476c7905bc8980f2",
       "ordinal": 0,
       "snippet": "fixedParams.some(p => p.name === key)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "b322dce3fb8689a9",
-      "ordinal": 0,
-      "snippet": "text.indexOf(PLACEHOLDER_SIGIL)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "e0fa0d99be08ec14",
-      "ordinal": 0,
-      "snippet": "text.indexOf(PLACEHOLDER_SIGIL, at + 2)"
-    },
-    {
-      "file": "packages/core/src/ast/nodes.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "d282995024fa8ce2",
-      "ordinal": 0,
-      "snippet": "text.charCodeAt(at - 1)"
     },
     {
       "file": "packages/core/src/ast/nodes.ts",
@@ -917,14 +882,6 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "9a857e0c6c27698d",
-      "ordinal": 1,
-      "snippet": "text.charCodeAt(0)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
       "fingerprint": "ca62f74526bd7a5a",
       "ordinal": 0,
       "snippet": "prev.text.charCodeAt(0)",
@@ -933,9 +890,9 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "ca62f74526bd7a5a",
+      "fingerprint": "9a857e0c6c27698d",
       "ordinal": 1,
-      "snippet": "prev.text.charCodeAt(0)",
+      "snippet": "text.charCodeAt(0)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {

@@ -15,6 +15,7 @@ import {
   cloneSimple,
   descendantBranch,
   isOrPlainSimpleTokens,
+  leadingWrapperSegs,
   mkBranch,
   multisetEqual,
   multisetSubset,
@@ -23,9 +24,9 @@ import {
   textSimpleTokens
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
-import { branchTextIsPlaceholder } from '../nodes.js';
 import { mergeCompound, NO_SIMPLES, wouldConflict } from './conflict.js';
 import { recordAstExtendProfile } from './plan.js';
+import type { PlanInstruction, PlanSubject } from './plan.js';
 
 /**
  * Apply one instruction to a selector list (a rule's branches OR an `:is()`
@@ -774,8 +775,6 @@ function recurseIntoGrafts(
   const last = b.segments.length - 1;
   const hidden = b.hidden === true;
 
-  /* A placeholder seed is hidden by its placeholder, not by these arms: they stay its own selectors (`%ph :is(.sm, .x, .p) .k`). */
-  const armsHidden = hidden && !branchTextIsPlaceholder(branchText(b));
   return mkBranch(b.segments.map((seg, k) => {
     const simples = seg.compound.value;
     const value: Simple[] = [];
@@ -786,7 +785,7 @@ function recurseIntoGrafts(
         continue;
       }
       const inner = applyInstruction(
-        armsHidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
+        hidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
         sideText(simples, 0, index, k === 0 ? outerBefore : NO_TEXT, true),
         sideText(simples, index + 1, simples.length, k === last ? outerAfter : NO_TEXT, false)
       );
@@ -1131,4 +1130,63 @@ function placeAroundExtender(
     out.hidden = true;
   }
   return out;
+}
+
+/** How far a rule rises whose match crosses the `&`, and the leading selector segments the blocks it lands in supply ({@link crossHoist}). */
+export interface CrossHoist {
+  bubble: number;
+  drop: number;
+}
+
+/**
+ * Trigger C (EXTEND-SEMANTICS §7a), a structural ampersand-CROSSING sub-span: a
+ * MULTI-segment `all` sub-span match of rule `s` (composed `raw`) whose span straddles
+ * the `&` (some own-local `bnd === 0`, some ancestor `bnd > 0`), which triggers P
+ * (single-compound) and X (whole branch) do not cover. `bubble` is the deepest ancestor
+ * `&` the span reaches (`maxBnd`): the rule rises out of that many enclosing blocks;
+ * `drop` is the leading wrapper-ancestor segments (`bnd > maxBnd`) the blocks left
+ * around it supply and its header strips. `risenBy` — how far an ancestor rose itself.
+ */
+export function crossHoist(s: PlanSubject, raw: readonly Branch[], reaching: readonly PlanInstruction[], risenBy: (ancestor: PlanSubject) => CrossHoist | undefined): CrossHoist | null {
+  if (s.parent === null) {
+    return null;
+  }
+  let bubble = 0;
+  let crosses = false;
+  for (const inst of reaching) {
+    /*
+     * Single-compound (one segment) can never straddle the boundary; whole-branch
+     * matches stay with trigger X (which keeps the extender-descends-from-parent
+     * guard the match span alone cannot express).
+     */
+    if (!inst.partial || inst.target.segments.length < 2) {
+      continue;
+    }
+    for (const b of raw) {
+      const span = matchBoundarySpan(b, inst.target, inst.partial);
+      crosses ||= span.boundary === 'crossing' && !branchWholeMatches(b, inst.target, inst.partial);
+
+      /* Every span is written as one group, so the wrappers kept lie above them all. */
+      bubble = Math.max(bubble, span.maxBnd);
+    }
+  }
+  if (!crosses) {
+    return null;
+  }
+
+  /*
+   * The ancestor prefix is shared across a subject's own-local alternatives (same
+   * `s.path`), so the wrapper-segment count reads off any composed branch.
+   */
+  let drop = leadingWrapperSegs(raw[0]!, bubble);
+
+  /* An ancestor it rises out of may have risen itself: the rule lands beside it, in the blocks left around that one. */
+  for (let up: PlanSubject | null = s.parent, out = 1; up !== null && out <= bubble; up = up.parent, out++) {
+    const risen = risenBy(up);
+    if (risen !== undefined) {
+      bubble = Math.max(bubble, out + risen.bubble);
+      drop = Math.min(drop, risen.drop);
+    }
+  }
+  return { bubble, drop };
 }

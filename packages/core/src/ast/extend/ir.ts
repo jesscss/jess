@@ -9,7 +9,7 @@
 
 import { renderCombinator } from '../node.js';
 import type { Combinator } from '../node.js';
-import { pseudoHasInterp, simpleTokenText } from '../nodes.js';
+import { ANY_ELEMENT, pseudoHasInterp, simpleTokenText } from '../nodes.js';
 import type { SelectorBranch, SelectorList, SelectorTerm, SimpleToken } from '../nodes.js';
 
 /* --------------------------------------------------------------------- types */
@@ -95,15 +95,20 @@ export interface Branch {
    * `visibilityInfo`), whereas an extend off an original hidden seed keeps the
    * extender's own visibility — so the two must be told apart. */
   ext?: boolean;
+
+  /** The specificity of the placeholder an extender stands for, or of the selector it is in:
+   * what it gave an `:is()` it was an arm of (`place.ts` `holdSpecificity`). Provenance,
+   * like `ext`; absent where the extended selector holds none. */
+  weight?: number;
 }
 
 /**
- * The SOLE Branch factory. Every branch is born with all five fields — `key` (the
- * `branchText` memo, or the text a clone already knows), `bnd`, `hidden`, `ext` — so
+ * The SOLE Branch factory. Every branch is born with all its fields — `key` (the
+ * `branchText` memo, or the text a clone already knows), `bnd`, `hidden`, `ext`, `weight` — so
  * the memo write and the provenance stamps (`cloneBranch`, `buildContribs`) land on
  * declared fields: one hidden class on the fixpoint's hot path. */
 export function mkBranch(segments: SelectorPart[], key?: string): Branch {
-  return { segments, key, bnd: undefined, hidden: undefined, ext: undefined };
+  return { segments, key, bnd: undefined, hidden: undefined, ext: undefined, weight: undefined };
 }
 
 /** A selector list level (a rule's own-local alternatives / an `:is()` arg). */
@@ -190,6 +195,13 @@ export function branchOut(b: Branch): string {
   return hasAuthoredSpelling(b) ? joinSegments(b, compoundOut) : branchText(b);
 }
 
+/* ------------------------------------------------------------ placeholders */
+
+/** The text token of {@link ANY_ELEMENT}: it writes nothing beside another simple, and `*` alone. */
+export const anySimple = (): Simple => textSimple('', undefined, ANY_ELEMENT);
+
+export const isAnySimple = (s: Simple): boolean => s.t === 'text' && s.src === ANY_ELEMENT;
+
 /* ---------------------------------------------------------------- construct */
 
 /** A single-segment descendant branch wrapping the given value. */
@@ -257,6 +269,7 @@ export function cloneBranch(b: Branch): Branch {
   if (b.ext) {
     out.ext = true;
   }
+  out.weight = b.weight;
   return out;
 }
 
@@ -417,6 +430,16 @@ export function textSimpleTokens(c: Compound): string[] {
 }
 
 /**
+ * The atom of a target that may match a rule none of its own atoms name, so a set that
+ * holds it rejects no rule: one the walk has not read yet (`.q@{v}`), or one whose value
+ * is held as text ({@link HELD_WHOLE}).
+ */
+export const ANY_ATOM = '';
+
+/** A text token an interpolation wrote that is more than one simple (`@{s}` as `.p .q`), so it is matched whole. */
+const HELD_WHOLE = /^[^:[](?:.*[^\\])?[\s,>+~.#:[]/;
+
+/**
  * Collect every individual plain-text simple atom in a branch into `out`,
  * RECURSING into `:is()` grafts. This is the atom granularity/normalization the
  * matcher actually uses: compounds are split per-simple (`.a.b` → `.a`, `.b`,
@@ -431,6 +454,9 @@ export function collectBranchAtoms(b: Branch, out: Set<string>): void {
     for (const s of seg.compound.value) {
       if (s.t === 'text') {
         out.add(s.text);
+        if (HELD_WHOLE.test(s.text)) {
+          out.add(ANY_ATOM);
+        }
       } else {
         for (const inner of s.branches) {
           collectBranchAtoms(inner, out);
@@ -447,6 +473,9 @@ export function collectBranchAtoms(b: Branch, out: Set<string>): void {
  * seed can neither match nor chain any instruction target before running solve.
  */
 export function branchSharesAtom(b: Branch, atoms: Set<string>): boolean {
+  if (atoms.has(ANY_ATOM)) {
+    return true;
+  }
   for (const seg of b.segments) {
     for (const s of seg.compound.value) {
       if (s.t === 'text') {
@@ -486,6 +515,11 @@ export function branchHasAtom(b: Branch, text: string): boolean {
     }
   }
   return false;
+}
+
+/** The single compound of a one-segment branch, or null. */
+export function branchSingleCompound(b: Branch): Compound | null {
+  return b.segments.length === 1 ? b.segments[0]!.compound : null;
 }
 
 /**
@@ -579,4 +613,35 @@ export function multisetEqual(a: string[], b: string[]): boolean {
  */
 export function simpleTexts(c: Compound): string[] {
   return c.value.map(simpleText);
+}
+
+/** [&-boundary] The number of LEADING segments of a composed branch whose `bnd`
+ * origin is deeper than `maxBnd` — the strictly-outer ancestor wrappers a crossing
+ * hoist does NOT reach (and so leaves in place as enclosing blocks). `bnd` is
+ * monotonically decreasing left-to-right (outermost ancestor first), so these form a
+ * clean prefix. Zero when the crossing reaches the outermost ancestor (hoist to root). */
+export function leadingWrapperSegs(b: Branch, maxBnd: number): number {
+  if (!b.bnd) {
+    return 0;
+  }
+  let n = 0;
+  while (n < b.segments.length && (b.bnd[n] ?? 0) > maxBnd) {
+    n++;
+  }
+  return n;
+}
+
+/** [&-boundary] Drop the first `n` segments of a branch. Used to strip the preserved
+ * wrapper-ancestor prefix from a hoisted crossing header — the enclosing blocks the
+ * rule re-nests under already supply that prefix. The new head keeps its combinator,
+ * which joins it to them (`.p > .q .r` without `.p` is `> .q .r`). */
+export function dropLeadingSegs(b: Branch, n: number): Branch {
+  if (n <= 0) {
+    return cloneBranch(b);
+  }
+  const out = mkBranch(b.segments.slice(n).map(cloneSeg));
+  if (b.hidden) {
+    out.hidden = true;
+  }
+  return out;
 }

@@ -426,9 +426,9 @@ describe('extend across @import', () => {
       const expected = ['.zz,', '.x {', '  z: 1;', '}'].join('\n');
       expect(await renderFile('ref-atrules-in-ruleset-main.less')).toBe(expected);
       expect(await renderFile('ref-atrules-in-ruleset-main.less', false)).toBe(expected);
-      expect(await renderFile('ref-atrules-reveal-main.less')).toBe(
-        ['@media print {', '  .x {', '    p: 1;', '  }', '}'].join('\n')
-      );
+      const revealed = ['@media print {', '  .x {', '    p: 1;', '  }', '}'].join('\n');
+      expect(await renderFile('ref-atrules-reveal-main.less')).toBe(revealed);
+      expect(await renderFile('ref-atrules-reveal-main.less', false)).toBe(revealed);
     });
 
     // The only extend in the graph sits in a sheet imported inside a ruleset.

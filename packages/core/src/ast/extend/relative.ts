@@ -4,7 +4,7 @@
  * (`> .c`, `&.c`) names it `&`. In both output modes, the context an extender shares with
  * the place it is written into is written once ({@link sharedContext}, {@link statesContext}).
  */
-import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, splitExtender } from './compose.js';
+import { branchHasAmp, buildsParentName, composePath, compoundHasAmp, impliedParent, needsParent, PARENT_LEVEL, PARENT_PATH, splitExtender } from './compose.js';
 import { branchText, cloneBranch, descendantBranch, isSimple, mkBranch, simpleText } from './ir.js';
 import type { Branch, Level, SelectorPart, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
@@ -36,9 +36,6 @@ function sameLevel(a: Level, b: Level): boolean {
   return true;
 }
 
-/** The extender path that is the parent itself, written `&`. composePath clones it. */
-const PARENT_PATH: Level[] = [PARENT_LEVEL];
-
 /**
  * Re-express an instruction's extender path RELATIVE to a nested subject's parent
  * context so a folded-in extender contributes its OWN-LOCAL remainder, not its
@@ -58,11 +55,12 @@ const PARENT_PATH: Level[] = [PARENT_LEVEL];
  * A remainder that opens with a combinator or names the parent (`> .c`, `&.c`) means
  * nothing without it, so it keeps the parent as `&` ({@link PARENT_LEVEL}) — and, where
  * `&` is not its parent (the subject nests deeper) or cannot spell it (`&-c`), its full
- * composed path.
+ * composed path. So does every extender of the WHOLE selector of a deeper subject,
+ * whose remainder would land under the subject's parent, not its own.
  */
 export function relativizeExtender(inst: PlanInstruction, subject: PlanSubject, whole: boolean): PlanInstruction {
   const drop = Math.min(sharedPrefixLen(subject.path, inst.extenderPath), subject.path.length - 1);
-  if (drop === 0) {
+  if (drop === 0 || (whole && drop < subject.path.length - 1)) {
     return inst;
   }
   if (drop < inst.extenderPath.length) {
@@ -79,7 +77,7 @@ export function relativizeExtender(inst: PlanInstruction, subject: PlanSubject, 
  * An extender of several compounds appended to a nested header, as one `:is()` unit: the
  * header has an implicit `&` before it, so written as it is it would be placed under the
  * parent (`.a { .b { [d], .a .e {} } }` is `.a .b .a .e`), while the flattened header
- * keeps it one unit (`.a .b :is(.a .e)`, `emit.ts` `spliceMember`). One that opens with a
+ * keeps it one unit (`.a .b :is(.a .e)`, `place.ts` `spliceMember`). One that opens with a
  * combinator (`> .r`) is relative to the parent already.
  */
 export function nestedExtenderUnit(b: Branch): Branch {
@@ -98,7 +96,7 @@ export function nestedExtenderUnit(b: Branch): Branch {
 /**
  * The own-local selector list of a nested rule with its implicit `&` written out, so an
  * extender relative to the parent (`& > .c`) is placed against it exactly as flat output
- * places `.p > .c` against `.p` (`emit.ts` `spliceMember`). {@link impliedParents} drops it again.
+ * places `.p > .c` against `.p` (`place.ts` `spliceMember`). {@link impliedParents} drops it again.
  */
 export function underParent(ownLocal: Level): Branch[] {
   const out: Branch[] = [];
@@ -123,6 +121,18 @@ export function impliedParents(list: Branch[]): Branch[] {
     }
   }
   return out;
+}
+
+/**
+ * The extenders of `list` that are not one of the rule's `own` branches. A rule an extend
+ * adds its own selector to (`.t:extend(.t)`) already has it, children and all: it keeps it.
+ */
+export function foreignBranches(list: Branch[], own: readonly Branch[]): Branch[] {
+  if (list.length === 0) {
+    return list;
+  }
+  const known = new Set(own.map(branchText));
+  return list.filter(b => !known.has(branchText(b)));
 }
 
 /** `b`'s last compound as a branch of its own. */
@@ -188,7 +198,7 @@ export function sharedContext(b: Branch, k: number, member: Branch, root: boolea
   if (n > k ? narrower(b.segments[k]!.combinator, joined) === undefined : joined !== ' ') {
     return 0;
   }
-  return remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value)) && samePrefix(member, b, k)
+  return samePrefix(member, b, k) && remainderJoins(member, drop, b.segments[k]!.combinator, root || compoundHasAmp(b.segments[0]!.compound.value))
     ? drop
     : 0;
 }
@@ -208,23 +218,59 @@ export function statesContext(b: Branch, k: number, member: Branch, root: boolea
   if (k === 0 || segments.length < 2 || !(root || compoundHasAmp(b.segments[0]!.compound.value)) || !remainderJoins(member, k, c, true)) {
     return false;
   }
-  const context = b.segments.slice(0, k);
-  const unit = { combinator: ' ' as const, compound: { value: [isSimple([mkBranch(context)], false)] } };
-  return segments.some((_, at) => (at === 0 || c === ' ')
-    && (holdsContext(segments, at, context, c) || (k > 1 && c === ' ' && holdsContext(segments, at, [unit], c))));
+  const last = c === ' ' ? segments.length - 2 : 0;
+  for (let at = 0; at <= last; at++) {
+    if (joinsAsNarrowly(c, segments[at + k]) && holdsContext(segments, at, b.segments, k)) {
+      return true;
+    }
+    if (k > 1 && c === ' ' && (at > 0 || segments[0]!.combinator === ' ') && joinsAsNarrowly(c, segments[at + 1]) && holdsUnit(segments[at]!, b, k)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-/** Whether `segments` from `at` on say all `context` does, then join what follows as narrowly as `c`. */
-function holdsContext(segments: readonly SelectorPart[], at: number, context: readonly SelectorPart[], c: Combinator): boolean {
-  const next = segments[at + context.length]?.combinator;
-  return next !== undefined && narrower(c, next) === next && context.every(({ combinator, compound }, i) => {
+const joinsAsNarrowly = (c: Combinator, next: SelectorPart | undefined): boolean =>
+  next !== undefined && narrower(c, next.combinator) === next.combinator;
+
+/**
+ * Whether `segments` from `at` on say all the first `k` of `context` do. This runs for
+ * every place an extender takes, nearly all of which fail on the first simple, so it
+ * builds nothing.
+ */
+function holdsContext(segments: readonly SelectorPart[], at: number, context: readonly SelectorPart[], k: number): boolean {
+  for (let i = 0; i < k; i++) {
+    const { combinator, compound } = context[i]!;
     const own = segments[at + i]!;
     if (own.combinator !== combinator && (at === 0 || i > 0 || combinator !== ' ')) {
       return false;
     }
-    const says = new Set(own.compound.value.map(simpleText));
-    return compound.value.every(simple => says.has(simpleText(simple)));
-  });
+    for (const simple of compound.value) {
+      if (!saysSimple(own.compound.value, simple)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function saysSimple(compound: readonly Simple[], simple: Simple): boolean {
+  for (const own of compound) {
+    if (own.t === 'text' && simple.t === 'text' ? own.text === simple.text : simpleText(own) === simpleText(simple)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether `segment` has the first `k` segments of `b` as one unit, `:is(A)`. */
+function holdsUnit(segment: SelectorPart, b: Branch, k: number): boolean {
+  for (const own of segment.compound.value) {
+    if (own.t === 'is' && own.branches.length === 1 && own.branches[0]!.segments.length === k && samePrefix(own.branches[0]!, b, k)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -236,7 +282,16 @@ function holdsContext(segments: readonly SelectorPart[], at: number, context: re
  * `.a .q .c` is `.p .a :is(.a .q .c)`), so there a descendant join needs the siblings too.
  */
 function remainderJoins(member: Branch, from: number, c: Combinator, oneContext: boolean): boolean {
-  return (c === ' ' && oneContext) || member.segments.slice(from + 1).every(({ combinator }) => c !== '+' && (combinator === '+' || combinator === '~'));
+  if (c === ' ' && oneContext) {
+    return true;
+  }
+  for (let i = from + 1; i < member.segments.length; i++) {
+    const { combinator } = member.segments[i]!;
+    if (c === '+' || (combinator !== '+' && combinator !== '~')) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
