@@ -1,16 +1,16 @@
 {
   "format": 1,
   "harness": "e542b69ede393b0c90021c7c5710e3eab01a86f451fbd7124158f26e3721c0f0",
-  "entries": 896,
+  "entries": 897,
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "08d7ed08a6634de788dfda422e4d59dde1851e6c7eef5772365c8a5db6c5d225",
+      "aggregate": "8118795179dca35a6693df09da4b94d48fdbfc680c4167f98a86c934c81c3281",
       "threw": 103
     },
     {
       "name": "cst",
-      "aggregate": "4d35a89c4d5d9e27cee89e102ab6cc4e05a94a1e9cd258d47eeed2ecaec441ea",
+      "aggregate": "a93da09c18488060e42c27becb4c3baf038c51ca9e9047daea9cd8bfaa321c93",
       "threw": 0
     }
   ],
@@ -2555,6 +2555,10 @@
       "ast": "f3458d59fd59aa35",
       "cst": "1f982c5b6975dedf"
     },
+    "packages/jess/test/fixtures/sourcemap/source-order.less": {
+      "ast": "a7ce398353bb8d03",
+      "cst": "791a8aabac46d1cf"
+    },
     "packages/jess/test/less/fixtures/compat-color/channels.less": {
       "ast": "d9bda439536f9e56",
       "cst": "4d95ab85856c9597"
@@ -3602,5 +3606,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner 2026-11-27: \"[$k] is a variable key in .jess (like JS). In Less, it's less intuitive and [@k] is the literal variable named \\\"k\\\"\" — Less [@k] lookup steps carry the member name k instead of a Lookup node (AST surface only, 12 entries, every one a live [@name]; CST unchanged)"
+  "authority": "no entry moved (0/896 shared entries, AST and CST); one corpus entry added, the new fixture packages/jess/test/fixtures/sourcemap/source-order.less"
 }
