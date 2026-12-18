@@ -597,6 +597,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   - **trigger A** — a rule (top-level included) one of whose at-rule blocks holds an
     extend, in its own scope, that reaches the rule's declarations written in that
     block (§8). Always `'collapse'`: only the flat writer's bubbled block carries it.
+    Where only the deferred fold learns of that extend, the walk has written the rule with
+    its children nested in it, so an exact extender splits off there too (§7b).
   A flatten whose subject STILL HAS surviving nested children RE-NESTS the corrected
   subtree under its hoisted header (`emit.ts` `'renest'` mode) rather than composing
   the children flat (`'collapse'`, which cascades to descendants). A trigger-P/X
@@ -605,11 +607,34 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a { .b, .c { e } }` + `.d:extend(.a .b e)` as `.a { :is(.a .b, .a .c) e, .d {…} }`,
   which needs two `.a` ancestors. An at-rule it rises out of is not a rule block but
   goes with it: `.a { @media q { .b, .c { e {…} } } }` emits `@media q { … }` beside
-  `.a` (`serialize.ts` `HoistEntry.wrappers`). An exact extender of a re-nested rule splits
+  `.a`. An exact extender of a re-nested rule splits
   off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
+
+**A raised rule is written at its source position (ledger C10).** The rule blocks it rises
+out of close before it, with the at-rules between written again around it, and open again
+for what follows it, so a declaration never moves across another block:
+`.nav { .item { color: red; } .active { color: blue; } } .tab:extend(.nav .item) {}` gives
+`.nav .item, .tab { color: red; } .nav { .active { color: blue; } }`, and an element with both
+classes is blue, as in flat output. A block with nothing in it on one side of the rule is not
+written on that side. The walk writes it so where the plan is known (`serialize.ts`
+`riseOut`, which a name-building `&` uses too), and the deferred fold where it is not
+(`extend/rebuild.ts`). Each anonymous `@layer` block is a layer of its own (CSS Cascade 5
+§6.4.2), so it cannot close and open again: in a sheet with extends it is written once, outside
+the rules it is in, with those opened inside it: `.a { @layer { .b {…} .c {…} } }` with
+`.t:extend(.a .b)` gives `@layer { .a .b, .t {…} .a { .c {…} } }`.
+A rule an enclosing one has risen out of is closed there, so it is not opened inside the
+`@layer`, but a rule raised in it still counts it among the levels it rises. A name built
+with `&` in a raised rule is composed against every parent it is written in, as outside an
+extend: `.card { .btn { &-icon {…} } }` with `.link:extend(.card .btn all)` writes
+`.card .btn-icon {…}`.
+
+Known cost: every block around a raised rule is written again, so output grows with depth
+where raised rules alternate with siblings: 200 of them 12 levels deep take a sheet from
+34.5 KB to 106.6 KB. The remedy, if a real sheet needs it, is to reopen only where what
+follows may tie the raised rule, the test `tiesChild` makes for splits (§7b).
 
 **A placed target is written as a written one (ledger X22, Claude's decision under owner
 delegation 2026-10-29).** A rule a mixin call, a detached-ruleset call, an `@if`/`@else` or
@@ -623,10 +648,10 @@ result, so where a rule came from cannot change it; the source gives the author 
 tell the two apart; a dropped extender changes what the CSS matches in one output mode
 only; and the static target already flattens to the same shape. The placed rule's plan is
 known only once the deferred fold has re-solved, so the fold restructures the output the
-one walk wrote, evaluating nothing (§1a): the walk reserves, in each hoist queue the rule
-could rise through, the chunk where it lands, and records its block's extent and its
-declarations' chunk ranges; the fold moves and copies those chunks and rebuilds the output
-once, source-map positions carried (`extend/dynamic.ts`). A rule of a `(reference)` sheet
+one walk wrote, evaluating nothing (§1a): the walk records the extents of the rule's block
+and of the blocks around it, and its declarations' chunk ranges; the fold writes the output
+again once, closing and opening those blocks around the rule and copying the declarations,
+source-map positions carried (`extend/dynamic.ts`, `extend/rebuild.ts`). A rule of a `(reference)` sheet
 imported in a rule is written as a reserved block and goes when nothing reveals it; a rule
 under one an extender reveals is written under the extender (`.wrap { @import (reference)
 "t.less"; } .x:extend(.wrap .sm all) {}` with `.sm { b: 2; .in { c: 3; } }` gives
@@ -664,10 +689,18 @@ at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`): `.a { .b { y: 1; .
 block, which has no child rules there: `.a .b, .q { y: 1; }`.
 
 The split follows the target's block. Where a child rule may have the extender's
-specificity, which of the two is written last decides, so the declarations written before
-the target's first child rule go ahead of its block, as flat output has them before that
-child (`solve.ts` `tiesChild`): `.btn { color: red; .icon { color: blue; &:extend(.btn); } }`
-gives `.btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }`. The writer
+specificity, which of the two is written last decides (`solve.ts` `tiesChild`), so the
+declarations a child rule follows are written for the split before that child, as flat output
+has them. Those before the first child rule go ahead of the block, which stays whole:
+`.btn { color: red; .icon { color: blue; &:extend(.btn); } }`
+gives `.btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }`. For later ones
+the block closes before the child and opens again, as around a raised rule (§7a):
+`.link:extend(.btn) {} .btn { &:hover { a: 1; } color: red; .icon { color: blue; &:extend(.link); } }`
+gives `.btn { &:hover { a: 1; } color: red; } .link { color: red; } .btn .icon { color: red; }
+.btn { .icon { color: blue; } }`. Where no child rule may tie, the block is cut only where a
+rule raised out of it closes it anyway. A split stands in the blocks and at-rules its rule
+stands in, whatever child it precedes: the at-rules in the rule itself hold the split's
+declarations only where they held the rule's. The writer
 records what each such block holds, and every split is copied from that once the walk is
 done (`extend/dynamic.ts` `splitOff`), so nothing is evaluated twice.
 
@@ -760,7 +793,7 @@ context the rule's body walks under (`serialize.ts` `Emit.extendedContexts`,
 rule open on the recorder's path, which the deferred fold rewrites with the rule's own
 (`recordDynExtendSlot`), so a rule a mixin call places gets it too. A rule nested output
 hoists for an extend composes its body against the context it was written under
-(`HoistEntry.source`, `emitHoisted`), so its bubbled at-rule keeps the rule's
+(`emitHoisted`), so its bubbled at-rule keeps the rule's
 ancestors (`.a { .b { @media print {…} } }` → `@media print { .a .b, .q {…} }`). An
 extend in a sibling at-rule's scope does not reach it.
 
