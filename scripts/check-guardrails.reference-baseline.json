@@ -279,12 +279,10 @@
     "A MEDIA query is instead DESUGARED into a `@media <query>` wrapper (restoring Less 4.x; less grammar `ImportStatement`), so it does not throw."
   ],
   "packages/syntax/less/less-parser/test/ast-grammar.test.ts": [
-    "lessc 4.x folds this to `-1px`, so the old answer was also a byte divergence from the oracle.",
-    "Terms juxtaposed with no connective (`@{media} screen`, two glued interpolations) and a `{}` block inside a group are that grammar's — a query that matches nothing is `not all`, never a syntax error — so each parses as a typed query list, as in css and lessc 4.9.1, and a compile-time import wraps itself in `@media`."
+    "lessc 4.x folds this to `-1px`, so the old answer was also a byte divergence from the oracle."
   ],
   "packages/syntax/less/less-parser/test/public-parse.test.ts": [
     "The same target with a media postlude is a legacy `@import` carrying a media query: it desugars to a `@media screen` wrapper around the compile- time StyleImport (owner 2026-09-02), matching Less 4.x, not rejected.",
-    "The tail is the CSS base's media query list, whose terms may stand side by side with no connective, so an interpolation beside a type is one list, as in css and lessc 4.9.1.",
     "Owner 2026-09-02: the legacy `@import` form wraps the postlude-free StyleImport in `@media <query>`, matching Less 4.x.",
     "A media type and a group side by side are one media query list, as in css and lessc 4.9.1.",
     "lessc 4.x rejects whitespace inside the variable name of a statement call too."
