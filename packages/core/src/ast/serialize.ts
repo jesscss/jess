@@ -250,8 +250,6 @@ import {
   CUSTOM_PROPERTY,
   DECLARATION,
   dynamicPathAt,
-  enclosingExtents,
-  innermostOpenRule,
   isUnmatched,
   mayBeTarget,
   mayRevealPlaceholder,
@@ -259,7 +257,11 @@ import {
   ownSharesAtom,
   nestedSubjectParent,
   noteUnmatched,
-  moveAtRule,
+  blocksToClose,
+  closeAtRule,
+  closedAbove,
+  extentOf,
+  extentsAt,
   openAtRule,
   openDynamicPath,
   PATH_ROOT_GUARD,
@@ -269,14 +271,13 @@ import {
   recordDynamicInstruction,
   recordLeaf,
   recordRisen,
-  reopenAround,
-  reserveLanding,
   resolveDynamicExtends,
   restructureNestedSlots,
   splitsOff,
   visibleHeaderCore
 } from './extend/dynamic.js';
-import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding, NestedWriter, OpenRule } from './extend/dynamic.js'; // [extend/selector-interp]
+import type { DynamicExtendState, DynExtendSlot } from './extend/dynamic.js'; // [extend/selector-interp]
+import type { BlockExtent, NestedWriter } from './extend/rebuild.js';
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
 import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
@@ -10992,7 +10993,7 @@ interface Emit extends Lane {
    * block dedup). ONE preallocated record, mutated per block flush (no per-block
    * allocation); its seed `parentKey: null` matches nothing (merge needs pk !== null).
    */
-  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean };
+  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
 
   /**
    * Emit-once registry of loaded module identities, filled as each import or
@@ -11180,7 +11181,7 @@ function scratchEmit(e: Lane): Emit {
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false,
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
@@ -11359,36 +11360,34 @@ function declEnd(e: Emit): string {
 /**
  * Emit a block-closing brace. Pretty: `idt` + `}\n`. Compress: DROP the trailing
  * `;` of the block's last declaration (blank its chunk in place — never splice, so
- * pending async chunk indices stay valid), note whether it did on `lb` (so an
- * adjacent-merge reopen can restore the separator), then a bare `}`.
+ * pending async chunk indices stay valid), then a bare `}`. Returns that chunk, for
+ * what opens the block again to restore the separator, or -1.
  */
-function emitBlockClose(e: Emit, idt: string, lb?: Emit['lastBlock']): void {
-  if (e.compress === true) {
-    const c = e.chunks;
-    let k = c.length - 1;
-    while (k >= 0 && c[k] === '') {
-      k--;
+function emitBlockClose(e: Emit, idt: string): number {
+  if (e.compress !== true) {
+    if (idt) {
+      put(e, idt);
     }
-    let dropped = false;
+    put(e, '}\n');
+    return -1;
+  }
+  const c = e.chunks;
+  let k = c.length - 1;
+  while (k >= 0 && c[k] === '') {
+    k--;
+  }
 
-    /*
-     * [compress] a custom property keeps its `;` — its value is an opaque token
-     * stream and dropping the terminator lets it absorb trailing bytes.
-     */
-    if (k >= 0 && c[k] === ';' && e.lastDeclCustom !== true) {
-      c[k] = '';
-      dropped = true;
-    }
-    if (lb) {
-      lb.droppedSemi = dropped;
-    }
-    put(e, '}');
-    return;
+  /*
+   * [compress] a custom property keeps its `;` — its value is an opaque token
+   * stream and dropping the terminator lets it absorb trailing bytes.
+   */
+  if (c[k] === ';' && e.lastDeclCustom !== true) {
+    c[k] = '';
+  } else {
+    k = -1;
   }
-  if (idt) {
-    put(e, idt);
-  }
-  put(e, '}\n');
+  put(e, '}');
+  return k;
 }
 
 /**
@@ -14267,7 +14266,7 @@ function createRenderSession(
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false, // [extend]
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
@@ -15445,10 +15444,9 @@ function recordDynExtendSlot(e: Emit, rule: Ruleset, frame: Frame, emitted: stri
     blockEnd: e.chunks.length,
     nested: false,
     mark: -1,
-    body: -1,
     leaves: undefined,
-    enclosing: null,
-    landing: null,
+    within: null,
+    tracked: false,
     walked: undefined,
     part: false,
     first: -1
@@ -15461,12 +15459,13 @@ function recordDynExtendSlot(e: Emit, rule: Ruleset, frame: Frame, emitted: stri
  * plan splits an extender off it. The deferred rewrite
  * recomposes it from the re-solved own-local `nestedPlan` header, and restructures it
  * ({@link restructureNestedSlots}) from the blocks `block` is written in. */
-function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, part: boolean): void {
+function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, part: boolean, within: BlockExtent[] | null): void {
   const dyn = e.dynamicExtend;
   if (!block.slot || block.headerChunk < 0 || (dyn === null && !splitsOff(block.plan))) {
     return;
   }
   const emitted = block.own!;
+  const reserved = e.referenceImportDepth > 0 || isUnmatched(emitted, e.s.placeholderLists);
   (dyn === null ? e.splitSlots ??= [] : dyn.slots).push({
     rule: block.rule!,
     token: dyn === null ? undefined : innermostExtendPlacement(block.frame, e),
@@ -15475,14 +15474,13 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, 
     hoistMode: e.hoistMode,
     emitted,
     hiddenRef: e.referenceImportDepth > 0,
-    reserved: e.referenceImportDepth > 0 || isUnmatched(emitted, e.s.placeholderLists),
+    reserved,
     blockEnd,
     nested: true,
     mark: block.mark,
-    body: block.body,
     leaves: block.leaves,
-    enclosing: dyn === null || block.landing === null ? null : enclosingExtents(e.openBlocks!, e.openCount),
-    landing: block.landing,
+    within,
+    tracked: block.tracked,
     walked: block.plan,
     part,
     first: block.first
@@ -15615,8 +15613,7 @@ const nestedWriter = (e: Emit): NestedWriter => ({
   indent: e.compress === true ? '' : INDENT,
   open: blockOpen(e),
   selectors: (own, idt) => composeSelectorHeader(e, own, idt, null),
-  atRule: (name, prelude) => atRuleHead(e, name, prelude),
-  close: idt => (e.compress === true ? '}' : `${idt}}\n`)
+  close: e.compress === true ? '}' : '}\n'
 });
 
 /**
@@ -15727,14 +15724,25 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * block's (ledger J13, O17).
    */
   if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
-    return riseOut(rule, frame, e, at.important, source);
+    return riseOut(e, Infinity, () => emitHoisted(rule, frame, e, source, at.important));
   }
-  if (nested && at.hoist !== undefined) {
-    const nestedPlan = extendProjection(e)?.nestedPlan.get(rule);
-    if (nestedPlan?.flatten && !reachedViaMixinSplice(frame)) {
+  if (nested) {
+    const raised = extendProjection(e)?.nestedPlan.get(rule);
+
+    /* One already risen is written nested under no rule (`source` null). */
+    if (raised?.flatten && (source !== null || !raised.hoistNested) && !reachedViaMixinSplice(frame)) {
       recordAstExtendProfile?.('astExtend.emit.nestedHoistPlacements');
-      at.hoist.push({ rule, frame, bubble: nestedPlan.hoistBubble ?? 1, wrappers: null, source, within: innermostOpenRule(e.dynamicExtend), landing: null });
-      return;
+      return riseOut(e, raised.hoistBubble ?? 1, () => {
+        if (!raised.hoistNested) {
+          return emitHoisted(rule, frame, e, source, at.important);
+        }
+
+        /* Written nested where it lands, under no rule. */
+        const landing = nestedPlacement(null, frame);
+        landing.important = at.important;
+        landing.risenFrom = source;
+        return expandRule(rule, frame, landing, e);
+      });
     }
   }
 
@@ -15746,7 +15754,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
-          return emitTransparentShells(shells, { parent: source, selector: rule.selector, frame, transparent: (source === null || source.transparent) && isLoneAmpersandList(rule.selector) }, frame, e, at.important);
+          return emitTransparentShells(shells, headerSource(rule, rule.selector, frame, at), frame, e, at.important);
         }
 
         /*
@@ -16557,8 +16565,10 @@ interface Placement {
    * above are moot when nested; the nested fields below are moot when collapsed.
    */
   readonly nested: boolean;
-  readonly hoist: HoistEntry[] | undefined;
   readonly source: NestedHeaderSource | null;
+
+  /** For a raised rule, written nested under no rule (`source` null): the header it was written under, which a name built on it is composed against. */
+  readonly risenFrom: NestedHeaderSource | null;
   readonly sharedLeaves: NestedLeafBuffer | undefined;
   readonly owner: object | undefined;
 }
@@ -16593,8 +16603,8 @@ function makePlacement(
     expandBubbledSelectorList: false,
     bodyTrivia: undefined,
     nested: false,
-    hoist: undefined,
     source: null,
+    risenFrom: null,
     sharedLeaves: undefined,
     owner: undefined
   };
@@ -16606,9 +16616,8 @@ function makePlacement(
  * loop iteration), a control-flow branch or an imported sheet. It writes where
  * `at` writes, under its own comment replay (`bodyTrivia`), and is not a
  * bubbled selector list. In the nested projection a callable's leaves join
- * `inline`, the leaf buffer of the walk the statement is in, and its rules rise
- * into that walk's hoist queue as the rules written there do (ledger X22); a body
- * given no `inline` writes into a leaf buffer of its own.
+ * `inline`, the leaf buffer of the walk the statement is in; a body given no
+ * `inline` writes into a leaf buffer of its own.
  */
 function splicePlacement(
   at: Placement,
@@ -16626,7 +16635,6 @@ function splicePlacement(
   body.lambdaBody = at.lambdaBody;
   body.bodyTrivia = bodyTrivia;
   body.nested = at.nested;
-  body.hoist = at.hoist;
   body.source = at.source;
   body.sharedLeaves = inline;
   return body;
@@ -16683,7 +16691,7 @@ function nestedPlacement(source: NestedHeaderSource | null, propertyScope: Frame
  * `composed`/`ancestor`/`group`/`flush`/`partition` state. The NESTED projection
  * (`nested === true`) owns authored selector headers, nesting indentation,
  * adjacent-block coalescing and the extend-driven hoist projection via the
- * `buf`/`sharedLeaves`/`source`/`placement`/`hoist` state. The two never both run
+ * `buf`/`sharedLeaves`/`source`/`placement` state. The two never both run
  * in one render.
  */
 const MOOT_LEAVES: Leaf[] = [];
@@ -16694,7 +16702,7 @@ const NOOP_TRAILING_TRIVIA = (): void => {};
 function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const {
     composed, group, flush, partition, within, important: imp, propertyScope,
-    applyExpansion, lambdaBody, nested, hoist, source, sharedLeaves, owner
+    applyExpansion, lambdaBody, nested, source, sharedLeaves, owner
   } = at;
   let bodyTrivia = at.bodyTrivia;
 
@@ -16985,7 +16993,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            const emitted = endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, e, null, source, hoist));
+            const emitted = endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, e, null, source));
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
@@ -19389,7 +19397,7 @@ function flushBlock(
     for (const comment of trailingBlockComments) {
       putBlockComment(e, bodyIndent(e), comment);
     }
-    emitBlockClose(e, idt, lb);
+    lb.droppedSemi = emitBlockClose(e, idt) >= 0;
     if (splitBlock !== undefined) {
       splitBlock.end = e.chunks.length;
     }
@@ -22226,8 +22234,7 @@ function expandAtRuleBlock(
   frame: Frame,
   e: Emit,
   ctx: string[] | null = null,
-  nestedSource?: NestedHeaderSource | null,
-  nestedHoist?: HoistEntry[]
+  nestedSource?: NestedHeaderSource | null
 ): MaybePromise<void> {
   /*
    * The prelude resolves BEFORE any byte is written, so the rewind marks below
@@ -22243,9 +22250,21 @@ function expandAtRuleBlock(
     const bodyFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules), null);
     bodyFrame.outputOf = node;
     bodyFrame.outputPrelude = prelude;
-    return inAtRuleScope(node, e, () => nestedSource === undefined
-      ? writeCollapsedAtRuleBlock(node, frame, bodyFrame, e, ctx, prelude)
-      : writeNestedAtRuleBlock(node, frame, bodyFrame, e, nestedSource, prelude, nestedHoist), bodyFrame);
+    return inAtRuleScope(node, e, () => {
+      if (nestedSource === undefined) {
+        return writeCollapsedAtRuleBlock(node, frame, bodyFrame, e, ctx, prelude);
+      }
+      const body = nestedPlacement(nestedSource, bodyFrame);
+      body.owner = node;
+      const write = (): MaybePromise<void> => mapMaybe(
+        activateBodyDependencies(node.rules, bodyFrame, e),
+        () => walkBody(node.rules, bodyFrame, body, e)
+      );
+      const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e.openBlocks ?? [], e.openCount, Infinity).filter(block => block.rule !== null) : [];
+      return rules.length === 0
+        ? nestedAtRuleShell(node, prelude, e, write)
+        : riseOut(e, Infinity, () => nestedAtRuleShell(node, prelude, e, () => insideRules(rules, 0, e, write)));
+    }, bodyFrame);
   }));
 }
 
@@ -23109,49 +23128,6 @@ interface NestedLeafBuffer {
 }
 
 /**
- * [extend] A rule deferred to an enclosing block's hoist queue (an extend match that
- * crosses the `&`). `bubble` is the PER-BOUNDARY hoist distance (`NestedRulePlan.
- * hoistBubble`): the number of enclosing blocks the rule must rise out of. `1` (the
- * classic single-level trigger-P/X hoist) emits at the immediate parent's level; `k > 1`
- * re-hoists the entry up the ancestor chain (decrementing each level) until it lands
- * `k` blocks up, so a match that crosses `k` nesting boundaries clears exactly those.
- */
-/**
- * A {@link HoistEntry.bubble} that rises out of every rule block: a small integer, so
- * every entry's `bubble` stays one in-object Smi field (an `Infinity` here was the first
- * non-Smi stored in it and boxed every later entry's as a heap number).
- */
-const HOIST_TO_ROOT = 0x3FFFFFFF;
-
-interface HoistEntry {
-  rule: Ruleset;
-  frame: Frame;
-  bubble: number;
-
-  /** The context the rule was written under, which its flattened body composes against ({@link emitHoisted}). */
-  source: NestedHeaderSource | null;
-
-  /**
-   * The at-rules the entry has risen out of, outermost first, or null. An at-rule is
-   * not a rule block (it does not count toward `bubble`), but the rule still belongs
-   * inside it, so it is re-opened around the rule where the rule lands
-   * (`.a { @media q { .b { e } } }` hoists `e` as `@media q { … }` beside `.a`).
-   */
-  wrappers: HoistWrapper[] | null;
-
-  /** The rule it was written in, as the recorder had it open; null with nothing to record. */
-  within: OpenRule | null;
-
-  /** A rule the fold may move out, or split an extender off, reserves where that lands ({@link NestedLanding}); null for a rule hoisted now. */
-  landing: NestedLanding | null;
-}
-
-interface HoistWrapper {
-  node: AtRuleBlock;
-  prelude: string;
-}
-
-/**
  * [nesting] A block the nested writer has open ({@link Emit.openBlocks}): what it takes
  * to close it where a rule rises out of it ({@link riseOut}) and to open it again after,
  * a part of its own. `mark`, `markPos`, `headerChunk`, `body` and `split` are the
@@ -23159,6 +23135,9 @@ interface HoistWrapper {
  * allocates nothing once the deepest nesting has been reached.
  */
 interface OpenBlock {
+  /** Its place in the pool: how many blocks it is written in. */
+  readonly index: number;
+
   /** The at-rule the block is the body of, its header `name prelude`; null for a rule, whose header is `own`. */
   atRule: AtRuleBlock | null;
   prelude: string;
@@ -23176,7 +23155,7 @@ interface OpenBlock {
   mark: number;
   markPos: number;
 
-  /** The first chunk of its first part. */
+  /** The first chunk of its first part; -1 when that was dropped and none was written since. */
   first: number;
 
   /** The header's chunk; -1 where the part continues a block written before it (adjacent merge). */
@@ -23187,11 +23166,17 @@ interface OpenBlock {
   leaves: number[] | null | undefined;
   opened: number;
 
+  /** A rule that rises out of it is being written: the block is closed, to be opened again after. */
+  closed: boolean;
+
+  /** For a rule opened again in an anonymous `@layer` ({@link insideRules}): how many closed rules it stands directly inside, which are not opened there. */
+  above: number;
+
   /** The plan the block is written under. */
   plan: NestedRulePlan | undefined;
 
-  /** [extend/dynamic] Where the block lands if the deferred fold moves it out of the blocks it is written in. */
-  landing: NestedLanding | null;
+  /** The deferred fold may move it, split an extender off it or drop it ({@link DynExtendSlot.within}). */
+  tracked: boolean;
 
   /** [extend/dynamic] The block's extent, kept once a rule the fold may move is written in it. */
   extent: BlockExtent | null;
@@ -23215,7 +23200,7 @@ function openBlock(
   const pool = e.openBlocks ??= [];
   let block = pool[e.openCount];
   if (block === undefined) {
-    block = { atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, plan: undefined, landing: null, extent: null };
+    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, above: 0, plan: undefined, tracked: false, extent: null };
     pool.push(block);
   } else {
     block.atRule = atRule;
@@ -23234,8 +23219,10 @@ function openBlock(
     block.body = e.chunks.length;
     block.leaves = undefined;
     block.opened = -1;
+    block.closed = false;
+    block.above = 0;
     block.plan = undefined;
-    block.landing = null;
+    block.tracked = false;
     block.extent = null;
   }
   e.openCount++;
@@ -23245,6 +23232,9 @@ function openBlock(
 /** Drop the current part of `block`, which wrote nothing: its header and `{`. */
 function dropBlockPart(block: OpenBlock, e: Emit): void {
   e.chunks.length = block.mark;
+  if (block.first === block.mark) {
+    block.first = -1;
+  }
   if (e.positions) {
     e.positions.length = block.markPos;
   }
@@ -23272,6 +23262,9 @@ function atRuleHead(e: Lane, name: string, prelude: string): string {
 function reopenBlock(block: OpenBlock, e: Emit): void {
   const idt = blockIndent(e);
   block.idt = idt;
+  if (block.first < 0) {
+    block.first = e.chunks.length;
+  }
   block.mark = e.chunks.length;
   block.markPos = e.positions ? e.positions.length : 0;
   if (idt) {
@@ -23288,53 +23281,51 @@ function reopenBlock(block: OpenBlock, e: Emit): void {
   }
   put(e, blockOpen(e));
   block.body = e.chunks.length;
-  moveAtRule(block, null);
+  block.extent = null;
+  if (block.opened >= 0) {
+    openAtRule(block, block);
+  }
 }
 
 /**
- * [nesting] Write `rule`, whose `&` builds a name ({@link selectorBuildsName}), flattened
- * where it stands: it rises out of every open rule block, inside the at-rules it is in,
- * and those blocks are closed before it and opened again after it, so whatever follows
- * it in them still follows it, as in the collapsed output (`.b { a: 1; &__e { c: 2 } d:
- * 3 }` → `.b { a: 1; } .b__e { c: 2; } .b { d: 3; }`). A part left with nothing in it
- * is dropped; when the rule writes nothing, the blocks stay whole.
+ * [nesting] Write a rule where it stands, outside the `bubble` innermost rule blocks
+ * open around it and inside the at-rules it is in: one whose `&` builds a name
+ * ({@link selectorBuildsName}), or an extend target whose match crosses the `&`
+ * (EXTEND-SEMANTICS §7a). Those blocks are closed before it and opened again after it, so
+ * whatever follows it in them still follows it, as in the collapsed output (`.b { a: 1;
+ * &__e { c: 2 } d: 3 }` → `.b { a: 1; } .b__e { c: 2; } .b { d: 3; }`, ledger C10). A part
+ * left with nothing in it is dropped; when the rule writes nothing, the blocks stay whole.
  */
-function riseOut(rule: Ruleset, frame: Frame, e: Emit, imp: boolean, source: NestedHeaderSource): MaybePromise<void> {
-  const open = e.openBlocks;
-  const count = e.openCount;
-  let first = 0;
-  while (open !== null && first < count && open[first]!.rule === null) {
-    first++;
-  }
-  if (open === null || first === count) {
-    return emitHoisted(rule, frame, e, source, imp);
+function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): MaybePromise<void> {
+  const blocks = blocksToClose(e.openBlocks ?? [], e.openCount, bubble);
+  if (blocks.length === 0) {
+    const from = e.chunks.length;
+    return mapMaybe(write(), () => recordRisen(e.openBlocks, e.openCount, e.openCount, from, e.chunks.length));
   }
   const depth = e.depth;
-  let top = count;
-  while (top > first && e.chunks.length === open[top - 1]!.body && open[top - 1]!.headerChunk >= 0) {
-    dropBlockPart(open[--top]!, e);
+  let top = blocks.length;
+  while (top > 0 && e.chunks.length === blocks[top - 1]!.body && blocks[top - 1]!.headerChunk >= 0) {
+    dropBlockPart(blocks[--top]!, e);
   }
 
-  /* [compress] The `;` a close drops from the last declaration, put back if the blocks stay whole. */
+  /* [compress] The `;` the first close drops, put back if the blocks stay whole. */
   let semi = -1;
-  if (e.compress === true) {
-    semi = e.chunks.length - 1;
-    while (semi >= 0 && e.chunks[semi] === '') {
-      semi--;
-    }
-    semi = semi >= 0 && e.chunks[semi] === ';' ? semi : -1;
-  }
   const closesFrom = e.chunks.length;
   const posFrom = e.positions ? e.positions.length : 0;
   const ends: number[] = [];
-  for (let i = top - 1; i >= first; i--) {
-    emitBlockClose(e, open[i]!.idt);
-    ends.push(e.chunks.length);
+  const extents: Array<BlockExtent[] | null> = [];
+  for (let i = top - 1; i >= 0; i--) {
+    semi = Math.max(semi, emitBlockClose(e, blocks[i]!.idt));
+    ends[i] = e.chunks.length;
+    extents[i] = extentsAt(blocks[i]!, e.chunks.length, e);
   }
   const closed = e.chunks.length;
-  e.depth = open[first]!.depth;
-  return mapMaybe(insideAtRules(open, first + 1, count, e, () => emitHoisted(rule, frame, e, source, imp)), () => {
-    let from = first;
+  e.depth = blocks[0]!.depth;
+  for (const block of blocks) {
+    block.closed = true;
+  }
+  return mapMaybe(insideAtRules(blocks, 1, e, write), () => {
+    let from = 0;
     if (e.chunks.length === closed) {
       e.chunks.length = closesFrom;
       if (e.positions) {
@@ -23344,92 +23335,100 @@ function riseOut(rule: Ruleset, frame: Frame, e: Emit, imp: boolean, source: Nes
         e.chunks[semi] = ';';
       }
       from = top;
-    } else {
-      for (let i = top - 1; i >= first; i--) {
-        const block = open[i]!;
-        const end = ends[top - 1 - i]!;
-        if (block.split !== null) {
-          block.split.end = end;
-        }
-        recordNestedDynExtendSlot(e, block, end, true);
+    }
+    for (const block of blocks) {
+      block.closed = false;
+    }
+    for (let i = blocks.length - 1; i >= from; i--) {
+      const block = blocks[i]!;
+      closeAtRule(block, ends[i] ?? block.body);
+      if (i < top) {
+        endPart(block, ends[i]!, true, e, extents[i]);
       }
     }
-    for (let i = from; i < count; i++) {
-      e.depth = open[i]!.depth;
-      reopenBlock(open[i]!, e);
+    recordRisen(e.openBlocks, blocks[0]!.index, e.openCount, closed, e.chunks.length);
+    for (let i = from; i < blocks.length; i++) {
+      e.depth = blocks[i]!.depth;
+      reopenBlock(blocks[i]!, e);
     }
     e.depth = depth;
   });
 }
 
-/** Write `body` inside the at-rules of `open` from `index` to `count`, each dropped when it holds nothing. */
-function insideAtRules(open: OpenBlock[], index: number, count: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
-  while (index < count && open[index]!.atRule === null) {
+/** Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds nothing. */
+function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
+  while (index < blocks.length && blocks[index]!.atRule === null) {
     index++;
   }
-  if (index === count) {
+  if (index === blocks.length) {
     return body();
   }
-  const mark = e.chunks.length;
-  const markPos = e.positions ? e.positions.length : 0;
-  const idt = blockIndent(e);
-  if (idt) {
-    put(e, idt);
+  const { atRule, prelude } = blocks[index]!;
+  return nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body));
+}
+
+/**
+ * Whether `node` is an anonymous `@layer` an extend may raise a rule out of. Each one
+ * written is a layer of its own (CSS Cascade 5 §6.4.2), so it cannot be closed and opened
+ * again around the rule: it is written outside the rules it is in, with those inside it
+ * ({@link insideRules}), which means the same.
+ */
+function splitsAnonymousLayer(node: AtRuleBlock, prelude: string, e: Emit): boolean {
+  return prelude === '' && node.name.toLowerCase() === '@layer'
+    && (e.extends !== null || (e.dynamicExtend !== null && e.dynamicExtend.targetAtoms.size > 0));
+}
+
+/** Write `body` inside the rules of the closed blocks `rules` from `index`, each opened again as a block of its own and dropped when it holds nothing. */
+function insideRules(rules: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
+  if (index === rules.length) {
+    return body();
   }
-  putBlockHeader(open[index]!, idt, e);
-  put(e, blockOpen(e));
-  const after = e.chunks.length;
+  const of = rules[index]!;
+  const block = openBlock(e, null, '', '', of.rule, of.frame, of.own, of.slot, of.split, -1, 0, -1);
+  block.above = closedAbove(e.openBlocks!, rules[index - 1]?.index ?? of.index, of.index);
+  block.plan = of.plan;
+  block.tracked = of.tracked;
+  block.leaves = of.leaves === undefined ? undefined : null;
+  reopenBlock(block, e);
   e.depth++;
-  return mapMaybe(insideAtRules(open, index + 1, count, e, body), () => {
+  return mapMaybe(insideRules(rules, index + 1, e, body), () => {
     e.depth--;
-    if (e.chunks.length === after) {
-      e.chunks.length = mark;
-      if (e.positions) {
-        e.positions.length = markPos;
-      }
+    e.openCount--;
+    if (e.chunks.length === block.body) {
+      dropBlockPart(block, e);
     } else {
-      emitBlockClose(e, idt);
+      emitBlockClose(e, block.idt);
+      endPart(block, e.chunks.length, block.mark !== block.first, e);
     }
   });
 }
 
-/** Emit a hoisted rule where it lands, inside the at-rules it rose out of. */
-function emitHoistEntry(h: HoistEntry, e: Emit, imp: boolean, wrapper = 0): MaybePromise<void> {
-  if (h.landing !== null) {
-    return reserveLanding(h.landing, e.chunks, e.depth, h.wrappers);
+/**
+ * Note that a block, or the `part` of it, closed at chunk `end`: for its pseudo-element
+ * split ({@link SplitBlock}); for its extent, which a rule the deferred fold may move is
+ * written in; and for a rule, as a target slot, and in the block it is written in, which
+ * a rule rising out of both may have closed.
+ */
+function endPart(block: OpenBlock, end: number, part: boolean, e: Emit, within: BlockExtent[] | null = extentsAt(block, end, e)): void {
+  if (block.split !== null) {
+    block.split.end = end;
   }
-  const wrappers = h.wrappers;
-  if (wrappers !== null && wrapper < wrappers.length) {
-    const { node, prelude } = wrappers[wrapper]!;
-    return inAtRuleScope(node, e, () => nestedAtRuleShell(node, prelude, e, () => emitHoistEntry(h, e, imp, wrapper + 1)));
+  if (block.extent !== null) {
+    block.extent.end = end;
+    block.extent.leaves = block.leaves;
   }
-  const dyn = e.dynamicExtend;
-  const write = (): MaybePromise<void> => {
-    if (!extendProjection(e)?.nestedPlan.get(h.rule)?.hoistNested) {
-      return emitHoisted(h.rule, h.frame, e, h.source);
-    }
-
-    /* Written nested where it lands, under no rule. */
-    const landing = nestedPlacement(null, h.frame);
-    landing.important = imp;
-    return expandRule(h.rule, h.frame, landing, e);
-  };
-  return h.within === null ? write() : withDynamicPlacement(dyn!, reopenAround(dyn!, h.within), dyn!.scope, dyn!.boundary, write);
+  recordNestedDynExtendSlot(e, block, end, part, within);
+  const host = block.index > 0 && block.rule !== null ? e.openBlocks![block.index - 1]! : undefined;
+  if (host?.closed === false) {
+    recordLeaf(host, block.mark, end, CHILD_RULE);
+  }
 }
 
 /** Keep what was written from chunk `start` in the open block, while the fold may split that block ({@link OpenBlock.leaves}). */
 function noteLeaf(e: Emit, start: number, kind: number): void {
-  recordLeaf(e.openBlocks?.[e.openCount - 1], start, e.chunks.length, kind);
-}
-
-/** Note where the part of `block` just closed ends: for its pseudo-element split ({@link SplitBlock}), and for its extent, which a rule the deferred fold may move is written in. */
-function closeExtent(block: OpenBlock, e: Emit): void {
-  if (block.split !== null) {
-    block.split.end = e.chunks.length;
-  }
-  if (block.extent !== null) {
-    block.extent.end = e.chunks.length;
-    block.extent.leaves = block.leaves;
+  const block = e.openBlocks?.[e.openCount - 1];
+  if (block?.closed === false) {
+    recordLeaf(block, start, e.chunks.length, kind);
   }
 }
 
@@ -23630,8 +23629,7 @@ function emitTransparentShells(
           dropBlockPart(block, e);
         } else {
           emitBlockClose(e, block.idt);
-          closeExtent(block, e);
-          noteLeaf(e, markChunks, CHILD_RULE);
+          endPart(block, e.chunks.length, false, e);
         }
       };
       const body = nestedPlacement(source, callFrame);
@@ -23658,8 +23656,7 @@ function emitTransparentShells(
  * needs to split or move it ({@link restructureNestedSlots}): its declarations, where an
  * extend can reach it ({@link mayBeTarget}), it is hidden, or a `;` before a block the
  * fold drops may need dropping under compress; and for such a rule, or a recorded one,
- * under a rule block, where it lands if it rises out of each, reserved in the hoist
- * queues it would rise through. It nests under the subject of the rule it
+ * the blocks it is written in. It nests under the subject of the rule it
  * is written in, as a rule written there does (ledger X22); under an opaque level it is
  * no rewritable slot, so no target, and its own extends still record. Returns 1 for a
  * recorded rule of a `(reference)` import, a RESERVED block whose declarations the walk
@@ -23679,6 +23676,7 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
   } else {
     recordWalkTargets(dyn, block.frame!, e);
   }
+  block.tracked = block.slot && (recorded || block.leaves !== undefined);
   const reserved = recorded && e.referenceImportDepth > 0 ? 1 : 0;
   e.reservedRules += reserved;
   return reserved;
@@ -23705,24 +23703,23 @@ function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, 
   );
 }
 
+/** The header the body of `rule`, placed at `at`, is written under: `selector`, its own, in the one around it or, for a raised rule, the one it was written under. */
+function headerSource(rule: Ruleset, selector: SelectorList, frame: Frame, at: Placement): NestedHeaderSource {
+  const parent = at.source ?? at.risenFrom;
+  return { parent, selector, frame, transparent: (parent === null || parent.transparent) && isLoneAmpersandList(rule.selector) };
+}
+
 /**
  * Write `rule` through the authored-nesting projection at `at`, under its extend
  * `plan` (undefined when the rule has none at this placement).
  */
 function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, plan: NestedRulePlan | undefined): MaybePromise<void> {
   const projection = extendProjection(e);
-  if (plan?.flatten && !plan.hoistNested) {
-    /*
-     * Fallback (a top-level rule never flattens; a body-nested one is deferred by
-     * the nested projection's hoist queue). Emit via the flat path with compaction.
-     */
-    return emitHoisted(rule, frame, e, at.source);
-  }
 
   /*
-   * A `hoistNested` rule falls through: it is emitted NESTED here (at the hoist
-   * position), its `plan.header` already carrying the composed cross-`&` sibling
-   * list; children stay literal-nested.
+   * A `hoistNested` rule is written NESTED where it rises to ({@link riseOut}), its
+   * `plan.header` already carrying the composed cross-`&` sibling list; children stay
+   * literal-nested.
    */
   const markChunks = e.chunks.length;
   const markPos = e.positions ? e.positions.length : 0;
@@ -23809,48 +23806,33 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
     }
     const block = openBlock(e, null, '', idt, rule, frame, own, true, splitBlock, markChunks, markPos, headerChunkIndex);
     block.plan = plan;
+    if (reopen) {
+      block.extent = lb.extent;
+    }
     const reserved = trackForFold(e, block, at, depth, recorded);
     const childFrame = activateRuleFrame(rule, frame, e);
-    const childSource: NestedHeaderSource = {
-      parent: at.source,
-      selector: resolved ?? rule.selector,
-      frame,
-      transparent: (at.source === null || at.source.transparent) && isLoneAmpersandList(rule.selector)
-    };
-
-    /*
-     * [extend] children that flatten (extend crossed the `&`) bubble out to this
-     * rule's depth; collect them and emit flat after the block closes. A `@plugin`
-     * in this body registers before its siblings evaluate, as in `flatten`.
-     */
-    const hoist: HoistEntry[] = [];
-    const risesTo = at.hoist ?? ((plan?.rootSplits?.length ?? 0) > 0 ? hoist : undefined);
-    if (risesTo !== undefined && block.slot && (recorded || block.leaves !== undefined)) {
-      block.landing = { at: [], depth: [], wrappers: [] };
-      risesTo.push({ rule, frame, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, within: null, landing: block.landing });
-    }
-    const inner = nestedPlacement(childSource, childFrame);
+    const inner = nestedPlacement(headerSource(rule, resolved ?? rule.selector, frame, at), childFrame);
     inner.important = at.important;
-    inner.hoist = hoist;
     inner.owner = rule;
     e.depth++;
     const finish = (): MaybePromise<void> => {
       e.depth--;
       e.openCount--;
       e.reservedRules -= reserved;
-      if (e.chunks.length === block.body) {
+      if (e.chunks.length === block.body && headerChunkIndex >= 0) {
         /*
          * Nothing emitted in the block, not even a comment (the walk writes the
-         * body's own): drop the header/braces (rewind, ledger O6).
+         * body's own): drop the header/braces (rewind, ledger O6). A block that only
+         * continues the one before it closes that one again.
          */
         dropBlockPart(block, e);
       } else {
-        emitBlockClose(e, block.idt, lb);
-        closeExtent(block, e);
+        lb.droppedSemi = emitBlockClose(e, block.idt) >= 0;
         if (e.positions) {
           e.positions.push({ node: rule, type: rule.type, start: block.mark, end: e.chunks.length, source: srcFile(e) });
         }
         if (rootSibling && !splitsOff(plan)) {
+          lb.extent = extentOf(block);
           lb.parentKey = frame;
           lb.header = header;
           lb.depth = e.depth;
@@ -23861,34 +23843,8 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
          * [extend/dynamic] The surviving nested block's header is a rewritable target
          * slot: the deferred fold overwrites it in place if dynamic extenders fold in.
          */
-        recordNestedDynExtendSlot(e, block, e.chunks.length, block.mark !== markChunks);
+        endPart(block, e.chunks.length, block.mark !== block.first, e);
       }
-      noteLeaf(e, markChunks, CHILD_RULE);
-
-      /*
-       * [extend] hoisted (flattened) children at this rule's depth: a `renest` child
-       * emits NESTED (composed cross-`&` header, children literal); a `collapse` child
-       * emits FLAT. A `bubble > 1` child must rise FURTHER: re-push it (decremented) to
-       * THIS rule's enclosing hoist queue so it keeps bubbling up the ancestor chain,
-       * landing exactly `bubble` blocks above its origin (its stripped header re-nests
-       * under the wrapper ancestors it lands inside). When there is no outer queue (an
-       * outermost block), it lands here — the highest reachable level.
-       */
-      const runHoist = (index: number): MaybePromise<void> => {
-        for (let hoistIndex = index; hoistIndex < hoist.length; hoistIndex++) {
-          const h = hoist[hoistIndex]!;
-          if (h.bubble > 1 && at.hoist) {
-            reserveLanding(h.landing, e.chunks, e.depth, h.wrappers);
-            at.hoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble - 1, wrappers: h.wrappers, source: h.source, within: h.within, landing: h.landing });
-            continue;
-          }
-          const emitted = emitHoistEntry(h, e, at.important);
-          if (isThenable(emitted)) {
-            return emitted.then(() => runHoist(hoistIndex + 1));
-          }
-        }
-      };
-      return runHoist(0);
     };
     const body = (): MaybePromise<void> => mapMaybe(
       activateBodyDependencies(rule.rules, childFrame, e),
@@ -23907,7 +23863,6 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
  */
 function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderSource | null, imp = false): MaybePromise<void> {
   const prev = e.hoistMode;
-  const start = e.chunks.length;
   e.hoistMode = true;
   const parent = source === null ? null : nestedSourceStrings(source, e);
   const flat = makePlacement(parent, MOOT_LEAVES, MOOT_FLUSH, frame);
@@ -23915,7 +23870,6 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
   const emitted = expandRule(rule, frame, flat, e);
   const done = (): void => {
     e.hoistMode = prev;
-    recordRisen(e.openBlocks, e.openCount, start, e.chunks.length);
   };
   if (isThenable(emitted)) {
     return emitted.then(done, (error) => {
@@ -23924,39 +23878,6 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
     });
   }
   done();
-}
-
-/**
- * Write one prelude-resolved at-rule through the authored-nesting projection. A rule
- * in its body that must rise out of the enclosing rule (an extend match crossed that
- * rule's `&`) leaves through `outerHoist`, taking the at-rule with it.
- */
-function writeNestedAtRuleBlock(
-  node: AtRuleBlock,
-  frame: Frame,
-  bodyFrame: Frame,
-  e: Emit,
-  source: NestedHeaderSource | null,
-  prelude: string,
-  outerHoist?: HoistEntry[]
-): MaybePromise<void> {
-  const hoist: HoistEntry[] | undefined = outerHoist === undefined ? undefined : [];
-  const leave = (): void => {
-    if (outerHoist === undefined || hoist === undefined || hoist.length === 0) {
-      return;
-    }
-    const wrapper: HoistWrapper = { node, prelude };
-    for (const h of hoist) {
-      outerHoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble, wrappers: h.wrappers === null ? [wrapper] : [wrapper, ...h.wrappers], source: h.source, within: h.within, landing: h.landing });
-    }
-  };
-  const body = nestedPlacement(source, bodyFrame);
-  body.hoist = hoist;
-  body.owner = node;
-  return nestedAtRuleShell(node, prelude, e, () => mapMaybe(
-    activateBodyDependencies(node.rules, bodyFrame, e),
-    () => mapMaybe(walkBody(node.rules, bodyFrame, body, e), leave)
-  ));
 }
 
 /** `@name prelude { … }` around `body` at the current depth; dropped when the body writes nothing. */
@@ -23976,8 +23897,9 @@ function nestedAtRuleShell(
   put(e, atRuleHead(e, node.name, prelude));
   put(e, blockOpen(e));
   const block = openBlock(e, node, prelude, idt, null, null, null, false, null, markChunks, markPos, headerChunk);
-  if (e.openCount > 1 && !DIRECTIVE_ATRULES.has(node.name.toLowerCase())) {
-    openAtRule(block, e.openBlocks![e.openCount - 2]!);
+  const host = e.openCount > 1 ? e.openBlocks![e.openCount - 2]! : undefined;
+  if (host?.closed === false && !DIRECTIVE_ATRULES.has(node.name.toLowerCase())) {
+    openAtRule(block, host);
   }
   e.depth++;
   const finish = (): void => {
@@ -23986,12 +23908,12 @@ function nestedAtRuleShell(
     if (e.chunks.length === block.body) {
       /* Nothing emitted, not even a comment (the walk writes the body's own). */
       dropBlockPart(block, e);
-      moveAtRule(block, e.chunks.length);
+      closeAtRule(block, e.chunks.length);
       return;
     }
     emitBlockClose(e, block.idt);
-    closeExtent(block, e);
-    moveAtRule(block, e.chunks.length);
+    endPart(block, e.chunks.length, false, e);
+    closeAtRule(block, e.chunks.length);
     if (e.positions) {
       e.positions.push({ node, type: node.type, start: block.mark, end: e.chunks.length, source: srcFile(e) });
     }

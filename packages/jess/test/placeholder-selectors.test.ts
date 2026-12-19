@@ -130,8 +130,7 @@ describe('placeholder selectors', () => {
       }
     }
 
-    // PINNED-DEFECTS-AUDIT DF12: the blanked placeholder leaves `@media print {}`.
-    it.fails('leaves nothing for a placed placeholder an extend names but cannot reach', async () => {
+    it('leaves nothing for a placed placeholder an extend names but cannot reach', async () => {
       const src = '@mixin m { @media print { %ph { a: b; } } }\n@include m;\n@media screen { .x { @extend %ph; } }\n';
       expect(await renderIn(src, false)).toBe('');
     });

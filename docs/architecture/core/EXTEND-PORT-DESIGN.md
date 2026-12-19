@@ -133,12 +133,10 @@ per-boundary placement is now **implemented** (committed, owner-review-gated): `
 the crossed span's `maxBnd` (the deepest ancestor `&` the match reaches); emit's **trigger C** detects the
 multi-segment `all` sub-span crossing that triggers P (single-compound) and X (whole-branch) miss — and
 that dev **silently dropped** in nested mode — and sets `NestedRulePlan.hoistBubble = maxBnd`; the
-serializer's hoist queue **re-hoists** a `bubble > 1` entry up the ancestor chain (decrementing each level)
+serializer closes the `maxBnd` blocks around the rule and opens them again after it (EXTEND-SEMANTICS §7a),
 so it lands exactly `maxBnd` blocks up, with the flat solve's leading wrapper-ancestor segments STRIPPED
 (the enclosing blocks re-supply them). Case G (`.outer { .mid { & .leaf } }` + `.z:extend(.mid .leaf all)`)
-now renders `.outer { :is(.mid .leaf, .z) { … } }` — NO double-compose. No top-level hoist queue is needed:
-a rule bubbling `k` levels from depth `D` lands via the ancestor at depth `D − k`, which drains at root when
-`D − k == 0`.
+now renders `.outer { :is(.mid .leaf, .z) { … } }` — NO double-compose.
 
 **NOTE — the hoist distance is `MAX positive bnd` in the span, not `min`.** The earlier wording above said
 `min positive bnd`; that is imprecise. A contiguous span that includes own-local (`bnd 0`) and reaches an
@@ -146,7 +144,7 @@ outermost ancestor `bnd = maxBnd` must clear ALL `maxBnd` crossed levels — hoi
 crossed ancestor both absorbed into the graft AND standing as a wrapper (a double-compose). For a
 single-boundary crossing (the required Case-G / interior-`&` fixtures) `min == max`, so the distinction only
 bites a match that crosses ≥ 2 nesting levels (a 3+-level nest whose target spans ≥ 2 ancestors); the landed
-code uses `max` and an `extend-nested-boundary` fixture pins the `bubble = 2` re-hoist. This `max` vs
+code uses `max` and an `extend-nested-boundary` fixture pins `bubble = 2`. This `max` vs
 `min`/`always-root` choice is the standing **owner-review point**.
 
 **Text-heuristic retirement (partial).** `classifyMatchBoundary` replaces the *match-span* input the old
@@ -196,7 +194,7 @@ acceptance tests FIRST (red), implement, green, byte-identity on the full extend
   `maxBnd`. LANDED: (a) the FLAT-mode structural fix (a crossing sub-span grafts in place; Case G/F
   red→green; whole corpus — 721 core extend tests + all-less flat — byte-identical); (b) the **NESTED-mode
   per-boundary hoist** — emit trigger C (multi-segment sub-span crossing) → `NestedRulePlan.hoistBubble =
-  maxBnd`, serializer re-hoist queue bubbles the rule `maxBnd` levels with the wrapper-ancestor prefix
+  maxBnd`, serializer writes the rule `maxBnd` levels up with the wrapper-ancestor prefix
   stripped; new `extend-nested-boundary` fixtures cover crossing at 1 level, 2 levels deep (Case G — no
   double-compose), 2 boundaries (`bubble = 2`), interior `&` (Case F), surviving sibling, within, and local;
   flat mode + tree-v1 oracle unchanged. STILL DEFERRED (owner-review-gated): the `max`-vs-`min`/`always-root`

@@ -77,7 +77,7 @@ export interface NestedRulePlan {
    * split-out exact extenders that cannot carry the rule's nested children. */
   splits: string[][];
 
-  /** A child rule may tie with a split ({@link tiesChild}), so the declarations written before the first one go ahead of the block. */
+  /** A child rule may tie with a split ({@link tiesChild}), so the declarations a child rule follows are written for the split before that rule. */
   ahead?: boolean;
 
   /**
@@ -87,21 +87,24 @@ export interface NestedRulePlan {
    */
   rootSplits?: readonly string[][];
 
+  /** {@link ahead}, for the root splits. */
+  rootAhead?: boolean;
+
   /**
    * A cross-`&` flatten whose subject STILL HAS surviving nested rules: instead
    * of collapsing (`flatten`, which composes children flat), the subtree is
-   * RE-NESTED at the hoist position — its `header` carries the composed cross-`&`
+   * RE-NESTED where it rises to — its `header` carries the composed cross-`&`
    * sibling list (the flat solve with `:is()`-compaction) and its children stay
-   * literal-nested. `flatten` is also set so the enclosing block defers it to the
-   * hoist queue; the serializer picks the nested emission when this is true.
+   * literal-nested. `flatten` is also set, so the serializer writes it outside the
+   * blocks it rises out of, nested when this is true.
    */
   hoistNested?: boolean;
 
   /**
    * [&-boundary] Hoist distance: the number of enclosing rule blocks this rule must
    * rise out of before it is emitted. `1` (the default when absent) emits it at its
-   * immediate parent's level; `k > 1` bubbles it up `k` levels via the serializer's
-   * re-hoist queue. A trigger-P/X flatten carries the full flat header, so it rises
+   * immediate parent's level; `k > 1` closes `k` enclosing blocks around it (the
+   * serializer's `riseOut`). A trigger-P/X flatten carries the full flat header, so it rises
    * out of every enclosing rule block. A trigger-C crossing rises `maxBnd` blocks
    * (the deepest ancestor `&` the match reaches), leaving the strictly-outer
    * `bnd > k` ancestors as wrappers; its `header` is the flat solve with those
@@ -1336,12 +1339,12 @@ export function computeExtends(
     (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
 
   /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
-  const splitRisen = (s: PlanSubject): { header: Branch[]; splits: string[][] } => {
-    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, hasSurvivingChild(s) ? reachingOf(s) : [], contribMemo);
+  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; splits: string[][] } => {
+    const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
     return { header, splits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
   };
-  const ahead = (s: PlanSubject): boolean =>
-    tiesChild(s, rawOf(s).length, kid => flatBySubject.get(kid) ?? rawOf(kid), kid => (childrenOf.get(kid) ?? []).filter(c => !isFlattened(c)));
+  const ahead = (s: PlanSubject, splits: readonly Branch[] = flatBySubject.get(s)!.slice(rawOf(s).length)): boolean =>
+    tiesChild(s, splits, kid => flatBySubject.get(kid) ?? rawOf(kid), kid => (childrenOf.get(kid) ?? []).filter(c => !isFlattened(c)));
 
   // ---- per-subject nested header + splits ----
   for (const s of plan.subjects) {
@@ -1388,21 +1391,23 @@ export function computeExtends(
 
       /*
        * RE-NEST: emit the subtree at the hoist position with the composed cross-`&`
-       * header, children stay literal-nested. `flatten` still defers it to the
-       * enclosing block's hoist queue; `hoistNested` picks the nested emission.
+       * header, children stay literal-nested. `flatten` still raises it out of the
+       * enclosing blocks; `hoistNested` picks the nested emission.
        * An exact extender cannot carry the children, so it SPLITS here too (§7b).
+       * The flat writer reads neither for a collapsed rule; the deferred fold does,
+       * since the walk wrote that rule with its children nested in it.
        */
-      const renest = mode === 'renest' ? splitRisen(s) : null;
-      projectionFor(s).nestedPlan.set(s.rule, renest === null
-        ? { flatten: true, header: [], splits: [], hoistBubble }
-        : { flatten: true, hoistNested: true, header: renest.splits.length === 0 ? hoisted : hoistedHeader(renest.header), splits: renest.splits, ahead: renest.splits.length > 0 && ahead(s), hoistBubble });
+      const { header, splits } = splitRisen(s, mode === 'collapse' ? hasChildSubjects(s) : undefined);
+      projectionFor(s).nestedPlan.set(s.rule, {
+        flatten: true, hoistNested: mode === 'renest', header: splits.length === 0 ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
+      });
       continue;
     }
     const cross = crossOf.get(s);
     if (cross !== undefined) {
       /*
        * [&-boundary] PER-BOUNDARY crossing hoist: emit the rule NESTED `bubble` levels
-       * up (the serializer's re-hoist queue rises it out of the crossed blocks), with
+       * up (the serializer closes the crossed blocks around it), with
        * the flat solve's leading wrapper-ancestor segments STRIPPED — the enclosing
        * blocks re-supply that prefix, so the header renders once, not twice. `drop === 0`
        * (the span reaches the outermost ancestor) hoists the whole rule to root with the
@@ -1413,7 +1418,7 @@ export function computeExtends(
       const subPath = cross.drop > 0 ? solved.map(b => dropLeadingSegs(b, cross.drop)) : solved;
       const header = extendedHeaderTexts(s, written(groupedBranches(siblingCompact(subPath, true), atRoot), !atRoot));
       projectionFor(s).nestedPlan.set(s.rule, {
-        flatten: true, hoistNested: true, header, splits: atRoot ? splits : [], rootSplits: atRoot ? NO_ROOT_SPLITS : splits, ahead: atRoot && splits.length > 0 && ahead(s), hoistBubble: cross.bubble
+        flatten: true, hoistNested: true, header, splits: atRoot ? splits : [], rootSplits: atRoot ? NO_ROOT_SPLITS : splits, ahead: atRoot && splits.length > 0 && ahead(s), rootAhead: !atRoot && splits.length > 0 && ahead(s), hoistBubble: cross.bubble
       });
       continue;
     }
@@ -1464,6 +1469,7 @@ export function computeExtends(
       splits: dedupBranchTexts(splits, !asTop).map(t => [t]),
       ahead: splits.length > 0 && ahead(s),
       rootSplits: rootSplits === null ? NO_ROOT_SPLITS : dedupBranchTexts(rootSplits, false).map(t => [t]),
+      rootAhead: rootSplits !== null && rootSplits.length > 0 && ahead(s, rootSplits),
       collapseTransparent: collapsedParent.has(s.rule)
     });
   }
