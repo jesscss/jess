@@ -21,7 +21,7 @@ import { parse as parseLess } from '../../../../syntax/less/less-parser/src/inde
  *   - crossing at 1 level: hoists to root;
  *   - crossing 2 levels deep (Case G): hoists ONE level, preserving the outer wrapper —
  *     it must NOT double-compose that wrapper (`.outer { .outer :is(…) }` was the bug);
- *   - crossing 2 BOUNDARIES (bubble = 2): re-hoists two levels via the serializer queue;
+ *   - crossing 2 BOUNDARIES (bubble = 2): rises out of two levels;
  *   - within-ampersand: the parent carries the extend, the child inherits in place;
  *   - local: substituted in place, no hoist;
  *   - multiple / interior `&`: crosses correctly across a spliced multi-segment parent.
@@ -100,12 +100,12 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     expect(nested(document())).not.toContain('.outer .mid'); // the double-compose regression guard
   });
 
-  it('CROSSING two BOUNDARIES re-hoists two levels, preserving only the un-crossed outermost', () => {
+  it('CROSSING two BOUNDARIES rises out of two levels, preserving only the un-crossed outermost', () => {
     /*
      * `.top { .outer { .mid { & .leaf { … } } } }` composes to `.top .outer .mid .leaf`
      * (origins 3,2,1,0). `.z:extend(.outer .mid .leaf all)` crosses `.outer`+`.mid`(anc)
-     * +`.leaf`(own): maxBnd 2, so the rule re-hoists out of BOTH `.mid` and `.outer`
-     * (bubble 2 through the serializer queue) and re-nests under the un-crossed `.top`.
+     * +`.leaf`(own): maxBnd 2, so the rule rises out of BOTH `.mid` and `.outer`
+     * (bubble 2) and is written under the un-crossed `.top`.
      */
     const document = () => stylesheet([
       rule('.top', [rule('.outer', [rule('.mid', [rule(ampThen('.leaf'), [decl('c', keyword('d'))])])])]),
@@ -154,7 +154,7 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     /*
      * `.outer { .mid { & .leaf {c} ; & .other {e} } }`. `.z:extend(.mid .leaf all)` crosses
      * and hoists `.leaf` up to `.outer`; `.other` (unmatched) stays nested under `.mid`,
-     * so the `.mid` wrapper is preserved for it while the crossing sibling lands beside it.
+     * so the `.mid` wrapper is opened for it after the crossing sibling, at whose place it closes.
      */
     const document = () => stylesheet([
       rule('.outer', [rule('.mid', [
@@ -165,14 +165,14 @@ describe('nested-mode ampersand-crossing hoist (per-boundary)', () => {
     ]);
 
     expect(nested(document())).toBe('.outer {\n'
+      + '  .mid .leaf,\n'
+      + '  .z {\n'
+      + '    c: d;\n'
+      + '  }\n'
       + '  .mid {\n'
       + '    & .other {\n'
       + '      e: f;\n'
       + '    }\n'
-      + '  }\n'
-      + '  .mid .leaf,\n'
-      + '  .z {\n'
-      + '    c: d;\n'
       + '  }\n'
       + '}\n');
   });
@@ -298,7 +298,7 @@ describe('nested-mode whole-selector extend from a sibling under the same parent
     expect(flatLess('.a { .b { y: 1; .c { x: 1; } } } .q:extend(.a .b) {}'))
       .toBe('.a .b,\n.q {\n  y: 1;\n}\n.a .b .c {\n  x: 1;\n}\n');
     expect(nestedLess('.a { .m { .b { y: 1; .c { x: 1; } } } .n { z: 1; } } .z { .q:extend(.a .m .b) {} }'))
-      .toBe('.a {\n  .m {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n  .n {\n    z: 1;\n  }\n}\n.z .q {\n  y: 1;\n}\n');
+      .toBe('.a {\n  .m {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n}\n.z .q {\n  y: 1;\n}\n.a {\n  .n {\n    z: 1;\n  }\n}\n');
     expect(nestedLess('.a { @media print { .b { y: 1; .c { x: 1; } } } } .q:extend(.a .b) {}'))
       .toBe('.a {\n  @media print {\n    .b {\n      y: 1;\n      .c {\n        x: 1;\n      }\n    }\n  }\n}\n@media print {\n  .q {\n    y: 1;\n  }\n}\n');
   });

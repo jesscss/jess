@@ -28,7 +28,9 @@ interface AuditResult {
   readonly css: string;
   readonly count: number;
   readonly sourcesSeen: Set<string>;
-  readonly mappedLines: Set<number>;
+
+  /** Each mapped output line, with the source line its first mapping points into. */
+  readonly mappedLines: Map<number, string>;
 }
 
 type Rendered = { css: string; map?: string };
@@ -38,7 +40,7 @@ function audit(entry: string, r: Rendered): AuditResult {
   const map = JSON.parse(r.map!) as { sources: string[]; sourcesContent: string[]; mappings: string };
   const mappings = decodeSourceMapMappings(map.mappings);
   const sourcesSeen = new Set<string>();
-  const mappedLines = new Set<number>();
+  const mappedLines = new Map<number, string>();
   const genLines = css.split('\n');
 
   /* Each embedded source is the file as authored — nothing injected ahead of it. */
@@ -55,7 +57,9 @@ function audit(entry: string, r: Rendered): AuditResult {
       `${path.basename(entry)}: gen(${gl! + 1}:${gc}) "${tokenAt(gen, gc!)}" (line: ${JSON.stringify(gen)}) does not map to ${path.basename(map.sources[si!]!)}(${sl! + 1}:${sc}) "${tokenAt(src, sc!)}"`
     ).toBeDefined();
     sourcesSeen.add(path.basename(map.sources[si!]!));
-    mappedLines.add(gl!);
+    if (!mappedLines.has(gl!)) {
+      mappedLines.set(gl!, src);
+    }
   }
   return { css, count: mappings.length, sourcesSeen, mappedLines };
 }
@@ -133,6 +137,23 @@ describe('source map round-trip is mathematically correct', () => {
       expect(lines.filter(line => /^\s*[yz]: /.test(line)).length).toBe(collapseNesting ? 2 : 3);
       expect(unmapped).toEqual([]);
       expect((await auditRoundTrip(path.join(fixtures, 'placed-extend.less'), collapseNesting, true)).count).toBeGreaterThan(0);
+    });
+
+    /*
+     * A rule an extend raises is written at its source position, and the blocks around it
+     * close before it and open again after it: every declaration, and every header, one
+     * opened again included, maps to the source line it is written on. The header of a
+     * block an exact extender gets of its own (`.r`) has no mapping.
+     */
+    it(`raised rules and the blocks opened again around them stay mapped (collapseNesting=${collapseNesting})`, async () => {
+      const r = await auditRoundTrip(path.join(fixtures, 'source-order.less'), collapseNesting);
+      const lines = r.css.split('\n');
+      const authored = (line: string): string => line.trim().replace(/[;,]$| \{$/g, '');
+      const declarations = lines.flatMap((line, index) => /^\s*\w+: /.test(line) ? [[authored(line), authored(r.mappedLines.get(index) ?? '')]] : []);
+      expect(declarations.length).toBe(collapseNesting ? 8 : 9);
+      expect(declarations.filter(([line, source]) => line !== source)).toEqual([]);
+      expect(lines.filter((line, index) => line.endsWith('{') && line !== '.r {' && !r.mappedLines.has(index) && !r.mappedLines.has(index - 1))).toEqual([]);
+      expect((await auditRoundTrip(path.join(fixtures, 'source-order.less'), collapseNesting, true)).count).toBeGreaterThan(0);
     });
 
     /*

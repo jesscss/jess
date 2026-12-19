@@ -1,0 +1,27 @@
+.m() {
+  .placed {
+    e: 5;
+  }
+  .after {
+    f: 6;
+  }
+}
+.card {
+  a: 1;
+  .title {
+    b: 2;
+  }
+  .body {
+    c: 3;
+    .text {
+      d: 4;
+    }
+  }
+  .m();
+  g: 7;
+  .last {
+    h: 8;
+  }
+}
+.q:extend(.card .title, .card .placed) {}
+.r:extend(.card .body) {}
