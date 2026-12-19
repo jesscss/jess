@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AtRuleBlock, AtRuleStatement, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
+import { sourceStartOf } from '@jesscss/core/ast';
+import type { AtRuleBlock, AtRuleStatement, Interpolation, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
 import { parse } from '../src/index.js';
 
 /**
@@ -78,26 +79,52 @@ describe('Less `@name (…)` is an at-rule when a block or more prelude follows'
   });
 
   it.each([
-    ['@foo ("@{b}") c { d: e }', 0],
-    ['@foo ("@{b}") { $$$ %% }', 0],
-    ['@foo (a) b (@{c}) { d: e }', 9],
-    ['@foo (a) "@{b}";', 9],
-    ['@foo (a) url(@{b}) { c: d }', 9],
-    ['@foo (a) fn(@{b}) { c: d }', 9],
-    ['@foo (a) @{b} (@{c}) { d: e }', 9],
-    ['@foo (a) @{b} { $$$ %% }', 9]
-  ])('never keeps a `@{…}` it cannot resolve as text: %s', (source, offset) => {
-    let thrown: unknown;
-    try {
-      parse(source);
-    } catch (error) {
-      thrown = error;
+    ['@foo (a) b (@{c}) { d: e }', ['(a) b (', 12, ')']],
+    ['@foo (a) "@{b}";', ['(a) "', 10, '"']],
+    ['@foo (a) url(@{b}) { c: d }', ['(a) url(', 13, ')']],
+    ['@foo (a) fn(@{b}) { c: d }', ['(a) fn(', 12, ')']],
+    ['@foo (a) @{b} (@{c}) { d: e }', ['(a) ', 9, ' (', 15, ')']],
+    ['@foo z (a // @{c}\n  /* @{c} */ "x  @{b}  y") { d: e }', ['z (a /* @{c} */ "x  ', 35, '  y")']],
+    ['@foo z (a: @{b}   c) { d: e }', ['z (a: ', 11, ' c)']],
+    ['@foo z fn(@{b} 1 + 1) { c: d }', ['z fn(', 10, ' 1 + 1)']],
+    ['@foo z fn("@{b}") { c: d }', ['z fn("', 11, '")']]
+  ])('holds each `@{…}` where it stands, and its other bytes as written: %j', (source, parts) => {
+    const prelude = preludeOf(first(source));
+    if (typeof prelude !== 'object' || prelude === null || !('parts' in prelude)) {
+      throw new Error('the prelude holds no interpolation');
     }
-    expect(thrown).toMatchObject({ code: 'parse/unresolved-prelude-interpolation', offset });
+    const joined: Array<string | number> = [];
+    for (const part of (prelude as Interpolation).parts) {
+      const last = joined.length - 1;
+      if ('ref' in part) {
+        joined.push(sourceStartOf(part.ref));
+      } else if (typeof joined[last] === 'string') {
+        joined[last] += part.lit;
+      } else {
+        joined.push(part.lit);
+      }
+    }
+    expect(joined).toEqual(parts);
+  });
+
+  it.each([
+    '@foo (a) @{b} { $$$ @{c} }',
+    '@foo z @{b} { $$$ @{c} }',
+    '@foo z (@{b}) { $$$ @{c} }'
+  ])('interpolates the prelude of an opaque body, never the body: %s', (source) => {
+    expect(first(source)).toMatchObject({ type: 'UnknownAtRuleBlock', prelude: { type: 'Interpolation' }, rawBody: ' $$$ @{c} ' });
+  });
+
+  it.each([
+    '@foo ("@{b}") c { d: e }',
+    '@foo ("@{b}") { $$$ %% }',
+    '@foo ("@{b}") fn(@{c}) { d: e }'
+  ])('never keeps a `@{…}` of the head as text: %s', (source) => {
+    expect(() => parse(source)).toThrow(expect.objectContaining({ code: 'parse/unresolved-prelude-interpolation', offset: 0 }));
   });
 
   it('drops the report with an at-rule the parse did not keep', () => {
-    expect(first('@foo x { @bar (a) "@{b}"; $$$ }')).toMatchObject({ type: 'UnknownAtRuleBlock' });
+    expect(first('@foo x { @bar ("@{b}") c; $$$ }')).toMatchObject({ type: 'UnknownAtRuleBlock' });
   });
 
   it.each([
@@ -128,9 +155,14 @@ describe('Less `@name (…)` is an at-rule when a block or more prelude follows'
     expect(first('@foo (@b);')).toMatchObject({ type: 'Reference' });
   });
 
-  it('keeps a named argument in the head as written', () => {
-    expect(preludeOf(first('@foo (a: @b) { c: d }'))).toMatchObject({ src: '(a: @b)' });
+  it('reads the variable in a `(name: value)` before a block (ledger P7)', () => {
+    expect(preludeOf(first('@foo (a: @b) { c: d }'))).toMatchObject({ parts: [{ lit: '(a: ' }, { ref: { name: 'b' }, unquote: false }, { lit: ')' }] });
+    expect(preludeOf(first('@foo z (a:@b) { c: d }'))).toMatchObject({ parts: [{ lit: 'z (a:' }, { ref: { name: 'b' } }, { lit: ')' }] });
+  });
+
+  it('keeps a named argument in the head as written, and rejects that name after it', () => {
     expect(preludeOf(first('@foo (@a: @b) { c: d }'))).toMatchObject({ src: '(@a: @b)' });
+    expect(() => parse('@foo z (@a: @b) { c: d }')).toThrow(/Bare @variable/);
   });
 
   it('is an at-rule statement when more prelude runs to `;`', () => {

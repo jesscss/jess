@@ -208,7 +208,8 @@ function expectedSemicolonSummary(
   dialect: string,
   expected: readonly string[] | undefined
 ): ParserExpectedSummary | undefined {
-  if (expected?.length !== 1 || expected[0] !== '";"') {
+  /* An at-rule's header can end at a `{` too. */
+  if (expected?.includes('";"') !== true || expected.some(token => token !== '";"' && token !== '"{"')) {
     return undefined;
   }
   return {

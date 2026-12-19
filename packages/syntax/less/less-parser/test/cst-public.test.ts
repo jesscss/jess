@@ -487,21 +487,13 @@ describe('Less direct-AST closure CST contract', () => {
     ]);
   });
 
-  it('names typed generic at-rule headers by their prelude value role', () => {
+  it('reads a generic at-rule header as one prelude of tokens (ledger P2)', () => {
     const result = parseLessCstResult('@custom screen, print;');
 
     expect(result.errors).toHaveLength(0);
     expect(result.unconsumedFrom).toBeNull();
-    expect(findNodes(result.tree, 'AtRulePreludeValue').map(leafValues)).toEqual([
-      ['screen', ', ', 'print']
-    ]);
-    expect(findNodes(result.tree, 'AtRulePreludeValueTerm').map(leafValues)).toEqual([
-      ['screen'],
-      ['print']
-    ]);
-    expect(findNodes(result.tree, 'AtRulePreludeValueAtom').map(leafValues)).toEqual([
-      ['screen'],
-      ['print']
+    expect(findNodes(result.tree, 'AtRulePrelude').map(leafValues)).toEqual([
+      ['screen', ',', ' ', 'print']
     ]);
   });
 
