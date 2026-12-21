@@ -234,7 +234,7 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('keeps a generic block at-rule function prelude structural', () => {
+  it('keeps a function in a generic prelude as written, with nothing computed (ledger P2)', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@document url-prefix() { .child { color: red; } }'
@@ -248,7 +248,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@document',
-          prelude: { type: 'FunctionCall', name: 'url-prefix', args: [] },
+          prelude: { type: 'Any', src: 'url-prefix()' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -296,7 +296,7 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('keeps typed generic at-rule preludes structural before the CSS component fallback', () => {
+  it('reads a generic at-rule prelude as tokens (ledger P2)', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@unknown foo 42 (bar) { .child { color: red; } }'
@@ -310,14 +310,14 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: { type: 'Sequence' },
+          prelude: { type: 'Any', src: 'foo 42 (bar)' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
     });
   });
 
-  it('keeps CSS-compatible generic at-rule function preludes structural', () => {
+  it('keeps the parens of a string in a generic prelude function (ledger P2)', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@-moz-document regexp("(\\d{0,15})") { a { color: red; } }'
@@ -331,18 +331,14 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-moz-document',
-          prelude: {
-            type: 'FunctionCall',
-            name: 'regexp',
-            args: [{ value: { type: 'Quoted', value: '(\\d{0,15})' } }]
-          },
+          prelude: { type: 'Any', src: 'regexp("(\\d{0,15})")' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
     });
   });
 
-  it('keeps generic at-rule calc preludes as glued function calls', () => {
+  it('keeps a generic prelude calc() as written (ledger P2)', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@unknown calc(1px + 2px) { a { color: red; } }'
@@ -356,25 +352,14 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: {
-            type: 'FunctionCall',
-            name: 'calc',
-            args: [
-              { value: {
-                type: 'Operation',
-                operator: '+',
-                left: { type: 'Dimension', number: 1, unit: 'px', src: '1px' },
-                right: { type: 'Dimension', number: 2, unit: 'px', src: '2px' }
-              } }
-            ]
-          },
+          prelude: { type: 'Any', src: 'calc(1px + 2px)' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
     });
   });
 
-  it('uses the CSS component fallback for generic prelude syntax outside the typed Less subset', () => {
+  it('keeps a generic prelude\'s strings, urls and empty groups (ledger P2)', () => {
     const block = runRaw(
       lessGrammar.Document,
       '@-moz-document/* near */ /* filter */ url("example.com/{") /* a */ {}'
@@ -387,7 +372,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-moz-document',
-          prelude: { type: 'Url' },
+          prelude: { type: 'Any', src: 'url("example.com/{")' },
           rules: []
         }
       ]
@@ -411,7 +396,7 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('keeps generic at-rule prelude fallback behind Less-specific at routes', () => {
+  it('keeps generic at-rule preludes behind Less-specific at routes', () => {
     const detachedCall = runRaw(lessGrammar.Document, '@rules();');
     expect(detachedCall.ok).toBe(true);
     expect(detachedCall.unconsumedFrom).toBeNull();
@@ -434,11 +419,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-x-document',
-          prelude: {
-            type: 'FunctionCall',
-            name: 'url-prefix',
-            args: [{ value: { type: 'Any', src: '""github.com""' } }]
-          }
+          prelude: { type: 'Any', src: 'url-prefix(""github.com"")' }
         }
       ]
     });
@@ -456,11 +437,7 @@ describe('Less AST grammar facts', () => {
       type: 'Stylesheet',
       rules: [
         {
-          prelude: {
-            type: 'FunctionCall',
-            name: 'custom',
-            args: [{ value: { type: 'Any', src: '""github.com""' } }]
-          }
+          prelude: { type: 'Any', src: 'custom(""github.com"")' }
         }
       ]
     });
@@ -851,7 +828,7 @@ describe('Less AST grammar facts', () => {
     );
   });
 
-  it('keeps a generic at-rule parenthesized group structural after ordinary terms', () => {
+  it('writes a generic prelude group after ordinary terms as written (ledger P2)', () => {
     const source = '@unknown foo 42 (bar) { x { y: z; } }';
     const result = runRaw(lessGrammar.Document, source);
 
@@ -863,18 +840,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: {
-            type: 'Sequence',
-            parts: [
-              { type: 'Keyword', src: 'foo' },
-              { type: 'Dimension', src: '42' },
-              {
-                type: 'Block',
-                delimiter: 'paren',
-                value: { type: 'Keyword', src: 'bar' }
-              }
-            ]
-          }
+          prelude: { type: 'Any', src: 'foo 42 (bar)' }
         }
       ]
     });
@@ -3831,15 +3797,15 @@ describe('Less AST grammar facts', () => {
 
   /*
    * The import postlude reads the CSS base's media query list. Terms juxtaposed
-   * with no connective (`@{media} screen`, two glued interpolations) and a `{}`
+   * with no connective (`@{media} screen`, `@{media} @{print}`) and a `{}`
    * block inside a group are that grammar's — a query that matches nothing is
-   * `not all`, never a syntax error — so each parses as a typed query list, as in
-   * css and lessc 4.9.1, and a compile-time import wraps itself in `@media`.
+   * `not all`, never a syntax error — so each parses as a typed query list, as
+   * in `.css`, and a compile-time import wraps itself in `@media`.
    */
   it.each([
     '@import "theme.less" @{media} screen;',
     '@import "theme.less" screen @{media};',
-    '@import "theme.less" @{media}@{print};',
+    '@import "theme.less" @{media} @{print};',
     '@import "theme.less" screen and (min-width: {600px});'
   ])('reads the import postlude %j as a typed media query list', (source) => {
     const result = runRaw(lessGrammar.Document, source);
@@ -5054,7 +5020,7 @@ describe('Less AST grammar facts', () => {
   });
 
   it('keeps opaque at-rule prelude comments in trivia, not semantic bytes', () => {
-    const result = runRaw(lessGrammar.UnknownAtRuleBlock, '@future a/* note */b { color: red; }');
+    const result = runRaw(lessGrammar.GenericAtRule, '@future a/* note */b { $$$ }');
 
     expect(result.ok).toBe(true);
     expect(result.unconsumedFrom).toBeNull();
@@ -5062,7 +5028,7 @@ describe('Less AST grammar facts', () => {
       type: 'UnknownAtRuleBlock',
       name: '@future',
       prelude: 'a b',
-      rawBody: ' color: red; '
+      rawBody: ' $$$ '
     });
     expect(JSON.stringify(result.value)).not.toContain('/* note */');
   });

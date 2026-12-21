@@ -100,12 +100,15 @@ export interface AtRuleStatement extends SpanSlots, ImportSourceSlots {
  *
  * This deliberately has no child-node body. It represents syntax that the
  * producing grammar keeps opaque; the core serializer must not try to evaluate,
- * inspect, or recursively render those bytes.
+ * inspect, or recursively render those bytes. The prelude alone may hold an
+ * interpolation (Less's `@{…}`, ledger P2).
  */
 export interface UnknownAtRuleBlock extends SpanSlots {
   readonly type: 'UnknownAtRuleBlock';
   readonly name: string;
-  readonly prelude: string | null;
+
+  /** The header's bytes, or those bytes with the interpolations a dialect admits in them. */
+  readonly prelude: string | Interpolation | null;
   readonly rawBody: string;
 }
 
@@ -208,7 +211,7 @@ export function importTailStartOf(statement: AtRuleStatement): number {
 
 export const unknownAtRuleBlock = (
   name: string,
-  prelude: string | null,
+  prelude: string | Interpolation | null,
   rawBody: string
 ): UnknownAtRuleBlock => (new UnknownAtRuleBlockNode(name, prelude, rawBody, NO_SPAN, NO_SPAN));
 

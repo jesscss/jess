@@ -9,6 +9,14 @@ import { choice, keywords, literal, noTrivia, not, oneOrMore, optional, regex, r
 
 const cssIdentifier = regex(/-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 const keywordValue = cssIdentifier;
+
+/*
+ * A css-syntax-3 §4.3.9 identifier as ONE token: `--` followed by name code
+ * points (a dashed ident, possibly bare `--`), or an optional `-` followed by a
+ * name-start code point, then name code points; escapes anywhere. A value
+ * opener reads it once and routes the dashed form by its `--` prefix.
+ */
+const identToken = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 const doubleQuotedText = regex(/(?:[^"\\]|\\[\s\S])*/);
 const singleQuotedText = regex(/(?:[^'\\]|\\[\s\S])*/);
 const urlOpen = literal(
@@ -218,7 +226,7 @@ const queryGluedConnective = noTrivia(sequence(
  */
 const pagePseudoRun = noTrivia(oneOrMore(sequence(
   literal(':'),
-  cssIdentifier
+  identToken
 )));
 
 /*
@@ -250,9 +258,9 @@ const logicalOr = word(
  * itself must not drift into parser-local scanner logic.
  */
 const queryComparisonOperator = keywords(['<=', '>=', '<', '=', '>']);
-const queryFunctionName = regex(/-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*(?=\()/);
+const queryFunctionName = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*(?=\()/);
 const queryFunctionOpen = noTrivia(sequence(
-  cssIdentifier,
+  identToken,
   literal('(')
 ));
 const scopeAtKeyword = word(
@@ -533,14 +541,6 @@ const hyphen = literal('-');
  * rule and split escaped delimiters into adjacent atoms that then failed to join.
  */
 const lessInterpolatedValueStart = cssIdentifier;
-
-/*
- * A css-syntax-3 §4.3.9 identifier as ONE token: `--` followed by name code
- * points (a dashed ident, possibly bare `--`), or an optional `-` followed by a
- * name-start code point, then name code points; escapes anywhere. A value
- * opener reads it once and routes the dashed form by its `--` prefix.
- */
-const identToken = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 
 /*
  * Custom-property values remain CSS declaration-value text in Less. These

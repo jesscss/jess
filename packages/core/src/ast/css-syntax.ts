@@ -8,7 +8,7 @@
  * An unquoted `url(…)`, one url token (CSS Syntax 3 §4.3.6): nothing in it is a
  * comment or a delimiter. Sticky; set `lastIndex` to the `u`.
  */
-export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\([^)"']*\)/y;
+export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\((?:\\[\s\S]|[^)"'\\])*\)/y;
 
 /** Whether `c` opens a CSS string token (CSS Syntax 3 §4.3.1). */
 export function isQuote(c: string | undefined): boolean {
