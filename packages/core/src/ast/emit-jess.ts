@@ -381,7 +381,7 @@ class JessPrinter {
       case 'AtRuleBlock': return `${indent}${this.atRuleBlock(node, indent)}\n`;
       case 'AtRuleStatement': return `${indent}${this.atRuleStatement(node)};\n`;
       case 'UnknownAtRuleBlock':
-        return `${indent}${node.name}${node.prelude === null ? '' : ` ${node.prelude}`} {${node.rawBody}}\n`;
+        return `${indent}${node.name}${node.prelude === null ? '' : ` ${typeof node.prelude === 'string' ? node.prelude : gap('UnknownAtRuleBlock', 'an interpolated prelude before an opaque body')}`} {${node.rawBody}}\n`;
       case 'StyleImport': return `${indent}${styleImportText(node, this.#importSpeller)};\n`;
       case 'Comment': return `${indent}${node.text}\n`;
       case 'Reference': return `${indent}${this.referenceCall(node)};\n`;

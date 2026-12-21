@@ -1631,12 +1631,12 @@ describe('public Less parse()', () => {
     /*
      * The tail is the CSS base's media query list, whose terms may stand side by
      * side with no connective, so an interpolation beside a type is one list, as
-     * in css and lessc 4.9.1.
+     * in css. What is glued is one identifier (css-syntax-3 §4.3.11), so it is one term.
      */
     for (const [source, css] of [
       ['@media: print; @import "theme.css" @{media} screen;', '@import "theme.css" print screen;\n'],
       ['@media: print; @import "theme.css" screen @{media};', '@import "theme.css" screen print;\n'],
-      ['@media: print; @print: tv; @import "theme.css" @{media}@{print};', '@import "theme.css" print tv;\n']
+      ['@media: print; @print: tv; @import "theme.css" @{media}@{print};', '@import "theme.css" printtv;\n']
     ]) {
       expect(serialize(parse(source), { evaluator: buildEvaluator(makeLessRegistry()) }).css, source).toBe(css);
     }

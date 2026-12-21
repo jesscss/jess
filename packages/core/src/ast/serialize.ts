@@ -14818,7 +14818,7 @@ function emitDocumentStatements(
       case 'UnknownAtRuleBlock':
         if (e.referenceImportDepth === 0) {
           emitBeforeDocumentStatement(child);
-          emitUnknownAtRuleBlock(child, e);
+          emitUnknownAtRuleBlock(child, frame, e);
           markAfterDocumentStatement(child);
         }
         break;
@@ -17279,22 +17279,22 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            emitUnknownAtRuleBlock(node, e);
+            emitUnknownAtRuleBlock(node, frame, e);
             markAfterRootStatement(node);
             break;
           }
           const opaqueNode = node;
           if (partition) {
-            deferContainer(group, partition, e, within, () => emitUnknownAtRuleBlock(opaqueNode, e));
+            deferContainer(group, partition, e, within, () => emitUnknownAtRuleBlock(opaqueNode, frame, e));
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
               return flushed.then(() => {
-                emitUnknownAtRuleBlock(node, e);
+                emitUnknownAtRuleBlock(node, frame, e);
                 return run(index + 1);
               });
             }
-            emitUnknownAtRuleBlock(node, e);
+            emitUnknownAtRuleBlock(node, frame, e);
           }
           break;
         }
@@ -20082,7 +20082,7 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
     }
   } else if (node.type === 'UnknownAtRuleBlock') {
     e.depth++;
-    emitUnknownAtRuleBlock(node, e);
+    emitUnknownAtRuleBlock(node, frame, e);
     e.depth--;
   }
 }
@@ -21448,16 +21448,16 @@ function emitModuleImport(node: ModuleImport, frame: Frame, e: Emit): void {
 }
 
 /** Write a grammar-owned opaque at-rule body without evaluating or walking it. */
-function emitUnknownAtRuleBlock(node: UnknownAtRuleBlock, e: Emit): void {
+function emitUnknownAtRuleBlock(node: UnknownAtRuleBlock, frame: Frame | null, e: Emit): void {
   const start = e.chunks.length;
-  const idt = blockIndent(e);
-  if (idt) {
-    put(e, idt);
+  if (blockIndent(e)) {
+    put(e, blockIndent(e));
   }
   put(e, node.name);
-  if (node.prelude !== null && node.prelude.length > 0) {
-    put(e, e.compress === true && node.prelude.charCodeAt(0) === 0x28 /* ( */ ? '' : ' ');
-    put(e, node.prelude);
+  const prelude = node.prelude === null || typeof node.prelude === 'string' ? node.prelude : evalQueryPreludeSync(node.prelude, frame, e);
+  if (prelude !== null && prelude.length > 0) {
+    put(e, e.compress === true && prelude.charCodeAt(0) === 0x28 /* ( */ ? '' : ' ');
+    put(e, prelude);
   }
   put(e, e.compress === true ? '{' : ' {');
   put(e, node.rawBody);
@@ -22479,7 +22479,7 @@ function emitAtRuleBody(
         });
       case 'UnknownAtRuleBlock':
         return nested(node, () => {
-          emitUnknownAtRuleBlock(node, e);
+          emitUnknownAtRuleBlock(node, frame, e);
         });
       case 'MixinCall':
         // Best-effort: expand into the direct-declaration group.
@@ -22958,13 +22958,13 @@ function emitBubbleBody(
           if (isThenable(flushed)) {
             return flushed.then(() => {
               e.depth++;
-              emitUnknownAtRuleBlock(node, e);
+              emitUnknownAtRuleBlock(node, frame, e);
               e.depth--;
               return run(index + 1);
             });
           }
           e.depth++;
-          emitUnknownAtRuleBlock(node, e);
+          emitUnknownAtRuleBlock(node, frame, e);
           e.depth--;
           break;
         }

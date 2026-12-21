@@ -77,6 +77,7 @@ export type AstEdge =
   | 'atrule.prelude'
   | 'atrule.rules'
   | 'atrule-statement.prelude'
+  | 'unknown-atrule.prelude'
   | 'import.options'
   | 'import.target'
   | 'import.alias'
@@ -491,8 +492,10 @@ function walkModuleImport(node: ModuleImport, hooks: AstVisitHooks, depth: numbe
   walkNode(node.path, hooks, 'module-import.path', node, 0, depth + 1);
 }
 
-function walkUnknownAtRuleBlock(node: UnknownAtRuleBlock): void {
-  void node;
+function walkUnknownAtRuleBlock(node: UnknownAtRuleBlock, hooks: AstVisitHooks, depth: number): void {
+  if (node.prelude !== null && typeof node.prelude !== 'string') {
+    walkNode(node.prelude, hooks, 'unknown-atrule.prelude', node, 0, depth + 1);
+  }
 }
 
 function walkNode(
@@ -557,7 +560,7 @@ function walkNode(
       walkPlugin(node, hooks, depth);
       break;
     case 'UnknownAtRuleBlock':
-      walkUnknownAtRuleBlock(node);
+      walkUnknownAtRuleBlock(node, hooks, depth);
       break;
     case 'SelectorList':
       walkSelectorList(node, hooks, depth);

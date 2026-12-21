@@ -25,7 +25,7 @@
  * The same factory builds the package AST route and the public positioned CST
  * route via Parseman's `hostMode`.
  */
-import { attempt, balanced, choice, classifiedTrivia, compose, dispatch, endsWith, expect, field, keywords, literal, makeWhen, makeWord, many, noTrivia, node, not, oneOrMore, oneOrMoreSep, optional, otherwise, parser, peek, regex, routed, rules, scanTo, sequence, token, when, withCtx, word } from 'parseman' with { type: 'macro' };
+import { attempt, balanced, choice, classifiedTrivia, compose, dispatch, endsWith, expect, field, keywords, literal, makeWhen, makeWord, many, noTrivia, node, not, oneOrMore, oneOrMoreSep, optional, otherwise, parser, peek, regex, routed, rules, scanTo, sequence, startsWith, token, when, withCtx, word } from 'parseman' with { type: 'macro' };
 import type { Combinator } from 'parseman';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
@@ -426,6 +426,9 @@ type SharedSyntax = {
   QueryGluedConnective: Combinator<string>;
   QueryConnective: Combinator<unknown>;
   PagePseudoRun: Combinator<string>;
+  QueryFunctionOpen: Combinator<unknown>;
+  IdentToken: Combinator<string>;
+  CustomPropertyToken: Combinator<string>;
   LogicalNot: Combinator<string>;
   LogicalAnd: Combinator<string>;
   LogicalOr: Combinator<string>;
@@ -461,6 +464,7 @@ type SharedSyntax = {
   UnicodeRange: Combinator<ValueNode>;
   Important: Combinator<true>;
   CustomPropertyValue: Combinator<Keyword>;
+  RoutedCustomPropertyValue: Combinator<Keyword>;
   VarFallbackEmpty: Combinator<ValueNode>;
   NamespaceTypeSelector: Combinator<SimpleSelector>;
   keyframeSelector: Combinator<SimpleSelector>;
@@ -2850,8 +2854,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.InterpolatedValue,
       g.CalcParen,
       g.IdentifierOrFunction,
-      g.Quoted,
-      g.CustomPropertyValue
+      g.Quoted
     ),
     { project: 0 }
   );
@@ -2984,12 +2987,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
 
   /*
-   * A value-position identifier, or the same identifier glued to `(` as a
-   * function opener. It reads `Identifier`, which refuses a leading `--`: a
-   * dashed ident in a value is `CustomPropertyValue`.
+   * A value-position identifier or dashed ident, or the same name glued to `(` as
+   * a function opener (`--f(` is css-mixins-1's `<dashed-function>`).
    */
   const identifierOrFunction = token(noTrivia(sequence(
-    g.Identifier,
+    choice(g.Identifier, g.CustomPropertyToken),
     optional(literal('('))
   )));
   const IdentifierOrFunction = dispatch(
@@ -3053,6 +3055,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       endsWith('('),
       GenericCall
     ),
+    when(startsWith('--'), g.RoutedCustomPropertyValue),
     otherwise(g.KeywordValue)
   );
 
@@ -3490,7 +3493,6 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.DollarValue,
     g.ExpressionLambda,
     g.InterpolatedValue,
-    g.CustomPropertyValue,
     g.UnicodeRange,
 
     /*
@@ -3907,6 +3909,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     identifierOrFunction,
     caseInsensitiveWhen('url(', HeaderUrl),
     when(endsWith('('), HeaderCall),
+    when(startsWith('--'), g.RoutedCustomPropertyValue),
     otherwise(g.KeywordValue)
   );
   const HeaderValueAtom = node<ValueNode>(
@@ -3915,7 +3918,6 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.LiteralQuoted,
       g.Color,
       g.Dimension,
-      g.CustomPropertyValue,
       HeaderIdentifierOrFunction
     ),
     children => requireValueNode(children[0])
@@ -4269,8 +4271,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * sub-layer spelling is ONE identifier, not a class selector or a post-parse
    * string. It is glued — `b.c`, never `b . c` — so the dots and idents parse
    * under `noTrivia`, and it reduces to the same plain `Keyword` every other
-   * generic prelude name takes, matching the `DottedAtRuleKeyword` Less produces
-   * for the same header.
+   * generic prelude name takes, as Less does for the same header.
    */
   const DottedAtRuleKeyword = node<Keyword>(
     'DottedAtRuleKeyword',
@@ -4309,7 +4310,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const PageSelector = node<ValueNode>(
     'PageSelector',
     token(noTrivia(sequence(
-      optional(g.Identifier),
+      optional(g.IdentToken),
       choice(
         g.PagePseudoRun,
         sequence(literal(':'), rawWhitespace, g.Identifier)
@@ -4357,19 +4358,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
 
   /*
-   * A bare container name is one `<custom-ident>`, never the head of a query
-   * function: `style(--x: 1)` is a `<style-query>`, not a container named
-   * `style` followed by a stray group. Guarding on `<ident>(` keeps that
-   * function form on the query path, matching the css base's `not(QueryFunctionOpen)`.
+   * A bare container name is one `<custom-ident>`, which may start `--`, never
+   * the head of a query function: `style(--x: 1)` is a `<style-query>`, not a container named
+   * `style` followed by a stray group. The guard is the css base's own opener,
+   * `g.QueryFunctionOpen`, as in `.css`, `.less` and `.scss`.
    */
-  const containerFunctionOpen = noTrivia(sequence(
-    g.Identifier,
-    literal('(')
-  ));
   const containerName = sequence(
-    not(containerFunctionOpen),
+    not(g.QueryFunctionOpen),
     not(containerNameReserved),
-    g.Keyword
+    choice(g.Keyword, g.CustomPropertyValue)
   );
 
   /*
@@ -4548,7 +4545,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * dispatch case (`cssCase('@scope', choice(g.RoutedAtRuleStatement,
    * g.ScopeBlock))`), and this is that case's statement arm over the same
    * capture, which also keeps `@scope ($sel);` rejected rather than hidden in
-   * raw bytes.
+   * raw bytes. `@custom-selector :--name a, b;` is a selector list too.
    */
   const ScopeStatementPrelude = node<ValueNode | null>(
     'ScopeStatementPrelude',
@@ -4572,7 +4569,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     dispatch(
       atRuleHeaderKeyword,
       caseInsensitiveWhen(
-        '@scope',
+        ['@scope', '@custom-selector'],
         sequence(
           routed(),
           ScopeStatementPrelude
@@ -5157,6 +5154,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.KeyframesAtKeyword,
       choice(
         g.Keyword,
+        g.CustomPropertyValue,
         g.LiteralQuoted
       ),
       literal('{'),
