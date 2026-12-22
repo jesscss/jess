@@ -4099,6 +4099,7 @@ const cssFactory = (g: GrammarSelf) => {
    */
   /** The name, which is no function's: `url(` is content. */
   const styleFeatureName = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f])*(?![-_a-zA-Z0-9\u0080-\uffff\\(])/);
+
   /** `style(` and its contents in a prelude, the opener owned through `routed()` (css-conditional-5 §3). */
   const RoutedStyleQuery = node(
     'QueryFunction',

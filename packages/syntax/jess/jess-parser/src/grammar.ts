@@ -4669,6 +4669,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     )),
     children => interpolationFromTemplateChildren(children)
   );
+
   /*
    * `<general-enclosed>` content is an INTERPOLATED position, which takes `${…}`
    * only: any other `$` that opens something is an error at that `$`, at every
