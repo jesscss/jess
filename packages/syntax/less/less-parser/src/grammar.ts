@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { any, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -385,6 +385,7 @@ type LessRules = {
   StyleFeature: Combinator<ValueNode>;
   StyleFeatureValue: Combinator<ValueNode>;
   UnicodeRange: Combinator<Keyword | Interpolation>;
+  UnicodeRangeGroup: Combinator<Interpolation>;
   MediaTest: Combinator<ValueNode>;
   SupportsTest: Combinator<ValueNode>;
   SupportsDeclaration: Combinator<ValueNode>;
@@ -2493,9 +2494,16 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         optional(regex(/-(?=[@$])/)),
         choice(g.Interpolation, g.VariableReferenceChain),
         many(g.interpolatedValueTail)
-      ))
+      )),
+      optional(g.UnicodeRangeGroup)
     )),
     children => children.length === 1 ? keyword(requireToken(children[0]).value) : interpolation(interpolationPartsFrom(children, true))
+  );
+  /** css's slot, whose content in Less is a value: `U+26-g(@x)`. */
+  const UnicodeRangeGroup = node(
+    'UnicodeRangeGroup',
+    noTrivia(sequence(literal('('), optional(whitespace), optional(parser({ trivia: whitespace }, g.ValueList)), literal(')'))),
+    children => unicodeRangeGroup(children.find(isLessValueSlotValue))
   );
   const calcValueWithoutBacktick = choice(
     g.MixinReference,
@@ -6227,6 +6235,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     StyleFeature,
     StyleFeatureValue,
     UnicodeRange,
+    UnicodeRangeGroup,
     MediaTest,
     SupportsTest,
     SupportsDeclaration,

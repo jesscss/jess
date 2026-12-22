@@ -1,7 +1,7 @@
 /* The reducers of a function in an at-rule prelude, a `style()` query included. */
-import { any, funcCall } from './nodes.js';
-import { functionOpenName, generalEnclosedGroup, interpolationFromTemplateChildren, isInterpolation, isNodeType } from './css-grammar-helpers.js';
-import type { Any, Operation, ValueNode } from './nodes.js';
+import { any, funcCall, interpolation, spaced } from './nodes.js';
+import { functionOpenName, generalEnclosedGroup, interpolationFromTemplateChildren, isInterpolation, isNodeType, isValueSlotArray, slotParts } from './css-grammar-helpers.js';
+import type { Any, Interpolation, Operation, ValueNode, ValueSlot } from './nodes.js';
 import type { AstSourceSpan } from './provenance.js';
 
 /** `<general-enclosed>` content that holds no interpolation, as the text it is: what css reads a style query's value as. */
@@ -10,6 +10,21 @@ export function enclosedContentText(content: unknown): Any {
     throw new TypeError('General-enclosed content lost its grammar-owned text.');
   }
   return any(content.parts.map(part => 'lit' in part ? part.lit : '').join(''));
+}
+
+/** A unicode-range and the group glued to it (`U+26-g(x)`), as one piece of text. */
+export function unicodeRangeText(children: readonly unknown[]): Any | Interpolation {
+  const text = interpolationFromTemplateChildren(children);
+  return text.parts.some(part => 'ref' in part) ? text : enclosedContentText(text);
+}
+
+/** The group glued to a unicode-range, in a dialect that reads a value in it. */
+export function unicodeRangeGroup(value: ValueSlot | undefined): Interpolation {
+  return interpolation([
+    { lit: '(' },
+    ...value === undefined ? [] : [{ ref: isValueSlotArray(value) ? spaced(slotParts(value)) : value, unquote: false }],
+    { lit: ')' }
+  ]);
 }
 
 /**

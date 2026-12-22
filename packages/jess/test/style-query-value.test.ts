@@ -223,25 +223,24 @@ describe('the edge of a unicode-range', () => {
     await expect(render('less', `a { b: ${value}; }`)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
   });
 
-  it.each(['U+26-g(x)', 'f(U+26-g(x))'])('keeps a group glued to it: %s', async (value) => {
-    for (const language of ['css', 'less', 'scss'] as const) {
-      expect(await render(language, `a { b: ${value}; }`)).toBe(`a { b: ${value}; }`);
+  it.each(['U+26(x)', 'U+26-g(x)', 'f(U+26-g(x))', 'U+4??g(x)', 'calc(U+26%g(x))', 'if(media(a: U+26-g(x)): 1)'])('keeps a group glued to it: %s', async (value) => {
+    for (const language of DIALECTS) {
+      expect(await render(language, `a { b: ${value}; }`), language).toBe(`a { b: ${value}; }`);
     }
   });
 
-  it.each(['U+26(x)', 'f(U+26(x))', 'U+4??g(x)'])('keeps a group glued to its digits: %s', async (value) => {
-    for (const language of ['css', 'less', 'scss'] as const) {
-      expect(await render(language, `a { b: ${value}; }`)).toBe(`a { b: ${value}; }`);
+  it.each(DIALECTS)('.%s: keeps a group glued to it in a feature', async (language) => {
+    for (const at of ['@media', '@container', '@supports']) {
+      expect(await prelude(language, `${at} (a: U+26-g(x))`)).toBe(`${at} (a: U+26-g(x))`);
     }
   });
 
-  it.each(DIALECTS)('.%s: keeps a group glued to it in a media feature', async (language) => {
-    expect(await prelude(language, '@media (a: U+26-g(x))')).toBe('@media (a: U+26-g(x))');
-  });
-
-  it('reads the value of a group glued to it in .scss', async () => {
-    expect(await render('scss', '$x: 1; a { b: f(U+26-g( $x , 2 )); c: U+26-g(); }')).toBe('a { b: f(U+26-g(1, 2)); c: U+26-g(); }');
-    await expect(render('scss', 'a { b: U+26-g(x) + 1; }')).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  it('reads the value of a group glued to it in .less and .scss', async () => {
+    for (const [language, name] of [['less', '@x'], ['scss', '$x']] as const) {
+      expect(await render(language, `${name}: 1; a { b: f(U+26-g(${name}, 2)); c: U+26-g(); d: U+26(1px + 2px); }`))
+        .toBe('a { b: f(U+26-g(1, 2)); c: U+26-g(); d: U+26(3px); }');
+      await expect(render(language, 'a { b: U+26-g(x) + 1; }')).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+    }
   });
 
   it.each(DIALECTS)('.%s: reads a long run in linear time', async (language) => {

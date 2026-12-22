@@ -166,7 +166,7 @@ export {
   withAuthoredSeparators,
   withTriviaGaps
 } from './ast/css-grammar-helpers.js';
-export { enclosedContentText, queryFunctionCall } from './ast/style-query.js';
+export { enclosedContentText, queryFunctionCall, unicodeRangeGroup, unicodeRangeText } from './ast/style-query.js';
 export { enterSupportsGroup, isInSupportsGroup } from './ast/supports-condition.js';
 export { adoptForgivenSelectorItems, forgivenSelectorItemsOf, forgivingSelectorItem, forgivingSelectorList, forgivingSelectorRest, withForgivenSelectorItems } from './ast/forgiving-selector.js';
 export type { ForgivenSelectorItem, ForgivingSelectorRest } from './ast/forgiving-selector.js';

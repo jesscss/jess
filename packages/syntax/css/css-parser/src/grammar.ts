@@ -41,7 +41,7 @@ import {
   queryFeatureContents,
   enclosedCall,
   enclosedContentText,
-  queryFunctionCall,
+  queryFunctionCall, unicodeRangeText,
   styleFeature,
   supportsDeclaration,
   queryValueRatio,
@@ -271,6 +271,7 @@ type GrammarRuleName =
   | 'TypedNthPseudoArgument'
   | 'TypedOfTypePseudoArgument'
   | 'UnicodeRange'
+  | 'UnicodeRangeGroup'
   | 'Url'
   | 'Value'
   | 'ValueList'
@@ -1765,15 +1766,22 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const UnicodeRange = node(
     'UnicodeRange',
-    g.UnicodeRangeToken,
-    children => any(tokenText(children[0]))
+    noTrivia(sequence(g.UnicodeRangeToken, optional(g.UnicodeRangeGroup))),
+    children => unicodeRangeText(children)
+  );
+
+  /** The group glued to a `<urange>` (`U+26-g(x)`), as written; a slot for a dialect whose group holds a value. */
+  const UnicodeRangeGroup = node(
+    'UnicodeRangeGroup',
+    noTrivia(sequence(literal('('), g.EnclosedContent, literal(')'))),
+    children => interpolationFromTemplateChildren(children)
   );
 
   /* The same `<urange>` node, owning the token a dispatch read. */
   const RoutedUnicodeRange = node(
     'UnicodeRange',
-    routed(),
-    children => any(tokenText(children[0]))
+    noTrivia(sequence(routed(), optional(g.UnicodeRangeGroup))),
+    children => unicodeRangeText(children)
   );
 
   /*
@@ -5470,6 +5478,7 @@ const cssFactory = (g: GrammarSelf) => {
     RoutedKeyword,
     Color,
     UnicodeRange,
+    UnicodeRangeGroup,
     Percentage,
     Dimension,
     Quoted,

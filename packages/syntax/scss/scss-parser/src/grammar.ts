@@ -23,7 +23,7 @@ import { cssSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, any, asScssAtRoot, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, interpolationFromTemplateChildren, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, unicodeRangeGroup, any, asScssAtRoot, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, interpolationFromTemplateChildren, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Token, AnonymousMixin, AtRuleBlock, AtRuleStatement, Block, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, GuardNode, If, IfBranch, IfValue, Interpolation, Keyword, List, Lookup, MixinCall, MixinDefinition, ModuleImport, NthArgument, UnknownAtRuleBlock, Param, Quoted, Reference, SelectorBranch, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, Url, ValueNode, ValueSlot, VariableDeclaration, While } from '@jesscss/core/ast';
 import { ruleFromPrelude, unreadablePseudo, writtenAt } from './grammar-rule-prelude.js';
 import { functionalPseudoFrom, nthPseudoFrom, pseudoArgumentFrom } from './grammar-pseudo.js';
@@ -295,7 +295,7 @@ type ScssSharedSyntax = {
   Dimension: Combinator<Dimension>;
   Color: Combinator<Color>;
   UnicodeRange: Combinator<ValueNode>;
-  UnicodeRangeToken: Combinator<string>;
+  UnicodeRangeGroup: Combinator<Interpolation>;
 
   /* Inherited from the CSS base: a bracketed group of `EnclosedContent`. */
   EnclosedGroup: Combinator<Interpolation>;
@@ -1507,24 +1507,11 @@ const scssFactory = (g: ScssInputRules) => {
     (_children, _fields, span) => withSourceSpan(parentSelectorReference(), span)
   );
 
-  /** css's `UnicodeRange` and the group glued to it: `U+26-g(x)` is one piece of text, its group a value. */
-  const UnicodeRange = node<ValueNode>(
-    'UnicodeRange',
-    noTrivia(sequence(
-      g.UnicodeRangeToken,
-      optional(sequence(literal('('), optional(valueTrivia), optional(parser({ trivia: whitespace }, g.Value)), optional(valueTrivia), literal(')')))
-    )),
-    (children) => {
-      const text = requireToken(children[0]).value;
-      const value = children.find(isScssValueSlotValue);
-      return children.length === 1
-        ? any(text)
-        : interpolation([
-            { lit: `${text}(` },
-            ...value === undefined ? [] : [{ ref: isValueSlotArray(value) ? spaced(value.filter(isScssValue)) : value, unquote: false }],
-            { lit: ')' }
-          ]);
-    }
+  /** css's slot, whose content in SCSS is a value: `U+26-g($x)`. */
+  const UnicodeRangeGroup = node<Interpolation>(
+    'UnicodeRangeGroup',
+    noTrivia(sequence(literal('('), optional(valueTrivia), optional(parser({ trivia: whitespace }, g.Value)), optional(valueTrivia), literal(')'))),
+    children => unicodeRangeGroup(children.find(isScssValueSlotValue))
   );
 
   /*
@@ -5585,7 +5572,7 @@ const scssFactory = (g: ScssInputRules) => {
     SassBodyDirective,
     FunctionRule,
     Square,
-    UnicodeRange,
+    UnicodeRangeGroup,
     ValueAtom,
     ArgumentGap,
     SpreadMark,
