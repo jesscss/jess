@@ -248,6 +248,7 @@ describe('the edge of a unicode-range', () => {
     const start = performance.now();
     await render(language, `a { b: ${run}(1); }`).catch(() => undefined);
     await render(language, `a { b: ${run}; }`);
+    await new Compiler({}).renderString(`@container style(--a: b${' '.repeat(100_000)}c) { a { b: c; } }`, { language, extension: `.${language}` });
     expect(performance.now() - start).toBeLessThan(5000);
   });
 

@@ -14,7 +14,7 @@ export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\((?:\\[\s\
  * The whitespace at the end of source text, less a space an escape there owns
  * (`a\ `, CSS Syntax 3 §4.3.7).
  */
-export const trailingWhitespace = /(?<!(?<!\\)(?:\\\\)*\\)[ \t\n\r\f]+$/u;
+export const trailingWhitespace = /(?<![^\\][ \t\n\r\f])(?<!(?<!\\)(?:\\\\)*\\)[ \t\n\r\f]+$/u;
 
 /** Whether `c` opens a CSS string token (CSS Syntax 3 §4.3.1). */
 export function isQuote(c: string | undefined): boolean {
