@@ -685,8 +685,7 @@ export function attributeSelectorFrom(children: readonly unknown[], triviaLog: r
 
   // A dialect's interpolating slot (SCSS `#{…}`): the rest stays literal text.
   return interpolatedSimpleSelector(interpolationFromTemplateChildren(
-    withTriviaGaps(children, triviaLog).map(part => selectorTemplate(part) ?? { value: sourceText(part) }),
-    'CSS'
+    withTriviaGaps(children, triviaLog).map(part => selectorTemplate(part) ?? { value: sourceText(part) })
   ));
 }
 
@@ -781,7 +780,7 @@ export function structuredPseudoFrom(head: string, name: string, arg: unknown): 
     return pseudoSelector(head, null, null, null, arg);
   }
   if (isInterpolation(arg)) {
-    return interpolatedSimpleSelector(interpolationFromTemplateChildren([{ value: `${head}(` }, arg, { value: ')' }], 'CSS'));
+    return interpolatedSimpleSelector(interpolationFromTemplateChildren([{ value: `${head}(` }, arg, { value: ')' }]));
   }
   if (isSelectorList(arg) && STRUCTURED_PSEUDOS.has(name.toLowerCase())) {
     return pseudoSelector(head, arg);
@@ -831,7 +830,7 @@ export function languageRangeList(fields: ReducerFields | undefined): List | Int
     }
     template.push(range.type === 'Interpolation' ? range : { value: range.src });
   }
-  return interpolationFromTemplateChildren(template, 'CSS');
+  return interpolationFromTemplateChildren(template);
 }
 
 /** A `:dir()` argument (Selectors-4 §7.1): its `direction` field as a `Keyword`. */
@@ -1120,7 +1119,7 @@ export function queryFeatureBlock(children: readonly unknown[], span: AstSourceS
  * Condition functions a spec defines, which are therefore not
  * `<general-enclosed>`: css-contain-5 `scroll-state()`, css-conditional-4/5
  * `selector()`, `font-tech()` and `font-format()`. `style()` is one too, but
- * `styleQueryCall` structures the feature it holds, so what reaches here is a
+ * `queryFunctionCall` structures the feature it holds, so what reaches here is a
  * payload it could not structure.
  * Each is defined for one at-rule only (`selector()` in `@supports`), but the
  * exemption is by name in every query prelude: the reducers are shared across
@@ -1763,7 +1762,7 @@ export function appendInterpolationLiteral(parts: Interpolation['parts'], text: 
 }
 
 /** Flatten a grammar-owned raw template without ever reparsing its bytes. */
-export function interpolationFromTemplateChildren(children: readonly unknown[], dialect: string): Interpolation {
+export function interpolationFromTemplateChildren(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   for (const child of children) {
     if (isInterpolation(child)) {
@@ -1778,13 +1777,7 @@ export function interpolationFromTemplateChildren(children: readonly unknown[], 
         }
       }
     } else {
-      appendInterpolationLiteral(
-        parts,
-        requireToken(
-          child,
-          dialect
-        ).value
-      );
+      appendInterpolationLiteral(parts, tokenText(child));
     }
   }
   return interpolation(parts);

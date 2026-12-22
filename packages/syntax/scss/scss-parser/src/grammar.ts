@@ -23,11 +23,11 @@ import { cssSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, any, asScssAtRoot, generalEnclosedGroup, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, any, asScssAtRoot, queryFunctionCall, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, interpolationFromTemplateChildren, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Token, AnonymousMixin, AtRuleBlock, AtRuleStatement, Block, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, GuardNode, If, IfBranch, IfValue, Interpolation, Keyword, List, Lookup, MixinCall, MixinDefinition, ModuleImport, NthArgument, UnknownAtRuleBlock, Param, Quoted, Reference, SelectorBranch, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, Url, ValueNode, ValueSlot, VariableDeclaration, While } from '@jesscss/core/ast';
 import { ruleFromPrelude, unreadablePseudo, writtenAt } from './grammar-rule-prelude.js';
 import { functionalPseudoFrom, nthPseudoFrom, pseudoArgumentFrom } from './grammar-pseudo.js';
-import { conditionWord, gluedTerm, emptyParenList, keepsGroup, parenValue, enterCalculation, leaveCalculation, controlBlockStatements, contentArgRaw, enterIfTest, isIfTest, leaveIfTest, leadingSeparatorValue, scssFoldOperation, mathOperatorFact, interpolationFromTemplateChildren, isCollection, isCollectionEntry, isScssDeclaration, isScriptModulePath, scssImportStatementFrom, isScssValuePair, isScssValue, isScssValueSlotValue, joinSourceText, joinTokenValue, mapKeyValue, scssOptionalValue, reduceScssCall, scssCallArgument, scssValueTail, gluedRun, requireForBinding, requireGuardNode, requireInterpolation, requireKeyword, requireScssCallArg, requireSelectorList, requireStatementList, requireString, requireToken, requireValue, requireValueSlot, scssCombinatorText, scssConditionSource, scssNegation, scssPseudoName, scssRelativeCombinator, scssTruth, statementChildren, statements, staticQuoted, appendCustomValueParts, customValueFromChildren, queryFunctionContents } from './grammar-helpers.js';
+import { conditionWord, gluedTerm, emptyParenList, keepsGroup, parenValue, enterCalculation, leaveCalculation, controlBlockStatements, contentArgRaw, enterIfTest, isIfTest, leaveIfTest, leadingSeparatorValue, scssFoldOperation, mathOperatorFact, isCollection, isCollectionEntry, isScssDeclaration, isScriptModulePath, scssImportStatementFrom, isScssValuePair, isScssValue, isScssValueSlotValue, joinSourceText, joinTokenValue, mapKeyValue, scssOptionalValue, reduceScssCall, scssCallArgument, scssValueTail, gluedRun, requireForBinding, requireGuardNode, requireInterpolation, requireKeyword, requireScssCallArg, requireSelectorList, requireStatementList, requireString, requireToken, requireValue, requireValueSlot, scssCombinatorText, scssConditionSource, scssNegation, scssPseudoName, scssRelativeCombinator, scssTruth, statementChildren, statements, staticQuoted, appendCustomValueParts, customValueFromChildren } from './grammar-helpers.js';
 import { RETURN_DIRECTIVE, directivePrelude, lowerFunctionReturns } from './grammar-return.js';
 import { scssSum } from './plus-chain.js';
 import { foldLogicalOperation, scssSlashGroupedTerm, slashInComparison } from './grammar-logical.js';
@@ -127,7 +127,7 @@ type ScssRules = {
   SupportsTest: Combinator<FunctionCall>;
   StyleTest: Combinator<FunctionCall>;
   StyleFeatureValue: Combinator<ValueNode>;
-  StyleQueryRest: Combinator<Interpolation>;
+  EnclosedContent: Combinator<Interpolation>;
   SupportsAtom: Combinator<ValueNode>;
   GeneralTemplate: Combinator<Interpolation>;
   GeneralTemplateGroup: Combinator<Interpolation>;
@@ -1242,12 +1242,12 @@ const scssFactory = (g: ScssInputRules) => {
     children => ifTestCall(children)
   );
 
-  /**
-   * The value of a style query's `<style-feature>` (css's `StyleFeatureValue`
-   * slot), a custom property's (owner 2026-10-20, on `style(--theme: ${t})`:
+  /*
+   * It is a custom property's value (owner 2026-10-20, on `style(--theme: ${t})`:
    * "yep, that is correct, it's a custom prop declaration"), so only `#{…}`
    * substitutes and a `$name` is text, as Dart Sass reads it.
    */
+  /** The value of a style query's `<style-feature>` (css's `StyleFeatureValue` slot). */
   const StyleFeatureValue = parser(
     { trivia: customValueCommentTrivia },
     node<ValueNode>(
@@ -3854,14 +3854,7 @@ const scssFactory = (g: ScssInputRules) => {
         ')'
       )
     )),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(
-      funcCall(
-        requireToken(children[0]).value.slice(0, -1),
-        [queryFunctionContents(children[1])]
-      ),
-      span,
-      state
-    )
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
   );
 
   /*
@@ -3906,7 +3899,7 @@ const scssFactory = (g: ScssInputRules) => {
       sequence(literal('['), g.GeneralTemplate, literal(']')),
       sequence(literal('{'), g.GeneralTemplate, literal('}'))
     )),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
 
   /* A string's body is its own text, any `(` or `)` included (`selector([data-state=")"])`), and its `#{…}`. */
@@ -3930,7 +3923,7 @@ const scssFactory = (g: ScssInputRules) => {
         literal('\'')
       )
     )),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
 
   /*
@@ -3947,11 +3940,11 @@ const scssFactory = (g: ScssInputRules) => {
       customValueBlockCommentRun,
       generalTemplateText
     ))),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
 
-  /** What a `style()` query in a prelude holds when it is not one feature (css's slot). */
-  const StyleQueryRest = g.GeneralTemplate;
+  /** css's slot for what a `<general-enclosed>` function holds, a `style()` query that is not one feature included. */
+  const EnclosedContent = g.GeneralTemplate;
   const Enclosed = node<FunctionCall | Block>(
     'Enclosed',
     choice(
@@ -5680,7 +5673,7 @@ const scssFactory = (g: ScssInputRules) => {
     SupportsTest,
     StyleTest,
     StyleFeatureValue,
-    StyleQueryRest,
+    EnclosedContent,
     SupportsAtom,
     GeneralTemplate,
     GeneralTemplateGroup,

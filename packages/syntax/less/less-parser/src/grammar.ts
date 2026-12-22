@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, styleQueryCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { any, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, queryFunctionCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -446,9 +446,6 @@ type SharedSyntax = {
   // so a hex run continued by `.`/`[`/`(` is a reference, never a colour.
   Color: Combinator<ValueNode>;
   UnicodeRangeToken: Combinator<string>;
-  // Converged to the CSS base (inherited via compose): same named
-  // UnicodeRangeToken; reducer differs only requireToken().value vs tokenText().
-  UnicodeRange: Combinator<Any>;
   // Inherited from the CSS base: the math-function ladder `calc()` uses. Less
   // overrides its operand slot (`calcValueAtom`) and its operator rungs.
   CalcParen: Combinator<ValueNode>;
@@ -1947,19 +1944,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   /*
    * The `<operator> <operand>` pairs after a math run's first operand: `MathSum`'s
-   * tail, and the rest of a run a condition or guard group heads. A
-   * `<unicode-range-token>` there is one token, as at a run's head (`MathSum`),
-   * read as a keyword is: math over it has no meaning, and none is computed.
+   * tail, and the rest of a run a condition or guard group heads.
    */
-  const unicodeRangeOperand = node(
-    'Keyword',
-    g.UnicodeRangeToken,
-    children => keyword(requireToken(children[0]).value)
-  );
-  const mathRunTail = many(sequence(
-    choice(productOperator, sumOperator),
-    choice(unicodeRangeOperand, g.MathUnary)
-  ));
+  const mathRunTail = many(sequence(choice(productOperator, sumOperator), g.MathUnary));
 
   /*
    * A group is read once, as a condition; the token after its `)` decides what
@@ -2490,6 +2477,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(g.CalcProduct, many(sequence(sumOperator, g.CalcProduct)))),
     children => foldOperation(children)
   );
+  /* It precedes the identifier arm, whose name its `U` would be, and a math run that holds one computes nothing (`mathRunFrom`). */
+  /** A `<unicode-range-token>` (css-syntax-3 §4.3.14) and the tokens glued to it (`U+26.1`, `U+26-x`), as authored. */
+  const unicodeRangeRun = noTrivia(node(
+    'UnicodeRange',
+    sequence(g.UnicodeRangeToken, many(choice(g.NumberToken, g.IdentToken, literal('%')))),
+    children => any(children.map(requireTerminalText).join(''))
+  ));
   const calcValueWithoutBacktick = choice(
     g.MixinReference,
     g.InterpolatedValue,
@@ -2500,7 +2494,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.PropertyReference,
     g.Dimension,
     g.FormatFunction,
-    g.UnicodeRange,
+    unicodeRangeRun,
     IdentifierOrFunction,
     g.CalcParen,
     g.EscapeValue,
@@ -2529,6 +2523,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.PropertyReference,
     g.Dimension,
     g.FormatFunction,
+    unicodeRangeRun,
     IdentifierOrFunction,
     g.EscapedParen,
     g.QueryColonFeature,
@@ -2569,18 +2564,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // run's consumer folds it once, by the rule for its own position
   // (`lessMathInGroup` / `lessMathInValue`), instead of the grammar folding it
   // one way and a later step re-reading the result.
-  //
-  // A `<unicode-range-token>` (`U+26`, css-syntax-3 §4.3.14) is a whole run on
-  // its own, wherever a run is read: its `+` is no operator, and it is no
-  // operand, so an operator after it is the delim css reads there.
-  const MathSum = noTrivia(choice(
-    g.UnicodeRange,
-    node(
-      'MathSum',
-      sequence(g.MathUnary, mathRunTail),
-      lessMathRun,
-      { collapse: true }
-    )
+  const MathSum = noTrivia(node(
+    'MathSum',
+    sequence(g.MathUnary, mathRunTail),
+    (children, _fields, _span, rawChildren, _triviaLog, state) => lessMathRun(children, rawChildren, state),
+    { collapse: true }
   ));
   // A math run in a plain value position: the math policy picks what shape its
   // slashes take (`lessMathInValue`).
@@ -4256,12 +4244,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     IDENT_BOUNDARY,
     { caseInsensitive: true }
   ), literal('('))));
-  /**
-   * The value of a style query's `<style-feature>` (CSS's `StyleFeatureValue`
-   * slot): the parts a custom-property value holds between brackets, since this
-   * one too ends at its `)` and a `;` or `!important` is text in it (ledger P2).
-   * Comments are its own, before and after its parts (ledger F12).
+  /*
+   * It holds the parts a custom-property value holds between brackets, since
+   * this one too ends at its `)` and a `;` or `!important` is text in it (ledger
+   * P2). Comments are its own, before and after its parts (ledger F12).
    */
+  /** The value of a style query's `<style-feature>` (CSS's `StyleFeatureValue` slot). */
   const StyleFeatureValue = parser(
     { trivia: customValueCommentTrivia },
     node(
@@ -4360,25 +4348,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         requireValueNode(children[3]), false, lessMathOutsideParens(state, ':'))])
   );
 
-  /**
-   * The css base's `style()` query over its body rule, restated ONLY as the
-   * routed shell, as `StyleTest` is.
-   * TODO(jess#298): delete it once parseman detects routed() through a composed
-   * rule.
-   */
+  /* TODO(jess#298): delete it once parseman detects routed() through a composed rule. */
+  /** The css base's `style()` query, restated ONLY as the routed shell, as `StyleTest` is. */
   const RoutedStyleQuery = node(
     'ContainerStyleQuery',
     noTrivia(sequence(routed(), g.StyleQueryBody)),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => styleQueryCall(children, span, state)
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
   );
 
-  /**
-   * The container function leaf the css base names: Less adds `scroll-state()`,
-   * a structured query where css reads general-enclosed. A `style()` query and
-   * any other function are the css base's, the latter a function-form
-   * `<general-enclosed>` (`size(min-width: 60ch)`, a glued `not(`), its opener
-   * read once and its payload Less's `Enclosed` content.
+  /*
+   * A `style()` query and any other function are the css base's, the latter a
+   * function-form `<general-enclosed>` (`size(min-width: 60ch)`, a glued
+   * `not(`), its opener read once and its payload Less's `Enclosed` content.
    */
+  /** The css base's container function leaf; Less adds `scroll-state()`, structured where css reads general-enclosed. */
   const ContainerStyleQuery = choice(
     g.ContainerScrollStateQuery,
     dispatch(
@@ -6174,8 +6157,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     EachFunctionStatement,
     SupportsValue,
     SupportsFeature,
-    EnclosedContent,
     EnclosedGroup,
+    EnclosedContent,
     EnclosedQuoted,
     EnclosedFunctionName,
     Enclosed,

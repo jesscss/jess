@@ -139,3 +139,116 @@ describe('a comment before a Less unicode-range does not make it math', () => {
     expect(await render('less', '@u: 1; a { b: (@u+26); c: (2 + 26); }')).toBe('a { b: 27; c: 28; }');
   });
 });
+
+/*
+ * No operation is defined over a unicode-range, so a run holding one is the
+ * component values it is written as: glued tokens stay glued, and a separating
+ * operator is spaced (ledger F1, P34). `[written, printed]`.
+ */
+const RUNS = [
+  ['U+26/1', 'U+26 / 1'],
+  ['1/U+26', '1 / U+26'],
+  ['U+26 / U+4??', 'U+26 / U+4??'],
+  ['U+26*1', 'U+26 * 1'],
+  ['U+26 % 1', 'U+26 % 1'],
+  ['U+26 - 1', 'U+26 - 1'],
+  ['1 + 2 + U+26', '1 + 2 + U+26'],
+  ['U+26 + 1 / 2', 'U+26 + 1 / 2'],
+  ['U+26+1', 'U+26+1'],
+  ['U+26-x', 'U+26-x'],
+  ['U+26px', 'U+26px'],
+  ['U+26%', 'U+26%'],
+  ['U+26.1', 'U+26.1'],
+  ['U+26 -x', 'U+26 -x'],
+  ['1 -U+26', '1 -U+26'],
+  ['U+26/*c*//1', 'U+26 / 1'],
+  ['U+26/@x', 'U+26 / 5'],
+  ['U+26 + @x', 'U+26 + 5']
+] as const;
+
+describe('a Less run that holds a unicode-range is written, never computed', () => {
+  it.each([
+    'a { b: %; }',
+    'a { b: f(%); }',
+    'a { b: f(g(%), 1); }',
+    'a { b: min(%); }',
+    'a { b: (%); }',
+    'a { b: [%]; }',
+    '@media (a: %) { b { c: d; } }',
+    '@container (a: %) { b { c: d; } }'
+  ])('%s', async (frame) => {
+    for (const [written, printed] of RUNS) {
+      expect(await render('less', `@x: 5; ${frame.replace('%', () => written)}`)).toBe(frame.replace('%', () => printed));
+    }
+  });
+
+  it.each([
+    '@v: %; a { b: @v; }',
+    '.m(@a) { b: @a; } a { .m(%); }',
+    '.m(@a) { b: @a; } a { .m(@a: %); }',
+    '.m(@a: %) { b: @a; } a { .m(); }',
+    '@m: { k: %; } a { b: @m[k]; }',
+    'a { b: % !important; }'
+  ])('%s', async (frame) => {
+    for (const [written, printed] of RUNS) {
+      expect(await render('less', `@x: 5; ${frame.replace('%', () => written)}`))
+        .toBe(`a { b: ${printed}${frame.includes('!important') ? ' !important' : ''}; }`);
+    }
+  });
+
+  /* In `calc()` a `-` between two operands is its operator, whatever they are (`calc(a -x)`). */
+  it('a { b: calc(%); }', async () => {
+    for (const [written, printed] of RUNS) {
+      expect(await render('less', `@x: 5; a { b: calc(${written}); }`)).toBe(`a { b: calc(${printed.replace(' -', ' - ').replace('-  ', '- ')}); }`);
+    }
+  });
+
+  it('is one operand of a guard comparison', async () => {
+    expect(await render('less', 'a when (U+26/1 = U+26/1) { b: c; } d when (U+26/1 = 1) { e: f; }')).toBe('a { b: c; }');
+  });
+});
+
+/*
+ * An at-rule prelude interpolates with `${…}` only, at every depth (ledger P13,
+ * P16). Another `$` is an error at that `$`; the parse carries on past it (P45).
+ */
+describe('.jess: a `$` that opens no `${…}` in a prelude function is an error at the `$`', () => {
+  const report = async (source: string) => {
+    const { errors } = await new Compiler({}).renderToResult(
+      { source, filePath: '/proj/prelude.jess' },
+      { suppressWarnings: true }
+    );
+    return errors.map(({ code, line, column }) => [code, line, column]);
+  };
+
+  it.each([
+    ['@container style($x) {}', 18],
+    ['@container style(#{$x}) {}', 20],
+    ['@container style(--a-#{$x}: b) {}', 24],
+    ['@container style(--a-$x: b) {}', 22],
+    ['@container style($(x): b) {}', 18],
+    ['@container style($[x]: b) {}', 18],
+    ['@container style((--a) and ($x)) {}', 29],
+    ['@container foo($x) {}', 16],
+    ['@media style($x) {}', 14],
+    ['@media foo([$x]) {}', 13]
+  ])('%s', async (source, column) => {
+    expect(await report(`$x: q;\n${source}`)).toEqual([['parse/unsupported-bare-variable-interpolation', 2, column]]);
+  });
+
+  it('carries on to the next problem', async () => {
+    expect(await report('$x: q;\n@container style($x $x) {}\n@media foo($x) {}')).toHaveLength(3);
+  });
+
+  it('reads `${…}` in any prelude function, and `$` in a value, a string or an escape', async () => {
+    for (const [source, css] of [
+      ['@container foo(a ${x})', '@container foo(a q)'],
+      ['@media foo((${x}) b/c)', '@media foo((q) b/c)'],
+      ['@container style(--a: $x)', '@container style(--a: $x)'],
+      ['@container style("$x")', '@container style("$x")'],
+      ['@container style(\\$x)', '@container style(\\$x)']
+    ] as const) {
+      expect(await prelude('jess', `$x: q; ${source}`)).toBe(css);
+    }
+  });
+});

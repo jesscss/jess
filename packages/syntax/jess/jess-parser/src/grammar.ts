@@ -30,7 +30,7 @@ import type { Combinator } from 'parseman';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, callArg, color, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isKeyword, isList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, structuredPseudoFrom, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, queryFunctionCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, callArg, color, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, interpolationFromTemplateChildren, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isKeyword, isList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, structuredPseudoFrom, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Any, IfValue, SpannedToken, Token, AnPlusB, AnonymousMixin, List, NthArgument, Apply, AtRuleBlock, AtRuleStatement, Block, Color, Declaration, Collection, CollectionEntry, CollectionSpread, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, If, IfBranch, InterpPart, Interpolation, Keyword, Null, MixinCall, MixinDefinition, ModuleImport, ModuleImportSpecifier, UnknownAtRuleBlock, Param, Quoted, Range, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose, Lookup, GuardNode, While } from '@jesscss/core/ast';
 import {
   requireToken,
@@ -58,7 +58,6 @@ import {
   requireValueNode,
   requireGuardNode,
   isInterpolationLiteral,
-  interpolationFromTemplateChildren,
   appendCustomValueParts,
   customValueFromChildren,
   requireExpressionFact,
@@ -115,7 +114,8 @@ import {
   leaveIfTest,
   isTestValue,
   enterTestValue,
-  genericCallFrom
+  genericCallFrom,
+  bareDollarFrom
 } from './grammar-helpers.js';
 import { collectionFrom, curlyListFrom, enterCssCall, leaveCssCall } from './curly-list.js';
 import { exposeFrom } from './expose-statement.js';
@@ -268,7 +268,8 @@ type JessRules = {
   SupportsTest: Combinator<FunctionCall>;
   StyleTest: Combinator<FunctionCall>;
   StyleFeatureValue: Combinator<ValueNode>;
-  StyleQueryRest: Combinator<Interpolation>;
+  EnclosedContent: Combinator<Interpolation>;
+  RoutedQueryFunction: Combinator<FunctionCall>;
   QueryFeatureName: Combinator<string | Interpolation>;
   MediaFeatureOpener: Combinator<unknown>;
   QueryComparedHead: Combinator<unknown>;
@@ -439,6 +440,10 @@ type SharedSyntax = {
   SingleQuotedText: Combinator<string>;
   DimensionUnit: Combinator<string>;
   UnicodeRangeToken: Combinator<string>;
+
+  /* Inherited from the CSS base: a bracketed group of `EnclosedContent`. */
+  EnclosedGroup: Combinator<Interpolation>;
+
   UrlOpen: Combinator<string>;
   UrlInner: Combinator<string>;
   GenericAtRuleName: Combinator<string>;
@@ -2778,12 +2783,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     children => ifTestCall(children)
   );
 
-  /**
-   * The value of a style query's `<style-feature>` (css's `StyleFeatureValue`
-   * slot), a custom property's (owner 2026-10-20, on `style(--theme: ${t})`:
+  /*
+   * It is a custom property's value (owner 2026-10-20, on `style(--theme: ${t})`:
    * "yep, that is correct, it's a custom prop declaration"), so only `${…}`
    * substitutes and a `$name` is text.
    */
+  /** The value of a style query's `<style-feature>` (css's `StyleFeatureValue` slot). */
   const StyleFeatureValue = parser(
     { trivia: customValueCommentTrivia },
     node<ValueNode>(
@@ -3910,7 +3915,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.LiteralQuoted,
       g.Color,
       g.Dimension,
-      g.UnicodeRange,
+
+      /* A unicode-range and the tokens glued to it (`U+26%`), which no header value reads alone, as authored. */
+      node<Any>(
+        'UnicodeRange',
+        noTrivia(sequence(g.UnicodeRangeToken, many(choice(g.NumberToken, g.IdentToken, literal('%'))))),
+        children => any(children.map(child => requireToken(child).value).join(''))
+      ),
       HeaderIdentifierOrFunction
     ),
     children => requireValueNode(children[0])
@@ -4645,7 +4656,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       sequence(literal('['), g.GeneralTemplate, literal(']')),
       sequence(literal('{'), g.GeneralTemplate, literal('}'))
     )),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
 
   /*
@@ -4676,7 +4687,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         literal('\'')
       )
     )),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
   const GeneralTemplate = node<Interpolation>(
     'GeneralTemplate',
@@ -4688,11 +4699,31 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       literal('/'),
       generalTemplateText
     ))),
-    interpolationFromTemplateChildren
+    children => interpolationFromTemplateChildren(children)
   );
 
-  /** What a `style()` query in a prelude holds when it is not one feature (css's slot). */
-  const StyleQueryRest = g.GeneralTemplate;
+  /* The template above, where a `$` that opens no `${…}` is an error at that `$` and the parse carries on (ledger P16, P45). */
+  /** What a `<general-enclosed>` function in a `@media` or `@container` prelude holds, a `style()` query that is not one feature included (css's slot). */
+  const EnclosedContent = node<Interpolation>(
+    'EnclosedContent',
+    noTrivia(many(choice(
+      g.DollarBrace,
+      node('BareDollar', literal('$'), (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
+      g.EnclosedGroup,
+      g.GeneralTemplateQuoted,
+      customValueBlockCommentRun,
+      literal('/'),
+      generalTemplateText
+    ))),
+    children => interpolationFromTemplateChildren(children)
+  );
+
+  /** css's slot for a function the media and container dispatches read, restated for the contents above. */
+  const RoutedQueryFunction = node<FunctionCall>(
+    'QueryFunction',
+    noTrivia(sequence(routed(), g.EnclosedContent, expect(literal(')'), ')'))),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
+  );
   const Enclosed = node<FunctionCall | Block>(
     'Enclosed',
     choice(
@@ -6523,7 +6554,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     SupportsTest,
     StyleTest,
     StyleFeatureValue,
-    StyleQueryRest,
+    EnclosedContent,
+    RoutedQueryFunction,
     QueryFeatureName,
     MediaFeatureOpener,
     QueryComparedHead,
