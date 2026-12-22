@@ -56,6 +56,13 @@ const rows: [string, string, string][] = [
   ],
   ['.a { .a { .b { x: 1 } } } .z:extend(.a .a all) {} .y:extend(.a .b all) {}', '.a .a .b, .z .b { x: 1; }', '.a .a .b, .z .b { x: 1; }'],
 
+  // Under a further parent, extending itself adds nothing.
+  [
+    '.a { .b { .c { .d { x: 1 } &.e { x: 2 } } } } .b .c:extend(.b .c all) {}',
+    '.a { .b .c { .d { x: 1; } } .b .c.e { x: 2; } }',
+    '.a .b .c .d { x: 1; } .a .b .c.e { x: 2; }'
+  ],
+
   // Placed by a mixin.
   ['.m() { &:extend(.t); } .t { x: y; .m(); .k { a: b } }', '.t { x: y; .k { a: b; } }', '.t { x: y; } .t .k { a: b; }']
 ];

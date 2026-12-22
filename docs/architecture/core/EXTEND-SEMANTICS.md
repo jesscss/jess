@@ -610,6 +610,13 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a`. An exact extender of a re-nested rule splits
   off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
+  A compound an `&` joins to its parent's is part of both, so a target that takes a part of
+  each crosses there, whether it has one compound or several: `.card { .btn { &.lg {…} } }`
+  by `.link:extend(.btn.lg all)` is `.card { .btn.lg, .link {…} }`. The rule rises out of
+  every block it holds a part of, `.btn`, and stays in `.card`.
+  It keeps no wrapper where an extend of an extender gives a selector the wrappers do not
+  begin: `.page { .card { .btn {…} } }` by `.link:extend(.card .btn all)` and
+  `.nav .link:extend(.page .link all)` is `.page .card .btn, .page .link, .nav .link {…}`.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
 
@@ -966,6 +973,11 @@ EXTENDER's selector only — the referenced target header never surfaces on its 
 .ext { background: blue; }  // .ext's own body
 // `.target` never appears in output
 ```
+
+Declarations in an at-rule written in the target are the target's (§8), so the extender
+takes them too: `.target { @media print { color: red; } }` gives
+`@media print { .ext { color: red; } }`. The target's own declarations in an at-rule stay
+hidden where only a rule inside it is extended.
 
 Hiding follows the import placement, not the rule. Each `(reference)` or `(multiple)`
 import is its own placement of the sheet's rules, so an extend inside one `@media` block

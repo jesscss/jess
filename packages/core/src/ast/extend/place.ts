@@ -78,7 +78,7 @@ export function spliceMember(b: Branch, k: number, p: number, member: Branch, ro
   }
   const segment = b.segments[k]!;
   const value = segment.compound.value;
-  const drop = sharedContext(b, k, member, root);
+  const drop = member.ext === false ? 0 : sharedContext(b, k, member, root);
   const split = endsWithPseudo ? splitExtender(member) : { body: member, pseudo: NO_SIMPLES };
   const { body, pseudo } = split;
   const arm = drop === 0 ? body.segments : body.segments.slice(drop);
