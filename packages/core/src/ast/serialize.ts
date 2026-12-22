@@ -76,13 +76,13 @@ import serializerNodes, {
   simpleSelector,
   simpleTokenHasInterp,
   textHoldsParentRef,
-  branchTextIsPlaceholder,
   isCssColorCall,
   isCssColorFunction,
   isConditionOperand,
   colorAlphaSlash,
   copyNode,
-  withFields
+  withFields,
+  writtenSelectorList
 } from './nodes.js';
 import {
   type CompoundIn,
@@ -238,38 +238,54 @@ import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
-import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue } from './mixin-dispatch.js'; // [guards]
+import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
 import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
 import {
   arraysEqualText,
+  CHILD_RULE,
+  closeDynamicPath,
+  CUSTOM_PROPERTY,
+  DECLARATION,
   dynamicPathAt,
-  enclosingExtents,
+  isUnmatched,
   mayBeTarget,
   mayRevealPlaceholder,
   nestedSlotHeader,
   ownSharesAtom,
   nestedSubjectParent,
+  noteUnmatched,
+  blocksToClose,
+  closeAtRule,
+  closedAbove,
+  extentOf,
+  extentsAt,
+  openAtRule,
   openDynamicPath,
-  PATH_NESTED,
-  PATH_ROOT,
   PATH_ROOT_GUARD,
   placementProjection,
   recordDynamicExtendFacts,
+  setWalkTarget,
   recordDynamicInstruction,
-  reserveLanding,
+  recordLeaf,
+  recordRisen,
   resolveDynamicExtends,
   restructureNestedSlots,
+  splitsOff,
+  blankUnrevealed,
+  LEAF_OF_RULE,
+  noteShown,
   visibleHeaderCore,
-  withoutPlaceholders
+  writesOwn
 } from './extend/dynamic.js';
-import type { BlockExtent, DynamicExtendState, DynExtendSlot, NestedLanding } from './extend/dynamic.js'; // [extend/selector-interp]
-import { type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { collectInstructionAtoms, documentExtendClass, documentWalkFacts, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import type { DynamicExtendState, DynExtendSlot } from './extend/dynamic.js'; // [extend/selector-interp]
+import type { BlockExtent, NestedWriter } from './extend/rebuild.js';
+import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
+import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
-import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
+import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
 import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
@@ -1032,8 +1048,8 @@ export interface Frame {
   importScope: Frame | undefined;
 
   /**
-   * Identity of one executed `$for`/`each()` iteration or mixin call when this frame
-   * descends from it, issued while walk-time extend recording is armed. This is
+   * Identity of one executed `$for`/`each()`/`$while` iteration or mixin call when this frame
+   * descends from it (a `$while` runs in this frame, so it holds each iteration's in turn), issued while walk-time extend recording is armed. This is
    * render-local placement state, never a property of the canonical `For` or
    * `Ruleset` AST: the same rule body may execute repeatedly with distinct bindings
    * and selectors and therefore needs distinct extend-plan facts.
@@ -2036,6 +2052,9 @@ function cellsForParams(
     const declaration = variableDeclaration(name, value, { mode: 'declare' });
     const valueFrame = valueFrames?.get(name)
       ?? (!isValueSlotArray(value) && (value.type === 'MixinCall' || isValueBlock(value)) ? mixinCallFrame : undefined);
+    if (valueFrame !== undefined && !isValueSlotArray(value) && value.type === 'MixinCall') {
+      holdArgumentFrame(params.get('arguments'), value, valueFrame);
+    }
     let evaluated: ValueGroup | null = null;
     if (forBinding !== undefined && (collectionEntry !== undefined || evaluatedItem !== null)) {
       if (forBinding.kind === 'single') {
@@ -3492,7 +3511,7 @@ function declarationHit(f: Frame, name: string, declaration: VariableDeclaration
   };
 }
 
-/** {@link lookupVar} keeping the OWNING frame, for chain walks that must keep
+/** A variable's binding with its OWNING frame, for chain walks that must keep
  *  resolving in the scope each link came from rather than the scope they started in. */
 /*
  * [R16] Pass `e` ONLY when this resolves a BODY's free reference (a member-access
@@ -3506,10 +3525,6 @@ function lookupVarIn(frame: Frame | null, name: string, e?: Lane): BindingHit | 
   return lookupScopedBinding(frame, name, e)
     ?? lookupLiveCell(frame, name, e)
     ?? lookupLeakedBinding(frame, name, e);
-}
-
-function lookupVar(frame: Frame | null, name: string, e?: Lane): Binding | undefined {
-  return lookupVarIn(frame, name, e)?.value;
 }
 
 /**
@@ -4051,12 +4066,12 @@ function whileReachedFrom<T>(e: Lane, value: Binding, owner: object | null | und
  * `isdefined` / opt-in callers): a miss returns the literal sigil string as a
  * sentinel, no throw. */
 /**
- * Evaluate a variable BINDING in a value position. A `@p: .mk-map()` mixin-call
- * binding is not byte-serializable there — it is only accessible/callable (`@p[k]`,
- * `@p()`), so like a detached ruleset reaching a value position it folds to empty
- * bytes; every other binding is an ordinary value node. */
-function evalBinding(b: Binding, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
-  return 'type' in b && b.type === 'MixinCall' ? literal('') : evalValueSlot(b, frame, e);
+ * Evaluate a variable BINDING in a value position, read by `reader`. A
+ * `@p: .mk-map()` mixin-call binding has no value to write there: it is looked
+ * into (`@p[k]`) or called (`@p();`), so a read that writes it is an error
+ * ({@link readMixinReference}); every other binding is an ordinary value node. */
+function evalBinding(b: Binding, frame: Frame | null, e: Lane, reader: object): MaybePromise<EvalValue> {
+  return 'type' in b && b.type === 'MixinCall' ? readMixinReference(e, reader, b) : evalValueSlot(b, frame, e);
 }
 
 function unresolvedSymbol(node: object, symbol: string, e: Lane): never {
@@ -4070,12 +4085,13 @@ function unresolvedSymbol(node: object, symbol: string, e: Lane): never {
  * so every caller reads one name and never re-derives the distinction.
  */
 function lookupName(node: Lookup, frame: Frame | null, e: Lane): MaybePromise<string> {
-  if (typeof node.name === 'string') {
-    return node.name;
+  const nameNode = node.name;
+  if (typeof nameNode === 'string') {
+    return nameNode;
   }
 
   /* A string names by its content, read from the typed string, never by stripping quotes. */
-  return mapMaybe(evalTyped(node.name, frame, e), value =>
+  return mapMaybe(whileReached(e, () => evalTyped(nameNode, frame, e), node), value =>
     !isValueGroupArray(value) && value.type === 'Quoted' ? value.value : emitValue(value));
 }
 
@@ -4380,6 +4396,14 @@ interface EvalSession extends BindingOrderState {
   pseudoElementLists: Map<readonly string[], Uint8Array>;
 
   /**
+   * The composed lists every branch of which needs a placeholder to match, keyed as
+   * {@link pseudoElementLists} is: a rule under such a header writes nothing unless an
+   * extend gives it one ({@link writtenSelectorList}). Empty while the walk has composed
+   * no placeholder rule.
+   */
+  placeholderLists: Set<readonly string[]>;
+
+  /**
    * [extend/selector-interp] The selector lists the extend pre-pass resolved
    * ({@link resolveSelectorInterpForExtend}), each mapped to its resolved copy, which
    * the planner reads ({@link plannedSelectorList}). The parsed lists are never
@@ -4390,6 +4414,12 @@ interface EvalSession extends BindingOrderState {
 
   /** [extend/selector-interp] Where each branch of a resolved copy that expanded came from ({@link SelectorUnits}), by its parsed list. */
   resolvedUnits: Map<SelectorList, SelectorUnits>;
+
+  /**
+   * The interpolated extend targets the pre-pass could not read, which the walk reads
+   * and records where it reaches their rule ({@link recordWalkTargets}).
+   */
+  walkTargets: Set<SelectorList> | null;
 
   /*
    * [property-interp] declarations whose INTERPOLATED name (`${prop}: …` /
@@ -5202,13 +5232,11 @@ function evalTyped(
         return force(unresolvedReference(node, frame, e));
       }
       const member = resolved.value;
-      return isMixinReference(member) || isMixinReference(node)
+      return isMixinCallValue(member) || isMixinReference(member) || isMixinReference(node)
         ? readMixinReference(e, node, member)
-        : isMixinCallValue(member)
-          ? force(literal(node.raw))
-          : resolved.evaluated !== null
-            ? reachedEvaluated(e, resolved.evaluated)
-            : withMemberExcluded(e, resolved, () => evalTypedSlot(member, resolved.frame, e, projectMixinValues, argument), node);
+        : resolved.evaluated !== null
+          ? reachedEvaluated(e, resolved.evaluated)
+          : withMemberExcluded(e, resolved, () => evalTypedSlot(member, resolved.frame, e, projectMixinValues, argument), node);
     }
     case 'Block':
       /*
@@ -6043,7 +6071,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             ? reachedEvaluated(e, hit.evaluated)
             : isMixinReference(hit.value)
               ? readMixinReference(e, node, hit.value)
-              : exposedRead(e, hit, lane => whileReached(lane, () => withExcluded(lane, hit.value, hit.frame, hit.at, () => evalBinding(hit.value, hit.frame, lane)), node));
+              : exposedRead(e, hit, lane => whileReached(lane, () => withExcluded(lane, hit.value, hit.frame, hit.at, () => evalBinding(hit.value, hit.frame, lane, node)), node));
         });
       }
 
@@ -6057,7 +6085,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const hit = resolvePropAccessor(node, frame, e);
       return hit.merged
         ? mergedPropertyBytes(hit.merged, e)
-        : withExcluded(e, hit.value, hit.frame, 0, () => evalBinding(hit.value, hit.frame, e));
+        : withExcluded(e, hit.value, hit.frame, 0, () => evalBinding(hit.value, hit.frame, e, node));
     }
     case 'Important':
       /*
@@ -6743,7 +6771,7 @@ interface DeclMap {
 
   /**
    * [namespace-accessor] For a mixin-DISPATCH base (`#ns.m[@x]`), the callee's
-   * evaluated scope frame(s) — a `@var` member is read lazily via `lookupVar` here,
+   * evaluated scope frame(s) — a `@var` member is read lazily via `lookupVarIn` here,
    * because a mixin's local variables (and nested-call leaked vars) are NOT part of
    * its emitted-declaration output (`byVar` stays empty for this base kind). Frames
    * are in candidate/source order; last match wins (Less per-name last-declaration).
@@ -7161,17 +7189,16 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
   }
 
   /*
-   * A base `@var` bound to a mixin CALL (`@p: .mk-map(); @p[text]`): dispatch the
-   * call and treat its EMITTED declarations as the map (the same reconstruction the
-   * `each(.mixin(), …)` iterable uses — `forItemsFromMixinCall`).
+   * A base `@var` that holds a mixin CALL (`@p: .mk-map(); @p[text]`), itself or
+   * through aliases (`@q: @p;`): dispatch the call where the binding that holds it
+   * was made, which is where its arguments read, and treat its EMITTED declarations
+   * as the map (the same reconstruction the `each(.mixin(), …)` iterable uses —
+   * `forItemsFromMixinCall`).
    */
-  if (base.type === 'Lookup' && base.kind === 'var' && frame) {
-    const bound = lookupVar(frame, literalName(base), e);
-    if (bound && isMixinCallValue(bound)) {
-      return declMapFromMixinCall(bound, frame, e);
-    }
-  }
-  return null;
+  const held = base.type === 'Lookup' && base.kind === 'var' ? lookupVarIn(frame, literalName(base), e) : undefined;
+  return held !== undefined && (isMixinCallValue(held.value) || isCalleeAlias(held.value))
+    ? resolveBaseDeclMap(held.value, held.frame, e, null, held.at)
+    : null;
 }
 
 /**
@@ -7369,9 +7396,9 @@ function resolveReferenceResult(
   statementCall = false
 ): ReferenceResult | null {
   let value: ValueSlot | MixinCall = node.base;
-  let valueFrame = frame;
+  let valueFrame = isHeldCall(node) ? node._home ?? frame : frame;
   let evaluated: ValueGroup | null = null;
-  let sourceOwner = frame?.sourceOwner ?? null;
+  let sourceOwner = valueFrame?.sourceOwner ?? null;
   let call: RecursiveCall | null = null;
   let at = 0;
   let stepIndex = 0;
@@ -7880,35 +7907,37 @@ function evalReference(node: Reference, frame: Frame | null, e: Lane): MaybeProm
     return unresolvedReference(node, frame, e);
   }
   const member = resolved.value;
-  return isMixinReference(member) || isMixinReference(node)
+  return isMixinCallValue(member) || isMixinReference(member) || isMixinReference(node)
     ? readMixinReference(e, node, member)
-    : isMixinCallValue(member)
-      ? literal(node.raw)
-      : resolved.evaluated !== null
-        ? reachedEvaluated(e, resolved.evaluated)
-        : withMemberExcluded(e, resolved, () => evalValueSlot(member, resolved.frame, e), node);
+    : resolved.evaluated !== null
+      ? reachedEvaluated(e, resolved.evaluated)
+      : withMemberExcluded(e, resolved, () => evalValueSlot(member, resolved.frame, e), node);
 }
 
 /**
- * Follow a `@var` → … → `@var` binding chain to the concrete value node it names
- * (non-throwing; stops at the first non-`VariableReference`). Returns `undefined` if any link
- * is unbound. Used by the detached-ruleset introspection functions, which must
- * inspect the BINDING (a value-block node) rather than materialize it.
+ * Follow a `@var` → … → `@var` binding chain to the binding that holds the
+ * concrete value node, in the frame it was made in (non-throwing). Returns
+ * `undefined` if any link is unbound. Used where a read must inspect the BINDING
+ * (a value block, a mixin) rather than materialize it.
  */
-function resolveBindingNode(node: Binding, frame: Frame | null, e: Lane): Binding | undefined {
-  if (isValueSlotArray(node) || node.type !== 'Lookup' || node.kind !== 'var') {
-    return node;
-  }
+function resolveBinding(node: Lookup, frame: Frame | null, e: Lane): BindingHit | undefined {
   const hit = lookupVarIn(frame, literalName(node), e);
-  if (hit === undefined) {
-    return undefined;
+  return hit === undefined || isValueSlotArray(hit.value) || hit.value.type !== 'Lookup' || hit.value.kind !== 'var'
+    ? hit
+    : following(hit.value, hit.frame, e, resolveBinding, hit.at);
+}
+
+/**
+ * The binding a mixin argument or parameter default takes by reference: the one
+ * that holds a mixin, called or not, when `hit` names it through `@var` aliases
+ * (`@bar: @foo;`), else `hit` itself.
+ */
+function bindingByReference(hit: BindingHit | undefined, e: Lane): BindingHit | undefined {
+  if (hit === undefined || isValueSlotArray(hit.value) || hit.value.type !== 'Lookup' || hit.value.kind !== 'var') {
+    return hit;
   }
-  exclude(e.excluded, hit.value, hit.frame);
-  try {
-    return inBindingOrder(e.s, hit.at, () => resolveBindingNode(hit.value, frame, e));
-  } finally {
-    release(e.excluded, hit.value, hit.frame);
-  }
+  const held = resolveBinding(hit.value, hit.frame, e);
+  return held !== undefined && (isMixinCallValue(held.value) || isMixinReference(held.value)) ? held : hit;
 }
 
 /**
@@ -7919,27 +7948,16 @@ function resolveBindingNode(node: Binding, frame: Frame | null, e: Lane): Bindin
  * when `node` is not one of these calls (fall through to normal dispatch).
  */
 function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): EvalValue | undefined {
-  if (node.args.length !== 1) {
+  if (node.args.length !== 1 || (node.name !== 'isdefined' && node.name !== 'isruleset')) {
     return undefined;
   }
   const arg = node.args[0]!.value;
-  if (node.name === 'isdefined') {
-    /*
-     * Defined iff the single argument resolves to a bound value. A non-`VariableReference`
-     * argument (a literal / call) is inherently defined.
-     */
-    const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
-      ? resolveBindingNode(arg, frame, e)
-      : arg;
-    return literal(bound !== undefined ? 'true' : 'false');
-  }
-  if (node.name === 'isruleset') {
-    const bound = resolveBindingNode(arg, frame, e);
-    return literal(bound !== undefined && !isValueSlotArray(bound) && isValueBlock(bound)
-      ? 'true'
-      : 'false');
-  }
-  return undefined;
+
+  /* What a variable names, through each alias in the scope the alias is written in, as a read of it goes. Any other argument is itself, so defined. */
+  const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
+    ? resolveBinding(arg, frame, e)?.value
+    : arg;
+  return literal(bound !== undefined && (node.name === 'isdefined' || (!isValueSlotArray(bound) && isValueBlock(bound))) ? 'true' : 'false');
 }
 
 /**
@@ -9778,12 +9796,6 @@ const selectorPart = (value: EvalValue, unquote: boolean, place: SelectorPlace):
   ? placeSelectorList(selectorBranches(value.value, unquote), isSelectorValue(value), place)
   : isSelectorItem(value) ? placeSelectorList([interpRefBytes(value, unquote)], true, place) : interpRefBytes(value, unquote);
 
-/** Whether a selector interpolation ref is a group, in a synchronous position; one that awaits a plugin is not. */
-function isGroupInterpSync(part: InterpRef, frame: Frame | null, e: Lane): boolean {
-  const value = interpRefValue(part, frame, e, ARG_SELECTOR);
-  return isThenable(value) ? (observeRejectedThenable(value), false) : isSelectorListValue(value) || isSelectorItem(value);
-}
-
 /** [selector-capture] The ref a LONE complex splices — a `@{name}` that is the ENTIRE
  *  selector (no leading combinator, no tail, a single simple whose interpolation is
  *  one ref; a pseudo's interpolation is its name). This is the whole-selector
@@ -10642,8 +10654,9 @@ const PSEUDO_CAPTURE = 4;
  * the parser's tokens, and for a one-colon interpolated pseudo (`:@{pe}`) from the
  * name it resolves to, so `&:@{state}` with `@state: valid` does not count. A token
  * whose interpolation awaits a plugin counts. A token an interpolation opens is
- * {@link PSEUDO_TEXT}, but a lone `@{s}` that resolves to a `selector(…)` capture, whose
- * branches are selectors ({@link PSEUDO_CAPTURE}).
+ * {@link PSEUDO_TEXT}, but where each is one name (`@{e}` as `li`, {@link namesText}),
+ * which is the selector it names, and a lone `@{s}` that resolves to a `selector(…)`
+ * capture, whose branches are selectors ({@link PSEUDO_CAPTURE}).
  *
  * ponytail: a one-colon interpolation is read a second time here, since the
  * selector's own resolution does not report its tokens' kinds.
@@ -10667,14 +10680,9 @@ function pseudoElementFlag(c: SelectorBranch, frame: Frame | null, e: Lane): num
 
 function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane): number {
   const known = tokenPseudoElement(sim);
-  const first = sim.interp?.parts[0];
-  if (known === true && first !== undefined && 'ref' in first) {
-    /*
-     * ponytail: a lone `@{s}` is evaluated a second time here to know whether it is a
-     * selector list (an async one counts as text); carry that from the selector's own
-     * resolution if this shows in a profile.
-     */
-    return sim.interp!.parts.length === 1 && isGroupInterpSync(first, frame, e) ? PSEUDO_CAPTURE : PSEUDO_TEXT;
+  const parts = sim.interp?.parts;
+  if (known === true && parts !== undefined && parts.length > 0 && 'ref' in parts[0]!) {
+    return interpOpenedFlag(parts, frame, e);
   }
   if (known !== undefined) {
     return known ? PSEUDO_LAST : PSEUDO_NONE;
@@ -10685,6 +10693,21 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
     return PSEUDO_LAST;
   }
   return isPseudoElementName(text) ? PSEUDO_LAST : PSEUDO_NONE;
+}
+
+/**
+ * [nesting] The {@link pseudoElementFlag} of a token an interpolation opens (`@{e}`, and
+ * `@{e}.a`, which the parser keeps as one token at the head of a statement).
+ *
+ * ponytail: its values are read a second time here, since the selector's own resolution
+ * does not report what each was (an async one counts as text); carry that from there if
+ * this shows in a profile.
+ */
+function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: Lane): number {
+  const text = namesText(parts, (ref: InterpRef) => interpRefValue(ref, frame, e, ARG_SELECTOR), (value, ref) => isThenable(value)
+    ? (observeRejectedThenable(value), null)
+    : parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value)) ? undefined : interpRefBytes(value, ref.unquote));
+  return text === undefined ? PSEUDO_CAPTURE : text === null ? PSEUDO_TEXT : pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
 }
 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
@@ -10974,7 +10997,7 @@ interface Emit extends Lane {
    * block dedup). ONE preallocated record, mutated per block flush (no per-block
    * allocation); its seed `parentKey: null` matches nothing (merge needs pk !== null).
    */
-  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean };
+  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
 
   /**
    * Emit-once registry of loaded module identities, filled as each import or
@@ -10992,6 +11015,9 @@ interface Emit extends Lane {
   /** The blocks to write once per rule of their own when the walk is done ({@link SplitBlock}). */
   splitBlocks: SplitBlock[] | null;
 
+  /** [nesting] The rules whose static plan splits an exact extender off them, written once the walk is done ({@link restructureNestedSlots}); a document with placed extends keeps them in `dynamicExtend.slots`. */
+  splitSlots: DynExtendSlot[] | null;
+
   /** The nested writer's open blocks, outermost first, `openCount` of them live ({@link OpenBlock}); null until one opens. */
   openBlocks: OpenBlock[] | null;
   openCount: number;
@@ -11003,6 +11029,12 @@ interface Emit extends Lane {
    * its own, are in `pseudoElementLists`. Null until a rule's header is extended.
    */
   extendedContexts: Map<readonly string[], string[]> | null;
+
+  /**
+   * [import:reference] The composed context of each hidden rule the walk writes, and the
+   * `(reference)` depth it is written at ({@link writesOwn}). Null until one is written.
+   */
+  shownContexts: Map<readonly string[], number> | null;
 
   /** The one activation of each shared `@compose`d module identity ({@link activateComposeEdge}). */
   moduleActivations: Map<string, Frame> | null;
@@ -11096,8 +11128,10 @@ function scratchEmit(e: Lane): Emit {
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
+      placeholderLists: e.s.placeholderLists,
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
+      walkTargets: e.s.walkTargets,
       propNames: e.s.propNames,
       scopedFunctionNames: e.s.scopedFunctionNames, // [plugin/P1] preserve the registered-name gate
       lambdaFunctionNames: e.s.lambdaFunctionNames, // [lambda-fn] preserve the user-`@function` gate
@@ -11157,14 +11191,16 @@ function scratchEmit(e: Lane): Emit {
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false,
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
     splitBlocks: null,
+    splitSlots: null,
     openBlocks: null,
     openCount: 0,
     extendedContexts: null,
+    shownContexts: null,
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
@@ -11335,36 +11371,34 @@ function declEnd(e: Emit): string {
 /**
  * Emit a block-closing brace. Pretty: `idt` + `}\n`. Compress: DROP the trailing
  * `;` of the block's last declaration (blank its chunk in place — never splice, so
- * pending async chunk indices stay valid), note whether it did on `lb` (so an
- * adjacent-merge reopen can restore the separator), then a bare `}`.
+ * pending async chunk indices stay valid), then a bare `}`. Returns that chunk, for
+ * what opens the block again to restore the separator, or -1.
  */
-function emitBlockClose(e: Emit, idt: string, lb?: Emit['lastBlock']): void {
-  if (e.compress === true) {
-    const c = e.chunks;
-    let k = c.length - 1;
-    while (k >= 0 && c[k] === '') {
-      k--;
+function emitBlockClose(e: Emit, idt: string): number {
+  if (e.compress !== true) {
+    if (idt) {
+      put(e, idt);
     }
-    let dropped = false;
+    put(e, '}\n');
+    return -1;
+  }
+  const c = e.chunks;
+  let k = c.length - 1;
+  while (k >= 0 && c[k] === '') {
+    k--;
+  }
 
-    /*
-     * [compress] a custom property keeps its `;` — its value is an opaque token
-     * stream and dropping the terminator lets it absorb trailing bytes.
-     */
-    if (k >= 0 && c[k] === ';' && e.lastDeclCustom !== true) {
-      c[k] = '';
-      dropped = true;
-    }
-    if (lb) {
-      lb.droppedSemi = dropped;
-    }
-    put(e, '}');
-    return;
+  /*
+   * [compress] a custom property keeps its `;` — its value is an opaque token
+   * stream and dropping the terminator lets it absorb trailing bytes.
+   */
+  if (c[k] === ';' && e.lastDeclCustom !== true) {
+    c[k] = '';
+  } else {
+    k = -1;
   }
-  if (idt) {
-    put(e, idt);
-  }
-  put(e, '}\n');
+  put(e, '}');
+  return k;
 }
 
 /**
@@ -12798,7 +12832,7 @@ function evaluatedLeaf(
 /** Write a stay-nested at-rule's body; a runaway in it is reported at the call it was placed in. */
 function writeNestedAtRule(leaf: Leaf, node: AtRuleBlock, e: Emit): void {
   try {
-    settled(leaf.held !== null ? leaf.held() : expandAtRuleBlock(node, leaf.frame, e), SYNC_LEAF_FLUSH, node, e);
+    settled(leaf.held !== null ? leaf.held() : expandAtRuleBlock(node, leaf.frame, e, LEAF_OF_RULE), SYNC_LEAF_FLUSH, node, e);
   } catch (error) {
     throw leaf.within === undefined ? error : runawayMixinError(error, leaf.within, e.s);
   }
@@ -12806,7 +12840,7 @@ function writeNestedAtRule(leaf: Leaf, node: AtRuleBlock, e: Emit): void {
 
 /** A stay-nested at-rule's leaf, its body written later inside the call it was placed in; bound, not wrapped, so the write adds no stack frame per level. */
 function nestedAtRuleLeaf(node: AtRuleBlock, frame: Frame, within: RecursiveCall | undefined, e: Emit): Leaf {
-  const held = e.excluded.size === 0 ? null : heldLater(e.excluded, expandAtRuleBlock.bind(null, node, frame, e));
+  const held = e.excluded.size === 0 ? null : heldLater(e.excluded, expandAtRuleBlock.bind(null, node, frame, e, LEAF_OF_RULE));
   return { node, frame, important: false, leadingBlockComments: null, fromApply: false, callBytes: null, within, held };
 }
 
@@ -12996,11 +13030,14 @@ function resolveCompoundInterpCopy(comp: CompoundSelector, frame: Frame | null, 
   });
 }
 
+/** Whether text that opens with `code` continues a name it is glued onto. */
+const startsName = (code: number): boolean => isInterpNameByte(code) || code === 0x5C; /* \ */
+
 /**
  * The tokens of a compound once its interpolated simples resolved to `texts` (undefined
  * for a token that is not one). Less interpolation is textual: an interpolation glued
- * straight onto a class or id name (`.c-@{n}`) continues that name, as the parser keeps
- * `.c-@{n}` one token everywhere but at the head of a statement-position compound
+ * straight onto a class, id, placeholder or element name (`.c-@{n}`) continues that name,
+ * as the parser keeps `.c-@{n}` one token everywhere but at the head of a statement-position compound
  * (`.a.c-@{n}`), so the resolved text joins the name (`.c-1`) instead of standing as a
  * token of its own (`1`), which no extend target could name. Only text that starts as
  * a name goes on: a value opening with a selector delimiter (`@v: ~".b"` in `.a@{v}`,
@@ -13017,13 +13054,10 @@ function resolvedCompoundTokens(value: readonly SimpleToken[], texts: ReadonlyAr
     }
     const parts = value[i]!.interp?.parts;
     const prev = out[out.length - 1];
-    const next = text.charCodeAt(0);
-    if (prev !== undefined && prev.type === 'SimpleSelector' && prev.interp === null && prev.text !== null
-      && (prev.text.charCodeAt(0) === 0x2E /* . */ || prev.text.charCodeAt(0) === 0x23 /* # */)
-      && parts !== undefined && parts.length > 0 && 'ref' in parts[0]!
-      && (next === 0x2D /* - */ || next === 0x5F /* _ */ || next === 0x5C /* \ */ || next >= 0x80
-        || (next >= 0x30 && next <= 0x39) || ((next | 32) >= 0x61 && (next | 32) <= 0x7A))) {
-      out[out.length - 1] = simpleSelector(prev.text + text);
+    const open = prev?.type === 'SimpleSelector' && prev.interp === null && prev.text !== null ? prev.text.charCodeAt(0) : undefined;
+    if (open !== undefined && (open === 0x2E /* . */ || open === 0x23 /* # */ || open === 0x25 /* % */ || startsName(open))
+      && parts !== undefined && parts.length > 0 && 'ref' in parts[0]! && startsName(text.charCodeAt(0))) {
+      out[out.length - 1] = simpleSelector(prev!.text + text);
     } else {
       out.push(simpleSelector(text));
     }
@@ -13242,14 +13276,19 @@ function plannedBranches(c: SelectorBranch, frame: Frame, e: Lane, where: string
     return c;
   }
   try {
-    const lone = loneInterpBranches(c, frame, e);
-    return lone === null
-      ? resolveSelectorBranchInterpCopy(c, frame, e)
-      : settledSelectorSync(lone, termTokens(selectorBranchTerms(c)[0]!)[0]!).map(text => simpleSelector(text));
+    return interpBranches(c, frame, e);
   } catch (error) {
     rejectAsyncSelectorInterp(error, where, [c, ...context], e);
     return c;
   }
+}
+
+/** The branches interpolated branch `c` resolves to in `frame`, or its resolution's error ({@link plannedBranches}). */
+function interpBranches(c: SelectorBranch, frame: Frame, e: Lane): SelectorBranch | SelectorBranch[] {
+  const lone = loneInterpBranches(c, frame, e);
+  return lone === null
+    ? resolveSelectorBranchInterpCopy(c, frame, e)
+    : settledSelectorSync(lone, termTokens(selectorBranchTerms(c)[0]!)[0]!).map(text => simpleSelector(text));
 }
 
 /**
@@ -13310,17 +13349,26 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
         }
       }
 
-      /* The same planner reads extend targets before matching, resolved in this cold pass and lexical frame alongside rule selectors. */
-      for (const inst of st.extendInstructions ?? []) {
-        if (inst.target.selectors.some(selectorBranchHasInterp)) {
-          const context = [inst.target, st];
-          resolvedSelectorBranchesOf(inst.target, inst.target.selectors.map(c => plannedBranches(c, frame, e, 'extend pre-pass :extend() target', context)), e);
-        }
-      }
-
       /* The rule's body is its `&` ({@link parentSelectorBranches}), as the walk's frame is ({@link activateRuleFrame}). */
       const childFrame = makeFrame(frame, st.rules, collectMixins(st.rules), collectDeclIndex(st.rules), null);
       childFrame.outputOf = st;
+
+      /*
+       * The same planner reads extend targets before matching: an inline one is written
+       * beside the rule's selector, a body-form one in the body. One that does not read
+       * here is left to the walk, which reports it if the rule is ever reached.
+       */
+      for (const inst of st.extendInstructions ?? []) {
+        if (hasInterpTarget(inst)) {
+          const context = [inst.target, st];
+          const branches = inst.target.selectors.map(c => plannedBranches(c, inst.subject ? frame : childFrame, e, EXTEND_TARGET, context));
+          if (branches.some(branch => !Array.isArray(branch) && selectorBranchHasInterp(branch))) {
+            (e.s.walkTargets ??= new Set()).add(inst.target);
+          } else {
+            resolvedSelectorBranchesOf(inst.target, branches, e);
+          }
+        }
+      }
       resolveSelectorInterpForExtend(st.rules, childFrame, e);
     } else if (st.type === 'AtRuleBlock') {
       /*
@@ -13506,6 +13554,9 @@ function planImportedStaticExtend(
           const extenderPath = inst.subject
             ? [...path, selectorLevel(plannedSelectorList(inst.subject, e))]
             : rulePath;
+          if (e.s.walkTargets?.has(inst.target) === true) {
+            continue;
+          }
           for (const target of selectorLevel(plannedSelectorList(inst.target, e))) {
             overlay.instructions.push({
               target, partial: inst.partial, extenderPath, scope,
@@ -13553,24 +13604,6 @@ function planImportedStaticExtend(
 const NO_AT_RULES: readonly AtRuleBlock[] = [];
 
 /**
- * Whether the rules the import planner plans — the Ruleset and at-rule spine of a
- * sheet — hold an interpolated rule selector. A boolean walk over the memoized
- * per-branch flag; it allocates nothing.
- */
-function bodyHasInterpRule(statements: readonly Statement[]): boolean {
-  for (const statement of statements) {
-    if (statement.type === 'Ruleset') {
-      if (statement.selector.selectors.some(selectorBranchHasInterp) || bodyHasInterpRule(statement.rules)) {
-        return true;
-      }
-    } else if (statement.type === 'AtRuleBlock' && bodyHasInterpRule(statement.rules)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
  * Whether the import planner's walk reaches an `@import`/`@use`: at document level or
  * inside an at-rule block (where `@import "x" screen;` lands), the same statements
  * {@link planImportedFacts}'s `visit` descends into.
@@ -13584,70 +13617,6 @@ function bodyHasPlannedImport(statements: readonly Statement[]): boolean {
       return true;
     }
   }
-  return false;
-}
-
-/**
- * Whether an imported document carries an `:extend()` anywhere — statically placed or
- * in a placing body. The import-side answer to the root's {@link classifyExtend}
- * (`static || dynamic`): the same statements, a boolean only, and stack-safe.
- */
-function bodyMayPlanExtend(statements: readonly Statement[]): boolean {
-  /*
-   * Imported component bodies can be deeply nested. This admission scan must be
-   * stack-safe and allocation-light: one explicit typed-statement cursor, no
-   * selector IR and no recursive descent.
-   */
-  recordAstExtendProfile?.('astExtend.preflight.bodyAdmissions');
-  const pending: Statement[] = [...statements];
-  while (pending.length) {
-    const statement = pending.pop()!;
-    for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
-      if (held.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of held.rules) {
-        pending.push(child);
-      }
-    }
-    if (statement.type === 'Ruleset') {
-      if (statement.extendInstructions?.length) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else if (statement.type === 'AtRuleBlock') {
-      if (statement.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else {
-      /*
-       * Placing bodies (loops, mixin definitions, control blocks, detached rulesets)
-       * must admit imported extend planning before they execute — an imported mixin
-       * whose body carries `&:extend()` (e.g. Bootstrap's `#make-grid-columns()` grid
-       * columns), or whose definition carries one of its own (ledger X16), arms the
-       * walk-time dynamic recorder the same way a loop does. So does an at-rule block's
-       * own (X19); a detached ruleset's is read above, wherever it is held.
-       */
-      if (walkAppliedExtends(statement) !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
-        for (const child of body) {
-          pending.push(child);
-        }
-      }
-    }
-  }
-  recordAstExtendProfile?.('astExtend.preflight.bodyNoFeatureMisses');
   return false;
 }
 
@@ -14242,8 +14211,10 @@ function createRenderSession(
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
+      placeholderLists: new Set(), // parents no element matches
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
+      walkTargets: null,
       propNames: new Set(), // [property-interp] interpolated-name re-entrancy guard
       scopedFunctionNames: scopedFunctionNames(rootFns), // absent idle ⇒ fn-dispatch walk skipped
       lambdaFunctionNames: new Set(), // [lambda-fn] empty idle ⇒ user-`@function` lookup skipped
@@ -14306,14 +14277,16 @@ function createRenderSession(
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false, // [extend]
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     importScopes: null,
     importsExpanding: null,
     splitBlocks: null,
+    splitSlots: null,
     openBlocks: null,
     openCount: 0,
     extendedContexts: null,
+    shownContexts: null,
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
@@ -14445,9 +14418,9 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
      * this null and is byte- and cost-identical to the pre-walk path (ledger X12 /
      * EXTEND-SEMANTICS §1a).
      */
-    if (extendClass.dynamic || e.importedWalkPlacement || (extendClass.places && e.extends !== null)) {
+    if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || (extendClass.places && e.extends !== null)) {
       const walkFacts = documentWalkFacts(plannedRoot);
-      const dynamicAtoms = new Set<string>(walkFacts.targetAtoms);
+      const dynamicAtoms = new Set<string>(e.s.walkTargets === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
       for (const atom of planned.imports?.dynamicTargetAtoms ?? []) {
         dynamicAtoms.add(atom);
       }
@@ -14477,6 +14450,8 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
         plannedLevels: false,
         resolvedSelectors: e.s.resolvedSelectors,
         resolvedUnits: e.s.resolvedUnits,
+        targets: new Map(),
+        unread: [],
         walkPlacements: null,
         subjects: [],
         instructions: [],
@@ -14560,7 +14535,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       emitLeadingDocumentBlockComments(e);
 
       /* [A22] An exposed variable assigned more than once has its last value as the runtime's default. */
-      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinalDefaults(e, (value, frame) => withExcluded(e, value, frame, 0, () => evalBinding(value, frame, e)))), finish);
+      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinalDefaults(e, (value, frame) => withExcluded(e, value, frame, 0, () => evalBinding(value, frame, e, value)))), finish);
     };
     return emitBody();
   };
@@ -14843,7 +14818,7 @@ function emitDocumentStatements(
       case 'UnknownAtRuleBlock':
         if (e.referenceImportDepth === 0) {
           emitBeforeDocumentStatement(child);
-          emitUnknownAtRuleBlock(child, e);
+          emitUnknownAtRuleBlock(child, frame, e);
           markAfterDocumentStatement(child);
         }
         break;
@@ -15025,7 +15000,10 @@ const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
  * body's declarations publish into the containing frame, and that is precisely
  * what lets the next condition read the counter the last iteration wrote. This
  * is the same frame discipline `$if` uses; `$for` differs only because its
- * bindings are per-iteration.
+ * bindings are per-iteration. A rule in the body is a scope, and each iteration runs it
+ * in a new frame, so the last one's placement of it is dropped first: its variables are
+ * not this iteration's. Each iteration also places its rules apart for the extends
+ * ({@link Frame.extendPlacement}), or the headers of two would be one's.
  *
  * The synchronous path stays a LOOP, not recursion: a bounded 10 000 iterations
  * of sync body emission would otherwise be 10 000 stack frames.
@@ -15044,11 +15022,15 @@ function runWhile(
   if (frame.activation?.selectedDeclIndex === undefined && frame.declIndex?.controlFlow === true) {
     selectControlFlow(frame, e);
   }
+  const outerPlacement = frame.extendPlacement;
   const step = (start: number): MaybePromise<void> => {
     for (let i = start; i < MAX_WHILE_ITERATIONS; i++) {
       if (!settled(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), '$while condition', node, e)) {
+        frame.extendPlacement = outerPlacement;
         return;
       }
+      dropRulePlacements(node.rules, frame.rulePlacements);
+      frame.extendPlacement = e.dynamicExtend === null ? undefined : {};
       const emitted = emitBody(node.rules);
       if (isThenable(emitted)) {
         return emitted.then(() => step(i + 1));
@@ -15214,20 +15196,51 @@ function isSelfComposed(rule: Ruleset, parent: string[], frame: Frame, e: Emit):
 const EMPTY_SCOPE: number[] = [];
 
 /**
- * [extend/dynamic] Record the extend facts of the innermost open rule, `rule`: its
- * path is the open rules it composed under, its placement the innermost one it lands
+ * [extend/dynamic] Record the extend facts of the innermost open rule, written in `frame`:
+ * its path is the open rules it composed under, its placement the innermost one it lands
  * in. An inline extend narrows to its own branch only on a structured path. `parent`
  * — the subject the rule nests under as a match subject, or false when it is none
  * (the fold could not rewrite its header, so solving it would be wasted work).
+ * `instructions` are the rule's extends to record.
  */
-function recordOpenRule(dyn: DynamicExtendState, rule: Ruleset, frame: Frame, e: Emit, parent: PlanSubject | null | false = null): void {
-  const open = dyn.pathRules.length - 1;
-  const kind = dyn.pathKinds[open]!;
-  recordDynamicExtendFacts(
-    dyn, rule, innermostExtendPlacement(frame, e), e.referenceImportDepth > 0,
-    dynamicPathAt(dyn, open), kind === PATH_ROOT || kind === PATH_ROOT_GUARD || kind === PATH_NESTED, parent,
-    dyn.pathSelectors[open]
-  );
+function recordOpenRule(
+  dyn: DynamicExtendState,
+  frame: Frame,
+  e: Emit,
+  parent: PlanSubject | null | false = null,
+  instructions: readonly ExtendInstruction[] | undefined = dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions
+): void {
+  if (instructions?.some(hasInterpTarget) === true) {
+    const body = activateRuleFrame(dyn.pathRules[dyn.pathRules.length - 1]!, frame, e);
+    for (const inst of instructions) {
+      readWalkTarget(dyn, inst, inst.subject ? frame : body, e);
+    }
+  }
+  recordDynamicExtendFacts(dyn, instructions, innermostExtendPlacement(frame, e), e.referenceImportDepth > 0, parent);
+}
+
+/**
+ * [extend/dynamic] Read `inst`'s target, if it is interpolated, in `frame`, for the
+ * recorder to record next: the reading of a rule header's branches ({@link interpBranches}),
+ * made once for each run of the body that holds the extend ({@link setWalkTarget}).
+ */
+function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame: Frame, e: Emit): void {
+  setWalkTarget(dyn, inst, () => {
+    try {
+      return selist(...inst.target.selectors.flatMap(c => selectorBranchHasInterp(c) ? interpBranches(c, frame, e) : c));
+    } catch (error) {
+      rejectAsyncSelectorInterp(error, EXTEND_TARGET, [inst.target], e);
+      throw error;
+    }
+  });
+}
+
+/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */
+function recordWalkTargets(dyn: DynamicExtendState, frame: Frame, e: Emit): void {
+  const late = e.s.walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => e.s.walkTargets!.has(inst.target));
+  if (late !== undefined && late.length > 0) {
+    recordOpenRule(dyn, frame, e, false, late);
+  }
 }
 
 /**
@@ -15244,12 +15257,7 @@ function withDynamicPlacement<T>(
   return afterSettled(run, () => {
     dyn.scope = scope;
     dyn.boundary = boundary;
-    dyn.pathRules.length = depth;
-    dyn.pathHeaders.length = depth;
-    dyn.pathKinds.length = depth;
-    dyn.pathMemo.length = depth;
-    dyn.pathSelectors.length = depth;
-    dyn.pathSubjects.length = depth;
+    closeDynamicPath(dyn, depth);
   });
 }
 
@@ -15308,10 +15316,12 @@ function hiddenRulesToReveal(
 /**
  * [import:reference] Whether a hidden `(reference)` at-rule block renders: the extend
  * plan revealed a rule in it, or a walk-recorded extend may (a RESERVED container,
- * {@link revealContainerStart}).
+ * {@link revealContainerStart}), or the rule of context `ctx` writes its declarations
+ * in it. A directive (`@font-face`, `@keyframes`) holds none of them.
  */
-function referenceAtRuleShown(node: AtRuleBlock, e: Emit): boolean {
-  return extendProjection(e)?.visibleReferenceAtRules?.has(node) === true
+function referenceAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[] | null = null): boolean {
+  return (writesOwn(ctx, e) && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
+    || extendProjection(e)?.visibleReferenceAtRules?.has(node) === true
     || e.dynamicExtend?.revealAtRules?.has(node) === true;
 }
 
@@ -15412,9 +15422,10 @@ function reachedViaMixinSplice(frame: Frame | null): boolean {
  * walk's current scope, as if the extend were written in that rule's own body (lessc
  * copies the Extend into the caller). A body outside every rule extends nothing. A
  * ruleset called as a mixin brings only its body-form extends; an inline one (with a
- * `subject`) binds to its own selector.
+ * `subject`) binds to its own selector. An interpolated target is read in `frame`, this
+ * run's of the body.
  */
-function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], e: Emit): void {
+function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly ExtendInstruction[], frame: Frame, e: Emit): void {
   const open = dyn.pathRules.length - 1;
   if (open < 0 || dyn.pathKinds[open] === PATH_ROOT_GUARD) {
     return;
@@ -15422,6 +15433,7 @@ function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly Exten
   let path: Level[] | undefined;
   for (const inst of instructions) {
     if (inst.subject === undefined) {
+      readWalkTarget(dyn, inst, frame, e);
       recordDynamicInstruction(dyn, inst, path ??= dynamicPathAt(dyn, open), e.referenceImportDepth > 0);
     }
   }
@@ -15446,41 +15458,46 @@ function recordDynExtendSlot(e: Emit, rule: Ruleset, frame: Frame, emitted: stri
     blockEnd: e.chunks.length,
     nested: false,
     mark: -1,
-    body: -1,
     leaves: undefined,
-    enclosing: null,
-    landing: null,
-    walked: null
+    within: null,
+    tracked: false,
+    walked: undefined,
+    part: false,
+    first: -1
   });
   dyn.pendingHeaderChunk = -1;
 }
 
 /** [extend/dynamic] Register the header chunk of the NESTED-writer rule `block`, which
- * the walk wrote under plan `walked`, as a rewritable target slot. The deferred rewrite
+ * or the `part` of it that ends at `blockEnd`, as a rewritable target slot, or one whose
+ * plan splits an extender off it. The deferred rewrite
  * recomposes it from the re-solved own-local `nestedPlan` header, and restructures it
  * ({@link restructureNestedSlots}) from the blocks `block` is written in. */
-function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, emitted: string[], blockEnd: number, walked: NestedRulePlan | null | undefined): void {
+function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, part: boolean, within: BlockExtent[] | null): void {
   const dyn = e.dynamicExtend;
-  if (!dyn) {
+  if (!block.slot || block.headerChunk < 0 || (dyn === null && !splitsOff(block.plan))) {
     return;
   }
-  dyn.slots.push({
+  const emitted = block.own!;
+  const reserved = e.referenceImportDepth > 0 || isUnmatched(emitted, e.s.placeholderLists);
+  (dyn === null ? e.splitSlots ??= [] : dyn.slots).push({
     rule: block.rule!,
-    token: innermostExtendPlacement(block.frame, e),
+    token: dyn === null ? undefined : innermostExtendPlacement(block.frame, e),
     chunkIndex: block.headerChunk,
     indent: block.idt,
     hoistMode: e.hoistMode,
     emitted,
     hiddenRef: e.referenceImportDepth > 0,
-    reserved: e.referenceImportDepth > 0 || withoutPlaceholders(emitted) === null,
+    reserved,
     blockEnd,
     nested: true,
     mark: block.mark,
-    body: block.body,
     leaves: block.leaves,
-    enclosing: block.landing === null ? null : enclosingExtents(e.openBlocks!, e.openCount),
-    landing: block.landing,
-    walked
+    within,
+    tracked: block.tracked,
+    walked: block.plan,
+    part,
+    first: block.first
   });
 }
 
@@ -15495,7 +15512,7 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, emitted: string[],
 function foldDynamicExtends(e: Emit): void {
   const dyn = e.dynamicExtend;
   if (!dyn) {
-    return;
+    return e.splitSlots === null ? undefined : restructureNestedSlots(e, e.splitSlots, false, nestedWriter(e));
   }
   const resolved = resolveDynamicExtends(dyn, e.extends, e.collapseMode !== 'compact');
   if (resolved !== null) {
@@ -15522,7 +15539,9 @@ function foldDynamicExtends(e: Emit): void {
       const header0 = slot.hoistMode
         ? projection?.hoistHeader.get(slot.rule) ?? projection?.flatByRule.get(slot.rule) ?? slot.emitted
         : projection?.flatByRule.get(slot.rule) ?? slot.emitted;
-      visible = visibleHeaderCore(slot.rule, header0, projection, slot.hiddenRef);
+      visible = header0 === slot.emitted && isUnmatched(header0, e.s.placeholderLists)
+        ? null
+        : visibleHeaderCore(slot.rule, header0, projection, slot.hiddenRef);
     }
     if (visible === null) {
       /*
@@ -15534,10 +15553,13 @@ function foldDynamicExtends(e: Emit): void {
         for (let i = slot.chunkIndex; i < slot.blockEnd; i++) {
           e.chunks[i] = '';
         }
+      } else if (slot.nested && resolved !== null && splitsOff(placementProjection(resolved, slot.token)?.nestedPlan.get(slot.rule))) {
+        /* An exact extender splits off it: what the rule is written in holds the split. */
+        (revealed ??= []).push(slot.chunkIndex);
       }
       continue;
     }
-    if (slot.reserved && dyn.containerStarts.length > 0) {
+    if ((slot.reserved || slot.hiddenRef) && dyn.containerStarts.length > 0) {
       (revealed ??= []).push(slot.chunkIndex);
     }
     if (arraysEqualText(visible, slot.emitted)) {
@@ -15577,38 +15599,16 @@ function foldDynamicExtends(e: Emit): void {
     e.splitBlocks = splitBlocks === null ? foldedSplits : splitBlocks.concat(foldedSplits);
   }
 
-  /*
-   * [import:reference] A hidden at-rule written only as a reserved container goes with
-   * its reserved rules when none of them was revealed. Slots are recorded in emission
-   * order, so the revealed chunks ascend and each container binary-searches them.
-   */
-  for (let c = 0; c < dyn.containerStarts.length; c++) {
-    const start = dyn.containerStarts[c]!;
-    const end = dyn.containerEnds[c]!;
-    let lo = 0;
-    let hi = revealed?.length ?? 0;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (revealed![mid]! < start) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    if (revealed === null || lo === revealed.length || revealed[lo]! >= end) {
-      for (let i = start; i < end; i++) {
-        e.chunks[i] = '';
-      }
-    }
-  }
-  restructureNestedSlots(e, dyn.slots, resolved !== null, {
-    indent: e.compress === true ? '' : INDENT,
-    open: blockOpen(e),
-    selectors: (own, idt) => composeSelectorHeader(e, own, idt, null),
-    atRule: (name, prelude) => atRuleHead(e, name, prelude),
-    close: idt => (e.compress === true ? '}' : `${idt}}\n`)
-  });
+  blankUnrevealed(dyn, revealed, e.chunks);
+  restructureNestedSlots(e, dyn.slots, resolved !== null, nestedWriter(e));
 }
+
+const nestedWriter = (e: Emit): NestedWriter => ({
+  indent: e.compress === true ? '' : INDENT,
+  open: blockOpen(e),
+  selectors: (own, idt) => composeSelectorHeader(e, own, idt, null),
+  close: e.compress === true ? '}' : '}\n'
+});
 
 /**
  * The extend projection the walk emits under. The pre-walk plan knows the static
@@ -15718,14 +15718,25 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * block's (ledger J13, O17).
    */
   if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
-    return riseOut(rule, frame, e, at.important, source);
+    return riseOut(e, Infinity, () => emitHoisted(rule, frame, e, source, at.important));
   }
-  if (nested && at.hoist !== undefined) {
-    const nestedPlan = extendProjection(e)?.nestedPlan.get(rule);
-    if (nestedPlan?.flatten && !reachedViaMixinSplice(frame)) {
+  if (nested) {
+    const raised = extendProjection(e)?.nestedPlan.get(rule);
+
+    /* One already risen is written nested under no rule (`source` null). */
+    if (raised?.flatten && (source !== null || !raised.hoistNested) && !reachedViaMixinSplice(frame)) {
       recordAstExtendProfile?.('astExtend.emit.nestedHoistPlacements');
-      at.hoist.push({ rule, frame, bubble: nestedPlan.hoistBubble ?? 1, wrappers: null, source, split: null, landing: null });
-      return;
+      return riseOut(e, raised.hoistBubble ?? 1, () => {
+        if (!raised.hoistNested) {
+          return emitHoisted(rule, frame, e, source, at.important);
+        }
+
+        /* Written nested where it lands, under no rule. */
+        const landing = nestedPlacement(null, frame);
+        landing.important = at.important;
+        landing.risenFrom = source;
+        return expandRule(rule, frame, landing, e);
+      });
     }
   }
 
@@ -15737,7 +15748,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
     if (nested) {
       return mapMaybe(transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
-          return emitTransparentShells(shells, { parent: source, selector: rule.selector, frame, transparent: (source === null || source.transparent) && isLoneAmpersandList(rule.selector) }, frame, e, at.important);
+          return emitTransparentShells(shells, headerSource(rule, rule.selector, frame, at), frame, e, at.important);
         }
 
         /*
@@ -15765,36 +15776,36 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
         return writeNestedRule(rule, frame, at, e, plan);
       });
     }
-    const parent = at.composed;
 
     /*
      * [extend/dynamic] With recording armed, an interpolated selector is resolved once,
      * structurally, and both the header and the recorder read that one resolution.
      */
-    if (e.dynamicExtend !== null && rule.selector.selectors.some(selectorBranchHasInterp)) {
-      return mapMaybe(resolvedSelectorList(rule.selector, frame, e), (resolved) => {
-        const selector = resolved ?? rule.selector;
-        const rawComposed =
-          parent === null ? rootStrings(selector, frame, e) : compose(parent, selector, frame, e);
-        return mapMaybe(rawComposed, rawComposed =>
-          flattenResolved(rule, selector, resolved !== null, frame, at, e, rawComposed));
-      });
-    }
-    const rawComposed =
-      parent === null ? rootStrings(rule.selector, frame, e) : compose(parent, rule.selector, frame, e);
-    return mapMaybe(rawComposed, rawComposed =>
-      flattenResolved(rule, rule.selector, false, frame, at, e, rawComposed));
+    return e.dynamicExtend !== null && rule.selector.selectors.some(selectorBranchHasInterp)
+      ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), resolved => flattenRule(rule, resolved, frame, at, e))
+      : flattenRule(rule, null, frame, at, e);
   });
+}
+
+/** Compose the rule's selector as it is written ({@link writtenSelectorList}), or its one resolution when extend recording is armed (`resolved`), and flatten it. */
+function flattenRule(rule: Ruleset, resolved: SelectorList | null, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
+  const written = writtenSelectorList(resolved ?? rule.selector);
+  const selector = written ?? resolved ?? rule.selector;
+  return mapMaybe(
+    at.composed === null ? rootStrings(selector, frame, e) : compose(at.composed, selector, frame, e),
+    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, frame, at, e,
+      noteUnmatched(rawComposed, written === null || isUnmatched(at.composed, e.s.placeholderLists), e.s.placeholderLists))
+  );
 }
 
 /** Continue a flatten after its selector interpolation has resolved. Keeping this
  * separate preserves the static selector fast path: `mapMaybe` invokes it inline
- * when the selector has no async slot. `selector` is the rule's selector, or its
- * one resolution when extend recording is armed (`resolved`). */
+ * when the selector has no async slot. `selector` is the rule's, as written, and
+ * `resolved` is the resolution the extend recorder reads. */
 function flattenResolved(
   rule: Ruleset,
   selector: SelectorList,
-  resolved: boolean,
+  resolved: SelectorList | undefined,
   frame: Frame,
   at: Placement,
   e: Emit,
@@ -15861,6 +15872,7 @@ function flattenResolved(
     childAncestor = null;
   }
   return mapMaybe(headerComposed, (headerComposed) => {
+    noteUnmatched(headerComposed, isUnmatched(rawComposed, e.s.placeholderLists), e.s.placeholderLists);
     const dyn = e.dynamicExtend;
     const ancestorOfChildren = childAncestor ?? wrapIsList(headerComposed);
     if (dyn === null) {
@@ -15870,7 +15882,7 @@ function flattenResolved(
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
     return withDynamicPlacement(
       dyn,
-      openDynamicPath(dyn, rule, parent === null, headerComposed, false, resolved ? selector : undefined),
+      openDynamicPath(dyn, rule, parent === null, headerComposed, false, resolved),
       dyn.scope,
       dyn.boundary,
       () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
@@ -15999,8 +16011,8 @@ function flattenWithHeader(
       ? hoist ?? flat ?? headerComposed
       : flat ?? headerComposed;
   const recorded = dyn !== null && (!isStatic || viaCall);
-  if (recorded) {
-    recordOpenRule(dyn, rule, frame, e);
+  if (dyn !== null) {
+    (recorded ? recordOpenRule : recordWalkTargets)(dyn, frame, e);
   }
 
   /*
@@ -16013,12 +16025,12 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = visibleHeader(rule, header0, frame, e);
+  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
   if (reserved) {
-    header = withoutPlaceholders(header0) ?? header0;
+    header = header0.length > 0 ? header0 : headerComposed;
   }
   const referenceAncestor = header === null
     && (projection?.visibleReferenceRuleAncestors?.has(rule) === true
@@ -16036,7 +16048,7 @@ function flattenWithHeader(
    * concrete `$for` placements); direct declarations and calls remain hidden.
    */
   if (referenceAncestor) {
-    const hidden = makePlacement(childComposed, MOOT_LEAVES, MOOT_FLUSH, childFrame);
+    const hidden = makePlacement(noteShown(childComposed, false, e), MOOT_LEAVES, MOOT_FLUSH, childFrame);
     hidden.ancestor = childComposed === null ? null : childAncestor;
     hidden.important = at.important;
     hidden.expandBubbledSelectorList = at.expandBubbledSelectorList;
@@ -16126,7 +16138,7 @@ function flattenWithHeader(
    */
   const executeBody = (): MaybePromise<void> => {
     const bodyTrivia = bodyTriviaReplay(rule, e);
-    const body = makePlacement(childComposed, group, flush, childFrame);
+    const body = makePlacement(noteShown(childComposed, true, e), group, flush, childFrame);
     body.ancestor = childComposed === null ? null : childAncestor;
     body.partition = partition;
     body.important = at.important;
@@ -16547,8 +16559,10 @@ interface Placement {
    * above are moot when nested; the nested fields below are moot when collapsed.
    */
   readonly nested: boolean;
-  readonly hoist: HoistEntry[] | undefined;
   readonly source: NestedHeaderSource | null;
+
+  /** For a raised rule, written nested under no rule (`source` null): the header it was written under, which a name built on it is composed against. */
+  readonly risenFrom: NestedHeaderSource | null;
   readonly sharedLeaves: NestedLeafBuffer | undefined;
   readonly owner: object | undefined;
 }
@@ -16583,8 +16597,8 @@ function makePlacement(
     expandBubbledSelectorList: false,
     bodyTrivia: undefined,
     nested: false,
-    hoist: undefined,
     source: null,
+    risenFrom: null,
     sharedLeaves: undefined,
     owner: undefined
   };
@@ -16596,9 +16610,8 @@ function makePlacement(
  * loop iteration), a control-flow branch or an imported sheet. It writes where
  * `at` writes, under its own comment replay (`bodyTrivia`), and is not a
  * bubbled selector list. In the nested projection a callable's leaves join
- * `inline`, the leaf buffer of the walk the statement is in, and its rules rise
- * into that walk's hoist queue as the rules written there do (ledger X22); a body
- * given no `inline` writes into a leaf buffer of its own.
+ * `inline`, the leaf buffer of the walk the statement is in; a body given no
+ * `inline` writes into a leaf buffer of its own.
  */
 function splicePlacement(
   at: Placement,
@@ -16616,7 +16629,6 @@ function splicePlacement(
   body.lambdaBody = at.lambdaBody;
   body.bodyTrivia = bodyTrivia;
   body.nested = at.nested;
-  body.hoist = at.hoist;
   body.source = at.source;
   body.sharedLeaves = inline;
   return body;
@@ -16673,7 +16685,7 @@ function nestedPlacement(source: NestedHeaderSource | null, propertyScope: Frame
  * `composed`/`ancestor`/`group`/`flush`/`partition` state. The NESTED projection
  * (`nested === true`) owns authored selector headers, nesting indentation,
  * adjacent-block coalescing and the extend-driven hoist projection via the
- * `buf`/`sharedLeaves`/`source`/`placement`/`hoist` state. The two never both run
+ * `buf`/`sharedLeaves`/`source`/`placement` state. The two never both run
  * in one render.
  */
 const MOOT_LEAVES: Leaf[] = [];
@@ -16684,7 +16696,7 @@ const NOOP_TRAILING_TRIVIA = (): void => {};
 function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const {
     composed, group, flush, partition, within, important: imp, propertyScope,
-    applyExpansion, lambdaBody, nested, hoist, source, sharedLeaves, owner
+    applyExpansion, lambdaBody, nested, source, sharedLeaves, owner
   } = at;
   let bodyTrivia = at.bodyTrivia;
 
@@ -16969,13 +16981,15 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * the walk records extends (a reserved container the deferred fold blanks
            * when nothing in it is revealed).
            */
-          if (e.referenceImportDepth !== 0 && e.dynamicExtend === null && !referenceAtRuleShown(node, e)) {
+          if (e.referenceImportDepth !== 0 && e.dynamicExtend === null && !referenceAtRuleShown(node, e, composed)) {
             break;
           }
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            const emitted = endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, e, null, source, hoist));
+
+            /* One in a reserved rule is part of that rule's block, which the fold keeps, empties or drops. */
+            const emitted = endRevealContainer(e.reservedRules > 0 ? -1 : revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, e, null, source));
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
@@ -17265,22 +17279,22 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            emitUnknownAtRuleBlock(node, e);
+            emitUnknownAtRuleBlock(node, frame, e);
             markAfterRootStatement(node);
             break;
           }
           const opaqueNode = node;
           if (partition) {
-            deferContainer(group, partition, e, within, () => emitUnknownAtRuleBlock(opaqueNode, e));
+            deferContainer(group, partition, e, within, () => emitUnknownAtRuleBlock(opaqueNode, frame, e));
           } else {
             const flushed = flush();
             if (isThenable(flushed)) {
               return flushed.then(() => {
-                emitUnknownAtRuleBlock(node, e);
+                emitUnknownAtRuleBlock(node, frame, e);
                 return run(index + 1);
               });
             }
-            emitUnknownAtRuleBlock(node, e);
+            emitUnknownAtRuleBlock(node, frame, e);
           }
           break;
         }
@@ -17575,7 +17589,7 @@ function expandCall(
           calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
-            recordBodyExtends(e.dynamicExtend, def.extendInstructions, e);
+            recordBodyExtends(e.dynamicExtend, def.extendInstructions, callFrame, e);
           }
 
           /*
@@ -17594,7 +17608,7 @@ function expandCall(
              * share it and merge.
              */
           const composed = at.composed;
-          const bodyComposed = composed === null ? null : composed.slice();
+          const bodyComposed = composed === null ? null : noteUnmatched(composed.slice(), isUnmatched(composed, e.s.placeholderLists), e.s.placeholderLists);
           const composedFlags = composed === null || e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(composed);
           if (composedFlags !== undefined) {
             e.s.pseudoElementLists.set(bodyComposed!, composedFlags);
@@ -18104,7 +18118,7 @@ function expandReferenceCall(
     );
     const drBody = valueBlockBody(r.dr);
     if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
     }
 
     /*
@@ -18278,7 +18292,7 @@ function resolveForNode(
   node: ValueSlot,
   frame: Frame | null,
   e: Lane
-): { node: ValueSlot; frame: Frame | null; evaluated: ValueGroup | null } {
+): { node: CallValue; frame: Frame | null; evaluated: ValueGroup | null } {
   let cur = node;
   while (!isValueSlotArray(cur) && cur.type === 'Block') {
     cur = cur.value;
@@ -18286,20 +18300,19 @@ function resolveForNode(
   if (!isValueSlotArray(cur) && cur.type === 'Lookup' && cur.kind === 'var') {
     const hit = resolveVarRef(frame, literalName(cur), cur.scope, e);
 
-    /*
-     * A mixin-CALL binding is not a plain list/scalar iterable node; stop at the
-     * `VariableReference` (the list-fallback then treats it as a single item — the mixin-call
-     * iterable proper is handled up front in `forItems`).
-     */
-    if (!hit || isMixinCallValue(hit.value)) {
+    if (!hit) {
       return { node: cur, frame, evaluated: null };
     }
-    if (hit.evaluated !== null) {
+    if (hit.evaluated !== null || isMixinCallValue(hit.value)) {
       return { node: hit.value, frame: hit.frame, evaluated: hit.evaluated };
     }
     return following(hit.value, hit.frame, e, resolveForNode, hit.at);
   }
-  return { node: cur, frame, evaluated: null };
+
+  /* An `@arguments` item that holds a mixin call is that call ({@link isHeldCall}). */
+  return isHeldCall(cur)
+    ? { node: cur.base, frame: cur._home ?? frame, evaluated: null }
+    : { node: cur, frame, evaluated: null };
 }
 
 /**
@@ -18364,14 +18377,16 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
   if (isMixinCallValue(node)) {
     return frame === null ? [] : forItemsFromMixinCall(node, frame, e);
   }
-  if (!isValueSlotArray(node) && node.type === 'Range') {
-    return forRangeItems(node, frame, e);
-  }
   const resolvedIterable = resolveForNode(node, frame, e);
   if (resolvedIterable.evaluated !== null) {
     return isCollection(resolvedIterable.evaluated)
       ? resolvedIterable.evaluated
       : { evaluatedItems: groupItems(resolvedIterable.evaluated) };
+  }
+
+  /* A variable that holds a mixin call iterates what the call yields, as the call written here does. */
+  if (isMixinCallValue(resolvedIterable.node)) {
+    return resolvedIterable.frame === null ? [] : forItemsFromMixinCall(calledAt(resolvedIterable.node, node), resolvedIterable.frame, e);
   }
   if (!isValueSlotArray(resolvedIterable.node) && resolvedIterable.node.type === 'Collection') {
     return forItemsFromCollection(resolvedIterable.node, resolvedIterable.frame, e);
@@ -18610,7 +18625,7 @@ function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: Nes
   }
   return forIterations(node, frame, e, (loopFrame) => {
     if (e.dynamicExtend !== null && node.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, node.extendInstructions, e);
+      recordBodyExtends(e.dynamicExtend, node.extendInstructions, loopFrame, e);
     }
     const bodyTrivia = bodySpan === undefined ? undefined : bodyTriviaReplay(node, e, bodySpan);
     const walked = mapMaybe(
@@ -18781,11 +18796,11 @@ function dispatch(
     /* A literal ruleset default is bound where it was written, this overlay, as a variable's ruleset is where it is declared (ledger R16). */
     const hit: BindingHit | undefined = lookup === undefined
       ? !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
-      : resolveVarRef(overlay, lookupName!, lookup.scope, e, READS_EXPORT);
+      : bindingByReference(resolveVarRef(overlay, lookupName!, lookup.scope, e, READS_EXPORT), e);
     const hitValue = hit?.value;
     if (hitValue !== undefined && !isValueSlotArray(hitValue)
-      && !isMixinCallValue(hitValue) && (isValueBlock(hitValue) || isMixinReference(hitValue))) {
-      defaultFrames = isValueBlock(hitValue) ? recordDefaultFrame(defaultFrames, boundSoFar, name, hit!.frame) : defaultFrames;
+      && (isMixinCallValue(hitValue) || isValueBlock(hitValue) || isMixinReference(hitValue))) {
+      defaultFrames = recordDefaultFrame(defaultFrames, boundSoFar, name, hit!.frame);
       return hitValue;
     }
     const mode = lookup !== undefined
@@ -19031,7 +19046,7 @@ function evalTypedSpread(
     }
     const hitValue = hit?.value;
     if (hit && hitValue !== undefined && isValueSlot(hitValue)) {
-      return withExcluded(e, hitValue, hit.frame, hit.at, () => evalTypedSpread(hitValue, hit.frame, e));
+      return whileReached(e, () => withExcluded(e, hitValue, hit.frame, hit.at, () => evalTypedSpread(hitValue, hit.frame, e)), value);
     }
   }
   return evalTypedSlot(value, frame, e, true);
@@ -19151,9 +19166,9 @@ function substituteClosureVarArgs(
     const directVariable = !isValueSlotArray(value) && !isMixinCallValue(value)
       && value.type === 'Lookup' && value.kind === 'var' && typeof value.name === 'string';
     const directHit = directVariable
-      ? trackValue
-        ? resolveVarRef(frame, value.name, value.scope, e, READS_EXPORT)
-        : lookupVarIn(frame, value.name)
+      ? bindingByReference(trackValue
+          ? resolveVarRef(frame, value.name, value.scope, e, READS_EXPORT)
+          : lookupVarIn(frame, value.name), e)
       : undefined;
     const spreadCarriesValue = spreadValueBindings?.has(value) === true;
     if (trackValue && !isMixinCallValue(value) && !spreadCarriesValue) {
@@ -19181,20 +19196,16 @@ function substituteClosureVarArgs(
        * one (`@alias: .something(foo); .wrapper(@alias);`), wrapped as a detached
        * ruleset whose body is that call (so `@another-mixin()` in the callee
        * dispatches it; the wrapper's home is the caller frame, where the call's own
-       * selector/args resolve). A mixin reference (`@foo: .a;`) binds as itself,
-       * also through an alias (`@bar: @foo;`), since it has no value to snapshot.
+       * selector/args resolve). A mixin, called or not (`@v: .m();`, `@foo: .a;`),
+       * binds as itself also through an alias (`@bar: @foo;`), since it has no value
+       * to snapshot.
        */
-      const bound = directHit !== undefined && !isValueSlotArray(directHit.value) && directHit.value.type === 'Lookup'
-        ? resolveBindingNode(directHit.value, directHit.frame, e) ?? directHit.value
-        : directHit?.value;
-      if (bound && !isValueSlotArray(bound) && (isMixinReference(bound)
-        || (bound === directHit!.value && (isMixinCallValue(bound) || isValueBlock(bound))))) {
+      const bound = directHit?.value;
+      if (bound && !isValueSlotArray(bound) && (isMixinCallValue(bound) || isValueBlock(bound) || isMixinReference(bound))) {
         changed = true;
 
         /* (ledger R16) a forwarded ruleset is valued where the binding it was read from values it, not at this call. */
-        if (bound === directHit!.value) {
-          (forwarded ??= new Array<Frame | undefined>(call.args.length).fill(undefined))[at] = directHit!.frame;
-        }
+        (forwarded ??= new Array<Frame | undefined>(call.args.length).fill(undefined))[at] = directHit!.frame;
         return callArg(bound, a.name, a.spread, a.sigil);
       }
     }
@@ -19382,7 +19393,7 @@ function flushBlock(
     for (const comment of trailingBlockComments) {
       putBlockComment(e, bodyIndent(e), comment);
     }
-    emitBlockClose(e, idt, lb);
+    lb.droppedSemi = emitBlockClose(e, idt) >= 0;
     if (splitBlock !== undefined) {
       splitBlock.end = e.chunks.length;
     }
@@ -19819,7 +19830,9 @@ function nestedPropertyDeclarations(node: Declaration): Declaration[] | null {
 function emitMergedLine(e: Emit, name: string, combined: string, important: boolean, idt: string): void {
   const start = e.chunks.length;
   e.lastDeclCustom = false; // [compress] merged (`+`) declarations are never custom properties
-  put(e, idt);
+  if (idt) {
+    put(e, idt);
+  }
   put(e, name);
   put(e, e.compress === true ? ':' : ': ');
   put(e, combined);
@@ -19827,6 +19840,9 @@ function emitMergedLine(e: Emit, name: string, combined: string, important: bool
     put(e, e.compress === true ? '!important' : ' !important');
   }
   put(e, declEnd(e));
+  if (!e.hoistMode) {
+    noteLeaf(e, start, DECLARATION);
+  }
   if (e.positions) {
     e.positions.push({ node: any(combined), type: 'Any', start, end: e.chunks.length, source: srcFile(e) });
   }
@@ -20066,7 +20082,7 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
     }
   } else if (node.type === 'UnknownAtRuleBlock') {
     e.depth++;
-    emitUnknownAtRuleBlock(node, e);
+    emitUnknownAtRuleBlock(node, frame, e);
     e.depth--;
   }
 }
@@ -20367,7 +20383,11 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
     return;
   }
   const target = e.s.context === undefined ? null : checkedImportTarget(node, cssImportTarget(node), e.s);
+  const start = e.chunks.length;
   emitAtRuleStatementRaw(node, frame, e, target);
+  if (!e.hoistMode && staysNested(node.name)) {
+    noteLeaf(e, start, DECLARATION);
+  }
 }
 
 /**
@@ -21428,16 +21448,16 @@ function emitModuleImport(node: ModuleImport, frame: Frame, e: Emit): void {
 }
 
 /** Write a grammar-owned opaque at-rule body without evaluating or walking it. */
-function emitUnknownAtRuleBlock(node: UnknownAtRuleBlock, e: Emit): void {
+function emitUnknownAtRuleBlock(node: UnknownAtRuleBlock, frame: Frame | null, e: Emit): void {
   const start = e.chunks.length;
-  const idt = blockIndent(e);
-  if (idt) {
-    put(e, idt);
+  if (blockIndent(e)) {
+    put(e, blockIndent(e));
   }
   put(e, node.name);
-  if (node.prelude !== null && node.prelude.length > 0) {
-    put(e, e.compress === true && node.prelude.charCodeAt(0) === 0x28 /* ( */ ? '' : ' ');
-    put(e, node.prelude);
+  const prelude = node.prelude === null || typeof node.prelude === 'string' ? node.prelude : evalQueryPreludeSync(node.prelude, frame, e);
+  if (prelude !== null && prelude.length > 0) {
+    put(e, e.compress === true && prelude.charCodeAt(0) === 0x28 /* ( */ ? '' : ' ');
+    put(e, prelude);
   }
   put(e, e.compress === true ? '{' : ' {');
   put(e, node.rawBody);
@@ -22210,8 +22230,7 @@ function expandAtRuleBlock(
   frame: Frame,
   e: Emit,
   ctx: string[] | null = null,
-  nestedSource?: NestedHeaderSource | null,
-  nestedHoist?: HoistEntry[]
+  nestedSource?: NestedHeaderSource | null
 ): MaybePromise<void> {
   /*
    * The prelude resolves BEFORE any byte is written, so the rewind marks below
@@ -22227,22 +22246,40 @@ function expandAtRuleBlock(
     const bodyFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules), null);
     bodyFrame.outputOf = node;
     bodyFrame.outputPrelude = prelude;
-    const write = (): MaybePromise<void> => nestedSource === undefined
-      ? writeCollapsedAtRuleBlock(node, frame, bodyFrame, e, ctx, prelude)
-      : writeNestedAtRuleBlock(node, frame, bodyFrame, e, nestedSource, prelude, nestedHoist);
-    const dyn = e.dynamicExtend;
-    if (dyn === null) {
-      return write();
-    }
-
-    /* [extend/dynamic] Facts recorded in the body take this block's scope (§8). */
-    const scope = dyn.scope;
-    dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
-    if (node.extendInstructions !== undefined) {
-      recordBodyExtends(dyn, node.extendInstructions, e);
-    }
-    return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
+    return inAtRuleScope(node, e, () => {
+      if (nestedSource === undefined) {
+        return writeCollapsedAtRuleBlock(node, frame, bodyFrame, e, ctx, prelude);
+      }
+      const body = nestedPlacement(nestedSource, bodyFrame);
+      body.owner = node;
+      const write = (): MaybePromise<void> => mapMaybe(
+        activateBodyDependencies(node.rules, bodyFrame, e),
+        () => walkBody(node.rules, bodyFrame, body, e)
+      );
+      const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e.openBlocks ?? [], e.openCount, Infinity).filter(block => block.rule !== null) : [];
+      return rules.length === 0
+        ? nestedAtRuleShell(node, prelude, e, write)
+        : riseOut(e, Infinity, () => nestedAtRuleShell(node, prelude, e, () => insideRules(rules, 0, e, write)));
+    }, bodyFrame);
   }));
+}
+
+/**
+ * [extend/dynamic] Run `write`, which writes at-rule block `node` or a rule hoisted inside
+ * it: the facts recorded there take this block's scope (§8). `bodyFrame`, given where the
+ * block's own body runs, is where its body-form extends are read.
+ */
+function inAtRuleScope(node: AtRuleBlock, e: Emit, write: () => MaybePromise<void>, bodyFrame?: Frame): MaybePromise<void> {
+  const dyn = e.dynamicExtend;
+  if (dyn === null) {
+    return write();
+  }
+  const scope = dyn.scope;
+  dyn.scope = atRuleScope(scope, node, dyn.atRuleScopes);
+  if (bodyFrame !== undefined && node.extendInstructions !== undefined) {
+    recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
+  }
+  return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
 }
 
 /**
@@ -22336,7 +22373,7 @@ function writeCollapsedAtRuleBlock(
        * of the body's rulesets.
        */
       ? emitBubbleBody(node.rules, ctx && ctx.length > 0 ? ctx : null, bodyFrame, e, node)
-      : emitAtRuleBody(node.rules, bodyFrame, e, node);
+      : emitAtRuleBody(writesOwn(ctx, e) ? node.rules : node.rules.filter(rule => !OWN_STATEMENTS.has(rule.type)), bodyFrame, e, node);
     return mapMaybe(rendered, () => {
       e.atRuleBodyDepth--;
       return finish();
@@ -22420,14 +22457,10 @@ function emitAtRuleBody(
     switch (node.type) {
       case 'Declaration':
       case 'Comment':
-        if (e.referenceImportDepth === 0) {
-          addLeaf(group, null, evaluatedLeaf(node, frame), e);
-        }
+        addLeaf(group, null, evaluatedLeaf(node, frame), e);
         return undefined;
       case 'FunctionCall':
-        return e.referenceImportDepth === 0
-          ? placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e))
-          : undefined;
+        return placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e));
       case 'Ruleset':
         return nested(node, () => expandRule(node, frame, at, e));
       case 'AtRuleBlock':
@@ -22435,47 +22468,36 @@ function emitAtRuleBody(
           ? nested(node, () => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, e)))
           : undefined;
       case 'AtRuleStatement':
-        return e.referenceImportDepth === 0
-          ? nested(node, () => emitAtRuleStatement(node, frame, e))
-          : undefined;
+        return nested(node, () => emitAtRuleStatement(node, frame, e));
       case 'Plugin':
         return undefined;
       case 'StyleImport':
         return nested(node, () => expandStyleImport(node, frame, e, e.importDocument));
       case 'ModuleImport':
-        return e.referenceImportDepth === 0
-          ? nested(node, () => {
-              emitModuleImport(node, frame, e);
-            })
-          : undefined;
+        return nested(node, () => {
+          emitModuleImport(node, frame, e);
+        });
       case 'UnknownAtRuleBlock':
-        return e.referenceImportDepth === 0
-          ? nested(node, () => {
-              emitUnknownAtRuleBlock(node, e);
-            })
-          : undefined;
+        return nested(node, () => {
+          emitUnknownAtRuleBlock(node, frame, e);
+        });
       case 'MixinCall':
         // Best-effort: expand into the direct-declaration group.
-        return e.referenceImportDepth === 0 ? expandCall(node, frame, at, e) : undefined;
+        return expandCall(node, frame, at, e);
       case 'Apply':
-        return e.referenceImportDepth === 0 ? expandApply(node, frame, at, e) : undefined;
+        return expandApply(node, frame, at, e);
       case 'Reference':
-        return e.referenceImportDepth === 0 ? expandReferenceCall(node, frame, at, e) : undefined;
+        return expandReferenceCall(node, frame, at, e);
       case 'For':
         return e.referenceImportDepth === 0
           ? expandFor(node, frame, at, e)
           : expandNestedReferenceAncestorFor(node, frame, at, e);
       case 'If': {
-        if (e.referenceImportDepth !== 0) {
-          return undefined;
-        }
         const body = selectIfBody(node, frame, e);
         return body ? emitAtRuleBody(body, frame, e, undefined, bodyTrivia) : undefined;
       }
       case 'While':
-        return e.referenceImportDepth === 0
-          ? runWhile(node, frame, e, rules => emitAtRuleBody(rules, frame, e, undefined, bodyTrivia))
-          : undefined;
+        return runWhile(node, frame, e, rules => emitAtRuleBody(rules, frame, e, undefined, bodyTrivia));
 
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
@@ -22517,6 +22539,11 @@ function emitAtRuleBody(
   return run(0);
 }
 
+/** [import:reference] The statements that write a rule's own declarations, or place what they hold, in an at-rule of it: skipped where {@link writesOwn} is false. */
+const OWN_STATEMENTS: ReadonlySet<Statement['type']> = new Set([
+  'Declaration', 'Comment', 'FunctionCall', 'AtRuleStatement', 'ModuleImport', 'UnknownAtRuleBlock', 'MixinCall', 'Apply', 'Reference', 'If', 'While'
+]);
+
 /**
  * [atrule-bubbling] Emit a bubbleable (conditional-group) at-rule body, PROJECTING
  * the enclosing selector context `ctx` inside per the spine-is-projection
@@ -22553,6 +22580,7 @@ function emitBubbleBody(
     ? null
     : (owner === undefined ? undefined : extendProjection(e)?.bubbleHeaders?.get(owner)) ?? e.extendedContexts?.get(ctx) ?? ctx;
   const ctxSplit = directHeader === null ? undefined : composedSplitFlags(directHeader, e);
+  const own = writesOwn(ctx, e);
   const group: Leaf[] = [];
 
   /*
@@ -22591,7 +22619,7 @@ function emitBubbleBody(
       );
       const slot = (): void => {
         if (owner !== undefined) {
-          recordDynExtendSlot(e, owner, frame, directHeader!, false);
+          recordDynExtendSlot(e, owner, frame, directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(owner, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists));
         }
       };
       if (isThenable(emitted)) {
@@ -22671,17 +22699,15 @@ function emitBubbleBody(
     for (let index = start; index < statements.length; index++) {
       const node = statements[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
+      if (!own && OWN_STATEMENTS.has(node.type)) {
+        continue;
+      }
       switch (node.type) {
         case 'Declaration':
         case 'Comment':
-          if (e.referenceImportDepth === 0) {
-            addLeaf(group, null, evaluatedLeaf(node, frame), e);
-          }
+          addLeaf(group, null, evaluatedLeaf(node, frame), e);
           break;
         case 'FunctionCall': {
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           const placed = placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e));
           if (isThenable(placed)) {
             return placed.then(() => run(index + 1));
@@ -22745,7 +22771,7 @@ function emitBubbleBody(
           }
           break;
         case 'AtRuleBlock':
-          if (e.referenceImportDepth !== 0 && !referenceAtRuleShown(node, e)) {
+          if (e.referenceImportDepth !== 0 && !referenceAtRuleShown(node, e, ctx)) {
             break;
           }
           if (deferStaticChildren) {
@@ -22802,9 +22828,6 @@ function emitBubbleBody(
           }
           break;
         case 'AtRuleStatement':
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           if (deferStaticChildren) {
             deferredChildren!.push(() => {
               e.depth++;
@@ -22916,9 +22939,6 @@ function emitBubbleBody(
           break;
         }
         case 'ModuleImport': {
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           const flushed = flushDirect();
           if (isThenable(flushed)) {
             return flushed.then(() => {
@@ -22934,27 +22954,21 @@ function emitBubbleBody(
           break;
         }
         case 'UnknownAtRuleBlock': {
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           const flushed = flushDirect();
           if (isThenable(flushed)) {
             return flushed.then(() => {
               e.depth++;
-              emitUnknownAtRuleBlock(node, e);
+              emitUnknownAtRuleBlock(node, frame, e);
               e.depth--;
               return run(index + 1);
             });
           }
           e.depth++;
-          emitUnknownAtRuleBlock(node, e);
+          emitUnknownAtRuleBlock(node, frame, e);
           e.depth--;
           break;
         }
         case 'MixinCall':
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           {
             e.depth++;
             const expanded = unbumpAfter(expandCall(node, frame, at, e));
@@ -22964,9 +22978,6 @@ function emitBubbleBody(
           }
           break;
         case 'Apply':
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           {
             const expanded = expandApply(node, frame, makePlacement(ctx, group, flushDirect, frame), e);
             if (isThenable(expanded)) {
@@ -22975,9 +22986,6 @@ function emitBubbleBody(
           }
           break;
         case 'Reference':
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           {
             e.depth++;
             const expanded = unbumpAfter(expandReferenceCall(node, frame, at, e));
@@ -22994,7 +23002,7 @@ function emitBubbleBody(
            * needs the same body-level bump. The reference-ancestor branch handles
            * its own depth and must NOT be bumped (visible reference at-rule loop).
            */
-          if (e.referenceImportDepth !== 0) {
+          if (!own) {
             const expanded = expandNestedReferenceAncestorFor(node, frame, at, e);
             if (isThenable(expanded)) {
               return expanded.then(() => run(index + 1));
@@ -23009,9 +23017,6 @@ function emitBubbleBody(
           break;
         }
         case 'If': {
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           const body = selectIfBody(node, frame, e);
           if (body) {
             const emitted = emitBubbleBody(body, ctx, frame, e, undefined, bodyTrivia);
@@ -23022,9 +23027,6 @@ function emitBubbleBody(
           break;
         }
         case 'While': {
-          if (e.referenceImportDepth !== 0) {
-            break;
-          }
           const emitted = runWhile(node, frame, e, rules => emitBubbleBody(rules, ctx, frame, e, undefined, bodyTrivia));
           if (isThenable(emitted)) {
             return emitted.then(() => run(index + 1));
@@ -23087,53 +23089,6 @@ interface NestedLeafBuffer {
 }
 
 /**
- * [extend] A rule deferred to an enclosing block's hoist queue (an extend match that
- * crosses the `&`). `bubble` is the PER-BOUNDARY hoist distance (`NestedRulePlan.
- * hoistBubble`): the number of enclosing blocks the rule must rise out of. `1` (the
- * classic single-level trigger-P/X hoist) emits at the immediate parent's level; `k > 1`
- * re-hoists the entry up the ancestor chain (decrementing each level) until it lands
- * `k` blocks up, so a match that crosses `k` nesting boundaries clears exactly those.
- */
-/**
- * A {@link HoistEntry.bubble} that rises out of every rule block: a small integer, so
- * every entry's `bubble` stays one in-object Smi field (an `Infinity` here was the first
- * non-Smi stored in it and boxed every later entry's as a heap number).
- */
-const HOIST_TO_ROOT = 0x3FFFFFFF;
-
-interface HoistEntry {
-  rule: Ruleset;
-  frame: Frame;
-  bubble: number;
-
-  /** The context the rule was written under, which its flattened body composes against ({@link emitHoisted}). */
-  source: NestedHeaderSource | null;
-
-  /**
-   * The at-rules the entry has risen out of, outermost first, or null. An at-rule is
-   * not a rule block (it does not count toward `bubble`), but the rule still belongs
-   * inside it, so it is re-opened around the rule where the rule lands
-   * (`.a { @media q { .b { e } } }` hoists `e` as `@media q { … }` beside `.a`).
-   */
-  wrappers: HoistWrapper[] | null;
-
-  /**
-   * A split-out exact extender rising in place of the rule ({@link NestedRulePlan.rootSplits}):
-   * its header and the rule's evaluated direct declarations, written as one block where
-   * it lands. Null for a hoisted rule.
-   */
-  split: HoistSplit | null;
-
-  /** A rule the walk records reserves where it lands if the deferred fold moves it out ({@link NestedLanding}); null for a rule hoisted now. */
-  landing: NestedLanding | null;
-}
-
-interface HoistWrapper {
-  node: AtRuleBlock;
-  prelude: string;
-}
-
-/**
  * [nesting] A block the nested writer has open ({@link Emit.openBlocks}): what it takes
  * to close it where a rule rises out of it ({@link riseOut}) and to open it again after,
  * a part of its own. `mark`, `markPos`, `headerChunk`, `body` and `split` are the
@@ -23141,6 +23096,9 @@ interface HoistWrapper {
  * allocates nothing once the deepest nesting has been reached.
  */
 interface OpenBlock {
+  /** Its place in the pool: how many blocks it is written in. */
+  readonly index: number;
+
   /** The at-rule the block is the body of, its header `name prelude`; null for a rule, whose header is `own`. */
   atRule: AtRuleBlock | null;
   prelude: string;
@@ -23158,15 +23116,28 @@ interface OpenBlock {
   mark: number;
   markPos: number;
 
+  /** The first chunk of its first part; -1 when that was dropped and none was written since. */
+  first: number;
+
   /** The header's chunk; -1 where the part continues a block written before it (adjacent merge). */
   headerChunk: number;
   body: number;
 
-  /** [extend/dynamic] `start, end, custom` of each declaration the block holds, while the deferred fold may split it; undefined when untracked. */
+  /** What the block holds, while the fold may split it ({@link DynExtendSlot.leaves}); undefined when untracked. An at-rule block shares the rule's, opened at entry `opened`. */
   leaves: number[] | null | undefined;
+  opened: number;
 
-  /** [extend/dynamic] Where the block lands if the deferred fold moves it out of the blocks it is written in. */
-  landing: NestedLanding | null;
+  /** A rule that rises out of it is being written: the block is closed, to be opened again after. */
+  closed: boolean;
+
+  /** For a rule opened again in an anonymous `@layer` ({@link insideRules}): how many closed rules it stands directly inside, which are not opened there. */
+  above: number;
+
+  /** The plan the block is written under. */
+  plan: NestedRulePlan | undefined;
+
+  /** The deferred fold may move it, split an extender off it or drop it ({@link DynExtendSlot.within}). */
+  tracked: boolean;
 
   /** [extend/dynamic] The block's extent, kept once a rule the fold may move is written in it. */
   extent: BlockExtent | null;
@@ -23190,7 +23161,7 @@ function openBlock(
   const pool = e.openBlocks ??= [];
   let block = pool[e.openCount];
   if (block === undefined) {
-    block = { atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, headerChunk, body: e.chunks.length, leaves: undefined, landing: null, extent: null };
+    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, above: 0, plan: undefined, tracked: false, extent: null };
     pool.push(block);
   } else {
     block.atRule = atRule;
@@ -23204,10 +23175,15 @@ function openBlock(
     block.split = split;
     block.mark = mark;
     block.markPos = markPos;
+    block.first = mark;
     block.headerChunk = headerChunk;
     block.body = e.chunks.length;
     block.leaves = undefined;
-    block.landing = null;
+    block.opened = -1;
+    block.closed = false;
+    block.above = 0;
+    block.plan = undefined;
+    block.tracked = false;
     block.extent = null;
   }
   e.openCount++;
@@ -23217,6 +23193,9 @@ function openBlock(
 /** Drop the current part of `block`, which wrote nothing: its header and `{`. */
 function dropBlockPart(block: OpenBlock, e: Emit): void {
   e.chunks.length = block.mark;
+  if (block.first === block.mark) {
+    block.first = -1;
+  }
   if (e.positions) {
     e.positions.length = block.markPos;
   }
@@ -23244,6 +23223,9 @@ function atRuleHead(e: Lane, name: string, prelude: string): string {
 function reopenBlock(block: OpenBlock, e: Emit): void {
   const idt = blockIndent(e);
   block.idt = idt;
+  if (block.first < 0) {
+    block.first = e.chunks.length;
+  }
   block.mark = e.chunks.length;
   block.markPos = e.positions ? e.positions.length : 0;
   if (idt) {
@@ -23260,52 +23242,51 @@ function reopenBlock(block: OpenBlock, e: Emit): void {
   }
   put(e, blockOpen(e));
   block.body = e.chunks.length;
+  block.extent = null;
+  if (block.opened >= 0) {
+    openAtRule(block, block);
+  }
 }
 
 /**
- * [nesting] Write `rule`, whose `&` builds a name ({@link selectorBuildsName}), flattened
- * where it stands: it rises out of every open rule block, inside the at-rules it is in,
- * and those blocks are closed before it and opened again after it, so whatever follows
- * it in them still follows it, as in the collapsed output (`.b { a: 1; &__e { c: 2 } d:
- * 3 }` → `.b { a: 1; } .b__e { c: 2; } .b { d: 3; }`). A part left with nothing in it
- * is dropped; when the rule writes nothing, the blocks stay whole.
+ * [nesting] Write a rule where it stands, outside the `bubble` innermost rule blocks
+ * open around it and inside the at-rules it is in: one whose `&` builds a name
+ * ({@link selectorBuildsName}), or an extend target whose match crosses the `&`
+ * (EXTEND-SEMANTICS §7a). Those blocks are closed before it and opened again after it, so
+ * whatever follows it in them still follows it, as in the collapsed output (`.b { a: 1;
+ * &__e { c: 2 } d: 3 }` → `.b { a: 1; } .b__e { c: 2; } .b { d: 3; }`, ledger C10). A part
+ * left with nothing in it is dropped; when the rule writes nothing, the blocks stay whole.
  */
-function riseOut(rule: Ruleset, frame: Frame, e: Emit, imp: boolean, source: NestedHeaderSource): MaybePromise<void> {
-  const open = e.openBlocks;
-  const count = e.openCount;
-  let first = 0;
-  while (open !== null && first < count && open[first]!.rule === null) {
-    first++;
-  }
-  if (open === null || first === count) {
-    return emitHoisted(rule, frame, e, source, imp);
+function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): MaybePromise<void> {
+  const blocks = blocksToClose(e.openBlocks ?? [], e.openCount, bubble);
+  if (blocks.length === 0) {
+    const from = e.chunks.length;
+    return mapMaybe(write(), () => recordRisen(e.openBlocks, e.openCount, e.openCount, from, e.chunks.length));
   }
   const depth = e.depth;
-  let top = count;
-  while (top > first && e.chunks.length === open[top - 1]!.body && open[top - 1]!.headerChunk >= 0) {
-    dropBlockPart(open[--top]!, e);
+  let top = blocks.length;
+  while (top > 0 && e.chunks.length === blocks[top - 1]!.body && blocks[top - 1]!.headerChunk >= 0) {
+    dropBlockPart(blocks[--top]!, e);
   }
 
-  /* [compress] The `;` a close drops from the last declaration, put back if the blocks stay whole. */
+  /* [compress] The `;` the first close drops, put back if the blocks stay whole. */
   let semi = -1;
-  if (e.compress === true) {
-    semi = e.chunks.length - 1;
-    while (semi >= 0 && e.chunks[semi] === '') {
-      semi--;
-    }
-    semi = semi >= 0 && e.chunks[semi] === ';' ? semi : -1;
-  }
   const closesFrom = e.chunks.length;
   const posFrom = e.positions ? e.positions.length : 0;
   const ends: number[] = [];
-  for (let i = top - 1; i >= first; i--) {
-    emitBlockClose(e, open[i]!.idt);
-    ends.push(e.chunks.length);
+  const extents: Array<BlockExtent[] | null> = [];
+  for (let i = top - 1; i >= 0; i--) {
+    semi = Math.max(semi, emitBlockClose(e, blocks[i]!.idt));
+    ends[i] = e.chunks.length;
+    extents[i] = extentsAt(blocks[i]!, e.chunks.length, e);
   }
   const closed = e.chunks.length;
-  e.depth = open[first]!.depth;
-  return mapMaybe(insideAtRules(open, first + 1, count, e, () => emitHoisted(rule, frame, e, source, imp)), () => {
-    let from = first;
+  e.depth = blocks[0]!.depth;
+  for (const block of blocks) {
+    block.closed = true;
+  }
+  return mapMaybe(insideAtRules(blocks, 1, e, write), () => {
+    let from = 0;
     if (e.chunks.length === closed) {
       e.chunks.length = closesFrom;
       if (e.positions) {
@@ -23315,100 +23296,100 @@ function riseOut(rule: Ruleset, frame: Frame, e: Emit, imp: boolean, source: Nes
         e.chunks[semi] = ';';
       }
       from = top;
-    } else {
-      for (let i = top - 1; i >= first; i--) {
-        const block = open[i]!;
-        const end = ends[top - 1 - i]!;
-        if (block.split !== null) {
-          block.split.end = end;
-        }
-        if (block.slot && block.headerChunk >= 0 && e.dynamicExtend !== null) {
-          recordNestedDynExtendSlot(e, block, block.own!, end, null);
-        }
+    }
+    for (const block of blocks) {
+      block.closed = false;
+    }
+    for (let i = blocks.length - 1; i >= from; i--) {
+      const block = blocks[i]!;
+      closeAtRule(block, ends[i] ?? block.body);
+      if (i < top) {
+        endPart(block, ends[i]!, true, e, extents[i]);
       }
     }
-    for (let i = from; i < count; i++) {
-      e.depth = open[i]!.depth;
-      reopenBlock(open[i]!, e);
+    recordRisen(e.openBlocks, blocks[0]!.index, e.openCount, closed, e.chunks.length);
+    for (let i = from; i < blocks.length; i++) {
+      e.depth = blocks[i]!.depth;
+      reopenBlock(blocks[i]!, e);
     }
     e.depth = depth;
   });
 }
 
-/** Write `body` inside the at-rules of `open` from `index` to `count`, each dropped when it holds nothing. */
-function insideAtRules(open: OpenBlock[], index: number, count: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
-  while (index < count && open[index]!.atRule === null) {
+/** Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds nothing. */
+function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
+  while (index < blocks.length && blocks[index]!.atRule === null) {
     index++;
   }
-  if (index === count) {
+  if (index === blocks.length) {
     return body();
   }
-  const mark = e.chunks.length;
-  const markPos = e.positions ? e.positions.length : 0;
-  const idt = blockIndent(e);
-  if (idt) {
-    put(e, idt);
+  const { atRule, prelude } = blocks[index]!;
+  return nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body));
+}
+
+/**
+ * Whether `node` is an anonymous `@layer` an extend may raise a rule out of. Each one
+ * written is a layer of its own (CSS Cascade 5 §6.4.2), so it cannot be closed and opened
+ * again around the rule: it is written outside the rules it is in, with those inside it
+ * ({@link insideRules}), which means the same.
+ */
+function splitsAnonymousLayer(node: AtRuleBlock, prelude: string, e: Emit): boolean {
+  return prelude === '' && node.name.toLowerCase() === '@layer'
+    && (e.extends !== null || (e.dynamicExtend !== null && e.dynamicExtend.targetAtoms.size > 0));
+}
+
+/** Write `body` inside the rules of the closed blocks `rules` from `index`, each opened again as a block of its own and dropped when it holds nothing. */
+function insideRules(rules: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
+  if (index === rules.length) {
+    return body();
   }
-  putBlockHeader(open[index]!, idt, e);
-  put(e, blockOpen(e));
-  const after = e.chunks.length;
+  const of = rules[index]!;
+  const block = openBlock(e, null, '', '', of.rule, of.frame, of.own, of.slot, of.split, -1, 0, -1);
+  block.above = closedAbove(e.openBlocks!, rules[index - 1]?.index ?? of.index, of.index);
+  block.plan = of.plan;
+  block.tracked = of.tracked;
+  block.leaves = of.leaves === undefined ? undefined : null;
+  reopenBlock(block, e);
   e.depth++;
-  return mapMaybe(insideAtRules(open, index + 1, count, e, body), () => {
+  return mapMaybe(insideRules(rules, index + 1, e, body), () => {
     e.depth--;
-    if (e.chunks.length === after) {
-      e.chunks.length = mark;
-      if (e.positions) {
-        e.positions.length = markPos;
-      }
+    e.openCount--;
+    if (e.chunks.length === block.body) {
+      dropBlockPart(block, e);
     } else {
-      emitBlockClose(e, idt);
+      emitBlockClose(e, block.idt);
+      endPart(block, e.chunks.length, block.mark !== block.first, e);
     }
   });
 }
 
-interface HoistSplit {
-  header: string[];
-  leaves: Leaf[];
-}
-
-/** Emit a hoisted rule where it lands, inside the at-rules it rose out of. */
-function emitHoistEntry(h: HoistEntry, e: Emit, imp: boolean, wrapper = 0): MaybePromise<void> {
-  if (h.landing !== null) {
-    return reserveLanding(h.landing, e.chunks, e.depth, h.wrappers);
-  }
-  const wrappers = h.wrappers;
-  if (wrappers !== null && wrapper < wrappers.length) {
-    const { node, prelude } = wrappers[wrapper]!;
-    return nestedAtRuleShell(node, prelude, e, () => emitHoistEntry(h, e, imp, wrapper + 1));
-  }
-  if (h.split !== null) {
-    return flushBlock(h.split.header, h.split.leaves, e);
-  }
-  if (extendProjection(e)?.nestedPlan.get(h.rule)?.hoistNested) {
-    /* Written nested where it lands, under no rule. */
-    const landing = nestedPlacement(null, h.frame);
-    landing.important = imp;
-    return expandRule(h.rule, h.frame, landing, e);
-  }
-  return emitHoisted(h.rule, h.frame, e, h.source);
-}
-
-/** [extend/dynamic] Keep the chunks `[start, end)` of a declaration the open block holds, and whether it is a custom property, while the deferred fold may split that block ({@link OpenBlock.leaves}). */
-function noteLeaf(e: Emit, start: number, custom: boolean): void {
-  const host = e.openBlocks?.[e.openCount - 1];
-  if (host?.leaves !== undefined && e.chunks.length > start) {
-    (host.leaves ??= []).push(start, e.chunks.length, custom ? 1 : 0);
-  }
-}
-
-/** Note where the part of `block` just closed ends: for its pseudo-element split ({@link SplitBlock}), and for its extent, which a rule the deferred fold may move is written in. */
-function closeExtent(block: OpenBlock, e: Emit): void {
+/**
+ * Note that a block, or the `part` of it, closed at chunk `end`: for its pseudo-element
+ * split ({@link SplitBlock}); for its extent, which a rule the deferred fold may move is
+ * written in; and for a rule, as a target slot, and in the block it is written in, which
+ * a rule rising out of both may have closed.
+ */
+function endPart(block: OpenBlock, end: number, part: boolean, e: Emit, within: BlockExtent[] | null = extentsAt(block, end, e)): void {
   if (block.split !== null) {
-    block.split.end = e.chunks.length;
+    block.split.end = end;
   }
   if (block.extent !== null) {
-    block.extent.end = e.chunks.length;
+    block.extent.end = end;
     block.extent.leaves = block.leaves;
+  }
+  recordNestedDynExtendSlot(e, block, end, part, within);
+  const host = block.index > 0 && block.rule !== null ? e.openBlocks![block.index - 1]! : undefined;
+  if (host?.closed === false) {
+    recordLeaf(host, block.mark, end, CHILD_RULE);
+  }
+}
+
+/** Keep what was written from chunk `start` in the open block, while the fold may split that block ({@link OpenBlock.leaves}). */
+function noteLeaf(e: Emit, start: number, kind: number): void {
+  const block = e.openBlocks?.[e.openCount - 1];
+  if (block?.closed === false) {
+    recordLeaf(block, start, e.chunks.length, kind);
   }
 }
 
@@ -23457,7 +23438,7 @@ function emitNestedLeafOwned(leaf: Leaf, e: Emit): void {
     emitInlineBlockCommentTriviaAfter(node, e);
     put(e, declEnd(e));
     finishDrop(e, mark, deferred);
-    noteLeaf(e, start, isCustom);
+    noteLeaf(e, start, isCustom ? CUSTOM_PROPERTY : DECLARATION);
   } else if (node.type === 'Comment') {
     if (!keepComment(e, node.text)) {
       return;
@@ -23481,10 +23462,13 @@ function emitNestedLeafOwned(leaf: Leaf, e: Emit): void {
  * braces rewound — matching v5.
  */
 function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
-  const parents = source.parent === null
-    ? ownStringsSync(source.selector, source.frame, e)
-    : composeSync(nestedSourceStrings(source.parent, e), source.selector, source.frame, e);
-  return parents;
+  const written = writtenSelectorList(source.selector);
+  const outer = source.parent === null ? null : nestedSourceStrings(source.parent, e);
+  return noteUnmatched(
+    outer === null ? ownStringsSync(written ?? source.selector, source.frame, e) : composeSync(outer, written ?? source.selector, source.frame, e),
+    written === null || isUnmatched(outer, e.s.placeholderLists),
+    e.s.placeholderLists
+  );
 }
 
 /** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
@@ -23606,7 +23590,7 @@ function emitTransparentShells(
           dropBlockPart(block, e);
         } else {
           emitBlockClose(e, block.idt);
-          closeExtent(block, e);
+          endPart(block, e.chunks.length, false, e);
         }
       };
       const body = nestedPlacement(source, callFrame);
@@ -23632,8 +23616,8 @@ function emitTransparentShells(
  * reached it through a placing body or a mixin call, and keep what the deferred fold
  * needs to split or move it ({@link restructureNestedSlots}): its declarations, where an
  * extend can reach it ({@link mayBeTarget}), it is hidden, or a `;` before a block the
- * fold drops may need dropping under compress; and for a recorded rule under a rule block, where it lands if it rises out of each, reserved
- * in the hoist queues it would rise through. It nests under the subject of the rule it
+ * fold drops may need dropping under compress; and for such a rule, or a recorded one,
+ * the blocks it is written in. It nests under the subject of the rule it
  * is written in, as a rule written there does (ledger X22); under an opaque level it is
  * no rewritable slot, so no target, and its own extends still record. Returns 1 for a
  * recorded rule of a `(reference)` import, a RESERVED block whose declarations the walk
@@ -23641,22 +23625,49 @@ function emitTransparentShells(
  */
 function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, recorded: boolean): number {
   const dyn = e.dynamicExtend;
+  block.leaves = splitsOff(block.plan) ? null : undefined;
   if (dyn === null) {
     return 0;
   }
   const parent = recorded && at.source !== null ? nestedSubjectParent(dyn, depth) : null;
   block.slot = parent !== false;
-  block.leaves = block.slot && (e.compress === true || e.referenceImportDepth > 0 || mayBeTarget(dyn, block.rule!, e.extends)) ? null : undefined;
+  block.leaves = block.slot && (block.leaves === null || e.compress === true || e.referenceImportDepth > 0 || mayBeTarget(dyn, block.rule!, e.extends)) ? null : undefined;
   if (recorded) {
-    recordOpenRule(dyn, block.rule!, block.frame!, e, parent);
+    recordOpenRule(dyn, block.frame!, e, parent);
+  } else {
+    recordWalkTargets(dyn, block.frame!, e);
   }
-  if (recorded && block.slot && at.hoist !== undefined) {
-    block.landing = { at: [], depth: [], wrappers: [] };
-    at.hoist.push({ rule: block.rule!, frame: block.frame!, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, split: null, landing: block.landing });
-  }
+  block.tracked = block.slot && (recorded || block.leaves !== undefined);
   const reserved = recorded && e.referenceImportDepth > 0 ? 1 : 0;
   e.reservedRules += reserved;
   return reserved;
+}
+
+/**
+ * A nested rule's own header branches as written ({@link writtenSelectorList}). A rule
+ * left with none (or `unmatched`) is noted in {@link EvalSession.placeholderLists}: it
+ * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
+ * at all, while an extended one reaches output through its plan's header.
+ */
+function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
+  const written = writtenSelectorList(own);
+
+  /*
+   * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
+   * body top, or only lone `&`s above, ledger O9): a parentless `&` followed
+   * by other content drops to that content; a LONE `&` is preserved
+   * (`rootStringsNested`). A real parent keeps `&` verbatim (`ownStrings`).
+   */
+  return mapMaybe(
+    source === null || source.transparent ? rootStringsNested(written ?? own, frame, e) : ownStrings(written ?? own, frame, e),
+    list => noteUnmatched(list, unmatched || written === null, e.s.placeholderLists)
+  );
+}
+
+/** The header the body of `rule`, placed at `at`, is written under: `selector`, its own, in the one around it or, for a raised rule, the one it was written under. */
+function headerSource(rule: Ruleset, selector: SelectorList, frame: Frame, at: Placement): NestedHeaderSource {
+  const parent = at.source ?? at.risenFrom;
+  return { parent, selector, frame, transparent: (parent === null || parent.transparent) && isLoneAmpersandList(rule.selector) };
 }
 
 /**
@@ -23665,18 +23676,11 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
  */
 function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, plan: NestedRulePlan | undefined): MaybePromise<void> {
   const projection = extendProjection(e);
-  if (plan?.flatten && !plan.hoistNested) {
-    /*
-     * Fallback (a top-level rule never flattens; a body-nested one is deferred by
-     * the nested projection's hoist queue). Emit via the flat path with compaction.
-     */
-    return emitHoisted(rule, frame, e, at.source);
-  }
 
   /*
-   * A `hoistNested` rule falls through: it is emitted NESTED here (at the hoist
-   * position), its `plan.header` already carrying the composed cross-`&` sibling
-   * list; children stay literal-nested.
+   * A `hoistNested` rule is written NESTED where it rises to ({@link riseOut}), its
+   * `plan.header` already carrying the composed cross-`&` sibling list; children stay
+   * literal-nested.
    */
   const markChunks = e.chunks.length;
   const markPos = e.positions ? e.positions.length : 0;
@@ -23695,40 +23699,22 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
    * and the recorder alike.
    */
   let resolved: SelectorList | null = null;
+
+  /* [placeholder] A plan left no branch held only placeholders: a rule keeps every selector of its own that an element can match. */
   const ownMaybe = plan === undefined && e.dynamicExtend !== null
     && rule.selector.selectors.some(selectorBranchHasInterp)
     ? mapMaybe(resolvedSelectorList(rule.selector, frame, e), (copy) => {
         resolved = copy;
-        const selector = copy ?? rule.selector;
-        return at.source === null || at.source.transparent ? rootStringsNested(selector, frame, e) : ownStrings(selector, frame, e);
+        return nestedOwnStrings(copy ?? rule.selector, at.source, false, frame, e);
       })
-    : plan
+    : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : at.source === null || at.source.transparent
-
-        /*
-         * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
-         * body top, or only lone `&`s above, ledger O9): a parentless `&` followed
-         * by other content drops to that content; a LONE `&` is preserved
-         * (`rootStringsNested`). A real parent keeps `&` verbatim (`ownStrings`).
-         */
-        ? rootStringsNested(rule.selector, frame, e)
-        : ownStrings(rule.selector, frame, e);
-  return mapMaybe(ownMaybe, (ownAll) => {
-    /*
-     * [placeholder] Nested output is the v5 DEFAULT and never reaches
-     * `visibleHeader`, so the branch filter is applied here too — otherwise a
-     * placeholder would emit nothing when a rule happened to flatten and emit
-     * invalid CSS when it did not. A rule left with no visible branch drops
-     * WITH its subtree: an un-extended `%ph { … .nested { … } }` contributes
-     * nothing at all, while an extended one reaches output through the
-     * extender's own header, which `plan.header` already carries.
-     */
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
+  return mapMaybe(ownMaybe, (own) => {
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 
     /* A placeholder rule an extend may reveal is written RESERVED: the fold rewrites it to its extenders or drops it (jess#499). */
-    const own = withoutPlaceholders(ownAll) ?? (e.dynamicExtend !== null && mayRevealPlaceholder(e.dynamicExtend, rule, e.extends) ? ownAll : null);
-    if (own === null) {
+    if (isUnmatched(own, e.s.placeholderLists) && !(e.dynamicExtend !== null && mayRevealPlaceholder(e.dynamicExtend, rule, e.extends))) {
       return;
     }
 
@@ -23780,43 +23766,34 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       put(e, blockOpen(e));
     }
     const block = openBlock(e, null, '', idt, rule, frame, own, true, splitBlock, markChunks, markPos, headerChunkIndex);
+    block.plan = plan;
+    if (reopen) {
+      block.extent = lb.extent;
+    }
     const reserved = trackForFold(e, block, at, depth, recorded);
     const childFrame = activateRuleFrame(rule, frame, e);
-    const childSource: NestedHeaderSource = {
-      parent: at.source,
-      selector: resolved ?? rule.selector,
-      frame,
-      transparent: (at.source === null || at.source.transparent) && isLoneAmpersandList(rule.selector)
-    };
-
-    /*
-     * [extend] children that flatten (extend crossed the `&`) bubble out to this
-     * rule's depth; collect them and emit flat after the block closes. A `@plugin`
-     * in this body registers before its siblings evaluate, as in `flatten`.
-     */
-    const hoist: HoistEntry[] = [];
-    const inner = nestedPlacement(childSource, childFrame);
+    const inner = nestedPlacement(headerSource(rule, resolved ?? rule.selector, frame, at), childFrame);
     inner.important = at.important;
-    inner.hoist = hoist;
     inner.owner = rule;
     e.depth++;
     const finish = (): MaybePromise<void> => {
       e.depth--;
       e.openCount--;
       e.reservedRules -= reserved;
-      if (e.chunks.length === block.body) {
+      if (e.chunks.length === block.body && headerChunkIndex >= 0) {
         /*
          * Nothing emitted in the block, not even a comment (the walk writes the
-         * body's own): drop the header/braces (rewind, ledger O6).
+         * body's own): drop the header/braces (rewind, ledger O6). A block that only
+         * continues the one before it closes that one again.
          */
         dropBlockPart(block, e);
       } else {
-        emitBlockClose(e, block.idt, lb);
-        closeExtent(block, e);
+        lb.droppedSemi = emitBlockClose(e, block.idt) >= 0;
         if (e.positions) {
           e.positions.push({ node: rule, type: rule.type, start: block.mark, end: e.chunks.length, source: srcFile(e) });
         }
-        if (rootSibling) {
+        if (rootSibling && !splitsOff(plan)) {
+          lb.extent = extentOf(block);
           lb.parentKey = frame;
           lb.header = header;
           lb.depth = e.depth;
@@ -23827,70 +23804,8 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
          * [extend/dynamic] The surviving nested block's header is a rewritable target
          * slot: the deferred fold overwrites it in place if dynamic extenders fold in.
          */
-        if (e.dynamicExtend && block.headerChunk >= 0 && block.slot) {
-          recordNestedDynExtendSlot(e, block, own, e.chunks.length, block.mark === markChunks ? plan : null);
-        }
+        endPart(block, e.chunks.length, block.mark !== block.first, e);
       }
-
-      /*
-       * [extend] split-out exact extenders (target has surviving nested children):
-       * sibling rules carrying only the target's DIRECT declarations (empty → drop).
-       */
-      const direct: Leaf[] = [];
-      const rootSplits = plan?.rootSplits;
-      if (plan && (plan.splits.length > 0 || (rootSplits !== undefined && rootSplits.length > 0))) {
-        for (const st of rule.rules) {
-          if (st.type === 'Declaration' || st.type === 'Comment') {
-            direct.push(evaluatedLeaf(st, childFrame));
-          }
-        }
-      }
-
-      /*
-       * A split whose header is a top-level selector rises out of every rule block
-       * this rule nests in, inside the at-rules it nests in ({@link HoistEntry.split}).
-       */
-      if (rootSplits !== undefined && direct.length > 0) {
-        for (const header of rootSplits) {
-          (at.hoist ?? hoist).push({ rule, frame, bubble: HOIST_TO_ROOT, wrappers: null, source: at.source, split: { header, leaves: direct }, landing: null });
-        }
-      }
-      const emitSplits = (index: number): MaybePromise<void> => {
-        if (!plan || direct.length === 0) {
-          return;
-        }
-        for (let splitIndex = index; splitIndex < plan.splits.length; splitIndex++) {
-          const emitted = flushBlock(plan.splits[splitIndex]!, direct, e);
-          if (isThenable(emitted)) {
-            return emitted.then(() => emitSplits(splitIndex + 1));
-          }
-        }
-      };
-
-      /*
-       * [extend] hoisted (flattened) children at this rule's depth: a `renest` child
-       * emits NESTED (composed cross-`&` header, children literal); a `collapse` child
-       * emits FLAT. A `bubble > 1` child must rise FURTHER: re-push it (decremented) to
-       * THIS rule's enclosing hoist queue so it keeps bubbling up the ancestor chain,
-       * landing exactly `bubble` blocks above its origin (its stripped header re-nests
-       * under the wrapper ancestors it lands inside). When there is no outer queue (an
-       * outermost block), it lands here — the highest reachable level.
-       */
-      const runHoist = (index: number): MaybePromise<void> => {
-        for (let hoistIndex = index; hoistIndex < hoist.length; hoistIndex++) {
-          const h = hoist[hoistIndex]!;
-          if (h.bubble > 1 && at.hoist) {
-            reserveLanding(h.landing, e.chunks, e.depth, h.wrappers);
-            at.hoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble - 1, wrappers: h.wrappers, source: h.source, split: h.split, landing: h.landing });
-            continue;
-          }
-          const emitted = emitHoistEntry(h, e, at.important);
-          if (isThenable(emitted)) {
-            return emitted.then(() => runHoist(hoistIndex + 1));
-          }
-        }
-      };
-      return mapMaybe(emitSplits(0), () => runHoist(0));
     };
     const body = (): MaybePromise<void> => mapMaybe(
       activateBodyDependencies(rule.rules, childFrame, e),
@@ -23914,52 +23829,16 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
   const flat = makePlacement(parent, MOOT_LEAVES, MOOT_FLUSH, frame);
   flat.important = imp;
   const emitted = expandRule(rule, frame, flat, e);
-  if (isThenable(emitted)) {
-    return emitted.then(
-      () => {
-        e.hoistMode = prev;
-      },
-      (error) => {
-        e.hoistMode = prev;
-        throw error;
-      }
-    );
-  }
-  e.hoistMode = prev;
-  return emitted;
-}
-
-/**
- * Write one prelude-resolved at-rule through the authored-nesting projection. A rule
- * in its body that must rise out of the enclosing rule (an extend match crossed that
- * rule's `&`) leaves through `outerHoist`, taking the at-rule with it.
- */
-function writeNestedAtRuleBlock(
-  node: AtRuleBlock,
-  frame: Frame,
-  bodyFrame: Frame,
-  e: Emit,
-  source: NestedHeaderSource | null,
-  prelude: string,
-  outerHoist?: HoistEntry[]
-): MaybePromise<void> {
-  const hoist: HoistEntry[] | undefined = outerHoist === undefined ? undefined : [];
-  const leave = (): void => {
-    if (outerHoist === undefined || hoist === undefined || hoist.length === 0) {
-      return;
-    }
-    const wrapper: HoistWrapper = { node, prelude };
-    for (const h of hoist) {
-      outerHoist.push({ rule: h.rule, frame: h.frame, bubble: h.bubble, wrappers: h.wrappers === null ? [wrapper] : [wrapper, ...h.wrappers], source: h.source, split: h.split, landing: h.landing });
-    }
+  const done = (): void => {
+    e.hoistMode = prev;
   };
-  const body = nestedPlacement(source, bodyFrame);
-  body.hoist = hoist;
-  body.owner = node;
-  return nestedAtRuleShell(node, prelude, e, () => mapMaybe(
-    activateBodyDependencies(node.rules, bodyFrame, e),
-    () => mapMaybe(walkBody(node.rules, bodyFrame, body, e), leave)
-  ));
+  if (isThenable(emitted)) {
+    return emitted.then(done, (error) => {
+      e.hoistMode = prev;
+      throw error;
+    });
+  }
+  done();
 }
 
 /** `@name prelude { … }` around `body` at the current depth; dropped when the body writes nothing. */
@@ -23979,6 +23858,10 @@ function nestedAtRuleShell(
   put(e, atRuleHead(e, node.name, prelude));
   put(e, blockOpen(e));
   const block = openBlock(e, node, prelude, idt, null, null, null, false, null, markChunks, markPos, headerChunk);
+  const host = e.openCount > 1 ? e.openBlocks![e.openCount - 2]! : undefined;
+  if (host?.closed === false && !DIRECTIVE_ATRULES.has(node.name.toLowerCase())) {
+    openAtRule(block, host);
+  }
   e.depth++;
   const finish = (): void => {
     e.depth--;
@@ -23986,10 +23869,12 @@ function nestedAtRuleShell(
     if (e.chunks.length === block.body) {
       /* Nothing emitted, not even a comment (the walk writes the body's own). */
       dropBlockPart(block, e);
+      closeAtRule(block, e.chunks.length);
       return;
     }
     emitBlockClose(e, block.idt);
-    closeExtent(block, e);
+    endPart(block, e.chunks.length, false, e);
+    closeAtRule(block, e.chunks.length);
     if (e.positions) {
       e.positions.push({ node, type: node.type, start: block.mark, end: e.chunks.length, source: srcFile(e) });
     }

@@ -254,7 +254,7 @@ export class LessUnresolvedPreludeInterpolationError extends SyntaxError {
   readonly code = 'parse/unresolved-prelude-interpolation' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'After a parenthesized group opens an at-rule prelude, a `@{…}` resolves only outside strings, functions and further groups.';
+  readonly reason = 'In the parenthesized group right after an at-rule\'s name, a `@{…}` does not resolve.';
   readonly fix = 'Write the `@{…}` on its own in the prelude, or put it in a variable that holds the whole prelude.';
 
   /** The at-rule the parse kept for it; a report whose at-rule is not in the accepted tree is dropped. */

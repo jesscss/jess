@@ -84,8 +84,16 @@ const cases: Array<[string, 'less' | 'scss' | 'jess', string, string | null, str
     'less',
     '.wrap { each(a b, { .loop-target-@{value} { c: @value; } }); } .visible:extend(.wrap .loop-target-a all) {}',
     '.wrap { .loop-target-a { c: a; } .loop-target-b { c: b; } } .visible:extend(.wrap .loop-target-a all) {}',
-    '.wrap {\n  .loop-target-b {\n    c: b;\n  }\n}\n.wrap .loop-target-a,\n.visible {\n  c: a;\n}\n',
+    '.wrap .loop-target-a,\n.visible {\n  c: a;\n}\n.wrap {\n  .loop-target-b {\n    c: b;\n  }\n}\n',
     '.wrap .loop-target-a,\n.visible {\n  c: a;\n}\n.wrap .loop-target-b {\n  c: b;\n}\n'
+  ],
+  [
+    'an @import inside a rule: a raised rule is written before the rules that follow it',
+    'less',
+    '.wrap { @import "r2.less"; } .x:extend(.wrap .sm .in) {}',
+    '.wrap { .sm { b: 2; .in { c: 3; } } .other { o: 1; } } .x:extend(.wrap .sm .in) {}',
+    '.wrap {\n  .sm {\n    b: 2;\n  }\n}\n.wrap .sm .in,\n.x {\n  c: 3;\n}\n.wrap {\n  .other {\n    o: 1;\n  }\n}\n',
+    '.wrap .sm {\n  b: 2;\n}\n.wrap .sm .in,\n.x {\n  c: 3;\n}\n.wrap .other {\n  o: 1;\n}\n'
   ],
   [
     'a .jess $if body',

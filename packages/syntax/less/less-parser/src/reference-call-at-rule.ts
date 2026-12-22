@@ -2,10 +2,10 @@
  * What `ReferenceCallOrAtRule` builds when the token after its call head makes it
  * an at-rule: the head's bytes start the prelude and the rest continues it.
  */
-import type { Span } from 'parseman';
-import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock } from '@jesscss/core/ast';
+import type { FieldMap, Span } from 'parseman';
+import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
 import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isVarRef, staticText, variableNameText } from './grammar-helpers.js';
+import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
 import { rejectBareVariable, reportRecovered } from './parse-state.js';
 
@@ -16,13 +16,13 @@ type BlockTail = {
 };
 type OpaqueTail = { readonly rawBody: string };
 
-export function atRuleBlockTailFrom(children: readonly unknown[], rawChildren: readonly unknown[]): BlockTail {
+export function atRuleBlockTailFrom(children: readonly unknown[], rawChildren: readonly unknown[], from = 0): BlockTail {
   const rules: Statement[] = [];
-  const extensions = readBody(children, 0, rules);
+  const extensions = readBody(children, from, rules);
   return { rules, extensions, bodySpan: bodySpanFromRaw(rawChildren) };
 }
 
-/* The body capture emits no child when the block is empty, as in `UnknownAtRuleBlock`. */
+/* The body capture emits no child when the block is empty. */
 export function unknownAtRuleBlockTailFrom(children: readonly unknown[]): OpaqueTail {
   return { rawBody: children.length === 3 ? staticText(children[1]) : '' };
 }
@@ -98,24 +98,43 @@ export function atRuleAfterReferenceCall(
     end = piece.span.end;
   }
   children.slice(2, at).forEach(value => rejectBareVariableIn(value, { start: span.start, end }));
-  const head = semanticGapText(withoutLineComments(text, true));
+  const head = semanticGapText(withoutLineComments(text));
   const opener = raw.span.start > end ? `${head} ` : head;
-  const parts = isInterpolation(next) ? next.parts : null;
-  const src = isAny(next) ? opener + next.src : head;
-  const bytes = parts === null ? src : opener + parts.map(part => 'lit' in part ? part.lit : '').join('');
-  const body = children[at + 1];
-  const atRule = atRuleWithBody(`@${variableNameText(children[1])}`, parts === null ? any(src) : interpolation([{ lit: opener }, ...parts]), src, body, span);
+  const prelude = isInterpolation(next) ? interpolation([{ lit: opener }, ...next.parts]) : any(isAny(next) ? opener + next.src : head);
+  const atRule = atRuleWithBody(`@${variableNameText(children[1])}`, prelude, children[at + 1], span);
   if (holdsInterpolationOpener(head)) {
     reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
-  } else if (holdsInterpolationOpener(bytes) || (parts !== null && isOpaqueTail(body))) {
-    reportRecovered(new LessUnresolvedPreludeInterpolationError(raw.span.start, raw.span.end, atRule), state);
   }
   return atRule;
 }
 
-function atRuleWithBody(name: string, prelude: Any | Interpolation, src: string, body: unknown, span: Span): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
+/**
+ * What an at-rule read: the name, the prelude when written, then a block, an opaque
+ * block, a `;` or the end of input.
+ */
+export function genericAtRuleFrom(
+  children: readonly unknown[],
+  fields: FieldMap | undefined,
+  span: Span,
+  rawChildren: readonly unknown[]
+): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
+  const tail = isLessTerminalText(children[1], '{') ? 1 : 2;
+  const head = children[1];
+  const prelude = tail === 2 && isValueNode(head) ? head : null;
+  const body = !isLessTerminalText(children[tail], '{')
+    ? undefined
+    : fields?.opaque === undefined
+      ? atRuleBlockTailFrom(children, rawChildren, tail + 1)
+      : { rawBody: staticText(children[tail + 1]) };
+  return atRuleWithBody(requireToken(children[0]).value, prelude, body, span);
+}
+
+function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, span: Span): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
   if (isOpaqueTail(body)) {
-    return unknownAtRuleBlock(name, src, body.rawBody);
+    if (prelude !== null && !isAny(prelude) && !isInterpolation(prelude)) {
+      throw new TypeError('Less opaque at-rule block lost its grammar-owned prelude.');
+    }
+    return unknownAtRuleBlock(name, prelude !== null && isAny(prelude) ? prelude.src : prelude, body.rawBody);
   }
   if (!isBlockTail(body)) {
     return atRuleStatement(name, prelude);

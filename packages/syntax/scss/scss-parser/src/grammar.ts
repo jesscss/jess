@@ -1119,7 +1119,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(g.Identifier, literal('.'), literal('$'), scssVarName),
     sequence(g.Identifier, literal('.'), g.Identifier, literal('(')),
     sequence(g.Identifier, optional(literal('('))),
-    g.CustomPropertyToken
+    sequence(g.CustomPropertyToken, optional(literal('(')))
   )));
   const UrlFunction = node<ValueNode>(
     'Url',
@@ -2081,12 +2081,13 @@ const scssFactory = (g: ScssInputRules) => {
    * recognition the CSS base does rather than routing `--x` through the ordinary
    * property terminal (which is a CSS ident and cannot start with `--`). The name
    * opens on the custom-property token, then takes any glued chunks and `#{…}`:
-   * `--x-#{$a}b`, `--#{$a}#{$b}`.
+   * `--x-#{$a}b`, `--#{$a}#{$b}`. A gap ends the name, so the repetition clears the
+   * trivia a rule reference restores.
    */
-  const customPropertyNameRest = many(choice(
+  const customPropertyNameRest = noTrivia(many(choice(
     propertyNameChunk,
     g.SassInterpolation
-  ));
+  )));
 
   /**
    * A custom property's name in a declaration, `--a` or `--#{$prefix}a`: a plain
@@ -4863,6 +4864,7 @@ const scssFactory = (g: ScssInputRules) => {
       g.KeyframesAtKeyword,
       choice(
         g.Keyword,
+        g.CustomPropertyValue,
         g.LiteralQuoted
       ),
       literal('{'),

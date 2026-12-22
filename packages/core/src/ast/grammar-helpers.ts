@@ -110,10 +110,28 @@ function opaqueRunEnd(text: string, at: number): number {
   return end;
 }
 
+/**
+ * Where in prelude bytes a dialect's interpolations start, ascending. A reader that
+ * rewrites the bytes moves each offset with the character it names, so nothing has to
+ * look for the interpolation in the result.
+ */
+export type PreludeMarks = number[];
+
+/** Shift by `by` each mark up to `to`, the end of a run about to be copied; answers the next unmoved mark. */
+function moveMarks(marks: PreludeMarks, next: number, to: number, by: number): number {
+  let at = next;
+  while (at < marks.length && marks[at]! <= to) {
+    marks[at] = marks[at]! + by;
+    at++;
+  }
+  return at;
+}
+
 /** Collapse every whitespace run to one space, leaving strings, escapes, block comments and other characters alone. */
-export function semanticGapText(text: string): string {
+export function semanticGapText(text: string, marks: PreludeMarks = []): string {
   let out = '';
   let inGap = false;
+  let mark = 0;
   for (let at = 0; at < text.length; at++) {
     const char = text[at]!;
     if (char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f') {
@@ -124,8 +142,9 @@ export function semanticGapText(text: string): string {
       continue;
     }
     inGap = false;
-    out += char;
     const end = opaqueRunEnd(text, at);
+    mark = moveMarks(marks, mark, end, out.length - at);
+    out += char;
     while (at < end && at + 1 < text.length) {
       at++;
       out += text[at]!;
@@ -134,26 +153,15 @@ export function semanticGapText(text: string): string {
   return out;
 }
 
-/*
- * The one definition of `//` in at-rule prelude bytes. An unquoted `url(…)` is one token,
- * as CSS Syntax 3 reads it even after spaces, so a `//` in it is text. Elsewhere a line
- * comment starts where a token could: after a gap, a `,`, a closer, a string, or a `(` or
- * `[` with no name glued to it. Anywhere else, as in `http://a` or after a `@{…}`, it is text. Less's prelude
- * productions in `less-parser/src/grammar.ts` spell these two patterns, because a grammar
- * regex must be a literal; `prelude-line-comment.test.ts` holds them equal.
- */
 export { preludeUrlToken };
-export const preludeLineComment = /(?<=[ \t\n\r\f,)\]"']|(?<![-\w\u0080-\uffff\\])[([])\/\/[^\n\r]*/y;
-const anyLineComment = /\/\/[^\n\r]*/y;
+const lineComment = /\/\/[^\n\r]*/y;
 
 /**
- * Prelude bytes with each `//` line comment replaced by a space. Without `gluedToo` a
- * comment is what {@link preludeLineComment} says. With it, for a call head, whose grammar
- * has read `//` as trivia, it is any `//` outside a `url()`. A string, an escape or a
- * block comment holds none.
+ * The bytes of a call head with each `//` line comment, which its grammar read as trivia,
+ * replaced by a space. A string, an escape, a block comment or an unquoted `url(…)`, which
+ * CSS Syntax 3 reads as one token, holds none.
  */
-export function withoutLineComments(text: string, gluedToo = false): string {
-  const comment = gluedToo ? anyLineComment : preludeLineComment;
+export function withoutLineComments(text: string): string {
   let out = '';
   for (let at = 0; at < text.length; at++) {
     const char = text[at]!;
@@ -162,12 +170,11 @@ export function withoutLineComments(text: string, gluedToo = false): string {
       preludeUrlToken.lastIndex = at;
       end = preludeUrlToken.test(text) ? preludeUrlToken.lastIndex - 1 : at;
     } else if (char === '/' && text[at + 1] === '/') {
-      comment.lastIndex = at;
-      if (comment.test(text)) {
-        out += ' ';
-        at = comment.lastIndex - 1;
-        continue;
-      }
+      lineComment.lastIndex = at;
+      lineComment.test(text);
+      out += ' ';
+      at = lineComment.lastIndex - 1;
+      continue;
     }
     out += char;
     while (at < end) {

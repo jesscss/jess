@@ -15,6 +15,7 @@
  */
 
 import {
+  anySimple,
   branchText,
   cloneBranch,
   cloneSeg,
@@ -22,16 +23,18 @@ import {
   branchSharesAtom,
   descendantBranch,
   isSimple,
+  joinedBnd,
   levelFromSelectorList,
   mkBranch,
   simpleText,
   textSimple
 } from './ir.js';
-import type { Branch, Level, SelectorPart, Simple } from './ir.js';
-import { pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
+import type { Branch, Compound, Level, SelectorPart, Simple } from './ir.js';
+import { emptiedPseudo, PLACEHOLDER_SIGIL, pseudoHasAmpersand, pseudoJoin, textHoldsParentRef } from '../nodes.js';
 import type { PseudoSelector, SimpleToken } from '../nodes.js';
 import { irEndsWithPseudoElement, isUserActionPseudoClass, tokenPseudoElement } from '../is-grouping.js';
 import { leadsWithElement, placeComplex } from './conflict.js';
+import { writtenBranches } from './place.js';
 
 /**
  * The parser token a name continuation of `s` stands for: `s` is a text token the
@@ -105,7 +108,7 @@ function bndAt(b: Branch, k: number): number {
 function withBnd(b: Branch, arr: number[]): Branch {
   for (const v of arr) {
     if (v !== 0) {
-      b.bnd = Int8Array.from(arr);
+      b.bnd = Int32Array.from(arr);
       return b;
     }
   }
@@ -120,21 +123,20 @@ function isBareAmp(seg: SelectorPart): boolean {
   return s.length === 1 && s[0]!.t === 'text' && s[0]!.text === '&';
 }
 
-/** The single-compound parent's structured selector value, or null when its
- * substitution can stay on the existing text-only path. Called only after a fused
- * ampersand is found; bare `&` and amp-free branches never pay this scan. A parent
- * that ends with a pseudo-element stays structured too, so an `all` extend still
- * reaches the simples before it (`.a::before { &:hover {} }` and
- * `.z:extend(.a all)` give `:is(.a, .z)::before:hover`), as it does through a
- * parent list's `:is()`. */
-function structuredParentValue(parent: Branch): Simple[] | null {
+/** The single-compound parent's simples, for a `&` fused into a compound of the simples
+ * `own`, or null when its text is the same one simple: an `all` extend of one simple of
+ * the parent reaches it in the child too (`button.btn { &:hover {} }` and
+ * `button.primary:extend(.btn all)` give `button.primary:hover`). Called only after a
+ * fused ampersand is found.
+ * ponytail: null as well where a pseudo's argument in `own` holds a `&` (`&:not(&.off)`),
+ * so an extend misses that child: no extend reaches the argument ({@link withParent}), and
+ * the extender's copy would exclude the parent's `.off` but not its own. */
+function structuredParentValue(parent: Branch, own: readonly Simple[]): Simple[] | null {
   const value = parent.segments[0]!.compound.value;
-  for (let index = 0; index < value.length; index++) {
-    if (value[index]!.t === 'is') {
-      return value;
-    }
-  }
-  return value.length > 1 && irEndsWithPseudoElement(parent) ? value : null;
+  return value.some(s => s.t === 'is')
+    || (value.length > 1 && !own.some(s => pseudoWithArgs(s) !== null && holdsAmp(s)))
+    ? value
+    : null;
 }
 
 /**
@@ -146,13 +148,11 @@ function structuredParentValue(parent: Branch): Simple[] | null {
  * one `:is(parent)` unit, and a `&` FUSED into a compound under one is placed as the
  * serializer composes it ({@link placeFusedAmp}); a parent ending with a pseudo-element
  * keeps the old splice ({@link spliceFusedAmp}), since `:is()` cannot hold it. A
- * single-compound structured parent keeps its `:is()` graft typed so the extend matcher
- * can still cross its arms; an ordinary text-only parent keeps the direct string
- * substitution. Own segments are `bnd = 0`.
+ * single-compound parent keeps its simples apart, its `:is()` graft typed, so the extend
+ * matcher can still reach them ({@link structuredParentValue}). Own segments are `bnd = 0`.
  */
 function substituteAmp(child: Branch, parent: Branch): Branch {
   const parentMultiSeg = parent.segments.length > 1;
-  let parentStr: string | undefined;
   let structuredParent: Simple[] | null | undefined;
   const outSegs: SelectorPart[] = [];
   const outBnd: number[] = [];
@@ -205,7 +205,7 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
       }
       if (s.text === '&') {
         if (structuredParent === undefined) {
-          structuredParent = structuredParentValue(parent);
+          structuredParent = structuredParentValue(parent, seg.compound.value);
         }
         if (structuredParent !== null) {
           for (let index = 0; index < structuredParent.length; index++) {
@@ -219,29 +219,27 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
           continue;
         }
       }
-      parentStr ??= branchText(parent);
 
-      /* A lone `&` under a one-compound parent stands for that compound. */
-      const parentValue = parent.segments[0]!.compound.value;
-      value.push(s.text === '&'
-        ? textSimple(parentStr, undefined, parent.segments[0]!.compound)
-        : joinedSimple(parentStr + s.text.slice(1), s.text, parentValue.length === 1 ? parentValue[0] : undefined));
+      /* A lone `&` under a one-compound parent stands for that compound; a suffix continues its last simple (`&-k` under `.a.x` is `.a` and `.x-k`). */
+      value.push(...s.text === '&'
+        ? [textSimple(branchText(parent), undefined, parent.segments[0]!.compound)]
+        : namedParent(parent, s).segments[0]!.compound.value.map(cloneSimple));
       if (ref === -1) {
         ref = at;
         refEnd = value.length;
         refToken = s;
       }
     }
+    if (ref > 0) {
+      refEnd = leadParentElement(value, ref, refEnd, parent, refToken!);
+    }
     if (ref !== -1) {
       keepPseudoElementLast(value, ref, refEnd);
     }
-    if (ref > 0) {
-      leadParentElement(value, ref, refEnd, parent, refToken!);
-    }
 
-    /* A fused/own segment is the ruleset's own element target, own-local (`bnd = 0`). */
+    /* A fused/own segment is the ruleset's own element target, own-local; one that joins the parent's compound is of both. */
     outSegs.push({ combinator: seg.combinator, compound: { value } });
-    outBnd.push(0);
+    outBnd.push(refToken !== undefined && simpleText(refToken) === '&' ? joinedBnd(bndAt(parent, 0)) : 0);
   }
   return withBnd(mkBranch(outSegs), outBnd);
 }
@@ -263,27 +261,29 @@ function keepPseudoElementLast(value: Simple[], ref: number, refEnd: number): vo
 /**
  * A one-compound parent a `&` glued after other simples stands for (`value[ref..refEnd)`),
  * placed as the serializer places it (`serialize.ts` `placeParent`; owner 2026-10-09:
- * `.active&` "doesn't form a new name, so it's a plain reference to the parent"): a
- * type or universal selector it opens with leads the compound (Selectors 4 §3.1), so
- * `.active&` under `li` is `li.active`, never the class `.activeli`; where the simples
- * before it open with one too, the parent is one unit (`div&` under `li` →
- * `div:is(li)`).
+ * `.active&` "doesn't form a new name, so it's a plain reference to the parent"): where it
+ * opens with a type or universal selector it leads the compound (Selectors 4 §3.1), its
+ * pseudo-element aside, so `.active&` under `li.x` is `li.x.active`, and under `li` is
+ * `li.active`, never the class `.activeli`; where the simples before it open with one too,
+ * the parent is one unit (`div&` under `li` → `div:is(li)`), its pseudo-element after it
+ * ({@link parentUnit}). Returns where the placed parent ends.
  */
-function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): void {
+function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): number {
   const element = value[ref]!;
   if (element.t !== 'text' || !leadsWithElement(element.text, 0)) {
-    return;
+    return refEnd;
   }
   const first = value[0]!;
   if (first.t === 'text' && leadsWithElement(first.text, 0)) {
-    value.splice(ref, refEnd - ref, isSimple([namedParent(parent, token)], false));
-    return;
+    const unit = parentUnit(namedParent(parent, token), NO_END);
+    value.splice(ref, refEnd - ref, ...unit);
+    return ref + unit.length;
   }
-  value.splice(ref, 1);
-  value.unshift(element);
+  value.unshift(...value.splice(ref, pseudoElementAt(value.slice(ref, refEnd))));
+  return refEnd;
 }
 
-function compoundHasAmp(value: readonly Simple[]): boolean {
+export function compoundHasAmp(value: readonly Simple[]): boolean {
   for (const s of value) {
     if (holdsAmp(s)) {
       return true;
@@ -338,6 +338,36 @@ function splitPseudoElement(parent: Branch): { body: Branch; pseudo: readonly Si
 function parentUnit(parent: Branch, end: readonly Simple[]): Simple[] {
   const { body, pseudo } = splitPseudoElement(parent);
   return [isSimple([body], false), ...pseudo.map(cloneSimple), ...end];
+}
+
+/* The element of a pseudo-element that is a whole compound (`.a ::before`), once that is split off. */
+const ANY_ELEMENT = textSimple('*');
+
+/** {@link splitPseudoElement} for an extender that becomes an `:is()` unit, where an empty last compound is `*`. */
+export function splitExtender(member: Branch): { body: Branch; pseudo: readonly Simple[] } {
+  const split = splitPseudoElement(member);
+  const { value } = split.body.segments[split.body.segments.length - 1]!.compound;
+  if (value.length === 0) {
+    value.push(ANY_ELEMENT);
+  }
+  split.body.ext = member.ext;
+  return split;
+}
+
+/**
+ * Put `pseudo`, the pseudo-element split off an extender, back into `placed`, the compound
+ * written for the rest of it where it replaced simple `p` of `value`: after the other
+ * simples that describe the element (`.a.t` by `+ .c::after` → `.a:is(& + .c)::after`),
+ * before a pseudo-element `value` has (`.c::part(x)::before`) and the user-action
+ * pseudo-classes that end it.
+ */
+export function endWithPseudoElement(placed: SelectorPart, value: readonly Simple[], p: number, pseudo: readonly Simple[]): void {
+  if (pseudo.length === 0) {
+    return;
+  }
+  const last = placed.compound.value;
+  last.splice(last.length - (value.length - Math.min(pseudoElementAt(value), trailingUserAction(value, p))), 0, ...pseudo);
+  last.splice(0, last[0] === ANY_ELEMENT ? 1 : 0);
 }
 
 /** Where the user-action pseudo-classes that end `value` after its simple `at` begin (they may follow a pseudo-element, Selectors 4 §3.6.3). */
@@ -406,7 +436,7 @@ function placeFusedAmp(seg: SelectorPart, head: boolean, parent: Branch, outSegs
     placed[last] = { combinator: tail.combinator, compound: { value: [...tail.compound.value, ...pseudo.map(cloneSimple), ...end] } };
   }
   outSegs.push(placed[last]!);
-  outBnd.push(others.length > 0 || named !== parent ? 0 : bndAt(parent, last) + 1);
+  outBnd.push(named !== parent ? 0 : others.length > 0 ? joinedBnd(bndAt(parent, last)) : bndAt(parent, last) + 1);
 }
 
 /**
@@ -460,7 +490,12 @@ function withParent(s: Simple, parent: Branch): Simple {
   if (pseudo === null) {
     return isSimple([namedParent(parent, s)], false);
   }
-  return textSimple(pseudoJoin(pseudo, argsWithParent(levelFromSelectorList(pseudo.args!), parent).map(branchText)));
+
+  /* No extend reaches a sealed argument, so a placeholder parent's part of it goes here, where its structure is at hand. */
+  const args = writtenBranches(argsWithParent(levelFromSelectorList(pseudo.args!), parent));
+  return args.length > 0
+    ? textSimple(pseudoJoin(pseudo, args.map(branchText)))
+    : emptiedPseudo(pseudo) === null ? textSimple(`${PLACEHOLDER_SIGIL}${pseudo.name}`) : anySimple();
 }
 
 function branchesHaveAmp(branches: readonly Branch[]): boolean {
@@ -500,7 +535,7 @@ function argsWithParent(branches: readonly Branch[], parent: Branch): Branch[] {
 }
 
 /** The selector a `&` token stands for: the parent itself, or for `&-x` the parent with
- * `-x` continuing its last simple (`.b .p-x`). */
+ * `-x` continuing its last simple (`.b .p-x`), one the grouping knows only where that simple stands alone (ledger X17). */
 function namedParent(parent: Branch, s: Simple): Branch {
   const text = simpleText(s);
   if (text.length === 1) {
@@ -510,7 +545,7 @@ function namedParent(parent: Branch, s: Simple): Branch {
   const last = segments.length - 1;
   const value = segments[last]!.compound.value.slice();
   const tail = value[value.length - 1]!;
-  value[value.length - 1] = joinedSimple(simpleText(tail) + text.slice(1), text, tail);
+  value[value.length - 1] = joinedSimple(simpleText(tail) + text.slice(1), text, value.length === 1 ? tail : undefined);
   segments[last] = { combinator: segments[last]!.combinator, compound: { value } };
   return mkBranch(segments);
 }
@@ -555,7 +590,7 @@ function spliceFusedAmp(seg: SelectorPart, parent: Branch, outSegs: SelectorPart
     const suffix = text.slice(1);
     if (suffix.length > 0) {
       const tail = value[value.length - 1]!;
-      value[value.length - 1] = joinedSimple(simpleText(tail) + suffix, text, tail);
+      value[value.length - 1] = joinedSimple(simpleText(tail) + suffix, text, value.length === 1 ? tail : undefined);
       own = true;
     }
   }
@@ -710,6 +745,11 @@ export function buildsSharedName(path: Level[], atoms: Set<string>): boolean {
     && composePath(path).some(b => branchSharesAtom(b, atoms));
 }
 
+/** Whether a branch of `level` builds a name on the parent it nests in (`&-c`), which nested CSS cannot write as `&`. */
+export function buildsParentName(level: Level): boolean {
+  return level.some(b => buildsName(withNamesJoined(b)));
+}
+
 /** Whether a compound of `b` holds a `&` after another of its simples (`.x&`). */
 function gluesAmp(b: Branch): boolean {
   for (const seg of b.segments) {
@@ -843,6 +883,66 @@ function rootLevel(level: Level): Branch[] {
   return out;
 }
 
+/*
+ * What {@link PARENT_LEVEL}'s `&` stands for. Its own simple has no parser token, so the
+ * `:is()` grouping cannot score it and keeps it out of every group.
+ */
+const PARENT_COMPOUND: Compound = { value: [textSimple('&')] };
+
+/**
+ * The first level of a path composed RELATIVE to a nested rule's parent, which nested
+ * output writes `&`: {@link composePath} gives `& > .c` for the levels under it, where a
+ * root level has no parent and drops a `&`.
+ */
+export const PARENT_LEVEL: Level = [descendantBranch([textSimple('&', undefined, PARENT_COMPOUND)])];
+
+/** The extender path that is the parent itself, written `&`. composePath clones it. */
+export const PARENT_PATH: Level[] = [PARENT_LEVEL];
+
+/**
+ * `b` without the leading `&` {@link PARENT_LEVEL} gave it, where nested output implies
+ * it (`& .b` → `.b`, `& > .c` → `> .c`). A branch that names the parent anywhere else is
+ * kept whole, since a selector that holds a `&` gets no implicit one (css-nesting-1 §3.1);
+ * so is a `&` the author wrote.
+ */
+export function impliedParent(b: Branch): Branch {
+  const head = b.segments[0]!;
+  const lead = head.compound.value[0]!;
+  if (b.segments.length < 2 || head.compound.value.length !== 1 || lead.t !== 'text' || lead.src !== PARENT_COMPOUND) {
+    return b;
+  }
+  const rest = mkBranch(b.segments.slice(1));
+  if (branchHasAmp(rest)) {
+    return b;
+  }
+  rest.hidden = b.hidden;
+  rest.ext = b.ext;
+  return rest;
+}
+
+/**
+ * Whether the levels of `path` lose their meaning composed without the parent they nest
+ * in: they open with a combinator (`> .c`), name the parent (`& > .c`, `&.c`), or hold an
+ * ancestor of their own, which is below the parent too (`.m .c`). The `&` that opens a
+ * deeper level (`& + .c`, `&.c`) is the level before it.
+ */
+export function needsParent(path: readonly Level[]): boolean {
+  return path.some((level, i) => level.some((b) => {
+    const { combinator, compound } = b.segments[0]!;
+    const rest = b.segments.slice(1);
+    const lead = compound.value[0]!;
+    if (i > 0 && lead.t === 'text' && lead.text === '&') {
+      return rest.some(opensBelow) || branchHasAmp(mkBranch([{ combinator, compound: { value: compound.value.slice(1) } }, ...rest]));
+    }
+    return (i === 0 ? combinator !== ' ' : opensBelow(b.segments[0]!)) || rest.some(opensBelow) || branchHasAmp(b);
+  }));
+}
+
+/** Whether what is before a compound is its ancestor. */
+function opensBelow({ combinator }: SelectorPart): boolean {
+  return combinator === ' ' || combinator === '>';
+}
+
 /**
  * Compose an ancestor path (outermost → own local) into a flat selector list,
  * wrapping a multi-branch inner level in `:is(...)` before composing (so the
@@ -860,7 +960,11 @@ export function composePath(levels: Level[], hidden = false): Branch[] {
    */
   let result: Branch[] = [];
   let i = 0;
-  for (; i < levels.length; i++) {
+  if (levels[0] === PARENT_LEVEL) {
+    result = PARENT_LEVEL.map(cloneBranch);
+    i = 1;
+  }
+  for (; result.length === 0 && i < levels.length; i++) {
     result = rootLevel(levels[i]!);
     if (result.length > 0) {
       if (hidden) {

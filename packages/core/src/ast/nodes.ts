@@ -31,6 +31,7 @@ import type { GuardNode } from './guard.js'; // [guards]
 import type { ExposeSpelling } from '../error/diagnostics.js';
 import type { ForgivenSelectorItem } from './forgiving-selector.js';
 import { NO_SPAN, isAuthoredGroupExpression, valueLayoutOf, withValueLayout, type BodySpanSlots, type FunctionScopeSlot, type SpanSlots, type TriviaSlot } from './provenance.js';
+import { withFields } from './value-factory.js';
 export { copyNode, withFields } from './value-factory.js';
 
 /* ------------------------------------------------------------------ values */
@@ -843,45 +844,16 @@ export interface SimpleSelector extends SpanSlots {
  */
 export const PLACEHOLDER_SIGIL = '\\\\';
 
-/** True if a simple/pseudo token is a placeholder (`%name` in SCSS, `\\name` in `.jess`). */
+/** Whether a name spelled `text` is a placeholder's. */
+export const nameIsPlaceholder = (text: string): boolean =>
+  text.startsWith(PLACEHOLDER_SIGIL) && text.length > PLACEHOLDER_SIGIL.length;
+
+/** True if a simple/pseudo token is a placeholder (`%name` in SCSS, `\\\\name` in `.jess`). */
 export function simpleSelectorIsPlaceholder(simple: SimpleToken): boolean {
   return simple.type === 'SimpleSelector'
     && simple.interp === null
     && typeof simple.text === 'string'
-    && simple.text.startsWith(PLACEHOLDER_SIGIL)
-    && simple.text.length > PLACEHOLDER_SIGIL.length;
-}
-
-/**
- * True if a COMPOSED selector-branch text contains a placeholder as one of its
- * segments — `\\ph`, `\\ph .c`, `.o > \\ph`.
- *
- * Placeholder-ness is a property of the BRANCH, not of the rule: dart-sass emits
- * `.a { … }` for `%ph, .a { … }`, keeping the sibling branch. That is why
- * `(reference)` hiding could not carry this — it hides a whole rule placement, and
- * one confined to an import boundary, whereas any extend anywhere may reach a
- * placeholder.
- *
- * The sigil is matched only at a segment BOUNDARY so an authored escape inside
- * an identifier (`.foo\\bar`) is not mistaken for one. Deliberately NOT matched
- * after `(`: inside `:is(\\ph, .a)` the placeholder is one alternative of a
- * compacted list, and dropping the whole branch there would take the visible
- * `.a` with it — that case is handled by per-branch hiding BEFORE compaction.
- * `indexOf` fast-rejects the overwhelmingly common backslash-free selector.
- */
-export function branchTextIsPlaceholder(text: string): boolean {
-  for (let at = text.indexOf(PLACEHOLDER_SIGIL); at !== -1; at = text.indexOf(PLACEHOLDER_SIGIL, at + 2)) {
-    if (at === 0) {
-      return true;
-    }
-    const before = text.charCodeAt(at - 1);
-
-    // space, `>`, `+`, `~`, `,`
-    if (before === 32 || before === 62 || before === 43 || before === 126 || before === 44) {
-      return true;
-    }
-  }
-  return false;
+    && nameIsPlaceholder(simple.text);
 }
 
 /**
@@ -1921,6 +1893,104 @@ export const relativeSelector = (
 export const selectorBranchOf = (segments: readonly [SelectorPartInput, ...SelectorPartInput[]]): SelectorBranch =>
   segments.length === 1 ? segments[0].term : complexSelector(segments);
 export const selist = (...selectors: SelectorBranch[]): SelectorList => (new SelectorListNode(selectors, NO_SPAN, NO_SPAN, undefined));
+
+/* ------------------------------------------------------------ placeholders */
+
+/**
+ * `items`, each as `write` gives it back and without those it gives null for; `items`
+ * itself when every one stays as it is, allocating nothing.
+ */
+export function writtenItems<T>(items: T[], write: (item: T) => T | null): T[] {
+  let kept: T[] | null = null;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const written = write(item);
+    if (kept === null && written !== item) {
+      kept = items.slice(0, i);
+    }
+    if (kept !== null && written !== null) {
+      kept.push(written);
+    }
+  }
+  return kept ?? items;
+}
+
+/** What a `:not()` left with no argument says: every element. */
+export const ANY_ELEMENT: SimpleSelector = simpleSelector('*');
+
+/**
+ * `list` as it is written: a placeholder matches no element, so a branch that needs one
+ * goes, and so does that alternative of a selector argument (`:is(%ph, .a)` → `:is(.a)`).
+ * An argument left empty takes its branch with it, but for `:not()`, which then excludes
+ * nothing and goes alone (`.a:not(%ph)` → `.a`). `list` itself when it holds no placeholder,
+ * null when no branch is left.
+ *
+ * Placeholder-ness is a property of the branch, not of the rule: `%ph, .a { … }` writes
+ * `.a { … }`. That is why `(reference)` hiding could not carry it, which hides a whole
+ * rule placement inside an import boundary.
+ */
+export function writtenSelectorList(list: SelectorList): SelectorList | null {
+  const selectors = writtenItems(list.selectors, writtenBranch);
+  return selectors === list.selectors ? list : selectors.length === 0 ? null : selist(...selectors);
+}
+
+function writtenBranch(branch: SelectorBranch): SelectorBranch | null {
+  if (branch.type !== 'ComplexSelector' && branch.type !== 'RelativeSelector') {
+    return writtenTerm(branch);
+  }
+  const parts = writtenItems<SelectorTerm | Combinator>(branch.value, part => typeof part === 'string' ? part : writtenTerm(part));
+  if (parts === branch.value) {
+    return branch;
+  }
+  if (parts.length !== branch.value.length) {
+    return null;
+  }
+  const segments: SelectorPartInput[] = [];
+  let combinator: Combinator | undefined;
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      combinator = part;
+    } else {
+      segments.push({ combinator, term: part });
+    }
+  }
+  const [head, ...tail] = segments;
+  return branch.type === 'RelativeSelector'
+    ? relativeSelector(branch.value[0], [head!, ...tail])
+    : selectorBranchOf([head!, ...tail]);
+}
+
+function writtenTerm(term: SelectorTerm): SelectorTerm | null {
+  if (term.type !== 'CompoundSelector') {
+    return writtenToken(term);
+  }
+  const tokens = writtenItems(term.value, writtenToken);
+  if (tokens === term.value) {
+    return term;
+  }
+  if (tokens.length !== term.value.length) {
+    return null;
+  }
+  const [first = ANY_ELEMENT, ...rest] = tokens.filter(token => token !== ANY_ELEMENT);
+  return selectorTermOf([first, ...rest]);
+}
+
+/** {@link writtenSelectorList} of one token: {@link ANY_ELEMENT} for a `:not()` that goes, null where nothing can match. */
+export function writtenToken(token: SimpleToken): SimpleToken | null {
+  if (token.type === 'SimpleSelector') {
+    const name = token.interp?.parts[0];
+    return simpleSelectorIsPlaceholder(token) || (name !== undefined && 'lit' in name && nameIsPlaceholder(name.lit)) ? null : token;
+  }
+  if (token.args === null) {
+    return token;
+  }
+  const args = writtenSelectorList(token.args);
+  return args === token.args ? token : args === null ? emptiedPseudo(token) : withFields(token, { args, _hasInterp: undefined });
+}
+
+/** What a pseudo says once no branch of its selector argument is left. */
+export const emptiedPseudo = (pseudo: PseudoSelector): SimpleSelector | null =>
+  pseudo.name.toLowerCase() === ':not' ? ANY_ELEMENT : null;
 
 export const decl = (
   name: string | Interpolation,

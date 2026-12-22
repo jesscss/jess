@@ -13,19 +13,25 @@ import {
   cloneBranch,
   cloneSeg,
   cloneSimple,
+  compoundCovers,
+  deepBnd,
   descendantBranch,
   isOrPlainSimpleTokens,
+  leadingWrapperSegs,
   mkBranch,
   multisetEqual,
   multisetSubset,
+  nearBnd,
   opaqueCompound,
   simpleTexts,
   textSimpleTokens
 } from './ir.js';
 import type { Branch, Compound, SelectorPart, Simple } from './ir.js';
-import { branchTextIsPlaceholder } from '../nodes.js';
+import { compoundHasAmp } from './compose.js';
 import { mergeCompound, NO_SIMPLES, wouldConflict } from './conflict.js';
 import { recordAstExtendProfile } from './plan.js';
+import type { PlanInstruction, PlanSubject } from './plan.js';
+import { sharedContext } from './relative.js';
 
 /**
  * Apply one instruction to a selector list (a rule's branches OR an `:is()`
@@ -178,6 +184,9 @@ export function applyInstruction(
             /* Keep the authored hidden seed for chaining, beside its visible product. */
             out.push(b);
           }
+
+          /* An extender a chained extend rewrites is still an extender, placed as one. */
+          rewritten.ext = b.ext;
           out.push(rewritten);
           changed = true;
           continue;
@@ -319,25 +328,26 @@ export interface SpanBoundary {
   maxBnd: number;
 }
 
-function classifySpan(bnd: Int8Array | undefined, start: number, len: number): SpanBoundary {
+function classifySpan(bnd: Int32Array | undefined, start: number, len: number): SpanBoundary {
   if (!bnd) {
     return { boundary: 'local', maxBnd: 0 };
   }
   let hasOwn = false;
+  let hasAncestor = false;
   let maxBnd = 0;
   for (let i = start; i < start + len && i < bnd.length; i++) {
     const v = bnd[i]!;
-    if (v === 0) {
+    if (nearBnd(v) === 0) {
       hasOwn = true;
-    } else if (v > maxBnd) {
-      maxBnd = v;
+    } else {
+      hasAncestor = true;
     }
+    maxBnd = Math.max(maxBnd, deepBnd(v));
   }
-  const hasAncestor = maxBnd > 0;
   const boundary: MatchBoundary = hasOwn && hasAncestor
     ? 'crossing'
     : hasAncestor ? 'within' : 'local';
-  return { boundary, maxBnd };
+  return { boundary, maxBnd: hasAncestor ? maxBnd : 0 };
 }
 
 /**
@@ -369,22 +379,55 @@ export function matchBoundarySpan(b: Branch, target: Branch, partial: boolean): 
   // Multi-segment `all` sub-match: the first aligned span (mirrors substituteMultiCompound).
   const P = target.segments.length;
   for (let start = 0; start + P <= b.segments.length; start++) {
-    let ok = true;
-    for (let k = 0; k < P; k++) {
-      if (!multisetSubset(textSimpleTokens(target.segments[k]!.compound), textSimpleTokens(b.segments[start + k]!.compound))) {
-        ok = false;
-        break;
-      }
-      if (k > 0 && target.segments[k]!.combinator !== b.segments[start + k]!.combinator) {
-        ok = false;
-        break;
-      }
-    }
-    if (ok) {
+    if (spanAt(b, target, start)) {
       return classifySpan(b.bnd, start, P);
     }
   }
   return { boundary: 'none', maxBnd: 0 };
+}
+
+/**
+ * [&-boundary] The furthest ancestor a compound of `b` comes from that an `&` joined to the
+ * rule's own (`.e.c` of `.e { &.c {…} }`), where `target` matches it: one of several
+ * compounds, or one that neither side has every simple of. 0 when there is none. `own` is
+ * the rule's selector `b` was composed from, which ends as `b` does.
+ */
+function joinedReach(b: Branch, target: Branch, own: Branch): number {
+  let reach = 0;
+  const several = target.segments.length > 1;
+  const need = target.segments[0]!.compound;
+  for (let i = 0; b.bnd && i + target.segments.length <= b.segments.length; i++) {
+    const origin = b.bnd[i]!;
+    const at = own.segments[own.segments.length - b.segments.length + i];
+    if (nearBnd(origin) !== 0 || deepBnd(origin) === 0 || at === undefined) {
+      continue;
+    }
+    const { compound } = b.segments[i]!;
+    if (several
+      ? spanAt(b, target, i)
+      : compoundCovers(compound, need) && !compoundCovers(at.compound, need) && !compoundCovers({ value: extraSimples(compound, at.compound) }, need)) {
+      reach = Math.max(reach, deepBnd(origin));
+    }
+  }
+  return reach;
+}
+
+/** Whether `target`'s compounds match those of `b` from segment `start` on, joined alike. */
+function spanAt(b: Branch, target: Branch, start: number): boolean {
+  for (let k = 0; k < target.segments.length; k++) {
+    const ts = target.segments[k]!;
+    const bs = b.segments[start + k]!;
+    if (!compoundCovers(bs.compound, ts.compound) || (k > 0 && ts.combinator !== bs.combinator)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Whether a rule's own selector holds the whole of a target of several compounds, none joined to its parent's ({@link joinedReach}). */
+export function spanHitsLevel(target: Branch, level: readonly Branch[]): boolean {
+  return level.some(b => b.segments.some(({ compound }, start) =>
+    start + target.segments.length <= b.segments.length && !compoundHasAmp(compound.value) && spanAt(b, target, start)));
 }
 
 export function classifyMatchBoundary(b: Branch, target: Branch, partial: boolean): MatchBoundary {
@@ -771,8 +814,6 @@ function recurseIntoGrafts(
   const last = b.segments.length - 1;
   const hidden = b.hidden === true;
 
-  /* A placeholder seed is hidden by its placeholder, not by these arms: they stay its own selectors (`%ph :is(.sm, .x, .p) .k`). */
-  const armsHidden = hidden && !branchTextIsPlaceholder(branchText(b));
   return mkBranch(b.segments.map((seg, k) => {
     const simples = seg.compound.value;
     const value: Simple[] = [];
@@ -783,7 +824,7 @@ function recurseIntoGrafts(
         continue;
       }
       const inner = applyInstruction(
-        armsHidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
+        hidden ? hiddenArms(s.branches) : s.branches, target, extenders, partial, extenderKeys, targetAtoms, false,
         sideText(simples, 0, index, k === 0 ? outerBefore : NO_TEXT, true),
         sideText(simples, index + 1, simples.length, k === last ? outerAfter : NO_TEXT, false)
       );
@@ -1055,10 +1096,18 @@ function substituteMultiCompound(
       const bs = segments[start + k]!;
       spanSegs.push({ combinator: k === 0 ? ' ' : bs.combinator, compound: { value: bs.compound.value.map(cloneSimple) } });
     }
+    const matched = mkBranch(spanSegs);
+
+    /*
+     * The span is written back as authored (`ext` false), with every ancestor it repeats.
+     * A rule that extends itself under its own context is its own extender too, written
+     * without the context twice.
+     */
+    matched.ext = placed.some(e => branchText(e) === branchText(matched)) && sharedContext(b, start, matched, true) > 0;
     const isSeg: SelectorPart = {
       combinator: start === 0 ? ' ' : segments[start]!.combinator,
       compound: {
-        value: isOrPlainSimpleTokens(retainMatched ? [mkBranch(spanSegs), ...placed] : placed)
+        value: isOrPlainSimpleTokens(retainMatched ? [matched, ...placed] : placed)
       }
     };
     const outSegs: SelectorPart[] = [];
@@ -1128,4 +1177,67 @@ function placeAroundExtender(
     out.hidden = true;
   }
   return out;
+}
+
+/** How far a rule rises whose match crosses the `&`, and the leading selector segments the blocks it lands in supply ({@link crossHoist}). */
+export interface CrossHoist {
+  bubble: number;
+  drop: number;
+}
+
+/**
+ * Trigger C (EXTEND-SEMANTICS §7a), a structural ampersand-CROSSING sub-span: a
+ * `all` sub-span match of rule `s` (composed `raw`) whose span straddles the `&` — some
+ * segments own-local and some an ancestor's, or one an `&` joined ({@link joinedReach}) —
+ * which triggers P (the whole parent) and X (whole branch) do not cover. `bubble` is the deepest ancestor
+ * `&` the span reaches (`maxBnd`): the rule rises out of that many enclosing blocks;
+ * `drop` is the leading wrapper-ancestor segments (`bnd > maxBnd`) the blocks left
+ * around it supply and its header strips. `risenBy` — how far an ancestor rose itself.
+ */
+export function crossHoist(s: PlanSubject, raw: readonly Branch[], reaching: readonly PlanInstruction[], risenBy: (ancestor: PlanSubject) => CrossHoist | undefined): CrossHoist | null {
+  if (s.parent === null) {
+    return null;
+  }
+  let bubble = 0;
+  let crosses = false;
+  for (const inst of reaching) {
+    if (!inst.partial) {
+      continue;
+    }
+    for (let i = 0; i < raw.length; i++) {
+      const b = raw[i]!;
+      const span: SpanBoundary = inst.target.segments.length > 1 ? matchBoundarySpan(b, inst.target, true) : { boundary: 'none', maxBnd: 0 };
+      const reach = raw.length === s.ownLocal.length ? joinedReach(b, inst.target, s.ownLocal[i]!) : 0;
+
+      /* Whole-branch matches stay with trigger X, which keeps the extender-descends-from-parent guard the span alone cannot express. */
+      crosses ||= (reach > 0 || span.boundary === 'crossing') && !branchWholeMatches(b, inst.target, true);
+
+      /* Every span is written as one group, so the wrappers kept lie above them all. */
+      bubble = Math.max(bubble, span.maxBnd, reach);
+    }
+  }
+  if (!crosses) {
+    return null;
+  }
+
+  /*
+   * The ancestor prefix is shared across a subject's own-local alternatives (same
+   * `s.path`), so the wrapper-segment count reads off any composed branch. A block that
+   * holds a part of a compound the rule writes is no wrapper of it.
+   */
+  const { segments, bnd } = raw[0]!;
+  for (let k = segments.length - 1; bnd && k >= 0 && nearBnd(bnd[k]!) <= bubble; k--) {
+    bubble = Math.max(bubble, deepBnd(bnd[k]!));
+  }
+  let drop = leadingWrapperSegs(raw[0]!, bubble);
+
+  /* An ancestor it rises out of may have risen itself: the rule lands beside it, in the blocks left around that one. */
+  for (let up: PlanSubject | null = s.parent, out = 1; up !== null && out <= bubble; up = up.parent, out++) {
+    const risen = risenBy(up);
+    if (risen !== undefined) {
+      bubble = Math.max(bubble, out + risen.bubble);
+      drop = Math.min(drop, risen.drop);
+    }
+  }
+  return { bubble, drop };
 }

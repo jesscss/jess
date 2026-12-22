@@ -293,6 +293,12 @@ the extend engine both call it.
   `.x` in `.x { .arrow { &::before {} } }` gives `:is(.x, .y) .arrow::before`, never a
   one-arm `:is(:is(.x, .y) .arrow)::before`. A parent ending with a pseudo-element
   keeps the earlier splice, since `:is()` cannot hold it (O17).
+  Under a parent of one compound each simple of the parent can be extended in the child
+  too: `button.btn { &:hover {} }` + `button.primary:extend(.btn all)` gives
+  `button.btn:hover, button.primary:hover`. Not yet where an argument beside the `&`
+  holds one (`&:not(&.off)`): no extend reaches an argument, so a copy for the extender
+  would exclude `button.btn.off` and not `button.primary.off`, and flat output leaves
+  that child as authored.
 - An `all` match of a whole authored or nesting `:is()` arm appends the extender to
   that list; the append is extend's own grouping and follows the same guard
   (orchestrator judgment 2026-10-05). The extender joins the list only at the list's
@@ -365,6 +371,14 @@ product matches `.c`'s target and `.c` chains all the way in.
 ```less
 .d:extend(.e) {}  .e:extend(.f) {}  .f { color: black; }
 // → .f, .e, .d { color: black; }
+```
+
+So is the order of two extends that chain: an extender one extend adds is taken through
+every `all` extend, also one that was applied before it was there (`solve.ts` `settleAdded`).
+
+```less
+.q:extend(.e all) {}  .e:extend(.a) {}  .a { color: black; }
+// → .a, .e, .q { color: black; }
 ```
 
 **Termination** — fire-once per instruction + value dedup guarantee the fixpoint
@@ -452,10 +466,9 @@ pinned"):
   .z {…} } } .y { .m(); }` gives `.z, &` as `.y { @media print { &:extend(.y .z); .z {…} } }`
   does, and a rule of a `(reference)` sheet imported inside a ruleset is revealed under its
   extender (`.wrap { @import (reference) "t.less"; }` + `.x:extend(.wrap .sm) {}` →
-  `.x { b: 2; }`). Still open (DF9): a rule the walk wrote STATICALLY that only a walk-recorded
-  extender flattens, or splits off at the top, keeps the header the walk wrote
-  (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }` keeps `.a { .b {…} }`; flat
-  `.a .b, .x`).
+  `.x { b: 2; }`). A rule the walk wrote STATICALLY moves too when a walk-recorded extender
+  flattens it, or splits off at the top (`.m(){ &:extend(.a .b); } .a { .b { y: 1 } } .x { .m(); }`
+  gives `.a .b, .x`; DF9 FIXED).
 - A match of a nested rule's whole selector by a top-level extender that shares none of
   the rule's parent levels is dropped (`.w { .k { k: 1; } } .w .y:extend(.w .k) {}` →
   `.w { .k { … } }`; flat `.w .k, .w .y`). An extender nested under the same parent folds
@@ -506,7 +519,7 @@ NESTED mode does NOT re-derive extend semantics — it RE-NESTS the correct FLAT
 result (`emit.ts` module JSDoc is the canonical statement of these rules). A rule
 STAYS nested and its extend rewrites the local selector in place, with three refinements:
 
-- **Shared-prefix strip** (`relativizeExtender` / `sharedPrefixLen` in `emit.ts`). A
+- **Shared-prefix strip** (`relativizeExtender` / `sharedPrefixLen` in `relative.ts`). A
   folded-in extender that shares an ancestor `Level` with its target (identity-shared
   by the plan walk) drops the shared levels and contributes only its own-local
   remainder — `.attributes .attribute-test` folded into `.attributes [data="test"]`
@@ -520,8 +533,30 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   where it replaces part of the own-local selector (a sub-compound `all` match) it keeps
   its own last compound, since that part sits below the parent
   (`.y { &:extend(.z all); .z.k {…} }` → `.y { :is(.z, .y).k {…} }`, i.e. `.y .y.k`).
+  A remainder that opens with a combinator, names the parent or holds an ancestor of its
+  own (`> .c`, `&.c`, `.m .c`, whose `.m` is below the parent too) loses its meaning
+  without the parent, so it keeps it as `&` and is placed as flat output places the full
+  path: `.p { .a .b {…} > .c { &:extend(.b all); } }` writes
+  `.p { .a .b, & .a :is(& > .c) {…} }`, where flat output writes `.p .a :is(.p > .c)`.
+  The header's own `&` is written out because a selector that holds a `&` gets no implicit
+  one (css-nesting-1), and the extender's because a relative selector is invalid in
+  `:is()` (selectors-4). Where one leading `&` is all that is left it is dropped (`> .c`).
+  Where `&` is not the extender's parent (the target nests deeper) or cannot spell it
+  (`&-c`), the extender keeps its full path: `.p { .q { .b, :is(.p > .c) {…} } }`.
+  In both modes an extender that ends with a pseudo-element keeps it out of the `:is()`,
+  which cannot hold one, after the compound's other simples: `> .c::after` writes
+  `& .a :is(& > .c)::after` for `.a .b` and `.a:is(& + .c)::after` for `.a.b`. So it selects
+  exactly the elements it would without the pseudo-element: for `.b`, `+ .c::after` writes
+  `& :is(& + .c)::after`, as `+ .c` writes `& :is(& + .c)`. Where another compound follows
+  the target (`.a .b .d`, or a child rule of `.a .b`) it adds nothing: no element matches,
+  and a browser drops the whole rule for an invalid branch. Where only a pseudo-element
+  follows, the two are written together in a rule of their own, since a browser may not
+  support the pair: `.t::before` by `.c::part(x)` writes `.c::part(x)::before`.
+  A pseudo-element the extender's author wrote before a compound of its own is kept
+  (`:host ::ng-deep .mat-btn`): only where the extend would put the compound after it is the
+  extender left out.
   Flat output writes the same context once where it splices an extender in place of
-  the target (`emit.ts` `sharedContext`): `.attributes .attribute-test`, never
+  the target (`relative.ts` `sharedContext`): `.attributes .attribute-test`, never
   `.attributes .attributes .attribute-test`. The rule (PINNED-DEFECTS DF8,
   orchestrator judgment under owner delegation 2026-10-07): the extender stands for
   the target where it appears, so `A T` extended by `A R` is `A R` (what
@@ -531,6 +566,21 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   ones (`+`, `~`): `.a { > .t {…} > .r { &:extend(.t all); } }` and
   `.a { .t {…} > .r { &:extend(.t all); } }` write `.a > .r`, never `.a > .a > .r` or
   `.a .a > .r`; a mixed join (`~` against `>`) does not reduce and is written in full.
+  The target's join must still hold for the extender's last compound: `.p { > .t {…}
+  > .d > .c { &:extend(.t all); } }` writes `.p > :is(.p > .d > .c)`, since `.p > .d > .c`
+  would reach a `.c` that is no child of `.p`. Siblings have one parent, so behind `>` or
+  `~` an extender whose other compounds are all siblings reduces: `.p > .t` by
+  `.p > .d + .c` is `.p > .d + .c`. A nested header and an extender from outside its parent
+  can name one class at two levels, so they share it only where that is one element:
+  `.p { .a .t {…} }` by `.a .q .c` writes `.a :is(.a .q .c)`.
+  An extender that says MORE about the target's context stands for both (`relative.ts`
+  `statesContext`): `.card .title` by `.card.open .head` is `.card.open .head`, since a
+  `.card.open` is a `.card`, and nested output writes `.card { .title, &.open .head {…} }`.
+  Written `.card :is(.card.open .head)` it would select the same elements one class too
+  strongly, and override the extender's own declarations. For a descendant target the
+  context may come later in the extender, before a descendant or child join: `.nav .lnk` by
+  `.dark .nav .alt` is `.dark .nav .alt`. A name built on the parent (`.card-in .x`) says
+  nothing about it.
 - **Flatten triggers** — a rule (and its descendants) FLATTEN to a top-level block when
   the match CROSSES the `&` (the parent-context ↔ child-appended-compound join), which
   nested structure cannot express locally:
@@ -547,6 +597,8 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   - **trigger A** — a rule (top-level included) one of whose at-rule blocks holds an
     extend, in its own scope, that reaches the rule's declarations written in that
     block (§8). Always `'collapse'`: only the flat writer's bubbled block carries it.
+    Where only the deferred fold learns of that extend, the walk has written the rule with
+    its children nested in it, so an exact extender splits off there too (§7b).
   A flatten whose subject STILL HAS surviving nested children RE-NESTS the corrected
   subtree under its hoisted header (`emit.ts` `'renest'` mode) rather than composing
   the children flat (`'collapse'`, which cascades to descendants). A trigger-P/X
@@ -555,10 +607,41 @@ STAYS nested and its extend rewrites the local selector in place, with three ref
   `.a { .b, .c { e } }` + `.d:extend(.a .b e)` as `.a { :is(.a .b, .a .c) e, .d {…} }`,
   which needs two `.a` ancestors. An at-rule it rises out of is not a rule block but
   goes with it: `.a { @media q { .b, .c { e {…} } } }` emits `@media q { … }` beside
-  `.a` (`serialize.ts` `HoistEntry.wrappers`). Only a sub-span match that crosses the `&`
+  `.a`. An exact extender of a re-nested rule splits
+  off it (§7b), since the new header carries the children. Only a sub-span match that crosses the `&`
   (`emit.ts` trigger C, the per-boundary hoist) keeps outer ancestors as wrappers.
+  A compound an `&` joins to its parent's is part of both, so a target that takes a part of
+  each crosses there, whether it has one compound or several: `.card { .btn { &.lg {…} } }`
+  by `.link:extend(.btn.lg all)` is `.card { .btn.lg, .link {…} }`. The rule rises out of
+  every block it holds a part of, `.btn`, and stays in `.card`.
+  It keeps no wrapper where an extend of an extender gives a selector the wrappers do not
+  begin: `.page { .card { .btn {…} } }` by `.link:extend(.card .btn all)` and
+  `.nav .link:extend(.page .link all)` is `.page .card .btn, .page .link, .nav .link {…}`.
   Flatten only when there is no shared prefix to strip and the match crosses;
   otherwise the local rewrite / prefix strip keeps the rule nested.
+
+**A raised rule is written at its source position (ledger C10).** The rule blocks it rises
+out of close before it, with the at-rules between written again around it, and open again
+for what follows it, so a declaration never moves across another block:
+`.nav { .item { color: red; } .active { color: blue; } } .tab:extend(.nav .item) {}` gives
+`.nav .item, .tab { color: red; } .nav { .active { color: blue; } }`, and an element with both
+classes is blue, as in flat output. A block with nothing in it on one side of the rule is not
+written on that side. The walk writes it so where the plan is known (`serialize.ts`
+`riseOut`, which a name-building `&` uses too), and the deferred fold where it is not
+(`extend/rebuild.ts`). Each anonymous `@layer` block is a layer of its own (CSS Cascade 5
+§6.4.2), so it cannot close and open again: in a sheet with extends it is written once, outside
+the rules it is in, with those opened inside it: `.a { @layer { .b {…} .c {…} } }` with
+`.t:extend(.a .b)` gives `@layer { .a .b, .t {…} .a { .c {…} } }`.
+A rule an enclosing one has risen out of is closed there, so it is not opened inside the
+`@layer`, but a rule raised in it still counts it among the levels it rises. A name built
+with `&` in a raised rule is composed against every parent it is written in, as outside an
+extend: `.card { .btn { &-icon {…} } }` with `.link:extend(.card .btn all)` writes
+`.card .btn-icon {…}`.
+
+Known cost: every block around a raised rule is written again, so output grows with depth
+where raised rules alternate with siblings: 200 of them 12 levels deep take a sheet from
+34.5 KB to 106.6 KB. The remedy, if a real sheet needs it, is to reopen only where what
+follows may tie the raised rule, the test `tiesChild` makes for splits (§7b).
 
 **A placed target is written as a written one (ledger X22, Claude's decision under owner
 delegation 2026-10-29).** A rule a mixin call, a detached-ruleset call, an `@if`/`@else` or
@@ -572,10 +655,10 @@ result, so where a rule came from cannot change it; the source gives the author 
 tell the two apart; a dropped extender changes what the CSS matches in one output mode
 only; and the static target already flattens to the same shape. The placed rule's plan is
 known only once the deferred fold has re-solved, so the fold restructures the output the
-one walk wrote, evaluating nothing (§1a): the walk reserves, in each hoist queue the rule
-could rise through, the chunk where it lands, and records its block's extent and its
-declarations' chunk ranges; the fold moves and copies those chunks and rebuilds the output
-once, source-map positions carried (`extend/dynamic.ts`). A rule of a `(reference)` sheet
+one walk wrote, evaluating nothing (§1a): the walk records the extents of the rule's block
+and of the blocks around it, and its declarations' chunk ranges; the fold writes the output
+again once, closing and opening those blocks around the rule and copying the declarations,
+source-map positions carried (`extend/dynamic.ts`, `extend/rebuild.ts`). A rule of a `(reference)` sheet
 imported in a rule is written as a reserved block and goes when nothing reveals it; a rule
 under one an extender reveals is written under the extender (`.wrap { @import (reference)
 "t.less"; } .x:extend(.wrap .sm all) {}` with `.sm { b: 2; .in { c: 3; } }` gives
@@ -587,19 +670,46 @@ continuation lines where it was written (PINNED-DEFECTS-AUDIT DF11).
 An EXACT extender folds into a target's block header ONLY if the block has no
 surviving nested children (exact never propagates into sub-parts). If it HAS children,
 the extender SPLITS to a SEPARATE sibling rule carrying only the target's DIRECT
-declarations (dropped if empty) — it does not leak into the children. `all`-extenders
+declarations, with those of the at-rules written in it, each in its at-rule and in the
+target's order (dropped if empty) — it does not leak into the children, nor into a rule
+written in one of those at-rules: `.btn { p: 1; .k {…} @media print { p: 2; .j {…} } }`
+extended by `.link` gives `.link { p: 1; @media print { p: 2; } }`. `all`-extenders
 fold into the header and DO propagate to children. This is the corrected form gated
 against `proposed-alpha-corrections/{extend.css,extend-exact.css}`, superseding alpha's
 hand-converted leak (see §12.1).
 
+What extends an exact extender goes where that one does, `all` or not: with
+`.b { x: 1; .k {…} } .a:extend(.b) {} .q:extend(.a) {}` both `.a` and `.q` get `x: 1` and
+neither gets `.k` (`solve.ts` `splitExact`, `emit.ts` `solveNested`).
+
+An exact extender that is one of the rule's own selectors does not split: the rule has it
+already, children included. `.t { x: y; &:extend(.t); .k {…} }` is written as it stands,
+and so is `.a, .b { …; .k {…} }` where `.a` and `.b` extend each other
+(`extend/relative.ts` `foreignBranches`).
+
 The split's header is the extender's own header. In nested output an extender that
-shares a parent with the target is written relative to it, beside the target; one
-that shares no level with the target's ancestors has a top-level header, so its
+shares the target's parent is written relative to it, beside the target; one
+that does not share every ancestor of the target has a top-level header, so its
 block rises out of every rule block the target nests in, staying inside the
-at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`, `serialize.ts`
-`HoistEntry.split`): `.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b) {}` writes
+at-rules it nests in (`emit.ts` `NestedRulePlan.rootSplits`): `.a { .b { y: 1; .c { x: 1 } } } .q:extend(.a .b) {}` writes
 `.q { y: 1; }` beside `.a`. Flat output folds the same extender into the target's
 block, which has no child rules there: `.a .b, .q { y: 1; }`.
+
+The split follows the target's block. Where a child rule may have the extender's
+specificity, which of the two is written last decides (`solve.ts` `tiesChild`), so the
+declarations a child rule follows are written for the split before that child, as flat output
+has them. Those before the first child rule go ahead of the block, which stays whole:
+`.btn { color: red; .icon { color: blue; &:extend(.btn); } }`
+gives `.btn .icon { color: red; } .btn { color: red; .icon { color: blue; } }`. For later ones
+the block closes before the child and opens again, as around a raised rule (§7a):
+`.link:extend(.btn) {} .btn { &:hover { a: 1; } color: red; .icon { color: blue; &:extend(.link); } }`
+gives `.btn { &:hover { a: 1; } color: red; } .link { color: red; } .btn .icon { color: red; }
+.btn { .icon { color: blue; } }`. Where no child rule may tie, the block is cut only where a
+rule raised out of it closes it anyway. A split stands in the blocks and at-rules its rule
+stands in, whatever child it precedes: the at-rules in the rule itself hold the split's
+declarations only where they held the rule's. The writer
+records what each such block holds, and every split is copied from that once the walk is
+done (`extend/dynamic.ts` `splitOff`), so nothing is evaluated twice.
 
 ### 7c. Sibling `:is()` compaction, guarded (LANDED)
 
@@ -690,7 +800,7 @@ context the rule's body walks under (`serialize.ts` `Emit.extendedContexts`,
 rule open on the recorder's path, which the deferred fold rewrites with the rule's own
 (`recordDynExtendSlot`), so a rule a mixin call places gets it too. A rule nested output
 hoists for an extend composes its body against the context it was written under
-(`HoistEntry.source`, `emitHoisted`), so its bubbled at-rule keeps the rule's
+(`emitHoisted`), so its bubbled at-rule keeps the rule's
 ancestors (`.a { .b { @media print {…} } }` → `@media print { .a .b, .q {…} }`). An
 extend in a sibling at-rule's scope does not reach it.
 
@@ -788,6 +898,67 @@ adjacent/child targets each match their respective combinator form.
   from its written header, as opaque text: at the root it is a target (`.z, .q, .w`),
   and nested under a rule in a mixin body it is not yet a target part by part.
   (See §12 for the interpolated-attribute extend in `extend-selector`.)
+- **Interpolated targets** — `:extend(.q@{v})` and `@extend .q#{$v}` read the target as a
+  rule's selector `.q@{v} {}` is read, with the variables of the place the extend is
+  written, and then match as the same target written out. An inline extend reads the scope
+  its rule is written in; a body-form one reads its body's. An extend in a mixin, loop or
+  detached ruleset reads its target once for each run of the body (`readWalkTarget`), so a
+  mixin called with `b` and then `c` extends `.qb` and `.qc`. One on the root spine, or in
+  a planned import, is read before planning (`resolveSelectorInterpForExtend`); a target
+  that does not read there is left to the walk. The walk records a body's extend before it
+  runs the body, so a target that still does not read (it names a `$v` the rule sets, or a
+  variable a called mixin sets) is read once more when the walk is done. What fails then is
+  the error the same selector gives: an undefined name, or a variable that holds a mixin
+  call. A rule that never runs reports nothing.
+  KNOWN GAPS: a value is held as text, as in a rule's selector, so `@s: ~".p .q"` matches
+  `.p .q` whole and misses it as a part of `.z .p .q`, and a list written as text
+  (`~".a, .b"`) is one selector that matches neither (`selector(.a, .b)` is two). A value
+  no selector may hold (`~"b{"`) matches nothing, and a detached ruleset reads as no text;
+  neither is reported, as a rule's selector does not report it. A `$v` a rule sets before
+  its `@extend` is not read when an outer `$v` is set too: the outer one reads before the
+  body runs. Where the rule sets its `$v` both before and after the `@extend`, the target
+  reads the last value, as a declaration there does (`.a { $v: b; @extend .q#{$v}; $v: c; }`
+  extends `.qc`).
+
+### 10a. Placeholders (LANDED)
+
+A placeholder (`%name` in SCSS, `\\name` in `.jess`) matches no element, and none is
+written, in either output mode:
+
+- An alternative that needs one leaves its list: `:is(%p, .a) .c` is `:is(.a) .c`,
+  `%p, .a {}` is `.a {}`. A selector, or an `:is()`, `:has()` or other pseudo-class, left
+  with no alternative is not written, and a rule left with no selector is not written
+  with its subtree.
+- `:not()` of what matches nothing matches everything: `.a:not(%p)` is `.a`,
+  `.a:not(%p, .b)` is `.a:not(.b)`, and `:not(%p)` alone is `*`.
+- An `:is()` an extend left one alternative is written without it where that reads the
+  same: `.a%p` extended by `.x` is `.a.x`, and `a%p` extended by `a.x` is `a.x`.
+- A header is grouped first, where a placeholder weighs what a class does, and what needs
+  one is left out after. So the output is that of the same sheet with a class in its place,
+  less what needs the class (ledger X3): `:is(%p.c, .d)` extended by `.x` is
+  `:is(.x.c, .d)`.
+- The other arms of an `:is()` keep the specificity the placeholder gives the list. Where no
+  arm left in it has that specificity, one extender takes the placeholder's place. Where the
+  `:is()` opens its selector, that is the first extender with that specificity; elsewhere, the
+  first that is also a single compound. Where there is none, it is the placeholder's first, as
+  in nested output: `.nav :is(.card a%p, .b)` extended by `.p .q .t` and then `a.u` is
+  `.nav :is(.card a:is(.p .q .t), .b), .nav .card a.u`. The rest stand alone.
+  `:is(u%p, u)` extended by `u` and `.c`, in any order, is `:is(u.c, u), u`;
+  `:is(%p.c, .d)` extended by `.x .y` is `:is(.x .y.c, .d)`; and
+  `button%p, .link { .ic {} }` extended by `button.primary` is
+  `:is(button.primary, .link) .ic` in flat output. An extender of another arm never does:
+  `:is(.c, %p.x.y) .k` with `#b` extending `.c` is `.c .k, #b .k`. Where the placeholder has
+  no extender that can stand there (none, or the first ends with a pseudo-element), the arms
+  weigh what they say.
+
+Extends match the placeholder first, and what is left is decided on the parsed selector
+(`writtenSelectorList` in `ast/nodes.ts`; `writtenBranches` in `extend/place.ts` for the
+headers an extend rewrites), never on its text. Where a selector has no parsed form, the
+placeholder stays text and is written: `#{$s} {}` with `$s: "%p"`, the `&` of `.q#{&}`
+under an extended placeholder, and the raw argument of
+an unknown pseudo-class, `.a:foo(%p)`.
+
+Covered by `packages/jess/test/placeholder-selectors.test.ts`.
 
 ## 11. Reference-mode (`@import (reference)`) visibility
 
@@ -802,6 +973,11 @@ EXTENDER's selector only — the referenced target header never surfaces on its 
 .ext { background: blue; }  // .ext's own body
 // `.target` never appears in output
 ```
+
+Declarations in an at-rule written in the target are the target's (§8), so the extender
+takes them too: `.target { @media print { color: red; } }` gives
+`@media print { .ext { color: red; } }`. The target's own declarations in an at-rule stay
+hidden where only a rule inside it is extended.
 
 Hiding follows the import placement, not the rule. Each `(reference)` or `(multiple)`
 import is its own placement of the sheet's rules, so an extend inside one `@media` block

@@ -327,7 +327,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'parse/unresolved-prelude-interpolation',
     {
       summary: 'This `@{…}` cannot be resolved in an at-rule prelude that opens with a group.',
-      reason: 'After a parenthesized group opens an at-rule prelude, a `@{…}` resolves only outside strings, functions and further groups.',
+      reason: 'In the parenthesized group right after an at-rule\'s name, a `@{…}` does not resolve.',
       fix: 'Write the `@{…}` on its own in the prelude, or put it in a variable that holds the whole prelude.'
     }
   ],
@@ -552,9 +552,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/uncalled-mixin-reference',
     {
-      summary: 'A mixin reference is not a value',
-      reason: '${name} writes out a mixin reference, which is neither called nor looked up, so it has no value.',
-      fix: 'Call the mixin in statement position, or look up one of its members (`@ref[name]`), instead of writing the reference into a value.'
+      summary: 'A mixin is not a value',
+      reason: '${name} writes out a mixin. Called or not, a mixin gives a set of rules, not a value.',
+      fix: 'Look up one of its members to get a value, as in `@ref[name]` or `.mixin()[name]`, or call the mixin as a statement to write its rules.'
     }
   ],
   [
