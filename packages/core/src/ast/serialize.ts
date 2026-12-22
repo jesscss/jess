@@ -105,7 +105,7 @@ import {
   selectorValue,
   textBranches
 } from './selector-text.js';
-import { afterCommentedText, isNameCode, trailingWhitespace } from './css-syntax.js';
+import { isNameCode, trailingWhitespace } from './css-syntax.js';
 import type {
   Any,
   Apply,
@@ -4650,8 +4650,9 @@ export function force(v: EvalValue): ValueGroup {
  * Materialize a value-literal LEAF node to a typed value node, driven by the node
  * `type` (task #44 — no side-car tag). Each typed leaf builds from its own fields
  * (`Color`/`Dimension`/`Quoted`), never re-classifying `src`; the `Any` leaf is
- * opaque bytes (ledger V3) — an eager mixin-argument snapshot's typed value is
- * read before this, from `snapshotValues`. When no evaluator is injected every
+ * opaque bytes (ledger V3), in Less a word as any other text no quote surrounds
+ * is (`U+26`), so no operation is defined on it (V36) — an eager mixin-argument
+ * snapshot's typed value is read before this, from `snapshotValues`. When no evaluator is injected every
  * leaf degrades to a bare keyword of its `src` (the former `forceLiteral` no-`ev`
  * behavior).
  */
@@ -4682,7 +4683,7 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
     case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.src)) ?? makeKeyword(node.src);
     case 'Color': return colorFromSrc(node.src);
     case 'Dimension': return dimensionFromFields(node.number, node.unit, node.src);
-    case 'Any': return makeAny(node.src);
+    case 'Any': return e.ev.sassOperands === true ? makeAny(node.src) : makeKeyword(node.src);
     case 'Comment': return makeKeyword(node.text);
   }
 }
@@ -6273,7 +6274,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * -webkit-focus-ring-color`) is a SIGN on that ident, not subtraction: the
        * parser splits the leading `-` off the keyword into an operator, but the
        * value is a space list whose last item is `-webkit-focus-ring-color`. Only
-       * a keyword right operand reaches here glued — a glued numeric (`5px -3px`)
+       * a keyword or other unquoted text (`U+26`) reaches here glued — a glued numeric (`5px -3px`)
        * parses as a negative Dimension in a List, never an Operation. Non-numeric
        * operands would hit `operate`'s keyword-preserve guard anyway (which has no
        * source span and always spaces the operator); emit the authored glued form
@@ -6287,8 +6288,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        */
       if ((node.operator === '-' || node.operator === '+')
         && e.ev?.sassOperands !== true
-        && node.right.type === 'Keyword'
-        && namedColor(node.right.src) === undefined
+        && (node.right.type === 'Any' || (node.right.type === 'Keyword' && namedColor(node.right.src) === undefined))
         && operationSignGlued(node)) {
         const l = evalValue(node.left, frame, e);
         const r = evalValue(node.right, frame, e);
@@ -12104,15 +12104,22 @@ function declarationHeadTriviaText(node: Declaration, e: Emit): string {
   return text;
 }
 
-/*
- * Ledger F12: the comments written after a custom value's last part — the comment
- * run that starts where the value ends, before its `;` or `!important` — are its
- * trailing edge and stay in place: the value is written up to the last of them,
- * and the block's comment replay does not write them again. -1 when there is none.
- */
-function customValueTrailingRun(table: CommentTable, valueEnd: number): number {
-  const at = commentRunStartingAt(table, valueEnd);
-  return at >= 0 && runHasBlockComment(table, at) ? at : -1;
+function cursorAfterLiteralWithTrivia(source: string, start: number, end: number, lit: string): number | null {
+  let cursor = start;
+  for (let i = 0; i < lit.length; i += 1) {
+    while (source.startsWith('/*', cursor)) {
+      const close = source.indexOf('*/', cursor + 2);
+      if (close < 0 || close + 2 > end) {
+        return null;
+      }
+      cursor = close + 2;
+    }
+    if (cursor >= end || source[cursor] !== lit[i]) {
+      return null;
+    }
+    cursor += 1;
+  }
+  return cursor;
 }
 
 /** Mark the comment runs a custom value writes in place: those inside it, and its trailing run (or -1), where a replay could reach them (`emitted`). */
@@ -12177,8 +12184,15 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
   const valueTable = commentTableOf(trivia);
 
   const valueEnd = sourceEndOf(value);
-  const trailing = customValueTrailingRun(valueTable, valueEnd);
-  const hasTrailing = trailing >= 0;
+
+  /*
+   * Ledger F12: the comments written after the value's last part — the comment
+   * run that starts where the value ends, before its `;` or `!important` — are its
+   * trailing edge and stay in place: the value is written up to the last of them,
+   * and the block's comment replay does not write them again.
+   */
+  const trailing = commentRunStartingAt(valueTable, valueEnd);
+  const hasTrailing = trailing >= 0 && runHasBlockComment(valueTable, trailing);
   const span = { start: spanStart, end: hasTrailing ? valueTable.commentEnd[valueTable.commentAt[trailing + 1]! - 1]! : valueEnd };
   let source: string | undefined = hasTrailing ? valueTable.runs[trailing]!.src : undefined;
   for (let i = firstRunAtOrAfter(valueTable, span.start); i < valueTable.runs.length; i++) {
@@ -12195,7 +12209,7 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
     return null;
   }
   if (value.type === 'Any') {
-    markCustomValueBlockTrivia(source, span, trailing, e, emitted);
+    markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e, emitted);
     return source.slice(span.start, span.end);
   }
   if (value.type !== 'Interpolation') {
@@ -12207,7 +12221,7 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
   let chunkStart = span.start;
   for (const part of value.parts) {
     if ('lit' in part) {
-      const nextCursor = afterCommentedText(source, cursor, span.end, part.lit);
+      const nextCursor = cursorAfterLiteralWithTrivia(source, cursor, span.end, part.lit);
       if (nextCursor === null) {
         return null;
       }
@@ -12224,16 +12238,16 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
     chunkStart = cursor;
   }
   pieces.push(source.slice(chunkStart, span.end));
-  markCustomValueBlockTrivia(source, span, trailing, e, emitted);
+  markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e, emitted);
   return combineAll(pieces, values => values.join(''));
 }
 
 /**
  * The value of a `style()` query's feature, for its caller to `write`, or
- * `null` when `value` is not one. Every grammar reads it as a custom property's value (`Any`, or an
- * `Interpolation` over its holes), so it is written as authored, comments
- * included, less the whitespace at its end (ledger P2, F12). An escaped space
- * there (`a\ `) is not whitespace.
+ * `null` when `value` is not one. Every grammar reads it as a custom property's
+ * value (`Any`, or an `Interpolation` over its holes), so it is written as
+ * authored, comments included, less the whitespace at its end (ledger P2, F12).
+ * An escaped space there (`a\ `) is not whitespace.
  */
 function styleFeatureValue<T>(value: ValueSlot, frame: Frame | null, e: Lane, write: (text: string) => T): MaybePromise<T> | null {
   if (isValueSlotArray(value) || (value.type !== 'Any' && value.type !== 'Interpolation') || e.s.snapshotValues?.has(value) === true) {
@@ -16400,8 +16414,8 @@ function skipBodyTrivia(replay: BodyTriviaReplay | undefined, statement: Stateme
           e.emittedBlockTrivia.addIndex(table, i);
         }
       }
-      const trailing = customValueTrailingRun(table, valueEnd);
-      if (trailing >= 0) {
+      const trailing = commentRunStartingAt(table, valueEnd);
+      if (trailing >= 0 && runHasBlockComment(table, trailing)) {
         e.emittedBlockTrivia.addIndex(table, trailing);
       }
     }

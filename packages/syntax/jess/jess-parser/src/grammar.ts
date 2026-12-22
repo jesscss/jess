@@ -30,7 +30,7 @@ import type { Combinator } from 'parseman';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, queryFunctionCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, callArg, color, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, interpolationFromTemplateChildren, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isKeyword, isList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, structuredPseudoFrom, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, callArg, color, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, interpolationFromTemplateChildren, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isKeyword, isList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, structuredPseudoFrom, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Any, IfValue, SpannedToken, Token, AnPlusB, AnonymousMixin, List, NthArgument, Apply, AtRuleBlock, AtRuleStatement, Block, Color, Declaration, Collection, CollectionEntry, CollectionSpread, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, If, IfBranch, InterpPart, Interpolation, Keyword, Null, MixinCall, MixinDefinition, ModuleImport, ModuleImportSpecifier, UnknownAtRuleBlock, Param, Quoted, Range, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose, Lookup, GuardNode, While } from '@jesscss/core/ast';
 import {
   requireToken,
@@ -114,9 +114,9 @@ import {
   leaveIfTest,
   isTestValue,
   enterTestValue,
-  genericCallFrom,
-  bareDollarFrom
+  genericCallFrom
 } from './grammar-helpers.js';
+import { bareDollarFrom, enterStyleQuery, isInStyleQuery } from './style-query.js';
 import { collectionFrom, curlyListFrom, enterCssCall, leaveCssCall } from './curly-list.js';
 import { exposeFrom } from './expose-statement.js';
 import type {
@@ -268,8 +268,8 @@ type JessRules = {
   SupportsTest: Combinator<FunctionCall>;
   StyleTest: Combinator<FunctionCall>;
   StyleFeatureValue: Combinator<ValueNode>;
+  StyleQueryContent: Combinator<Interpolation>;
   EnclosedContent: Combinator<Interpolation>;
-  RoutedQueryFunction: Combinator<FunctionCall>;
   QueryFeatureName: Combinator<string | Interpolation>;
   MediaFeatureOpener: Combinator<unknown>;
   QueryComparedHead: Combinator<unknown>;
@@ -893,7 +893,16 @@ const groupPaddedDelimRun = regex(/[=<>|~^?:][=<>|~^?]*/);
  * starts a number (`a.5em`) is that number's (css-syntax-3 §4.3.1).
  */
 const gluedDelim = regex(/:|\.(?![0-9])/);
-const generalTemplateText = regex(/(?:[^$()\[\]{}'"\\/]|\\[\s\S])+/);
+
+/** A `$` that opens a `$name`, a `$(`, a `$[` or, where no `${…}` was read, a `${`. */
+const bareDollar = regex(/\$(?=[-_a-zA-Z\u0080-\uffff\\([{])/);
+
+/**
+ * `<general-enclosed>` text, an unquoted `url(…)` with no `${` in it included.
+ * A `$` is text in that url, after a name (`a$b`), and where it opens no
+ * `${`, `$(`, `$[` or `$name` (`$=`).
+ */
+const generalTemplateText = regex(/(?:[uU][rR][lL]\((?:[^"'()\\$]|\\[\s\S]|\$(?!\{))*\)|[^$:()\[\]{}'"\\/]|\\[\s\S]|\$(?![-_a-zA-Z\u0080-\uffff\\([{])|(?<=[-_a-zA-Z0-9\u0080-\uffff])\$(?![([{]))+/);
 
 /* CSS at-rule URL bodies stay closed to Jess value syntax. */
 const plainUrlInner = regex(/(?:[^"'()\\$ \t\n\r\f\x00-\x08\x0B\x0E-\x1F\x7F]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/);
@@ -3915,13 +3924,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.LiteralQuoted,
       g.Color,
       g.Dimension,
-
-      /* A unicode-range and the tokens glued to it (`U+26%`), which no header value reads alone, as authored. */
-      node<Any>(
-        'UnicodeRange',
-        noTrivia(sequence(g.UnicodeRangeToken, many(choice(g.NumberToken, g.IdentToken, literal('%'))))),
-        children => any(children.map(child => requireToken(child).value).join(''))
-      ),
+      g.UnicodeRange,
       HeaderIdentifierOrFunction
     ),
     children => requireValueNode(children[0])
@@ -4208,8 +4211,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   /*
    * css's `GeneralDelim`: a delim in a `<general-enclosed>` group's rest. An
    * at-rule prelude gives `$` its meaning (ledger P13), so there a delim stops
-   * the group, except a `:`, which a prelude gives none: it follows an
-   * interpolated feature name (`(${f}: 1px)`, a name that takes `${…}`). A
+   * the group, except a `:` and a `%`, which a prelude gives none: a `:` follows
+   * an interpolated feature name (`(${f}: 1px)`, a name that takes `${…}`). A
    * `media()` or `supports()` test reads css's delim (`supports(: x)`).
    */
   const GeneralDelim = choice(
@@ -4219,8 +4222,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     },
     node<ValueNode>(
       'PunctuationValue',
-      literal(':'),
-      () => any(':')
+      regex(/[:%]/),
+      children => any(requireToken(children[0]).value)
     )
   );
   const MediaGeneralValue = choice(
@@ -4697,18 +4700,29 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.GeneralTemplateQuoted,
       customValueBlockCommentRun,
       literal('/'),
+      literal(':'),
       generalTemplateText
     ))),
     children => interpolationFromTemplateChildren(children)
   );
 
-  /* The template above, where a `$` that opens no `${…}` is an error at that `$` and the parse carries on (ledger P16, P45). */
+  /*
+   * The template above, where a `$` that opens no `${…}` is an error at that
+   * `$` and the parse carries on (ledger P16, P45), except after the `:` of a
+   * `style()` query's feature, whose value is text at every depth, as a custom
+   * property's is: `style((--a: $x) and (--b: 1))` (ledger P38).
+   */
   /** What a `<general-enclosed>` function in a `@media` or `@container` prelude holds, a `style()` query that is not one feature included (css's slot). */
   const EnclosedContent = node<Interpolation>(
     'EnclosedContent',
     noTrivia(many(choice(
       g.DollarBrace,
-      node('BareDollar', literal('$'), (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
+      {
+        gate: state => isInStyleQuery(state),
+        combinator: sequence(literal(':'), withCtx(state => enterStyleQuery(state, true), g.EnclosedContent))
+      },
+      literal(':'),
+      node('BareDollar', bareDollar, (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
       g.EnclosedGroup,
       g.GeneralTemplateQuoted,
       customValueBlockCommentRun,
@@ -4718,12 +4732,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     children => interpolationFromTemplateChildren(children)
   );
 
-  /** css's slot for a function the media and container dispatches read, restated for the contents above. */
-  const RoutedQueryFunction = node<FunctionCall>(
-    'QueryFunction',
-    noTrivia(sequence(routed(), g.EnclosedContent, expect(literal(')'), ')'))),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
-  );
+  /** css's slot, whose feature values are text at every depth ({@link enterStyleQuery}). */
+  const StyleQueryContent = withCtx(state => enterStyleQuery(state, false), g.EnclosedContent);
   const Enclosed = node<FunctionCall | Block>(
     'Enclosed',
     choice(
@@ -5390,8 +5400,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
 
   /*
    * What a custom property's value holds between brackets. The last arm is a
-   * `#` the content run leaves because a `{` follows it: this dialect's
-   * interpolation is `${…}`, so there it is a delim before a `{}` block.
+   * `#` or `$` the content run leaves because a bracket follows it: this
+   * dialect's interpolation is `${…}` around an identifier, so any other
+   * (`#{a}`, `$(x)`, `${1}`) is a delim before a bracketed group.
    */
   const CustomInnerPart: Combinator<unknown> = choice(
     g.DollarBrace,
@@ -5399,7 +5410,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.CustomSingleQuoted,
     g.CustomDoubleQuoted,
     g.CustomGroup,
-    literal('#')
+    regex(/[#$]/)
   );
   const CustomPart: Combinator<unknown> = choice(
     g.DollarBrace,
@@ -6554,8 +6565,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     SupportsTest,
     StyleTest,
     StyleFeatureValue,
+    StyleQueryContent,
     EnclosedContent,
-    RoutedQueryFunction,
     QueryFeatureName,
     MediaFeatureOpener,
     QueryComparedHead,

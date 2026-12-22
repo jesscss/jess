@@ -128,11 +128,51 @@ describe('a comment before a Less unicode-range does not make it math', () => {
   it.each(['a { b: /*c*/U+26; }', 'a { b: /*c*/ U+26; }', 'a { b: f(/*c*/U+26); }', 'a { b: (/*c*/U+26); }', '@media (a:/*c*/U+26) { b { c: d; } }'])('%s', async (source) => {
     expect((await render('less', source)).replaceAll('/*c*/', '')).toContain('U+26');
   });
+});
 
-  it('is one token beside an operator', async () => {
-    for (const source of ['a { b: f(U+26 + 1); }', 'a { b: f(1 + U+26); }', 'a { b: (U+26 + 1); }', '@media (a: U+26 + 1) { b { c: d; } }']) {
-      expect(await render('less', source)).toBe(source);
+/*
+ * A unicode-range is an operand no math is defined on, as `foo` is, written out
+ * or held by a variable (ledger V36): what `foo` does in a position, `U+26` does.
+ */
+describe('a Less unicode-range is a word operand', () => {
+  /** The CSS, or the code of the error, with `word` written as `W`. */
+  const outcome = async (source: string, word: string): Promise<string> => {
+    const { css, errors } = await new Compiler({}).renderToResult(
+      { source: source.replaceAll('W', word), filePath: '/proj/word.less' },
+      { suppressWarnings: true }
+    );
+    return errors[0]?.code ?? css.replace(/\s*\n\s*/g, ' ').trim().replaceAll(word, 'W');
+  };
+
+  const INVALID = 'eval/invalid-operand';
+  it.each([
+    ['a { b: W + 1; }', INVALID],
+    ['a { b: 1 - W; }', INVALID],
+    ['a { b: W * 2; }', INVALID],
+    ['a { b: (W + 1); }', INVALID],
+    ['a { b: (W / 2); }', INVALID],
+    ['@v: W; a { b: @v + 1; }', INVALID],
+    ['@v: W; a { b: (1 - @v); }', INVALID],
+    ['.m(@v) { b: @v + 1; } a { .m(W); }', INVALID],
+    ['@n: 2; a { b: W + @n * 2; }', INVALID],
+    ['a { b: W/2; }', 'a { b: W / 2; }'],
+    ['@v: W; a { b: @v/2; }', 'a { b: W / 2; }'],
+    ['a { b: f(W + 1); }', 'a { b: f(W + 1); }'],
+    ['@v: W; a { b: f(@v + 1); }', 'a { b: f(W + 1); }'],
+    ['a { b: calc(W + 1); }', 'a { b: calc(W + 1); }'],
+    ['@v: W; a { b: calc(@v + 1); }', 'a { b: calc(W + 1); }'],
+    ['a { b: 1 -W; }', 'a { b: 1 -W; }'],
+    ['a { b: W +W; }', 'a { b: W +W; }'],
+    ['a when (W = W) { b: c; }', 'a { b: c; }']
+  ])('%s', async (source, expected) => {
+    for (const word of ['foo', 'U+26', '%41', 'U+26px']) {
+      expect(await outcome(source, word), word).toBe(expected);
     }
+  });
+
+  it('leaves math with an escaped suffix and interpolated text alone', async () => {
+    expect(await render('less', 'a { b: 10px\\9; c: 10px + 5px\\9; }')).toBe('a { b: 10px\\9; c: 15px\\9; }');
+    expect(await render('less', '@n: 5; a { b: 2px * @{n}; }')).toBe('a { b: calc(2px * 5); }');
   });
 
   it('still computes math whose left operand only starts with `u`', async () => {
@@ -140,79 +180,153 @@ describe('a comment before a Less unicode-range does not make it math', () => {
   });
 });
 
-/*
- * No operation is defined over a unicode-range, so a run holding one is the
- * component values it is written as: glued tokens stay glued, and a separating
- * operator is spaced (ledger F1, P34). `[written, printed]`.
- */
-const RUNS = [
-  ['U+26/1', 'U+26 / 1'],
-  ['1/U+26', '1 / U+26'],
-  ['U+26 / U+4??', 'U+26 / U+4??'],
-  ['U+26*1', 'U+26 * 1'],
-  ['U+26 % 1', 'U+26 % 1'],
-  ['U+26 - 1', 'U+26 - 1'],
-  ['1 + 2 + U+26', '1 + 2 + U+26'],
-  ['U+26 + 1 / 2', 'U+26 + 1 / 2'],
-  ['U+26+1', 'U+26+1'],
-  ['U+26-x', 'U+26-x'],
-  ['U+26px', 'U+26px'],
-  ['U+26%', 'U+26%'],
-  ['U+26.1', 'U+26.1'],
-  ['U+26 -x', 'U+26 -x'],
-  ['1 -U+26', '1 -U+26'],
-  ['U+26/*c*//1', 'U+26 / 1'],
-  ['U+26/@x', 'U+26 / 5'],
-  ['U+26 + @x', 'U+26 + 5']
-] as const;
-
-describe('a Less run that holds a unicode-range is written, never computed', () => {
-  it.each([
-    'a { b: %; }',
-    'a { b: f(%); }',
-    'a { b: f(g(%), 1); }',
-    'a { b: min(%); }',
-    'a { b: (%); }',
-    'a { b: [%]; }',
-    '@media (a: %) { b { c: d; } }',
-    '@container (a: %) { b { c: d; } }'
-  ])('%s', async (frame) => {
-    for (const [written, printed] of RUNS) {
-      expect(await render('less', `@x: 5; ${frame.replace('%', () => written)}`)).toBe(frame.replace('%', () => printed));
+/* What is glued to a range is the range's, so it does not end inside a name or before a `(`. */
+describe('the edge of a unicode-range', () => {
+  it.each(DIALECTS)('.%s: keeps glued name characters', async (language) => {
+    for (const value of ['U+26.1', 'U+26px', 'U+26%', 'U+0-7F-x', 'f(U+26px)', 'calc(u+0-7f%5)']) {
+      expect(await render(language, `a { b: ${value}; }`)).toBe(`a { b: ${value}; }`);
     }
   });
 
-  it.each([
-    '@v: %; a { b: @v; }',
-    '.m(@a) { b: @a; } a { .m(%); }',
-    '.m(@a) { b: @a; } a { .m(@a: %); }',
-    '.m(@a: %) { b: @a; } a { .m(); }',
-    '@m: { k: %; } a { b: @m[k]; }',
-    'a { b: % !important; }'
-  ])('%s', async (frame) => {
-    for (const [written, printed] of RUNS) {
-      expect(await render('less', `@x: 5; ${frame.replace('%', () => written)}`))
-        .toBe(`a { b: ${printed}${frame.includes('!important') ? ' !important' : ''}; }`);
+  it.each(['u+calc(1px + 2px)', 'U+26-calc(1px + 2px)', 'u+abs(1 + 2)', 'U+26x(1 + 2)'])('is not a range before a `(`: %s', async (value) => {
+    expect(await render('css', `a { b: ${value}; }`)).toContain('(1');
+    await expect(render('less', `a { b: ${value}; }`)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  });
+
+  it('ends before a glued sign that starts no name', async () => {
+    expect(await render('less', 'a { b: calc(U+26- 1); c: calc(U+26-(1 + 2)); d: f(U+26-#fff); }'))
+      .toBe('a { b: calc(U+26 - 1); c: calc(U+26 - (1 + 2)); d: f(U+26 - #fff); }');
+    for (const language of ['css', 'jess'] as const) {
+      expect(await prelude(language, '@media (a: U+26% 1)')).toBe('@media (a: U+26% 1)');
     }
   });
 
-  /* In `calc()` a `-` between two operands is its operator, whatever they are (`calc(a -x)`). */
-  it('a { b: calc(%); }', async () => {
-    for (const [written, printed] of RUNS) {
-      expect(await render('less', `@x: 5; a { b: calc(${written}); }`)).toBe(`a { b: calc(${printed.replace(' -', ' - ').replace('-  ', '- ')}); }`);
+  it('takes the variable that ends it into the token', async () => {
+    for (const end of ['@{e}', '@e']) {
+      expect(await render('less', `@e: 7F; @font-face { unicode-range: U+0-${end}, U+26; }`)).toBe('@font-face { unicode-range: U+0-7F, U+26; }');
+      expect(await render('less', `.m(@e) { unicode-range: U+0-${end}; } a { .m(7F); }`)).toBe('a { unicode-range: U+0-7F; }');
+      expect(await render('less', `@e: 7F; a { b: calc(U+0-${end}); }`)).toBe('a { b: calc(U+0-7F); }');
+      expect(await render('less', `@e: 7F; @media (a: U+0-${end}) { b { c: d; } }`)).toBe('@media (a: U+0-7F) { b { c: d; } }');
     }
-  });
-
-  it('is one operand of a guard comparison', async () => {
-    expect(await render('less', 'a when (U+26/1 = U+26/1) { b: c; } d when (U+26/1 = 1) { e: f; }')).toBe('a { b: c; }');
   });
 });
 
 /*
- * An at-rule prelude interpolates with `${…}` only, at every depth (ledger P13,
- * P16). Another `$` is an error at that `$`; the parse carries on past it (P45).
+ * The conditions of web-platform-tests css/css-conditional/container-queries/
+ * at-container-style-parsing.html, the ones it expects to be unknown included:
+ * an unknown query is `<general-enclosed>`, which parses.
  */
-describe('.jess: a `$` that opens no `${…}` in a prelude function is an error at the `$`', () => {
+const WPT = [
+  'style(--my-prop: foo)',
+  'style(--my-prop: foo - bar ())',
+  'style(not ((--foo: calc(10px + 2em)) and ((--foo: url(x)))))',
+  'style((--foo: bar) or (--bar: 10px))',
+  'style(--my-prop:)',
+  'style(--my-prop: )',
+  'style(--foo: bar !important)',
+  'style(--foo)',
+  'style(--my-prop: attr(data-foo))',
+  'style(--foo >= --bar)',
+  'style(--foo = --bar)',
+  'style(--foo <= --bar)',
+  'style(10px > 10em)',
+  'style(--foo >= 10em)',
+  'style(10px > --bar)',
+  'style(10px = --bar)',
+  'style(--foo < --bar)',
+  'style(10px <= 10em)',
+  'style(10px = 10em)',
+  'style(10px <= calc(10em + 20em))',
+  'style(calc(10em + 20em) < 10px)',
+  'style(--foo < 10em)',
+  'style(10px <= --bar)',
+  'style(--foo < --bar <= --baz)',
+  'style(--foo >= --bar > --baz)',
+  'style(--foo > 10px > 10em)',
+  'style(10px < --foo < 10em)',
+  'style(10px < --foo <= 10em)',
+  'style(10px <= --foo < 10em)',
+  'style(10px > 10em > --foo)',
+  'style(10px < 10em < 10)',
+  'style(var(--p) < calc(100 + 200))',
+  'style(attr(data-foo type(<number>)) < var(--p) < var(--q))',
+  'style(--foo < initial)',
+  'style(10px <= env(safe-area-inset-top) < 20px)',
+  'style(--foo: bar;)',
+  'style(style(--foo: bar))',
+  'style(10px < 10em > 10)',
+  'style( < 10em)',
+  'style(10px < 10em !)',
+  'style(10px ! < 10em)'
+];
+
+describe.each(DIALECTS)('every web-platform-tests style query is written as authored: .%s', (language) => {
+  it.each(WPT)('%s', async (query) => {
+    const written = query.replace('(--my-prop:)', '(--my-prop: )');
+    for (const frame of ['@container %', '@media %', '@container (%)', '@container not %', '@container % and (width > 1px)']) {
+      expect(await prelude(language, frame.replace('%', () => query))).toBe(frame.replace('%', () => written));
+    }
+  });
+
+  it.each(['--a:', '--a: ', '--a:\n', '--a : ', '--a:/*c*/'])('an empty value: %j', async (feature) => {
+    const css = await prelude(language, `@container style(${feature})`);
+    expect(css).toMatch(/^@container style\(--a ?: ?(\/\*c\*\/)?\)$/);
+    expect(await prelude(language, css)).toBe(css);
+  });
+
+  it('keeps a backslash before a newline, in a string or not', async () => {
+    for (const value of ['a\\\nb', '(a\\\nb)', '"a\\\nb"']) {
+      const { css } = await new Compiler({}).renderToResult({ source: `@container style(--a: ${value}) { c { d: e; } }`, filePath: `/x.${language}` });
+      expect(css).toContain(`style(--a: ${value})`);
+      expect(await render(language, `a { --b: ${value}; }`)).toContain('a\\ b');
+    }
+  });
+
+  it('keeps an escaped parenthesis in a url', async () => {
+    for (const query of ['(foo(url(a\\)b)))', '(style(--x: url(a\\)b)))', 'style(--x: url(a\\)b))', 'foo(url(a\\)b))']) {
+      expect(await prelude(language, `@container ${query}`)).toBe(`@container ${query}`);
+    }
+  });
+});
+
+/*
+ * A style query's value is a custom property's at every depth (ledger P38): only
+ * `${…}` interpolates, and any other `$` is text.
+ */
+describe('.jess: a `$` in a style() value is text', () => {
+  it.each([
+    'style(--a: $x)',
+    'style(--a: $(x))',
+    'style(--a: $[x])',
+    'style(--a: ${1})',
+    'style((--a: $x) and (--b: 1))',
+    'style(not (--a: $x))',
+    'style((--a: url(a$b.png)) and (--b: 1))',
+    'style((--a: $(x)) and (--b: 1))'
+  ])('%s', async (query) => {
+    for (const at of ['@container', '@media']) {
+      expect(await prelude('jess', `$x: q; ${at} ${query}`)).toBe(`${at} ${query}`);
+    }
+  });
+
+  it.each(['foo(url(a$b.png))', 'selector(a[href$="x"])', 'foo(a$=b)', 'style("$x")', 'style(\\$x)'])('%s keeps a `$` that opens nothing', async (query) => {
+    for (const at of ['@container', '@media']) {
+      expect(await prelude('jess', `$x: q; ${at} ${query}`)).toBe(`${at} ${query}`);
+    }
+  });
+
+  it('reads `${…}` in any prelude function', async () => {
+    expect(await prelude('jess', '$x: q; @container foo(a ${x})')).toBe('@container foo(a q)');
+    expect(await prelude('jess', '$x: q; @media foo((${x}) b/c)')).toBe('@media foo((q) b/c)');
+  });
+});
+
+/*
+ * Outside such a value a prelude interpolates with `${…}` only, at every depth
+ * (ledger P13, P16). A bare `$x` is an error at that `$`; the parse carries on
+ * past it (P45).
+ */
+describe('.jess: a bare `$x` in a prelude function is an error at the `$`', () => {
   const report = async (source: string) => {
     const { errors } = await new Compiler({}).renderToResult(
       { source, filePath: '/proj/prelude.jess' },
@@ -223,11 +337,6 @@ describe('.jess: a `$` that opens no `${…}` in a prelude function is an error 
 
   it.each([
     ['@container style($x) {}', 18],
-    ['@container style(#{$x}) {}', 20],
-    ['@container style(--a-#{$x}: b) {}', 24],
-    ['@container style(--a-$x: b) {}', 22],
-    ['@container style($(x): b) {}', 18],
-    ['@container style($[x]: b) {}', 18],
     ['@container style((--a) and ($x)) {}', 29],
     ['@container foo($x) {}', 16],
     ['@media style($x) {}', 14],
@@ -238,17 +347,5 @@ describe('.jess: a `$` that opens no `${…}` in a prelude function is an error 
 
   it('carries on to the next problem', async () => {
     expect(await report('$x: q;\n@container style($x $x) {}\n@media foo($x) {}')).toHaveLength(3);
-  });
-
-  it('reads `${…}` in any prelude function, and `$` in a value, a string or an escape', async () => {
-    for (const [source, css] of [
-      ['@container foo(a ${x})', '@container foo(a q)'],
-      ['@media foo((${x}) b/c)', '@media foo((q) b/c)'],
-      ['@container style(--a: $x)', '@container style(--a: $x)'],
-      ['@container style("$x")', '@container style("$x")'],
-      ['@container style(\\$x)', '@container style(\\$x)']
-    ] as const) {
-      expect(await prelude('jess', `$x: q; ${source}`)).toBe(css);
-    }
   });
 });

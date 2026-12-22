@@ -40,8 +40,9 @@ import {
   generalEnclosedGroup,
   queryFeatureContents,
   enclosedCall,
-  styleFeature,
+  enclosedContentText,
   queryFunctionCall,
+  styleFeature,
   supportsDeclaration,
   queryValueRatio,
   color,
@@ -357,8 +358,8 @@ type GrammarRuleName =
   | 'MediaTestBody'
   | 'StyleTestBody'
   | 'StyleFeature'
+  | 'StyleQueryContent'
   | 'StyleFeatureValue'
-  | 'StyleQueryBody'
   | 'StyleInParens'
   | 'StyleCondition'
   | 'RoutedCustomPropertyValue'
@@ -4047,92 +4048,62 @@ const cssFactory = (g: GrammarSelf) => {
   )));
 
   /*
-   * A generic query function keeps its component payload opaque. Every function
+   * A generic query function keeps its component payload as written. Every function
    * in a query prelude is read by a dispatch on its opener, which `routed()`
-   * hands to this node. It is a named slot: Less reads its payload as `Enclosed`
-   * content, so a `@{…}` in a media type function (`foo(bar @{x})`) interpolates.
+   * hands to this node. Its payload is the dialect's own `EnclosedContent`, so
+   * the dialect's interpolation (`foo(bar @{x})`) works in it.
    */
-  const queryFunctionTail = sequence(
-    scanTo(
-      literal(')'),
-      { skip: [balancedParens] }
-    ),
-    expect(
-      literal(')'),
-      ')'
-    )
-  );
   const RoutedQueryFunction = node(
     'QueryFunction',
-    sequence(
+    noTrivia(sequence(
       routed(),
-      queryFunctionTail
-    ),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(
-      funcCall(
-        functionOpenName(children[0]!),
-        [any(children.length > 2 ? tokenText(children[1]!) : '')]
-      ),
-      span,
-      state
-    )
+      g.EnclosedContent,
+      expect(
+        literal(')'),
+        ')'
+      )
+    )),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
   );
 
   /*
-   * A `<declaration-value>` read after the `:` to the query's own `)` over
-   * balanced groups, strings and comments, never computed, as a `--x:`
-   * declaration's value is (ledger P2). A comment is value text (ledger F12). A
-   * dialect whose custom-property value holds interpolation binds its own.
+   * A `<declaration-value>` to the query's own `)`: text over balanced groups,
+   * strings, escapes and comments, never computed, as a `--x:` declaration's
+   * value is (ledger P2). A comment is value text (ledger F12). A dialect whose
+   * custom-property value holds interpolation binds its own.
    */
   /** The value of a style query's `<style-feature>` (css-conditional-5 §3). */
   const StyleFeatureValue = node(
     'CustomValue',
-    parser(
-      { trivia: commentTrivia, rootCapture: 'opaque' },
-      scanTo(
-        literal(')'),
-        { skip: [balancedParens, balancedBrackets, balancedBraces] }
-      )
-    ),
-    children => any(children.length === 0 ? '' : tokenText(children[0]))
+    g.EnclosedContent,
+    children => enclosedContentText(children[0])
   );
 
+  /** A `style()` query that is not one feature, as written; a slot for a dialect whose `:` starts text here. */
+  const StyleQueryContent = g.EnclosedContent;
+
   /*
-   * The feature's name is read once and the token after it decides: `:` makes
-   * the contents one `<style-feature>` with its value, and anything else (a
+   * A style query's name is read once and the token after it decides: `:` makes
+   * the contents one `<style-feature>` (`StyleFeature`), and anything else (a
    * condition, a range, a name alone) is `<general-enclosed>` content, written
    * as authored. No comment is skipped here, so none is dropped: one before the
    * name or the `:` is general content.
    */
-  /** The contents of a `style()` query in an at-rule prelude and its `)` (css-conditional-5 §3). */
-  const StyleQueryBody = noTrivia(sequence(
-    optional(whitespaceRun),
-    choice(
-      sequence(
-        g.IdentToken,
-        optional(whitespaceRun),
-        choice(
-          parser(
-            { trivia: customValueGapTrivia },
-            sequence(
-              literal(':'),
-              g.StyleFeatureValue
-            )
-          ),
-          g.EnclosedContent
-        )
-      ),
-      g.EnclosedContent
-    ),
-    literal(')')
-  ));
-
-  /** `style(` and its body in a prelude, the opener owned through `routed()`. */
+  /** `style(` and its contents in a prelude, the opener owned through `routed()` (css-conditional-5 §3). */
   const RoutedStyleQuery = node(
     'QueryFunction',
     noTrivia(sequence(
       routed(),
-      g.StyleQueryBody
+      optional(whitespaceRun),
+      optional(parser(
+        { trivia: customValueGapTrivia },
+        dispatch(
+          g.IdentToken,
+          otherwise(g.StyleFeature)
+        )
+      )),
+      g.StyleQueryContent,
+      literal(')')
     )),
     (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
   );
@@ -4265,11 +4236,21 @@ const cssFactory = (g: GrammarSelf) => {
     )
   );
 
-  /* The `<general-enclosed>` in parens opens on `(`. Named so a dialect can add its own query functions. */
-  /** The container atom's leaf that is no condition group or size feature: a query function (css-contain-3 §6.1) or a `<general-enclosed>`. */
+  const enclosedParens = noTrivia(sequence(
+    literal('('),
+    g.EnclosedContent,
+    literal(')')
+  ));
+
+  /* Every function is `ContainerQueryFunction`'s. Named so a dialect can add its own query functions. */
+  /** The container atom's leaf that is no condition group or size feature: a query function (css-contain-3 §6.1) or a `<general-enclosed>` in parens. */
   const ContainerStyleQuery = choice(
     g.ContainerQueryFunction,
-    g.Enclosed
+    node(
+      'Enclosed',
+      enclosedParens,
+      (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(enclosedCall(children), span, state)
+    )
   );
 
   /*
@@ -4468,11 +4449,7 @@ const cssFactory = (g: GrammarSelf) => {
         g.EnclosedContent,
         literal(')')
       )),
-      noTrivia(sequence(
-        literal('('),
-        g.EnclosedContent,
-        literal(')')
-      ))
+      enclosedParens
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(enclosedCall(children), span, state)
   );
@@ -5643,8 +5620,8 @@ const cssFactory = (g: GrammarSelf) => {
     MediaTestBody,
     StyleTestBody,
     StyleFeature,
+    StyleQueryContent,
     StyleFeatureValue,
-    StyleQueryBody,
     StyleInParens,
     StyleCondition,
     RoutedCustomPropertyValue,

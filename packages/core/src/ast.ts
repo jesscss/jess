@@ -166,6 +166,7 @@ export {
   withAuthoredSeparators,
   withTriviaGaps
 } from './ast/css-grammar-helpers.js';
+export { enclosedContentText, queryFunctionCall } from './ast/style-query.js';
 export { enterSupportsGroup, isInSupportsGroup } from './ast/supports-condition.js';
 export { adoptForgivenSelectorItems, forgivenSelectorItemsOf, forgivingSelectorItem, forgivingSelectorList, forgivingSelectorRest, withForgivenSelectorItems } from './ast/forgiving-selector.js';
 export type { ForgivenSelectorItem, ForgivingSelectorRest } from './ast/forgiving-selector.js';
@@ -173,7 +174,6 @@ export { RulePreludeRest, unreadableRulePrelude } from './ast/rule-prelude.js';
 export { componentRun } from './ast/component-run.js';
 export { parenGroupContent } from './ast/paren-group.js';
 export { queryFeatureNameFrom, queryFeatureNameValue } from './ast/query-feature-name.js';
-export { queryFunctionCall } from './ast/style-query.js';
 export type { GuardNode } from './ast/guard-node.js';
 export { guardCall, guardCompare, guardDefault, guardLogical, guardNot, guardValue, hasCssTest, inParens, isIfTestCall, withParens } from './ast/guard-node.js';
 export type { CallArg } from './ast/mixin-dispatch.js';

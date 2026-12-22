@@ -22,7 +22,7 @@
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens } from './mixin-reference-source.js';
-import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator, operatorComponents } from './delim-runs.js';
+import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
 import { NO_SPAN, any, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, ForBinding, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
@@ -699,7 +699,7 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   for (const child of children) {
     if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote });
-    } else if (isVarRef(child)) {
+    } else if (isVarRef(child) || isReference(child)) {
       parts.push({ ref: child, unquote });
     } else {
       appendInterpolationLiteral(parts, requireToken(child).value);
@@ -1966,8 +1966,7 @@ function continueGuardMathRun(
   head: ValueNode,
   children: readonly unknown[],
   rawChildren: readonly unknown[],
-  from: number,
-  state: unknown
+  from: number
 ): { readonly run: ValueNode | LessMathRun; readonly next: number } {
   let next = from;
   while (next < children.length && guardOperatorText(children[next]) === null) {
@@ -1976,7 +1975,7 @@ function continueGuardMathRun(
   if (next === from) {
     return { run: head, next };
   }
-  return { run: mathRunFrom(head, sourceSpanOf(head), children.slice(0, next), rawChildren, from, state), next };
+  return { run: mathRunFrom(head, sourceSpanOf(head), children, rawChildren, from, next), next };
 }
 
 /**
@@ -2012,7 +2011,7 @@ function mixinGuardTermFrom(
         : inParens(requireGuardTerm(inner, state));
       return negated ? guardNot(requireGuardTerm(term, state), requireTerminalText(children[0]), NO_SPAN, 0) : term;
     }
-    const operand = continueGuardMathRun(guardGroupValue(inner, span, state), children, rawChildren, index + 3, state);
+    const operand = continueGuardMathRun(guardGroupValue(inner, span, state), children, rawChildren, index + 3);
     left = operand.run;
     index = operand.next;
   } else {
@@ -2178,7 +2177,7 @@ function functionConditionTermFrom(
   if (groupLed && index < children.length && guardOperatorText(children[index]) === null) {
     /* A group holding a condition heads the run as the condition's truth (ledger P42). */
     const head = left.raw === undefined || left.hasComparison ? condition(left.guard, left.src) : requireValueNode(left.raw);
-    const operand = continueGuardMathRun(head, children, rawChildren, index, state);
+    const operand = continueGuardMathRun(head, children, rawChildren, index);
     let src = left.src;
     for (let at = index; at < operand.next; at += 2) {
       src += ` ${requireTerminalText(children[at]).trim()} ${functionConditionSource(requireValueNode(children[at + 1]))}`;
@@ -2555,24 +2554,24 @@ function isLessMathRun(value: unknown): value is LessMathRun {
 /** `MathSum`'s reduction: its only operand, or the unfolded run. */
 function lessMathRun(
   children: readonly unknown[],
-  rawChildren: readonly unknown[],
-  state: unknown
+  _fields: FieldMap | undefined,
+  _span: Span,
+  rawChildren: readonly unknown[]
 ): ValueNode | LessMathRun {
   const head = requireValueNode(children[0]);
   if (children.length === 1) {
     return head;
   }
   const raw = rawChildren[0];
-  return mathRunFrom(head, isSpannedToken(raw) ? raw.span : sourceSpanOf(head), children, rawChildren, 1, state);
+  return mathRunFrom(head, isSpannedToken(raw) ? raw.span : sourceSpanOf(head), children, rawChildren, 1, children.length);
 }
 
 /**
  * A math run from its first operand and the `<operator> <operand>` pairs
- * `children[from..]` — the ONE assembly of a run, for a `MathSum` and for the
+ * `children[from..to)` — the ONE assembly of a run, for a `MathSum` and for the
  * run a guard group heads. In AST mode Parseman supplies the original spanned
  * children in `rawChildren`, which gives each folded operation its authored
- * range without retaining one span per standalone dimension. A run holding a
- * unicode-range (`U+26 / 1`) is no arithmetic: it is the components as written.
+ * range without retaining one span per standalone dimension.
  */
 function mathRunFrom(
   head: ValueNode,
@@ -2580,21 +2579,19 @@ function mathRunFrom(
   children: readonly unknown[],
   rawChildren: readonly unknown[],
   from: number,
-  state: unknown
-): ValueNode | LessMathRun {
+  to: number
+): LessMathRun {
   const operands: ValueNode[] = [head];
   const operators: string[] = [];
   const spans: Array<SourceSpan | undefined> = [headSpan];
-  for (let index = from; index < children.length; index += 2) {
+  for (let index = from; index < to; index += 2) {
     operators.push(requireTerminalText(children[index]).trim());
     const operand = requireValueNode(children[index + 1]);
     const raw = rawChildren[index + 1];
     operands.push(operand);
     spans.push(isSpannedToken(raw) ? raw.span : sourceSpanOf(operand));
   }
-  return operands.some(operand => operand.type === 'Any')
-    ? operatorComponents(operands.map(lessComputation), operators, index => rawChildren[from + index * 2], state)
-    : { kind: 'less-math-run', operands, operators, spans };
+  return { kind: 'less-math-run', operands, operators, spans };
 }
 
 const LESS_PRODUCT_OPERATORS: ReadonlySet<string> = new Set(['*', '/', '%']);

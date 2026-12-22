@@ -1309,9 +1309,9 @@ describe('public Less parse()', () => {
       '@font-face {\n  unicode-range: U+??????, U+0???, U+0-7F, U+A5;\n}\n.range {\n  values: U+0-7F 1, U+A5;\n}\n'
     );
 
-    /* No arithmetic over a unicode range: the `+` after it parses (P45) as a delim (DESIGN-DECISIONS-NOTES § P45, agent judgment). */
+    /* An operand like any other word: math over it parses, and evaluation reports it (V36). */
     expect(parse('.range { value: U+0-7F + 1; }').rules[0]).toMatchObject({
-      rules: [{ value: [{ type: 'Any', src: 'U+0-7F' }, { type: 'Any', src: '+' }, { type: 'Dimension', src: '1' }] }]
+      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '+', left: { type: 'Any', src: 'U+0-7F' }, right: { type: 'Dimension', src: '1' } } } }]
     });
   });
 

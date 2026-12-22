@@ -217,7 +217,7 @@ describe('Less constructs discovered outside the parser suites', () => {
       type: 'FunctionCall',
       name: 'foo',
       args: [
-        { name: undefined, spread: false, value: { type: 'Interpolation' } }
+        { name: undefined, spread: false, value: { type: 'Any', src: 'bar' } }
       ]
     });
 

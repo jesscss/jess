@@ -78,26 +78,3 @@ export function escapeStringQuote(value: string, quote: string): string {
 export function isNameCode(c: number): boolean {
   return c === 0x2D /* - */ || c === 0x5F /* _ */ || c === 0x5C /* \ */ || c >= 0x80 || (c >= 0x30 && c <= 0x39) || ((c | 32) >= 0x61 && (c | 32) <= 0x7A);
 }
-
-/**
- * The index after `text` in `source` from `start`, the comments written in or
- * before it skipped (CSS Syntax 3 §4.3.2), or `null` when `source` does not hold
- * it before `end`.
- */
-export function afterCommentedText(source: string, start: number, end: number, text: string): number | null {
-  let cursor = start;
-  for (let i = 0; i < text.length; i += 1) {
-    while (source.startsWith('/*', cursor)) {
-      const close = source.indexOf('*/', cursor + 2);
-      if (close < 0 || close + 2 > end) {
-        return null;
-      }
-      cursor = close + 2;
-    }
-    if (cursor >= end || source[cursor] !== text[i]) {
-      return null;
-    }
-    cursor += 1;
-  }
-  return cursor;
-}

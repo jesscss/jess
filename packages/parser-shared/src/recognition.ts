@@ -103,9 +103,13 @@ const hexColor = regex(/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-f
  * @see https://drafts.csswg.org/css-syntax/#urange-syntax
  * Without this fact a dialect re-reads `+0`/`-7F` as signed numbers and turns
  * valid CSS into arithmetic or a space list, silently emitting `U + 0 - 7F`.
+ * Name code points, a `.5` and a `%` glued to the range are no CSS value, so
+ * they stay one piece of text with it (`U+26px`, `U+26.1`, `U+26-U+27`), a `-`
+ * only before a name and a `%` only before a name or the value's end. It never
+ * ends inside a name or before a `(`: `u+calc(1px)` and `U+26x(1)` hold no range.
  * Recognition only: dialect reductions own the verbatim value node.
  */
-const unicodeRange = regex(/[Uu]\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/);
+const unicodeRange = regex(/[Uu]\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?(?:%?(?:[Uu]\+[0-9A-Fa-f?]{1,6}|[Uu](?!\+)|[_a-tv-zA-TV-Z0-9\u0080-\uffff]|\\[^\n\r\f])|-(?=[-_a-zA-Z0-9\u0080-\uffff\\])|\.[0-9])*(?:%(?![^;,)\]}!])|(?![_a-zA-Z0-9\u0080-\uffff\\(])(?!-(?:[-_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f])))/);
 
 /*
  * CSS at-keywords are ASCII-case-insensitive. Dialect reductions own the
@@ -507,7 +511,8 @@ const customPropertyName = regex(/--(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-
  * consumer's own production own those bytes. They also stop before an
  * interpolation opener (`#{`, `${`, `$[`, `$(`) so a dialect's typed
  * interpolation reaches its own production instead of being swallowed as text;
- * a lone `#`/`$` that opens nothing is still ordinary content, and a lone `/`
+ * a lone `#`/`$` that opens nothing is still ordinary content, a `\` before a
+ * newline is a delim there and a line continuation in a string, and a lone `/`
  * that does not open a comment is matched here rather than halting the run.
  * The inner variant drops `;` from the stop set: inside a balanced group a
  * semicolon is ordinary content, not a declaration terminator.
@@ -524,10 +529,10 @@ const customPropertyName = regex(/--(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-
  * §5.5.6, ledger F12). The `i` flag is inert for the rest of the pattern — its
  * remaining classes are punctuation or already span both cases.
  */
-const customOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[^\n\r\f]|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|[^(){}[\];'"\\/#$ \t\n\r\f]|\/(?!\*)|#(?!\{)|\$(?![[({])))+/i);
-const customInnerContent = regex(/(?:\\[^\n\r\f]|[^(){}[\]'"\\/#$]|\/(?!\*)|#(?!\{)|\$(?![[({]))+/);
-const customSingleQuoted = regex(/'(?:[^'\n\\]|\\.)*'/);
-const customDoubleQuoted = regex(/"(?:[^"\n\\]|\\.)*"/);
+const customOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[\s\S]|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|[^(){}[\];'"\\/#$ \t\n\r\f]|\/(?!\*)|#(?!\{)|\$(?![[({])))+/i);
+const customInnerContent = regex(/(?:\\[\s\S]|[^(){}[\]'"\\/#$]|\/(?!\*)|#(?!\{)|\$(?![[({]))+/);
+const customSingleQuoted = regex(/'(?:[^'\n\\]|\\[\s\S])*'/);
+const customDoubleQuoted = regex(/"(?:[^"\n\\]|\\[\s\S])*"/);
 
 /* The bare `-` between an interpolation and the static name bytes that follow it. */
 const hyphen = literal('-');
@@ -571,8 +576,8 @@ const lessCustomProperty = regex(/--[-_a-zA-Z0-9\u0080-\uffff]+/);
  * §5.5.6, ledger F12). The `i` flag is inert for the rest of the pattern — its
  * remaining classes are punctuation or already span both cases.
  */
-const lessCustomOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[^\n]|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\])*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\];'"`\/\\ \t\n\r\f]))+|\/(?!\*)/i);
-const lessCustomInnerContent = regex(/(?:\\[^\n]|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\])*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\]'"`\/\\])+|\/(?!\*)/i);
+const lessCustomOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[\s\S]|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\])*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\];'"`\/\\ \t\n\r\f]))+|\/(?!\*)/i);
+const lessCustomInnerContent = regex(/(?:\\[\s\S]|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\])*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\]'"`\/\\])+|\/(?!\*)/i);
 
 /* The bare `@name` the two leaves above stop before, read whole as text. */
 const lessCustomAtName = regex(/@[-_a-zA-Z0-9\u0080-\uffff]+/);

@@ -10,9 +10,8 @@
  * A paren group around one run holds the run's components, as css's group
  * does, so the value check reads its delims where it is written (ledger P48).
  */
-import { any, isSpannedToken, isValueSlotArray, keyword, list, spaced, valueLayoutOf, withFields, withValueLayout } from '@jesscss/core/ast';
+import { any, isValueSlotArray, spaced, valueLayoutOf, withValueLayout } from '@jesscss/core/ast';
 import type { Sequence, ValueNode, ValueSlot } from '@jesscss/core/ast';
-import { sourceFromState } from './trivia-layout.js';
 
 /** A run's components; a value reducer builds a run of value nodes only. */
 function componentsOf(run: readonly ValueSlot[]): ValueNode[] {
@@ -87,41 +86,4 @@ export function isComparisonOperator(child: unknown): boolean {
     ? child
     : typeof child === 'object' && child !== null && !('type' in child) && 'value' in child && typeof child.value === 'string' ? child.value : '';
   return text.startsWith('<') || text.startsWith('>') || text.startsWith('=');
-}
-
-/** `-` glued to the component after it: `-x` is one identifier (css-syntax-3 §4.3.11). */
-function signed(operand: ValueNode): ValueNode {
-  switch (operand.type) {
-    case 'Keyword':
-      return keyword(`-${operand.src}`);
-    case 'Any':
-      return any(`-${operand.src}`);
-    case 'FunctionCall':
-      return withFields(operand, { name: `-${operand.name}` });
-    default:
-      return withValueLayout(spaced([keyword('-'), operand]), ['']);
-  }
-}
-
-/** Operands and operators as CSS component values: `/` separates, a `-` glued to its operand starts it, any other is spaced (F1, P34). */
-export function operatorComponents(
-  operands: readonly ValueNode[],
-  operators: readonly string[],
-  rawOperator: (index: number) => unknown,
-  state: unknown
-): ValueNode {
-  const runs: ValueNode[][] = [[operands[0]!]];
-  operators.forEach((operator, index) => {
-    const operand = operands[index + 1]!;
-    const raw = rawOperator(index);
-    if (operator === '/') {
-      runs.at(-1)!.push(operand);
-    } else if (operator === '-' && isSpannedToken(raw) && sourceFromState(state)?.[raw.span.end - 1] === '-') {
-      runs.push([signed(operand)]);
-    } else {
-      runs.push([operator === '%' ? keyword(operator) : any(operator)], [operand]);
-    }
-  });
-  const parts = runs.map(sides => sides.length === 1 ? sides[0]! : list(sides, '/'));
-  return parts.length === 1 ? parts[0]! : spaced(parts);
 }

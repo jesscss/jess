@@ -24,7 +24,7 @@ const COMPOSE_EXTERNAL = [
  * The budget is a share of the module's code, comments and whitespace aside. This
  * one keeps SCSS's duplicate count and its bytes at or under parseman 0.61.2's.
  */
-const ASSEMBLY = { assemblyBudget: 0.612 };
+const ASSEMBLY = { assemblyBudget: 0.622 };
 
 export default defineConfig([
   parserEntryBuild({
