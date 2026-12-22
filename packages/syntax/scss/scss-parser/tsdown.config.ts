@@ -26,7 +26,7 @@ const COMPOSE_EXTERNAL = [
  * The share rose from 0.612 with the same 53 functions compiled: the shared
  * `style()` rules shrank the rest of the module, so they are more of it.
  */
-const ASSEMBLY = { assemblyBudget: 0.622 };
+const ASSEMBLY = { assemblyBudget: 0.62 };
 
 export default defineConfig([
   parserEntryBuild({
