@@ -4097,6 +4097,8 @@ const cssFactory = (g: GrammarSelf) => {
    * as authored. No comment is skipped here, so none is dropped: one before the
    * name or the `:` is general content.
    */
+  /** The name, which is no function's: `url(` is content. */
+  const styleFeatureName = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f])*(?![-_a-zA-Z0-9\u0080-\uffff\\(])/);
   /** `style(` and its contents in a prelude, the opener owned through `routed()` (css-conditional-5 §3). */
   const RoutedStyleQuery = node(
     'QueryFunction',
@@ -4106,7 +4108,7 @@ const cssFactory = (g: GrammarSelf) => {
       optional(parser(
         { trivia: customValueGapTrivia },
         dispatch(
-          g.IdentToken,
+          styleFeatureName,
           otherwise(g.StyleFeature)
         )
       )),

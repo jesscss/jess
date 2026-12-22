@@ -892,15 +892,15 @@ const groupPaddedDelimRun = regex(/[=<>|~^?:][=<>|~^?]*/);
  */
 const gluedDelim = regex(/:|\.(?![0-9])/);
 
-/** A `$` that opens a `$name`, a `$(`, a `$[` or, where no `${…}` was read, a `${`. */
-const bareDollar = regex(/\$(?=[-_a-zA-Z\u0080-\uffff\\([{])/);
+/** A `$` that opens a `$(`, a `$[`, a `${` no `${…}` was read at, or, not after a name, a `$name`. */
+const bareDollar = regex(/\$(?=[([{])|(?<![-_a-zA-Z0-9\u0080-\uffff])\$(?=[-_a-zA-Z\u0080-\uffff\\])/);
 
 /**
  * `<general-enclosed>` text, an unquoted `url(…)` with no `${` in it included.
  * A `$` is text in that url, after a name (`a$b`), and where it opens no
  * `${`, `$(`, `$[` or `$name` (`$=`).
  */
-const generalTemplateText = regex(/(?:\((?<=(?<![-_a-zA-Z0-9\u0080-\uffff\\])[uU][rR][lL]\()(?:[^"'()\\$]|\\[\s\S]|\$(?!\{))*\)|[^$:()\[\]{}'"\\/]|\\[\s\S]|\$(?![-_a-zA-Z\u0080-\uffff\\([{])|(?<=[-_a-zA-Z0-9\u0080-\uffff])\$(?![([{]))+/);
+const generalTemplateText = regex(/(?:(?<![-_a-zA-Z0-9\u0080-\uffff\\])[uU][rR][lL]\((?:[^"'()\\$]|\\[\s\S]|\$(?!\{))*\)|[^$:()\[\]{}'"\\/]|\\[\s\S]|\$(?![-_a-zA-Z\u0080-\uffff\\([{])|(?<=[-_a-zA-Z0-9\u0080-\uffff])\$(?![([{]))+/);
 
 /* CSS at-rule URL bodies stay closed to Jess value syntax. */
 const plainUrlInner = regex(/(?:[^"'()\\$ \t\n\r\f\x00-\x08\x0B\x0E-\x1F\x7F]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/);
@@ -4688,12 +4688,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         combinator: sequence(literal(':'), withCtx(state => enterStyleQuery(state, true), g.EnclosedContent))
       },
       literal(':'),
-      generalTemplateText,
       node('BareDollar', bareDollar, (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
       g.EnclosedGroup,
       g.GeneralTemplateQuoted,
       customValueBlockCommentRun,
-      literal('/')
+      literal('/'),
+      generalTemplateText
     ))),
     children => interpolationFromTemplateChildren(children)
   );
