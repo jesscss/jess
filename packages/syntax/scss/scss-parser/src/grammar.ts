@@ -295,6 +295,7 @@ type ScssSharedSyntax = {
   Dimension: Combinator<Dimension>;
   Color: Combinator<Color>;
   UnicodeRange: Combinator<ValueNode>;
+  UnicodeRangeToken: Combinator<string>;
 
   /* Inherited from the CSS base: a bracketed group of `EnclosedContent`. */
   EnclosedGroup: Combinator<Interpolation>;
@@ -1504,6 +1505,26 @@ const scssFactory = (g: ScssInputRules) => {
     'ParentSelector',
     literal('&'),
     (_children, _fields, span) => withSourceSpan(parentSelectorReference(), span)
+  );
+
+  /** css's `UnicodeRange` and the group glued to it: `U+26-g(x)` is one piece of text, its group a value. */
+  const UnicodeRange = node<ValueNode>(
+    'UnicodeRange',
+    noTrivia(sequence(
+      g.UnicodeRangeToken,
+      optional(sequence(literal('('), optional(valueTrivia), optional(parser({ trivia: whitespace }, g.Value)), optional(valueTrivia), literal(')')))
+    )),
+    (children) => {
+      const text = requireToken(children[0]).value;
+      const value = children.find(isScssValueSlotValue);
+      return children.length === 1
+        ? any(text)
+        : interpolation([
+            { lit: `${text}(` },
+            ...value === undefined ? [] : [{ ref: isValueSlotArray(value) ? spaced(value.filter(isScssValue)) : value, unquote: false }],
+            { lit: ')' }
+          ]);
+    }
   );
 
   /*
@@ -5564,6 +5585,7 @@ const scssFactory = (g: ScssInputRules) => {
     SassBodyDirective,
     FunctionRule,
     Square,
+    UnicodeRange,
     ValueAtom,
     ArgumentGap,
     SpreadMark,

@@ -1272,10 +1272,10 @@ describe('public Less parse()', () => {
                 type: 'List',
                 sep: ',',
                 value: [
-                  { type: 'Any', src: 'U+??????' },
-                  { type: 'Any', src: 'U+0???' },
-                  { type: 'Any', src: 'U+0-7F' },
-                  { type: 'Any', src: 'U+A5' }
+                  { type: 'Keyword', src: 'U+??????' },
+                  { type: 'Keyword', src: 'U+0???' },
+                  { type: 'Keyword', src: 'U+0-7F' },
+                  { type: 'Keyword', src: 'U+A5' }
                 ]
               }
             }
@@ -1292,10 +1292,10 @@ describe('public Less parse()', () => {
                 sep: ',',
                 value: [
                   [
-                    { type: 'Any', src: 'U+0-7F' },
+                    { type: 'Keyword', src: 'U+0-7F' },
                     { type: 'Dimension', src: '1' }
                   ],
-                  { type: 'Any', src: 'U+A5' }
+                  { type: 'Keyword', src: 'U+A5' }
                 ]
               }
             }
@@ -1311,7 +1311,7 @@ describe('public Less parse()', () => {
 
     /* An operand like any other word: math over it parses, and evaluation reports it (V36). */
     expect(parse('.range { value: U+0-7F + 1; }').rules[0]).toMatchObject({
-      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '+', left: { type: 'Any', src: 'U+0-7F' }, right: { type: 'Dimension', src: '1' } } } }]
+      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '+', left: { type: 'Keyword', src: 'U+0-7F' }, right: { type: 'Dimension', src: '1' } } } }]
     });
   });
 

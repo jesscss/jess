@@ -175,12 +175,42 @@ describe('a Less unicode-range is a word operand', () => {
     expect(await render('less', '@n: 5; a { b: 2px * @{n}; }')).toBe('a { b: calc(2px * 5); }');
   });
 
+  it.each([
+    '@v: 7F; a { b: U+0-@v + 1; }',
+    '@v: 7F; a { b: (U+0-@v + 1); }',
+    '@v: 7F; a { b: 1 - U+0-@v; }',
+    '@v: 7F; @w: U+0-@v; a { b: @w + 1; }',
+    '@v: 7F; @w: U+0-@{v}; a { b: (@w) + 1; }',
+    '@v: 7; a { b: foo-@{v} + 1; }',
+    '@v: 7; @w: foo-@{v}; a { b: 1px * @w; }'
+  ])('is still a word where a variable completes it: %s', async (source) => {
+    await expect(render('less', source)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  });
+
+  it('keeps such a word where no operation computes', async () => {
+    expect(await render('less', '@v: 7; a { b: calc(foo-@{v} + 1); c: U+0-@v / 2; }')).toBe('a { b: calc(foo-7 + 1); c: U+0-7 / 2; }');
+  });
+
   it('still computes math whose left operand only starts with `u`', async () => {
     expect(await render('less', '@u: 1; a { b: (@u+26); c: (2 + 26); }')).toBe('a { b: 27; c: 28; }');
   });
 });
 
 /* What is glued to a range is the range's, so it does not end inside a name or before a `(`. */
+/* Text that only looks like a word: a key and a `--x` value are opaque (ledger V3). */
+describe('a Less map key and a custom-property map value are not words', () => {
+  const EACH = '@s: { 0: 0px; 1: 4px; }; each(@s, #(@v, @k) {';
+  it.each([
+    [`${EACH} .r when not (@k = 0) { m-@{k}: -@v; } });`, '.r { m-1: -4px; }'],
+    [`${EACH} .r when (@k = 1) { m-@{k}: @v; } });`, '.r { m-1: 4px; }'],
+    [`${EACH} .r-@{k} { a: if((@k = 1), y, n); } });`, '.r-0 { a: n; } .r-1 { a: y; }'],
+    ['@m: { --n: 5; }; .r when (@m[--n] = 5) { a: b; }', '.r { a: b; }'],
+    ['@s: { 50: 0px; }; each(@s, #(@v, @k) { .r { a: @k * 1%; } });', '.r { a: calc(50 * 1%); }']
+  ])('%s', async (source, css) => {
+    expect(await render('less', source)).toBe(css);
+  });
+});
+
 describe('the edge of a unicode-range', () => {
   it.each(DIALECTS)('.%s: keeps glued name characters', async (language) => {
     for (const value of ['U+26.1', 'U+26px', 'U+26%', 'U+0-7F-x', 'f(U+26px)', 'calc(u+0-7f%5)']) {
@@ -188,9 +218,42 @@ describe('the edge of a unicode-range', () => {
     }
   });
 
-  it.each(['u+calc(1px + 2px)', 'U+26-calc(1px + 2px)', 'u+abs(1 + 2)', 'U+26x(1 + 2)'])('is not a range before a `(`: %s', async (value) => {
+  it.each(['u+calc(1px + 2px)', 'u+abs(1 + 2)', 'u+f-x(1 + 2)'])('is not a range where the `+` stands before a function: %s', async (value) => {
     expect(await render('css', `a { b: ${value}; }`)).toContain('(1');
     await expect(render('less', `a { b: ${value}; }`)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  });
+
+  it.each(['U+26-g(x)', 'f(U+26-g(x))'])('keeps a group glued to it: %s', async (value) => {
+    for (const language of ['css', 'less', 'scss'] as const) {
+      expect(await render(language, `a { b: ${value}; }`)).toBe(`a { b: ${value}; }`);
+    }
+  });
+
+  it.each(['U+26(x)', 'f(U+26(x))', 'U+4??g(x)'])('keeps a group glued to its digits: %s', async (value) => {
+    for (const language of ['css', 'less', 'scss'] as const) {
+      expect(await render(language, `a { b: ${value}; }`)).toBe(`a { b: ${value}; }`);
+    }
+  });
+
+  it.each(DIALECTS)('.%s: keeps a group glued to it in a media feature', async (language) => {
+    expect(await prelude(language, '@media (a: U+26-g(x))')).toBe('@media (a: U+26-g(x))');
+  });
+
+  it('reads the value of a group glued to it in .scss', async () => {
+    expect(await render('scss', '$x: 1; a { b: f(U+26-g( $x , 2 )); c: U+26-g(); }')).toBe('a { b: f(U+26-g(1, 2)); c: U+26-g(); }');
+    await expect(render('scss', 'a { b: U+26-g(x) + 1; }')).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  });
+
+  it.each(DIALECTS)('.%s: reads a long run in linear time', async (language) => {
+    const run = `U+26${'U+2222'.repeat(20_000)}`;
+    const start = performance.now();
+    await render(language, `a { b: ${run}(1); }`).catch(() => undefined);
+    await render(language, `a { b: ${run}; }`);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it('leaves a glued `@x` to css', async () => {
+    expect(await render('css', 'a { b: U+26-@v; }')).toBe('a { b: U+26-@v; }');
   });
 
   it('ends before a glued sign that starts no name', async () => {
@@ -293,6 +356,12 @@ describe.each(DIALECTS)('every web-platform-tests style query is written as auth
  * A style query's value is a custom property's at every depth (ledger P38): only
  * `${…}` interpolates, and any other `$` is text.
  */
+it.each(DIALECTS)('.%s: writes a `//` in a condition function as written', async (language) => {
+  for (const query of ['@container selector(a//b)', '@container scroll-state(a//b)', '@media font-tech(a//b)']) {
+    expect(await prelude(language, query)).toBe(query);
+  }
+});
+
 describe('.jess: a `$` in a style() value is text', () => {
   it.each([
     'style(--a: $x)',
@@ -302,14 +371,18 @@ describe('.jess: a `$` in a style() value is text', () => {
     'style((--a: $x) and (--b: 1))',
     'style(not (--a: $x))',
     'style((--a: url(a$b.png)) and (--b: 1))',
-    'style((--a: $(x)) and (--b: 1))'
+    'style((--a: $(x)) and (--b: 1))',
+    'style(a$b)',
+    'style(a$b: c)',
+    'style(--a$b: c)',
+    'style(url($x))'
   ])('%s', async (query) => {
     for (const at of ['@container', '@media']) {
       expect(await prelude('jess', `$x: q; ${at} ${query}`)).toBe(`${at} ${query}`);
     }
   });
 
-  it.each(['foo(url(a$b.png))', 'selector(a[href$="x"])', 'foo(a$=b)', 'style("$x")', 'style(\\$x)'])('%s keeps a `$` that opens nothing', async (query) => {
+  it.each(['foo(url(a$b.png))', 'foo(url($x))', 'foo(a$b)', 'selector(a[href$="x"])', 'foo(a$=b)', 'style("$x")', 'style(\\$x)'])('%s keeps a `$` that opens nothing', async (query) => {
     for (const at of ['@container', '@media']) {
       expect(await prelude('jess', `$x: q; ${at} ${query}`)).toBe(`${at} ${query}`);
     }
@@ -340,7 +413,11 @@ describe('.jess: a bare `$x` in a prelude function is an error at the `$`', () =
     ['@container style((--a) and ($x)) {}', 29],
     ['@container foo($x) {}', 16],
     ['@media style($x) {}', 14],
-    ['@media foo([$x]) {}', 13]
+    ['@media foo([$x]) {}', 13],
+    ['@container foo(myurl($x)) {}', 22],
+    ['@container foo(my($x)) {}', 19],
+    ['@supports foo($x) {}', 15],
+    ['@supports foo([$(x)]) {}', 16]
   ])('%s', async (source, column) => {
     expect(await report(`$x: q;\n${source}`)).toEqual([['parse/unsupported-bare-variable-interpolation', 2, column]]);
   });

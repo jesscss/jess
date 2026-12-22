@@ -292,8 +292,6 @@ type JessRules = {
   AtRuleStatementHeader: Combinator<JessAtRuleHeader>;
   AtRuleHeader: Combinator<JessAtRuleHeader>;
   SupportsAtom: Combinator<ValueNode>;
-  GeneralTemplate: Combinator<Interpolation>;
-  GeneralTemplateGroup: Combinator<Interpolation>;
   GeneralTemplateQuoted: Combinator<Interpolation>;
   Enclosed: Combinator<FunctionCall | Block>;
   SupportsNot: Combinator<Keyword>;
@@ -902,7 +900,7 @@ const bareDollar = regex(/\$(?=[-_a-zA-Z\u0080-\uffff\\([{])/);
  * A `$` is text in that url, after a name (`a$b`), and where it opens no
  * `${`, `$(`, `$[` or `$name` (`$=`).
  */
-const generalTemplateText = regex(/(?:[uU][rR][lL]\((?:[^"'()\\$]|\\[\s\S]|\$(?!\{))*\)|[^$:()\[\]{}'"\\/]|\\[\s\S]|\$(?![-_a-zA-Z\u0080-\uffff\\([{])|(?<=[-_a-zA-Z0-9\u0080-\uffff])\$(?![([{]))+/);
+const generalTemplateText = regex(/(?:\((?<=(?<![-_a-zA-Z0-9\u0080-\uffff\\])[uU][rR][lL]\()(?:[^"'()\\$]|\\[\s\S]|\$(?!\{))*\)|[^$:()\[\]{}'"\\/]|\\[\s\S]|\$(?![-_a-zA-Z\u0080-\uffff\\([{])|(?<=[-_a-zA-Z0-9\u0080-\uffff])\$(?![([{]))+/);
 
 /* CSS at-rule URL bodies stay closed to Jess value syntax. */
 const plainUrlInner = regex(/(?:[^"'()\\$ \t\n\r\f\x00-\x08\x0B\x0E-\x1F\x7F]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/);
@@ -4642,27 +4640,6 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
 
   /*
-   * ── `@supports` general-enclosed template ──────────────────────────────────
-   * The general-enclosed body is an INTERPOLATED position, and every interpolated
-   * position takes `${…}` only — `$(…)` is a value-position EXPRESSION, not
-   * interpolation, so it is rejected here, at every depth of `(…)`, `[…]` and
-   * `{…}` (ledger P16; general-enclosed content admits literal structured bytes
-   * plus the dialect's explicit interpolation syntax). A QUOTED sub-template is
-   * an ordinary Jess string, which takes `${…}` and `$(…)` exactly as `Quoted`
-   * does everywhere else in the language (P13 (b)): its body is string text, so
-   * a bracket or parenthesis inside it is text (`selector([data-state=")"])`).
-   */
-  const GeneralTemplateGroup = node<Interpolation>(
-    'GeneralTemplateGroup',
-    noTrivia(choice(
-      sequence(literal('('), g.GeneralTemplate, literal(')')),
-      sequence(literal('['), g.GeneralTemplate, literal(']')),
-      sequence(literal('{'), g.GeneralTemplate, literal('}'))
-    )),
-    children => interpolationFromTemplateChildren(children)
-  );
-
-  /*
    * A template keeps every byte (`noTrivia`), so `a ${x} b` keeps both spaces;
    * a `$( … )` hole reads the document's trivia inside its parentheses
    * (`$( 1 + 1 )`).
@@ -4692,27 +4669,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     )),
     children => interpolationFromTemplateChildren(children)
   );
-  const GeneralTemplate = node<Interpolation>(
-    'GeneralTemplate',
-    noTrivia(many(choice(
-      g.DollarBrace,
-      g.GeneralTemplateGroup,
-      g.GeneralTemplateQuoted,
-      customValueBlockCommentRun,
-      literal('/'),
-      literal(':'),
-      generalTemplateText
-    ))),
-    children => interpolationFromTemplateChildren(children)
-  );
-
   /*
-   * The template above, where a `$` that opens no `${…}` is an error at that
-   * `$` and the parse carries on (ledger P16, P45), except after the `:` of a
-   * `style()` query's feature, whose value is text at every depth, as a custom
-   * property's is: `style((--a: $x) and (--b: 1))` (ledger P38).
+   * `<general-enclosed>` content is an INTERPOLATED position, which takes `${…}`
+   * only: any other `$` that opens something is an error at that `$`, at every
+   * depth of `(…)`, `[…]` and `{…}`, and the parse carries on (ledger P16, P45),
+   * except after the `:` of a `style()` query's feature, whose value is text, as
+   * a custom property's is: `style((--a: $x) and (--b: 1))` (ledger P38). A
+   * QUOTED sub-template is an ordinary Jess string, which takes `$(…)` too
+   * (P13 (b)), and a bracket in it is text (`selector([data-state=")"])`).
    */
-  /** What a `<general-enclosed>` function in a `@media` or `@container` prelude holds, a `style()` query that is not one feature included (css's slot). */
+  /** What a `<general-enclosed>` group or function in a prelude holds, a `style()` query that is not one feature included (css's slot). */
   const EnclosedContent = node<Interpolation>(
     'EnclosedContent',
     noTrivia(many(choice(
@@ -4722,12 +4688,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         combinator: sequence(literal(':'), withCtx(state => enterStyleQuery(state, true), g.EnclosedContent))
       },
       literal(':'),
+      generalTemplateText,
       node('BareDollar', bareDollar, (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
       g.EnclosedGroup,
       g.GeneralTemplateQuoted,
       customValueBlockCommentRun,
-      literal('/'),
-      generalTemplateText
+      literal('/')
     ))),
     children => interpolationFromTemplateChildren(children)
   );
@@ -4740,12 +4706,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       noTrivia(sequence(
         g.Identifier,
         literal('('),
-        g.GeneralTemplate,
+        g.EnclosedContent,
         literal(')')
       )),
       noTrivia(sequence(
         literal('('),
-        g.GeneralTemplate,
+        g.EnclosedContent,
         literal(')')
       ))
     ),
@@ -6589,8 +6555,6 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     AtRuleStatementHeader,
     AtRuleHeader,
     SupportsAtom,
-    GeneralTemplate,
-    GeneralTemplateGroup,
     GeneralTemplateQuoted,
     Enclosed,
     SupportsNot,

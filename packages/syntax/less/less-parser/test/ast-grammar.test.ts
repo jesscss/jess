@@ -3405,7 +3405,7 @@ describe('Less AST grammar facts', () => {
               {
                 type: 'Declaration',
                 name: '<',
-                value: { type: 'Any', src: '%3c' }
+                value: { type: 'Keyword', src: '%3c' }
               }
             ]
           }

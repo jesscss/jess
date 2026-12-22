@@ -4650,9 +4650,8 @@ export function force(v: EvalValue): ValueGroup {
  * Materialize a value-literal LEAF node to a typed value node, driven by the node
  * `type` (task #44 — no side-car tag). Each typed leaf builds from its own fields
  * (`Color`/`Dimension`/`Quoted`), never re-classifying `src`; the `Any` leaf is
- * opaque bytes (ledger V3), in Less a word as any other text no quote surrounds
- * is (`U+26`), so no operation is defined on it (V36) — an eager mixin-argument
- * snapshot's typed value is read before this, from `snapshotValues`. When no evaluator is injected every
+ * opaque bytes (ledger V3) — an eager mixin-argument snapshot's typed value is
+ * read before this, from `snapshotValues`. When no evaluator is injected every
  * leaf degrades to a bare keyword of its `src` (the former `forceLiteral` no-`ev`
  * behavior).
  */
@@ -4683,7 +4682,7 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
     case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.src)) ?? makeKeyword(node.src);
     case 'Color': return colorFromSrc(node.src);
     case 'Dimension': return dimensionFromFields(node.number, node.unit, node.src);
-    case 'Any': return e.ev.sassOperands === true ? makeAny(node.src) : makeKeyword(node.src);
+    case 'Any': return makeAny(node.src);
     case 'Comment': return makeKeyword(node.text);
   }
 }
@@ -5416,13 +5415,17 @@ function evalTyped(
        *   Less computation's are, so a later operation can still cancel them;
        * - any other template (Less `@{n}px`, an interpolated custom-property
        *   value) is opaque bytes, exactly as its `.jess` spelling `~"…"` is (V3).
+       *   One that text opens (`foo-@{n}`, `U+0-@{n}`) is a word all the same,
+       *   which no operation is defined on (V36).
        */
       const first = node.parts[0];
       if (node.parts.length === 1 && first !== undefined && 'ref' in first && first.ref.type === 'Expression') {
         return mapMaybe(evalTyped(first.ref, frame, e), value =>
           first.unquote && !isValueGroupArray(value) && value.type === 'Quoted' ? makeAny(value.value) : value);
       }
-      return mapMaybe(evalInterp(node, frame, e), bytes => isLiteral(bytes) ? makeAny(bytes) : bytes);
+      return mapMaybe(evalInterp(node, frame, e), bytes => !isLiteral(bytes)
+        ? bytes
+        : first !== undefined && 'lit' in first ? keepAsWritten(makeAny(bytes)) : makeAny(bytes));
     }
     default:
       /*
@@ -6274,7 +6277,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * -webkit-focus-ring-color`) is a SIGN on that ident, not subtraction: the
        * parser splits the leading `-` off the keyword into an operator, but the
        * value is a space list whose last item is `-webkit-focus-ring-color`. Only
-       * a keyword or other unquoted text (`U+26`) reaches here glued — a glued numeric (`5px -3px`)
+       * a keyword right operand reaches here glued — a glued numeric (`5px -3px`)
        * parses as a negative Dimension in a List, never an Operation. Non-numeric
        * operands would hit `operate`'s keyword-preserve guard anyway (which has no
        * source span and always spaces the operator); emit the authored glued form
@@ -6288,7 +6291,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        */
       if ((node.operator === '-' || node.operator === '+')
         && e.ev?.sassOperands !== true
-        && (node.right.type === 'Any' || (node.right.type === 'Keyword' && namedColor(node.right.src) === undefined))
+        && node.right.type === 'Keyword'
+        && namedColor(node.right.src) === undefined
         && operationSignGlued(node)) {
         const l = evalValue(node.left, frame, e);
         const r = evalValue(node.right, frame, e);
@@ -22206,7 +22210,7 @@ function normalizeQueryPlainRun(s: string, compress = false): string {
     .replace(/\(\s+/gu, '(') // strip padding right after `(`
     .replace(/\s+\)/gu, ')') // strip padding right before `)`
     .replace(/\s*:\s*/gu, ': ') // feature colon → `name: value`
-    .replace(/\s*\/\s*/gu, ' / ') // ratio `/` → spaced (v5 operators spaced)
+    .replace(/\s*(?<!\/)\/(?!\/)\s*/gu, ' / ') // ratio `/` → spaced (v5 operators spaced); a `//` is none
     .replace(/\s*(<=|>=|<|>)\s*/gu, ' $1 ') // range comparison → spaced
     .replace(/\b(and|or|not)\s+\(/gu, '$1 ('); // `and  (` → `and (`; a glued `and(` stays
 }

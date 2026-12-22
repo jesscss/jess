@@ -60,7 +60,7 @@ describe('@jesscss/jess-parser/cst', () => {
     expect(result.unconsumedFrom).toBeNull();
     const { grammarTypes } = stats(result.tree);
     expect(grammarTypes.get('Enclosed')).toBe(1);
-    expect(grammarTypes.get('GeneralTemplateGroup')).toBe(3);
+    expect(grammarTypes.get('EnclosedGroup')).toBe(3);
     expect(grammarTypes.get('GeneralTemplateQuoted')).toBe(1);
     expect([...grammarTypes.keys()].some(type => /General(?:Quoted)?Template(?:Paren|Square|Brace|DoubleQuoted|SingleQuoted)$/.test(type))).toBe(false);
   });

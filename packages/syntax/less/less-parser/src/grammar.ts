@@ -210,7 +210,7 @@ type LessRules = {
   InterpolatedValue: Combinator<Interpolation>;
   InterpolatedProperty: Combinator<Interpolation>;
   Keyword: Combinator<ValueNode>;
-  EscapeValue: Combinator<Any>;
+  EscapeValue: Combinator<Keyword>;
   DoubledQuoteArgument: Combinator<Any>;
   FunctionArgument: Combinator<ValueSlot | LessCallArg>;
   FunctionScalarArgument: Combinator<[ValueNode, null]>;
@@ -384,7 +384,7 @@ type LessRules = {
   StyleTest: Combinator<unknown>;
   StyleFeature: Combinator<ValueNode>;
   StyleFeatureValue: Combinator<ValueNode>;
-  UnicodeRange: Combinator<Any | Interpolation>;
+  UnicodeRange: Combinator<Keyword | Interpolation>;
   MediaTest: Combinator<ValueNode>;
   SupportsTest: Combinator<ValueNode>;
   SupportsDeclaration: Combinator<ValueNode>;
@@ -1916,12 +1916,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const EscapeValue = node(
     'EscapeValue',
     regex(/(?:\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/),
-    children => any(requireToken(children[0]).value)
+    children => keyword(requireToken(children[0]).value)
   );
   const PercentEscape = node(
     'PercentEscape',
     g.PercentEscapeToken,
-    children => any(requireToken(children[0]).value)
+    children => keyword(requireToken(children[0]).value)
   );
   // Unknown at-rule functions are intentionally permissive.  This legacy Less
   // argument spelling is one opaque grammar fact—not two quoted strings around
@@ -2495,7 +2495,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         many(g.interpolatedValueTail)
       ))
     )),
-    children => children.length === 1 ? any(requireToken(children[0]).value) : interpolation(interpolationPartsFrom(children, true))
+    children => children.length === 1 ? keyword(requireToken(children[0]).value) : interpolation(interpolationPartsFrom(children, true))
   );
   const calcValueWithoutBacktick = choice(
     g.MixinReference,

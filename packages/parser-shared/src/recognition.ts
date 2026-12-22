@@ -103,13 +103,12 @@ const hexColor = regex(/#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-f
  * @see https://drafts.csswg.org/css-syntax/#urange-syntax
  * Without this fact a dialect re-reads `+0`/`-7F` as signed numbers and turns
  * valid CSS into arithmetic or a space list, silently emitting `U + 0 - 7F`.
- * Name code points, a `.5` and a `%` glued to the range are no CSS value, so
- * they stay one piece of text with it (`U+26px`, `U+26.1`, `U+26-U+27`), a `-`
- * only before a name and a `%` only before a name or the value's end. It never
- * ends inside a name or before a `(`: `u+calc(1px)` and `U+26x(1)` hold no range.
+ * What is glued to it is one piece of text with it (`U+26px`, `U+26.1`), a `-`
+ * or `%` only before a name or the value's end. A letter that opens a function
+ * is no range (`u+calc(1px)`).
  * Recognition only: dialect reductions own the verbatim value node.
  */
-const unicodeRange = regex(/[Uu]\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?(?:%?(?:[Uu]\+[0-9A-Fa-f?]{1,6}|[Uu](?!\+)|[_a-tv-zA-TV-Z0-9\u0080-\uffff]|\\[^\n\r\f])|-(?=[-_a-zA-Z0-9\u0080-\uffff\\])|\.[0-9])*(?:%(?![^;,)\]}!])|(?![_a-zA-Z0-9\u0080-\uffff\\(])(?!-(?:[-_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f])))/);
+const unicodeRange = regex(/[uU]\+(?![a-fA-F][-_a-zA-Z0-9\u0080-\uffff\\]*\()[0-9a-fA-F?](?:[uU]\+[0-9a-fA-F?]|[?_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f]|\.[0-9]|[-%](?![^-_a-zA-Z0-9\u0080-\uffff\\;,)\]}!]))*/);
 
 /*
  * CSS at-keywords are ASCII-case-insensitive. Dialect reductions own the
