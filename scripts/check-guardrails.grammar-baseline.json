@@ -1204,9 +1204,10 @@
       "line": 527,
       "const": "customOuterContent",
       "construct": "regex(/(?:(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*important(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*[;}])(?:\\\\[^\\n\\r\\f]|[ \\t\\n\\r\\f]+(?=[^ …",
-      "resolved": "7333bbfbee6279ed",
+      "resolved": "55cba447498f3bb0",
       "why": "its lookaround `(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\s)*important(?:[ \\t\\n\\r\\f]|\\s)*[;}])` reads past the token it consumes",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further."
     },
     {
       "rule": "lookahead",
@@ -1214,9 +1215,10 @@
       "line": 574,
       "const": "lessCustomOuterContent",
       "construct": "regex(/(?:(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*important(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*[;}])(?:\\\\[^\\n]|[ \\t\\n\\r\\f]+(?=[^ \\t\\n…",
-      "resolved": "cd349de59a51bb64",
+      "resolved": "63400a134ae98d15",
       "why": "its lookaround `(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\s)*important(?:[ \\t\\n\\r\\f]|\\s)*[;}])` reads past the token it consumes",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further."
     },
     {
       "rule": "lookahead",
@@ -1224,9 +1226,10 @@
       "line": 575,
       "const": "lessCustomInnerContent",
       "construct": "regex(/(?:\\\\[^\\n]|(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\])*\\})(?!@[-_a-zA-Z0-9\\u0080-\\uffff]+)[^(){}[\\…",
-      "resolved": "4e8521a6c4b451a8",
+      "resolved": "28c4b6502152aee7",
       "why": "its lookaround `(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\])*\\})` reads past the token it consumes",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further."
     },
     {
       "rule": "lookahead",
@@ -1234,9 +1237,10 @@
       "line": 3547,
       "const": "queryComparedHead",
       "construct": "queryFeatureOpenerHead",
-      "resolved": "4b6774985803593c",
+      "resolved": "2c8e5a9c0338b4c1",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     },
     {
       "rule": "lookahead",
@@ -1244,9 +1248,10 @@
       "line": 3741,
       "const": "queryFeatureOpener",
       "construct": "queryFeatureOpenerHead",
-      "resolved": "4b6774985803593c",
+      "resolved": "2c8e5a9c0338b4c1",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     },
     {
       "rule": "lookahead",
@@ -1254,9 +1259,10 @@
       "line": 3837,
       "const": "mediaFeatureOpener",
       "construct": "queryFeatureOpenerHead",
-      "resolved": "4b6774985803593c",
+      "resolved": "2c8e5a9c0338b4c1",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     },
     {
       "rule": "lookahead",
@@ -1264,10 +1270,10 @@
       "line": 4637,
       "const": "styleQueryContents",
       "construct": "ifTestHead",
-      "resolved": "d131450619535ccf",
+      "resolved": "15e93f31e8b43233",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     },
     {
       "rule": "lookahead",
@@ -1275,10 +1281,10 @@
       "line": 4759,
       "const": "supportsTestOperand",
       "construct": "ifTestHead",
-      "resolved": "d131450619535ccf",
+      "resolved": "15e93f31e8b43233",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     },
     {
       "rule": "lookahead",
@@ -1286,10 +1292,10 @@
       "line": 4791,
       "const": "supportsTestContents",
       "construct": "ifTestHead",
-      "resolved": "d131450619535ccf",
+      "resolved": "15e93f31e8b43233",
       "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
     }
   ],
   "undocumentedRules": {
