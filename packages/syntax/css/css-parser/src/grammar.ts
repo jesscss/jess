@@ -41,6 +41,7 @@ import {
   queryFeatureContents,
   enclosedCall,
   styleFeature,
+  styleQueryCall,
   supportsDeclaration,
   queryValueRatio,
   color,
@@ -147,6 +148,7 @@ type GrammarRuleName =
   | 'ContainerPrelude'
   | 'ContainerQueryAtom'
   | 'ContainerStyleQuery'
+  | 'ContainerQueryFunction'
   | 'ContainerQueryClause'
   | 'ContainerQueryCondition'
   | 'ContainerQueryInParens'
@@ -248,7 +250,6 @@ type GrammarRuleName =
   | 'ForgivingSelectorList'
   | 'QueryClause'
   | 'QueryFeature'
-  | 'QueryFunction'
   | 'RoutedQueryFunction'
   | 'QueryPrelude'
   | 'Quoted'
@@ -357,6 +358,9 @@ type GrammarRuleName =
   | 'MediaTestBody'
   | 'StyleTestBody'
   | 'StyleFeature'
+  | 'StyleFeatureValue'
+  | 'StyleQueryBody'
+  | 'StyleQueryRest'
   | 'StyleInParens'
   | 'StyleCondition'
   | 'RoutedCustomPropertyValue'
@@ -4045,12 +4049,10 @@ const cssFactory = (g: GrammarSelf) => {
   )));
 
   /*
-   * A generic query function keeps its component payload opaque, but both the
-   * direct `QueryFunction` entry and the identifier/function dispatch consume
-   * the same CSS-owned tail. Only the opener differs: `routed()` preserves the
-   * token already consumed by the dispatch route. The routed one is a named
-   * slot: Less reads its payload as `Enclosed` content, so a `@{…}` in a media
-   * type function (`foo(bar @{x})`) interpolates.
+   * A generic query function keeps its component payload opaque. Every function
+   * in a query prelude is read by a dispatch on its opener, which `routed()`
+   * hands to this node. It is a named slot: Less reads its payload as `Enclosed`
+   * content, so a `@{…}` in a media type function (`foo(bar @{x})`) interpolates.
    */
   const queryFunctionTail = sequence(
     scanTo(
@@ -4077,6 +4079,72 @@ const cssFactory = (g: GrammarSelf) => {
       state
     )
   );
+
+  /**
+   * The value of a style query's `<style-feature>` (css-conditional-5 §3), after
+   * its `:`: a `<declaration-value>` read to the query's own `)` over balanced
+   * groups, strings and comments, never computed, as a `--x:` declaration's
+   * value is (ledger P2). A comment is value text (ledger F12). A dialect whose
+   * custom-property value holds interpolation binds its own.
+   */
+  const StyleFeatureValue = node(
+    'CustomValue',
+    parser(
+      { trivia: commentTrivia, rootCapture: 'opaque' },
+      scanTo(
+        literal(')'),
+        { skip: [balancedParens, balancedBrackets, balancedBraces] }
+      )
+    ),
+    children => any(children.length === 0 ? '' : tokenText(children[0]))
+  );
+
+  /**
+   * What a `style()` query in a prelude holds when it is not one
+   * `<style-feature>`: `<general-enclosed>` content, written as authored. A
+   * dialect whose general-enclosed content is a rule of its own binds it.
+   */
+  const StyleQueryRest = g.EnclosedContent;
+
+  /**
+   * The contents of a `style()` query in an at-rule prelude and its `)`
+   * (css-conditional-5 §3). The feature's name is read once and the token after
+   * it decides: `:` makes the contents one `<style-feature>` with its value, and
+   * anything else (a condition, a range, a name alone) is the general rest that
+   * follows it. No comment is skipped here, so none is dropped: one before the
+   * name or the `:` is general content.
+   */
+  const StyleQueryBody = noTrivia(sequence(
+    optional(whitespaceRun),
+    choice(
+      sequence(
+        g.IdentToken,
+        optional(whitespaceRun),
+        choice(
+          parser(
+            { trivia: customValueGapTrivia },
+            sequence(
+              literal(':'),
+              g.StyleFeatureValue
+            )
+          ),
+          g.StyleQueryRest
+        )
+      ),
+      g.StyleQueryRest
+    ),
+    literal(')')
+  ));
+
+  /** `style(` and its body in a prelude, the opener owned through `routed()`. */
+  const RoutedStyleQuery = node(
+    'QueryFunction',
+    noTrivia(sequence(
+      routed(),
+      g.StyleQueryBody
+    )),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => styleQueryCall(children, span, state)
+  );
   const RoutedQueryNonOnlyKeyword = node(
     'QueryNonOnlyKeyword',
     routed(),
@@ -4084,11 +4152,19 @@ const cssFactory = (g: GrammarSelf) => {
   );
   const queryIdentOrFunctionTerm = dispatch(
     queryIdentOrFunction,
+    cssCase('style(', RoutedStyleQuery),
     when(
       endsWith('('),
       g.RoutedQueryFunction
     ),
     otherwise(RoutedQueryNonOnlyKeyword)
+  );
+
+  /** A function a container query's operand opens on: a `style()` query, or a function-form `<general-enclosed>`. */
+  const ContainerQueryFunction = dispatch(
+    queryFunctionOpen,
+    cssCase('style(', RoutedStyleQuery),
+    otherwise(g.RoutedQueryFunction)
   );
   const QueryTerm = node(
     'QueryTerm',
@@ -4198,12 +4274,16 @@ const cssFactory = (g: GrammarSelf) => {
     )
   );
 
-  /*
-   * The container atom's function leaf: a `style()` query (css-contain-3 §6.1)
-   * or any other `<general-enclosed>`, which is how css reads it. Named so a
-   * dialect can bind its own style query.
+  /**
+   * The container atom's leaf that is neither a condition group nor a size
+   * feature: a `style()` query (css-contain-3 §6.1), or a `<general-enclosed>`
+   * in parens, which opens on `(`. Named so a dialect can add its own query
+   * functions.
    */
-  const ContainerStyleQuery = g.Enclosed;
+  const ContainerStyleQuery = choice(
+    g.ContainerQueryFunction,
+    g.Enclosed
+  );
 
   /*
    * A `<query-in-parens>` group: `( <container-query> )` (css-contain-3 §3,
@@ -4211,10 +4291,7 @@ const cssFactory = (g: GrammarSelf) => {
    * and style features nest inside — `((width > 1px) and (height > 1px))` and
    * `(style(--x: 1))`. This is the container analogue of `SupportsInParens` /
    * `SupportsCondition` above, and is built on the SAME three atoms (a nested
-   * group, a size feature, a general-enclosed function) so a grouped
-   * `style(...)` reads through `Enclosed`'s balanced content model rather than
-   * the opaque `QueryFunction` scan, which — like the media prelude — cannot be
-   * nested inside another paren. The result wraps in the same `block(...)` a
+   * group, a size feature, a function). The result wraps in the same `block(...)` a
    * size-feature paren produces, matching what SCSS's `QueryInParens` emits.
    * It is a deliberate sibling of `SupportsCondition`, not a factoring of it:
    * the two share the `not`/`and`/`or`-in-parens skeleton but their atom sets
@@ -4225,9 +4302,8 @@ const cssFactory = (g: GrammarSelf) => {
    * Tried FIRST in `ContainerQueryClause` below: its `( <condition> )` opens on
    * a paren whose interior is a nested group, a feature or an enclosed function,
    * none of which a bare `(width > 1px)` feature or a `style(...)` header matches,
-   * so those fall straight through to `QueryFeature` / `QueryFunction` and keep
-   * their shapes (the bare `style(...)` header stays a `QueryFunction`). Leading
-   * with the group also keeps `QueryFeature`'s value arm from speculatively
+   * so those fall straight through to `QueryFeature` / `ContainerQueryFunction`.
+   * Leading with the group also keeps `QueryFeature`'s value arm from speculatively
    * reading a nested `fn(a: b)` as a component value and recording a stray error.
    */
   const ContainerQueryAtom = node(
@@ -4288,7 +4364,7 @@ const cssFactory = (g: GrammarSelf) => {
       choice(
         g.ContainerQueryInParens,
         g.QueryFeature,
-        g.QueryFunction
+        g.ContainerQueryFunction
       ),
       many(choice(
         g.QueryTerm,
@@ -4412,21 +4488,6 @@ const cssFactory = (g: GrammarSelf) => {
       ))
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(enclosedCall(children), span, state)
-  );
-  const QueryFunction = node(
-    'QueryFunction',
-    sequence(
-      queryFunctionOpen,
-      queryFunctionTail
-    ),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(
-      funcCall(
-        functionOpenName(children[0]!),
-        [any(children.length > 2 ? tokenText(children[1]!) : '')]
-      ),
-      span,
-      state
-    )
   );
 
   /*
@@ -4576,32 +4637,17 @@ const cssFactory = (g: GrammarSelf) => {
     children => ifTestCall(children)
   );
 
-  /*
-   * A style query's `<style-feature>` value (css-conditional-5 §3): the custom
-   * property's value, read to the style query's own `)` over balanced groups
-   * and strings and never computed, as a `--x:` declaration's value is. A
-   * dialect with its own custom-property value binds its own `StyleFeature`.
-   */
-  const StyleFeatureValue = node(
-    'CustomValue',
-    parser(
-      { trivia: whitespace, rootCapture: 'opaque' },
-      scanTo(
-        literal(')'),
-        { skip: [balancedParens, balancedBrackets, balancedBraces] }
-      )
-    ),
-    children => any(children.length === 0 ? '' : tokenText(children[0]))
-  );
-
   /* A `<style-feature>`: a custom property, alone or with `:` and its value. */
   const StyleFeature = node(
     'StyleFeature',
     sequence(
       g.RoutedCustomPropertyValue,
-      optional(sequence(
-        literal(':'),
-        StyleFeatureValue
+      optional(parser(
+        { trivia: customValueGapTrivia },
+        sequence(
+          literal(':'),
+          g.StyleFeatureValue
+        )
       ))
     ),
     children => styleFeature(children)
@@ -5568,11 +5614,11 @@ const cssFactory = (g: GrammarSelf) => {
     ContainerQueryClause,
     ContainerQueryAtom,
     ContainerStyleQuery,
+    ContainerQueryFunction,
     ContainerQueryCondition,
     ContainerQueryInParens,
     ContainerQueryPrelude,
     ContainerPrelude,
-    QueryFunction,
     Enclosed,
     EnclosedContent,
     EnclosedGroup,
@@ -5610,6 +5656,9 @@ const cssFactory = (g: GrammarSelf) => {
     MediaTestBody,
     StyleTestBody,
     StyleFeature,
+    StyleFeatureValue,
+    StyleQueryBody,
+    StyleQueryRest,
     StyleInParens,
     StyleCondition,
     RoutedCustomPropertyValue,

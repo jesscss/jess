@@ -1114,9 +1114,13 @@ describe('CSS canonical-AST grammar', () => {
     /*
      * A container or supports condition keeps its own owner for a nested group:
      * the media condition does not take `(not (style(…)))` from
-     * `ContainerQueryInParens`, whose atoms read `style()` as general-enclosed.
+     * `ContainerQueryInParens`, whose atoms read `style()` as a style feature.
      */
-    const styleQuery = paren({ type: 'FunctionCall', name: 'style', args: [{ value: { type: 'Interpolation', parts: [{ lit: '--x: 1' }] } }] });
+    const styleQuery = paren({
+      type: 'FunctionCall',
+      name: 'style',
+      args: [{ value: { type: 'Operation', operator: ':', left: kw('--x'), right: { type: 'Any', src: '1' } } }]
+    });
     expect(preludeOf('@container (width > 1px) and (not (style(--x: 1))) { a { b: c } }')).toMatchObject({
       type: 'Sequence',
       parts: [{ type: 'Block' }, kw('and'), paren({ type: 'Sequence', parts: [kw('not'), styleQuery] })]
@@ -1303,7 +1307,11 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Sequence',
         parts: [
           { type: 'Keyword', src: 'sidebar' },
-          { type: 'FunctionCall', name: 'style', args: [{ value: { type: 'Any', src: '--theme: dark' } }] },
+          {
+            type: 'FunctionCall',
+            name: 'style',
+            args: [{ value: { type: 'Operation', operator: ':', left: { type: 'Keyword', src: '--theme' }, right: { type: 'Any', src: 'dark' } } }]
+          },
           { type: 'Keyword', src: 'and' },
           { type: 'FunctionCall', name: 'scroll-state', args: [{ value: { type: 'Any', src: 'stuck: block-start' } }] }
         ]
