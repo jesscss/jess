@@ -21,8 +21,22 @@ import type { Combinator } from 'parseman';
 import { cssSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import {
+  atRuleBlockFrom,
+  rulesetBlockFrom,
+  statementBlockFrom,
+  atRuleStatementFrom,
+  commaValues,
+  joinedAny,
+  openedCall,
+  preludeAny,
+  pseudoArgumentValue,
+  selectorListFrom,
+  spacedValues,
+  tokenAny,
+  tokenKeyword,
+  urlFrom,
+  valueSlots,
   any,
-  atRuleBlock,
   atRuleStatement,
   attributeSelectorFrom,
   authoredSource,
@@ -37,9 +51,10 @@ import {
   charsetPreludeFrom,
   queryConditionChain,
   queryFeatureBlock,
-  generalEnclosedGroup,
   queryFeatureContents,
   enclosedCall,
+  enclosedContentText,
+  queryFunctionCall, unicodeRangeText,
   styleFeature,
   supportsDeclaration,
   queryValueRatio,
@@ -56,11 +71,10 @@ import {
   funcCall,
   functionOpenName,
   importPrelude,
-  interpolation,
+  interpolationFromTemplateChildren,
   isAtRuleBlock,
   isDeclaration,
   isImportTarget,
-  isInterpolation,
   isKeyword,
   isNodeType,
   isSelectorBranch,
@@ -70,7 +84,6 @@ import {
   forgivingSelectorList,
   forgivingSelectorRest,
   isAnPlusB,
-  isNthArgument,
   isSelectorList,
   languageRangeList,
   nthArgument,
@@ -82,7 +95,6 @@ import {
   keyword,
   list,
   unknownAtRuleBlock,
-  optionalValue,
   parenGroupBlock,
   quoted,
   relativeSelector,
@@ -90,10 +102,8 @@ import {
   RulePreludeRest as RulePreludeRestNode,
   rulesetStatements,
   selectorArgumentText,
-  selectorBranches,
   selectorBranchOf,
   selectorTermFromTokens,
-  selist,
   semanticTextWithTriviaGaps,
   semicolonGroupedCall,
   simpleSelector,
@@ -147,6 +157,7 @@ type GrammarRuleName =
   | 'ContainerPrelude'
   | 'ContainerQueryAtom'
   | 'ContainerStyleQuery'
+  | 'ContainerQueryFunction'
   | 'ContainerQueryClause'
   | 'ContainerQueryCondition'
   | 'ContainerQueryInParens'
@@ -248,7 +259,6 @@ type GrammarRuleName =
   | 'ForgivingSelectorList'
   | 'QueryClause'
   | 'QueryFeature'
-  | 'QueryFunction'
   | 'RoutedQueryFunction'
   | 'QueryPrelude'
   | 'Quoted'
@@ -270,6 +280,7 @@ type GrammarRuleName =
   | 'TypedNthPseudoArgument'
   | 'TypedOfTypePseudoArgument'
   | 'UnicodeRange'
+  | 'UnicodeRangeGroup'
   | 'Url'
   | 'Value'
   | 'ValueList'
@@ -357,6 +368,8 @@ type GrammarRuleName =
   | 'MediaTestBody'
   | 'StyleTestBody'
   | 'StyleFeature'
+  | 'StyleQueryContent'
+  | 'StyleFeatureValue'
   | 'StyleInParens'
   | 'StyleCondition'
   | 'RoutedCustomPropertyValue'
@@ -393,6 +406,32 @@ type GrammarSelf = {
  */
 export const CHARSET_PRELUDE_EXPECTED = '@charset quoted string';
 
+/*
+ * Punctuation, one const each: a grammar table stores a combinator once per
+ * object. The brackets and separators every value reads stay inline, because a
+ * shared one costs a call in the precompiled CSS parser (3% per parse).
+ */
+const openBracket = literal('[');
+const closeBracket = literal(']');
+const doubleQuote = literal('"');
+const singleQuote = literal('\'');
+const hyphen = literal('-');
+const plus = literal('+');
+const asterisk = literal('*');
+const slash = literal('/');
+const equals = literal('=');
+const openAngle = literal('<');
+const greaterThan = literal('>');
+const pipe = literal('|');
+const tilde = literal('~');
+const caret = literal('^');
+const questionMark = literal('?');
+const dollar = literal('$');
+const percent = literal('%');
+const ampersand = literal('&');
+const dot = literal('.');
+const bang = literal('!');
+
 const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
 
 /*
@@ -400,6 +439,7 @@ const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
  * comment gaps the renderer replays, the way the other three dialects do.
  */
 const whitespaceRun = regex(/[ \t\n\r\f]+/);
+
 const whitespace = classifiedTrivia({
   whitespace: whitespaceRun,
   blockComment
@@ -521,23 +561,23 @@ const customEscape = regex(/\\[^\n\r\f]/);
  */
 const punctuationValueCharacter = choice(
   customEscape,
-  literal('+'),
-  literal('-'),
-  literal('*'),
-  literal('/'),
-  literal('='),
-  literal('<'),
-  literal('>'),
-  literal('|'),
-  literal('~'),
-  literal('^'),
-  literal('?'),
-  literal('$'),
+  plus,
+  hyphen,
+  asterisk,
+  slash,
+  equals,
+  openAngle,
+  greaterThan,
+  pipe,
+  tilde,
+  caret,
+  questionMark,
+  dollar,
   literal('@'),
-  literal('%'),
-  literal('&'),
+  percent,
+  ampersand,
   literal(':'),
-  literal('.')
+  dot
 );
 
 /*
@@ -564,8 +604,8 @@ const punctuationValueCharacter = choice(
  */
 const valueSlashBoundary = noTrivia(sequence(
   optional(cssValueTrivia),
-  literal('/'),
-  not(literal('*')),
+  slash,
+  not(asterisk),
   optional(cssValueTrivia)
 ));
 
@@ -591,25 +631,24 @@ const valueSlashBoundary = noTrivia(sequence(
  */
 const nonSlashPunctuationValueStart = choice(
   customEscape,
-  literal('+'),
-  literal('-'),
-  literal('*'),
-  literal('='),
-  literal('<'),
-  literal('>'),
-  literal('|'),
-  literal('~'),
-  literal('^'),
-  literal('?'),
-  literal('$'),
+  plus,
+  hyphen,
+  asterisk,
+  equals,
+  openAngle,
+  greaterThan,
+  pipe,
+  tilde,
+  caret,
+  questionMark,
+  dollar,
   regex(/@(?!-?(?:[-_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f])))/),
-  literal('%'),
-  literal('&'),
+  percent,
+  ampersand,
   literal(':'),
-  literal('.')
+  dot
 );
 
-const importTailWhitespace = regex(/[ \t\n\r\f]+/);
 const importTailText = regex(/[^()[\]"'\/; \t\n\r\f]+/);
 
 /*
@@ -684,14 +723,14 @@ const dimensionUnit = regex(/-?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF
 const customDoubleQuotedText = regex(/(?:[^"\\]|\\[\s\S])*/);
 const customSingleQuotedText = regex(/(?:[^'\\]|\\[\s\S])*/);
 const customDoubleQuoted = sequence(
-  literal('"'),
+  doubleQuote,
   customDoubleQuotedText,
-  literal('"')
+  doubleQuote
 );
 const customSingleQuoted = sequence(
-  literal('\''),
+  singleQuote,
   customSingleQuotedText,
-  literal('\'')
+  singleQuote
 );
 
 /*
@@ -825,15 +864,15 @@ const importTailGroup = sequence(
   )
 );
 const importTailSquareGroup = sequence(
-  literal('['),
+  openBracket,
   scanTo(
-    literal(']'),
+    closeBracket,
     {
       skip: [balancedBrackets]
     }
   ),
   expect(
-    literal(']'),
+    closeBracket,
     ']'
   )
 );
@@ -1134,7 +1173,7 @@ const cssFactory = (g: GrammarSelf) => {
     'NamespaceTypeSelector',
     noTrivia(sequence(
       g.AttributeNamespace,
-      choice(g.Identifier, literal('*'))
+      choice(g.Identifier, asterisk)
     )),
     children => simpleSelector(children.map(tokenText).join(''))
   );
@@ -1153,7 +1192,7 @@ const cssFactory = (g: GrammarSelf) => {
   const AttributeSelector = node(
     'AttributeSelector',
     sequence(
-      literal('['),
+      openBracket,
       optional(g.AttributeNamespace),
       g.Identifier,
       optional(sequence(
@@ -1161,7 +1200,7 @@ const cssFactory = (g: GrammarSelf) => {
         g.AttributeValue,
         optional(g.AttributeModifier)
       )),
-      literal(']')
+      closeBracket
     ),
     (children, _fields, _span, _rawChildren, triviaLog) => attributeSelectorFrom(children, triviaLog)
   );
@@ -1188,7 +1227,7 @@ const cssFactory = (g: GrammarSelf) => {
      */
     choice(
       sequence(
-        literal('-'),
+        hyphen,
         g.PseudoSelectorCloseAhead
       ),
       noTrivia(sequence(
@@ -1197,13 +1236,13 @@ const cssFactory = (g: GrammarSelf) => {
          * The shared gate owns the full prefix before this branch can consume
          * the dash and bypass the ordinary raw-argument guard below. */
         not(g.MalformedPseudoSelectorNumericArgument),
-        literal('-'),
-        regex(/[ \t\n\r\f]+/),
+        hyphen,
+        whitespaceRun,
         g.pseudoArgumentContent
       )),
       noTrivia(sequence(
-        literal('-'),
-        literal('-'),
+        hyphen,
+        hyphen,
         g.pseudoArgumentContent
       ))
     ),
@@ -1264,21 +1303,22 @@ const cssFactory = (g: GrammarSelf) => {
     )),
     children => nthArgument(children.find(isAnPlusB)!)
   );
+  const selectorListArgument = parser(
+    { trivia: interstitialTrivia },
+    g.SelectorList
+  );
   const PseudoArgument = node(
     'PseudoArgument',
     choice(
       g.LeadingDashRawPseudoArgument,
       g.TypedNthPseudoArgument,
-      parser(
-        { trivia: interstitialTrivia },
-        g.SelectorList
-      ),
+      selectorListArgument,
       sequence(
         not(g.MalformedPseudoSelectorNumericArgument),
         g.pseudoArgumentContent
       )
     ),
-    children => isNthArgument(children[0]) ? children[0] : selectorArgumentText(children[0])
+    children => pseudoArgumentValue(children)
   );
 
   /*
@@ -1306,10 +1346,7 @@ const cssFactory = (g: GrammarSelf) => {
           )
         )),
         choice(
-          parser(
-            { trivia: interstitialTrivia },
-            g.SelectorList
-          ),
+          selectorListArgument,
           sequence(
             not(g.MalformedPseudoSelectorNumericArgument),
             g.pseudoArgumentContent
@@ -1317,8 +1354,10 @@ const cssFactory = (g: GrammarSelf) => {
         )
       )
     ),
-    children => isNthArgument(children[0]) ? children[0] : selectorArgumentText(children[0])
+    children => pseudoArgumentValue(children)
   );
+
+  const plainIdentifier = token(genericIdentifier);
 
   /*
    * `:lang( <ident> | <string> # )` (Selectors-4 §7.2). The argument is
@@ -1337,11 +1376,11 @@ const cssFactory = (g: GrammarSelf) => {
         { trivia: whitespace },
         oneOrMoreSep(
           sequence(
-            not(literal('~')),
+            not(tilde),
             field(
               'range',
               choice(
-                token(genericIdentifier),
+                plainIdentifier,
                 g.Quoted
               )
             )
@@ -1364,7 +1403,7 @@ const cssFactory = (g: GrammarSelf) => {
       optional(cssValueTrivia),
       field(
         'direction',
-        token(genericIdentifier)
+        plainIdentifier
       ),
       optional(cssValueTrivia)
     )),
@@ -1411,6 +1450,11 @@ const cssFactory = (g: GrammarSelf) => {
     }
   );
 
+  const relativeSelectors = oneOrMoreSep(
+    g.RelativeSelector,
+    literal(',')
+  );
+
   /*
    * The selector-argument pseudos (`:not`/`:has`/`:matches`, and the
    * shadow-tree `:host()`/`:host-context()`/`::slotted()`, whose argument is a
@@ -1424,11 +1468,8 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const SelectorOnlyPseudoArgument = node(
     'SelectorOnlyPseudoArgument',
-    oneOrMoreSep(
-      g.RelativeSelector,
-      literal(',')
-    ),
-    children => selist(...selectorBranches(children))
+    relativeSelectors,
+    children => selectorListFrom(children)
   );
 
   /*
@@ -1603,7 +1644,7 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const NestingSelector = node(
     'SimpleSelector',
-    literal('&'),
+    ampersand,
     () => simpleSelector('&')
   );
 
@@ -1658,6 +1699,11 @@ const cssFactory = (g: GrammarSelf) => {
     children => selectorBranchOf(complexSegments(children))
   );
 
+  const complexSelectors = oneOrMoreSep(
+    g.ComplexSelector,
+    literal(',')
+  );
+
   /*
    * A ruleset's selector list carries the STATEMENT's start offset: the
    * renderer reads `sourceStartOf(node.selector)` for a `Ruleset`, because a
@@ -1671,19 +1717,13 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const SelectorList = node(
     'SelectorList',
-    oneOrMoreSep(
-      g.ComplexSelector,
-      literal(',')
-    ),
-    (children, _fields, span) => withSourceSpan(selist(...selectorBranches(children)), span)
+    complexSelectors,
+    (children, _fields, span) => withSourceSpan(selectorListFrom(children), span)
   );
   const TopLevelSelectorList = node(
     'TopLevelSelectorList',
-    oneOrMoreSep(
-      g.ComplexSelector,
-      literal(',')
-    ),
-    (children, _fields, span) => withSourceSpan(selist(...selectorBranches(children)), span)
+    complexSelectors,
+    (children, _fields, span) => withSourceSpan(selectorListFrom(children), span)
   );
 
   /*
@@ -1702,11 +1742,8 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const NestedSelectorList = node(
     'SelectorList',
-    oneOrMoreSep(
-      g.RelativeSelector,
-      literal(',')
-    ),
-    (children, _fields, span) => withSourceSpan(selist(...selectorBranches(children)), span)
+    relativeSelectors,
+    (children, _fields, span) => withSourceSpan(selectorListFrom(children), span)
   );
   const Property = node(
     'Property',
@@ -1732,7 +1769,7 @@ const cssFactory = (g: GrammarSelf) => {
   const Keyword = node(
     'Keyword',
     g.Identifier,
-    children => keyword(tokenText(children[0]))
+    children => tokenKeyword(children)
   );
 
   /*
@@ -1744,7 +1781,7 @@ const cssFactory = (g: GrammarSelf) => {
   const CustomPropertyValue = node(
     'CustomPropertyValue',
     g.CustomPropertyName,
-    children => keyword(tokenText(children[0]))
+    children => tokenKeyword(children)
   );
 
   /* The name a `var()` reads: CSS's `<custom-property-name>`, as its value leaf. */
@@ -1762,15 +1799,28 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const UnicodeRange = node(
     'UnicodeRange',
-    g.UnicodeRangeToken,
-    children => any(tokenText(children[0]))
+    noTrivia(sequence(g.UnicodeRangeToken, optional(g.UnicodeRangeGroup))),
+    children => unicodeRangeText(children)
+  );
+
+  const enclosedParens = noTrivia(sequence(
+    literal('('),
+    g.EnclosedContent,
+    literal(')')
+  ));
+
+  /** The group glued to a `<urange>` (`U+26-g(x)`), as written; a slot for a dialect whose group holds a value. */
+  const UnicodeRangeGroup = node(
+    'UnicodeRangeGroup',
+    enclosedParens,
+    children => interpolationFromTemplateChildren(children)
   );
 
   /* The same `<urange>` node, owning the token a dispatch read. */
   const RoutedUnicodeRange = node(
     'UnicodeRange',
-    routed(),
-    children => any(tokenText(children[0]))
+    noTrivia(sequence(routed(), optional(g.UnicodeRangeGroup))),
+    children => unicodeRangeText(children)
   );
 
   /*
@@ -1787,7 +1837,7 @@ const cssFactory = (g: GrammarSelf) => {
    * `node()`. `noTrivia` enforces the "immediately followed by" of the spec, so
    * `50 %` is not a percentage.
    */
-  const Percentage = token(noTrivia(sequence(numberValue, literal('%'))));
+  const Percentage = token(noTrivia(sequence(numberValue, percent)));
   const Dimension = node(
     'Dimension',
     noTrivia(sequence(
@@ -1813,14 +1863,14 @@ const cssFactory = (g: GrammarSelf) => {
     'Quoted',
     choice(
       noTrivia(sequence(
-        literal('"'),
+        doubleQuote,
         g.DoubleQuotedText,
-        literal('"')
+        doubleQuote
       )),
       noTrivia(sequence(
-        literal('\''),
+        singleQuote,
         g.SingleQuotedText,
-        literal('\'')
+        singleQuote
       ))
     ),
     (children) => {
@@ -1832,27 +1882,22 @@ const cssFactory = (g: GrammarSelf) => {
   const UrlUnquoted = node(
     'UrlUnquoted',
     g.UrlInner,
-    children => any(tokenText(children[0]!))
+    children => tokenAny(children)
   );
+
   const Url = node(
     'Url',
     sequence(
       urlOpen,
-      optional(regex(/[ \t\n\r\f]+/)),
-      optional(choice(
-        g.Quoted,
-        UrlUnquoted
-      )),
-      optional(regex(/[ \t\n\r\f]+/)),
+      optional(whitespaceRun),
+      optional(choice(g.Quoted, UrlUnquoted)),
+      optional(whitespaceRun),
       expect(
         literal(')'),
         ')'
       )
     ),
-    (children) => {
-      const body = children.find(isValue);
-      return url(body ?? any(''));
-    }
+    children => urlFrom(children)
   );
 
   /*
@@ -1881,7 +1926,7 @@ const cssFactory = (g: GrammarSelf) => {
   const VarFallbackPunctuation = node(
     'VarFallbackPunctuation',
     oneOrMore(punctuationValueCharacter),
-    children => any(children.map(tokenText).join(''))
+    children => joinedAny(children)
   );
 
   /*
@@ -1893,7 +1938,7 @@ const cssFactory = (g: GrammarSelf) => {
    * the shared `balancedBrackets`/`balancedBraces` combinators.
    */
   const varFallbackBracketCrossParen = sequence(
-    literal('['),
+    openBracket,
     scanTo(
       literal('('),
       { skip: [balancedBrackets] }
@@ -1902,14 +1947,14 @@ const cssFactory = (g: GrammarSelf) => {
     scanTo(
       choice(
         literal(')'),
-        literal(']')
+        closeBracket
       ),
       { skip: [balancedBrackets] }
     ),
-    literal(']')
+    closeBracket
   );
   const varFallbackBracketCrossBrace = sequence(
-    literal('['),
+    openBracket,
     scanTo(
       literal('{'),
       { skip: [balancedBrackets] }
@@ -1918,11 +1963,11 @@ const cssFactory = (g: GrammarSelf) => {
     scanTo(
       choice(
         literal('}'),
-        literal(']')
+        closeBracket
       ),
       { skip: [balancedBrackets] }
     ),
-    literal(']')
+    closeBracket
   );
   const varFallbackBraceCrossParen = sequence(
     literal('{'),
@@ -1943,13 +1988,13 @@ const cssFactory = (g: GrammarSelf) => {
   const varFallbackBraceCrossBracket = sequence(
     literal('{'),
     scanTo(
-      literal('['),
+      openBracket,
       { skip: [balancedBraces] }
     ),
-    literal('['),
+    openBracket,
     scanTo(
       choice(
-        literal(']'),
+        closeBracket,
         literal('}')
       ),
       { skip: [balancedBraces] }
@@ -1967,12 +2012,12 @@ const cssFactory = (g: GrammarSelf) => {
   const varFallbackParenCrossBracket = sequence(
     literal('('),
     scanTo(
-      literal('[')
+      openBracket
     ),
-    literal('['),
+    openBracket,
     scanTo(
       choice(
-        literal(']'),
+        closeBracket,
         literal(')')
       )
     ),
@@ -2042,16 +2087,16 @@ const cssFactory = (g: GrammarSelf) => {
         varFallbackBracketCrossParen,
         varFallbackBracketCrossBrace
       )),
-      literal('['),
+      openBracket,
       scanTo(
-        literal(']'),
+        closeBracket,
         {
           skip: [balancedBrackets]
         }
       ),
-      literal(']')
+      closeBracket
     )),
-    children => any(children.map(tokenText).join(''))
+    children => joinedAny(children)
   );
   const VarFallbackBrace = node(
     'VarFallbackBrace',
@@ -2069,7 +2114,7 @@ const cssFactory = (g: GrammarSelf) => {
       ),
       literal('}')
     )),
-    children => any(children.map(tokenText).join(''))
+    children => joinedAny(children)
   );
 
   /*
@@ -2098,10 +2143,7 @@ const cssFactory = (g: GrammarSelf) => {
         varFallbackComponent
       ))
     )),
-    (children) => {
-      const values = valueSlotChildren(children);
-      return values.length === 1 ? values[0]! : values;
-    }
+    children => valueSlots(children)
   );
 
   /*
@@ -2122,10 +2164,7 @@ const cssFactory = (g: GrammarSelf) => {
         varFallbackComponent
       ))
     )),
-    (children) => {
-      const values = valueSlotChildren(children);
-      return values.length === 1 ? values[0]! : values;
-    }
+    children => valueSlots(children)
   );
   const VarFallbackEmpty = node(
     'VarFallbackEmpty',
@@ -2164,6 +2203,8 @@ const cssFactory = (g: GrammarSelf) => {
     }
   );
 
+  const optionalFallbackItem = optional(g.VarFallbackItem);
+
   /*
    * A fallback's function body, read by the fallback's own permissive items
    * (ledger P2: fallback comma semantics — an empty item between commas is the
@@ -2175,7 +2216,7 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const fallbackItemCommaRest = many(sequence(
     varFallbackComma,
-    optional(g.VarFallbackItem),
+    optionalFallbackItem,
     g.functionArgumentGap
   ));
 
@@ -2193,7 +2234,7 @@ const cssFactory = (g: GrammarSelf) => {
       choice(
         sequence(
           branchColon,
-          optional(g.VarFallbackItem),
+          optionalFallbackItem,
           g.functionArgumentGap,
           fallbackItemCommaRest
         ),
@@ -2426,11 +2467,11 @@ const cssFactory = (g: GrammarSelf) => {
   const SquareValue = node(
     'Block',
     sequence(
-      literal('['),
+      openBracket,
       optional(cssValueTrivia),
       optional(g.ValueList),
       optional(cssValueTrivia),
-      literal(']')
+      closeBracket
     ),
     children => block(
       children.find(isValueSlotValue) ?? [],
@@ -2514,7 +2555,7 @@ const cssFactory = (g: GrammarSelf) => {
       nonSlashPunctuationValueStart,
       many(punctuationValueCharacter)
     ),
-    children => any(children.map(tokenText).join(''))
+    children => joinedAny(children)
   );
   const GenericFunction = node(
     'Call',
@@ -2530,21 +2571,15 @@ const cssFactory = (g: GrammarSelf) => {
     'Url',
     sequence(
       routed(),
-      optional(regex(/[ \t\n\r\f]+/)),
-      optional(choice(
-        g.Quoted,
-        UrlUnquoted
-      )),
-      optional(regex(/[ \t\n\r\f]+/)),
+      optional(whitespaceRun),
+      optional(choice(g.Quoted, UrlUnquoted)),
+      optional(whitespaceRun),
       expect(
         literal(')'),
         ')'
       )
     ),
-    (children) => {
-      const body = children.find(isValue);
-      return url(body ?? any(''));
-    }
+    children => urlFrom(children)
   );
 
   /*
@@ -2617,15 +2652,12 @@ const cssFactory = (g: GrammarSelf) => {
       )),
       literal(')')
     ),
-    children => funcCall(
-      functionOpenName(children[0]),
-      children.filter(isValueSlotValue)
-    )
+    children => openedCall(children)
   );
   const RoutedKeyword = node(
     'Keyword',
     routed(),
-    children => keyword(tokenText(children[0]))
+    children => tokenKeyword(children)
   );
   const IdentBlockOrKeyword = choice(
     IdentBlock,
@@ -2640,7 +2672,7 @@ const cssFactory = (g: GrammarSelf) => {
   const RoutedCustomPropertyValue = node(
     'CustomPropertyValue',
     routed(),
-    children => keyword(tokenText(children[0]))
+    children => tokenKeyword(children)
   );
 
   /*
@@ -2705,6 +2737,7 @@ const cssFactory = (g: GrammarSelf) => {
     when(startsWith('--'), RoutedCustomPropertyValue),
     otherwise(IdentBlockOrKeyword)
   );
+
   const typedIdentOrFunction = dispatch(
     g.identOrFunction,
     cssCase(
@@ -2938,7 +2971,7 @@ const cssFactory = (g: GrammarSelf) => {
      * concrete first-set and optional(Important) is first-char-gated instead of
      * entering the node frame at every declaration's value boundary.
      */
-    sequence(literal('!'), g.ImportantToken),
+    sequence(bang, g.ImportantToken),
     () => true
   );
   const Declaration = node(
@@ -3033,7 +3066,7 @@ const cssFactory = (g: GrammarSelf) => {
   const ImportUrlUnquoted = node(
     'ImportUrlUnquoted',
     g.UrlInner,
-    children => any(tokenText(children[0]!))
+    children => tokenAny(children)
   );
   const ImportUrl = node(
     'ImportUrl',
@@ -3058,9 +3091,9 @@ const cssFactory = (g: GrammarSelf) => {
       customDoubleQuoted,
       customSingleQuoted,
       importTailText,
-      literal('/')
+      slash
     ),
-    children => any(children.map(tokenText).join(''))
+    children => joinedAny(children)
   );
   const ImportTailBody = node(
     'ImportTailBody',
@@ -3070,7 +3103,7 @@ const cssFactory = (g: GrammarSelf) => {
         g.ImportTailRaw,
         many(choice(
           g.ImportTailRaw,
-          importTailWhitespace
+          whitespaceRun
         ))
       )
     ),
@@ -3079,7 +3112,7 @@ const cssFactory = (g: GrammarSelf) => {
   const ImportTail = node(
     'ImportTail',
     noTrivia(sequence(
-      many(importTailWhitespace),
+      many(whitespaceRun),
       g.ImportTailBody
     )),
     children => any(sourceText(children[children.length - 1]!))
@@ -3129,13 +3162,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.StatementPrelude,
       literal(';')
     ),
-    (children, _fields, span) => {
-      const name = tokenText(children[0]);
-      return withSourceSpan(atRuleStatement(
-        name,
-        optionalValue(children[1])
-      ), span);
-    }
+    (children, _fields, span) => withSourceSpan(atRuleStatementFrom(children), span)
   );
   const RoutedAtRuleStatement = node(
     'AtRuleStatement',
@@ -3144,17 +3171,11 @@ const cssFactory = (g: GrammarSelf) => {
       g.StatementPrelude,
       literal(';')
     ),
-    (children, _fields, span) => {
-      const name = tokenText(children[0]);
-      return withSourceSpan(atRuleStatement(
-        name,
-        optionalValue(children[1])
-      ), span);
-    }
+    (children, _fields, span) => withSourceSpan(atRuleStatementFrom(children), span)
   );
   const AtRulePreludeWhitespace = node(
     'AtRulePreludeWhitespace',
-    noTrivia(regex(/[ \t\n\r\f]+/)),
+    noTrivia(whitespaceRun),
     children => authoredText(children)
   );
   const AtRulePreludeComma = node(
@@ -3199,6 +3220,8 @@ const cssFactory = (g: GrammarSelf) => {
     (children, _fields, _span, _rawChildren, triviaLog) => semanticTextWithTriviaGaps(children, triviaLog)
   );
 
+  const commentTokens = many(g.BlockCommentToken);
+
   /*
    * `@charset` is the one at-rule whose prelude css-syntax-3 §3.2 fixes to a
    * single `<string>`: `@charset "utf-8";` and nothing else. The generic
@@ -3219,12 +3242,12 @@ const cssFactory = (g: GrammarSelf) => {
   const CharsetPrelude = node(
     'CharsetPrelude',
     sequence(
-      many(g.BlockCommentToken),
+      commentTokens,
       field(
         'charset',
         g.AtRulePreludeQuoted
       ),
-      many(g.BlockCommentToken)
+      commentTokens
     ),
     (_children, fields) => charsetPreludeFrom(fields)
   );
@@ -3301,27 +3324,18 @@ const cssFactory = (g: GrammarSelf) => {
       g.StatementPrelude,
       literal(';')
     ),
-    children => atRuleStatement(
-      tokenText(children[0]),
-      optionalValue(children[1])
-    )
+    children => atRuleStatementFrom(children)
   );
 
   const AtRulePrelude = node(
     'AtRulePrelude',
     g.AtRulePreludeSegments,
-    (children) => {
-      const text = children.length === 0 ? '' : tokenText(children[0]).trim();
-      return text === '' ? null : any(text);
-    }
+    children => preludeAny(children)
   );
   const StatementPrelude = node(
     'StatementPrelude',
     g.AtRulePreludeSegments,
-    (children) => {
-      const text = children.length === 0 ? '' : tokenText(children[0]).trim();
-      return text === '' ? null : any(text);
-    }
+    children => preludeAny(children)
   );
 
   /*
@@ -3389,7 +3403,7 @@ const cssFactory = (g: GrammarSelf) => {
    * and `@supports` falls through to its general-enclosed arm as intended.
    */
   const queryRatioTail = optional(sequence(
-    literal('/'),
+    slash,
     g.TypedValue
   ));
   const QueryValue = node(
@@ -3401,6 +3415,12 @@ const cssFactory = (g: GrammarSelf) => {
     children => queryValueRatio(children)
   );
 
+  const optionalQueryValue = optional(g.QueryValue);
+  const queryFeatureSecondBound = optional(sequence(
+    g.QueryComparisonOperator,
+    optionalQueryValue
+  ));
+
   /*
    * After a feature name: nothing (a boolean feature), `: value`, or a
    * comparison with one or two values. Each part after its token is optional,
@@ -3411,15 +3431,12 @@ const cssFactory = (g: GrammarSelf) => {
   const queryFeatureNameTail = optional(choice(
     sequence(
       literal(':'),
-      optional(g.QueryValue)
+      optionalQueryValue
     ),
     sequence(
       g.QueryComparisonOperator,
-      optional(g.QueryValue),
-      optional(sequence(
-        g.QueryComparisonOperator,
-        optional(g.QueryValue)
-      ))
+      optionalQueryValue,
+      queryFeatureSecondBound
     )
   ));
 
@@ -3458,8 +3475,8 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const generalPunctuation = choice(
     literal(','),
-    literal('/'),
-    literal('!'),
+    slash,
+    bang,
     literal(';'),
     g.CurlyValue,
     g.GeneralDelim
@@ -3529,10 +3546,7 @@ const cssFactory = (g: GrammarSelf) => {
    */
   const queryRangeName = sequence(
     g.QueryFeatureName,
-    optional(sequence(
-      g.QueryComparisonOperator,
-      optional(g.QueryValue)
-    ))
+    queryFeatureSecondBound
   );
 
   /*
@@ -3708,10 +3722,7 @@ const cssFactory = (g: GrammarSelf) => {
       optional(choice(
         sequence(
           g.Property,
-          optional(sequence(
-            g.QueryComparisonOperator,
-            optional(g.QueryValue)
-          ))
+          queryFeatureSecondBound
         ),
         g.ValueList
       ))
@@ -4045,50 +4056,88 @@ const cssFactory = (g: GrammarSelf) => {
   )));
 
   /*
-   * A generic query function keeps its component payload opaque, but both the
-   * direct `QueryFunction` entry and the identifier/function dispatch consume
-   * the same CSS-owned tail. Only the opener differs: `routed()` preserves the
-   * token already consumed by the dispatch route. The routed one is a named
-   * slot: Less reads its payload as `Enclosed` content, so a `@{…}` in a media
-   * type function (`foo(bar @{x})`) interpolates.
+   * A generic query function keeps its component payload as written. Every function
+   * in a query prelude is read by a dispatch on its opener, which `routed()`
+   * hands to this node. Its payload is the dialect's own `EnclosedContent`, so
+   * the dialect's interpolation (`foo(bar @{x})`) works in it.
    */
-  const queryFunctionTail = sequence(
-    scanTo(
-      literal(')'),
-      { skip: [balancedParens] }
-    ),
-    expect(
-      literal(')'),
-      ')'
-    )
-  );
   const RoutedQueryFunction = node(
     'QueryFunction',
-    sequence(
+    noTrivia(sequence(
       routed(),
-      queryFunctionTail
-    ),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(
-      funcCall(
-        functionOpenName(children[0]!),
-        [any(children.length > 2 ? tokenText(children[1]!) : '')]
-      ),
-      span,
-      state
-    )
+      g.EnclosedContent,
+      expect(
+        literal(')'),
+        ')'
+      )
+    )),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
+  );
+
+  /*
+   * A `<declaration-value>` to the query's own `)`: text over balanced groups,
+   * strings, escapes and comments, never computed, as a `--x:` declaration's
+   * value is (ledger P2). A comment is value text (ledger F12). A dialect whose
+   * custom-property value holds interpolation binds its own.
+   */
+  /** The value of a style query's `<style-feature>` (css-conditional-5 §3). */
+  const StyleFeatureValue = node(
+    'CustomValue',
+    g.EnclosedContent,
+    children => enclosedContentText(children[0])
+  );
+
+  /** A `style()` query that is not one feature, as written; a slot for a dialect whose `:` starts text here. */
+  const StyleQueryContent = g.EnclosedContent;
+
+  /*
+   * A style query's name is read once and the token after it decides: `:` makes
+   * the contents one `<style-feature>` (`StyleFeature`), and anything else (a
+   * condition, a range, a name alone) is `<general-enclosed>` content, written
+   * as authored. No comment is skipped here, so none is dropped: one before the
+   * name or the `:` is general content.
+   */
+  /** The name, which is no function's: `url(` is content. */
+  const styleFeatureName = regex(/(?:--|-?(?:[_a-zA-Z\u0080-\uffff]|\\[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\[^\n\r\f])*(?![-_a-zA-Z0-9\u0080-\uffff\\(])/);
+
+  /** `style(` and its contents in a prelude, the opener owned through `routed()` (css-conditional-5 §3). */
+  const RoutedStyleQuery = node(
+    'QueryFunction',
+    noTrivia(sequence(
+      routed(),
+      optional(whitespaceRun),
+      optional(parser(
+        { trivia: customValueGapTrivia },
+        dispatch(
+          styleFeatureName,
+          otherwise(g.StyleFeature)
+        )
+      )),
+      g.StyleQueryContent,
+      literal(')')
+    )),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => queryFunctionCall(children, span, state)
   );
   const RoutedQueryNonOnlyKeyword = node(
     'QueryNonOnlyKeyword',
     routed(),
-    children => keyword(tokenText(children[0]))
+    children => tokenKeyword(children)
   );
   const queryIdentOrFunctionTerm = dispatch(
     queryIdentOrFunction,
+    cssCase('style(', RoutedStyleQuery),
     when(
       endsWith('('),
       g.RoutedQueryFunction
     ),
     otherwise(RoutedQueryNonOnlyKeyword)
+  );
+
+  /** A function a container query's operand opens on: a `style()` query, or a function-form `<general-enclosed>`. */
+  const ContainerQueryFunction = dispatch(
+    queryFunctionOpen,
+    cssCase('style(', RoutedStyleQuery),
+    otherwise(g.RoutedQueryFunction)
   );
   const QueryTerm = node(
     'QueryTerm',
@@ -4194,16 +4243,20 @@ const cssFactory = (g: GrammarSelf) => {
     node(
       'Keyword',
       g.IdentToken,
-      children => keyword(tokenText(children[0]))
+      children => tokenKeyword(children)
     )
   );
 
-  /*
-   * The container atom's function leaf: a `style()` query (css-contain-3 §6.1)
-   * or any other `<general-enclosed>`, which is how css reads it. Named so a
-   * dialect can bind its own style query.
-   */
-  const ContainerStyleQuery = g.Enclosed;
+  /* Every function is `ContainerQueryFunction`'s. Named so a dialect can add its own query functions. */
+  /** The container atom's leaf that is no condition group or size feature: a query function (css-contain-3 §6.1) or a `<general-enclosed>` in parens. */
+  const ContainerStyleQuery = choice(
+    g.ContainerQueryFunction,
+    node(
+      'Enclosed',
+      enclosedParens,
+      (children, _fields, span, _rawChildren, _triviaLog, state) => enclosedCall(children, span, state)
+    )
+  );
 
   /*
    * A `<query-in-parens>` group: `( <container-query> )` (css-contain-3 §3,
@@ -4211,10 +4264,7 @@ const cssFactory = (g: GrammarSelf) => {
    * and style features nest inside — `((width > 1px) and (height > 1px))` and
    * `(style(--x: 1))`. This is the container analogue of `SupportsInParens` /
    * `SupportsCondition` above, and is built on the SAME three atoms (a nested
-   * group, a size feature, a general-enclosed function) so a grouped
-   * `style(...)` reads through `Enclosed`'s balanced content model rather than
-   * the opaque `QueryFunction` scan, which — like the media prelude — cannot be
-   * nested inside another paren. The result wraps in the same `block(...)` a
+   * group, a size feature, a function). The result wraps in the same `block(...)` a
    * size-feature paren produces, matching what SCSS's `QueryInParens` emits.
    * It is a deliberate sibling of `SupportsCondition`, not a factoring of it:
    * the two share the `not`/`and`/`or`-in-parens skeleton but their atom sets
@@ -4225,9 +4275,8 @@ const cssFactory = (g: GrammarSelf) => {
    * Tried FIRST in `ContainerQueryClause` below: its `( <condition> )` opens on
    * a paren whose interior is a nested group, a feature or an enclosed function,
    * none of which a bare `(width > 1px)` feature or a `style(...)` header matches,
-   * so those fall straight through to `QueryFeature` / `QueryFunction` and keep
-   * their shapes (the bare `style(...)` header stays a `QueryFunction`). Leading
-   * with the group also keeps `QueryFeature`'s value arm from speculatively
+   * so those fall straight through to `QueryFeature` / `ContainerQueryFunction`.
+   * Leading with the group also keeps `QueryFeature`'s value arm from speculatively
    * reading a nested `fn(a: b)` as a component value and recording a stray error.
    */
   const ContainerQueryAtom = node(
@@ -4288,17 +4337,14 @@ const cssFactory = (g: GrammarSelf) => {
       choice(
         g.ContainerQueryInParens,
         g.QueryFeature,
-        g.QueryFunction
+        g.ContainerQueryFunction
       ),
       many(choice(
         g.QueryTerm,
         g.ContainerQueryInParens
       ))
     ),
-    (children) => {
-      const values = valueChildren(children);
-      return values.length === 1 ? values[0]! : spaced(values);
-    }
+    children => spacedValues(children)
   );
   const ContainerQueryPrelude = node(
     'ContainerQueryPrelude',
@@ -4306,15 +4352,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.ContainerQueryClause,
       literal(',')
     ),
-    (children) => {
-      const values = valueChildren(children);
-      return values.length === 1
-        ? values[0]!
-        : list(
-            values,
-            ','
-          );
-    }
+    children => commaValues(children)
   );
   const ContainerPrelude = node(
     'ContainerPrelude',
@@ -4352,31 +4390,21 @@ const cssFactory = (g: GrammarSelf) => {
   const EnclosedQuoted = node(
     'EnclosedQuoted',
     choice(
-      noTrivia(sequence(
-        literal('"'),
-        customDoubleQuotedText,
-        literal('"')
-      )),
-      noTrivia(sequence(
-        literal('\''),
-        customSingleQuotedText,
-        literal('\'')
-      ))
+      noTrivia(customDoubleQuoted),
+      noTrivia(customSingleQuoted)
     ),
     children => children.map(tokenText).join('')
   );
+
+  /** A bracketed group of `<general-enclosed>` content, a dialect's interpolation in it kept. */
   const EnclosedGroup = node(
     'EnclosedGroup',
     choice(
+      enclosedParens,
       noTrivia(sequence(
-        literal('('),
+        openBracket,
         g.EnclosedContent,
-        literal(')')
-      )),
-      noTrivia(sequence(
-        literal('['),
-        g.EnclosedContent,
-        literal(']')
+        closeBracket
       )),
       noTrivia(sequence(
         literal('{'),
@@ -4384,9 +4412,7 @@ const cssFactory = (g: GrammarSelf) => {
         literal('}')
       ))
     ),
-    children => children.map(child => isInterpolation(child)
-      ? child.parts.map(part => 'lit' in part ? part.lit : '').join('')
-      : tokenText(child)).join('')
+    children => interpolationFromTemplateChildren(children)
   );
   const EnclosedContent = node(
     'EnclosedContent',
@@ -4395,7 +4421,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.EnclosedQuoted,
       g.EnclosedGroup
     ))),
-    children => interpolation([{ lit: children.map(tokenText).join('') }])
+    children => interpolationFromTemplateChildren(children)
   );
   const Enclosed = node(
     'Enclosed',
@@ -4405,28 +4431,9 @@ const cssFactory = (g: GrammarSelf) => {
         g.EnclosedContent,
         literal(')')
       )),
-      noTrivia(sequence(
-        literal('('),
-        g.EnclosedContent,
-        literal(')')
-      ))
+      enclosedParens
     ),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(enclosedCall(children), span, state)
-  );
-  const QueryFunction = node(
-    'QueryFunction',
-    sequence(
-      queryFunctionOpen,
-      queryFunctionTail
-    ),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(
-      funcCall(
-        functionOpenName(children[0]!),
-        [any(children.length > 2 ? tokenText(children[1]!) : '')]
-      ),
-      span,
-      state
-    )
+    (children, _fields, span, _rawChildren, _triviaLog, state) => enclosedCall(children, span, state)
   );
 
   /*
@@ -4471,10 +4478,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.Keyword,
       optional(g.Enclosed)
     ),
-    (children) => {
-      const values = valueChildren(children);
-      return values.length === 1 ? values[0]! : spaced(values);
-    }
+    children => spacedValues(children)
   );
   const supportsOperand = choice(
     g.SupportsInParens,
@@ -4576,32 +4580,17 @@ const cssFactory = (g: GrammarSelf) => {
     children => ifTestCall(children)
   );
 
-  /*
-   * A style query's `<style-feature>` value (css-conditional-5 §3): the custom
-   * property's value, read to the style query's own `)` over balanced groups
-   * and strings and never computed, as a `--x:` declaration's value is. A
-   * dialect with its own custom-property value binds its own `StyleFeature`.
-   */
-  const StyleFeatureValue = node(
-    'CustomValue',
-    parser(
-      { trivia: whitespace, rootCapture: 'opaque' },
-      scanTo(
-        literal(')'),
-        { skip: [balancedParens, balancedBrackets, balancedBraces] }
-      )
-    ),
-    children => any(children.length === 0 ? '' : tokenText(children[0]))
-  );
-
   /* A `<style-feature>`: a custom property, alone or with `:` and its value. */
   const StyleFeature = node(
     'StyleFeature',
     sequence(
       g.RoutedCustomPropertyValue,
-      optional(sequence(
-        literal(':'),
-        StyleFeatureValue
+      optional(parser(
+        { trivia: customValueGapTrivia },
+        sequence(
+          literal(':'),
+          g.StyleFeatureValue
+        )
       ))
     ),
     children => styleFeature(children)
@@ -4631,6 +4620,12 @@ const cssFactory = (g: GrammarSelf) => {
     g.identOrFunction
   );
 
+  const optionalStyleGroup = optional(g.StyleInParens);
+  const supportsPrelude = parser(
+    { trivia: interstitialTrivia },
+    g.SupportsPrelude
+  );
+
   /*
    * A `style()` query's contents (css-conditional-5 §3): a `(` opens a
    * `<style-condition>`; otherwise the first identifier or opener is read once
@@ -4646,7 +4641,7 @@ const cssFactory = (g: GrammarSelf) => {
         'not',
         sequence(
           g.RoutedKeyword,
-          optional(g.StyleInParens)
+          optionalStyleGroup
         )
       ),
       when(
@@ -4704,7 +4699,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.StyleInParens,
       many(sequence(
         g.QueryAndOr,
-        optional(g.StyleInParens)
+        optionalStyleGroup
       ))
     ),
     children => queryConditionChain(children)
@@ -4752,7 +4747,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.EnclosedContent,
       literal(')')
     )),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => generalEnclosedGroup(enclosedCall(children), span, state)
+    (children, _fields, span, _rawChildren, _triviaLog, state) => enclosedCall(children, span, state)
   );
 
   /*
@@ -4769,10 +4764,7 @@ const cssFactory = (g: GrammarSelf) => {
         RoutedUnicodeRange,
         { caseInsensitive: true }
       ),
-      when(
-        endsWith('\\('),
-        g.RoutedKeyword
-      ),
+      when(endsWith('\\('), g.RoutedKeyword),
       when(
         endsWith('('),
         RoutedEnclosed
@@ -4859,15 +4851,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.SupportsCondition,
       literal(',')
     ),
-    (children) => {
-      const values = valueChildren(children);
-      return values.length === 1
-        ? values[0]!
-        : list(
-            values,
-            ','
-          );
-    }
+    children => commaValues(children)
   );
   const declarationListDeclaration = sequence(
     g.Declaration,
@@ -4908,20 +4892,12 @@ const cssFactory = (g: GrammarSelf) => {
   const LayerBlock = node(
     'LayerBlock',
     g.routedStylesheetBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      optionalValue(children[1]),
-      blockStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => statementBlockFrom(children, rawChildren, span)
   );
   const NestedLayerBlock = node(
     'NestedLayerBlock',
     g.routedDeclarationListBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      optionalValue(children[1]),
-      rulesetStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => rulesetBlockFrom(children, rawChildren, span)
   );
   const DescriptorBlock = node(
     'DescriptorBlock',
@@ -4930,11 +4906,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.AtRulePrelude,
       g.descriptorBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]),
-      children.find(isValue) ?? null,
-      children.filter(isDeclaration)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, children.find(isValue) ?? null, children.filter(isDeclaration), rawChildren, span)
   );
   const PageBlock = node(
     'PageBlock',
@@ -4943,11 +4915,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.AtRulePrelude,
       pageBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      children.find(isValue) ?? null,
-      children.filter((value): value is Declaration | AtRuleBlock => isDeclaration(value) || isAtRuleBlock(value))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, children.find(isValue) ?? null, children.filter((value): value is Declaration | AtRuleBlock => isDeclaration(value) || isAtRuleBlock(value)), rawChildren, span)
   );
   const Keyframes = node(
     'Keyframes',
@@ -4956,11 +4924,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.AtRulePrelude,
       keyframesBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]),
-      optionalValue(children[1]),
-      blockStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => statementBlockFrom(children, rawChildren, span)
   );
   const FontFeatureValuesBlock = node(
     'FontFeatureValuesBlock',
@@ -4969,11 +4933,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.AtRulePrelude,
       fontFeatureValuesBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      children.find(isValue) ?? null,
-      children.filter(isAtRuleBlock)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, children.find(isValue) ?? null, children.filter(isAtRuleBlock), rawChildren, span)
   );
 
   /*
@@ -4984,38 +4944,22 @@ const cssFactory = (g: GrammarSelf) => {
   const ScopeBlock = node(
     'ScopeBlock',
     g.routedDeclarationListBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      optionalValue(children[1]),
-      rulesetStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => rulesetBlockFrom(children, rawChildren, span)
   );
   const StartingStyleBlock = node(
     'StartingStyleBlock',
     g.routedStylesheetBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]),
-      optionalValue(children[1]),
-      blockStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => statementBlockFrom(children, rawChildren, span)
   );
   const NestedStartingStyleBlock = node(
     'NestedStartingStyleBlock',
     g.routedDeclarationListBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]),
-      optionalValue(children[1]),
-      rulesetStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => rulesetBlockFrom(children, rawChildren, span)
   );
   const DocumentBlock = node(
     'DocumentBlock',
     g.routedStylesheetBody,
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      children.find(isValue) ?? null,
-      blockStatements(children)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, children.find(isValue) ?? null, blockStatements(children), rawChildren, span)
   );
   const keyframesAtRuleNames = [
     '@keyframes',
@@ -5211,11 +5155,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.MarginAtKeyword,
       g.descriptorBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      null,
-      children.filter(isDeclaration)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, null, children.filter(isDeclaration), rawChildren, span)
   );
 
   /*
@@ -5342,10 +5282,7 @@ const cssFactory = (g: GrammarSelf) => {
     choice(
       sequence(
         g.SupportsAtKeyword,
-        parser(
-          { trivia: interstitialTrivia },
-          g.SupportsPrelude
-        ),
+        supportsPrelude,
         conditionalGroupBodyBlock
       ),
       sequence(
@@ -5360,11 +5297,7 @@ const cssFactory = (g: GrammarSelf) => {
       )
     ),
     (children, _fields, span, rawChildren) => {
-      return withSourceSpan(withBlockBody(atRuleBlock(
-        tokenText(children[0]!),
-        children.find(isValue)!,
-        blockStatements(children)
-      ), rawChildren), span);
+      return atRuleBlockFrom(children, children.find(isValue)!, blockStatements(children), rawChildren, span);
     }
   );
   const NestedConditionalBlock = node(
@@ -5372,10 +5305,7 @@ const cssFactory = (g: GrammarSelf) => {
     choice(
       sequence(
         g.SupportsAtKeyword,
-        parser(
-          { trivia: interstitialTrivia },
-          g.SupportsPrelude
-        ),
+        supportsPrelude,
         g.declarationListBlock
       ),
       sequence(
@@ -5390,11 +5320,7 @@ const cssFactory = (g: GrammarSelf) => {
       )
     ),
     (children, _fields, span, rawChildren) => {
-      return withSourceSpan(withBlockBody(atRuleBlock(
-        tokenText(children[0]!),
-        children.find(isValue)!,
-        rulesetStatements(children)
-      ), rawChildren), span);
+      return atRuleBlockFrom(children, children.find(isValue)!, rulesetStatements(children), rawChildren, span);
     }
   );
 
@@ -5409,11 +5335,7 @@ const cssFactory = (g: GrammarSelf) => {
       g.FontFeatureValueAtKeyword,
       g.descriptorBodyBlock
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      tokenText(children[0]!),
-      null,
-      children.filter(isDeclaration)
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, null, children.filter(isDeclaration), rawChildren, span)
   );
   const Stylesheet = node(
     'Stylesheet',
@@ -5460,6 +5382,7 @@ const cssFactory = (g: GrammarSelf) => {
     RoutedKeyword,
     Color,
     UnicodeRange,
+    UnicodeRangeGroup,
     Percentage,
     Dimension,
     Quoted,
@@ -5568,11 +5491,11 @@ const cssFactory = (g: GrammarSelf) => {
     ContainerQueryClause,
     ContainerQueryAtom,
     ContainerStyleQuery,
+    ContainerQueryFunction,
     ContainerQueryCondition,
     ContainerQueryInParens,
     ContainerQueryPrelude,
     ContainerPrelude,
-    QueryFunction,
     Enclosed,
     EnclosedContent,
     EnclosedGroup,
@@ -5610,6 +5533,8 @@ const cssFactory = (g: GrammarSelf) => {
     MediaTestBody,
     StyleTestBody,
     StyleFeature,
+    StyleQueryContent,
+    StyleFeatureValue,
     StyleInParens,
     StyleCondition,
     RoutedCustomPropertyValue,

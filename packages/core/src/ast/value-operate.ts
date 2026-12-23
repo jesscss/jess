@@ -449,8 +449,9 @@ export const preservedUnitClashes = new WeakMap<Value, Value>();
 
 /**
  * The values kept AS WRITTEN rather than computed: an operation `operate` kept
- * (an un-operable keyword operand, `foo + 1`), and a call no callable computed,
- * written out as-is ({@link keepAsWritten}). Each maps to the operator at its top
+ * (an un-operable keyword operand, `foo + 1`), a call no callable computed,
+ * written out as-is ({@link keepAsWritten}), and a word a template spells
+ * (`foo-@{n}`). Each maps to the operator at its top
  * level, or to `''` when it is self-delimiting (a call, or an authored paren group
  * around one); {@link Arithmetic} says its own. Such a value keeps its precedence wherever it lands: nothing in an
  * authored paren group around it computed, so the group keeps its parens
@@ -471,7 +472,11 @@ const keptAsWritten = new WeakMap<Value, string>();
  * the text alone.
  */
 export function groupText(v: Any | Keyword | FunctionCall): Value {
-  return v.type === 'Any' ? makeAny(v.bytes, v.escapedQuote, v.groups + 1) : makeGroupedKeyword(v.bytes, v.type === 'FunctionCall' ? 1 : v.groups + 1);
+  if (v.type === 'Any') {
+    const grouped = makeAny(v.bytes, v.escapedQuote, v.groups + 1);
+    return keptAsWritten.has(v) ? keepAsWritten(grouped) : grouped;
+  }
+  return makeGroupedKeyword(v.bytes, v.type === 'FunctionCall' ? 1 : v.groups + 1);
 }
 
 /** `value` spelled `bytes`, the parens written around it. A call in parens is the same call, read as itself (J16). */
@@ -686,7 +691,7 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
     case 'Quoted':
       return 'string';
     case 'Any':
-      return v.bytes !== '' && (sass || v.escapedQuote !== '') ? 'string' : null;
+      return v.bytes !== '' && (sass || v.escapedQuote !== '') ? 'string' : keptAsWritten.has(v) ? 'keyword' : null;
     case 'Url':
       return sass ? 'string' : 'function call';
     case 'Bool':

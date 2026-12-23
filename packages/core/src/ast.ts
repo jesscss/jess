@@ -166,11 +166,13 @@ export {
   withAuthoredSeparators,
   withTriviaGaps
 } from './ast/css-grammar-helpers.js';
+export { enclosedContentText, queryFunctionCall, unicodeRangeGroup, unicodeRangeText } from './ast/style-query.js';
 export { enterSupportsGroup, isInSupportsGroup } from './ast/supports-condition.js';
 export { adoptForgivenSelectorItems, forgivenSelectorItemsOf, forgivingSelectorItem, forgivingSelectorList, forgivingSelectorRest, withForgivenSelectorItems } from './ast/forgiving-selector.js';
 export type { ForgivenSelectorItem, ForgivingSelectorRest } from './ast/forgiving-selector.js';
 export { RulePreludeRest, unreadableRulePrelude } from './ast/rule-prelude.js';
 export { componentRun } from './ast/component-run.js';
+export { atRuleBlockFrom, atRuleStatementFrom, commaValues, joinedAny, openedCall, preludeAny, pseudoArgumentValue, rulesetBlockFrom, selectorListFrom, spacedValues, statementBlockFrom, tokenAny, tokenKeyword, urlFrom, valueSlots } from './ast/shared-reducers.js';
 export { parenGroupContent } from './ast/paren-group.js';
 export { queryFeatureNameFrom, queryFeatureNameValue } from './ast/query-feature-name.js';
 export type { GuardNode } from './ast/guard-node.js';

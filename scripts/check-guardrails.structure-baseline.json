@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9011
+    "statements": 9008
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -73,7 +73,7 @@
     "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 140
+    "statements": 138
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -122,7 +122,7 @@
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#customPropertyValueWithTrivia": {
-    "statements": 50
+    "statements": 48
   },
   "packages/core/src/ast/serialize.ts#emitTopLevelBlockCommentsBetween": {
     "statements": 66

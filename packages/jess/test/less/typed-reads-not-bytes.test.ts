@@ -126,19 +126,9 @@ describe('typed reads, not byte scans', () => {
       .toBe('@container style(--x: @a) { .a { b: c; } } @container style(--y: ~"a/b") or style(--z: ~\'a b\') { .a { b: c; } } @container style(--i: 3) { .a { b: c; } }');
   });
 
-  /*
-   * PINNED DEFECT — an AUTHORED style() value is re-spaced as query syntax. The
-   * prelude writer runs its media-query spacing (a `<ratio>` `/`, a range `<`)
-   * over the value's bytes, so `16/9`, `a<b` and `//c` come out `16 / 9`,
-   * `a < b` and `/  / c`, where the same custom-property value in a declaration
-   * is written as authored. Every dialect does this (css builds the argument as
-   * one raw fragment; Less, SCSS and .jess as a feature whose value is a raw
-   * fragment). A custom-property value is a token sequence, so the spaced form
-   * is a different value.
-   */
-  it('PINNED DEFECT — re-spaces an authored style() value as query syntax', async () => {
+  it('writes an authored style() value as authored, never re-spaced as query syntax', async () => {
     expect(await render('.d { --r: 16/9; --l: a<b; } @container style(--r: 16/9) and style(--l: a<b) { .a { b: c; } }'))
-      .toBe('.d { --r: 16/9; --l: a<b; } @container style(--r: 16 / 9) and style(--l: a < b) { .a { b: c; } }');
+      .toBe('.d { --r: 16/9; --l: a<b; } @container style(--r: 16/9) and style(--l: a<b) { .a { b: c; } }');
   });
 
   /* A condition call's feature is walked as the feature in parens is, so a value spliced into it is never re-spaced. */

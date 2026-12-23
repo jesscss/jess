@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BASELINE as ARTIFACT_BASELINE, GRAMMARS, compareArtifacts, measureGrammars, ratchetArtifacts } from '../check-grammar-artifacts.mjs';
+import { BASELINE as ARTIFACT_BASELINE, GRAMMARS, compareArtifacts, compareLimits, measureGrammars, ratchetArtifacts } from '../check-grammar-artifacts.mjs';
 import { COUNTERS, compareSpeed, envDiff, environment, selfTest } from '../grammar-speed-gate.mjs';
 import { precompiledAssembly } from '../parseman-fallback-detector.mjs';
 
@@ -160,6 +160,71 @@ test('regaining assembly is unbanked until pinned; the ratchet pins it and drops
   const lost = clone(doctored);
   lost.jess.artifacts[AST_JS].assemblyFunctions = 0;
   assert.ok(compareArtifacts(lost, ratcheted).failures.some(f => f.startsWith(`jess ${AST_JS}: ASSEMBLY LOST`)));
+});
+
+test('a committed baseline that allows more than the merge base fails; one that allows less passes', () => {
+  const limits = (edit) => {
+    const current = clone(artifactBaseline);
+    edit(current.grammars.css.artifacts, current);
+    return compareLimits(artifactBaseline, current);
+  };
+  const raised = (edit, pattern) => assert.match(limits(edit).raised.join('\n'), pattern);
+  assert.deepEqual(limits(() => {}), { raised: [], added: [] });
+  assert.deepEqual(limits((css) => {
+    css[AST_JS].bytes -= 1;
+    css[AST_JS].assemblyFunctions += 1;
+  }).raised, []);
+  raised((css) => {
+    css[AST_JS].bytes += 1;
+  }, /^css lib\/grammar\/ast\.js: \d+ → \d+ bytes\.$/);
+  raised((css) => {
+    css[AST_JS].assemblyFunctions -= 1;
+  }, /precompiled functions\.$/);
+  raised((css) => {
+    css[AST_JS].assemblyFunctions = null;
+  }, /→ null precompiled functions\.$/);
+  raised((css) => {
+    css[AST_JS].overBudget = 'named debt';
+  }, /new overBudget debt/);
+  raised((_css, current) => {
+    current.budget += 1;
+  }, /^budget/);
+  raised((_css, current) => {
+    current.grammars.css.tablesOnly = 'named debt';
+  }, /new tablesOnly debt/);
+
+  // A parseman version change raises nothing by itself, and excuses nothing.
+  raised((css, current) => {
+    current.debtParseman += '-next';
+    css[AST_JS].bytes += 1;
+  }, /bytes\.$/);
+});
+
+test('a new artifact is printed, brings no debt, and cannot raise a limit by replacing another', () => {
+  const extra = 'lib/grammar/extra.js';
+  const limits = (artifact, drop) => {
+    const current = clone(artifactBaseline);
+    const css = current.grammars.css.artifacts;
+    css[extra] = { ...css[AST_JS], ...artifact };
+    if (drop) {
+      delete css[AST_JS];
+    }
+    return compareLimits(artifactBaseline, current);
+  };
+  assert.deepEqual(limits({}).raised, []);
+  assert.match(limits({}).added.join('\n'), /^css lib\/grammar\/extra\.js: \d+ bytes/);
+  assert.match(limits({ overBudget: 'named debt' }).raised.join('\n'), /new overBudget debt/);
+  assert.deepEqual(limits({}, true).raised, []);
+  assert.match(limits({ bytes: artifactBaseline.grammars.css.artifacts[AST_JS].bytes + 1 }, true).raised.join('\n'), /artifacts replaced, \d+ → \d+ bytes/);
+  assert.match(limits({ assemblyFunctions: 0 }, true).raised.join('\n'), /artifacts replaced, \d+ → 0 precompiled functions/);
+});
+
+test('a merge base that cannot be read fails the artifact gate instead of skipping the comparison', () => {
+  const run = ref => spawnSync(process.execPath, [join(root, 'scripts/check-grammar-artifacts.mjs'), `--shrink-against=${ref}`], { cwd: root, encoding: 'utf8' });
+  const missing = run('refs/does/not/exist');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /cannot be proven to shrink/);
+  assert.equal(run('').status, 1);
 });
 
 test('a new or missing artifact fails', () => {

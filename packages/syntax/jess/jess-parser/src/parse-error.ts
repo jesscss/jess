@@ -119,6 +119,26 @@ export class JessBareBraceMapError extends SyntaxError {
   }
 }
 
+/** A `$` that opens no `${ … }` in an at-rule prelude's function (ledger P16): an error at it, and it is kept as text (P45). */
+export class JessBareVariableInterpolationError extends SyntaxError {
+  readonly code = 'parse/unsupported-bare-variable-interpolation' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly reason = 'Bare $variable references are values; prelude interpolation must use ${variable}.';
+  readonly fix = 'Wrap the variable name in interpolation braces, for example ${name}.';
+
+  /** The value the parse kept for it; a report whose value is not in the accepted tree is dropped. */
+  readonly recoveredValue: object;
+
+  constructor(offset: number, endOffset: number, recoveredValue: object) {
+    super('Bare $variable interpolation is not valid here.');
+    this.name = 'JessBareVariableInterpolationError';
+    this.offset = offset;
+    this.endOffset = endOffset;
+    this.recoveredValue = recoveredValue;
+  }
+}
+
 /** A problem the grammar recovered from: a located error diagnostic the parse carries on past (ledger P45). */
-export type JessRecoveredError = JessSelectorCaptureArgumentError | LeadingSeparatorValueError | JessArithmeticOutsideExpressionError | JessBareBraceMapError
+export type JessRecoveredError = JessSelectorCaptureArgumentError | LeadingSeparatorValueError | JessArithmeticOutsideExpressionError | JessBareBraceMapError | JessBareVariableInterpolationError
   | ExposeDeclarationError | MalformedExposeError | InvalidRulePreludeError;

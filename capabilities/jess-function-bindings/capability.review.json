@@ -2,7 +2,7 @@
   "reviewVersion": 2,
   "id": "jess-function-bindings",
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
-  "contractDigest": "fc33b8c2ce790d1ebe17cc043dbfbb242cc05654c6d044b0ed23304153ce31f3",
+  "contractDigest": "42e1f629d2dc510a3409c10a4e328105a3993a877afee22dd92cf28a6b3de79e",
   "implementations": {
     "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
     "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "packages/core/src/plugin.ts gains an optional PluginInterface flag diagnosesParentlessAmpersand and jess-plugin-less sets it to true; jessFunctions, its owner, consumers and checks are unchanged"
+  "rationale": "ci.yml: the grammar artifact size step now also passes the base branch, so a pull request cannot raise its own limit. No function binding, plugin jessFunctions() table or check input changed."
 }

@@ -684,7 +684,7 @@ describe('SCSS canonical-AST grammar', () => {
 
   it('uses ambient quoted-span skipping for opaque query arguments and structural @at-root filters', () => {
     const queryFunction = run(
-      scssGrammar.QueryFunction,
+      scssGrammar.QueryTerm,
       'selector([data-state=")"])',
       { trivia: scssGrammar.whitespace }
     );
