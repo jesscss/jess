@@ -260,32 +260,35 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 2008,
+      "line": 2050,
       "const": "VarFallbackParen",
       "construct": "not(choice(varFallbackParenCrossBracket, varFallbackParenCrossBrace))",
-      "resolved": "e24f7d4e2da5efde",
+      "resolved": "c5ccd4cf0681d8b4",
       "why": "`varFallbackParenCrossBracket` — scanTo() scans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 2044,
+      "line": 2086,
       "const": "VarFallbackBracket",
       "construct": "not(choice(varFallbackBracketCrossParen, varFallbackBracketCrossBrace))",
-      "resolved": "4644bc5f5882888c",
+      "resolved": "a01ac8a4924656f2",
       "why": "`varFallbackBracketCrossParen` — scanTo() scans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 2062,
+      "line": 2104,
       "const": "VarFallbackBrace",
       "construct": "not(choice(varFallbackBraceCrossParen, varFallbackBraceCrossBracket))",
-      "resolved": "869880d7af83f056",
+      "resolved": "802ea7ed1c0e31dc",
       "why": "`varFallbackBraceCrossParen` — scanTo() scans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -410,34 +413,35 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2159,
+      "line": 2242,
       "const": "NthChildArgument",
-      "construct": "not(noTrivia(sequence(g.NthExpression, g.NthOfKeyword)))",
-      "resolved": "8ea5d4d1a69155ca",
+      "construct": "not(noTrivia(nthOf))",
+      "resolved": "7088def9ac4b30e1",
       "why": "`nth` — regex /even|odd|[-+]?\\d*n(?:[ \\t\\n\\r\\f]*[+-][ \\t\\n\\r\\f]*\\d+)?|[-+]?\\d+/i: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition. Here the locals `const nth = children.find(…)` had stood in for the shared `nth` regex, so the site now reads that regex, which it always parsed with."
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition. Here the locals `const nth = children.find(…)` had stood in for the shared `nth` regex, so the site now reads that regex, which it always parsed with. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2215,
+      "line": 2295,
       "const": "NthTypeArgument",
-      "construct": "not(parser({ trivia: whitespace }, sequence(g.NthExpression, g.NthOfKeyword)))",
-      "resolved": "f580f1c55037e6a3",
+      "construct": "not(parser({ trivia: whitespace }, nthOf))",
+      "resolved": "79a67b8c001c3fb4",
       "why": "`nth` — regex /even|odd|[-+]?\\d*n(?:[ \\t\\n\\r\\f]*[+-][ \\t\\n\\r\\f]*\\d+)?|[-+]?\\d+/i: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition. Here the locals `const nth = children.find(…)` had stood in for the shared `nth` regex, so the site now reads that regex, which it always parsed with."
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition. Here the locals `const nth = children.find(…)` had stood in for the shared `nth` regex, so the site now reads that regex, which it always parsed with. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2572,
+      "line": 2622,
       "const": "SelectorCapture",
       "construct": "InvalidSelectorCaptureArgument",
-      "resolved": "2a8cab225e7109ab",
-      "why": "this arm starts by reading past one token: `scanTo(literal(')'), { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted, balancedParens, balancedBrackets, balancedBraces] })`",
-      "issue": "jesscss/jess#576"
+      "resolved": "6e3da445df5252e2",
+      "why": "this arm starts by reading past one token: `scanTo(closeParen, { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted, balancedParens, balancedBrackets, balancedBraces] })`",
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -493,12 +497,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5218,
+      "line": 5097,
       "const": "assignHead",
       "construct": "not(reservedVarHead)",
-      "resolved": "a8e0b11ab12d3968",
+      "resolved": "0b31ec94f4afd027",
       "why": "`reservedVarHead` — a sequence of more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -615,12 +620,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1317,
+      "line": 1366,
       "const": "plainUrlArgument",
       "construct": "field('body', choice(g.EscapedQuoted, g.Quoted, staticDataUrlText, staticUrlText))",
-      "resolved": "5347feb07d71a200",
+      "resolved": "3d99dd22505b641c",
       "why": "this arm starts by reading past one token: `regex(/(?!@(?:-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*|\\{))(?:[^\"'()\\\\ \\t\\n\\f\\r\\x00-\\x08\\x0B\\x0E-\\x1F\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}[ \\t\\n\\r\\f]?|[^\\n\\r\\…`",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -665,11 +671,11 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1721,
+      "line": 1770,
       "const": "inlineJavaScriptFollowingDeclaration",
-      "construct": "peek(choice(literal('}'), sequence(choice(variableName, g.PunctuationMapKeyToken, sequence(choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationPr…",
-      "resolved": "5188f9bd319575af",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text.",
+      "construct": "peek(choice(closeBrace, sequence(choice(variableName, g.PunctuationMapKeyToken, sequence(choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationProp…",
+      "resolved": "556806d43b5d53ef",
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text.",
       "why": "`variableNameEscape` — a sequence of more than one token",
       "issue": "jesscss/jess#576"
     },
@@ -686,12 +692,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2019,
+      "line": 2068,
       "const": "functionConditionNotAhead",
-      "construct": "peek(choice(parser({ trivia: functionTrivia }, sequence(functionConditionNot, literal('('))), noTrivia(sequence(functionConditionNot, whitespaceRun, regex(/[^,…",
-      "resolved": "a626decc44fbd3c4",
+      "construct": "peek(choice(parser({ trivia: functionTrivia }, sequence(functionConditionNot, openParen)), noTrivia(sequence(functionConditionNot, whitespaceRun, regex(/[^,;)]…",
+      "resolved": "82d39d278fdba790",
       "why": "a sequence of more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -706,12 +713,12 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2307,
+      "line": 2356,
       "const": "BacktickJavaScript",
       "construct": "{ gate: state => contextOf(state) === 'at-rule-javascript', combinator: atRuleInlineJavaScriptBody }",
-      "resolved": "2cc308b8afab4fe6",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text.",
-      "why": "this arm starts by reading past one token: `scanTo(literal('`'), { recoverAt: inlineJavaScriptRecoveryBoundary, stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration), skip:…`",
+      "resolved": "0562e54bf3331acd",
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text.",
+      "why": "this arm starts by reading past one token: `scanTo(backtick, { recoverAt: inlineJavaScriptRecoveryBoundary, stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration), skip: [ i…`",
       "issue": "jesscss/jess#576"
     },
     {
@@ -757,12 +764,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3359,
+      "line": 3412,
       "const": "ReferenceTailFromDelimiter",
-      "construct": "choice(literal('[]'), literal('['), literal('.'), literal('('))",
-      "resolved": "0ec4cb5461eee774",
+      "construct": "choice(literal('[]'), openBracket, dot, openParen)",
+      "resolved": "50aadf2bd07d9b26",
       "why": "its selector looks past one token: its text \"[]\" spans more than one token",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -777,13 +785,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3586,
+      "line": 3635,
       "const": "unparenthesizedMixinGuard",
       "construct": "sequence(optional(lessCaseWord('not')), choice(mixinGuardDefaultOperand, g.Call), optional(sequence(mixinGuardOperator, g.MixinGuardOperand)))",
-      "resolved": "51dcff31a8d807fa",
+      "resolved": "1c2d0a1ad4422c69",
       "why": "this arm starts by reading past one token: `regex(/default[ \\t\\n\\r\\f]*\\([ \\t\\n\\r\\f]*\\)(?![-_a-zA-Z0-9\\u0080-\\uffff\\\\])/)`",
       "issue": "jesscss/jess#576",
-      "changed": "`g.Call` now reduces through `valueCallFromChildren`, the value lane's half of the one call reader the statement lane shares (jesscss/jess#657). The site reads the same text."
+      "changed": "`g.Call` now reduces through `valueCallFromChildren`, the value lane's half of the one call reader the statement lane shares (jesscss/jess#657). The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -808,12 +816,13 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3824,
+      "line": 3873,
       "const": "CallArgumentValue",
       "construct": "attempt(g.FlatMixinCall)",
-      "resolved": "6ee21eb8f22909ca",
+      "resolved": "2335b25771b2a9d1",
       "why": "attempt() tries a parse and rolls it back on failure: backtracking",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -859,33 +868,34 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5210,
+      "line": 5257,
       "const": "capturedArgument",
       "construct": "InvalidSelectorCaptureArgument",
-      "resolved": "9588caa03f4a83d5",
-      "why": "this arm starts by reading past one token: `scanTo(literal(')'), { skip: [captureParens, captureBrackets, unknownAtRuleBrace] })`",
-      "issue": "jesscss/jess#576"
+      "resolved": "39f9cab33a2a4231",
+      "why": "this arm starts by reading past one token: `scanTo(closeParen, { skip: [captureParens, captureBrackets, unknownAtRuleBrace] })`",
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5332,
+      "line": 5379,
       "const": "pseudo",
       "construct": "pseudoOpen",
-      "resolved": "cb60ab284602ba2e",
+      "resolved": "15e28a9c2e0c4f7d",
       "why": "its selector looks past one token: `pseudoOpen` — a lookahead after a consuming arm reads another token",
-      "changed": "`pseudoOpen` reads the CSS base's `identOrFunction` for a pseudo's name, so a name may start `--` (`:--heading`). Still one token at the same place.",
+      "changed": "`pseudoOpen` reads the CSS base's `identOrFunction` for a pseudo's name, so a name may start `--` (`:--heading`). Still one token at the same place. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text.",
       "issue": "jesscss/jess#576"
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5355,
+      "line": 5402,
       "const": "staticPseudoDispatch",
       "construct": "pseudoOpen",
-      "resolved": "cb60ab284602ba2e",
+      "resolved": "15e28a9c2e0c4f7d",
       "why": "its selector looks past one token: `pseudoOpen` — a lookahead after a consuming arm reads another token",
-      "changed": "`pseudoOpen` reads the CSS base's `identOrFunction` for a pseudo's name, so a name may start `--` (`:--heading`). Still one token at the same place.",
+      "changed": "`pseudoOpen` reads the CSS base's `identOrFunction` for a pseudo's name, so a name may start `--` (`:--heading`). Still one token at the same place. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text.",
       "issue": "jesscss/jess#576"
     },
     {
@@ -922,33 +932,35 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5836,
+      "line": 5883,
       "const": "RulesetWithExtends",
       "construct": "attempt(selectorListWithExtends, { contain: true })",
-      "resolved": "6fdfb1e5636c6cf1",
-      "why": "attempt() tries a parse and rolls it back on failure: backtracking",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "attempt",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5849,
-      "const": "NestedRulesetWithExtends",
-      "construct": "attempt(relativeSelectorListWithExtends, { contain: true })",
-      "resolved": "156835c69d5fc606",
-      "why": "attempt() tries a parse and rolls it back on failure: backtracking",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "attempt",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5901,
-      "const": "MixinStatementTail",
-      "construct": "attempt(MixinDefinitionContinuation)",
-      "resolved": "e500feb61b55ad19",
+      "resolved": "9449e17e8238ce93",
       "why": "attempt() tries a parse and rolls it back on failure: backtracking",
       "issue": "jesscss/jess#576",
-      "changed": "It reads a body that no longer ends in a trailing `optional(g.Call)`: a call last in a body is a statement call (jesscss/jess#657), so that arm could not match. The site reads the same text."
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
+    },
+    {
+      "rule": "attempt",
+      "file": "packages/syntax/less/less-parser/src/grammar.ts",
+      "line": 5896,
+      "const": "NestedRulesetWithExtends",
+      "construct": "attempt(relativeSelectorListWithExtends, { contain: true })",
+      "resolved": "42b956db9179c934",
+      "why": "attempt() tries a parse and rolls it back on failure: backtracking",
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
+    },
+    {
+      "rule": "attempt",
+      "file": "packages/syntax/less/less-parser/src/grammar.ts",
+      "line": 5948,
+      "const": "MixinStatementTail",
+      "construct": "attempt(MixinDefinitionContinuation)",
+      "resolved": "fbb30aed2a826260",
+      "why": "attempt() tries a parse and rolls it back on failure: backtracking",
+      "issue": "jesscss/jess#576",
+      "changed": "It reads a body that no longer ends in a trailing `optional(g.Call)`: a call last in a body is a statement call (jesscss/jess#657), so that arm could not match. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "dialect-prefix",
@@ -1009,12 +1021,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/scss/scss-parser/src/grammar.ts",
-      "line": 1129,
+      "line": 1196,
       "const": "UrlFunction",
       "construct": "choice(g.Quoted, g.InterpolatedUrlValue, plainUrlChunk)",
-      "resolved": "14ce0607885f385c",
+      "resolved": "bbc996e2c75512cc",
       "why": "this arm starts by reading past one token: `regex(/(?:[^\\\"'()\\\\ \\t\\n\\f\\r\\x00-\\x08\\x0B\\x0E-\\x1F\\x7F#]|\\\\(?:[0-9a-fA-F]{1,6}[ \\t\\n\\r\\f]?|[^\\n\\r\\f])|#(?!\\{))+/)`",
-      "issue": "jesscss/jess#576"
+      "issue": "jesscss/jess#576",
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -1049,13 +1062,13 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/scss/scss-parser/src/grammar.ts",
-      "line": 1996,
+      "line": 2038,
       "const": "VariableDeclaration",
       "construct": "not(reservedVarHead)",
-      "resolved": "7e20640f454d34cd",
+      "resolved": "08c9837d2644e01a",
       "why": "`reservedVarHead` — a sequence of more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar."
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
@@ -1081,24 +1094,24 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/scss/scss-parser/src/grammar.ts",
-      "line": 2657,
+      "line": 2690,
       "const": "ImportTail",
       "construct": "not(importSupportsOpen)",
-      "resolved": "4a6f0d7e5e8dfcf4",
+      "resolved": "6389a3d2a5ccdf84",
       "why": "`importSupportsOpen` — a sequence of more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar."
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/scss/scss-parser/src/grammar.ts",
-      "line": 2657,
+      "line": 2690,
       "const": "ImportTail",
       "construct": "not(importLayerOpen)",
-      "resolved": "061010c551de44b5",
+      "resolved": "57bc9806def38932",
       "why": "`importLayerOpen` — a sequence of more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar."
+      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "dialect-prefix",
@@ -1267,35 +1280,35 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 4637,
+      "line": 4638,
       "const": "styleQueryContents",
       "construct": "ifTestHead",
-      "resolved": "15e93f31e8b43233",
-      "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
+      "resolved": "4cba21df41d56585",
+      "why": "its selector looks past one token: `unicodeRange` — regex /[uU]\\+(?![a-fA-F][-_a-zA-Z0-9\\u0080-\\uffff\\\\]*\\()[0-9a-fA-F?](?:[uU]\\+[0-9a-fA-F?]|[?_a-zA-Z0-9\\u0080-\\uffff]|\\\\[^\\n\\r\\f]|\\.[0-9]|[-%](?![^-_a-zA-Z0-9\\u0080-\\uffff\\\\;,)\\]}!]))*/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 4759,
+      "line": 4760,
       "const": "supportsTestOperand",
       "construct": "ifTestHead",
-      "resolved": "15e93f31e8b43233",
-      "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
+      "resolved": "4cba21df41d56585",
+      "why": "its selector looks past one token: `unicodeRange` — regex /[uU]\\+(?![a-fA-F][-_a-zA-Z0-9\\u0080-\\uffff\\\\]*\\()[0-9a-fA-F?](?:[uU]\\+[0-9a-fA-F?]|[?_a-zA-Z0-9\\u0080-\\uffff]|\\\\[^\\n\\r\\f]|\\.[0-9]|[-%](?![^-_a-zA-Z0-9\\u0080-\\uffff\\\\;,)\\]}!]))*/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     },
     {
       "rule": "lookahead",
       "file": "packages/syntax/css/css-parser/src/grammar.ts",
-      "line": 4791,
+      "line": 4789,
       "const": "supportsTestContents",
       "construct": "ifTestHead",
-      "resolved": "15e93f31e8b43233",
-      "why": "its selector looks past one token: `unicodeRange` — regex /[Uu]\\+[0-9A-Fa-f?]{1,6}(?:-[0-9A-Fa-f]{1,6})?/: its pattern spans more than one token",
+      "resolved": "4cba21df41d56585",
+      "why": "its selector looks past one token: `unicodeRange` — regex /[uU]\\+(?![a-fA-F][-_a-zA-Z0-9\\u0080-\\uffff\\\\]*\\()[0-9a-fA-F?](?:[uU]\\+[0-9a-fA-F?]|[?_a-zA-Z0-9\\u0080-\\uffff]|\\\\[^\\n\\r\\f]|\\.[0-9]|[-%](?![^-_a-zA-Z0-9\\u0080-\\uffff\\\\;,)\\]}!]))*/: its pattern spans more than one token",
       "issue": "jesscss/jess#576",
-      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place."
+      "changed": "SCSS overrides identOrFunction with a CustomPropertyToken arm, so this selector also reads a custom-property name: one token, no wider scan. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. Excused for now (owner, 2026-12-18): a container, style-query or @supports name may now start with `--`, and the SCSS name rule also reads the `(` of `--f(`, so the site reads a custom-property name too. This is wider than one token of dispatch and should become a fork on the current token; tracked as a follow-up under jesscss/jess#576. Its selector reads the unicode-range token, which now takes the text glued to it (`U+26px`, `U+26-g`) and leaves `u+calc(` to a function. Still one token at the same place. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
     }
   ],
   "undocumentedRules": {
