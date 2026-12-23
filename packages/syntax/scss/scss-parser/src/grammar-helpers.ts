@@ -16,7 +16,7 @@
  * parameterised by.
  */
 
-import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
+import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
 import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { DeprecatedIfFunctionWarning, LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
 import { ScssImportPostludeError, type ScssRecoveredError } from './parse-error.js';
@@ -1262,4 +1262,48 @@ export function requireStatementList(value: unknown): Statement[] {
 
 export function scssPseudoName(opener: string): string {
   return opener.slice(-1) === '(' ? opener.slice(0, -1) : opener;
+}
+
+/** A `url(…)` whose body is empty, authored text, or an interpolated or quoted value. */
+export function interpolatedUrlFrom(children: readonly unknown[]): Url {
+  if (children.length === 2) {
+    if (requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[1]).value !== ')') {
+      throw new TypeError('SCSS URL produced unexpected children.');
+    }
+    return url(any(''));
+  }
+  if (children.length !== 3 || requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[2]).value !== ')') {
+    throw new TypeError('SCSS URL produced unexpected children.');
+  }
+  const body = children[1];
+  return url(isScssValue(body) ? body : any(requireToken(body).value));
+}
+
+/** A name that may hold interpolation. */
+export function keywordFrom(children: readonly unknown[]): Keyword | Interpolation {
+  if (!children.some(isInterpolation)) {
+    return keyword(requireToken(children[0]).value);
+  }
+  const parts: Interpolation['parts'] = [];
+  appendCustomValueParts(
+    children,
+    parts,
+    { interpolated: false }
+  );
+  return interpolation(parts);
+}
+
+/** A pseudo whose argument is a selector list. */
+export function selectorPseudoFrom(children: readonly unknown[]): SimpleToken {
+  return pseudoSelector(
+    scssPseudoName(requireToken(children[0]).value),
+    requireSelectorList(children.find(isSelectorList))
+  );
+}
+
+/** Interpolations and the text glued between them, as one interpolation. */
+export function gluedInterpolation(children: readonly unknown[]): Interpolation {
+  return interpolation(children.flatMap(child => isInterpolation(child)
+    ? child.parts
+    : [{ lit: requireToken(child).value }]));
 }

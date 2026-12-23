@@ -29,8 +29,8 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, expression, foldOperation, forNode, funcCall, generalEnclosedGroup, ifNode, ifTestCall, ifValue, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isForBinding, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, pseudoSelector, quoted, relativeSelector, rule, selectorBranchCanonical, isSelectorList, isSimpleToken, branchSegments, selist, semanticGapText, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, withValueLayout, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
-import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, SourceSpan, SpannedToken, Token, AnPlusB, AnonymousMixin, Any, AtRuleBlock, AtRuleStatement, CallArg, Combinator as SelectorCombinator, ComplexSelector, Declaration, ExtendInstruction, For, ForBinding, Expression, FunctionCall, IfBranch, IfValueBranch, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, MixinDefinition, ModuleImport, UnknownAtRuleBlock, Param, Plugin, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
+import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, forNode, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
 import { LESS_EXPOSE, LessBareVariableInterpolationError, LessDynamicCharsetError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
@@ -502,6 +502,35 @@ type SharedSyntax = {
   BlockCommentToken: Combinator<unknown>;
 };
 
+/* Punctuation tokens. One const each: a grammar table stores a combinator once per object. */
+const openParen = literal('(');
+const closeParen = literal(')');
+const openBrace = literal('{');
+const closeBrace = literal('}');
+const openBracket = literal('[');
+const closeBracket = literal(']');
+const comma = literal(',');
+const colon = literal(':');
+const semicolon = literal(';');
+const doubleQuote = literal('"');
+const singleQuote = literal('\'');
+const hyphen = literal('-');
+const plus = literal('+');
+const star = literal('*');
+const slash = literal('/');
+const dollar = literal('$');
+const atSign = literal('@');
+const dot = literal('.');
+const bang = literal('!');
+const backtick = literal('`');
+const backslash = literal('\\');
+const hash = literal('#');
+const ellipsis = literal('...');
+const openVariableInterpolation = literal('@{');
+
+/* The token the enclosing `dispatch()` read. */
+const routedToken = routed();
+const optionalSemicolon = optional(semicolon);
 const lineComment = regex(/\/\/[^\n\r]*/);
 const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
 /*
@@ -512,6 +541,7 @@ const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
 const customValueBlockCommentRun = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
 const whitespaceRun = regex(/[ \t\n\r\f]+/);
 
+const plainAtSign = sequence(not(noTrivia(openVariableInterpolation)), atSign);
 // Less comments are trivia. Line comments must not become renderable CSS
 // comments; block comments may still make an otherwise empty ruleset renderable
 // through body-span trivia, not through a `Comment` statement node.
@@ -522,6 +552,7 @@ const whitespace = classifiedTrivia({
   lineComment,
   blockComment
 });
+const optionalWhitespace = optional(whitespace);
 /*
  * Where every keyword ends. css-syntax-3 §4.3.11 consumes a valid escape into
  * the identifier it follows, so `@import\61` is the one at-keyword `@importa`:
@@ -538,8 +569,8 @@ const importKeyword = keywords(
 // `scanTo`/`balanced` with no per-call skip consults these so a delimiter hidden
 // inside a string is never matched. Consumes quote-to-quote including escapes;
 // used only as a scan hole, so it builds nothing.
-const scanSkipDoubleString = noTrivia(sequence(literal('"'), regex(/(?:[^"\\]|\\.)*/), literal('"')));
-const scanSkipSingleString = noTrivia(sequence(literal('\''), regex(/(?:[^'\\]|\\.)*/), literal('\'')));
+const scanSkipDoubleString = noTrivia(sequence(doubleQuote, regex(/(?:[^"\\]|\\.)*/), doubleQuote));
+const scanSkipSingleString = noTrivia(sequence(singleQuote, regex(/(?:[^'\\]|\\.)*/), singleQuote));
 // An unknown at-rule body is scanned to its closing `}` reusing the grammar's
 // ambient scan skippers (strings, block comments) for balance; the balanced brace
 // keeps a nested `{ … }` inert. This is the same tolerant scan every dialect
@@ -549,7 +580,7 @@ const unknownAtRuleBrace = balanced(
   '}'
 );
 const unknownAtRuleBody = noTrivia(scanTo(
-  literal('}'),
+  closeBrace,
   { skip: [unknownAtRuleBrace] }
 ));
 /*
@@ -563,8 +594,8 @@ const unknownAtRuleBody = noTrivia(scanTo(
 const captureParens = balanced('(', ')');
 const captureBrackets = balanced('[', ']');
 const selectorCaptureRest = noTrivia(sequence(
-  not(literal(')')),
-  scanTo(literal(')'), { skip: [captureParens, captureBrackets, unknownAtRuleBrace] })
+  not(closeParen),
+  scanTo(closeParen, { skip: [captureParens, captureBrackets, unknownAtRuleBrace] })
 ));
 // Trivia that may surround an arithmetic operator: whitespace, `//` line
 // comments, or `/* */` block comments. This matches CSS, where `*` and `/` need
@@ -583,6 +614,7 @@ const mathTrivia = classifiedTrivia({
   lineComment,
   blockComment
 });
+const optionalMathGap = optional(mathTrivia);
 // Function argument comments are trivia. Block comments stay out of the value
 // AST and are replayed through the call argument ValueLayout when they sit on an
 // argument boundary.
@@ -685,7 +717,6 @@ const staticDataUrlText = regex(/data:(?:[^"'()\\\x00-\x08\x0B\x0E-\x1F\x7F]|\\(
 // URL-edge whitespace is deliberately not the Less `whitespace` production:
 // that production also recognizes `//` comments, while `url(//cdn.example)`
 // is an ordinary URL payload.
-const urlBoundaryWhitespace = regex(/[ \t\n\r\f]+/);
 const urlFunctionOpen = token(noTrivia(regex(/url\(/i)));
 const staticTailText = regex(/[^()\[\]{};@'"]+/);
 const importLayerOrSupports = keywords(
@@ -747,7 +778,7 @@ const variableNameSimpleEscapeTail = transform(
 );
 /** One complete CSS escape, left-factored on its shared backslash. */
 const variableNameEscape = transform(
-  sequence(literal('\\'), choice(variableNameHexEscapeTail, variableNameSimpleEscapeTail)),
+  sequence(backslash, choice(variableNameHexEscapeTail, variableNameSimpleEscapeTail)),
   children => children[1]
 );
 /**
@@ -807,32 +838,35 @@ const lessUnsupportedNumericVariableName = node(
 );
 /** The unsupported lone-dash diagnostic route. */
 const lessDashVariableName = leaf(
-  noTrivia(literal('-')),
+  noTrivia(hyphen),
   () => ({ unsupportedVariableName: '-' })
 );
 const lessVariableName = choice(lessUnsupportedNumericVariableName, lessSupportedVariableName, lessDashVariableName);
 const inlineJavaScriptDoubleQuoted = noTrivia(sequence(
-  literal('"'),
+  doubleQuote,
   regex(/(?:[^"\\]|\\[\s\S])*/),
-  literal('"')
+  doubleQuote
 ));
 const inlineJavaScriptSingleQuoted = noTrivia(sequence(
-  literal('\''),
+  singleQuote,
   regex(/(?:[^'\\]|\\[\s\S])*/),
-  literal('\'')
+  singleQuote
 ));
 const inlineJavaScriptRegexLiteral = noTrivia(sequence(
-  literal('/'),
+  slash,
   regex(/(?:[^/\\`\n\r]|\\[^\n\r])*/),
-  literal('/'),
+  slash,
   regex(/[a-z]*/i)
 ));
-const inlineJavaScriptInterpolation = sequence(
-  literal('@'),
-  balanced('{', '}', {
+const inlineJavaScriptBrace = balanced(
+  '{', '}', {
     skip: [inlineJavaScriptDoubleQuoted, inlineJavaScriptSingleQuoted, lineComment, blockComment, inlineJavaScriptRegexLiteral],
     strict: true
-  })
+  }
+);
+const inlineJavaScriptInterpolation = sequence(
+  atSign,
+  inlineJavaScriptBrace
 );
 const inlineJavaScriptParen = balanced(
   '(', ')', {
@@ -846,22 +880,16 @@ const inlineJavaScriptBracket = balanced(
     strict: true
   }
 );
-const inlineJavaScriptBrace = balanced(
-  '{', '}', {
-    skip: [inlineJavaScriptDoubleQuoted, inlineJavaScriptSingleQuoted, lineComment, blockComment, inlineJavaScriptRegexLiteral],
-    strict: true
-  }
-);
 const inlineJavaScriptEscapedLineEnd = sequence(
-  literal('\\'),
+  backslash,
   choice(literal('\r\n'), literal('\n'), literal('\r'))
 );
 const inlineJavaScriptRecoveryBoundary = choice(
-  literal(';'),
-  literal('}'),
-  literal(')'),
-  literal(']'),
-  literal('{')
+  semicolon,
+  closeBrace,
+  closeParen,
+  closeBracket,
+  openBrace
 );
 // Math productions run under `noTrivia`, so their operators own precisely the
 // gap that distinguishes arithmetic from a Less space-list. `leaf()` keeps the
@@ -873,7 +901,7 @@ const inlineJavaScriptRecoveryBoundary = choice(
 // unchanged: its glued numeric-sign lookahead is intentional Less syntax, not
 // an operator gap.
 const productOperator = leaf(
-  noTrivia(sequence(optional(mathTrivia), keywords(['*', '/', '%']), optional(mathTrivia))),
+  noTrivia(sequence(optionalMathGap, keywords(['*', '/', '%']), optionalMathGap)),
   children => children[1] as string
 );
 /*
@@ -918,7 +946,7 @@ const productOperator = leaf(
  */
 const sumOperatorChar = noTrivia(regex(/[-+](?![0-9.@(])|(?<![ \t\n\r\f])[-+](?=[0-9.@(])/));
 const sumOperator = leaf(
-  noTrivia(sequence(optional(mathTrivia), sumOperatorChar, optional(mathTrivia))),
+  noTrivia(sequence(optionalMathGap, sumOperatorChar, optionalMathGap)),
   children => children[1] as string
 );
 /*
@@ -1038,7 +1066,7 @@ const functionConditionOr = regex(/[ \t\n\r\f]*or(?![-_a-zA-Z0-9\u0080-\uffff\\]
  * `and` or `or`, after the gap before it, comments included, so a comment
  * before the operator (`(@a /* c *\/ = 1)`) does not change the reading.
  */
-const functionConditionStop = sequence(optional(whitespace), choice(functionConditionOperator, functionConditionAnd, functionConditionOr));
+const functionConditionStop = sequence(optionalWhitespace, choice(functionConditionOperator, functionConditionAnd, functionConditionOr));
 const functionConditionNot = word(
   'not',
   IDENT_BOUNDARY,
@@ -1064,6 +1092,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const caseOf = makeWhen({ caseInsensitive: true });
   const lessWord = makeWord(IDENT_BOUNDARY);
   const lessCaseWord = makeWord(IDENT_BOUNDARY, { caseInsensitive: true });
+  const notKeyword = lessCaseWord('not');
+  const optionalNot = optional(notKeyword);
   /**
    * A `when` guard next; only ever asserted, never consumed. Every caller reads
    * it where its trivia (whitespace and both comments) has just been skipped,
@@ -1087,9 +1117,27 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       );
     }
   );
+  const interpolatedValueTails = many(g.interpolatedValueTail);
+  /* The compounds after a selector's first, up to a `when` guard. */
+  const compoundSelectorTail = many(sequence(not(whenGuardAhead), optional(staticCombinator), g.CompoundSelector));
+  const mixinArgumentGroup = sequence(openParen, optional(g.MixinArguments), closeParen);
+  const mixinGuardComparison = optional(sequence(mixinGuardOperator, g.MixinGuardOperand));
+  const secondQueryBound = optional(sequence(g.QueryComparisonOperator, g.MathValue));
+  const interpolatedCustomProperty = noTrivia(sequence(
+    literal('--'),
+    optional(choice(g.InterpolatedCustomPropertyStart, g.InterpolatedCustomPropertyDash)),
+    g.Interpolation,
+    many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
+  ));
+  const interpolatedDoubleQuoted = sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote);
+  const interpolatedSingleQuoted = sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote);
+  const customInnerParts = many(g.CustomInnerPart);
+  const interpolatedPseudoTail = many(choice(g.VariableInterpolation, staticPseudoChunk));
+  const staticPseudoChunks = many(staticPseudoChunk);
+  const urlVariable = choice(g.UrlInterpolation, g.VariableReference);
   const VariableReference = node(
     'Reference',
-    sequence(literal('@'), lessVariableName),
+    sequence(atSign, lessVariableName),
     (children, _fields, span) => withSourceSpan(
       variableReference(requireSupportedVariableName(children[1], span.start, span.end), 'scoped'),
       span
@@ -1112,7 +1160,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const PropertyReference = node(
     'Reference',
-    noTrivia(sequence(literal('$'), g.LessIdentifier)),
+    noTrivia(sequence(dollar, g.LessIdentifier)),
     (children, _fields, span) => withSourceSpan(propertyReference(requireToken(children[1]).value), span)
   );
   /**
@@ -1128,7 +1176,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** `[0]` after its `[`: a positional index (ledger P15). */
   const InterpolationIndexAccessor = node(
     'InterpolationIndexAccessor',
-    noTrivia(sequence(routed(), g.InterpolationIndex, literal(']'))),
+    noTrivia(sequence(routedToken, g.InterpolationIndex, closeBracket)),
     (children): InterpolationAccessorFact => {
       const text = requireToken(children[1]).value;
       return { key: Number(text), keyKind: 'index', src: text };
@@ -1142,7 +1190,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const InterpolationPropertyVariableAccessor = node(
     'InterpolationPropertyVariableAccessor',
-    noTrivia(sequence(routed(), literal('$'), g.VariableReference, literal(']'))),
+    noTrivia(sequence(routedToken, dollar, g.VariableReference, closeBracket)),
     (children): InterpolationAccessorFact => {
       const key = requireValueNode(children[2]);
       if (!isVarRef(key)) {
@@ -1155,9 +1203,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const InterpolationReferenceAccessor = node(
     'InterpolationReferenceAccessor',
     noTrivia(sequence(
-      routed(),
+      routedToken,
       choice(g.IndirectVariableReference, g.VariableReference, g.PropertyReference, g.InterpolationKey),
-      literal(']')
+      closeBracket
     )),
     (children): InterpolationAccessorFact => {
       const key = children[1];
@@ -1194,7 +1242,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const InterpolationAccessor = choice(
     InterpolationLastAccessor,
-    dispatch(literal('['), otherwise(keyedAccessor, { commit: false }))
+    dispatch(openBracket, otherwise(keyedAccessor, { commit: false }))
   );
   // Left-factored `@`+name so the ubiquitous plain `@var` is parsed ONCE: the
   // accessor tails are optional, so a bare variable reference no longer parses
@@ -1203,7 +1251,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // Reference node; without, to the plain VariableReference (identical shapes).
   const VariableReferenceChain = node(
     'Reference',
-    noTrivia(sequence(literal('@'), lessVariableName, optional(oneOrMore(g.ReferenceTail)))),
+    noTrivia(sequence(atSign, lessVariableName, optional(oneOrMore(g.ReferenceTail)))),
     (children, _fields, span) => {
       const name = requireSupportedVariableName(children[1], span.start, span.end);
       const base = variableReference(name, 'scoped');
@@ -1231,14 +1279,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      noTrivia(sequence(literal('@{'), lessVariableName, many(InterpolationAccessor), literal('}')))
+      noTrivia(sequence(openVariableInterpolation, lessVariableName, many(InterpolationAccessor), closeBrace))
     ),
-    (children, _fields, span) => interpolationFactFromChildren(children, span)
+    interpolationFactFromChildren
   );
   const PropertyInterpolation = node(
     'PropertyInterpolation',
-    noTrivia(sequence(literal('${'), g.InterpolationHead, many(InterpolationAccessor), literal('}'))),
-    (children, _fields, span) => interpolationFactFromChildren(children, span)
+    noTrivia(sequence(literal('${'), g.InterpolationHead, many(InterpolationAccessor), closeBrace)),
+    interpolationFactFromChildren
   );
   const Interpolation = node(
     'Interpolation',
@@ -1261,14 +1309,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'InterpolatedValue',
     noTrivia(sequence(
       g.Interpolation,
-      many(g.interpolatedValueTail)
+      interpolatedValueTails
     )),
     children => interpolation(interpolationPartsFrom(children, true))
   );
   /** A double-quoted string's content: text, `@{…}` / `${…}` holes, and a lone `@` / `$`. */
-  const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, literal('@'), literal('$')));
+  const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, atSign, dollar));
   /** A single-quoted string's content, as {@link doubleQuotedContent}. */
-  const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, literal('@'), literal('$')));
+  const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, atSign, dollar));
   /**
    * A Less string, `"…"` / `'…'`: one `Quoted` whether or not it interpolates
    * (ledger C2 — that it is a string is the parser's fact, not a reading of
@@ -1277,8 +1325,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const Quoted = node(
     'Quoted',
     choice(
-      noTrivia(sequence(literal('"'), doubleQuotedContent, literal('"'))),
-      noTrivia(sequence(literal('\''), singleQuotedContent, literal('\'')))
+      noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
+      noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
     ),
     children => quotedFromChildren(children, false)
   );
@@ -1287,8 +1335,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * value, functional-pseudo, and attribute-selector static grammars.
    */
   const staticQuotedBody = choice(
-    noTrivia(sequence(literal('"'), many(choice(g.QuotedDoubleText, sequence(not(noTrivia(literal('@{'))), literal('@')), literal('$'))), literal('"'))),
-    noTrivia(sequence(literal('\''), many(choice(g.QuotedSingleText, sequence(not(noTrivia(literal('@{'))), literal('@')), literal('$'))), literal('\'')))
+    noTrivia(sequence(doubleQuote, many(choice(g.QuotedDoubleText, plainAtSign, dollar)), doubleQuote)),
+    noTrivia(sequence(singleQuote, many(choice(g.QuotedSingleText, plainAtSign, dollar)), singleQuote))
   );
   const LiteralQuoted = node(
     'Quoted',
@@ -1302,8 +1350,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const EscapedQuoted = node(
     'Quoted',
     choice(
-      noTrivia(sequence(literal('~"'), doubleQuotedContent, literal('"'))),
-      noTrivia(sequence(literal('~\''), singleQuotedContent, literal('\'')))
+      noTrivia(sequence(literal('~"'), doubleQuotedContent, doubleQuote)),
+      noTrivia(sequence(literal('~\''), singleQuotedContent, singleQuote))
     ),
     children => quotedFromChildren(children, true)
   );
@@ -1314,10 +1362,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * it (`url(`, and `@document`'s `url-prefix(` and `domain(`).
    */
   const plainUrlArgument = sequence(
-    optional(urlBoundaryWhitespace),
+    optional(whitespaceRun),
     optional(field('body', choice(g.EscapedQuoted, g.Quoted, staticDataUrlText, staticUrlText))),
-    optional(urlBoundaryWhitespace),
-    literal(')')
+    optional(whitespaceRun),
+    closeParen
   );
   const PlainUrl = node(
     'Url',
@@ -1340,18 +1388,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const VariableUrl = node(
     'Url',
-    sequence(urlFunctionOpen, choice(g.UrlInterpolation, g.VariableReference), literal(')')),
+    sequence(urlFunctionOpen, urlVariable, closeParen),
     (children, _fields, span) => withSourceSpan(url(requireValueNode(children[1])), span)
   );
   const RoutedVariableUrl = node(
     'Url',
-    sequence(routed(), choice(g.UrlInterpolation, g.VariableReference), literal(')')),
+    sequence(routedToken, urlVariable, closeParen),
     (children, _fields, span) => withSourceSpan(url(requireValueNode(children[1])), span)
   );
   const RoutedPlainUrl = node(
     'Url',
     noTrivia(sequence(
-      routed(),
+      routedToken,
       plainUrlArgument
     )),
     (_children, fields, span) => withSourceSpan(url(plainUrlBodyFrom(fields) ?? any('')), span)
@@ -1360,17 +1408,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ImportOption = node(
     'ImportOption',
     importOption,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
   const ImportOptions = node(
     'ImportOptions',
     sequence(
-      literal('('),
+      openParen,
       oneOrMoreSep(
         field('option', g.ImportOption),
-        literal(',')
+        comma
       ),
-      literal(')')
+      closeParen
     ),
     (_children, fields) => {
       const options = requireFields(fields, 'option').map((option) => {
@@ -1390,9 +1438,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * the tail is a media-query list or one complete `@{…}`.
    */
   const ImportTailParen = noTrivia(sequence(
-    literal('('),
+    openParen,
     many(choice(staticTailText, g.Quoted, g.ImportTailGroup, g.VariableInterpolation, g.BareVariableInterpolation)),
-    literal(')')
+    closeParen
   ));
   const ImportTailGroup = g.ImportTailParen;
   const ImportTailText = noTrivia(oneOrMore(choice(
@@ -1428,7 +1476,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ImportTail = node(
     'ImportTail',
     choice(
-      sequence(not(importLayerOrSupports), g.QueryPrelude, peek(literal(';'))),
+      sequence(not(importLayerOrSupports), g.QueryPrelude, peek(semicolon)),
       g.AtRuleInterpolation,
       g.ImportTailText
     ),
@@ -1481,7 +1529,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** The typed `with`/`set` configuration block attached to one compose edge. */
   const ComposeStatementConfig = node<StyleImportConfig>(
     'StyleImportConfig',
-    sequence(choice(lessWord('with'), lessWord('set')), literal('{'), many(g.VarDeclaration), literal('}')),
+    sequence(choice(lessWord('with'), lessWord('set')), openBrace, many(g.VarDeclaration), closeBrace),
     (children) => {
       const kind = requireToken(children[0]).value === 'set' ? 'set' : 'with';
       const bindings = children.filter(
@@ -1499,7 +1547,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const ComposeStatementNamespace = node<string>(
     'ComposeStatementNamespace',
-    sequence(lessWord('as'), choice(literal('*'), staticIdentifier)),
+    sequence(lessWord('as'), choice(star, staticIdentifier)),
     children => requireToken(children[1]).value
   );
   /**
@@ -1508,7 +1556,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const ComposeStatement = node(
     'ComposeStatement',
-    sequence(composeKeyword, g.ImportTarget, optional(g.ComposeStatementNamespace), optional(g.ComposeStatementConfig), optional(literal(';'))),
+    sequence(composeKeyword, g.ImportTarget, optional(g.ComposeStatementNamespace), optional(g.ComposeStatementConfig), optionalSemicolon),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const target = children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child));
       if (target === undefined) {
@@ -1529,8 +1577,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // error (`lessc` 4.8.1: "@o rule is missing block or ending semi-colon"), and
   // a declaration still may not run into a following declaration or nested rule.
   const declarationEnd = choice(
-    literal(';'),
-    peek(literal('}'))
+    semicolon,
+    peek(closeBrace)
   );
   /**
    * `@expose brand, gap;` publishes root variables by name (ledger A20): the `@`
@@ -1546,11 +1594,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ExposeStatement',
     sequence(
       keywords(['@-expose', '@expose'], { caseInsensitive: true, boundary: IDENT_BOUNDARY }),
-      not(choice(literal(':'), literal('('))),
+      not(choice(colon, openParen)),
       choice(
         field('declaration', g.VarDeclaration),
         sequence(
-          optional(oneOrMoreSep(field('name', lessVariableName), literal(','))),
+          optional(oneOrMoreSep(field('name', lessVariableName), comma)),
           optional(field('rest', g.AtRulePrelude)),
           choice(field('block', unknownAtRuleBrace), declarationEnd)
         )
@@ -1586,7 +1634,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const UseStatement = node<ModuleImport>(
     'ModuleImport',
-    sequence(useKeyword, g.Quoted, optional(literal(';'))),
+    sequence(useKeyword, g.Quoted, optionalSemicolon),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const path = children[1];
       if (!isQuoted(path) || path.interp !== null) {
@@ -1598,7 +1646,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ImportStatement = node(
     'ImportStatement',
-    sequence(importKeyword, optional(g.ImportOptions), g.ImportTarget, optional(field('tail', g.ImportTail)), literal(';')),
+    sequence(importKeyword, optional(g.ImportOptions), g.ImportTarget, optional(field('tail', g.ImportTail)), semicolon),
     (children, fields, span) => {
       // Every accepted import fact is a grammar child or a field capture. In
       // particular, the opaque tail is reconstructed from terminal values only
@@ -1690,9 +1738,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         ['@-plugin', '@plugin'],
         { caseInsensitive: true, boundary: IDENT_BOUNDARY }
       ),
-      optional(sequence(literal('('), field('options', g.EnclosedContent), literal(')'))),
+      optional(sequence(openParen, field('options', g.EnclosedContent), closeParen)),
       field('target', quotedOrUrlTarget),
-      literal(';')
+      semicolon
     ),
     (_children, fields, span): Plugin => {
       const target = requireField(fields, 'target').value;
@@ -1708,7 +1756,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const variableName = node(
     'VariableName',
-    noTrivia(sequence(literal('@'), lessVariableName)),
+    noTrivia(sequence(atSign, lessVariableName)),
     (children, _fields, span) => `@${requireSupportedVariableName(children[1], span.start, span.end)}`
   );
   // Once removed inline JavaScript is unfinished, a later backtick is
@@ -1717,27 +1765,27 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // and interpolated properties, variables, and comment-separated heads all
   // establish the same recovery boundary as their real productions.
   const inlineJavaScriptFollowingDeclaration = noTrivia(sequence(
-    literal(';'),
-    optional(whitespace),
+    semicolon,
+    optionalWhitespace,
     peek(choice(
-      literal('}'),
+      closeBrace,
       sequence(
         choice(
           variableName,
           g.PunctuationMapKeyToken,
           sequence(
             choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationPropertyToken),
-            optional(whitespace),
+            optionalWhitespace,
             optional(sequence(
-              choice(literal('+_'), literal('+')),
-              optional(whitespace)
+              choice(literal('+_'), plus),
+              optionalWhitespace
             ))
           )
         ),
-        optional(whitespace),
-        literal(':'),
-        optional(whitespace),
-        literal('`')
+        optionalWhitespace,
+        colon,
+        optionalWhitespace,
+        backtick
       )
     ))
   ));
@@ -1747,7 +1795,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // literals intact without joining an unfinished value to a later
   // declaration's ticks.
   const inlineJavaScriptBody = scanTo(
-    literal('`'),
+    backtick,
     {
       recoverAt: inlineJavaScriptRecoveryBoundary,
       stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
@@ -1756,7 +1804,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         inlineJavaScriptSingleQuoted,
         lineComment,
         blockComment,
-        sequence(literal('\\'), regex(/[^\n\r]/)),
+        sequence(backslash, regex(/[^\n\r]/)),
         inlineJavaScriptInterpolation,
         inlineJavaScriptParen,
         inlineJavaScriptBracket,
@@ -1772,7 +1820,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const atRuleInlineJavaScriptBody = sequence(
     optional(inlineJavaScriptBrace),
     scanTo(
-      literal('`'),
+      backtick,
       {
         recoverAt: inlineJavaScriptRecoveryBoundary,
         stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
@@ -1781,7 +1829,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           inlineJavaScriptSingleQuoted,
           lineComment,
           blockComment,
-          sequence(literal('\\'), regex(/[^\n\r]/)),
+          sequence(backslash, regex(/[^\n\r]/)),
           inlineJavaScriptInterpolation,
           inlineJavaScriptParen,
           inlineJavaScriptBracket,
@@ -1864,10 +1912,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableDeclaration',
     sequence(
       variableName,
-      literal(':'),
+      colon,
       choice(
         sequence(g.MixinCallValue, peek(declarationEnd)),
-        sequence(not(literal('{')), g.VariableValue),
+        sequence(not(openBrace), g.VariableValue),
         LeadingSeparatorValue,
         sequence(MixinReferenceValue, optional(MixinReferenceImportant))
       ),
@@ -1891,7 +1939,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableDeclaration',
     sequence(
       variableName,
-      literal(':'),
+      colon,
       g.ValueBlock
     ),
     (children, _fields, span) => {
@@ -1909,7 +1957,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const Keyword = node(
     'Keyword',
     g.ValueIdentifier,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   // CSS declaration hacks such as `#000 \\9` are a real one-token value
   // suffix. Keep the escape structural and narrow; this is not a raw-value
@@ -1917,12 +1965,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const EscapeValue = node(
     'EscapeValue',
     regex(/(?:\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/),
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const PercentEscape = node(
     'PercentEscape',
     g.PercentEscapeToken,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   // Unknown at-rule functions are intentionally permissive.  This legacy Less
   // argument spelling is one opaque grammar fact—not two quoted strings around
@@ -1942,7 +1990,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const FunctionConditionParen = node(
     'FunctionConditionParen',
-    sequence(literal('('), g.FunctionConditionOr, literal(')')),
+    sequence(openParen, g.FunctionConditionOr, closeParen),
     (children, _fields, span, _rawChildren, _triviaLog, state) => functionConditionParenFrom(children, span, state)
   );
   /*
@@ -2018,7 +2066,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // opaque argument body. A bare `not` with no following operand (`not`, `not)`,
   // `not,`) is left to reduce as an ordinary keyword value.
   const functionConditionNotAhead = peek(choice(
-    parser({ trivia: functionTrivia }, sequence(functionConditionNot, literal('('))),
+    parser({ trivia: functionTrivia }, sequence(functionConditionNot, openParen)),
     noTrivia(sequence(functionConditionNot, whitespaceRun, regex(/[^,;)]/)))
   ));
   // `@name: value` is a KEYWORD argument — the SAME construct `.m(@name: 1)`
@@ -2149,14 +2197,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const genericFunctionOpen = token(noTrivia(sequence(
     not(keywords(['url(', 'calc('], { caseInsensitive: true })),
     g.InterpolatedValueStart,
-    literal('(')
+    openParen
   )));
   /*
    * A routed call's arguments and `)`: the one argument reader of a Less call,
    * in a value (`GenericFunction`) and as a statement (`StatementCall`). The
    * lanes differ only in their reducer's lowering.
    */
-  const routedCallTail = parser({ trivia: functionTrivia }, sequence(routed(), g.FunctionArguments, literal(')')));
+  const routedCallTail = parser({ trivia: functionTrivia }, sequence(routedToken, g.FunctionArguments, closeParen));
   const GenericFunction = node(
     'Call',
     routedCallTail,
@@ -2164,7 +2212,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const Call = node(
     'Call',
-    parser({ trivia: functionTrivia }, sequence(genericFunctionOpen, g.FunctionArguments, literal(')'))),
+    parser({ trivia: functionTrivia }, sequence(genericFunctionOpen, g.FunctionArguments, closeParen)),
     valueCallFromChildren
   );
   // Deprecated Less percent-format syntax is a normal existing function fact.
@@ -2174,10 +2222,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Call',
     sequence(
       noTrivia(literal('%(')),
-      optional(sequence(not(literal('{')), g.ValueSequence)),
-      many(noTrivia(sequence(regex(/,[ \t\n\r\f]*/), not(literal('{')), g.ValueSequence))),
+      optional(sequence(not(openBrace), g.ValueSequence)),
+      many(noTrivia(sequence(regex(/,[ \t\n\r\f]*/), not(openBrace), g.ValueSequence))),
       optional(noTrivia(regex(/,[ \t\n\r\f]*/))),
-      literal(')')
+      closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) =>
       withFunctionScope(funcCall('%', children.slice(1, -1).filter(isLessValueSlotValue)), functionScopeOf(state))
@@ -2189,7 +2237,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const stylesheetEnd = not(regex(/[\s\S]/));
   const terminalFunctionBoundary = noTrivia(peek(sequence(
     optional(g.whitespace),
-    choice(literal('}'), stylesheetEnd)
+    choice(closeBrace, stylesheetEnd)
   )));
   /**
    * A call in statement position, read by the value call's argument reader
@@ -2205,7 +2253,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** A statement call, ended by `;` or, last in its body, by `}` or the end of input (P37). */
   const FunctionCallStatement = node(
     'Call',
-    sequence(StatementCall, choice(literal(';'), terminalFunctionBoundary)),
+    sequence(StatementCall, choice(semicolon, terminalFunctionBoundary)),
     (children) => {
       const statement = children.find(isStatement);
       if (statement === undefined) {
@@ -2244,12 +2292,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const CalcFunction = node(
     'CalcCall',
-    noTrivia(sequence(routed(), optional(whitespace), g.CalcSum, optional(whitespace), literal(')'))),
+    noTrivia(sequence(routedToken, optionalWhitespace, g.CalcSum, optionalWhitespace, closeParen)),
     children => funcCall(functionNameFromOpener(children[0]), [requireValueNode(children.find(isValueNode))])
   );
   const Identifier = node(
     'Identifier',
-    noTrivia(sequence(routed(), many(g.interpolatedValueTail))),
+    noTrivia(sequence(routedToken, interpolatedValueTails)),
     (children) => {
       if (children.some(isInterpolationFact)) {
         return interpolation(interpolationPartsFrom(children, true));
@@ -2272,8 +2320,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // shells below). It goes when jess#298 lands.
   const RoutedCustomPropertyValue = node(
     'CustomPropertyValue',
-    routed(),
-    children => keyword(requireToken(children[0]).value)
+    routedToken,
+    children => tokenKeyword(children)
   );
   const IdentifierOrFunction = dispatch(
     g.identOrFunction,
@@ -2303,7 +2351,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const BacktickJavaScript = node(
     'BacktickJavaScript',
     noTrivia(sequence(
-      literal('`'),
+      backtick,
       choice(
         {
           gate: state => contextOf(state) === 'at-rule-javascript',
@@ -2311,8 +2359,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         },
         inlineJavaScriptBody
       ),
-      optional(literal('\\')),
-      optional(literal('`'))
+      optional(backslash),
+      optional(backtick)
     )),
     (_children, _fields, span) => {
       throw new LessInlineJavaScriptError(span.start, span.end);
@@ -2332,8 +2380,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Block',
     noTrivia(sequence(
       literal('~('),
-      optional(whitespace),
-      parser({ trivia: whitespace }, sequence(g.ValueList, literal(')')))
+      optionalWhitespace,
+      parser({ trivia: whitespace }, sequence(g.ValueList, closeParen))
     )),
     (children, _fields, span) => withSourceSpan(
       block(requireValueSlot(children.find(isLessValueSlotValue)), 'curly', true),
@@ -2367,11 +2415,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * and its tree is unchanged. A comma after the first term makes it a group
    * around a comma list instead (`parenListRest`).
    */
-  const parenConditionCompared = many(sequence(functionConditionOperator, optional(whitespace), g.OperandRun, optional(whitespace)));
+  const parenConditionCompared = many(sequence(functionConditionOperator, optionalWhitespace, g.OperandRun, optionalWhitespace));
   const parenConditionTerm = sequence(
-    optional(sequence(functionConditionNotAhead, functionConditionNot, optional(whitespace))),
+    optional(sequence(functionConditionNotAhead, functionConditionNot, optionalWhitespace)),
     g.OperandRun,
-    optional(whitespace),
+    optionalWhitespace,
     parenConditionCompared
   );
   const parenConditionAnd = node(
@@ -2387,7 +2435,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** One item of a paren group: its terms, joined by `and` / `or`. */
   const parenTerms = sequence(
     parenConditionTerm,
-    many(sequence(choice(parenConditionAnd, parenConditionOr), optional(whitespace), parenConditionTerm))
+    many(sequence(choice(parenConditionAnd, parenConditionOr), optionalWhitespace, parenConditionTerm))
   );
   /**
    * The items after a paren group's first, each behind `commaSeparator`:
@@ -2407,11 +2455,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // stay exact. Parentheses own their boundary gaps, including Less `//`
     // comments before the first or after the final operand.
     noTrivia(sequence(
-      literal('('),
-      optional(whitespace),
+      openParen,
+      optionalWhitespace,
       optional(sequence(parenTerms, parenListRest)),
-      optional(whitespace),
-      literal(')')
+      optionalWhitespace,
+      closeParen
     )),
     (children, fields, span, rawChildren, triviaLog, state) => withSourceSpan(
       block(fields?.separator === undefined
@@ -2426,7 +2474,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // value and query grammars share it without a recursive query-value cycle.
   const QueryColonFeature = node(
     'QueryColonFeature',
-    sequence(literal('('), g.QueryFeatureName, regex(/:[ \t\n\r\f]*/), g.MathValue, literal(')')),
+    sequence(openParen, g.QueryFeatureName, regex(/:[ \t\n\r\f]*/), g.MathValue, closeParen),
     (children, _fields, span, _rawChildren, _triviaLog, state) => withSourceSpan(
       block(operation(':', queryFeatureNameValue(children[1]), requireValueNode(children[3]), false,
         lessMathOutsideParens(state, ':'))),
@@ -2493,7 +2541,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optional(sequence(
         optional(regex(/-(?=[@$])/)),
         choice(g.Interpolation, g.VariableReferenceChain),
-        many(g.interpolatedValueTail)
+        interpolatedValueTails
       )),
       optional(g.UnicodeRangeGroup)
     )),
@@ -2504,7 +2552,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** css's slot, whose content in Less is a value: `U+26-g(@x)`. */
   const UnicodeRangeGroup = node(
     'UnicodeRangeGroup',
-    noTrivia(sequence(literal('('), optional(whitespace), optional(parser({ trivia: whitespace }, g.ValueList)), literal(')'))),
+    noTrivia(sequence(openParen, optionalWhitespace, optional(parser({ trivia: whitespace }, g.ValueList)), closeParen)),
     children => unicodeRangeGroup(children.find(isLessValueSlotValue))
   );
   const calcValueWithoutBacktick = choice(
@@ -2609,12 +2657,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const punctuationDelim = node(
     'PunctuationValue',
     delimRun,
-    children => any(requireTerminalText(children[0]))
+    children => tokenAny(children)
   );
   const gluedPunctuationDelim = node(
     'PunctuationValue',
     gluedDelim,
-    children => any(requireTerminalText(children[0]))
+    children => tokenAny(children)
   );
 
   /** A delim piece and the piece glued after it: `x: a = b`, `x: a=b`. */
@@ -2623,13 +2671,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const syntaxTypeOpenDelim = node(
     'PunctuationValue',
     syntaxTypeOpen,
-    children => any(requireTerminalText(children[0]))
+    children => tokenAny(children)
   );
   /** Its `>`, and the multiplier on it, as the delim css reads it. */
   const syntaxTypeCloseDelim = node(
     'PunctuationValue',
     syntaxTypeClose,
-    children => any(requireTerminalText(children[0]))
+    children => tokenAny(children)
   );
   /**
    * A `<syntax>` type name, `<number>` or `<length>+`, as the argument of
@@ -2648,7 +2696,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * run's frame, where a comment is kept. Written inline there, that gap would
    * fall inside the next piece and the comment would be lost.
    */
-  const terminalValuePiece = choice(literal('-'), literal('%'), syntaxTypeName, delimValue);
+  const terminalValuePiece = choice(hyphen, literal('%'), syntaxTypeName, delimValue);
 
   /*
    * Value pieces are separated by grammar-owned whitespace. Keeping that token
@@ -2677,7 +2725,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const danglingOperator = node(
     'PunctuationValue',
     regex(/[*+]/),
-    children => any(requireTerminalText(children[0]))
+    children => tokenAny(children)
   );
   /**
    * What ends a value run at the gap before its next piece: a nested at-rule
@@ -2879,11 +2927,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const VariableValue = node(
     'VariableValue',
     sequence(
-      optional(whitespace),
+      optionalWhitespace,
       oneOrMoreSep(g.ValueSequence, commaSeparator),
       optional(choice(
         g.Important,
-        sequence(literal(','), optional(whitespace))
+        sequence(comma, optionalWhitespace)
       ))
     ),
     (children, fields, _span, _rawChildren, triviaLog, state) => {
@@ -2901,9 +2949,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ValueListWithPriority = node(
     'ValueListWithPriority',
     sequence(
-      optional(whitespace),
+      optionalWhitespace,
       g.ValueList,
-      optional(sequence(literal('!'), g.ImportantToken))
+      optional(sequence(bang, g.ImportantToken))
     ),
     (children) => {
       const value = requireValueSlot(children.find(isLessValueSlotValue));
@@ -2923,12 +2971,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const CustomPropertyName = node(
     'CustomPropertyName',
     choice(
-      noTrivia(sequence(
-        literal('--'),
-        optional(choice(g.InterpolatedCustomPropertyStart, g.InterpolatedCustomPropertyDash)),
-        g.Interpolation,
-        many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
-      )),
+      interpolatedCustomProperty,
       g.CustomPropertyToken
     ),
     (children) => {
@@ -2943,12 +2986,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     parser(
       { trivia: customValueCommentTrivia },
       choice(
-        sequence(literal('('), many(g.CustomInnerPart), literal(')')),
-        sequence(literal('['), many(g.CustomInnerPart), literal(']')),
-        sequence(literal('{'), many(g.CustomInnerPart), literal('}'))
+        sequence(openParen, customInnerParts, closeParen),
+        sequence(openBracket, customInnerParts, closeBracket),
+        sequence(openBrace, customInnerParts, closeBrace)
       )
     ),
-    children => customPartsFromChildren(children)
+    customPartsFromChildren
   );
   /* A typed at-keyword (`@media`) in a `var()` fallback: text, never a variable. */
   const CustomAtKeywordText = node(
@@ -3044,19 +3087,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const VarFunction = node(
     'VarCall',
     sequence(
-      routed(),
-      optional(whitespace),
+      routedToken,
+      optionalWhitespace,
       varName,
-      optional(whitespace),
-      optional(parser({ trivia: customValueGapTrivia }, sequence(literal(','), g.VarFallback))),
-      literal(')')
+      optionalWhitespace,
+      optional(parser({ trivia: customValueGapTrivia }, sequence(comma, g.VarFallback))),
+      closeParen
     ),
     (children, _fields, span) => withSourceSpan(funcCall(functionNameFromOpener(children[0]), children.filter(isValueNode)), span)
   );
   const CustomPropertyValue = node(
     'CustomPropertyValue',
     g.CustomPropertyToken,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const CustomDeclaration = node(
     'CustomDeclaration',
@@ -3072,8 +3115,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // declaration; a `//` there is value text (`--x: //b;`), as in CSS.
     sequence(
       g.CustomPropertyName,
-      parser({ trivia: customValueGapTrivia }, sequence(literal(':'), g.CustomValue)),
-      optional(sequence(literal('!'), g.ImportantToken))
+      parser({ trivia: customValueGapTrivia }, sequence(colon, g.CustomValue)),
+      optional(sequence(bang, g.ImportantToken))
     ),
     (children) => {
       const name = children[0];
@@ -3095,8 +3138,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const InterpolatedProperty = node(
     'InterpolatedProperty',
     choice(
-      noTrivia(sequence(optional(literal('*')), optional(literal('-')), optional(g.InterpolatedPropertyStart), g.Interpolation, many(choice(g.InterpolatedPropertyTail, g.Interpolation)))),
-      noTrivia(sequence(literal('--'), optional(choice(g.InterpolatedCustomPropertyStart, g.InterpolatedCustomPropertyDash)), g.Interpolation, many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))))
+      noTrivia(sequence(optional(star), optional(hyphen), optional(g.InterpolatedPropertyStart), g.Interpolation, many(choice(g.InterpolatedPropertyTail, g.Interpolation)))),
+      interpolatedCustomProperty
     ),
     children => interpolation(interpolationPartsFrom(children, false))
   );
@@ -3131,7 +3174,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // interpolated name fails the plain arm at its marker and is read by the next.
   // The tail sits inside every arm: one shared tail after the choice would
   // commit `color-@{n}:` to the plain arm (`color-`) and fail at the `@`.
-  const declarationHeadTail = sequence(optional(choice(literal('+_'), literal('+'))), literal(':'));
+  const declarationHeadTail = sequence(optional(choice(literal('+_'), plus)), colon);
   const DeclarationHead = parser({ trivia: whitespace }, choice(
     sequence(g.DeclarationPropertyToken, declarationHeadTail),
     sequence(interpolatedPropertyHead, declarationHeadTail),
@@ -3209,7 +3252,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'PunctuationMapDeclaration',
     sequence(
       g.PunctuationMapKeyToken,
-      literal(':'),
+      colon,
       optional(g.ValueListWithPriority)
     ),
     (children, _fields, span) => {
@@ -3229,14 +3272,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // A bare `@name` is a parameter binding only at an item boundary. In a call,
   // `@name - 1` is one positional value, so the boundary gate leaves that form
   // to CallArgumentValue without reparsing the variable reference.
-  const mixinInteriorBoundary = choice(literal(','), literal(';'), literal(')'));
+  const mixinInteriorBoundary = choice(comma, semicolon, closeParen);
   const MixinInteriorBinding = node(
     'MixinBinding',
     sequence(
       g.VariableReference,
       choice(
-        literal('...'),
-        sequence(literal(':'), g.CallArgumentValue),
+        ellipsis,
+        sequence(colon, g.CallArgumentValue),
         peek(mixinInteriorBoundary)
       )
     ),
@@ -3256,13 +3299,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinInteriorAnonymousRest = node(
     'MixinRestParam',
-    literal('...'),
+    ellipsis,
     () => ({ kind: 'anonymous-rest' })
   );
   /* A positional item may spread its value (`.m(foo...)`, `@r: .m(@list...)`). */
   const MixinInteriorPositional = node(
     'MixinArgument',
-    sequence(g.CallArgumentValue, optional(literal('...'))),
+    sequence(g.CallArgumentValue, optional(ellipsis)),
     children => ({
       kind: 'positional',
       value: requireMixinCallArgumentValue(children[0]),
@@ -3282,11 +3325,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     field('item', mixinInteriorItem),
     field('separator', mixinInteriorSeparator)
   );
-  const mixinInteriorTrailingSeparator = optional(field('trailingSeparator', choice(literal(','), literal(';'))));
+  const mixinInteriorTrailingSeparator = optional(field('trailingSeparator', choice(comma, semicolon)));
   const MixinInterior = node(
     'MixinInterior',
     parser({ trivia: mixinSignatureTrivia }, sequence(
-      literal('('),
+      openParen,
       optional(mixinInteriorItems),
       mixinInteriorTrailingSeparator
     )),
@@ -3318,12 +3361,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ReferenceDotTail = node(
     'ReferenceDotTail',
-    sequence(literal('.'), g.VariableNameToken),
+    sequence(dot, g.VariableNameToken),
     referenceDotTailFact
   );
   const ReferenceCallTail = node(
     'ReferenceCallTail',
-    sequence(literal('('), optional(g.MixinArguments), literal(')')),
+    mixinArgumentGroup,
     referenceCallTailFact
   );
   const ReferenceTail = choice(
@@ -3334,7 +3377,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** `[]` routed by the namespace chain's delimiter dispatch: the final declaration, index -1. */
   const InterpolationLastAccessorFromRouted = node(
     'InterpolationLastAccessor',
-    noTrivia(routed()),
+    noTrivia(routedToken),
     (): InterpolationAccessorFact => ({ key: -1, keyKind: 'index', src: '-1' })
   );
   /** The namespace chain's `[]` step, after its delimiter was read once. */
@@ -3352,13 +3395,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** The namespace chain's `.name` step, after its `.` was read once. */
   const ReferenceDotTailFromRouted = node(
     'ReferenceDotTail',
-    sequence(routed(), g.VariableNameToken),
+    sequence(routedToken, g.VariableNameToken),
     referenceDotTailFact
   );
   /** The namespace chain's `(args)` step, after its `(` was read once. */
   const ReferenceCallTailFromRouted = node(
     'ReferenceCallTail',
-    sequence(routed(), optional(g.MixinArguments), literal(')')),
+    sequence(routedToken, optional(g.MixinArguments), closeParen),
     referenceCallTailFact
   );
   /**
@@ -3367,7 +3410,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * at its delimiter.
    */
   const ReferenceTailFromDelimiter = dispatch(
-    choice(literal('[]'), literal('['), literal('.'), literal('(')),
+    choice(literal('[]'), openBracket, dot, openParen),
     when('[]', ReferenceLastTailFromRouted),
     when('[', ReferenceBracketTailFromRouted),
     when('.', ReferenceDotTailFromRouted),
@@ -3381,9 +3424,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'MixinCall',
     sequence(
       mixinName,
-      literal('('),
+      openParen,
       optional(g.MixinArguments),
-      literal(')')
+      closeParen
     ),
     children => mixinCall(requireToken(children[0]).value, mixinArgumentsFromChildren(children))
   );
@@ -3397,9 +3440,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       mixinName,
       oneOrMore(MixinPathTail),
-      literal('('),
+      openParen,
       optional(g.MixinArguments),
-      literal(')')
+      closeParen
     ),
     (children) => {
       const head = requireToken(children[0]).value;
@@ -3426,9 +3469,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       mixinName,
       many(MixinPathTail),
-      literal('('),
+      openParen,
       optional(g.MixinArguments),
-      literal(')'),
+      closeParen,
       optional(g.Important)
     ),
     (children) => {
@@ -3445,11 +3488,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       mixinName,
       many(MixinPathTail),
-      optional(sequence(
-        literal('('),
-        optional(g.MixinArguments),
-        literal(')')
-      ))
+      optional(mixinArgumentGroup)
     ),
     children => mixinReferenceBaseFrom(children)
   );
@@ -3513,7 +3552,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const referenceLookupTail = choice(ReferenceBracketTail, ReferenceDotTail);
   const referenceCallHead = sequence(
     noTrivia(sequence(
-      literal('@'), not(word(
+      atSign, not(word(
         'supports',
         IDENT_BOUNDARY,
         { caseInsensitive: true }
@@ -3524,7 +3563,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ReferenceCall = node(
     'VarCall',
-    sequence(referenceCallHead, optional(literal(';'))),
+    sequence(referenceCallHead, optionalSemicolon),
     (children, _fields, span) => {
       const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
       return withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span);
@@ -3567,15 +3606,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const mixinGuardGroupTail = sequence(
     noTrivia(mathRunTail),
-    optional(sequence(mixinGuardOperator, g.MixinGuardOperand))
+    mixinGuardComparison
   );
   const MixinGuardTerm = node(
     'MixinGuardTerm',
     sequence(
-      optional(lessCaseWord('not')),
+      optionalNot,
       choice(
-        sequence(literal('('), g.MixinGuardOr, literal(')'), mixinGuardGroupTail),
-        sequence(not(literal('(')), g.MixinGuardOperand, optional(sequence(mixinGuardOperator, g.MixinGuardOperand)))
+        sequence(openParen, g.MixinGuardOr, closeParen, mixinGuardGroupTail),
+        sequence(not(openParen), g.MixinGuardOperand, mixinGuardComparison)
       )
     ),
     (children, _fields, _span, rawChildren, _triviaLog, state) => mixinGuardTermFrom(children, rawChildren, state)
@@ -3587,7 +3626,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardOr = node(
     'MixinGuardOr',
-    sequence(g.MixinGuardAnd, many(sequence(choice(lessCaseWord('or'), literal(',')), g.MixinGuardAnd))),
+    sequence(g.MixinGuardAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldMixinGuards('or', children, rawChildren, state)
   );
   const unparenthesizedMixinGuard = node(
@@ -3599,7 +3638,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         optional(sequence(mixinGuardOperator, g.MixinGuardOperand))
       ),
       sequence(
-        optional(lessCaseWord('not')),
+        optionalNot,
         g.MixinGuardOperand,
         mixinGuardOperator,
         g.MixinGuardOperand
@@ -3616,9 +3655,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // otherwise read every `(` as a math group first, fail at the comparison,
     // and leave the group to be read again.
     choice(
-      sequence(optional(lessCaseWord('not')), literal('('), g.MixinGuardOr, literal(')')),
+      sequence(optionalNot, openParen, g.MixinGuardOr, closeParen),
       unparenthesizedMixinGuard,
-      sequence(lessCaseWord('not'), g.MixinGuardTerm)
+      sequence(notKeyword, g.MixinGuardTerm)
     ),
     (children, _fields, _span, rawChildren, _triviaLog, state): MixinGuard => {
       const term = requireGuardTerm(children.find(child => isMixinGuard(child) || isLessGuardOperand(child)), state);
@@ -3638,7 +3677,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardTopOr = node(
     'MixinGuardTopOr',
-    sequence(g.MixinGuardTopAnd, many(sequence(choice(lessCaseWord('or'), literal(',')), g.MixinGuardTopAnd))),
+    sequence(g.MixinGuardTopAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardTopAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => requireGuardTerm(foldMixinGuards('or', children, rawChildren, state), state)
   );
   const MixinGuard = node(
@@ -3705,9 +3744,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     node(
       'UnsupportedMixinName',
       noTrivia(sequence(
-        choice(literal('.'), literal('#')),
-        literal('-'),
-        choice(sequence(literal('('), optional(g.MixinArguments), literal(')')), literal(';'))
+        choice(dot, hash),
+        hyphen,
+        choice(mixinArgumentGroup, semicolon)
       )),
       (_children, _fields, span) => {
         throw new LessUnsupportedMixinNameError(span.start, span.end);
@@ -3731,7 +3770,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'DeclarationItem',
     sequence(
       g.Declaration,
-      choice(literal(';'), peek(literal('}')), g.DeclarationPreludeBlock)
+      choice(semicolon, peek(closeBrace), g.DeclarationPreludeBlock)
     ),
     declarationOrRuleFrom,
     { collapse: true }
@@ -3741,7 +3780,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       g.Declaration,
       choice(
-        literal(';'),
+        semicolon,
         stylesheetEnd
       )
     ),
@@ -3758,7 +3797,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     { collapse: true }
   );
   const nestedGuardedRuleset = sequence(rulesetNotDeclaration, g.NestedRulesetWithExtends);
-  const blockItem = choice(atStatement, mixinStatement, g.FunctionStatement, nestedGuardedRuleset, declarationItem, literal(';'));
+  const blockItem = choice(atStatement, mixinStatement, g.FunctionStatement, nestedGuardedRuleset, declarationItem, semicolon);
   // Every braced statement body — a ruleset's, a mixin definition's, an
   // at-rule block's — takes a body-form `&:extend()` after the shared arms
   // (ledgers X16, X19). An extend head never matches `;` or a shared arm, so the
@@ -3777,15 +3816,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const DeclarationPreludeBlock = node(
     'DeclarationPreludeBlock',
     sequence(
-      choice(literal('{'), sequence(g.RulePreludeRest, literal('{'))),
+      choice(openBrace, sequence(g.RulePreludeRest, openBrace)),
       g.blockBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, span, rawChildren, _triviaLog, state) => declarationPreludeBlockFrom(children, rawChildren, span.start, state)
   );
   const EachName = node(
     'EachName',
-    sequence(literal('@'), lessVariableName),
+    sequence(atSign, lessVariableName),
     (children, _fields, span) => requireSupportedVariableName(
       children[1],
       span.start,
@@ -3801,13 +3840,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // a detached-ruleset body is a nested context, so a child selector may lead
   // with a combinator (`> td { … }`). Only `Stylesheet` keeps the absolute
   // `guardedRuleset`, where a leading combinator stays an error.
-  const BodyStatement = choice(punctuationMapDeclarationItem, atStatement, mixinStatement, nestedGuardedRuleset, g.FunctionStatement, declarationItem, literal(';'));
+  const BodyStatement = choice(punctuationMapDeclarationItem, atStatement, mixinStatement, nestedGuardedRuleset, g.FunctionStatement, declarationItem, semicolon);
   // A body-form `&:extend()` in either container extends the rule each call or
   // iteration lands in (ledger X19).
   const detachedBody = many(choice(g.BodyStatement, g.ExtendStatement));
   const ValueBlock = node(
     'ValueBlock',
-    sequence(literal('{'), detachedBody, literal('}')),
+    sequence(openBrace, detachedBody, closeBrace),
     /* The braces are the node's first and last tokens, so its own span gives the
      * body span (where its comments are) with no raw-children capture. */
     (children, _fields, span) => {
@@ -3857,18 +3896,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'EachCallback',
     choice(
       sequence(
-        literal('{'),
+        openBrace,
         detachedBody,
-        literal('}')
+        closeBrace
       ),
       sequence(
         // Less anonymous mixin callbacks accept either `.(...) { ... }` or
         // `#(...) { ... }`; both lower to the same canonical For binding.
-        eachCallbackSigil, literal('('), g.EachName,
+        eachCallbackSigil, openParen, g.EachName,
         optional(sequence(commaOrSemicolon, g.EachName, optional(sequence(commaOrSemicolon, g.EachName)))),
-        literal(')'), literal('{'),
+        closeParen, openBrace,
         detachedBody,
-        literal('}')
+        closeBrace
       )
     ),
     /* The body span, inside the callback's own braces, is where its comments are. */
@@ -3914,7 +3953,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // ValueList because the call-only `{ \u2026 }` first set must stay out of
     // ordinary declaration values.
     sequence(
-      routed(),
+      routedToken,
       choice(
         g.NamespacedMixinCall,
         g.FlatMixinCall,
@@ -3922,12 +3961,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         g.ValueList
       ),
       choice(
-        literal(','),
-        literal(';')
+        comma,
+        semicolon
       ),
       g.EachCallback,
-      literal(')'),
-      optional(literal(';'))
+      closeParen,
+      optionalSemicolon
     ),
     (children, _fields, span, rawChildren, _triviaLog, state) => {
       // The sequence fixes the positions: the `each(` opener, the iterable, `,` or `;`, then the callback.
@@ -3959,8 +3998,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const EnclosedQuoted = node(
     'EnclosedQuoted',
     choice(
-      noTrivia(sequence(literal('"'), many(choice(g.VariableInterpolation, g.BareVariableInterpolation, enclosedDoubleChunk)), literal('"'))),
-      noTrivia(sequence(literal('\''), many(choice(g.VariableInterpolation, g.BareVariableInterpolation, enclosedSingleChunk)), literal('\'')))
+      noTrivia(sequence(doubleQuote, many(choice(g.VariableInterpolation, g.BareVariableInterpolation, enclosedDoubleChunk)), doubleQuote)),
+      noTrivia(sequence(singleQuote, many(choice(g.VariableInterpolation, g.BareVariableInterpolation, enclosedSingleChunk)), singleQuote))
     ),
     enclosedInterpolationFromChildren
   );
@@ -3988,10 +4027,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     enclosedContentItems,
     enclosedInterpolationFromChildren
   );
-  const enclosedFunctionOpen = token(noTrivia(sequence(g.QueryFunctionName, literal('('))));
+  const enclosedFunctionOpen = token(noTrivia(sequence(g.QueryFunctionName, openParen)));
   const EnclosedFunctionName = node(
     'EnclosedFunctionName',
-    routed(),
+    routedToken,
     children => ({ name: functionNameFromOpener(children[0]) })
   );
   /*
@@ -4006,11 +4045,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         enclosedFunctionOpen,
         caseOf(
           'selector(',
-          parser({ trivia: enclosedTrivia }, sequence(g.EnclosedFunctionName, SelectorEnclosedContent, literal(')')))
+          parser({ trivia: enclosedTrivia }, sequence(g.EnclosedFunctionName, SelectorEnclosedContent, closeParen))
         ),
-        otherwise(noTrivia(sequence(g.EnclosedFunctionName, g.EnclosedContent, literal(')'))))
+        otherwise(noTrivia(sequence(g.EnclosedFunctionName, g.EnclosedContent, closeParen)))
       ),
-      noTrivia(sequence(literal('('), g.EnclosedContent, literal(')')))
+      noTrivia(sequence(openParen, g.EnclosedContent, closeParen))
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => enclosedFrom(
       children.find((child): child is EnclosedNameFact => typeof child === 'object' && child !== null && 'name' in child)?.name,
@@ -4038,10 +4077,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const SupportsFeature = node(
     'SupportsFeature',
     sequence(
-      literal('('),
+      openParen,
       g.QueryFeatureName,
-      optional(sequence(literal(':'), g.SupportsValue)),
-      literal(')')
+      optional(sequence(colon, g.SupportsValue)),
+      closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const property = queryFeatureNameValue(children[1]);
@@ -4056,9 +4095,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       g.SupportsAtKeyword,
       choice(g.AtRuleInterpolation, g.BareVariableInterpolation, g.SupportsPrelude),
-      literal('{'),
+      openBrace,
       g.blockBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => {
       // The keyword, the prelude, `{`, then the body. A function-form prelude
@@ -4075,12 +4114,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const queryIdentifier = regex(/(?!(?:url)(?=\())-?[_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/i);
   const queryIdentOrFunction = token(noTrivia(sequence(
     queryIdentifier,
-    optional(literal('('))
+    optional(openParen)
   )));
   const QueryKeyword = node(
     'Keyword',
-    routed(),
-    children => keyword(requireToken(children[0]).value)
+    routedToken,
+    children => tokenKeyword(children)
   );
   const QueryIdentOrFunction = dispatch(
     queryIdentOrFunction,
@@ -4139,14 +4178,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const QueryBareFeature = node(
     'QueryBareFeature',
-    sequence(literal('('), g.QueryFeatureName, literal(')')),
+    sequence(openParen, g.QueryFeatureName, closeParen),
     children => block(queryFeatureNameValue(children[1]))
   );
   const QueryComparisonFeature = node(
     'QueryComparisonFeature',
     sequence(
-      literal('('), g.QueryFeatureName, g.QueryComparisonOperator, g.MathValue,
-      optional(sequence(g.QueryComparisonOperator, g.MathValue)), literal(')')
+      openParen, g.QueryFeatureName, g.QueryComparisonOperator, g.MathValue,
+      secondQueryBound, closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const values = children.slice(2).filter(isValueNode);
@@ -4169,8 +4208,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const QueryRangeFeature = node(
     'QueryRangeFeature',
     sequence(
-      literal('('), g.MathValue, g.QueryComparisonOperator, g.QueryFeatureName,
-      optional(sequence(g.QueryComparisonOperator, g.MathValue)), literal(')')
+      openParen, g.MathValue, g.QueryComparisonOperator, g.QueryFeatureName,
+      secondQueryBound, closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const values = children.filter(isValueNode).filter(value => value !== children[3]);
@@ -4195,7 +4234,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // their existing typed Block(paren, Operation) representation inside the group.
   const QueryLogicalGroup = node(
     'QueryLogicalGroup',
-    sequence(literal('('), g.QueryFeature, oneOrMore(sequence(g.QueryAndOr, g.QueryFeature)), literal(')')),
+    sequence(openParen, g.QueryFeature, oneOrMore(sequence(g.QueryAndOr, g.QueryFeature)), closeParen),
     children => block(spaced(children.filter(child => isValueNode(child) ? true : isLessTerminalText(child, 'and') || isLessTerminalText(child, 'or')).map(keywordOrValue)))
   );
   // Container queries permit a nested negated condition, for example
@@ -4203,7 +4242,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // not an opaque at-rule header.
   const QueryNegatedFeature = node(
     'QueryNegatedFeature',
-    sequence(literal('('), g.QueryNot, g.QueryFeature, literal(')')),
+    sequence(openParen, g.QueryNot, g.QueryFeature, closeParen),
     children => block(spaced([keyword(requireToken(children[1]).value), requireValueNode(children[2])]))
   );
   const QueryFeature = node(
@@ -4236,7 +4275,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       ),
       optional(sequence(
         oneOrMore(choice(mediaTypeTermText, sequence(peek(regex(/(?<!(?<!\\)\))@/)), g.AtRuleInterpolation))),
-        optional(sequence(peek(literal('(')), g.AtRulePreludeGroup))
+        optional(sequence(peek(openParen), g.AtRulePreludeGroup))
       ))
     )),
     children => children.length === 1 ? requireValueNode(children[0]) : gluedTerm(children)
@@ -4246,7 +4285,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'scroll-state',
     IDENT_BOUNDARY,
     { caseInsensitive: true }
-  ), literal('('))));
+  ), openParen)));
   /*
    * It holds the parts a custom-property value holds between brackets, since
    * this one too ends at its `)` and a `;` or `!important` is text in it (ledger
@@ -4257,7 +4296,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     { trivia: customValueCommentTrivia },
     node(
       'CustomValue',
-      many(g.CustomInnerPart),
+      customInnerParts,
       (children, _fields, span, _rawChildren, triviaLog) => withSourceSpan(
         customValueFromParts(customPartsFromChildren(children), triviaLog),
         span
@@ -4272,7 +4311,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const StyleFeature = node(
     'StyleFeature',
-    sequence(routed(), optional(parser({ trivia: customValueGapTrivia }, sequence(literal(':'), g.StyleFeatureValue)))),
+    sequence(routedToken, optional(parser({ trivia: customValueGapTrivia }, sequence(colon, g.StyleFeatureValue)))),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const name = keyword(requireToken(children[0]).value);
       const value = children.find(isValueNode);
@@ -4295,7 +4334,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const MediaTest = node(
     'Call',
-    sequence(routed(), g.MediaTestBody),
+    sequence(routedToken, g.MediaTestBody),
     children => ifTestCall(children)
   );
   /*
@@ -4307,10 +4346,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const SupportsTest = node(
     'Call',
     sequence(
-      routed(),
+      routedToken,
       choice(
         g.BareVariableInterpolation,
-        sequence(peek(literal('@{')), g.EnclosedContent, literal(')')),
+        sequence(peek(openVariableInterpolation), g.EnclosedContent, closeParen),
         g.SupportsTestBody
       )
     ),
@@ -4318,7 +4357,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const StyleTest = node(
     'Call',
-    sequence(routed(), g.StyleTestBody),
+    sequence(routedToken, g.StyleTestBody),
     children => ifTestCall(children)
   );
   /*
@@ -4332,7 +4371,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const SupportsDeclaration = node(
     'SupportsDeclaration',
-    sequence(routed(), optional(sequence(literal(':'), optional(g.ValueSequence)))),
+    sequence(routedToken, optional(sequence(colon, optional(g.ValueSequence)))),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const property = keyword(requireToken(children[0]).value);
       const slot = children.find(isLessValueSlotValue);
@@ -4345,7 +4384,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ContainerScrollStateQuery = node(
     'ContainerScrollStateQuery',
-    sequence(scrollStateFunctionOpener, g.Identifier, literal(':'), g.QueryValue, literal(')')),
+    sequence(scrollStateFunctionOpener, g.Identifier, colon, g.QueryValue, closeParen),
     (children, _fields, _span, _rawChildren, _triviaLog, state) =>
       funcCall(functionNameFromOpener(children[0]), [operation(':', keyword(requireToken(children[1]).value),
         requireValueNode(children[3]), false, lessMathOutsideParens(state, ':'))])
@@ -4413,10 +4452,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       ),
       g.ContainerName
     ),
-    (children) => {
-      const values = children.filter(isValueNode);
-      return values.length === 1 ? values[0]! : spaced(values);
-    }
+    children => spacedValues(children)
   );
   const ContainerQueryPrelude = node(
     'ContainerQueryPrelude',
@@ -4430,9 +4466,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const MediaContainerBody = node(
     'MediaContainerBody',
     sequence(
-      literal('{'),
+      openBrace,
       g.blockBody,
-      literal('}')
+      closeBrace
     ),
     children => children
   );
@@ -4442,11 +4478,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       token(noTrivia(g.MediaContainerAtKeyword)),
       caseOf(
         '@media',
-        sequence(routed(), g.QueryPrelude, g.MediaContainerBody)
+        sequence(routedToken, g.QueryPrelude, g.MediaContainerBody)
       ),
       caseOf(
         '@container',
-        sequence(routed(), ContainerQueryPrelude, g.MediaContainerBody)
+        sequence(routedToken, ContainerQueryPrelude, g.MediaContainerBody)
       )
     ),
     (children, _fields, span) => {
@@ -4481,11 +4517,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       oneOrMoreSep(
         choice(g.keyframeSelector, g.BareInterpolatedSelector),
-        literal(',')
+        comma
       ),
-      literal('{'),
-      many(choice(declarationItem, g.FunctionStatement, literal(';'))),
-      literal('}')
+      openBrace,
+      many(choice(declarationItem, g.FunctionStatement, semicolon)),
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => {
       return withSourceSpan(
@@ -4499,12 +4535,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       g.KeyframesAtKeyword,
       field('prelude', choice(g.AtRuleInterpolation, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, g.Keyword, g.CustomPropertyValue)),
-      literal('{'),
+      openBrace,
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
       // name and its body are both grammar-owned.
       many(choice(g.ReferenceCall, g.KeyframeBlock)),
-      literal('}')
+      closeBrace
     ),
     (children, fields, span, rawChildren) => {
       // The keyframes body may itself contain Reference values. Select header
@@ -4534,8 +4570,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-javascript' as const }),
     BacktickJavaScript
   );
-  const atPreludeWhitespace = noTrivia(regex(/[ \t\n\r\f]+/));
-  const atPreludeComma = noTrivia(literal(','));
+  const atPreludeWhitespace = noTrivia(whitespaceRun);
+  const atPreludeComma = noTrivia(comma);
   /*
    * A prelude's group, string and `url(…)` keep the CSS base's names; Less's delta is
    * the `@{…}` each may hold (ledger P2). Everything else in them is bytes, a call
@@ -4559,8 +4595,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const AtRulePreludeQuoted = node(
     'AtRulePreludeQuoted',
     noTrivia(choice(
-      sequence(literal('"'), many(choice(g.VariableInterpolation, g.QuotedDoubleText, literal('@'), literal('$'))), literal('"')),
-      sequence(literal('\''), many(choice(g.VariableInterpolation, g.QuotedSingleText, literal('@'), literal('$'))), literal('\''))
+      interpolatedDoubleQuoted,
+      interpolatedSingleQuoted
     )),
     preludePiecesFrom
   );
@@ -4597,13 +4633,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const atPreludeGroupGap = many(choice(
     g.BlockCommentToken,
     g.AtRulePreludeLineComment,
-    regex(/[ \t\n\r\f]+/)
+    whitespaceRun
   ));
   /*
    * The closer of a group: the other one was read as text before it. Naming both leaves
    * an unclosed group to the source's delimiters, which say where it should have closed.
    */
-  const atPreludeClose = choice(literal(')'), literal(']'));
+  const atPreludeClose = choice(closeParen, closeBracket);
+  const atPreludeStrayCloses = many(sequence(regex(/[\]}]/), atPreludeGroupContent));
   /**
    * A `url(…)` where a token starts, before the group its `(` would open, as
    * `preludeUrlToken` in core defines it. Past a quote it is a function's arguments
@@ -4615,9 +4652,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(dispatch(
       regex(/(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\([ \t\n\r\f]*/),
       otherwise(sequence(
-        routed(),
+        routedToken,
         choice(
-          sequence(g.AtRulePreludeQuoted, atPreludeGroupContent, many(sequence(regex(/[\]}]/), atPreludeGroupContent))),
+          sequence(g.AtRulePreludeQuoted, atPreludeGroupContent, atPreludeStrayCloses),
           many(choice(g.VariableInterpolation, regex(/(?:\\[\s\S]|@(?!\{)|[^()"'@\\])+/)))
         ),
         atPreludeClose
@@ -4629,18 +4666,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const AtRulePreludeBraces = node(
     'AtRulePreludeBraces',
     noTrivia(sequence(
-      literal('{'),
+      openBrace,
       withCtx(
         (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-braces' as const }),
         sequence(atPreludeGroupContent, many(sequence(regex(/[)\]]/), atPreludeGroupContent)))
       ),
-      literal('}')
+      closeBrace
     )),
     preludePiecesFrom
   );
   /* An identifier an `@{…}` may stand in: the name of a `(name: value)`, and each part of a layer's. */
   const atPreludeIdentifier = sequence(
-    choice(g.IdentToken, sequence(optional(literal('-')), atPreludeInterpolation)),
+    choice(g.IdentToken, sequence(optional(hyphen), atPreludeInterpolation)),
     many(choice(atPreludeInterpolation, regex(/(?:\\[\s\S]|[-\w\u0080-\uffff])+/)))
   );
   /**
@@ -4652,9 +4689,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const AtRulePreludeGroup = node(
     'AtRulePreludeGroup',
     noTrivia(dispatch(
-      choice(literal('('), literal('[')),
+      choice(openParen, openBracket),
       when('(', sequence(
-        routed(),
+        routedToken,
         atPreludeGroupGap,
         optional(choice(
           g.AtRulePreludeUrl,
@@ -4672,10 +4709,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           atPreludeJavaScript
         )),
         atPreludeGroupContent,
-        many(sequence(regex(/[\]}]/), atPreludeGroupContent)),
+        atPreludeStrayCloses,
         atPreludeClose
       )),
-      when('[', sequence(routed(), atPreludeGroupContent, many(sequence(regex(/[)}]/), atPreludeGroupContent)), atPreludeClose))
+      when('[', sequence(routedToken, atPreludeGroupContent, many(sequence(regex(/[)}]/), atPreludeGroupContent)), atPreludeClose))
     )),
     preludePiecesFrom
   );
@@ -4722,7 +4759,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const LayerName = node(
     'LayerName',
-    parser({ trivia: whitespace }, sequence(layerNamePart, many(sequence(literal('.'), layerNamePart)))),
+    parser({ trivia: whitespace }, sequence(layerNamePart, many(sequence(dot, layerNamePart)))),
     layerNameFrom
   );
   /* As `atPreludeText`, but no backtick, and no `~` that opens a name or a string: each is Less's and an error here. */
@@ -4761,7 +4798,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         atPreludeWhitespace,
         atPreludeComma,
         g.AtRulePreludeUrl,
-        sequence(peek(literal('(')), g.AtRulePreludeGroup),
+        sequence(peek(openParen), g.AtRulePreludeGroup),
         g.AtRulePreludeQuoted,
         noTrivia(regex(/(?:\\[\s\S]|[-\w\u0080-\uffff%]|:(?!:)|(?<=[\w\u0080-\uffff])\.|[+.]\.?\d)+|#[\da-fA-F]{3,8}(?![-\w])/))
       ))
@@ -4798,9 +4835,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     }
   );
   const atRuleBlockBody = sequence(
-    literal('{'),
+    openBrace,
     g.blockBody,
-    literal('}')
+    closeBrace
   );
   /*
    * The at-rule names Less routes to a TYPED production, in one place. Every
@@ -4856,17 +4893,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     not(typedStatementAtRuleName),
     g.AtIdentifier
   )));
-  const opaqueAtRuleBody = noTrivia(sequence(literal('{'), field('opaque', unknownAtRuleBody), literal('}')));
-  const genericAtRuleTail = choice(atRuleBlockBody, opaqueAtRuleBody, literal(';'));
+  const opaqueAtRuleBody = noTrivia(sequence(openBrace, field('opaque', unknownAtRuleBody), closeBrace));
+  const genericAtRuleTail = choice(atRuleBlockBody, opaqueAtRuleBody, semicolon);
   /*
    * A generic at-rule's prelude. Only a pseudo-page may open it with a `:`, and only
    * before a block: any other `@name:` is a variable declaration (ledger P40) that lost
    * its `;`, which is reported at that colon.
    */
-  const pseudoPreludeBeforeBlock = sequence(AtRulePseudoPrelude, peek(literal('{')));
+  const pseudoPreludeBeforeBlock = sequence(AtRulePseudoPrelude, peek(openBrace));
   const genericAtRulePrelude = optional(choice(
     pseudoPreludeBeforeBlock,
-    sequence(not(literal(':')), g.AtRulePrelude)
+    sequence(not(colon), g.AtRulePrelude)
   ));
   /**
    * A block after `@charset` or `@namespace`, whose names have a typed statement of
@@ -4887,11 +4924,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     dispatch(
       g.AtRuleName,
       caseOf('@layer', sequence(
-        routed(),
-        optional(choice(pseudoPreludeBeforeBlock, sequence(not(literal(':')), g.AtRulePreludeValue))),
-        choice(atRuleBlockBody, literal(';'))
+        routedToken,
+        optional(choice(pseudoPreludeBeforeBlock, sequence(not(colon), g.AtRulePreludeValue))),
+        choice(atRuleBlockBody, semicolon)
       )),
-      otherwise(sequence(routed(), genericAtRulePrelude, genericAtRuleTail))
+      otherwise(sequence(routedToken, genericAtRulePrelude, genericAtRuleTail))
     ),
     genericAtRuleFrom
   );
@@ -4926,11 +4963,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       referenceCallHead,
       optional(choice(
-        literal(';'),
+        semicolon,
         sequence(
           not(regex(/@(?!\{)|[}!]|$/)),
           withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
-          optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, literal(';')))
+          optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, semicolon))
         )
       ))
     ),
@@ -4950,8 +4987,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const CustomSelectorAtRule = node(
     'AtRuleStatement',
     sequence(
-      noTrivia(sequence(word('@custom-selector', IDENT_BOUNDARY, { caseInsensitive: true }), not(literal(':')))),
-      peek(literal(':')),
+      noTrivia(sequence(word('@custom-selector', IDENT_BOUNDARY, { caseInsensitive: true }), not(colon))),
+      peek(colon),
       g.AtRulePrelude,
       optional(genericAtRuleTail)
     ),
@@ -4988,16 +5025,16 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       expect(
         sequence(
           g.Quoted,
-          peek(literal(';'))
+          peek(semicolon)
         ),
         '@charset quoted string'
       ),
       choice(
-        peek(literal(';')),
+        peek(semicolon),
         g.InterpolatedValue,
         g.AtRulePrelude
       ),
-      literal(';')
+      semicolon
     ),
     (children, _fields, span) => {
       const prelude = children.find(isValueNode);
@@ -5013,8 +5050,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       'AtRuleStatement',
       dispatch(
         token(noTrivia(choice(namespaceAtRuleName, g.KeyframesAtKeyword))),
-        caseOf('@namespace', sequence(routed(), g.NamespacePrelude, literal(';'))),
-        otherwise(sequence(routed(), not(literal(':')), g.AtRulePrelude, literal(';')))
+        caseOf('@namespace', sequence(routedToken, g.NamespacePrelude, semicolon)),
+        otherwise(sequence(routedToken, not(colon), g.AtRulePrelude, semicolon))
       ),
       (children) => {
         const routedChildren = children.flatMap(child => Array.isArray(child) ? child : [child]);
@@ -5042,20 +5079,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     node(
       'NthChildPseudo',
       parser({ trivia: staticSelectorTrivia }, sequence(
-        token(noTrivia(sequence(pseudoDelimiter, g.NthChildPseudoSelectorName, literal('(')))),
+        token(noTrivia(sequence(pseudoDelimiter, g.NthChildPseudoSelectorName, openParen))),
         g.NthPseudoArgument,
-        literal(')')
+        closeParen
       )),
-      children => requireStructuredPseudo(requireToken(children[0]).value, children[1])
+      children => requireStructuredPseudo(children)
     ),
     node(
       'NthTypePseudo',
       parser({ trivia: staticSelectorTrivia }, sequence(
-        token(noTrivia(sequence(pseudoDelimiter, g.NthTypePseudoSelectorName, literal('(')))),
+        token(noTrivia(sequence(pseudoDelimiter, g.NthTypePseudoSelectorName, openParen))),
         g.AnPlusB,
-        literal(')')
+        closeParen
       )),
-      children => requireStructuredPseudo(requireToken(children[0]).value, nthArgument(children.find(isAnPlusB)!))
+      children => requireStructuredPseudo([children[0], nthArgument(children.find(isAnPlusB)!)])
     )
   );
   // Less permits a variable interpolation as an An+B argument (`:nth-child(@{n})`).
@@ -5065,9 +5102,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const InterpolatedNthPseudo = node(
     'InterpolatedNthPseudo',
     parser({ trivia: staticSelectorTrivia }, sequence(
-      token(noTrivia(sequence(pseudoDelimiter, choice(g.NthChildPseudoSelectorName, g.NthTypePseudoSelectorName), literal('(')))),
+      token(noTrivia(sequence(pseudoDelimiter, choice(g.NthChildPseudoSelectorName, g.NthTypePseudoSelectorName), openParen))),
       g.VariableInterpolation,
-      literal(')')
+      closeParen
     )),
     (children) => {
       const open = requireTerminalText(children[0]);
@@ -5081,7 +5118,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const extendPseudoNameOpen = parser(
     { trivia: staticSelectorTrivia },
-    token(noTrivia(sequence(lessCaseWord('extend'), literal('('))))
+    token(noTrivia(sequence(lessCaseWord('extend'), openParen)))
   );
   /*
    * A functional pseudo's ARGUMENT may be interpolated (`:lang(@{lang})`,
@@ -5101,12 +5138,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         pseudoDelimiter,
         not(extendPseudoNameOpen),
         g.LessIdentifier,
-        literal('(')
+        openParen
       ))),
-      many(staticPseudoChunk),
+      staticPseudoChunks,
       g.VariableInterpolation,
-      many(choice(g.VariableInterpolation, staticPseudoChunk)),
-      literal(')')
+      interpolatedPseudoTail,
+      closeParen
     ),
     (children) => {
       const open = requireTerminalText(children[0]);
@@ -5119,15 +5156,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const PseudoArgumentGroup = node(
     'PseudoArgumentGroup',
     parser({ trivia: staticSelectorTrivia }, choice(
-      sequence(literal('('), many(g.pseudoArgumentInner), literal(')')),
-      sequence(literal('['), many(g.pseudoArgumentInner), literal(']'))
+      sequence(openParen, many(g.pseudoArgumentInner), closeParen),
+      sequence(openBracket, many(g.pseudoArgumentInner), closeBracket)
     )),
-    (children, _fields, _span, _rawChildren, triviaLog) => staticTextWithTriviaGaps(children, triviaLog)
+    staticTextWithTriviaGaps
   );
   const PseudoArgumentText = node(
     'PseudoArgumentText',
     parser({ trivia: staticSelectorTrivia }, oneOrMore(g.pseudoArgumentInner)),
-    (children, _fields, _span, _rawChildren, triviaLog) => staticTextWithTriviaGaps(children, triviaLog)
+    staticTextWithTriviaGaps
   );
   // A functional pseudo's static selector argument is the same recursive
   // selector grammar as a rule header. `rules()` names the cycle at macro
@@ -5183,7 +5220,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const PseudoArgumentSelectorTail = node(
     'PseudoArgumentSelectorTail',
-    sequence(literal(','), parser({ trivia: staticSelectorTrivia }, g.PseudoArgumentComplex)),
+    sequence(comma, parser({ trivia: staticSelectorTrivia }, g.PseudoArgumentComplex)),
     children => requireSelectorBranch(children[1])
   );
   const PseudoArgumentSelector = node(
@@ -5215,10 +5252,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * capture reads too (`capturedPseudoRouted`): the selector list as far as it
    * goes, then any rest to `)`.
    */
-  const capturedArgument = sequence(routed(), parser({ trivia: staticSelectorTrivia }, sequence(
+  const capturedArgument = sequence(routedToken, parser({ trivia: staticSelectorTrivia }, sequence(
     optional(pseudoSelectorArgument),
     optional(InvalidSelectorCaptureArgument),
-    literal(')')
+    closeParen
   )));
   /*
    * The capture's state is derived once on entry and read by its reducer, so
@@ -5245,7 +5282,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const pseudoSelectorRouted = node(
     'PseudoSelector',
-    sequence(routed(), parser({ trivia: staticSelectorTrivia }, sequence(pseudoSelectorArgument, literal(')')))),
+    sequence(routedToken, parser({ trivia: staticSelectorTrivia }, sequence(pseudoSelectorArgument, closeParen))),
     children => staticSelectorPseudoFrom(
       requireToken(children[0]).value.slice(0, -1),
       children[1]
@@ -5258,12 +5295,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ForgivingSelectorRest = node(
     'ForgivingSelectorRest',
     sequence(
-      not(choice(literal(','), literal(')'))),
+      not(choice(comma, closeParen)),
       oneOrMore(choice(
         g.VariableInterpolation,
         sequence(
-          not(choice(literal(','), literal(')'), literal('@{'))),
-          scanTo(choice(literal(','), literal(')'), literal('@{')), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
+          not(choice(comma, closeParen, openVariableInterpolation)),
+          scanTo(choice(comma, closeParen, openVariableInterpolation), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
         )
       ))
     ),
@@ -5276,7 +5313,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const forgivingPseudoRouted = node(
     'PseudoSelector',
-    sequence(routed(), parser({ trivia: staticSelectorTrivia }, sequence(g.ForgivingSelectorList, literal(')')))),
+    sequence(routedToken, parser({ trivia: staticSelectorTrivia }, sequence(g.ForgivingSelectorList, closeParen))),
     children => staticSelectorPseudoFrom(
       requireToken(children[0]).value.slice(0, -1),
       children[1]
@@ -5296,11 +5333,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const interpolatedArgumentPseudoRouted = node(
     'InterpolatedArgumentPseudo',
     sequence(
-      routed(),
-      many(staticPseudoChunk),
+      routedToken,
+      staticPseudoChunks,
       g.VariableInterpolation,
-      many(choice(g.VariableInterpolation, staticPseudoChunk)),
-      literal(')')
+      interpolatedPseudoTail,
+      closeParen
     ),
     (children) => {
       const open = requireToken(children[0]).value;
@@ -5311,7 +5348,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const staticNonSelectorPseudoRouted = node(
     'GenericPseudo',
-    sequence(routed(), g.PseudoArgumentText, literal(')')),
+    sequence(routedToken, g.PseudoArgumentText, closeParen),
     children => staticNonSelectorPseudoFrom(
       requireToken(children[0]).value.slice(0, -1),
       requireString(children[1])
@@ -5324,19 +5361,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const langPseudoRouted = node(
     'LangPseudo',
-    sequence(routed(), g.LangPseudoArgument, literal(')')),
-    children => requireStructuredPseudo(requireToken(children[0]).value, children[1])
+    sequence(routedToken, g.LangPseudoArgument, closeParen),
+    children => requireStructuredPseudo(children)
   );
 
   /* `:dir( <ident> )`, the CSS base's argument. */
   const dirPseudoRouted = node(
     'DirPseudo',
-    sequence(routed(), g.DirPseudoArgument, literal(')')),
-    children => requireStructuredPseudo(requireToken(children[0]).value, children[1])
+    sequence(routedToken, g.DirPseudoArgument, closeParen),
+    children => requireStructuredPseudo(children)
   );
   const staticBarePseudoRouted = node(
     'GenericPseudo',
-    routed(),
+    routedToken,
     children => staticNonSelectorPseudoFrom(requireToken(children[0]).value, null)
   );
   const pseudo = dispatch(
@@ -5411,7 +5448,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'NamespaceTypeSelector',
     sequence(
       choice(g.AttributeNamespace, noTrivia(sequence(g.VariableInterpolation, literal('|')))),
-      choice(staticIdentifier, literal('*'))
+      choice(staticIdentifier, star)
     ),
     children => children.some(isInterpolationFact)
       ? interpolatedSimpleSelector(interpolation(interpolationPartsFrom(children, true)))
@@ -5427,7 +5464,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const attributeInterpolationTokenBody = noTrivia(sequence(
     optional(choice(g.InterpolatedValueStart, g.InterpolatedValueDash)),
     g.Interpolation,
-    many(g.interpolatedValueTail)
+    interpolatedValueTails
   ));
   const InterpolatedAttributeToken = node(
     'InterpolatedAttributeToken',
@@ -5442,8 +5479,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const InterpolatedAttributeQuoted = node(
     'InterpolatedAttributeQuoted',
     choice(
-      noTrivia(sequence(literal('"'), many(choice(g.VariableInterpolation, g.QuotedDoubleText, literal('@'), literal('$'))), literal('"'))),
-      noTrivia(sequence(literal('\''), many(choice(g.VariableInterpolation, g.QuotedSingleText, literal('@'), literal('$'))), literal('\'')))
+      noTrivia(interpolatedDoubleQuoted),
+      noTrivia(interpolatedSingleQuoted)
     ),
     children => interpolation(interpolationPartsFrom(children, true))
   );
@@ -5469,7 +5506,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     parser(
       { trivia: staticSelectorTrivia },
       sequence(
-        literal('['),
+        openBracket,
         optional(g.AttributeNamespace),
         staticIdentifier,
         optional(sequence(
@@ -5477,7 +5514,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           choice(staticIdentifier, g.LiteralQuoted),
           optional(g.AttributeModifier)
         )),
-        literal(']')
+        closeBracket
       )
     ),
     (children, _fields, _span, _rawChildren, triviaLog) => attributeSelectorFrom(children, triviaLog)
@@ -5492,7 +5529,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     parser(
       { trivia: staticSelectorTrivia },
       sequence(
-        literal('['),
+        openBracket,
         choice(
           sequence(
             optional(g.AttributeNamespace),
@@ -5511,7 +5548,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
             optional(g.AttributeModifier)
           )
         ),
-        literal(']')
+        closeBracket
       )
     ),
     (children, _fields, _span, _rawChildren, triviaLog) => {
@@ -5574,7 +5611,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'InterpolatedSimpleSelector',
     noTrivia(choice(
       sequence(mixinName, optional(interpolatedSelectorRest)),
-      sequence(choice(literal('.'), literal('#')), interpolatedSelectorRest)
+      sequence(choice(dot, hash), interpolatedSelectorRest)
     )),
     children => interpolatedSimpleSelector(interpolation(interpolationPartsFrom(children, true))),
     { collapse: true }
@@ -5630,7 +5667,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'SelectorBranch',
     sequence(
       ClassIdCompound,
-      many(sequence(not(whenGuardAhead), optional(staticCombinator), g.CompoundSelector))
+      compoundSelectorTail
     ),
     (children, _fields, span): SelectorBranchFact => ({
       fact: 'selectorBranch',
@@ -5655,7 +5692,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ComplexSelector',
     sequence(
       g.CompoundSelector,
-      many(sequence(not(whenGuardAhead), optional(staticCombinator), g.CompoundSelector))
+      compoundSelectorTail
     ),
     (children, _fields, span) => withSourceSpan(selectorBranchFrom(children, 0), span)
   );
@@ -5674,7 +5711,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const SelectorList = node(
     'SelectorList',
-    parser({ trivia: outerSelectorTrivia }, oneOrMoreSep(g.ComplexSelector, literal(','))),
+    parser({ trivia: outerSelectorTrivia }, oneOrMoreSep(g.ComplexSelector, comma)),
     (children, _fields, span) => withSourceSpan(selist(...selectorBranchesFrom(children)), span)
   );
   const extendAllFlag = regex(/!?all(?![-_a-zA-Z0-9\u0080-\uffff\\])/i);
@@ -5740,12 +5777,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ExtendPseudo = node(
     'ExtendPseudo',
     sequence(
-      noTrivia(sequence(literal(':'), literal('extend'), literal('('))),
+      noTrivia(sequence(colon, literal('extend'), openParen)),
       oneOrMoreSep(
         g.ExtendTarget,
-        literal(',')
+        comma
       ),
-      literal(')')
+      closeParen
     ),
     (children) => {
       const targets = children.filter(isExtendTargetListFact);
@@ -5753,7 +5790,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       return { fact: 'extendTargets', targets: targets.map(target => ({ target: target.target, partial: wholeList || target.partial })) };
     }
   );
-  const selectorBranchBoundary = peek(choice(literal(','), whenGuardAhead, literal('{')));
+  const selectorBranchBoundary = peek(choice(comma, whenGuardAhead, openBrace));
   // A body-form `&:extend(...)` applies to the WHOLE carrying rule selector, so
   // its instructions carry no `subject` (see `ExtendInstruction`: absent subject
   // means whole-rule). That is the opposite of an inline `.a:extend(...)`, which
@@ -5763,7 +5800,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // silently dropped the rest of a comma list.
   const ExtendStatement = node(
     'ExtendStatement',
-    sequence(literal('&'), ExtendPseudo, optional(literal(';'))),
+    sequence(literal('&'), ExtendPseudo, optionalSemicolon),
     (children): BodyExtendFact => ({
       fact: 'bodyExtend',
       // `&`, then the `:extend(…)`.
@@ -5799,7 +5836,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const selectorBranch = choice(SelectorBranch, DynamicSelectorBranch);
   const SelectorBranchTail = node(
     'SelectorBranch',
-    sequence(literal(','), selectorBranch),
+    sequence(comma, selectorBranch),
     // `,`, then the branch.
     children => requireSelectorBranchFact(children[1])
   );
@@ -5809,10 +5846,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       { trivia: outerSelectorTrivia },
       oneOrMoreSep(
         selectorBranch,
-        literal(',')
+        comma
       )
     ),
-    (children, _fields, span) => selectorListWithExtendsFrom(children, span)
+    selectorListWithExtendsFrom
   );
   const relativeSelectorListWithExtends = node(
     'SelectorListWithExtends',
@@ -5824,10 +5861,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           sequence(g.RelativeSelector, optional(ExtendPseudo)),
           selectorBranchFactFrom
         )),
-        literal(',')
+        comma
       )
     ),
-    (children, _fields, span) => selectorListWithExtendsFrom(children, span)
+    selectorListWithExtendsFrom
   );
   /**
    * A statement-position rule. It is tried before the declaration (ledger P44),
@@ -5845,10 +5882,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       attempt(selectorListWithExtends, { contain: true }),
       optional(g.MixinGuard),
-      literal('{'),
+      openBrace,
       blockBody,
-      literal('}'),
-      optional(literal(';'))
+      closeBrace,
+      optionalSemicolon
     ),
     rulesetFromChildren
   );
@@ -5858,10 +5895,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       attempt(relativeSelectorListWithExtends, { contain: true }),
       optional(g.MixinGuard),
-      literal('{'),
+      openBrace,
       blockBody,
-      literal('}'),
-      optional(literal(';'))
+      closeBrace,
+      optionalSemicolon
     ),
     rulesetFromChildren
   );
@@ -5874,14 +5911,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const MixinDefinitionContinuation = node(
     'MixinDefinition',
     parser({ trivia: mixinSignatureTrivia }, sequence(
-      literal(')'),
+      closeParen,
       choice(
-        sequence(g.MixinGuard, optional(mixinSignatureGap), literal('{')),
-        literal('{')
+        sequence(g.MixinGuard, optional(mixinSignatureGap), openBrace),
+        openBrace
       ),
       blockBody,
-      literal('}'),
-      optional(literal(';'))
+      closeBrace,
+      optionalSemicolon
     )),
     (children, _fields, _span, rawChildren): MixinDefinitionFact => {
       // The `)`, then the guard when there is one, then `{` (after the guard, any
@@ -5895,10 +5932,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const MixinCallContinuation = node(
     'MixinCall',
     parser({ trivia: mixinSignatureTrivia }, sequence(
-      literal(')'),
+      closeParen,
       not(whenGuardAhead),
       optional(literal('!important')),
-      optional(literal(';'))
+      optionalSemicolon
     )),
     (children): MixinCallFact => ({
       fact: 'mixinCall',
@@ -5927,7 +5964,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const BareMixinCall = node(
     'MixinCall',
-    sequence(optional(literal('!important')), literal(';')),
+    sequence(optional(literal('!important')), semicolon),
     (children): BareMixinCallFact => ({ fact: 'bareMixinCall', important: children.some(child => isLessTerminalText(child, '!important')) })
   );
   const RulesetTail = node(
@@ -5936,10 +5973,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       selectorBranchContinuation,
       many(g.SelectorBranchTail),
       optional(g.MixinGuard),
-      literal('{'),
+      openBrace,
       blockBody,
-      literal('}'),
-      optional(literal(';'))
+      closeBrace,
+      optionalSemicolon
     ),
     (children, _fields, _span, rawChildren): RulesetTailFact => {
       // In order: the first branch's inline `:extend()` targets when written, the
@@ -6037,7 +6074,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const Stylesheet = node(
     'Stylesheet',
-    many(choice(g.UseStatement, atStatement, mixinStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, literal(';'))),
+    many(choice(g.UseStatement, atStatement, mixinStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, semicolon)),
     children => stylesheet(children.filter(isStatement)),
     { trailingTrivia: true }
   );

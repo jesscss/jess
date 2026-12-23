@@ -23,11 +23,11 @@ import { cssSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, unicodeRangeGroup, any, asScssAtRoot, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, interpolationFromTemplateChildren, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, pseudoSelector, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorList, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { atRuleBlockFrom, tokenAny, tokenKeyword, RulePreludeRest as PreludeRest, NO_SPAN, anonymousMixin, unicodeRangeGroup, any, asScssAtRoot, ifTestCall, forgivingSelectorRest, withGluedKeywordSpan, asDiagnostic, authoredSource, requireStructuredPseudo, atRuleBlock, atRuleStatement, block, callArg, collection, collectionEntry, comment, condition, selectorBranchOf, decl, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, interpolatedSimpleSelector, interpolationFromTemplateChildren, isToken, isValueSlotArray, keyword, keywordOrNull, list, mixinCall, mixinDef, moduleImport, nestedPropertyBlock, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, declarationReference, lookupStep, parentSelectorReference, quoted, range, reference, relativeSelector, stylesheet, rule, selist, keyframeSelectorList, simpleSelector, spaced, styleImport, url, variableDeclaration, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, appendInterpolationLiteral, branchSegments, isAnonymousMixin, isExtendInstruction, isInterpolation, isParamArray, isQuoted, isSelectorBranch, isSelectorTerm, isSimpleToken, selectorTermFromTokens, valueSlot, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Token, AnonymousMixin, AtRuleBlock, AtRuleStatement, Block, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, GuardNode, If, IfBranch, IfValue, Interpolation, Keyword, List, Lookup, MixinCall, MixinDefinition, ModuleImport, NthArgument, UnknownAtRuleBlock, Param, Quoted, Reference, SelectorBranch, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, Url, ValueNode, ValueSlot, VariableDeclaration, While } from '@jesscss/core/ast';
 import { ruleFromPrelude, unreadablePseudo, writtenAt } from './grammar-rule-prelude.js';
 import { functionalPseudoFrom, nthPseudoFrom, pseudoArgumentFrom } from './grammar-pseudo.js';
-import { conditionWord, gluedTerm, emptyParenList, keepsGroup, parenValue, enterCalculation, leaveCalculation, controlBlockStatements, contentArgRaw, enterIfTest, isIfTest, leaveIfTest, leadingSeparatorValue, scssFoldOperation, mathOperatorFact, isCollection, isCollectionEntry, isScssDeclaration, isScriptModulePath, scssImportStatementFrom, isScssValuePair, isScssValue, isScssValueSlotValue, joinSourceText, joinTokenValue, mapKeyValue, scssOptionalValue, reduceScssCall, scssCallArgument, scssValueTail, gluedRun, requireForBinding, requireGuardNode, requireInterpolation, requireKeyword, requireScssCallArg, requireSelectorList, requireStatementList, requireString, requireToken, requireValue, requireValueSlot, scssCombinatorText, scssConditionSource, scssNegation, scssPseudoName, scssRelativeCombinator, scssTruth, statementChildren, statements, staticQuoted, appendCustomValueParts, customValueFromChildren } from './grammar-helpers.js';
+import { interpolatedUrlFrom, keywordFrom, selectorPseudoFrom, gluedInterpolation, conditionWord, gluedTerm, emptyParenList, keepsGroup, parenValue, enterCalculation, leaveCalculation, controlBlockStatements, contentArgRaw, enterIfTest, isIfTest, leaveIfTest, leadingSeparatorValue, scssFoldOperation, mathOperatorFact, isCollection, isCollectionEntry, isScssDeclaration, isScriptModulePath, scssImportStatementFrom, isScssValuePair, isScssValue, isScssValueSlotValue, joinSourceText, joinTokenValue, mapKeyValue, scssOptionalValue, reduceScssCall, scssCallArgument, scssValueTail, gluedRun, requireForBinding, requireGuardNode, requireInterpolation, requireKeyword, requireScssCallArg, requireSelectorList, requireStatementList, requireString, requireToken, requireValue, requireValueSlot, scssCombinatorText, scssConditionSource, scssNegation, scssRelativeCombinator, scssTruth, statementChildren, statements, staticQuoted, appendCustomValueParts, customValueFromChildren } from './grammar-helpers.js';
 import { RETURN_DIRECTIVE, directivePrelude, lowerFunctionReturns } from './grammar-return.js';
 import { scssSum } from './plus-chain.js';
 import { foldLogicalOperation, scssSlashGroupedTerm, slashInComparison } from './grammar-logical.js';
@@ -344,7 +344,33 @@ type ScssInputRules =
  * URL bodies and quoted strings run under `noTrivia`, so `url(//host/path)`
  * stays URL content and `"//u"` stays string content.
  */
+/* Punctuation tokens. One const each: a grammar table stores a combinator once per object. */
+const openParen = literal('(');
+const closeParen = literal(')');
+const openBrace = literal('{');
+const closeBrace = literal('}');
+const openBracket = literal('[');
+const closeBracket = literal(']');
+const comma = literal(',');
+const colon = literal(':');
+const semicolon = literal(';');
+const doubleQuote = literal('"');
+const singleQuote = literal('\'');
+const plus = literal('+');
+const star = literal('*');
+const slash = literal('/');
+const greaterThan = literal('>');
+const tilde = literal('~');
+const dollar = literal('$');
+const dot = literal('.');
+const ellipsis = literal('...');
+const openInterpolation = literal('#{');
+
 const whitespaceRun = regex(/[ \t\n\r\f]+/);
+
+/* The token the enclosing `dispatch()` read. */
+const routedToken = routed();
+const optionalSemicolon = optional(semicolon);
 const lineCommentRun = regex(/\/\/[^\n\r]*/);
 const whitespace = classifiedTrivia({
   whitespace: whitespaceRun,
@@ -406,7 +432,6 @@ const sumOperator = choice(
     productPad
   ))
 );
-const space = regex(/[ \t\n\r\f]+/);
 
 /**
  * Whitespace and comments a value rule reads itself, where trivia is off: a run
@@ -429,7 +454,7 @@ const delimRun = regex(/(?:[~|^?]|=(?!=))+/);
  * argument's or a map entry's, so it stays out of the space list every value
  * position reads.
  */
-const gluedDelim = literal(':');
+const gluedDelim = colon;
 
 /** A signed or negated value: the operand is the last child (`MathUnary`). */
 function mathUnary(children: readonly unknown[]): ValueNode {
@@ -473,6 +498,14 @@ function mathUnary(children: readonly unknown[]): ValueNode {
  */
 const gluedDot = regex(/\.(?![0-9])/);
 
+const optionalTrivia = optional(valueTrivia);
+
+/* Identifier characters: the static text between `#{…}` holes in a name. */
+const nameRun = regex(/[-_a-zA-Z0-9\u0080-\uffff]+/);
+const optionalSpace = optional(whitespaceRun);
+const doubleQuotedRun = regex(/(?:[^"\\#]|\\[\s\S]|#(?!\{))+/);
+const singleQuotedRun = regex(/(?:[^'\\#]|\\[\s\S]|#(?!\{))+/);
+
 /*
  * Where every SCSS keyword ends. A keyword is an identifier, and css-syntax-3
  * §4.3.11 consumes a valid escape (§4.3.8) into the identifier it follows, so
@@ -511,14 +544,6 @@ const caseInsensitiveWord = makeWord(IDENT_BOUNDARY, { caseInsensitive: true });
  */
 
 /*
- * The AST counterpart of the CST grammar's `InterpolatedSelector`: static
- * identifier chunks and structural `#{…}` atoms only. Attribute, pseudo, and
- * namespace interpolation each need a different AST shape and stay outside
- * this simple-token fact.
- */
-const selectorTextRun = regex(/[-_a-zA-Z0-9\u0080-\uffff]+/);
-
-/*
  * General-enclosed retains its body as an interpolation template. Delimiters
  * recurse below; this leaf owns every other byte without a source reparse.
  */
@@ -543,7 +568,6 @@ const pseudoColon = regex(/::?(?![ \t\n\r\f])/);
  * node frame speculatively at every rule/at-statement position.
  */
 const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
-const lineComment = regex(/\/\/[^\n\r]*/);
 
 /*
  * The trivia of a selector pseudo's argument: whitespace and both comment
@@ -577,14 +601,14 @@ const customValueGapTrivia = classifiedTrivia({ whitespace: whitespaceRun });
  * quote-to-quote including escapes; used only as a scan hole (builds nothing).
  */
 const scssScanSkipDoubleString = noTrivia(sequence(
-  literal('"'),
+  doubleQuote,
   regex(/(?:[^"\\]|\\[\s\S])*/),
-  literal('"')
+  doubleQuote
 ));
 const scssScanSkipSingleString = noTrivia(sequence(
-  literal('\''),
+  singleQuote,
   regex(/(?:[^'\\]|\\[\s\S])*/),
-  literal('\'')
+  singleQuote
 ));
 
 /*
@@ -647,6 +671,62 @@ const statementOnlyAtKeyword = keywords(
 const scssFactory = (g: ScssInputRules) => {
   const caseInsensitive = makeWhen({ caseInsensitive: true });
 
+  const nameRuns = many(choice(
+    nameRun,
+    g.SassInterpolation
+  ));
+  const interpolatedDoubleQuoted = sequence(
+    doubleQuote,
+    many(choice(
+      g.SassInterpolation,
+      doubleQuotedRun
+    )),
+    doubleQuote
+  );
+  const interpolatedSingleQuoted = sequence(
+    singleQuote,
+    many(choice(
+      g.SassInterpolation,
+      singleQuotedRun
+    )),
+    singleQuote
+  );
+  const mixinCallArguments = optional(sequence(
+    openParen,
+    optional(sequence(
+      g.MixinCallArgument,
+      many(sequence(
+        comma,
+        g.MixinCallArgument
+      )),
+      optional(comma)
+    )),
+    closeParen
+  ));
+  const selectorBlockOpen = sequence(g.RulePreludeRest, openBrace);
+  const descriptorItems = many(choice(
+    g.Comment,
+    g.Declaration,
+    semicolon
+  ));
+  const declarationItems = many(choice(
+    g.Comment,
+    g.Declaration
+  ));
+  const spacedValue = parser({ trivia: whitespace }, g.Value);
+  const customInnerParts = many(g.CustomInnerPart);
+  const callArgumentList = sequence(
+    g.CallArgument,
+    many(g.ArgumentPair)
+  );
+  const argumentGap = optional(g.ArgumentGap);
+  const preludeAtoms = many(g.AtRulePreludeAtom);
+  const bareFeature = sequence(
+    openParen,
+    g.QueryFeatureName,
+    closeParen
+  );
+
   /*
    * CSS owns the ordinary property identifier. SCSS adds only the legacy `*`
    * declaration hack, so this is a disjoint two-arm extension rather than a
@@ -657,7 +737,7 @@ const scssFactory = (g: ScssInputRules) => {
    * child and silently drops the ident.
    */
   const propertyIdentifier = choice(
-    token(noTrivia(sequence(literal('*'), g.Identifier))),
+    token(noTrivia(sequence(star, g.Identifier))),
     g.Identifier
   );
 
@@ -678,7 +758,7 @@ const scssFactory = (g: ScssInputRules) => {
    * reducer that reads the name at `children[1]` is unaffected.
    */
   const scssVarSigilName = sequence(
-    literal('$'),
+    dollar,
     scssVarName
   );
 
@@ -700,7 +780,7 @@ const scssFactory = (g: ScssInputRules) => {
     { boundary: IDENT_BOUNDARY }
   );
   const reservedVarHead = noTrivia(sequence(
-    literal('$'),
+    dollar,
     reservedVarName
   ));
 
@@ -725,14 +805,29 @@ const scssFactory = (g: ScssInputRules) => {
   const SassInterpolation = node<Interpolation>(
     'Interpolation',
     parser({ trivia: whitespace }, sequence(
-      literal('#{'),
+      openInterpolation,
       g.Value,
-      literal('}')
+      closeBrace
     )),
     (children) => {
       const value = requireValueSlot(children[1]);
       return interpolation([{ ref: isValueSlotArray(value) ? spaced(value.filter(isScssValue)) : value, unquote: true }]);
     }
+  );
+
+  const plainDoubleQuoted = sequence(
+    doubleQuote,
+    doubleQuotedText,
+    doubleQuote
+  );
+  const plainSingleQuoted = sequence(
+    singleQuote,
+    singleQuotedText,
+    singleQuote
+  );
+  const declarationName = choice(
+    g.InterpolatedProperty,
+    propertyIdentifier
   );
 
   /*
@@ -746,16 +841,8 @@ const scssFactory = (g: ScssInputRules) => {
   const LiteralQuoted = node<Quoted>(
     'Quoted',
     choice(
-      noTrivia(sequence(
-        literal('"'),
-        doubleQuotedText,
-        literal('"')
-      )),
-      noTrivia(sequence(
-        literal('\''),
-        singleQuotedText,
-        literal('\'')
-      ))
+      noTrivia(plainDoubleQuoted),
+      noTrivia(plainSingleQuoted)
     ),
     staticQuoted
   );
@@ -771,22 +858,8 @@ const scssFactory = (g: ScssInputRules) => {
   const InterpolatedQuoted = node<Quoted>(
     'Quoted',
     choice(
-      noTrivia(sequence(
-        literal('"'),
-        many(choice(
-          g.SassInterpolation,
-          regex(/(?:[^"\\#]|\\[\s\S]|#(?!\{))+/)
-        )),
-        literal('"')
-      )),
-      noTrivia(sequence(
-        literal('\''),
-        many(choice(
-          g.SassInterpolation,
-          regex(/(?:[^'\\#]|\\[\s\S]|#(?!\{))+/)
-        )),
-        literal('\'')
-      ))
+      noTrivia(interpolatedDoubleQuoted),
+      noTrivia(interpolatedSingleQuoted)
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const src = authoredSource(span, state, 'An interpolated SCSS string');
@@ -862,9 +935,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.SassInterpolation
       ))
     ),
-    children => interpolation(children.flatMap(child => isInterpolation(child)
-      ? child.parts
-      : [{ lit: requireToken(child).value }]))
+    gluedInterpolation
   );
 
   /*
@@ -883,14 +954,9 @@ const scssFactory = (g: ScssInputRules) => {
     'InterpolatedValue',
     noTrivia(sequence(
       g.SassInterpolation,
-      many(choice(
-        regex(/[-_a-zA-Z0-9\u0080-\uffff]+/),
-        g.SassInterpolation
-      ))
+      nameRuns
     )),
-    children => interpolation(children.flatMap(child => isInterpolation(child)
-      ? child.parts
-      : [{ lit: requireToken(child).value }]))
+    gluedInterpolation
   );
 
   /*
@@ -911,26 +977,26 @@ const scssFactory = (g: ScssInputRules) => {
    */
   /* A list's trailing comma, before its closing `)`: `(1,)`, `(a: 1,)`. */
   const listTrailingComma = optional(noTrivia(sequence(
-    optional(valueTrivia),
-    literal(',')
+    optionalTrivia,
+    comma
   )));
   const Paren = node<ValueNode>(
     'Block',
     choice(
       noTrivia(sequence(
-        literal('('),
-        optional(valueTrivia),
+        openParen,
+        optionalTrivia,
         g.MathSum,
-        optional(valueTrivia),
-        literal(')')
+        optionalTrivia,
+        closeParen
       )),
       noTrivia(sequence(
-        literal('('),
-        optional(valueTrivia),
-        parser({ trivia: whitespace }, g.Value),
+        openParen,
+        optionalTrivia,
+        spacedValue,
         listTrailingComma,
-        optional(valueTrivia),
-        literal(')')
+        optionalTrivia,
+        closeParen
       ))
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) => parenValue(children, keepsGroup(state))
@@ -957,11 +1023,11 @@ const scssFactory = (g: ScssInputRules) => {
   const Square = node<ValueNode>(
     'Block',
     noTrivia(sequence(
-      literal('['),
-      optional(valueTrivia),
-      optional(parser({ trivia: whitespace }, g.Value)),
-      optional(valueTrivia),
-      literal(']')
+      openBracket,
+      optionalTrivia,
+      optional(spacedValue),
+      optionalTrivia,
+      closeBracket
     )),
     children => block(
       children.find(isScssValueSlotValue) ?? [],
@@ -971,9 +1037,9 @@ const scssFactory = (g: ScssInputRules) => {
 
   /* A map entry's `:` and its value, after the key. */
   const mapEntryValue = sequence(
-    optional(valueTrivia),
-    literal(':'),
-    optional(valueTrivia),
+    optionalTrivia,
+    colon,
+    optionalTrivia,
     g.ValueTerm
   );
 
@@ -998,14 +1064,14 @@ const scssFactory = (g: ScssInputRules) => {
   /* A map's entries after its first, and its close. */
   const mapRest = sequence(
     many(noTrivia(sequence(
-      optional(valueTrivia),
-      literal(','),
-      optional(valueTrivia),
+      optionalTrivia,
+      comma,
+      optionalTrivia,
       g.MapEntry
     ))),
     listTrailingComma,
-    optional(valueTrivia),
-    literal(')')
+    optionalTrivia,
+    closeParen
   );
 
   /*
@@ -1020,8 +1086,8 @@ const scssFactory = (g: ScssInputRules) => {
   const Map = node<Collection>(
     'Collection',
     noTrivia(sequence(
-      literal('('),
-      optional(valueTrivia),
+      openParen,
+      optionalTrivia,
       g.MapEntry,
       mapRest
     )),
@@ -1043,8 +1109,8 @@ const scssFactory = (g: ScssInputRules) => {
   const MapOrGroup = node<ValueNode>(
     'MapOrGroup',
     noTrivia(sequence(
-      literal('('),
-      optional(valueTrivia),
+      openParen,
+      optionalTrivia,
       g.MathTopSum,
       choice(
         sequence(
@@ -1052,7 +1118,7 @@ const scssFactory = (g: ScssInputRules) => {
           mapRest
         ),
         sequence(
-          optional(valueTrivia),
+          optionalTrivia,
 
           /*
            * Whether the group keeps its parens is read here, by a gate, so the
@@ -1062,9 +1128,9 @@ const scssFactory = (g: ScssInputRules) => {
           choice(
             {
               gate: state => keepsGroup(state),
-              combinator: field('keepsParens', literal(')'))
+              combinator: field('keepsParens', closeParen)
             },
-            literal(')')
+            closeParen
           )
         )
       )
@@ -1094,9 +1160,9 @@ const scssFactory = (g: ScssInputRules) => {
   const EmptyList = node<Block>(
     'EmptyList',
     noTrivia(sequence(
-      literal('('),
-      optional(valueTrivia),
-      literal(')')
+      openParen,
+      optionalTrivia,
+      closeParen
     )),
     (_children, _fields, span) => withSourceSpan(emptyParenList(), span)
   );
@@ -1117,37 +1183,25 @@ const scssFactory = (g: ScssInputRules) => {
      * here are never indexed positionally.
      */
   const identOrFunction = token(noTrivia(choice(
-    sequence(g.Identifier, literal('.'), literal('$'), scssVarName),
-    sequence(g.Identifier, literal('.'), g.Identifier, literal('(')),
-    sequence(g.Identifier, optional(literal('('))),
-    sequence(g.CustomPropertyToken, optional(literal('(')))
+    sequence(g.Identifier, dot, dollar, scssVarName),
+    sequence(g.Identifier, dot, g.Identifier, openParen),
+    sequence(g.Identifier, optional(openParen)),
+    sequence(g.CustomPropertyToken, optional(openParen))
   )));
   const UrlFunction = node<ValueNode>(
     'Url',
     sequence(
-      routed(),
+      routedToken,
       noTrivia(sequence(
         optional(choice(
           g.Quoted,
           g.InterpolatedUrlValue,
           plainUrlChunk
         )),
-        literal(')')
+        closeParen
       ))
     ),
-    (children) => {
-      if (children.length === 2) {
-        if (requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[1]).value !== ')') {
-          throw new TypeError('SCSS URL produced unexpected children.');
-        }
-        return url(any(''));
-      }
-      if (children.length !== 3 || requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[2]).value !== ')') {
-        throw new TypeError('SCSS URL produced unexpected children.');
-      }
-      const body = children[1];
-      return url(isScssValue(body) ? body : any(requireToken(body).value));
-    }
+    interpolatedUrlFrom
   );
 
   /**
@@ -1164,29 +1218,26 @@ const scssFactory = (g: ScssInputRules) => {
    * could own. Folding the keyword lane into css's branch slot is the step that
    * would let SCSS compose it.
    */
-  const argumentGroup = sequence(
-    g.CallArgument,
-    many(g.ArgumentPair)
-  );
+  const argumentGroup = callArgumentList;
   const argumentSemicolon = noTrivia(sequence(
-    literal(';'),
-    optional(valueTrivia)
+    semicolon,
+    optionalTrivia
   ));
   const Call = node<FunctionCall | Reference | IfValue>(
     'Call',
     sequence(
-      routed(),
-      optional(valueTrivia),
+      routedToken,
+      optionalTrivia,
       optional(argumentGroup),
-      optional(valueTrivia),
+      optionalTrivia,
       many(sequence(
         argumentSemicolon,
         optional(sequence(
           argumentGroup,
-          optional(valueTrivia)
+          optionalTrivia
         ))
       )),
-      literal(')')
+      closeParen
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => reduceScssCall(requireToken(children[0]).value.slice(0, -1), children, 0, span, state)
   );
@@ -1214,7 +1265,7 @@ const scssFactory = (g: ScssInputRules) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         g.MediaTestBody
       )
     ),
@@ -1225,7 +1276,7 @@ const scssFactory = (g: ScssInputRules) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         g.SupportsTestBody
       )
     ),
@@ -1236,7 +1287,7 @@ const scssFactory = (g: ScssInputRules) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         g.StyleTestBody
       )
     ),
@@ -1253,7 +1304,7 @@ const scssFactory = (g: ScssInputRules) => {
     { trivia: customValueCommentTrivia },
     node<ValueNode>(
       'CustomValue',
-      many(g.CustomInnerPart),
+      customInnerParts,
       (children, _fields, span) => withSourceSpan(customValueFromChildren(children), span),
       { trailingTrivia: true }
     )
@@ -1275,18 +1326,18 @@ const scssFactory = (g: ScssInputRules) => {
   const IfCall = node<FunctionCall | Reference | IfValue>(
     'Call',
     sequence(
-      routed(),
-      optional(valueTrivia),
+      routedToken,
+      optionalTrivia,
       optional(ifArgumentGroup),
-      optional(valueTrivia),
+      optionalTrivia,
       many(sequence(
         argumentSemicolon,
         optional(sequence(
           ifArgumentGroup,
-          optional(valueTrivia)
+          optionalTrivia
         ))
       )),
-      literal(')')
+      closeParen
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => reduceScssCall(requireToken(children[0]).value.slice(0, -1), children, 0, span, state)
   );
@@ -1304,7 +1355,7 @@ const scssFactory = (g: ScssInputRules) => {
     },
     node<ValueNode>(
       'PunctuationValue',
-      literal(':'),
+      colon,
       () => any(':')
     )
   );
@@ -1332,11 +1383,8 @@ const scssFactory = (g: ScssInputRules) => {
   const KeywordOrInterpolatedValue = node<ValueNode>(
     'KeywordOrInterpolatedValue',
     sequence(
-      routed(),
-      many(choice(
-        regex(/[-_a-zA-Z0-9\u0080-\uffff]+/),
-        g.SassInterpolation
-      ))
+      routedToken,
+      nameRuns
     ),
     (children) => {
       if (children.some(isInterpolation)) {
@@ -1357,7 +1405,7 @@ const scssFactory = (g: ScssInputRules) => {
    */
   const NamespacedVariable = node<Reference>(
     'NamespacedVariable',
-    routed(),
+    routedToken,
     (children, _fields, span) => {
       const raw = requireToken(children[0]).value;
       const dot = raw.indexOf('.');
@@ -1381,9 +1429,9 @@ const scssFactory = (g: ScssInputRules) => {
   const VarEmptyFallback = node<ScssArgumentPair>(
     'VarEmptyFallback',
     noTrivia(sequence(
-      optional(valueTrivia),
-      literal(','),
-      optional(valueTrivia)
+      optionalTrivia,
+      comma,
+      optionalTrivia
     )),
     (children) => {
       const separator = children.map(child => requireToken(child).value).join('');
@@ -1408,15 +1456,12 @@ const scssFactory = (g: ScssInputRules) => {
   const VarCall = node<FunctionCall | Reference | IfValue>(
     'Call',
     sequence(
-      routed(),
-      optional(valueTrivia),
-      optional(sequence(
-        g.CallArgument,
-        many(g.ArgumentPair)
-      )),
+      routedToken,
+      optionalTrivia,
+      optional(callArgumentList),
       optional(VarEmptyFallback),
-      optional(valueTrivia),
-      literal(')')
+      optionalTrivia,
+      closeParen
     ),
     children => reduceScssCall(requireToken(children[0]).value.slice(0, -1), children, 0)
   );
@@ -1430,21 +1475,10 @@ const scssFactory = (g: ScssInputRules) => {
   const RoutedCustomPropertyValue = node<ValueNode>(
     'CustomPropertyValue',
     sequence(
-      routed(),
+      routedToken,
       g.customPropertyNameRest
     ),
-    (children) => {
-      if (!children.some(isInterpolation)) {
-        return keyword(requireToken(children[0]).value);
-      }
-      const parts: Interpolation['parts'] = [];
-      appendCustomValueParts(
-        children,
-        parts,
-        { interpolated: false }
-      );
-      return interpolation(parts);
-    }
+    keywordFrom
   );
 
   /*
@@ -1510,7 +1544,7 @@ const scssFactory = (g: ScssInputRules) => {
   /** css's slot, whose content in SCSS is a value: `U+26-g($x)`. */
   const UnicodeRangeGroup = node<Interpolation>(
     'UnicodeRangeGroup',
-    noTrivia(sequence(literal('('), optional(valueTrivia), optional(parser({ trivia: whitespace }, g.Value)), optional(valueTrivia), literal(')'))),
+    noTrivia(sequence(openParen, optionalTrivia, optional(spacedValue), optionalTrivia, closeParen)),
     children => unicodeRangeGroup(children.find(isScssValueSlotValue))
   );
 
@@ -1561,17 +1595,17 @@ const scssFactory = (g: ScssInputRules) => {
      */
     node<ValueNode>(
       'MathUnary',
-      noTrivia(sequence(g.LogicalNot, optional(valueTrivia), g.MathUnary)),
+      noTrivia(sequence(g.LogicalNot, optionalTrivia, g.MathUnary)),
       mathUnary
     ),
     node<ValueNode>(
       'MathUnary',
-      noTrivia(sequence(regex(/-(?=[ \t\n\r\f]*[\$(])/), optional(space), g.ValueAtom)),
+      noTrivia(sequence(regex(/-(?=[ \t\n\r\f]*[\$(])/), optionalSpace, g.ValueAtom)),
       mathUnary
     ),
     node<ValueNode>(
       'MathUnary',
-      noTrivia(sequence(regex(/\+(?=[ \t\n\r\f]*[\$(])/), optional(space), g.ValueAtom)),
+      noTrivia(sequence(regex(/\+(?=[ \t\n\r\f]*[\$(])/), optionalSpace, g.ValueAtom)),
       mathUnary
     ),
     g.ValueAtom
@@ -1661,12 +1695,12 @@ const scssFactory = (g: ScssInputRules) => {
   const ConditionAnd = node<ConditionWord>(
     'ConditionAnd',
     g.LogicalAnd,
-    children => conditionWord(children)
+    conditionWord
   );
   const ConditionOr = node<ConditionWord>(
     'ConditionOr',
     g.LogicalOr,
-    children => conditionWord(children)
+    conditionWord
   );
 
   /*
@@ -1734,13 +1768,13 @@ const scssFactory = (g: ScssInputRules) => {
   const punctuationDelim = node<ValueNode>(
     'PunctuationValue',
     delimRun,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
 
   const gluedPunctuationDelim = node<ValueNode>(
     'PunctuationValue',
     gluedDelim,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
 
   /** A delim component and the operand glued after it (`a=b`'s `=b`). */
@@ -1753,7 +1787,7 @@ const scssFactory = (g: ScssInputRules) => {
   const dotDelim = node<ValueNode>(
     'PunctuationValue',
     gluedDot,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
   const dotValue = sequence(
     dotDelim,
@@ -1778,9 +1812,9 @@ const scssFactory = (g: ScssInputRules) => {
         )
       ),
       sequence(
-        optional(space),
-        literal('/'),
-        optional(space),
+        optionalSpace,
+        slash,
+        optionalSpace,
         g.ValueLogicalOr
       ),
       delimValue,
@@ -1808,7 +1842,7 @@ const scssFactory = (g: ScssInputRules) => {
   /** A spread argument's `...`: its span is the one a call that cannot read the argument reports. */
   const SpreadMark = node<ScssSpreadMark>(
     'SpreadMark',
-    literal('...'),
+    ellipsis,
     (_children, _fields, span) => ({ spreadAt: span })
   );
 
@@ -1838,21 +1872,21 @@ const scssFactory = (g: ScssInputRules) => {
         g.ValueTerm,
         sequence(
           argumentDelim,
-          optional(g.ArgumentGap),
+          argumentGap,
           optional(g.ValueTerm)
         )
       ),
       optional(regex(/[<>]=?(?=[ \t\n\r\f]*[),])/)),
       optional(sequence(
-        optional(g.ArgumentGap),
+        argumentGap,
         choice(
           g.SpreadMark,
           sequence(
             choice(
               comparisonOperator,
-              literal(':')
+              colon
             ),
-            optional(g.ArgumentGap),
+            argumentGap,
 
             /*
              * A branch's value may be empty (`if(else:)`, css-values-5 §8.3
@@ -1864,7 +1898,7 @@ const scssFactory = (g: ScssInputRules) => {
         )
       ))
     ))),
-    children => scssCallArgument(children)
+    scssCallArgument
   );
 
   /**
@@ -1882,7 +1916,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.ValueTerm
       ))
     ),
-    children => gluedRun(children),
+    gluedRun,
     { collapse: true }
   ));
 
@@ -1900,7 +1934,7 @@ const scssFactory = (g: ScssInputRules) => {
       parser(
         { trivia: customValueCommentTrivia },
         many(sequence(
-          not(literal('{')),
+          not(openBrace),
           g.CustomPart
         ))
       )
@@ -1917,9 +1951,9 @@ const scssFactory = (g: ScssInputRules) => {
   const ValuePair = node<ScssValuePair>(
     'ValuePair',
     noTrivia(sequence(
-      optional(valueTrivia),
-      literal(','),
-      optional(valueTrivia),
+      optionalTrivia,
+      comma,
+      optionalTrivia,
       choice(
         valueSequence,
         LeadingSeparatorValue
@@ -1944,9 +1978,9 @@ const scssFactory = (g: ScssInputRules) => {
   const ArgumentPair = node<ScssArgumentPair>(
     'ArgumentPair',
     noTrivia(sequence(
-      optional(valueTrivia),
-      literal(','),
-      optional(valueTrivia),
+      optionalTrivia,
+      comma,
+      optionalTrivia,
       g.CallArgument
     )),
     (children) => {
@@ -2003,13 +2037,13 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       not(reservedVarHead),
       scssVarSigilName,
-      literal(':'),
+      colon,
       statementValue,
       optional(choice(
         literal('!default'),
         literal('!global')
       )),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children) => {
       /* The modifier is the slot after the value (absent: `null`, or `undefined` at
@@ -2052,7 +2086,7 @@ const scssFactory = (g: ScssInputRules) => {
   const InterpolatedProperty = node<Interpolation>(
     'InterpolatedProperty',
     sequence(
-      optional(literal('*')),
+      optional(star),
       many(propertyNameChunk),
       g.SassInterpolation,
       many(choice(
@@ -2125,9 +2159,9 @@ const scssFactory = (g: ScssInputRules) => {
     'CustomGroup',
     parser({ trivia: customValueCommentTrivia },
       choice(
-        sequence(literal('('), many(g.CustomInnerPart), literal(')')),
-        sequence(literal('['), many(g.CustomInnerPart), literal(']')),
-        sequence(literal('{'), many(g.CustomInnerPart), literal('}'))
+        sequence(openParen, customInnerParts, closeParen),
+        sequence(openBracket, customInnerParts, closeBracket),
+        sequence(openBrace, customInnerParts, closeBrace)
       )
     ),
     children => children.slice()
@@ -2144,7 +2178,7 @@ const scssFactory = (g: ScssInputRules) => {
     g.CustomSingleQuoted,
     g.CustomDoubleQuoted,
     g.CustomGroup,
-    literal('$')
+    dollar
   );
   const CustomPart: Combinator<unknown> = choice(
     g.SassInterpolation,
@@ -2182,9 +2216,9 @@ const scssFactory = (g: ScssInputRules) => {
      */
     sequence(
       g.CustomPropertyName,
-      parser({ trivia: customValueGapTrivia }, sequence(literal(':'), g.CustomValue)),
+      parser({ trivia: customValueGapTrivia }, sequence(colon, g.CustomValue)),
       optional(g.Important),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children) => {
       const name = children[0];
@@ -2261,10 +2295,7 @@ const scssFactory = (g: ScssInputRules) => {
          * are disjoint: a failed arm never reads the value a second time.
          */
         field('statement', sequence(
-          choice(
-            g.InterpolatedProperty,
-            propertyIdentifier
-          ),
+          declarationName,
           choice(
             sequence(
               regex(/:(?!-?[_a-zA-Z\\\u0080-\uffff]|-?#\{|:)/),
@@ -2278,7 +2309,7 @@ const scssFactory = (g: ScssInputRules) => {
             )
           )
         )),
-        optional(literal(';'))
+        optionalSemicolon
       )
     ),
     (children, fields) => {
@@ -2336,13 +2367,10 @@ const scssFactory = (g: ScssInputRules) => {
   const NestedPropertyMember = node<CollectionEntry>(
     'NestedPropertyMember',
     sequence(
-      choice(
-        g.InterpolatedProperty,
-        propertyIdentifier
-      ),
-      literal(':'),
+      declarationName,
+      colon,
       g.Value,
-      optional(literal(';'))
+      optionalSemicolon
     ),
     children => collectionEntry(
       isInterpolation(children[0]) ? children[0] : keyword(requireToken(children[0]).value),
@@ -2415,18 +2443,15 @@ const scssFactory = (g: ScssInputRules) => {
 
       /* Statement span, terminator excluded — see `Declaration`. */
       field('statement', sequence(
-        choice(
-          g.InterpolatedProperty,
-          propertyIdentifier
-        ),
+        declarationName,
         nestedPropertyColon,
         optional(g.Value),
-        literal('{'),
+        openBrace,
         many(g.NestedPropertyMember),
-        literal('}'),
+        closeBrace,
         optional(g.Important)
       )),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children, fields) => {
       const prefix = isInterpolation(children[0]) ? children[0] : requireToken(children[0]).value;
@@ -2483,7 +2508,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.Quoted,
         plainUrlChunk
       )),
-      literal(')')
+      closeParen
     ),
     (children) => {
       /*
@@ -2511,13 +2536,13 @@ const scssFactory = (g: ScssInputRules) => {
     choice(
       noTrivia(sequence(
         caseInsensitiveWord('layer'),
-        literal('('),
+        openParen,
         g.Keyword,
-        literal(')')
+        closeParen
       )),
       noTrivia(sequence(
         caseInsensitiveWord('layer'),
-        not(literal('('))
+        not(openParen)
       ))
     ),
     children => children.length === 1
@@ -2544,7 +2569,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.QueryFeatureName,
         propertyIdentifier
       ),
-      literal(':'),
+      colon,
       g.SupportsAtom
     ),
     children => operation(
@@ -2560,7 +2585,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       noTrivia(sequence(
         caseInsensitiveWord('supports'),
-        literal('(')
+        openParen
       )),
 
       /*
@@ -2577,7 +2602,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.ImportDeclaration,
         g.SupportsCondition
       ),
-      literal(')')
+      closeParen
     ),
     children => funcCall(
       requireToken(children[0]).value,
@@ -2645,7 +2670,7 @@ const scssFactory = (g: ScssInputRules) => {
    */
   const importSupportsOpen = noTrivia(sequence(
     caseInsensitiveWord('supports'),
-    literal('(')
+    openParen
   ));
 
   /*
@@ -2656,7 +2681,7 @@ const scssFactory = (g: ScssInputRules) => {
    */
   const importLayerOpen = noTrivia(sequence(
     caseInsensitiveWord('layer'),
-    literal('(')
+    openParen
   ));
   const ImportTail = node<ValueNode>(
     'ImportTail',
@@ -2702,10 +2727,10 @@ const scssFactory = (g: ScssInputRules) => {
           g.Quoted,
           g.ImportUrl
         ),
-        literal(',')
+        comma
       ),
       optional(g.ImportTail),
-      literal(';')
+      semicolon
     ),
     (children, _fields, span) => scssImportStatementFrom(children, span)
   );
@@ -2715,7 +2740,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       caseInsensitiveWord('as'),
       choice(
-        literal('*'),
+        star,
         moduleNamespaceName
       )
     ),
@@ -2760,11 +2785,11 @@ const scssFactory = (g: ScssInputRules) => {
   const UseRule = node<StyleImport | ModuleImport>(
     'UseRule',
     sequence(
-      routed(),
+      routedToken,
       g.Quoted,
       optional(g.UseNamespace),
       optional(WithClause),
-      literal(';')
+      semicolon
     ),
     (children, _fields, span) => {
       const path = children[1];
@@ -2828,9 +2853,9 @@ const scssFactory = (g: ScssInputRules) => {
   const ForwardRule = node<StyleImport>(
     'ForwardRule',
     sequence(
-      routed(),
+      routedToken,
       g.Quoted,
-      literal(';')
+      semicolon
     ),
     (children, _fields, span) => {
       if (!isQuoted(children[1]) || children[1].interp !== null) {
@@ -2865,16 +2890,16 @@ const scssFactory = (g: ScssInputRules) => {
     'MixinParameter',
     choice(
       sequence(
-        literal('...'),
+        ellipsis,
         mixinParamSigilName
       ),
       sequence(
         mixinParamSigilName,
         optional(sequence(
-          literal(':'),
+          colon,
           g.ValueTerm
         )),
-        optional(literal('...'))
+        optional(ellipsis)
       )
     ),
     (children) => {
@@ -2889,16 +2914,16 @@ const scssFactory = (g: ScssInputRules) => {
   const MixinParameters = node<Param[]>(
     'MixinParameters',
     sequence(
-      literal('('),
+      openParen,
       optional(sequence(
         g.MixinParameter,
         many(sequence(
-          literal(','),
+          comma,
           g.MixinParameter
         )),
-        optional(literal(','))
+        optional(comma)
       )),
-      literal(')')
+      closeParen
     ),
     children => children.filter((child): child is Param => typeof child === 'object' && child !== null && !('type' in child) && ('name' in child || 'rest' in child))
   );
@@ -2907,12 +2932,12 @@ const scssFactory = (g: ScssInputRules) => {
     choice(
       sequence(
         mixinParamSigilName,
-        literal(':'),
+        colon,
         g.ValueTerm
       ),
       sequence(
         g.ValueTerm,
-        literal('...')
+        ellipsis
       ),
       g.ValueTerm
     ),
@@ -2953,9 +2978,9 @@ const scssFactory = (g: ScssInputRules) => {
         caseInsensitiveWord('using'),
         g.MixinParameters
       )),
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     (children) => {
       const params = children.find(isParamArray);
@@ -2971,22 +2996,11 @@ const scssFactory = (g: ScssInputRules) => {
   const MixinCallRule = node<MixinCall>(
     'MixinCall',
     sequence(
-      routed(),
+      routedToken,
       mixinNameToken,
-      optional(sequence(
-        literal('('),
-        optional(sequence(
-          g.MixinCallArgument,
-          many(sequence(
-            literal(','),
-            g.MixinCallArgument
-          )),
-          optional(literal(','))
-        )),
-        literal(')')
-      )),
+      mixinCallArguments,
       optional(g.MixinContentBlock),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     children => mixinCall(
       requireToken(children[1]).value,
@@ -3008,20 +3022,9 @@ const scssFactory = (g: ScssInputRules) => {
   const ContentRule = node<Reference>(
     'ContentRule',
     sequence(
-      routed(),
-      optional(sequence(
-        literal('('),
-        optional(sequence(
-          g.MixinCallArgument,
-          many(sequence(
-            literal(','),
-            g.MixinCallArgument
-          )),
-          optional(literal(','))
-        )),
-        literal(')')
-      )),
-      optional(literal(';'))
+      routedToken,
+      mixinCallArguments,
+      optionalSemicolon
     ),
     (children) => {
       const args = children.filter((child): child is ScssCallArg => typeof child === 'object' && child !== null && 'value' in child && isScssValueSlotValue(child.value));
@@ -3115,7 +3118,7 @@ const scssFactory = (g: ScssInputRules) => {
     g.Comment,
     g.ImportStatement,
     g.VariableDeclaration,
-    literal(';')
+    semicolon
   );
 
   /* Nested body ending in `Ruleset` (mixin, control and nested at-rule bodies). */
@@ -3192,12 +3195,12 @@ const scssFactory = (g: ScssInputRules) => {
   const MixinDefinitionRule = node<MixinDefinition>(
     'MixinDefinition',
     sequence(
-      routed(),
+      routedToken,
       mixinNameToken,
       optional(g.MixinParameters),
-      literal('{'),
+      openBrace,
       ruleBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, _span, rawChildren) => {
       const extendInstructions = children.filter(isExtendInstruction);
@@ -3226,10 +3229,10 @@ const scssFactory = (g: ScssInputRules) => {
 
       /* Statement span, terminator excluded — see `Declaration`. */
       field('statement', sequence(
-        routed(),
+        routedToken,
         g.Value
       )),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children, fields) => {
       const node = asDiagnostic(atRuleStatement(
@@ -3256,16 +3259,16 @@ const scssFactory = (g: ScssInputRules) => {
   const FunctionRule = node<VariableDeclaration>(
     'FunctionRule',
     sequence(
-      routed(),
+      routedToken,
       mixinNameToken,
       optional(g.MixinParameters),
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.VariableDeclaration,
         g.SassControlDirective
       )),
-      literal('}')
+      closeBrace
     ),
     (children) => {
       const params = isParamArray(children[2]) ? children[2] : [];
@@ -3294,7 +3297,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.EachVariableName,
       many(sequence(
-        literal(','),
+        comma,
         g.EachVariableName
       ))
     ),
@@ -3318,13 +3321,13 @@ const scssFactory = (g: ScssInputRules) => {
   const EachRule = node<For>(
     'EachRule',
     sequence(
-      routed(),
+      routedToken,
       g.EachBinding,
       regex(/\bin\b/),
       g.Value,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     (children) => {
       const iterable = children.find(isScssValueSlotValue);
@@ -3350,7 +3353,7 @@ const scssFactory = (g: ScssInputRules) => {
   const ForRule = node<For>(
     'ForRule',
     sequence(
-      routed(),
+      routedToken,
       g.EachVariableName,
 
       /*
@@ -3365,9 +3368,9 @@ const scssFactory = (g: ScssInputRules) => {
         caseInsensitiveWord('to')
       ),
       g.MathTopSum,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     children => forNode(
       range(
@@ -3422,7 +3425,7 @@ const scssFactory = (g: ScssInputRules) => {
   const ComparisonSlash = node<ComparisonSlashTail>(
     'ComparisonSlash',
     sequence(
-      literal('/'),
+      slash,
       comparisonOperand
     ),
     (children, _fields, span) => ({ divisor: requireValue(children[1]), at: span })
@@ -3447,7 +3450,7 @@ const scssFactory = (g: ScssInputRules) => {
         literal('!='),
         literal('>='),
         literal('<='),
-        literal('>'),
+        greaterThan,
         literal('<')
       ),
       comparisonSide
@@ -3484,9 +3487,9 @@ const scssFactory = (g: ScssInputRules) => {
        */
       g.IfComparison,
       sequence(
-        literal('('),
+        openParen,
         g.IfCondition,
-        literal(')')
+        closeParen
       ),
       scssTrueKeyword,
       scssFalseKeyword,
@@ -3563,9 +3566,9 @@ const scssFactory = (g: ScssInputRules) => {
   const IfBody = node<Statement[]>(
     'IfBody',
     sequence(
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     children => statementChildren(
       children.slice(
@@ -3578,7 +3581,7 @@ const scssFactory = (g: ScssInputRules) => {
   const IfRule = node<If>(
     'IfRule',
     sequence(
-      routed(),
+      routedToken,
       g.IfCondition,
       g.IfBody,
       many(sequence(
@@ -3631,7 +3634,7 @@ const scssFactory = (g: ScssInputRules) => {
   const WhileRule = node<While>(
     'WhileRule',
     sequence(
-      routed(),
+      routedToken,
       g.IfCondition,
       g.IfBody
     ),
@@ -3664,9 +3667,9 @@ const scssFactory = (g: ScssInputRules) => {
   const DiagnosticDirective = node<AtRuleStatement>(
     'DiagnosticDirective',
     sequence(
-      routed(),
+      routedToken,
       g.Value,
-      literal(';')
+      semicolon
     ),
     children => asDiagnostic(atRuleStatement(
       requireToken(children[0]).value,
@@ -3693,9 +3696,9 @@ const scssFactory = (g: ScssInputRules) => {
     noTrivia(sequence(
       g.MathTopSum,
       optional(sequence(
-        optional(space),
-        literal('/'),
-        optional(space),
+        optionalSpace,
+        slash,
+        optionalSpace,
         g.MathTopSum
       ))
     )),
@@ -3744,7 +3747,7 @@ const scssFactory = (g: ScssInputRules) => {
       )),
       many(choice(
         g.SassInterpolation,
-        regex(/[-_a-zA-Z0-9\u0080-\uffff]+/)
+        nameRun
       ))
     )),
     children => queryFeatureNameFrom(children)
@@ -3772,10 +3775,7 @@ const scssFactory = (g: ScssInputRules) => {
         g.InterpolatedValue,
         g.QueryIdentOrFunctionTerm
       ),
-      many(choice(
-        regex(/[-_a-zA-Z0-9\u0080-\uffff]+/),
-        g.SassInterpolation
-      ))
+      nameRuns
     )),
     children => children.length === 1 ? requireValue(children[0]) : gluedTerm(children)
   );
@@ -3791,27 +3791,23 @@ const scssFactory = (g: ScssInputRules) => {
   const QueryFeature = node<ValueNode>(
     'QueryFeature',
     choice(
+      bareFeature,
       sequence(
-        literal('('),
+        openParen,
         g.QueryFeatureName,
-        literal(')')
-      ),
-      sequence(
-        literal('('),
-        g.QueryFeatureName,
-        literal(':'),
+        colon,
         g.QueryValue,
-        literal(')')
+        closeParen
       ),
       sequence(
-        literal('('),
+        openParen,
         g.QueryFeatureName,
         queryComparisonOperator,
         g.QueryValue,
-        literal(')')
+        closeParen
       ),
       sequence(
-        literal('('),
+        openParen,
         g.QueryValue,
         queryComparisonOperator,
         g.QueryFeatureName,
@@ -3819,7 +3815,7 @@ const scssFactory = (g: ScssInputRules) => {
           queryComparisonOperator,
           g.QueryValue
         )),
-        literal(')')
+        closeParen
       )
     ),
     (children) => {
@@ -3879,22 +3875,8 @@ const scssFactory = (g: ScssInputRules) => {
   const GeneralTemplateQuoted = node<Interpolation>(
     'GeneralTemplateQuoted',
     noTrivia(choice(
-      sequence(
-        literal('"'),
-        many(choice(
-          g.SassInterpolation,
-          regex(/(?:[^"\\#]|\\[\s\S]|#(?!\{))+/)
-        )),
-        literal('"')
-      ),
-      sequence(
-        literal('\''),
-        many(choice(
-          g.SassInterpolation,
-          regex(/(?:[^'\\#]|\\[\s\S]|#(?!\{))+/)
-        )),
-        literal('\'')
-      )
+      interpolatedDoubleQuoted,
+      interpolatedSingleQuoted
     )),
     children => interpolationFromTemplateChildren(children)
   );
@@ -3921,14 +3903,14 @@ const scssFactory = (g: ScssInputRules) => {
     choice(
       noTrivia(sequence(
         g.Identifier,
-        literal('('),
+        openParen,
         g.EnclosedContent,
-        literal(')')
+        closeParen
       )),
       noTrivia(sequence(
-        literal('('),
+        openParen,
         g.EnclosedContent,
-        literal(')')
+        closeParen
       ))
     ),
     (children, _fields, span) => children.length === 4
@@ -3941,17 +3923,13 @@ const scssFactory = (g: ScssInputRules) => {
   const SupportsFeature = node<ValueNode>(
     'SupportsFeature',
     choice(
+      bareFeature,
       sequence(
-        literal('('),
+        openParen,
         g.QueryFeatureName,
-        literal(')')
-      ),
-      sequence(
-        literal('('),
-        g.QueryFeatureName,
-        literal(':'),
+        colon,
         g.SupportsAtom,
-        literal(')')
+        closeParen
       )
     ),
     (children) => {
@@ -3982,9 +3960,9 @@ const scssFactory = (g: ScssInputRules) => {
     'SupportsInParens',
     choice(
       sequence(
-        literal('('),
+        openParen,
         withCtx(state => enterSupportsGroup(state), g.SupportsCondition),
-        literal(')')
+        closeParen
       ),
       g.SupportsFeature,
       g.Enclosed,
@@ -4010,12 +3988,12 @@ const scssFactory = (g: ScssInputRules) => {
   const SupportsNotKeyword = node<Keyword>(
     'SupportsNotKeyword',
     g.QueryNot,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const SupportsAndOrKeyword = node<Keyword>(
     'SupportsAndOrKeyword',
     g.QueryAndOr,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
 
   /*
@@ -4070,7 +4048,7 @@ const scssFactory = (g: ScssInputRules) => {
    * inside quotes and nested paren/square groups. Dynamic headers remain held
    * until they have an interpolation-bearing prelude model.
    */
-  const atRulePreludeText = regex(/(?:[^#()\[\]{}'"\\/]|\\[\s\S]|#(?!\{)|\/(?!\*))+/);
+  const atRulePreludeText = generalTemplateText;
 
   /*
    * SCSS keeps CSS's semantic at-rule-prelude group/quoted names. Its only
@@ -4080,16 +4058,16 @@ const scssFactory = (g: ScssInputRules) => {
   const AtRulePreludeGroup = node<Token>(
     'AtRulePreludeGroup',
     choice(
-      sequence(literal('('), many(g.AtRulePreludeAtom), literal(')')),
-      sequence(literal('['), many(g.AtRulePreludeAtom), literal(']'))
+      sequence(openParen, preludeAtoms, closeParen),
+      sequence(openBracket, preludeAtoms, closeBracket)
     ),
     joinTokenValue
   );
   const AtRulePreludeQuoted = node<Token>(
     'AtRulePreludeQuoted',
     choice(
-      sequence(literal('"'), doubleQuotedText, literal('"')),
-      sequence(literal('\''), singleQuotedText, literal('\''))
+      plainDoubleQuoted,
+      plainSingleQuoted
     ),
     joinTokenValue
   );
@@ -4106,7 +4084,7 @@ const scssFactory = (g: ScssInputRules) => {
   );
   const AtRulePrelude = node<ValueNode | null>(
     'AtRulePrelude',
-    noTrivia(many(g.AtRulePreludeAtom)),
+    noTrivia(preludeAtoms),
     (children) => {
       const text = children.map(requireToken).map(token => token.value).join('').trim();
       return text.length === 0 ? null : any(text);
@@ -4177,11 +4155,11 @@ const scssFactory = (g: ScssInputRules) => {
   const AtRootBlock = node<AtRuleBlock>(
     'AtRootBlock',
     sequence(
-      routed(),
+      routedToken,
       optional(g.AtRootSelectorPrelude),
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => {
       const prelude = isScssValue(children[1]) ? children[1] : null;
@@ -4203,11 +4181,11 @@ const scssFactory = (g: ScssInputRules) => {
   const AtRootFilter = node<AtRuleBlock>(
     'AtRootFilter',
     sequence(
-      routed(),
+      routedToken,
       g.AtRootFilterPrelude,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(asScssAtRoot(atRuleBlock(
       requireToken(children[0]).value,
@@ -4294,7 +4272,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.ScopeAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.ImportStatement,
@@ -4310,19 +4288,9 @@ const scssFactory = (g: ScssInputRules) => {
         g.Keyframes,
         g.Ruleset
       )),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1), true), rawChildren, span)
   );
 
   /*
@@ -4334,21 +4302,11 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.ScopeAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1), true), rawChildren, span)
   );
   const ConditionalBlock = node<AtRuleBlock>(
     'ConditionalBlock',
@@ -4356,69 +4314,48 @@ const scssFactory = (g: ScssInputRules) => {
       sequence(
         g.SupportsAtKeyword,
         g.SupportsPrelude,
-        literal('{'),
+        openBrace,
         conditionalBlockBody,
-        literal('}')
+        closeBrace
       ),
       sequence(
         g.MediaAtKeyword,
         g.QueryPrelude,
-        literal('{'),
+        openBrace,
         conditionalBlockBody,
-        literal('}')
+        closeBrace
       ),
       sequence(
         g.ContainerAtKeyword,
         g.ContainerPrelude,
-        literal('{'),
+        openBrace,
         conditionalBlockBody,
-        literal('}')
+        closeBrace
       )
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireValue(children[1]),
-      statements(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, requireValue(children[1]), statements(children.slice(3, -1)), rawChildren, span)
   );
   const StartingStyleBlock = node<AtRuleBlock>(
     'StartingStyleBlock',
     sequence(
       g.StartingStyleAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       startingLayerBlockBody,
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1)), rawChildren, span)
   );
   const LayerBlock = node<AtRuleBlock>(
     'LayerBlock',
     sequence(
       g.LayerAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       startingLayerBlockBody,
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1)), rawChildren, span)
   );
 
   /*
@@ -4433,7 +4370,7 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.DocumentAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.SassNestedDirective,
@@ -4449,16 +4386,9 @@ const scssFactory = (g: ScssInputRules) => {
         g.Keyframes,
         g.Ruleset
       )),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1)), rawChildren, span)
   );
 
   /*
@@ -4472,22 +4402,11 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.MarginAtKeyword,
       many(g.BlockCommentToken),
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration,
-        literal(';')
-      )),
-      literal('}')
+      openBrace,
+      descriptorItems,
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      null,
-      statementChildren(
-        children,
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, null, statementChildren(children, true), rawChildren, span)
   );
 
   /*
@@ -4500,26 +4419,16 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.PageAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.Declaration,
         g.PageMarginBox,
-        literal(';')
+        semicolon
       )),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statementChildren(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statementChildren(children.slice(3, -1), true), rawChildren, span)
   );
 
   /*
@@ -4532,43 +4441,25 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.FontFeatureValueAtKeyword,
       many(g.BlockCommentToken),
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration,
-        literal(';')
-      )),
-      literal('}')
+      openBrace,
+      descriptorItems,
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      null,
-      statementChildren(
-        children,
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, null, statementChildren(children, true), rawChildren, span)
   );
   const FontFeatureValuesBlock = node<AtRuleBlock>(
     'FontFeatureValuesBlock',
     sequence(
       g.FontFeatureValuesAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.FontFeatureValueBlock
       )),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statementChildren(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statementChildren(children.slice(3, -1)), rawChildren, span)
   );
 
   /**
@@ -4581,36 +4472,26 @@ const scssFactory = (g: ScssInputRules) => {
       sequence(
         g.SupportsAtKeyword,
         g.SupportsPrelude,
-        literal('{'),
+        openBrace,
         g.nestedBody,
-        literal('}')
+        closeBrace
       ),
       sequence(
         g.MediaAtKeyword,
         g.QueryPrelude,
-        literal('{'),
+        openBrace,
         g.nestedBody,
-        literal('}')
+        closeBrace
       ),
       sequence(
         g.ContainerAtKeyword,
         g.ContainerPrelude,
-        literal('{'),
+        openBrace,
         g.nestedBody,
-        literal('}')
+        closeBrace
       )
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireValue(children[1]),
-      statements(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, requireValue(children[1]), statements(children.slice(3, -1), true), rawChildren, span)
   );
 
   /** `@starting-style` in a rule: the root header, with a body that also holds declarations. */
@@ -4619,21 +4500,11 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.StartingStyleAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1), true), rawChildren, span)
   );
 
   /** `@layer` in a rule: the root header, with a body that also holds declarations. */
@@ -4642,32 +4513,19 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       g.LayerAtKeyword,
       g.AtRulePrelude,
-      literal('{'),
+      openBrace,
       g.nestedBody,
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      scssOptionalValue(children[1]),
-      statements(
-        children.slice(
-          3,
-          -1
-        ),
-        true
-      )
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, scssOptionalValue(children[1]), statements(children.slice(3, -1), true), rawChildren, span)
   );
   const FontFace = node<AtRuleBlock>(
     'FontFace',
     sequence(
       caseInsensitiveWord('@font-face'),
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration
-      )),
-      literal('}')
+      openBrace,
+      declarationItems,
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
       '@font-face',
@@ -4686,12 +4544,9 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       caseInsensitiveWord('@counter-style'),
       g.Keyword,
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration
-      )),
-      literal('}')
+      openBrace,
+      declarationItems,
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
       '@counter-style',
@@ -4725,12 +4580,9 @@ const scssFactory = (g: ScssInputRules) => {
     sequence(
       caseInsensitiveWord('@property'),
       g.PropertyName,
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration
-      )),
-      literal('}')
+      openBrace,
+      declarationItems,
+      closeBrace
     ),
     (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
       '@property',
@@ -4775,18 +4627,14 @@ const scssFactory = (g: ScssInputRules) => {
        */
       many(sequence(
         many(g.Comment),
-        literal(','),
+        comma,
         many(g.Comment),
         keyframeStop
       )),
       many(g.Comment),
-      literal('{'),
-      many(choice(
-        g.Comment,
-        g.Declaration,
-        literal(';')
-      )),
-      literal('}')
+      openBrace,
+      descriptorItems,
+      closeBrace
     ),
     (children, _fields, _span, rawChildren) => withBlockBody(rule(
       keyframeSelectorList(children),
@@ -4814,21 +4662,14 @@ const scssFactory = (g: ScssInputRules) => {
         g.CustomPropertyValue,
         g.LiteralQuoted
       ),
-      literal('{'),
+      openBrace,
       many(choice(
         g.Comment,
         g.KeyframeBlock
       )),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span, rawChildren) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireValue(children[1]),
-      statementChildren(children.slice(
-        3,
-        -1
-      ))
-    ), rawChildren), span)
+    (children, _fields, span, rawChildren) => atRuleBlockFrom(children, requireValue(children[1]), statementChildren(children.slice(3, -1)), rawChildren, span)
   );
 
   /*
@@ -4841,7 +4682,7 @@ const scssFactory = (g: ScssInputRules) => {
   /** An interpolation and the name text and interpolations glued after it: a selector simple after its sigil or `&`. */
   const interpolatedSimpleRest = sequence(
     g.SassInterpolation,
-    many(choice(g.SassInterpolation, selectorTextRun))
+    many(choice(g.SassInterpolation, nameRun))
   );
 
   /*
@@ -4858,7 +4699,7 @@ const scssFactory = (g: ScssInputRules) => {
     'InterpolatedSimple',
     noTrivia(sequence(
       optional(regex(/[.#](?!\{)|::?/)),
-      many(selectorTextRun),
+      many(nameRun),
       interpolatedSimpleRest
     )),
     children => interpolatedSimpleSelector(interpolationFromTemplateChildren(children))
@@ -4935,13 +4776,14 @@ const scssFactory = (g: ScssInputRules) => {
    * spelling inside the containing SimpleSelector.
   */
   const staticPseudoChunk = regex(/(?:[^()\[\]'"#\/]|#(?!\{)|\/(?!\*))+/);
+  const pseudoArgumentItem = choice(g.PseudoArgumentGroup, g.LiteralQuoted, g.BlockCommentToken, g.SassInterpolation, staticPseudoChunk);
 
   /* Parenthesis and bracket nesting are the same opaque pseudo-argument fact. */
   const PseudoArgumentGroup = node<string | Interpolation>(
     'PseudoArgumentGroup',
     noTrivia(choice(
-      sequence(literal('('), many(choice(g.PseudoArgumentGroup, g.LiteralQuoted, g.BlockCommentToken, g.SassInterpolation, staticPseudoChunk)), literal(')')),
-      sequence(literal('['), many(choice(g.PseudoArgumentGroup, g.LiteralQuoted, g.BlockCommentToken, g.SassInterpolation, staticPseudoChunk)), literal(']'))
+      sequence(openParen, many(pseudoArgumentItem), closeParen),
+      sequence(openBracket, many(pseudoArgumentItem), closeBracket)
     )),
     pseudoArgumentFrom
   );
@@ -4983,9 +4825,9 @@ const scssFactory = (g: ScssInputRules) => {
    * css/less landings).
    */
   const scssRelativeSelectorCombinator = choice(
-    literal('>'),
-    literal('+'),
-    literal('~')
+    greaterThan,
+    plus,
+    tilde
   );
   const RelativeSelector = node<SelectorBranch>(
     'RelativeSelector',
@@ -5030,7 +4872,7 @@ const scssFactory = (g: ScssInputRules) => {
       sequence(
         g.RelativeSelector,
         many(sequence(
-          literal(','),
+          comma,
           g.RelativeSelector
         ))
       )
@@ -5050,7 +4892,7 @@ const scssFactory = (g: ScssInputRules) => {
        * An+B form from falling through to ordinary raw pseudo content.
        */
     sequence(
-      routed(),
+      routedToken,
       choice(
         g.TypedNthPseudoArgument,
         sequence(
@@ -5058,7 +4900,7 @@ const scssFactory = (g: ScssInputRules) => {
           g.PseudoArgument
         )
       ),
-      literal(')')
+      closeParen
     ),
 
     /*
@@ -5082,7 +4924,7 @@ const scssFactory = (g: ScssInputRules) => {
        * the css/jess landings.
        */
     sequence(
-      routed(),
+      routedToken,
       choice(
         g.TypedOfTypePseudoArgument,
         sequence(
@@ -5097,7 +4939,7 @@ const scssFactory = (g: ScssInputRules) => {
           g.PseudoArgument
         )
       ),
-      literal(')')
+      closeParen
     ),
     children => nthPseudoFrom(requireToken(children[0]).value, children[1])
   );
@@ -5110,22 +4952,22 @@ const scssFactory = (g: ScssInputRules) => {
   const LangPseudo = node<SimpleToken>(
     'LangPseudo',
     sequence(
-      routed(),
+      routedToken,
       g.LangPseudoArgument,
-      literal(')')
+      closeParen
     ),
-    children => requireStructuredPseudo(requireToken(children[0]).value, children[1])
+    children => requireStructuredPseudo(children)
   );
 
   /* `:dir( <ident> )`, the CSS base's argument. */
   const DirPseudo = node<SimpleToken>(
     'DirPseudo',
     sequence(
-      routed(),
+      routedToken,
       g.DirPseudoArgument,
-      literal(')')
+      closeParen
     ),
-    children => requireStructuredPseudo(requireToken(children[0]).value, children[1])
+    children => requireStructuredPseudo(children)
   );
   const StructuredPseudo = node<SimpleToken>(
     'StructuredPseudo',
@@ -5143,19 +4985,16 @@ const scssFactory = (g: ScssInputRules) => {
        * comment before the argument is not: `:not( /*x*\/ .a)` is `InvalidPseudo`.
        */
     sequence(
-      routed(),
+      routedToken,
       parser(
         { trivia: forgivingListTrivia },
         sequence(
           SelectorOnlyPseudoArgument,
-          literal(')')
+          closeParen
         )
       )
     ),
-    children => pseudoSelector(
-      scssPseudoName(requireToken(children[0]).value),
-      requireSelectorList(children.find(isSelectorList))
-    )
+    selectorPseudoFrom
   );
 
   /*
@@ -5165,12 +5004,12 @@ const scssFactory = (g: ScssInputRules) => {
   const ForgivingSelectorRest = node(
     'ForgivingSelectorRest',
     sequence(
-      not(choice(literal(','), literal(')'))),
+      not(choice(comma, closeParen)),
       oneOrMore(choice(
         g.SassInterpolation,
         sequence(
-          not(choice(literal(','), literal(')'), literal('#{'))),
-          scanTo(choice(literal(','), literal(')'), literal('#{')), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
+          not(choice(comma, closeParen, openInterpolation)),
+          scanTo(choice(comma, closeParen, openInterpolation), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
         )
       ))
     ),
@@ -5181,19 +5020,16 @@ const scssFactory = (g: ScssInputRules) => {
   const ForgivingPseudo = node<SimpleToken>(
     'StructuredPseudo',
     sequence(
-      routed(),
+      routedToken,
       parser(
         { trivia: forgivingListTrivia },
         sequence(
           g.ForgivingSelectorList,
-          literal(')')
+          closeParen
         )
       )
     ),
-    children => pseudoSelector(
-      scssPseudoName(requireToken(children[0]).value),
-      requireSelectorList(children.find(isSelectorList))
-    )
+    selectorPseudoFrom
   );
 
   /** `:global(…)` and `:local(…)`, whose argument stays text in one simple selector. */
@@ -5205,9 +5041,9 @@ const scssFactory = (g: ScssInputRules) => {
        * inside the containing SimpleSelector — they are sealed and never structured.
         */
     sequence(
-      routed(),
+      routedToken,
       g.PseudoArgument,
-      literal(')')
+      closeParen
     ),
     children => functionalPseudoFrom(requireToken(children[0]).value, children[1])
   );
@@ -5223,15 +5059,15 @@ const scssFactory = (g: ScssInputRules) => {
        * argument is one (`x:f() .b`).
        */
     sequence(
-      routed(),
+      routedToken,
       optional(g.PseudoArgument),
-      literal(')')
+      closeParen
     ),
     children => functionalPseudoFrom(requireToken(children[0]).value, children.length === 3 ? children[1] : '')
   );
   const GenericBarePseudo = node<SimpleSelector>(
     'GenericPseudo',
-    routed(),
+    routedToken,
     children => simpleSelector(requireToken(children[0]).value)
   );
 
@@ -5243,9 +5079,9 @@ const scssFactory = (g: ScssInputRules) => {
   const InvalidPseudo = node<SimpleSelector>(
     'InvalidPseudo',
     sequence(
-      routed(),
+      routedToken,
       optional(g.RulePreludeRest),
-      literal(')')
+      closeParen
     ),
     (_children, _fields, span, _rawChildren, _triviaLog, state) => unreadablePseudo(span, state)
   );
@@ -5270,7 +5106,7 @@ const scssFactory = (g: ScssInputRules) => {
       ':not',
       ':has',
       ':matches'
-    ], not(routed())),
+    ], not(routedToken)),
     when(endsWith('('), GenericFunctionPseudo),
     otherwise(GenericBarePseudo)
   );
@@ -5300,9 +5136,9 @@ const scssFactory = (g: ScssInputRules) => {
   );
   const scssCombinator = choice(
     literal('||'),
-    literal('>'),
-    literal('+'),
-    literal('~')
+    greaterThan,
+    plus,
+    tilde
   );
 
   /*
@@ -5361,7 +5197,7 @@ const scssFactory = (g: ScssInputRules) => {
     'SelectorList',
     oneOrMoreSep(
       g.RelativeSelector,
-      literal(',')
+      comma
     ),
     (children, _fields, span) => withSourceSpan(selist(...children.filter(isSelectorBranch)), span)
   );
@@ -5386,7 +5222,7 @@ const scssFactory = (g: ScssInputRules) => {
       caseInsensitiveWord('@extend'),
       g.SelectorList,
       optional(caseInsensitiveWord('!optional')),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     children => ({
       target: requireSelectorList(children[1]),
@@ -5444,9 +5280,9 @@ const scssFactory = (g: ScssInputRules) => {
       g.ScssGenericAtRuleName,
       noTrivia(sequence(
         g.PreprocessorUnknownAtRulePreludeCapture,
-        literal('{'),
+        openBrace,
         g.PreprocessorUnknownAtRuleBodyCapture,
-        literal('}')
+        closeBrace
       ))
     ),
     (children) => {
@@ -5489,11 +5325,11 @@ const scssFactory = (g: ScssInputRules) => {
     'Ruleset',
     sequence(
       choice(
-        sequence(g.SelectorList, choice(literal('{'), sequence(g.RulePreludeRest, literal('{')))),
-        sequence(g.RulePreludeRest, literal('{'))
+        sequence(g.SelectorList, choice(openBrace, selectorBlockOpen)),
+        selectorBlockOpen
       ),
       ruleBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, _span, rawChildren) => ruleFromPrelude(children, rawChildren)
   );
@@ -5503,11 +5339,11 @@ const scssFactory = (g: ScssInputRules) => {
     'NestedRuleset',
     sequence(
       choice(
-        sequence(g.NestedSelector, choice(literal('{'), sequence(g.RulePreludeRest, literal('{')))),
-        sequence(g.RulePreludeRest, literal('{'))
+        sequence(g.NestedSelector, choice(openBrace, selectorBlockOpen)),
+        selectorBlockOpen
       ),
       ruleBody,
-      literal('}')
+      closeBrace
     ),
     (children, _fields, _span, rawChildren) => ruleFromPrelude(children, rawChildren)
   );
@@ -5709,23 +5545,23 @@ const scssFactory = (g: ScssInputRules) => {
 };
 
 export const scssGrammar = compose([cssBaseRules, unknownAtRuleRecognition, cssPseudoSyntax, rules<ScssRules>(
-  { trivia: whitespace, scanSkip: [blockComment, lineComment, scssScanSkipDoubleString, scssScanSkipSingleString] },
+  { trivia: whitespace, scanSkip: [blockComment, lineCommentRun, scssScanSkipDoubleString, scssScanSkipSingleString] },
   scssFactory
 )], { hostMode: 'ast' });
 
 /** AST artifact with Parseman line/column tracking enabled. */
 export const scssPositionsGrammar = compose([cssBaseRules, unknownAtRuleRecognition, cssPseudoSyntax, rules<ScssRules>(
-  { trivia: whitespace, scanSkip: [blockComment, lineComment, scssScanSkipDoubleString, scssScanSkipSingleString], trackLines: true },
+  { trivia: whitespace, scanSkip: [blockComment, lineCommentRun, scssScanSkipDoubleString, scssScanSkipSingleString], trackLines: true },
   scssFactory
 )], { hostMode: 'ast' });
 
 export const scssCstGrammar = compose([cssBaseRules, unknownAtRuleRecognition, cssPseudoSyntax, rules<ScssRules>(
-  { trivia: whitespace, scanSkip: [blockComment, lineComment, scssScanSkipDoubleString, scssScanSkipSingleString] },
+  { trivia: whitespace, scanSkip: [blockComment, lineCommentRun, scssScanSkipDoubleString, scssScanSkipSingleString] },
   scssFactory
 )], { hostMode: 'cst' });
 
 /** CST artifact with Parseman line/column tracking enabled. */
 export const scssCstPositionsGrammar = compose([cssBaseRules, unknownAtRuleRecognition, cssPseudoSyntax, rules<ScssRules>(
-  { trivia: whitespace, scanSkip: [blockComment, lineComment, scssScanSkipDoubleString, scssScanSkipSingleString], trackLines: true },
+  { trivia: whitespace, scanSkip: [blockComment, lineCommentRun, scssScanSkipDoubleString, scssScanSkipSingleString], trackLines: true },
   scssFactory
 )], { hostMode: 'cst' });

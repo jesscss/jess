@@ -304,7 +304,7 @@ function staticText(value: unknown): string {
   throw new TypeError('Less grammar produced a non-static import fragment.');
 }
 
-function staticTextWithTriviaGaps(children: readonly unknown[], triviaLog: readonly number[]): string {
+function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown, _span: unknown, _rawChildren: unknown, triviaLog: readonly number[]): string {
   const gapBefore = new Set<number>();
   for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
     gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
@@ -572,7 +572,7 @@ function requireMixinReferenceBaseFact(value: unknown): MixinReferenceBaseFact {
   return value;
 }
 
-function interpolationFactFromChildren(children: readonly unknown[], span: SourceSpan): InterpolationFact {
+function interpolationFactFromChildren(children: readonly unknown[], _fields: unknown, span: SourceSpan): InterpolationFact {
   const opener = requireToken(children[0]).value;
   const head = opener === '@{'
     ? requireSupportedVariableName(children[1], span.start, span.end)
@@ -1540,7 +1540,7 @@ function selectorBranchFactFrom(children: readonly unknown[]): SelectorBranchFac
  * the inline extends of every branch, in order — the shared empty list when
  * no branch has one.
  */
-function selectorListWithExtendsFrom(children: readonly unknown[], span: SourceSpan): SelectorListWithExtendsFact {
+function selectorListWithExtendsFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan): SelectorListWithExtendsFact {
   const branches: SelectorBranch[] = [];
   let extensions: ExtendInstruction[] | undefined;
   for (const child of children) {

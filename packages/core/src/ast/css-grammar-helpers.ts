@@ -792,9 +792,9 @@ export function structuredPseudoFrom(head: string, name: string, arg: unknown): 
  * The structured pseudo of a dialect's glued `:name(` opener and its reduced
  * argument, for a pseudo whose argument grammar admits only structured shapes.
  */
-export function requireStructuredPseudo(opener: string, arg: unknown): SimpleToken {
-  const head = opener.slice(0, -1);
-  const pseudo = structuredPseudoFrom(head, head.slice(head.startsWith('::') ? 2 : 1), arg);
+export function requireStructuredPseudo(children: readonly unknown[]): SimpleToken {
+  const head = tokenText(children[0]).slice(0, -1);
+  const pseudo = structuredPseudoFrom(head, head.slice(head.startsWith('::') ? 2 : 1), children[1]);
   if (pseudo === null) {
     throw new TypeError('A structured pseudo lost its argument.');
   }
