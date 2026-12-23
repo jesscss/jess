@@ -44,11 +44,26 @@
  *                  `node scripts/check-grammar-artifacts.mjs --ratchet`.
  *   NEW / GONE     an artifact or grammar that is not in the baseline, or a
  *                  baselined one that is not built.
+ *   LIMIT RAISED   (`--shrink-against=<ref>`, which CI passes on a pull request)
+ *                  the committed baseline allows more than the merge base's
+ *                  does: more bytes, fewer precompiled functions, a higher
+ *                  budget or new debt. A ref that cannot be read fails too.
  *
  * `--ratchet` rewrites the baseline only when nothing grew, was lost or is
  * unnamed debt; it never raises a size ceiling, lowers an assembly floor or
- * adds debt. Raising a ceiling, adding an artifact or naming new debt is a
- * reviewed edit of the baseline file.
+ * adds debt.
+ *
+ * A LIMIT ONLY GOES DOWN. A pull request that needs more bytes finds a cut; it
+ * cannot edit its own ceiling. Two cases have a rule of their own:
+ *
+ *   - A NEW ARTIFACT or grammar has no earlier limit, so its first one is a
+ *     reviewed edit, and the gate prints it. It cannot bring debt. If the same
+ *     grammar drops artifacts in the same change, the new ones may allow no
+ *     more bytes and no fewer functions in total than the dropped ones, so a
+ *     rename cannot raise a limit.
+ *   - A PARSEMAN VERSION CHANGE is not an exception. A generator that prints
+ *     more is paid for with a cut in the same pull request, or fixed in
+ *     parseman first.
  *
  * Needs built parser libs (CI runs it after the clean build). Canaries:
  * `scripts/__tests__/grammar-gates.test.mjs`.
@@ -56,6 +71,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { baselineAtMergeBase } from './baseline-at-merge-base.mjs';
 import { precompiledAssembly } from './parseman-fallback-detector.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -180,6 +196,55 @@ export function compareArtifacts(measured, baseline, parseman = baseline.debtPar
   return { failures, unbanked };
 }
 
+/**
+ * The committed baseline against the merge base's. Returns `{ raised, added }`:
+ * limits the change loosened, which fail, and limits it introduced, which the
+ * gate prints.
+ */
+export function compareLimits(base, current) {
+  const raised = [];
+  const added = [];
+  if (current.budget > base.budget) {
+    raised.push(`budget ${base.budget}× → ${current.budget}×.`);
+  }
+  for (const [name, now] of Object.entries(current.grammars)) {
+    const before = base.grammars[name];
+    if (now.tablesOnly && !before?.tablesOnly) {
+      raised.push(`${name}: new tablesOnly debt.`);
+    }
+    const dropped = Object.keys(before?.artifacts ?? {}).filter(path => !now.artifacts[path]).map(path => before.artifacts[path]);
+    const fresh = [];
+    for (const [path, a] of Object.entries(now.artifacts)) {
+      const b = before?.artifacts[path];
+      const id = `${name} ${path}`;
+      if (a.overBudget && !b?.overBudget) {
+        raised.push(`${id}: new overBudget debt.`);
+      }
+      if (!b) {
+        fresh.push(a);
+        added.push(`${id}: ${a.bytes} bytes, ${a.assemblyFunctions ?? 'no'} precompiled functions.`);
+        continue;
+      }
+      if (a.bytes > b.bytes) {
+        raised.push(`${id}: ${b.bytes} → ${a.bytes} bytes.`);
+      }
+      if (a.assemblyFunctions !== b.assemblyFunctions && !(b.assemblyFunctions !== null && a.assemblyFunctions > b.assemblyFunctions)) {
+        raised.push(`${id}: ${b.assemblyFunctions} → ${a.assemblyFunctions} precompiled functions.`);
+      }
+    }
+    const total = (list, key) => list.reduce((sum, a) => sum + (a[key] ?? 0), 0);
+    if (fresh.length > 0 && dropped.length > 0) {
+      for (const [key, unit, worse] of [['bytes', 'bytes', 1], ['assemblyFunctions', 'precompiled functions', -1]]) {
+        const [from, to] = [total(dropped, key), total(fresh, key)];
+        if ((to - from) * worse > 0) {
+          raised.push(`${name}: artifacts replaced, ${from} → ${to} ${unit} in total.`);
+        }
+      }
+    }
+  }
+  return { raised, added };
+}
+
 /** The baseline with every unbanked win pinned. Callers only invoke it when `failures` is empty. */
 export function ratchetArtifacts(measured, baseline, parseman = baseline.debtParseman) {
   const grammars = {};
@@ -224,6 +289,23 @@ function report(measured, baseline) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const baselinePath = join(ROOT, BASELINE);
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  const shrinkAgainst = process.argv.find(a => a.startsWith('--shrink-against='))?.slice('--shrink-against='.length);
+  if (shrinkAgainst !== undefined) {
+    try {
+      const { commit, baseline: base } = baselineAtMergeBase(ROOT, shrinkAgainst, BASELINE);
+      const { raised, added } = base === null ? { raised: [], added: [] } : compareLimits(base, baseline);
+      for (const line of added) {
+        console.log(`NEW LIMIT ${line}`);
+      }
+      if (raised.length > 0) {
+        console.error(`${raised.map(line => `✗ LIMIT RAISED ${line}`).join('\n')}\n\n  ${BASELINE} allows more than it does at ${commit.slice(0, 9)}. A limit only goes down: find a cut.`);
+        process.exit(1);
+      }
+    } catch (error) {
+      console.error(`✗ --shrink-against=${shrinkAgainst}: ${error.message} The baseline cannot be proven to shrink.`);
+      process.exit(1);
+    }
+  }
   const measured = measureGrammars();
   const parseman = parsemanVersion();
   const { failures, unbanked } = compareArtifacts(measured, baseline, parseman);

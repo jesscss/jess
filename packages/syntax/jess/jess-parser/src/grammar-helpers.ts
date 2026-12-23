@@ -22,8 +22,8 @@
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import { LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
 import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError, type JessRecoveredError } from './parse-error.js';
-import { NO_SPAN, adoptForgivenSelectorItems, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, interpolationFromTemplateChildren as interpolationFromTemplateChildrenIn, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
-import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
+import { NO_SPAN, adoptForgivenSelectorItems, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SimpleToken, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
 
 type ExpressionFact = { readonly value: ValueNode; readonly src: string };
 type JessOperatorFact = { readonly value: string; readonly src: string; readonly start: number };
@@ -48,7 +48,6 @@ const requireSelectorList = (value: unknown): SelectorList => requireSelectorLis
 const requireForBinding = (value: unknown): ForBinding => requireForBindingIn(value, DIALECT);
 const requireGuardNode = (value: unknown): GuardNode => requireGuardNodeOf(value, isValueNode, DIALECT);
 const isJessValueSlotValue = (value: unknown): value is ValueSlot => isValueSlotOf(value, isValueNode);
-const interpolationFromTemplateChildren = (children: readonly unknown[]): Interpolation => interpolationFromTemplateChildrenIn(children, DIALECT);
 const customValueFromChildren = (children: readonly unknown[]): Any | Interpolation => customValueFromChildrenIn(children, DIALECT);
 const appendCustomValueParts = (children: readonly unknown[], parts: Interpolation['parts'], seen: { interpolated: boolean }): void => appendCustomValuePartsIn(children, parts, seen, DIALECT);
 
@@ -173,6 +172,74 @@ function isValueNodeArray(value: unknown): value is ValueNode[] {
   return Array.isArray(value) && value.every(isValueNode);
 }
 
+/** An at-rule header: its name, then the prelude when it has one. */
+function atRuleHeader(children: readonly unknown[]): JessAtRuleHeader {
+  return { name: requireToken(children.find(isToken)).value, prelude: children.find(isValueNode) ?? null };
+}
+
+/** An expression operator between its two boundaries. */
+function operatorFact(children: readonly unknown[], _fields: unknown, span: Span): JessOperatorFact {
+  return { value: requireToken(children[1]).value, src: tokenSource(children), start: span.start };
+}
+
+/** A `(…)` call on a reference, with its arguments' source. */
+function referenceCallTail(children: readonly unknown[]): JessReferenceTail {
+  const args = children.filter(isJessMixinCallArgument);
+  return {
+    step: referenceCall(args),
+    src: `(${args.map(arg => (arg.name === undefined ? '' : `$${arg.name}: `) + referenceArgSource(arg.value)).join(', ')})`
+  };
+}
+
+/** A call argument with the `$name:` written before it, when there is one. */
+function namedCallArgument(children: readonly unknown[], value: ValueSlot): JessMixinCallArgument {
+  const named = children.some(child => isToken(child) && child.value === ':');
+  const name = named
+    ? children.find((child): child is Token => isToken(child) && child.value !== '$' && child.value !== ':')
+    : undefined;
+  return callArg(value, name?.value, false, name === undefined ? undefined : '$');
+}
+
+/** The `$` that a declaration reference starts from. */
+function declarationRoot(_children: unknown, _fields: unknown, span: Span): ReturnType<typeof declarationReference> {
+  return withSourceSpan(declarationReference('$'), span);
+}
+
+/** A pseudo from its colons, glued name and argument. */
+function pseudoFrom(children: readonly unknown[]): SimpleToken {
+  const pseudoName = jessFunctionOpenName(children[1]);
+  const head = `${requireToken(children[0]).value}${pseudoName}`;
+  const arg = children.find(child => isSelectorList(child) || typeof child === 'string' || isNthArgument(child) || isList(child) || isKeyword(child) || isInterpolation(child));
+  if (arg === undefined) {
+    return simpleSelector(head);
+  }
+
+  /*
+   * Parser = STRUCTURE + trivia only. A selector-function pseudo keeps its
+   * parsed `args`, an `:nth-*()` its `An+B` (and `of S` list), a `:lang()` /
+   * `:dir()` its ranges / direction, and none of them is joined: core
+   * serialize owns their spelling (`pseudoCanonical`). Only an opaque
+   * argument collapses to canonical SimpleSelector text.
+   */
+  const structured = structuredPseudoFrom(head, pseudoName, arg);
+  if (structured !== null) {
+    return structured;
+  }
+  const argText = isSelectorList(arg) ? staticSelectorText(arg) : requireString(arg);
+  return simpleSelector(`${head}(${argText})`);
+}
+
+/** A plain CSS function call from its glued opener, arguments and `)`. */
+function plainCallFrom(children: readonly unknown[]): FunctionCall {
+  if (children.length < 2 || requireToken(children.at(-1)).value !== ')') {
+    throw new TypeError('Jess plain function call lost its call boundaries.');
+  }
+  return funcCall(
+    jessFunctionOpenName(children[0]),
+    children.slice(1, -1).filter(isJessValueSlotValue)
+  );
+}
+
 function requireValueSlot(value: unknown): ValueSlot {
   return isValueNodeArray(value) ? value : valueSlot(requireValueNode(value));
 }
@@ -234,7 +301,7 @@ function requireJessOperatorFact(value: unknown): JessOperatorFact {
  * boundary begins (the run's end for the last), so each gets its exact source
  * span — what a unit error or warning points at, as a Less operation's does.
  */
-function foldExpression(children: readonly unknown[], span: { readonly start: number; readonly end: number }): ExpressionFact {
+function foldExpression(children: readonly unknown[], _fields: unknown, span: { readonly start: number; readonly end: number }): ExpressionFact {
   let fact = requireExpressionFact(children[0]);
   for (let index = 1; index < children.length; index += 2) {
     const operator = requireJessOperatorFact(children[index]);
@@ -950,51 +1017,6 @@ function dollarValueFromChildren(
   throw new TypeError('Jess dollar value matched an unknown continuation.');
 }
 
-function foldCalcOperation(children: readonly unknown[]): ValueNode {
-  const first = children.find(isValueNode);
-  if (first === undefined) {
-    throw new TypeError('Jess calc grammar requires an operand.');
-  }
-  let result = first;
-  let operator: string | undefined;
-  for (let index = children.indexOf(first) + 1; index < children.length; index += 1) {
-    const child = children[index];
-    if (isValueNode(child)) {
-      if (operator === undefined) {
-        throw new TypeError('Jess calc grammar lost an operator operand.');
-      }
-
-      /*
-       * `inMathFunction` is TRUE for every pair this fold builds: the ladder is
-       * reachable only from a css-values-4 §10 math function, so an operation
-       * arriving here was AUTHORED inside one. The flag records that positional
-       * fact and nothing more — whether it then folds is decided downstream,
-       * together with `unitMode` and `mathMode`.
-       */
-      result = operation(
-        operator,
-        result,
-        child,
-        true,
-        cssBaseMathOutsideParens(operator)
-      );
-      operator = undefined;
-      continue;
-    }
-    if (child === undefined || child === null) {
-      continue;
-    }
-    const text = requireToken(child).value;
-    if (isMathOperator(text)) {
-      operator = text;
-    }
-  }
-  if (operator !== undefined) {
-    throw new TypeError('Jess calc grammar lost an operator operand.');
-  }
-  return result;
-}
-
 /**
  * Whether the parse is reading a CSS `if()` condition, where `media()`,
  * `supports()` and `style()` are CSS tests (css-values-5 §8.3), read with
@@ -1241,6 +1263,9 @@ export {
   jessCombinator,
   jessRelativeCombinator,
   isExpressionFact,
+  atRuleHeader,
+  operatorFact,
+  referenceCallTail,
   isJessAtRuleHeader,
   requireJessAtRuleHeader,
   isAtRuleNameToken,
@@ -1263,7 +1288,6 @@ export {
   requireValueNode,
   requireGuardNode,
   isInterpolationLiteral,
-  interpolationFromTemplateChildren,
   appendCustomValueParts,
   customValueFromChildren,
   requireExpressionFact,
@@ -1314,7 +1338,10 @@ export {
   reduceSelectorTail,
   reduceSelectorList,
   dollarValueFromChildren,
-  foldCalcOperation
+  namedCallArgument,
+  pseudoFrom,
+  plainCallFrom,
+  declarationRoot
 };
 
 export type {

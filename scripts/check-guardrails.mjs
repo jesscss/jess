@@ -104,6 +104,7 @@ import { readFileSync, readdirSync, statSync, existsSync, writeFileSync } from '
 import { createRequire } from 'node:module';
 import { join, relative, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { baselineAtMergeBase } from './baseline-at-merge-base.mjs';
 import { compareRulingsLock, LOCK, LEDGER, RULING_TESTS } from './rulings-lock.mjs';
 import {
   ANY_SOURCE, compareBaselineToBase, compareGrammarBaseline, GRAMMAR_SOURCE, grammarBaselineEntries, grammarDefinitions,
@@ -1204,53 +1205,38 @@ let baseNotes;
 const noteKey = e => `${e.file}\u0000${e.const}\u0000${e.changed}`;
 const shrinkAgainst = process.argv.find(a => a.startsWith('--shrink-against='))?.slice('--shrink-against='.length);
 if (shrinkAgainst) {
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  const failShrink = reason => failures.push(`--shrink-against=${shrinkAgainst}: ${reason} The baseline cannot be proven to shrink.`);
-  let baseCommit;
   try {
-    baseCommit = git('rev-parse', '--verify', `${shrinkAgainst}^{commit}`);
-  } catch {
-    failShrink('not a commit here; fetch it first.');
-  }
-  if (baseCommit) {
-    /* A shallow PR checkout has no merge base, but its HEAD merges the base tip, so the tip is the right comparison. */
-    try {
-      baseCommit = git('merge-base', 'HEAD', baseCommit);
-    } catch { /* shallow: keep the tip */ }
-    try {
-      /* `ls-tree` lists nothing for an absent path and fails on a broken object: only an empty answer means "no baseline yet". */
-      if (git('ls-tree', baseCommit, '--', GRAMMAR_BASELINE) !== '') {
-        const base = JSON.parse(git('show', `${baseCommit}:${GRAMMAR_BASELINE}`));
-        const current = JSON.parse(readFileSync(join(root, GRAMMAR_BASELINE), 'utf8'));
-        const { added, unexplained } = compareBaselineToBase(base, current);
-        baseNotes = new Set((base.entries ?? []).filter(e => e.changed).map(noteKey));
-        if (added.length > 0) {
-          failures.push(
-            [
-              `${added.length} entr${added.length === 1 ? 'y' : 'ies'} added to ${GRAMMAR_BASELINE} (against ${baseCommit.slice(0, 9)}).`,
-              '',
-              '  A new site is never allowed: the baseline only shrinks. File the missing parseman',
-              '  capability and land the grammar without the workaround.',
-              '',
-              ...added.map(e => `    ${e.rule}  ${e.file}\n      ${e.construct}`)
-            ].join('\n')
-          );
-        }
-        if (unexplained.length > 0) {
-          failures.push(
-            [
-              `${unexplained.length} baselined site(s) changed what they read (against ${baseCommit.slice(0, 9)}) with no new \`changed\` note.`,
-              '',
-              '  Add a `changed` note to the entry saying why. A widening can never be silent.',
-              '',
-              ...unexplained.map(e => `    ${e.rule}  ${e.file}  (${e.const})\n      ${e.construct}`)
-            ].join('\n')
-          );
-        }
+    const { commit, baseline: base } = baselineAtMergeBase(root, shrinkAgainst, GRAMMAR_BASELINE);
+    if (base !== null) {
+      const current = JSON.parse(readFileSync(join(root, GRAMMAR_BASELINE), 'utf8'));
+      const { added, unexplained } = compareBaselineToBase(base, current);
+      baseNotes = new Set((base.entries ?? []).filter(e => e.changed).map(noteKey));
+      if (added.length > 0) {
+        failures.push(
+          [
+            `${added.length} entr${added.length === 1 ? 'y' : 'ies'} added to ${GRAMMAR_BASELINE} (against ${commit.slice(0, 9)}).`,
+            '',
+            '  A new site is never allowed: the baseline only shrinks. File the missing parseman',
+            '  capability and land the grammar without the workaround.',
+            '',
+            ...added.map(e => `    ${e.rule}  ${e.file}\n      ${e.construct}`)
+          ].join('\n')
+        );
       }
-    } catch (error) {
-      failShrink(`reading the baseline at ${baseCommit.slice(0, 9)} failed (${error.message.split('\n')[0]}).`);
+      if (unexplained.length > 0) {
+        failures.push(
+          [
+            `${unexplained.length} baselined site(s) changed what they read (against ${commit.slice(0, 9)}) with no new \`changed\` note.`,
+            '',
+            '  Add a `changed` note to the entry saying why. A widening can never be silent.',
+            '',
+            ...unexplained.map(e => `    ${e.rule}  ${e.file}  (${e.const})\n      ${e.construct}`)
+          ].join('\n')
+        );
+      }
     }
+  } catch (error) {
+    failures.push(`--shrink-against=${shrinkAgainst}: ${error.message} The baseline cannot be proven to shrink.`);
   }
 }
 

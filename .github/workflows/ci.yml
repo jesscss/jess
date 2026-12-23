@@ -195,7 +195,9 @@ jobs:
         run: node --test scripts/__tests__/grammar-gates.test.mjs
 
       - name: Gate — grammar artifact size + precompiled assembly
-        run: node scripts/check-grammar-artifacts.mjs
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-grammar-artifacts.mjs ${BASE_REF:+--shrink-against=origin/$BASE_REF}
 
       # A dialect composes onto css's compose base from the matching build:
       # compiled over compiled, interpreter over interpreter, and never through

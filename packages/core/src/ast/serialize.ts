@@ -105,7 +105,7 @@ import {
   selectorValue,
   textBranches
 } from './selector-text.js';
-import { isNameCode } from './css-syntax.js';
+import { isNameCode, trailingWhitespace } from './css-syntax.js';
 import type {
   Any,
   Apply,
@@ -5415,13 +5415,17 @@ function evalTyped(
        *   Less computation's are, so a later operation can still cancel them;
        * - any other template (Less `@{n}px`, an interpolated custom-property
        *   value) is opaque bytes, exactly as its `.jess` spelling `~"…"` is (V3).
+       *   One that text opens (`foo-@{n}`, `U+0-@{n}`) is a word all the same,
+       *   which no operation is defined on (V36).
        */
       const first = node.parts[0];
       if (node.parts.length === 1 && first !== undefined && 'ref' in first && first.ref.type === 'Expression') {
         return mapMaybe(evalTyped(first.ref, frame, e), value =>
           first.unquote && !isValueGroupArray(value) && value.type === 'Quoted' ? makeAny(value.value) : value);
       }
-      return mapMaybe(evalInterp(node, frame, e), bytes => isLiteral(bytes) ? makeAny(bytes) : bytes);
+      return mapMaybe(evalInterp(node, frame, e), bytes => !isLiteral(bytes)
+        ? bytes
+        : first !== undefined && 'lit' in first ? keepAsWritten(makeAny(bytes)) : makeAny(bytes));
     }
     default:
       /*
@@ -6261,9 +6265,10 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * A value comparison is a `Condition`, never an `Operation`.
        */
       if (isQueryRelation(node.operator)) {
-        const l = evalValue(node.left, frame, e);
-        const r = evalValue(node.right, frame, e);
-        return combineAll([l, r], values =>
+        return combineAll([
+          evalValue(node.left, frame, e),
+          (node.operator === ':' ? styleFeatureValue(node.right, frame, e, literal) : null) ?? evalValue(node.right, frame, e)
+        ], values =>
           literal(`${emitValue(values[0]!)}${node.operator === ':' ? ': ' : ` ${node.operator} `}${emitValue(values[1]!)}`));
       }
 
@@ -12121,21 +12126,10 @@ function cursorAfterLiteralWithTrivia(source: string, start: number, end: number
   return cursor;
 }
 
-/*
- * Ledger F12: the comments written after a custom value's last part — the comment
- * run that starts where the value ends, before its `;` or `!important` — are its
- * trailing edge and stay in place: the value is written up to the last of them,
- * and the block's comment replay does not write them again. -1 when there is none.
- */
-function customValueTrailingRun(table: CommentTable, valueEnd: number): number {
-  const at = commentRunStartingAt(table, valueEnd);
-  return at >= 0 && runHasBlockComment(table, at) ? at : -1;
-}
-
-/** Mark the comment runs a custom value writes in place: those inside it, and its trailing run (or -1). */
-function markCustomValueBlockTrivia(source: string, span: AstSourceSpan, trailing: number, e: Emit): void {
+/** Mark the comment runs a custom value writes in place: those inside it, and its trailing run (or -1), where a replay could reach them (`emitted`). */
+function markCustomValueBlockTrivia(source: string, span: AstSourceSpan, trailing: number, e: Lane, emitted: EmittedTrivia | null): void {
   const trivia = e.s.trivia;
-  if (trivia === undefined) {
+  if (trivia === undefined || emitted === null) {
     return;
   }
   const table = commentTableOf(trivia);
@@ -12144,7 +12138,7 @@ function markCustomValueBlockTrivia(source: string, span: AstSourceSpan, trailin
       break;
     }
     if (table.runs[i]!.src === source && (i === trailing || table.runEnd[i]! <= span.end) && runHasBlockComment(table, i)) {
-      e.emittedBlockTrivia.addIndex(table, i);
+      emitted.addIndex(table, i);
     }
   }
 }
@@ -12173,7 +12167,13 @@ function customValueHole(source: string, part: { ref: ValueNode; unquote: boolea
 
 const CUSTOM_VALUE_HOLE_OPENERS = ['@{', '${', '#{'] as const;
 
-function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e: Emit): MaybePromise<string> | null {
+/**
+ * A custom property's value with the comments written in it, or `null` when it
+ * holds none. `emitted` is where a declaration's writer records them, so that
+ * the block's comment replay does not write them again; no replay reaches a
+ * `style()` query's value, which passes `null`.
+ */
+function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e: Lane, emitted: EmittedTrivia | null): MaybePromise<string> | null {
   if (isValueSlotArray(value)) {
     return null;
   }
@@ -12188,11 +12188,17 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
   const valueTable = commentTableOf(trivia);
 
   const valueEnd = sourceEndOf(value);
-  const trailing = customValueTrailingRun(valueTable, valueEnd);
-  const hasTrailing = trailing >= 0;
+
+  /*
+   * Ledger F12: the comments written after the value's last part — the comment
+   * run that starts where the value ends, before its `;` or `!important` — are its
+   * trailing edge and stay in place: the value is written up to the last of them,
+   * and the block's comment replay does not write them again.
+   */
+  const trailing = commentRunStartingAt(valueTable, valueEnd);
+  const hasTrailing = trailing >= 0 && runHasBlockComment(valueTable, trailing);
   const span = { start: spanStart, end: hasTrailing ? valueTable.commentEnd[valueTable.commentAt[trailing + 1]! - 1]! : valueEnd };
   let source: string | undefined = hasTrailing ? valueTable.runs[trailing]!.src : undefined;
-  let sawComment = hasTrailing;
   for (let i = firstRunAtOrAfter(valueTable, span.start); i < valueTable.runs.length; i++) {
     const run = valueTable.runs[i]!;
     if (valueTable.runStart[i]! > span.end) {
@@ -12202,13 +12208,12 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
       continue;
     }
     source = run.src;
-    sawComment = true;
   }
-  if (!sawComment || source === undefined) {
+  if (source === undefined) {
     return null;
   }
   if (value.type === 'Any') {
-    markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e);
+    markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e, emitted);
     return source.slice(span.start, span.end);
   }
   if (value.type !== 'Interpolation') {
@@ -12237,8 +12242,25 @@ function customPropertyValueWithTrivia(value: ValueSlot, frame: Frame | null, e:
     chunkStart = cursor;
   }
   pieces.push(source.slice(chunkStart, span.end));
-  markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e);
+  markCustomValueBlockTrivia(source, span, hasTrailing ? trailing : -1, e, emitted);
   return combineAll(pieces, values => values.join(''));
+}
+
+/**
+ * The value of a `style()` query's feature, for its caller to `write`, or
+ * `null` when `value` is not one. Every grammar reads it as a custom property's
+ * value (`Any`, or an `Interpolation` over its holes), so it is written as
+ * authored, comments included, less the whitespace at its end (ledger P2, F12).
+ * An escaped space there (`a\ `) is not whitespace.
+ */
+function styleFeatureValue<T>(value: ValueSlot, frame: Frame | null, e: Lane, write: (text: string) => T): MaybePromise<T> | null {
+  if (isValueSlotArray(value) || (value.type !== 'Any' && value.type !== 'Interpolation') || e.s.snapshotValues?.has(value) === true) {
+    return null;
+  }
+  return mapMaybe(
+    customPropertyValueWithTrivia(value, frame, e, null) ?? evalBytes(value, frame, e),
+    text => write(text.replace(trailingWhitespace, ''))
+  );
 }
 
 /**
@@ -16396,8 +16418,8 @@ function skipBodyTrivia(replay: BodyTriviaReplay | undefined, statement: Stateme
           e.emittedBlockTrivia.addIndex(table, i);
         }
       }
-      const trailing = customValueTrailingRun(table, valueEnd);
-      if (trailing >= 0) {
+      const trailing = commentRunStartingAt(table, valueEnd);
+      if (trailing >= 0 && runHasBlockComment(table, trailing)) {
         e.emittedBlockTrivia.addIndex(table, trailing);
       }
     }
@@ -19955,7 +19977,7 @@ function putDeclarationValue(
   isCustom: boolean,
   mark: DropMark
 ): boolean {
-  const customValue = isCustom ? customPropertyValueWithTrivia(node.value, frame, e) : null;
+  const customValue = isCustom ? customPropertyValueWithTrivia(node.value, frame, e, e.emittedBlockTrivia) : null;
   if (customValue === null) {
     const prevElide = e.elideSink, prevChecks = e.checks;
     e.elideSink = mark.sink; // [null] this declaration's elision, not an enclosing one
@@ -21666,13 +21688,11 @@ type SupportsPreludePart = { bytes: string; protected: boolean };
  * below space the walker's own glue (parens, a feature colon, an operator, a
  * list separator, a sequence space) and two inputs the grammar leaves
  * unstructured, which they scan for quotes and comments:
- * - a raw fragment ({@link preludeLeaf}): css builds a `style()` query's
- *   argument as one (`--responsive: true`, where Less builds a feature), and
- *   every dialect a custom-property value in a `style()` feature;
+ * - a raw fragment ({@link preludeLeaf}); a `style()` feature's value is not
+ *   one ({@link styleFeatureValue});
  * - a call other than a condition call ({@link conditionFeature}), written as
  *   its evaluated bytes: a value call in a feature value (`calc()`, `env()`) and
- *   a `style()` whose argument is not one feature (`style((--a: 1) and (--b:
- *   2))`), which the grammar does not mark as query syntax.
+ *   a `scroll-state()` or `selector()` the grammar did not structure.
  */
 const leaf = (bytes: string): SupportsPreludePart[] => [{ bytes, protected: true }];
 
@@ -22020,7 +22040,7 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
       return concatPreludeParts([
         evalQueryPreludeParts(node.left, frame, e),
         plain(node.operator === ':' ? ': ' : ` ${node.operator} `),
-        evalQueryPreludeParts(node.right, frame, e)
+        (node.operator === ':' ? styleFeatureValue(node.right, frame, e, leaf) : null) ?? evalQueryPreludeParts(node.right, frame, e)
       ]);
     case 'Sequence': {
       const parts: Array<MaybePromise<SupportsPreludePart[]>> = [];
@@ -22190,7 +22210,7 @@ function normalizeQueryPlainRun(s: string, compress = false): string {
     .replace(/\(\s+/gu, '(') // strip padding right after `(`
     .replace(/\s+\)/gu, ')') // strip padding right before `)`
     .replace(/\s*:\s*/gu, ': ') // feature colon → `name: value`
-    .replace(/\s*\/\s*/gu, ' / ') // ratio `/` → spaced (v5 operators spaced)
+    .replace(/\s*(?<!\/)\/(?!\/)\s*/gu, ' / ') // ratio `/` → spaced (v5 operators spaced); a `//` is none
     .replace(/\s*(<=|>=|<|>)\s*/gu, ' $1 ') // range comparison → spaced
     .replace(/\b(and|or|not)\s+\(/gu, '$1 ('); // `and  (` → `and (`; a glued `and(` stays
 }

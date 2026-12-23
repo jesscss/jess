@@ -429,7 +429,7 @@ export function styleFeature(children: readonly unknown[]): ValueNode {
  * A function-form or parenthesized `<general-enclosed>`: its grammar-owned
  * content is one `Interpolation`; a leading opener makes it a call.
  */
-export function enclosedCall(children: readonly unknown[]): ValueNode {
+export function enclosedCall(children: readonly unknown[], span: AstSourceSpan, state: unknown): ValueNode {
   const content = children.find((child): child is Interpolation => isNodeType(
     child,
     'Interpolation'
@@ -438,12 +438,12 @@ export function enclosedCall(children: readonly unknown[]): ValueNode {
     throw new TypeError('CSS general-enclosed lost its grammar-owned content.');
   }
   const head = children[0];
-  return isTerminalText(head) && tokenText(head) !== '('
+  return generalEnclosedGroup(isTerminalText(head) && tokenText(head) !== '('
     ? funcCall(
         functionOpenName(head),
         [content]
       )
-    : block(content);
+    : block(content), span, state);
 }
 
 /*
@@ -685,8 +685,7 @@ export function attributeSelectorFrom(children: readonly unknown[], triviaLog: r
 
   // A dialect's interpolating slot (SCSS `#{…}`): the rest stays literal text.
   return interpolatedSimpleSelector(interpolationFromTemplateChildren(
-    withTriviaGaps(children, triviaLog).map(part => selectorTemplate(part) ?? { value: sourceText(part) }),
-    'CSS'
+    withTriviaGaps(children, triviaLog).map(part => selectorTemplate(part) ?? { value: sourceText(part) })
   ));
 }
 
@@ -781,7 +780,7 @@ export function structuredPseudoFrom(head: string, name: string, arg: unknown): 
     return pseudoSelector(head, null, null, null, arg);
   }
   if (isInterpolation(arg)) {
-    return interpolatedSimpleSelector(interpolationFromTemplateChildren([{ value: `${head}(` }, arg, { value: ')' }], 'CSS'));
+    return interpolatedSimpleSelector(interpolationFromTemplateChildren([{ value: `${head}(` }, arg, { value: ')' }]));
   }
   if (isSelectorList(arg) && STRUCTURED_PSEUDOS.has(name.toLowerCase())) {
     return pseudoSelector(head, arg);
@@ -793,9 +792,9 @@ export function structuredPseudoFrom(head: string, name: string, arg: unknown): 
  * The structured pseudo of a dialect's glued `:name(` opener and its reduced
  * argument, for a pseudo whose argument grammar admits only structured shapes.
  */
-export function requireStructuredPseudo(opener: string, arg: unknown): SimpleToken {
-  const head = opener.slice(0, -1);
-  const pseudo = structuredPseudoFrom(head, head.slice(head.startsWith('::') ? 2 : 1), arg);
+export function requireStructuredPseudo(children: readonly unknown[]): SimpleToken {
+  const head = tokenText(children[0]).slice(0, -1);
+  const pseudo = structuredPseudoFrom(head, head.slice(head.startsWith('::') ? 2 : 1), children[1]);
   if (pseudo === null) {
     throw new TypeError('A structured pseudo lost its argument.');
   }
@@ -831,7 +830,7 @@ export function languageRangeList(fields: ReducerFields | undefined): List | Int
     }
     template.push(range.type === 'Interpolation' ? range : { value: range.src });
   }
-  return interpolationFromTemplateChildren(template, 'CSS');
+  return interpolationFromTemplateChildren(template);
 }
 
 /** A `:dir()` argument (Selectors-4 §7.1): its `direction` field as a `Keyword`. */
@@ -1118,15 +1117,16 @@ export function queryFeatureBlock(children: readonly unknown[], span: AstSourceS
 
 /*
  * Condition functions a spec defines, which are therefore not
- * `<general-enclosed>`: css-contain-3/5 `style()` and `scroll-state()`,
- * css-conditional-4/5 `selector()`, `font-tech()` and `font-format()`.
- * Each is defined for one at-rule only (`style()` in `@container`,
- * `selector()` in `@supports`), but the exemption is by name in every
- * query prelude: the reducers are shared across at-rules, so `@media
- * style(--x:1)` is normalized too. Ledger N14 records this as an owner-pending
- * scope choice.
+ * `<general-enclosed>`: css-contain-5 `scroll-state()`, css-conditional-4/5
+ * `selector()`, `font-tech()` and `font-format()`. `style()` is one too, but
+ * `queryFunctionCall` structures the feature it holds, so what reaches here is a
+ * payload it could not structure.
+ * Each is defined for one at-rule only (`selector()` in `@supports`), but the
+ * exemption is by name in every query prelude: the reducers are shared across
+ * at-rules, so `@container selector(a>b)` is normalized too. Ledger N14 records
+ * this as an owner-pending scope choice.
  */
-const DEFINED_CONDITION_FUNCTIONS = new Set(['style', 'scroll-state', 'selector', 'font-tech', 'font-format']);
+const DEFINED_CONDITION_FUNCTIONS = new Set(['scroll-state', 'selector', 'font-tech', 'font-format']);
 
 /*
  * A function-form or parenthesized `<general-enclosed>` read as a template
@@ -1259,7 +1259,7 @@ function generalEnclosedSequence(children: readonly unknown[]): ValueNode {
 }
 
 /** The values of a component-value slot, in order: a multi-part slot is its parts. */
-function slotParts(slot: ValueSlot): ValueNode[] {
+export function slotParts(slot: ValueSlot): ValueNode[] {
   /* A run's authored separator other than a space (`16/9`) is a part, as a delim is. */
   return isValueSlotArray(slot)
     ? slot.flatMap((item, index) => index > 0 && valueLayoutOf(slot)?.[index - 1]?.trim()
@@ -1762,7 +1762,7 @@ export function appendInterpolationLiteral(parts: Interpolation['parts'], text: 
 }
 
 /** Flatten a grammar-owned raw template without ever reparsing its bytes. */
-export function interpolationFromTemplateChildren(children: readonly unknown[], dialect: string): Interpolation {
+export function interpolationFromTemplateChildren(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   for (const child of children) {
     if (isInterpolation(child)) {
@@ -1777,13 +1777,7 @@ export function interpolationFromTemplateChildren(children: readonly unknown[], 
         }
       }
     } else {
-      appendInterpolationLiteral(
-        parts,
-        requireToken(
-          child,
-          dialect
-        ).value
-      );
+      appendInterpolationLiteral(parts, tokenText(child));
     }
   }
   return interpolation(parts);

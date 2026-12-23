@@ -5,12 +5,12 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "39833cb72dd6fbb758ebe8b4367cd1733986105856ca84bbdf3ebee5277a5eaf",
+      "aggregate": "c6086914be57b71343f766f0f74f1549ca1667333b314dfe3efc0e91f381252a",
       "threw": 462
     },
     {
       "name": "cst",
-      "aggregate": "47cbfbbd25cb2cbf699832435816f426cfe339d1931b9ec1291b0f27874fabb7",
+      "aggregate": "2f3e9bc9737cef1107576f6a4b03baab48304b407a0a42b447e4dbb44e19da39",
       "threw": 0
     }
   ],
@@ -24,8 +24,8 @@
       "cst": "7a676965226b8471"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-conditional.css": {
-      "ast": "61ec9e71cb89cdd7",
-      "cst": "03a1abcfa090c639"
+      "ast": "2a243824b2174650",
+      "cst": "a8ebcb3319791a59"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-import-namespace.css": {
       "ast": "6b13f71477fa2d22",
@@ -453,7 +453,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-at-rule-prelude.css": {
       "ast": "fb415efa1a99b87a",
-      "cst": "1fa769429e3bb59a"
+      "cst": "319be0c2faa70d74"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-custom-property.css": {
       "ast": "bf96ed8e2f7bbeff",
@@ -505,7 +505,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/query-general-enclosed.css": {
       "ast": "5fc7d56cbbe1d580",
-      "cst": "3008646e08841c60"
+      "cst": "29a50cd72a9646bc"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/00405621c86b7239.scss": {
       "ast": "a04720a640cb4679",
@@ -517,7 +517,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/006b5a64c39fea7e.scss": {
       "ast": "0dbde3a04d42a736",
-      "cst": "186a0a4d530daa7f"
+      "cst": "4b8bd0f861db140e"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/006f0f83e509773b.scss": {
       "ast": "037e912828f69321",
@@ -1188,8 +1188,8 @@
       "cst": "d5f1287741807b49"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/12efc25a0159a5c7.scss": {
-      "ast": "f923eaa5f6f696a1",
-      "cst": "5c458d7275c53ad3"
+      "ast": "f868f5ac6b40583f",
+      "cst": "3c09152da318e2a0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/13002c88085d0167.scss": {
       "ast": "7d1be5670c736310",
@@ -1309,7 +1309,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/16b73365c837bcc4.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "f8930109132a30c3"
+      "cst": "5f71c7f344dc5f39"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/16bc1712f45008a5.scss": {
       "ast": "2f8f76d8a9d9dcbc",
@@ -1461,7 +1461,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1aec63a668f2bb6a.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "26debc22d3313b13"
+      "cst": "a9d34526bc75b01e"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1b20112e7958c59c.scss": {
       "ast": "4a6da0d21920060a",
@@ -1541,7 +1541,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1cd493495637c61a.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "dbd535af7426d7d1"
+      "cst": "f646dcb66a693a23"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1ce35d8ca1f1e0d1.scss": {
       "ast": "a9ef475014e88bd5",
@@ -1601,7 +1601,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1dead3d7f3c44636.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "b3c52471272fd405"
+      "cst": "d7f1aea063a8c750"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1e112eadb3ae7ec0.scss": {
       "ast": "3f08463b818ed082",
@@ -2044,8 +2044,8 @@
       "cst": "8bf7c47ea48ee7f0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/28f518359f4faeb2.scss": {
-      "ast": "53e53b6d7a9fce09",
-      "cst": "b2b021f5a1773e89"
+      "ast": "b316a15119752239",
+      "cst": "47ae45cfbaeaff2d"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/290813cb5836dff8.scss": {
       "ast": "178af25ad0efaa3e",
@@ -3177,7 +3177,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/48d99ab9acaa5650.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "4ab689ba82d211c9"
+      "cst": "3cfee546c46a0488"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4909b3bd2a8f0763.scss": {
       "ast": "cecc34e9c3035d55",
@@ -3285,7 +3285,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4b544f2c7627f8b0.scss": {
       "ast": "1e8a103209775406",
-      "cst": "aa79f8be3aaebc69"
+      "cst": "0ffd6a886584bbbd"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4b7fe29fd68f1f70.scss": {
       "ast": "1d3fae66bf306444",
@@ -3513,7 +3513,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/51b00b4947b4a7bf.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "fb1c758f00cfcc7c"
+      "cst": "64ca74ae2f3b2887"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/51cead8d71e73be3.scss": {
       "ast": "4328df06c7f9db1f",
@@ -4180,8 +4180,8 @@
       "cst": "84b39eb2306c0ed8"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/627464dfdccc823f.scss": {
-      "ast": "53e53b6d7a9fce09",
-      "cst": "6f94e2cba1836011"
+      "ast": "b316a15119752239",
+      "cst": "7203191e1300a760"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/6293ed62d96158c4.scss": {
       "ast": "a7ac2c48b84fa7be",
@@ -5477,7 +5477,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/876c6165ad3d1486.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "8dfd57c74c3b26e5"
+      "cst": "da430f98b90f81df"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8773080f321e5181.scss": {
       "ast": "7e3d76f9405978b6",
@@ -5733,7 +5733,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8f40505cee0e4a00.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "32e7a8952a314dd4"
+      "cst": "6986fd920f0bf2c4"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8f8b3a58459a58c1.scss": {
       "ast": "1df0913421fc8fbd",
@@ -5753,7 +5753,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8ff840fdcfff8856.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "1ba36962c49b942b"
+      "cst": "91b126decd0ae9c7"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8ffdc3ec685a1c02.scss": {
       "ast": "ebb886e790b09cbd",
@@ -5941,7 +5941,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/959a5e63c9fdd02f.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "27129ac58e27c807"
+      "cst": "e711c50bc5d040f0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/95a8c08a40c8e182.scss": {
       "ast": "266e0278127f6bc2",
@@ -6049,7 +6049,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/985b00e772c9ed0b.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "63ced0db2d25fab4"
+      "cst": "81f25a89964dc7fa"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9867ceb9d7564840.scss": {
       "ast": "3b38db310b35d961",
@@ -6133,7 +6133,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9a5f42dd8b16332f.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "d477514f566fdd44"
+      "cst": "7aa05fb95a8d77a3"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9a65aff6daa6b856.scss": {
       "ast": "e3a99eedfb660ca8",
@@ -6573,7 +6573,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/a5c2448ebe71ce4d.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "4fe734d10c25e8d8"
+      "cst": "ceebf32d80980b0d"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/a5c57961b4bdaf76.scss": {
       "ast": "6a850a73d25730be",
@@ -7041,7 +7041,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/b17f2ffdb6178798.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "26c1e6c894c666cc"
+      "cst": "e6e6746b6f33b120"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/b18e3d5ae08128b3.scss": {
       "ast": "881c1c1aa93e7a1c",
@@ -9037,7 +9037,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e512a183b4b3c2ab.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "3ce76089e4403811"
+      "cst": "818041a0d23ed5da"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e53ab2a8c303a83a.scss": {
       "ast": "2a68781aa31fb692",
@@ -9253,7 +9253,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/eaa5567c8e9136b8.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "5db46662715fcb39"
+      "cst": "18657b5a4f34c4b9"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/eaaada96e55f1f45.scss": {
       "ast": "8cdaac421d91c304",
@@ -9477,7 +9477,7 @@
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/f0848686ab239171.scss": {
       "ast": "d2925db6fc50948d",
-      "cst": "c875b86d915c516d"
+      "cst": "763e609d1756a4ce"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/f0aaebd09e042b56.scss": {
       "ast": "47a3562672bf64e1",
@@ -10128,5 +10128,5 @@
       "cst": "4726777c9c42d920"
     }
   },
-  "authority": "ledger R6 (SETTLED): !global translates to := on the live $name, so its write fact is scope live; moved: sass-spec e1422e84c6851789.scss (ast only), PR #732"
+  "authority": "jesscss/jess#613 (style() query values) and #629 (U+26 read as math). No entry changed between accepted and rejected. Every moved tree was diffed node by node against 2.0.0-alpha.36. SCSS AST 4/2528: style(--x: 1) in at-rules-conditional.css is a style feature, not opaque text (P2, P39); three already-rejected inputs whose message quotes the unicode-range token. CST 25/2528: GeneralTemplate is the css rule EnclosedContent (P22, P39), the same style() query, and the same three expected-token lists."
 }

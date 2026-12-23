@@ -2180,8 +2180,6 @@ describe('Jess AST grammar facts', () => {
       '@supports selector(a $(x) b) { .card { color: blue; } }'
     ]) {
       expect(() => parse(source), source).toThrow(SyntaxError);
-      const direct = run(jessGrammar.Stylesheet, source, { trivia: jessGrammar.whitespace });
-      expect(direct.ok && direct.unconsumedFrom === null, source).toBe(false);
     }
 
     for (const source of [

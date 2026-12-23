@@ -16,7 +16,7 @@
  * parameterised by.
  */
 
-import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, interpolationFromTemplateChildren as interpolationFromTemplateChildrenIn, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
+import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
 import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { DeprecatedIfFunctionWarning, LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
 import { ScssImportPostludeError, type ScssRecoveredError } from './parse-error.js';
@@ -49,22 +49,7 @@ export const requireSelectorList = (value: unknown): SelectorList => requireSele
 export const requireForBinding = (value: unknown): ForBinding => requireForBindingIn(value, DIALECT);
 export const requireGuardNode = (value: unknown): GuardNode => requireGuardNodeOf(value, isScssValue, DIALECT);
 export const isScssValueSlotValue = (value: unknown): value is ValueSlot => isValueSlotOf(value, isScssValue);
-export const interpolationFromTemplateChildren = (children: readonly unknown[]): Interpolation => interpolationFromTemplateChildrenIn(children, DIALECT);
 
-/** A query function's contents: the template when it holds `#{…}`, else the authored text it always was. */
-export function queryFunctionContents(child: unknown): ValueNode {
-  const template = requireInterpolation(child);
-  if (template.parts.some(part => 'ref' in part)) {
-    return template;
-  }
-  let text = '';
-  for (const part of template.parts) {
-    if ('lit' in part) {
-      text += part.lit;
-    }
-  }
-  return any(text);
-}
 export const customValueFromChildren = (children: readonly unknown[]): Any | Interpolation => customValueFromChildrenIn(children, DIALECT);
 export const appendCustomValueParts = (children: readonly unknown[], parts: Interpolation['parts'], seen: { interpolated: boolean }): void => appendCustomValuePartsIn(children, parts, seen, DIALECT);
 
@@ -1277,4 +1262,48 @@ export function requireStatementList(value: unknown): Statement[] {
 
 export function scssPseudoName(opener: string): string {
   return opener.slice(-1) === '(' ? opener.slice(0, -1) : opener;
+}
+
+/** A `url(…)` whose body is empty, authored text, or an interpolated or quoted value. */
+export function interpolatedUrlFrom(children: readonly unknown[]): Url {
+  if (children.length === 2) {
+    if (requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[1]).value !== ')') {
+      throw new TypeError('SCSS URL produced unexpected children.');
+    }
+    return url(any(''));
+  }
+  if (children.length !== 3 || requireToken(children[0]).value.toLowerCase() !== 'url(' || requireToken(children[2]).value !== ')') {
+    throw new TypeError('SCSS URL produced unexpected children.');
+  }
+  const body = children[1];
+  return url(isScssValue(body) ? body : any(requireToken(body).value));
+}
+
+/** A name that may hold interpolation. */
+export function keywordFrom(children: readonly unknown[]): Keyword | Interpolation {
+  if (!children.some(isInterpolation)) {
+    return keyword(requireToken(children[0]).value);
+  }
+  const parts: Interpolation['parts'] = [];
+  appendCustomValueParts(
+    children,
+    parts,
+    { interpolated: false }
+  );
+  return interpolation(parts);
+}
+
+/** A pseudo whose argument is a selector list. */
+export function selectorPseudoFrom(children: readonly unknown[]): SimpleToken {
+  return pseudoSelector(
+    scssPseudoName(requireToken(children[0]).value),
+    requireSelectorList(children.find(isSelectorList))
+  );
+}
+
+/** Interpolations and the text glued between them, as one interpolation. */
+export function gluedInterpolation(children: readonly unknown[]): Interpolation {
+  return interpolation(children.flatMap(child => isInterpolation(child)
+    ? child.parts
+    : [{ lit: requireToken(child).value }]));
 }
