@@ -30,7 +30,7 @@ import type { Combinator } from 'parseman';
 import { unknownAtRuleRecognition } from '@jesscss/parser-shared/unknown-at-rule';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, callArg, color, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, dimension, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, interpolationFromTemplateChildren, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isKeyword, isList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, structuredPseudoFrom, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { foldOperation, atRuleBlockFrom, commaValues, spacedValues, tokenAny, tokenKeyword, RulePreludeRest as PreludeRest, unreadableRulePrelude, sourceStartOf, NO_SPAN, any, ifTestCall, forgivingSelectorRest, scannedLeaf, anonymousMixin, componentRun, withGluedKeywordSpan, apply, atRuleBlock, atRuleStatement, attributeSelectorFrom, block, selectorBranchOf, condition, decl, collectionEntry, collectionSpread, declarationReference, expression, forNode, funcCall, ifNode, inParens, interpolation, isToken, keyword, keywordOrNull, NULL_NODE, list, lookupStep, mixinCall, mixinDef, moduleImport, unknownAtRuleBlock, operation, cssBaseMathOutsideParens, parentSelectorReference, quoted, range, reference, relativeSelector, styleImport, stylesheet, rule, selist, simpleSelector, interpolatedSimpleSelector, interpolationFromTemplateChildren, spaced, variableReference, whileNode, withBlockBody, withSourceSpan, withValueLayout, branchSegments, isSelectorTerm, isSelectorBranch, isSelectorList, isAnPlusB, isNthArgument, isSpannedToken, nthArgument, isParam, isParamArray, isAnonymousMixin, valueSlot, isInterpolation, isQuoted, queryFeatureNameFrom, queryFeatureNameValue, enterSupportsGroup, isInSupportsGroup, referenceCall, guardCall, guardCompare, guardDefault, guardNot, guardValue, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, Any, IfValue, SpannedToken, Token, AnPlusB, AnonymousMixin, List, NthArgument, Apply, AtRuleBlock, AtRuleStatement, Block, Color, Declaration, Collection, CollectionEntry, CollectionSpread, Dimension, ExtendInstruction, For, ForBinding, FunctionCall, If, IfBranch, InterpPart, Interpolation, Keyword, Null, MixinCall, MixinDefinition, ModuleImport, ModuleImportSpecifier, UnknownAtRuleBlock, Param, Quoted, Range, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose, Lookup, GuardNode, While } from '@jesscss/core/ast';
 import {
   requireToken,
@@ -38,6 +38,9 @@ import {
   jessCombinator,
   jessRelativeCombinator,
   isExpressionFact,
+  atRuleHeader,
+  operatorFact,
+  referenceCallTail,
   isJessAtRuleHeader,
   requireJessAtRuleHeader,
   isAtRuleNameToken,
@@ -47,14 +50,12 @@ import {
   requireString,
   requireInterpolation,
   requireKeyword,
-  staticSelectorText,
   isMixinCallArray,
   isExtendInstructionArray,
   isValueNode,
   isJessValueSlotValue,
   requireValueSlot,
   isJessMixinCallArgument,
-  isJessCallArgument,
   requireValueNode,
   requireGuardNode,
   isInterpolationLiteral,
@@ -71,7 +72,6 @@ import {
   interpolationFromChildren,
   dollarBraceInterpolation,
   liveVariable,
-  referenceArgSource,
   tokenSource,
   sourceFromState,
   quotedFromChildren,
@@ -103,7 +103,10 @@ import {
   reduceSelectorTail,
   reduceSelectorList,
   dollarValueFromChildren,
-  foldCalcOperation,
+  namedCallArgument,
+  pseudoFrom,
+  plainCallFrom,
+  declarationRoot,
   selectorCaptureFrom,
   leadingSeparatorValue,
   noteStar,
@@ -479,7 +482,38 @@ type SharedSyntax = {
   identOrFunction: Combinator<string>;
 };
 
+/* Punctuation tokens. One const each: a grammar table stores a combinator once per object. */
+const openParen = literal('(');
+const closeParen = literal(')');
+const openBrace = literal('{');
+const closeBrace = literal('}');
+const openBracket = literal('[');
+const closeBracket = literal(']');
+const comma = literal(',');
+const colon = literal(':');
+const semicolon = literal(';');
+const doubleQuote = literal('"');
+const singleQuote = literal('\'');
+const plus = literal('+');
+const star = literal('*');
+const slash = literal('/');
+const greaterThan = literal('>');
+const tilde = literal('~');
+const caret = literal('^');
+const dollar = literal('$');
+const atSign = literal('@');
+const andSign = literal('&');
+const dot = literal('.');
+const openPropertyInterpolation = literal('${');
+
+/* The token the enclosing `dispatch()` read. */
+const routedToken = routed();
+const optionalSemicolon = optional(semicolon);
+const optionalTilde = optional(tilde);
+const notOpenBrace = not(openBrace);
 const rawWhitespace = regex(/[ \t\n\r\f]+/);
+
+const optionalWhitespace = optional(rawWhitespace);
 
 /*
  * calc() arithmetic, ported from the CSS base
@@ -518,12 +552,14 @@ const rawWhitespace = regex(/[ \t\n\r\f]+/);
  *
  * Each pad is its OWN term rather than part of the operator regex, so the
  * operator token stays exactly the operator character. Folding the padding in
- * would leave `foldCalcOperation` recovering the operator from bytes that can
+ * would leave `foldOperation` recovering the operator from bytes that can
  * now contain a comment's own `/` and `*` — the parser handing core a value to
  * re-parse. With the pads as terms the operator no longer sits a constant
  * distance from its operand, so the fold reads the shape, not a fixed stride.
  */
 const valueTrivia = regex(/(?:[ \t\n\r\f]+|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r]*)+/);
+
+const optionalTrivia = optional(valueTrivia);
 
 /*
  * The css-values-4 §10 math functions, as glued function OPENERS.
@@ -555,14 +591,16 @@ const CSS_MATH_FUNCTION_OPENERS = [
 const signedNumericStart = regex(/[-+](?=[.0-9])/);
 const calcProductPad = regex(/[ \t\n\r\f]*(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r]*)[ \t\n\r\f]*)*/);
 const calcSumPad = regex(/(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r]*)*[ \t\n\r\f]+(?:(?:\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r]*)[ \t\n\r\f]*)*/);
+const expressionProductSymbol = regex(/[*/%]/);
+const expressionSumSymbol = regex(/[-+]/);
 const calcProductOperator = sequence(
   calcProductPad,
-  regex(/[*/%]/),
+  expressionProductSymbol,
   calcProductPad
 );
 const calcSumOperator = sequence(
   calcSumPad,
-  regex(/[-+]/),
+  expressionSumSymbol,
   calcSumPad
 );
 
@@ -616,14 +654,14 @@ const interpolatedSingleQuotedText = regex(/(?:[^'\\$]|\\[\s\S]|\$(?![\[({]))+/)
  * scanner consumers still leave interpolation to their typed grammar.
  */
 const scanSkipDoubleQuoted = sequence(
-  literal('"'),
+  doubleQuote,
   plainDoubleQuotedText,
-  literal('"')
+  doubleQuote
 );
 const scanSkipSingleQuoted = sequence(
-  literal('\''),
+  singleQuote,
   plainSingleQuotedText,
-  literal('\'')
+  singleQuote
 );
 
 /*
@@ -654,16 +692,16 @@ const balancedBraces = balanced(
   { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted] }
 );
 const rawParenInner = scanTo(
-  literal(')'),
+  closeParen,
   { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted, balancedParens, balancedBrackets, balancedBraces] }
 );
 
 /* Any text after an `@-expose`'s names, read whole so a malformed one is reported (P45); it never fails. */
 const exposeRest = scanTo(
   choice(
-    literal(';'),
-    literal('{'),
-    literal('}')
+    semicolon,
+    openBrace,
+    closeBrace
   ),
   { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted, regex(/\\[^\n\r\f]/), balancedParens, balancedBrackets], orEOF: true }
 );
@@ -674,6 +712,15 @@ const exposeRest = scanTo(
  */
 const dollarName = regex(/-?[_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/);
 
+const dollarNamed = sequence(
+  dollar,
+  dollarName
+);
+const scopedNamed = sequence(
+  literal('$^'),
+  dollarName
+);
+
 /*
  * An operator boundary inside a Jess expression is whitespace, and a block
  * comment is ordinary whitespace there (`$(2px /* nudge *\/ * 2)`). Recognizing
@@ -681,8 +728,6 @@ const dollarName = regex(/-?[_a-zA-Z\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*/);
  * grammar fact, so no reduction has to strip comment bytes back out of a token.
  */
 const expressionBoundary = regex(/(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)+/);
-const expressionProductSymbol = regex(/[*/%]/);
-const expressionSumSymbol = regex(/[-+]/);
 const expressionCompareSymbol = regex(/>=|<=|==|>|<|=/);
 
 /*
@@ -722,6 +767,9 @@ const guardIsUnitPredicate = word('$type.isunit', IDENT_BOUNDARY);
  */
 const typeNamespace = regex(/\$type\./);
 
+const singleQuotedBody = regex(/(?:[^'\\]|\\[\s\S])*/);
+const doubleQuotedBody = regex(/(?:[^"\\]|\\[\s\S])*/);
+
 /*
  * `${…}` — the interpolation form for every NAME, SELECTOR, and STRING position.
  * Its body follows the one rule `[…]` already follows everywhere else in the
@@ -758,32 +806,29 @@ const typeNamespace = regex(/\$type\./);
 const dollarBraceStructure = parser(
   { trivia: whitespace },
   sequence(
-    literal('${'),
+    openPropertyInterpolation,
     choice(
       noTrivia(sequence(
-        literal('['),
+        openBracket,
         choice(
-          sequence(
-            literal('$'),
-            dollarName
-          ),
+          dollarNamed,
           dollarName,
           sequence(
-            literal('\''),
-            regex(/(?:[^'\\]|\\[\s\S])*/),
-            literal('\'')
+            singleQuote,
+            singleQuotedBody,
+            singleQuote
           ),
           sequence(
-            literal('"'),
-            regex(/(?:[^"\\]|\\[\s\S])*/),
-            literal('"')
+            doubleQuote,
+            doubleQuotedBody,
+            doubleQuote
           )
         ),
-        literal(']')
+        closeBracket
       )),
       dollarName
     ),
-    literal('}')
+    closeBrace
   )
 );
 
@@ -795,25 +840,25 @@ const dollarInterpolationStructure = noTrivia(sequence(
   literal('$['),
   choice(
     sequence(
-      literal('$'),
+      dollar,
       dollarName,
-      literal(']')
+      closeBracket
     ),
     sequence(
       dollarName,
-      literal(']')
+      closeBracket
     ),
     sequence(
-      literal('\''),
-      regex(/(?:[^'\\]|\\[\s\S])*/),
-      literal('\''),
-      literal(']')
+      singleQuote,
+      singleQuotedBody,
+      singleQuote,
+      closeBracket
     ),
     sequence(
-      literal('"'),
-      regex(/(?:[^"\\]|\\[\s\S])*/),
-      literal('"'),
-      literal(']')
+      doubleQuote,
+      doubleQuotedBody,
+      doubleQuote,
+      closeBracket
     )
   )
 ));
@@ -967,17 +1012,98 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     '@-use', '@-compose', '@-export', '@-import', '@-from', '@-expose'
   ];
 
+  const callOrLookupTails = many(choice(
+    g.ReferenceCallTail,
+    g.ReferenceTail
+  ));
+  const requiredCallOrLookupTails = oneOrMore(choice(
+    g.ReferenceCallTail,
+    g.ReferenceTail
+  ));
+  const expressionTails = many(choice(
+    g.ExpressionReferenceCallTail,
+    g.ReferenceTail
+  ));
+  const comparisonOperator = field(
+    'comparison',
+    g.QueryComparisonOperator
+  );
+  const separatorWhitespace = field(
+    'separator',
+    rawWhitespace
+  );
+  const bareFeature = sequence(
+    openParen,
+    optionalWhitespace,
+    g.QueryFeatureName,
+    optionalWhitespace,
+    closeParen
+  );
+  const genericPseudoItems = many(g.GenericPseudoItem);
+  const customInnerParts = many(g.CustomInnerPart);
+  const paddedComma = noTrivia(sequence(
+    optionalTrivia,
+    comma,
+    optionalTrivia
+  ));
+  const expressionGroup = sequence(
+    literal('$('),
+    g.ExpressionLogical,
+    closeParen
+  );
+  const spacedAttribute = parser(
+    { trivia: whitespace },
+    g.AttributeSelector
+  );
+  const spacedValue = parser(
+    { trivia: whitespace },
+    g.Value
+  );
+  const customPropertyArm = when(startsWith('--'), g.RoutedCustomPropertyValue);
+  const spacedQueryTerms = many(sequence(
+    rawWhitespace,
+    g.QueryTerm
+  ));
+  const routedQuotedStatement = sequence(
+    routedToken,
+    g.Quoted,
+    optionalSemicolon
+  );
+  const selectorNameRuns = many(choice(
+    g.DollarBrace,
+    selectorTextRun
+  ));
+  const selectorTextRuns = many(selectorTextRun);
+  const ifGuardGroup = sequence(
+    openParen,
+    g.IfGuard,
+    closeParen
+  );
+  const nthOf = sequence(
+    g.NthExpression,
+    g.NthOfKeyword
+  );
+  const commaPseudoComplex = sequence(
+    comma,
+    g.PseudoSelectorComplex
+  );
+  const mixinCallArguments = oneOrMoreSep(
+    g.MixinCallArgument,
+    comma
+  );
+  const routedAtRulePrelude = sequence(
+    routedToken,
+    g.AtRulePrelude
+  );
+  const notSpacedValueTerm = sequence(
+    notOpenBrace,
+    g.ValueTerm
+  );
   const VariableReference = node<Lookup>(
     'VariableReference',
     choice(
-      noTrivia(sequence(
-        literal('$^'),
-        dollarName
-      )),
-      noTrivia(sequence(
-        literal('$'),
-        dollarName
-      ))
+      noTrivia(scopedNamed),
+      noTrivia(dollarNamed)
     ),
     (children, _fields, span) => withSourceSpan(
       variableReference(
@@ -991,7 +1117,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ExpressionScopedReference = node<Lookup>(
     'VariableReference',
     noTrivia(sequence(
-      literal('^'),
+      caret,
       dollarName
     )),
     (children, _fields, span) => withSourceSpan(
@@ -1005,8 +1131,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const DeclarationReference = node<Lookup>(
     'DeclarationReference',
-    noTrivia(literal('$')),
-    (_children, _fields, span) => withSourceSpan(declarationReference('$'), span)
+    noTrivia(dollar),
+    declarationRoot
   );
   const DollarBrace = node<Interpolation>(
     'DollarBrace',
@@ -1054,7 +1180,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       expressionProductSymbol,
       expressionBoundary
     )),
-    (children, _fields, span) => ({ value: requireToken(children[1]).value, src: tokenSource(children), start: span.start })
+    operatorFact
   );
   const ExpressionSumOperator = node<JessOperatorFact>(
     'ExpressionSumOperator',
@@ -1063,7 +1189,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       expressionSumSymbol,
       expressionBoundary
     )),
-    (children, _fields, span) => ({ value: requireToken(children[1]).value, src: tokenSource(children), start: span.start })
+    operatorFact
   );
   const ExpressionCompareOperator = node<JessOperatorFact>(
     'ExpressionCompareOperator',
@@ -1072,7 +1198,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       expressionCompareSymbol,
       expressionBoundary
     )),
-    (children, _fields, span) => ({ value: requireToken(children[1]).value, src: tokenSource(children), start: span.start })
+    operatorFact
   );
   const ExpressionDeclarationReference = node<ExpressionFact>(
     'ExpressionDeclarationReference',
@@ -1084,12 +1210,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
      */
     noTrivia(sequence(
       optional(g.DeclarationReference),
-      literal('.'),
+      dot,
       dollarName,
-      many(choice(
-        g.ExpressionReferenceCallTail,
-        g.ReferenceTail
-      ))
+      expressionTails
     )),
     (children, _fields, span) => {
       const rooted = children.some(child => isValueNode(child) && child.type === 'Lookup' && child.kind === 'entry');
@@ -1116,16 +1239,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const ParentSelector = node<Lookup>(
     'ParentSelector',
-    literal('&'),
+    andSign,
     (_children, _fields, span) => withSourceSpan(parentSelectorReference(), span)
   );
   const ExpressionCallArgument = node<JessMixinCallArgument>(
     'ExpressionCallArgument',
     choice(
       sequence(
-        literal('$'),
+        dollar,
         dollarName,
-        literal(':'),
+        colon,
         g.ExpressionLogical
       ),
       g.ExpressionLogical
@@ -1135,34 +1258,24 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       if (fact === undefined) {
         throw new TypeError('Jess expression call argument lost its value.');
       }
-      const named = children.some(child => isToken(child) && child.value === ':');
-      const name = named
-        ? children.find((child): child is Token => isToken(child) && child.value !== '$' && child.value !== ':')
-        : undefined;
-      return callArg(fact.value, name?.value, false, name === undefined ? undefined : '$');
+      return namedCallArgument(children, fact.value);
     }
   );
   const ExpressionReferenceCallTail = node<JessReferenceTail>(
     'ExpressionReferenceCallTail',
     noTrivia(sequence(
-      literal('('),
+      openParen,
       parser(
         { trivia: whitespace },
         optional(oneOrMoreSep(
           g.ExpressionCallArgument,
-          literal(',')
+          comma
         ))
       ),
-      optional(rawWhitespace),
-      literal(')')
+      optionalWhitespace,
+      closeParen
     )),
-    (children) => {
-      const args = children.filter(isJessMixinCallArgument);
-      return {
-        step: referenceCall(args),
-        src: `(${args.map(arg => (arg.name === undefined ? '' : `$${arg.name}: `) + referenceArgSource(arg.value)).join(', ')})`
-      };
-    }
+    referenceCallTail
   );
   const ExpressionAtom = node<ExpressionFact>(
     'ExpressionAtom',
@@ -1189,17 +1302,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       noTrivia(sequence(
         not(typeNamespace),
         g.VariableReference,
-        many(choice(
-          g.ExpressionReferenceCallTail,
-          g.ReferenceTail
-        ))
+        expressionTails
       )),
       noTrivia(sequence(
         g.ExpressionScopedReference,
-        many(choice(
-          g.ExpressionReferenceCallTail,
-          g.ReferenceTail
-        ))
+        expressionTails
       )),
       noTrivia(sequence(
         g.VariableReference,
@@ -1218,9 +1325,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * math on the list is an evaluation error (V36).
        */
       sequence(
-        literal('('),
-        oneOrMoreSep(g.ExpressionLogical, literal(',')),
-        literal(')')
+        openParen,
+        oneOrMoreSep(g.ExpressionLogical, comma),
+        closeParen
       ),
 
       /*
@@ -1276,7 +1383,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.ExpressionAtom
       ))
     )),
-    (children, _fields, span) => foldExpression(children, span)
+    foldExpression
   );
   const ExpressionSum = node<ExpressionFact>(
     'ExpressionSum',
@@ -1287,7 +1394,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.ExpressionProduct
       ))
     )),
-    (children, _fields, span) => foldExpression(children, span)
+    foldExpression
   );
   const ExpressionCompare = node<ExpressionFact>(
     'ExpressionCompare',
@@ -1337,9 +1444,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'ExpressionNot',
     sequence(
       g.LogicalNot,
-      literal('('),
+      openParen,
       g.ExpressionLogical,
-      literal(')')
+      closeParen
     ),
     (children) => {
       const inner = requireExpressionFact(children[2]);
@@ -1421,19 +1528,19 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     choice(
       sequence(
         guardUnaryTypePredicate,
-        literal('('),
+        openParen,
         g.ValueSpaceGroup,
-        literal(')')
+        closeParen
       ),
       sequence(
         guardIsUnitPredicate,
-        literal('('),
+        openParen,
         g.ValueSpaceGroup,
         optional(sequence(
-          literal(','),
+          comma,
           g.ValueSpaceGroup
         )),
-        literal(')')
+        closeParen
       )
     ),
     children => guardCall(requireToken(children[0]).value.slice('$type.'.length), children.filter(isValueNode), 0)
@@ -1443,19 +1550,19 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     choice(
       sequence(
         g.LogicalNot,
-        literal('('),
+        openParen,
         g.MixinGuard,
-        literal(')')
+        closeParen
       ),
       sequence(
-        literal('('),
+        openParen,
         g.MixinGuard,
-        literal(')')
+        closeParen
       ),
       sequence(
         syntaxWord('default'),
-        literal('('),
-        literal(')')
+        openParen,
+        closeParen
       ),
       g.GuardCall,
       g.GuardValue
@@ -1507,11 +1614,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const Expression = node<Interpolation>(
     'Expression',
-    sequence(
-      literal('$('),
-      g.ExpressionLogical,
-      literal(')')
-    ),
+    expressionGroup,
 
     /*
      * `$()` is the explicit arithmetic boundary. Preserve that execution fact
@@ -1525,11 +1628,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const ExpressionInterpolation = node<ExpressionFact>(
     'ExpressionInterpolation',
-    sequence(
-      literal('$('),
-      g.ExpressionLogical,
-      literal(')')
-    ),
+    expressionGroup,
     (children) => {
       const body = requireExpressionFact(children.find(isExpressionFact));
 
@@ -1588,16 +1687,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * interp-bearing arms and the reducer differ.
    */
   const staticDoubleQuoted = noTrivia(sequence(
-    optional(literal('~')),
-    literal('"'),
+    optionalTilde,
+    doubleQuote,
     plainDoubleQuotedText,
-    literal('"')
+    doubleQuote
   ));
   const staticSingleQuoted = noTrivia(sequence(
-    optional(literal('~')),
-    literal('\''),
+    optionalTilde,
+    singleQuote,
     plainSingleQuotedText,
-    literal('\'')
+    singleQuote
   ));
   const Quoted = node<Quoted>(
     'Quoted',
@@ -1613,16 +1712,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * escape means stays an eval-time decision over the same node as `~"a"`.
        */
       noTrivia(sequence(
-        optional(literal('~')),
-        literal('"'),
+        optionalTilde,
+        doubleQuote,
         interpolatedDoubleQuotedContent,
-        literal('"')
+        doubleQuote
       )),
       noTrivia(sequence(
-        optional(literal('~')),
-        literal('\''),
+        optionalTilde,
+        singleQuote,
         interpolatedSingleQuotedContent,
-        literal('\'')
+        singleQuote
       ))
     ),
     quotedFromChildren
@@ -1675,7 +1774,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const styleImportAsClause = sequence(
     syntaxWord('as'),
     choice(
-      literal('*'),
+      star,
       moduleBindingName
     )
   );
@@ -1689,9 +1788,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'StyleImportConfig',
     sequence(
       choice(syntaxWord('with'), syntaxWord('set')),
-      literal('{'),
+      openBrace,
       many(g.VariableDeclaration),
-      literal('}')
+      closeBrace
     ),
     (children) => {
       const kind = requireToken(children[0]).value === 'set' ? 'set' : 'with';
@@ -1712,28 +1811,20 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       when(
         '@-compose',
         sequence(
-          routed(),
+          routedToken,
           g.Quoted,
           optional(styleImportAsClause),
           optional(g.StyleImportConfig),
-          optional(literal(';'))
+          optionalSemicolon
         )
       ),
       when(
         '@-export',
-        sequence(
-          routed(),
-          g.Quoted,
-          optional(literal(';'))
-        )
+        routedQuotedStatement
       ),
       when(
         '@-import',
-        sequence(
-          routed(),
-          g.Quoted,
-          optional(literal(';'))
-        )
+        routedQuotedStatement
       )
     ),
     (children, _fields, span) => {
@@ -1770,11 +1861,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       choice(
         field('declaration', g.VariableDeclaration),
         sequence(
-          optional(oneOrMoreSep(field('name', dollarName), literal(','))),
+          optional(oneOrMoreSep(field('name', dollarName), comma)),
           field('rest', exposeRest),
           optional(choice(
             field('block', balancedBraces),
-            literal(';')
+            semicolon
           ))
         )
       )
@@ -1794,7 +1885,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const moduleSpecifierList = oneOrMoreSep(
     g.ModuleSpecifier,
-    literal(',')
+    comma
   );
   const moduleImportDirective = keywords(['@-use', '@-from'], {
     boundary: IDENT_BOUNDARY
@@ -1806,16 +1897,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       when(
         '@-use',
         sequence(
-          routed(),
+          routedToken,
           g.Quoted,
           optional(styleImportAsClause),
-          optional(literal(';'))
+          optionalSemicolon
         )
       ),
       when(
         '@-from',
         sequence(
-          routed(),
+          routedToken,
           g.Quoted,
           syntaxWord('import'),
 
@@ -1827,25 +1918,25 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
            */
           choice(
             sequence(
-              literal('*'),
+              star,
               moduleAsClause
             ),
             sequence(
-              literal('('),
+              openParen,
               moduleSpecifierList,
-              literal(')')
+              closeParen
             ),
             sequence(
               g.ModuleSpecifier,
               optional(sequence(
-                literal(','),
-                literal('('),
+                comma,
+                openParen,
                 moduleSpecifierList,
-                literal(')')
+                closeParen
               ))
             )
           ),
-          optional(literal(';'))
+          optionalSemicolon
         )
       )
     ),
@@ -1912,14 +2003,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       staticDoubleQuoted,
       staticSingleQuoted,
       noTrivia(sequence(
-        literal('"'),
+        doubleQuote,
         interpolatedDoubleQuotedContent,
-        literal('"')
+        doubleQuote
       )),
       noTrivia(sequence(
-        literal('\''),
+        singleQuote,
         interpolatedSingleQuotedContent,
-        literal('\'')
+        singleQuote
       ))
     ),
     quotedExpressionFact
@@ -1980,7 +2071,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           g.UrlInterpolatedValue,
           g.PlainUrlInner
         )),
-        literal(')')
+        closeParen
       ))
     ),
     urlFromChildren
@@ -1998,7 +2089,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       sequence(
         literal('&('),
         ampersandAppendPayload,
-        literal(')')
+        closeParen
       ),
       ampersand
     ),
@@ -2023,12 +2114,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     noTrivia(sequence(
       interpolatedSimpleAhead,
       optional(regex(/[.#]/)),
-      many(selectorTextRun),
+      selectorTextRuns,
       g.DollarBrace,
-      many(choice(
-        g.DollarBrace,
-        selectorTextRun
-      ))
+      selectorNameRuns
     )),
     (children) => {
       const parts: Interpolation['parts'] = [];
@@ -2075,13 +2163,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const InterpolatedParentSuffix = node<SimpleSelector>(
     'InterpolatedParentSuffix',
     noTrivia(sequence(
-      literal('&'),
-      many(selectorTextRun),
+      andSign,
+      selectorTextRuns,
       g.DollarBrace,
-      many(choice(
-        g.DollarBrace,
-        selectorTextRun
-      ))
+      selectorNameRuns
     )),
     children => interpolatedSimpleSelector(interpolationFromTemplateChildren(children))
   );
@@ -2107,7 +2192,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const AttributeSelector = node<SimpleSelector>(
     'AttributeSelector',
     sequence(
-      literal('['),
+      openBracket,
       optional(g.AttributeNamespace),
       g.Identifier,
       optional(sequence(
@@ -2118,7 +2203,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         ),
         optional(g.AttributeModifier)
       )),
-      literal(']')
+      closeBracket
     ),
     (children, _fields, _span, _rawChildren, triviaLog) => attributeSelectorFrom(children, triviaLog)
   );
@@ -2130,9 +2215,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * bare-selector fallback, and reused by the CSS Nesting `RelativeSelector`.
    */
   const relativeSelectorCombinator = choice(
-    literal('>'),
-    literal('+'),
-    literal('~')
+    greaterThan,
+    plus,
+    tilde
   );
 
   /*
@@ -2154,10 +2239,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const NthChildArgument = node<SelectorList | NthArgument>(
     'NthChildArgument',
     sequence(
-      not(noTrivia(sequence(
-        g.NthExpression,
-        g.NthOfKeyword
-      ))),
+      not(noTrivia(nthOf)),
       parser(
         { trivia: whitespace },
         choice(
@@ -2212,10 +2294,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         sequence(
           not(parser(
             { trivia: whitespace },
-            sequence(
-              g.NthExpression,
-              g.NthOfKeyword
-            )
+            nthOf
           )),
 
           /*
@@ -2248,12 +2327,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ForgivingSelectorRest = node(
     'ForgivingSelectorRest',
     sequence(
-      not(choice(literal(','), literal(')'))),
+      not(choice(comma, closeParen)),
       oneOrMore(choice(
         g.DollarBrace,
         sequence(
-          not(choice(literal(','), literal(')'), literal('${'))),
-          scanTo(choice(literal(','), literal(')'), literal('${')), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
+          not(choice(comma, closeParen, openPropertyInterpolation)),
+          scanTo(choice(comma, closeParen, openPropertyInterpolation), { skip: [balanced('(', ')'), balanced('[', ']'), balanced('{', '}')] })
         )
       ))
     ),
@@ -2281,32 +2360,32 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         caseInsensitiveWhen(
           ['nth-child(', 'nth-last-child('],
           sequence(
-            routed(),
-            optional(rawWhitespace),
+            routedToken,
+            optionalWhitespace,
             NthChildArgument,
-            optional(rawWhitespace),
-            literal(')')
+            optionalWhitespace,
+            closeParen
           )
         ),
         caseInsensitiveWhen(
           ['nth-of-type(', 'nth-last-of-type(', 'nth-col(', 'nth-last-col('],
           sequence(
-            routed(),
-            optional(rawWhitespace),
+            routedToken,
+            optionalWhitespace,
             NthTypeArgument,
-            optional(rawWhitespace),
-            literal(')')
+            optionalWhitespace,
+            closeParen
           )
         ),
         caseInsensitiveWhen(
           ['is(', 'where('],
           sequence(
-            routed(),
+            routedToken,
             parser(
               { trivia: whitespace },
               sequence(
                 g.ForgivingSelectorList,
-                literal(')')
+                closeParen
               )
             )
           )
@@ -2314,12 +2393,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         caseInsensitiveWhen(
           ['not(', 'has(', 'matches(', 'host(', 'host-context(', 'slotted('],
           sequence(
-            routed(),
+            routedToken,
             parser(
               { trivia: whitespace },
               sequence(
                 g.SelectorOnlyPseudoArgument,
-                literal(')')
+                closeParen
               )
             )
           )
@@ -2327,17 +2406,17 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         caseInsensitiveWhen(
           ['lang('],
           sequence(
-            routed(),
+            routedToken,
             g.LangPseudoArgument,
-            literal(')')
+            closeParen
           )
         ),
         caseInsensitiveWhen(
           ['dir('],
           sequence(
-            routed(),
+            routedToken,
             g.DirPseudoArgument,
-            literal(')')
+            closeParen
           )
         ),
         caseInsensitiveWhen(
@@ -2345,50 +2424,26 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
             'nth-child', 'nth-last-child', 'nth-of-type', 'nth-last-of-type', 'nth-col', 'nth-last-col',
             'is', 'where', 'not', 'has', 'matches'
           ],
-          not(routed())
+          not(routedToken)
         ),
         when(
           endsWith('('),
           noTrivia(sequence(
-            routed(),
+            routedToken,
             g.GenericPseudoArgument
           ))
         ),
-        otherwise(routed())
+        otherwise(routedToken)
       )
     ),
-    (children) => {
-      const pseudoName = jessFunctionOpenName(children[1]);
-      const head = `${requireToken(children[0]).value}${pseudoName}`;
-      const arg = children.find(child => isSelectorList(child) || typeof child === 'string' || isNthArgument(child) || isList(child) || isKeyword(child) || isInterpolation(child));
-      if (arg === undefined) {
-        return simpleSelector(head);
-      }
-
-      /*
-       * Parser = STRUCTURE + trivia only. A selector-function pseudo keeps its
-       * parsed `args`, an `:nth-*()` its `An+B` (and `of S` list), a `:lang()` /
-       * `:dir()` its ranges / direction, and none of them is joined: core
-       * serialize owns their spelling (`pseudoCanonical`). Only an opaque
-       * argument collapses to canonical SimpleSelector text.
-       */
-      const structured = structuredPseudoFrom(head, pseudoName, arg);
-      if (structured !== null) {
-        return structured;
-      }
-      const argText = isSelectorList(arg) ? staticSelectorText(arg) : requireString(arg);
-      return simpleSelector(`${head}(${argText})`);
-    }
+    pseudoFrom
   );
   const PseudoSelectorCompound = node<SelectorTerm>(
     'PseudoSelectorCompound',
     noTrivia(parser(
       { trivia: compoundTrivia },
       oneOrMore(choice(
-        parser(
-          { trivia: whitespace },
-          g.AttributeSelector
-        ),
+        spacedAttribute,
         g.PseudoSelector,
         g.Parent,
         g.NamespaceTypeSelector,
@@ -2399,9 +2454,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const selectorCombinator = choice(
     literal('||'),
-    literal('>'),
-    literal('+'),
-    literal('~')
+    greaterThan,
+    plus,
+    tilde
   );
 
   /*
@@ -2451,10 +2506,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'PseudoSelectorTail',
     parser(
       { trivia: whitespace },
-      sequence(
-        literal(','),
-        g.PseudoSelectorComplex
-      )
+      commaPseudoComplex
     ),
     reduceSelectorTail
   );
@@ -2523,17 +2575,17 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const GenericPseudoGroup = node<string>(
     'GenericPseudoGroup',
     choice(
-      sequence(literal('('), many(g.GenericPseudoItem), literal(')')),
-      sequence(literal('['), many(g.GenericPseudoItem), literal(']')),
-      sequence(literal('{'), many(g.GenericPseudoItem), literal('}'))
+      sequence(openParen, genericPseudoItems, closeParen),
+      sequence(openBracket, genericPseudoItems, closeBracket),
+      sequence(openBrace, genericPseudoItems, closeBrace)
     ),
     children => children.map(child => typeof child === 'string' ? child : requireToken(child).value).join('')
   );
   const GenericPseudoArgument = node<string>(
     'GenericPseudoArgument',
     noTrivia(sequence(
-      many(g.GenericPseudoItem),
-      literal(')')
+      genericPseudoItems,
+      closeParen
     )),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const source = sourceFromState(state);
@@ -2557,18 +2609,18 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const InvalidSelectorCaptureArgument = node<SpannedToken & Token>(
     'InvalidSelectorCaptureArgument',
-    noTrivia(sequence(not(literal(')')), rawParenInner)),
+    noTrivia(sequence(not(closeParen), rawParenInner)),
     children => scannedLeaf(children)
   );
   const SelectorCapture = node<SelectorCapture | Any>(
     'SelectorCapture',
     sequence(
-      routed(),
-      optional(rawWhitespace),
+      routedToken,
+      optionalWhitespace,
       optional(g.PseudoSelectorList),
-      optional(rawWhitespace),
+      optionalWhitespace,
       optional(InvalidSelectorCaptureArgument),
-      literal(')')
+      closeParen
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => selectorCaptureFrom(children, span, state)
   );
@@ -2582,7 +2634,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const punctuationDelim = node<ValueNode>(
     'PunctuationValue',
     delimRun,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
 
   /*
@@ -2617,11 +2669,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const CallArgument = node<JessCallArgument>(
     'CallArgument',
     sequence(
-      noTrivia(sequence(
-        optional(valueTrivia),
-        literal(','),
-        optional(valueTrivia)
-      )),
+      paddedComma,
       withCtx(state => leaveIfTest(state), g.CallComponent)
     ),
     (children) => {
@@ -2650,28 +2698,28 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const KeywordValue = node<Keyword | Null>(
     'Keyword',
-    routed(),
+    routedToken,
     children => keywordOrNull(requireToken(children[0]).value)
   );
   const VarCall = node<FunctionCall>(
     'VarCall',
     sequence(
-      routed(),
-      optional(valueTrivia),
+      routedToken,
+      optionalTrivia,
       g.CustomPropertyValue,
-      optional(valueTrivia),
+      optionalTrivia,
       optional(sequence(
-        literal(','),
-        optional(valueTrivia),
+        comma,
+        optionalTrivia,
 
         /*
          * An empty fallback is css's empty `Any`, never a missing fallback. The
          * fallback is a CSS call's argument, where `{ … }` keeps CSS's braces.
          */
         withCtx(state => enterCssCall(state), choice(g.Value, g.VarFallbackEmpty)),
-        optional(valueTrivia)
+        optionalTrivia
       )),
-      literal(')')
+      closeParen
     ),
     children => funcCall(
       jessFunctionOpenName(children[0]),
@@ -2691,15 +2739,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const branchValue = sequence(
     noTrivia(sequence(
-      optional(valueTrivia),
-      literal(':'),
-      optional(valueTrivia)
+      optionalTrivia,
+      colon,
+      optionalTrivia
     )),
     optional(withCtx(state => leaveIfTest(state), g.CallComponent))
   );
   const argumentSemicolon = noTrivia(sequence(
-    literal(';'),
-    optional(valueTrivia)
+    semicolon,
+    optionalTrivia
   ));
 
   /* A CSS call's arguments, where a `{ … }` keeps CSS's braces (`CurlyList`); a `$` call's reset it (`ReferenceCallTail`). */
@@ -2723,18 +2771,18 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const GenericCall = node<FunctionCall | IfValue>(
     'Call',
     sequence(
-      routed(),
-      optional(valueTrivia),
+      routedToken,
+      optionalTrivia,
       optional(callArgumentGroup),
-      optional(valueTrivia),
+      optionalTrivia,
       many(sequence(
         argumentSemicolon,
         optional(sequence(
           callArgumentGroup,
-          optional(valueTrivia)
+          optionalTrivia
         ))
       )),
-      literal(')')
+      closeParen
     ),
     children => genericCallFrom(children)
   );
@@ -2761,7 +2809,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         withCtx(state => enterTestValue(state), g.MediaTestBody)
       )
     ),
@@ -2772,7 +2820,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         withCtx(state => enterTestValue(state), g.SupportsTestBody)
       )
     ),
@@ -2783,7 +2831,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     parser(
       { trivia: whitespace },
       sequence(
-        routed(),
+        routedToken,
         g.StyleTestBody
       )
     ),
@@ -2800,7 +2848,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     { trivia: customValueCommentTrivia },
     node<ValueNode>(
       'CustomValue',
-      many(g.CustomInnerPart),
+      customInnerParts,
       (children, _fields, span) => withSourceSpan(customValueFromChildren(children), span),
       { trailingTrivia: true }
     )
@@ -2829,14 +2877,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const UrlFunction = node<Url>(
     'Url',
     sequence(
-      routed(),
+      routedToken,
       noTrivia(sequence(
         optional(choice(
           g.Quoted,
           g.UrlInterpolatedValue,
           g.UnquotedUrlText
         )),
-        literal(')')
+        closeParen
       ))
     ),
     urlFromChildren
@@ -2870,11 +2918,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const CalcParen = node<ValueNode>(
     'CalcParen',
     noTrivia(sequence(
-      literal('('),
-      optional(valueTrivia),
+      openParen,
+      optionalTrivia,
       g.CalcSum,
-      optional(valueTrivia),
-      literal(')')
+      optionalTrivia,
+      closeParen
     )),
     children => block(requireValueNode(children.find(isValueNode)))
   );
@@ -2888,7 +2936,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.CalcValue
       ))
     )),
-    foldCalcOperation
+    children => foldOperation(children)
   );
   const CalcSum = node<ValueNode>(
     'CalcSum',
@@ -2899,7 +2947,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.CalcProduct
       ))
     )),
-    foldCalcOperation
+    children => foldOperation(children)
   );
 
   /*
@@ -2923,10 +2971,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     noTrivia(sequence(
       g.CalcSum,
       many(sequence(
-        field(
-          'separator',
-          regex(/[ \t\n\r\f]+/)
-        ),
+        separatorWhitespace,
         not(signedNumericStart),
         g.CalcSum
       ))
@@ -2950,11 +2995,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       );
     }
   );
-  const mathArgumentComma = noTrivia(sequence(
-    optional(valueTrivia),
-    literal(','),
-    optional(valueTrivia)
-  ));
+  const mathArgumentComma = paddedComma;
 
   /*
    * `<calc-sum>#`. `round()` additionally takes an optional leading
@@ -2978,11 +3019,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const MathFunction = node<FunctionCall>(
     'Call',
     noTrivia(sequence(
-      routed(),
-      optional(valueTrivia),
+      routedToken,
+      optionalTrivia,
       g.calcFunctionArguments,
-      optional(valueTrivia),
-      literal(')')
+      optionalTrivia,
+      closeParen
     )),
     children => funcCall(
       jessFunctionOpenName(children[0]),
@@ -2996,7 +3037,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const identifierOrFunction = token(noTrivia(sequence(
     choice(g.Identifier, g.CustomPropertyToken),
-    optional(literal('('))
+    optional(openParen)
   )));
   const IdentifierOrFunction = dispatch(
     identifierOrFunction,
@@ -3059,7 +3100,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       endsWith('('),
       GenericCall
     ),
-    when(startsWith('--'), g.RoutedCustomPropertyValue),
+    customPropertyArm,
     otherwise(g.KeywordValue)
   );
 
@@ -3075,16 +3116,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       choice(
         g.Identifier,
         sequence(
-          literal('['),
-          parser(
-            { trivia: whitespace },
-            g.Value
-          ),
-          optional(rawWhitespace),
-          literal(']')
+          openBracket,
+          spacedValue,
+          optionalWhitespace,
+          closeBracket
         )
       ),
-      literal(':'),
+      colon,
       parser(
         { trivia: whitespace },
         choice(
@@ -3092,7 +3130,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           g.Value
         )
       ),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children) => {
       const computed = requireToken(children[0]).value === '[';
@@ -3136,11 +3174,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'CollectionSpread',
     sequence(
       literal('...'),
-      parser(
-        { trivia: whitespace },
-        g.Value
-      ),
-      literal(';')
+      spacedValue,
+      semicolon
     ),
     children => collectionSpread(requireValueSlot(children[1]))
   );
@@ -3166,12 +3201,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           parser({ trivia: whitespace }, withCtx(state => leaveCssCall(state), many(collectionItem)))
         ),
         sequence(
-          literal('{'),
+          openBrace,
           parser({ trivia: whitespace }, withCtx(state => leaveCssCall(state), sequence(collectionItem, many(collectionItem))))
         )
       ),
-      optional(rawWhitespace),
-      literal('}')
+      optionalWhitespace,
+      closeBrace
     ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => collectionFrom(children, span, state)
   );
@@ -3185,7 +3220,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     node<JessReferenceTail>(
       'ReferenceDotTail',
       noTrivia(sequence(
-        literal('.'),
+        dot,
         dollarName
       )),
       (children) => {
@@ -3196,14 +3231,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     node<JessReferenceTail>(
       'ReferenceBracketTail',
       noTrivia(sequence(
-        literal('['),
+        openBracket,
         choice(
           g.VariableReference,
           g.Quoted,
           regex(/[+-]?\d+(?:\.\d+)?/),
           g.Keyword
         ),
-        literal(']')
+        closeBracket
       )),
       (children) => {
         const key = children[1];
@@ -3238,24 +3273,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ReferenceCallTail = node<JessReferenceTail>(
     'ReferenceCallTail',
     noTrivia(sequence(
-      literal('('),
+      openParen,
       parser(
         { trivia: whitespace },
-        optional(withCtx(state => leaveCssCall(state), oneOrMoreSep(
-          g.MixinCallArgument,
-          literal(',')
-        )))
+        optional(withCtx(state => leaveCssCall(state), mixinCallArguments))
       ),
-      optional(rawWhitespace),
-      literal(')')
+      optionalWhitespace,
+      closeParen
     )),
-    (children) => {
-      const args = children.filter(isJessMixinCallArgument);
-      return {
-        step: referenceCall(args),
-        src: `(${args.map(arg => (arg.name === undefined ? '' : `$${arg.name}: `) + referenceArgSource(arg.value)).join(', ')})`
-      };
-    }
+    referenceCallTail
   );
 
   /*
@@ -3273,17 +3299,17 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const dollarValueHead = token(noTrivia(choice(
     literal('$.'),
-    sequence(literal('$^'), dollarName),
-    sequence(literal('$'), dollarName)
+    scopedNamed,
+    dollarNamed
   )));
   const RoutedDeclarationReference = node<Lookup>(
     'DeclarationReference',
-    routed(),
-    (_children, _fields, span) => withSourceSpan(declarationReference('$'), span)
+    routedToken,
+    declarationRoot
   );
   const RoutedVariableReference = node<Lookup>(
     'VariableReference',
-    routed(),
+    routedToken,
     (children, _fields, span) => {
       /* The discriminator carries the full `$name` or `$^name` opener. */
       const raw = requireToken(children[0]).value;
@@ -3309,10 +3335,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const mathVariableDollarValueTail = sequence(
     RoutedVariableReference,
-    optional(oneOrMore(choice(
-      g.ReferenceCallTail,
-      g.ReferenceTail
-    )))
+    optional(requiredCallOrLookupTails)
   );
   const variableDollarValueTail = sequence(
     RoutedVariableReference,
@@ -3324,34 +3347,29 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * is the arithmetic spelling.
        */
       sequence(
-        optional(rawWhitespace),
-        literal('/'),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        slash,
+        optionalWhitespace,
         g.ValueAtom
       ),
 
       /* Accessor-tail chain (`.name`, `[key]`). */
-      oneOrMore(choice(
-        g.ReferenceCallTail,
-        g.ReferenceTail
-      ))
+      requiredCallOrLookupTails
     ))
+  );
+  const declarationReferenceArm = when(
+    '$.',
+    sequence(
+      RoutedDeclarationReference,
+      dollarName,
+      callOrLookupTails
+    )
   );
   const DollarValue = node<ValueNode>(
     'DollarValue',
     noTrivia(dispatch(
       dollarValueHead,
-      when(
-        '$.',
-        sequence(
-          RoutedDeclarationReference,
-          dollarName,
-          many(choice(
-            g.ReferenceCallTail,
-            g.ReferenceTail
-          ))
-        )
-      ),
+      declarationReferenceArm,
       otherwise(variableDollarValueTail)
     )),
     dollarValueFromChildren
@@ -3366,17 +3384,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'DollarValue',
     noTrivia(dispatch(
       dollarValueHead,
-      when(
-        '$.',
-        sequence(
-          RoutedDeclarationReference,
-          dollarName,
-          many(choice(
-            g.ReferenceCallTail,
-            g.ReferenceTail
-          ))
-        )
-      ),
+      declarationReferenceArm,
       otherwise(mathVariableDollarValueTail)
     )),
     dollarValueFromChildren
@@ -3437,11 +3445,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const SquareValue = node<ValueNode>(
     'SquareValue',
     noTrivia(sequence(
-      literal('['),
-      optional(valueTrivia),
+      openBracket,
+      optionalTrivia,
       optional(g.Value),
-      optional(valueTrivia),
-      literal(']')
+      optionalTrivia,
+      closeBracket
     )),
     children => block(
       children.find(isJessValueSlotValue) ?? [],
@@ -3464,15 +3472,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const CurlyList = node<Block>(
     'CurlyList',
     noTrivia(sequence(
-      literal('{'),
-      optional(valueTrivia),
+      openBrace,
+      optionalTrivia,
       optional(sequence(
         g.Value,
-        optional(valueTrivia),
-        optional(literal(','))
+        optionalTrivia,
+        optional(comma)
       )),
-      optional(valueTrivia),
-      literal('}')
+      optionalTrivia,
+      closeBrace
     )),
     (children, _fields, span, _rawChildren, _triviaLog, state) => curlyListFrom(children, span, state)
   );
@@ -3563,31 +3571,31 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const starDelim = node<ValueNode>(
     'PunctuationValue',
-    literal('*'),
+    star,
     (_children, _fields, span, _rawChildren, _triviaLog, state) => noteStar(span, state)
   );
   const paddedPunctuationDelim = node<ValueNode>(
     'PunctuationValue',
     paddedDelimRun,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
 
   /** A padded delim inside a paren group (see `groupPaddedDelimRun`). */
   const groupPaddedPunctuationDelim = node<ValueNode>(
     'PunctuationValue',
     groupPaddedDelimRun,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
   const gluedPunctuationDelim = node<ValueNode>(
     'PunctuationValue',
     gluedDelim,
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
 
   /** What follows a delim: its padding, then the next slash group. */
   const delimTail = sequence(
-    optional(valueTrivia),
-    not(literal('{')),
+    optionalTrivia,
+    notOpenBrace,
     g.ValueTerm
   );
 
@@ -3609,7 +3617,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     ),
     sequence(
       gluedPunctuationDelim,
-      not(literal('{')),
+      notOpenBrace,
       g.ValueTerm
     )
   );
@@ -3628,17 +3636,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.ValueTerm,
       many(choice(
         sequence(
-          field(
-            'separator',
-            regex(/[ \t\n\r\f]+/)
-          ),
+          separatorWhitespace,
           choice(
+            notSpacedValueTerm,
             sequence(
-              not(literal('{')),
-              g.ValueTerm
-            ),
-            sequence(
-              optional(valueTrivia),
+              optionalTrivia,
               paddedPunctuationDelim,
               delimTail
             ),
@@ -3649,12 +3651,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
              * (`color: red` then `* b { … }`), as a `>` or `~` does.
              */
             sequence(
-              optional(valueTrivia),
+              optionalTrivia,
               starDelim,
               delimTail,
               not(sequence(
-                optional(valueTrivia),
-                literal('{')
+                optionalTrivia,
+                openBrace
               ))
             )
           )
@@ -3677,17 +3679,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.ValueTerm,
       many(choice(
         sequence(
-          field(
-            'separator',
-            regex(/[ \t\n\r\f]+/)
-          ),
+          separatorWhitespace,
           choice(
+            notSpacedValueTerm,
             sequence(
-              not(literal('{')),
-              g.ValueTerm
-            ),
-            sequence(
-              optional(valueTrivia),
+              optionalTrivia,
               choice(
                 groupPaddedPunctuationDelim,
                 starDelim
@@ -3718,7 +3714,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       parser(
         { trivia: customValueCommentTrivia },
         many(sequence(
-          not(literal('{')),
+          notOpenBrace,
           g.CustomPart
         ))
       )
@@ -3732,8 +3728,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       g.ValueSpaceGroup,
       many(sequence(
-        literal(','),
-        optional(rawWhitespace),
+        comma,
+        optionalWhitespace,
         g.ValueSpaceGroup
       ))
     ),
@@ -3755,8 +3751,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         LeadingSeparatorValue
       ),
       many(sequence(
-        literal(','),
-        optional(rawWhitespace),
+        comma,
+        optionalWhitespace,
         choice(
           g.ValueSpaceGroup,
           LeadingSeparatorValue
@@ -3772,8 +3768,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       groupSpaceGroup,
       many(sequence(
-        literal(','),
-        optional(regex(/[ \t\n\r\f]+/)),
+        comma,
+        optionalWhitespace,
         groupSpaceGroup
       ))
     ),
@@ -3799,16 +3795,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'ParenValue',
     choice(
       noTrivia(sequence(
-        literal('('),
-        optional(valueTrivia),
+        openParen,
+        optionalTrivia,
         optional(groupValue),
-        optional(valueTrivia),
-        literal(')')
+        optionalTrivia,
+        closeParen
       )),
       noTrivia(sequence(
-        literal('('),
+        openParen,
         field('raw', rawParenInner),
-        literal(')')
+        closeParen
       ))
     ),
     (children, fields) => block(
@@ -3835,7 +3831,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     noTrivia(sequence(
       g.HeaderValueAtom,
       many(sequence(
-        regex(/[ \t\n\r\f]+/),
+        rawWhitespace,
         g.HeaderValueAtom
       ))
     )),
@@ -3847,8 +3843,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const HeaderCallArgument = node<ValueSlot>(
     'CallArgument',
     sequence(
-      literal(','),
-      optional(regex(/[ \t\n\r\f]+/)),
+      comma,
+      optionalWhitespace,
       g.HeaderValue
     ),
     (children) => {
@@ -3872,22 +3868,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const HeaderCall = node<FunctionCall>(
     'Call',
     sequence(
-      routed(),
+      routedToken,
       optional(sequence(
         g.HeaderValue,
         many(g.HeaderCallArgument)
       )),
-      literal(')')
+      closeParen
     ),
-    (children) => {
-      if (children.length < 2 || requireToken(children.at(-1)).value !== ')') {
-        throw new TypeError('Jess plain function call lost its call boundaries.');
-      }
-      return funcCall(
-        jessFunctionOpenName(children[0]),
-        children.slice(1, -1).filter(isJessValueSlotValue)
-      );
-    }
+    plainCallFrom
   );
 
   /*
@@ -3900,12 +3888,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const HeaderUrl = node<Url>(
     'Url',
     sequence(
-      routed(),
+      routedToken,
       optional(choice(
         g.LiteralQuoted,
         g.PlainUrlInner
       )),
-      literal(')')
+      closeParen
     ),
     urlFromChildren
   );
@@ -3913,7 +3901,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     identifierOrFunction,
     caseInsensitiveWhen('url(', HeaderUrl),
     when(endsWith('('), HeaderCall),
-    when(startsWith('--'), g.RoutedCustomPropertyValue),
+    customPropertyArm,
     otherwise(g.KeywordValue)
   );
   const HeaderValueAtom = node<ValueNode>(
@@ -3973,9 +3961,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       queryValueAtom,
       optional(sequence(
-        optional(rawWhitespace),
-        literal('/'),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        slash,
+        optionalWhitespace,
         queryValueAtom
       ))
     ),
@@ -4036,41 +4024,32 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'QueryComparisonFeature',
     choice(
       sequence(
-        literal('('),
-        optional(rawWhitespace),
+        openParen,
+        optionalWhitespace,
         g.QueryFeatureName,
-        optional(rawWhitespace),
-        field(
-          'comparison',
-          g.QueryComparisonOperator
-        ),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        comparisonOperator,
+        optionalWhitespace,
         g.QueryValue,
-        optional(rawWhitespace),
-        literal(')')
+        optionalWhitespace,
+        closeParen
       ),
       sequence(
-        literal('('),
-        optional(rawWhitespace),
+        openParen,
+        optionalWhitespace,
         g.QueryValue,
-        optional(rawWhitespace),
-        field(
-          'comparison',
-          g.QueryComparisonOperator
-        ),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        comparisonOperator,
+        optionalWhitespace,
         g.QueryFeatureName,
         optional(sequence(
-          optional(rawWhitespace),
-          field(
-            'comparison',
-            g.QueryComparisonOperator
-          ),
-          optional(rawWhitespace),
+          optionalWhitespace,
+          comparisonOperator,
+          optionalWhitespace,
           g.QueryValue
         )),
-        optional(rawWhitespace),
-        literal(')')
+        optionalWhitespace,
+        closeParen
       )
     ),
     (children, fields) => {
@@ -4129,23 +4108,17 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     noTrivia(choice(
       g.QueryComparisonFeature,
       sequence(
-        literal('('),
-        optional(rawWhitespace),
+        openParen,
+        optionalWhitespace,
         g.QueryFeatureName,
-        optional(rawWhitespace),
-        literal(':'),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        colon,
+        optionalWhitespace,
         g.QueryValue,
-        optional(rawWhitespace),
-        literal(')')
+        optionalWhitespace,
+        closeParen
       ),
-      sequence(
-        literal('('),
-        optional(rawWhitespace),
-        g.QueryFeatureName,
-        optional(rawWhitespace),
-        literal(')')
-      )
+      bareFeature
     )),
     (children) => {
       if (children.length === 1 && isValueNode(children[0])) {
@@ -4183,7 +4156,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const QueryDashedIdentifier = node<Keyword>(
     'QueryDashedIdentifier',
     g.CustomPropertyName,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const QueryTerm = node<ValueNode>(
     'QueryTerm',
@@ -4221,7 +4194,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     node<ValueNode>(
       'PunctuationValue',
       regex(/[:%]/),
-      children => any(requireToken(children[0]).value)
+      children => tokenAny(children)
     )
   );
   const MediaGeneralValue = choice(
@@ -4246,19 +4219,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const queryClause = noTrivia(sequence(choice(
     sequence(
       g.QueryOnly,
-      regex(/[ \t\n\r\f]+/),
+      rawWhitespace,
       g.QueryNonOnlyKeyword,
-      many(sequence(
-        regex(/[ \t\n\r\f]+/),
-        g.QueryTerm
-      ))
+      spacedQueryTerms
     ),
     sequence(
       g.QueryTerm,
-      many(sequence(
-        regex(/[ \t\n\r\f]+/),
-        g.QueryTerm
-      ))
+      spacedQueryTerms
     )
   )));
   const AtRulePreludeClause = node<ValueNode>(
@@ -4283,7 +4250,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       g.Identifier,
       oneOrMore(sequence(
-        noTrivia(literal('.')),
+        noTrivia(dot),
         noTrivia(g.Identifier)
       ))
     ),
@@ -4318,10 +4285,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       optional(g.IdentToken),
       choice(
         g.PagePseudoRun,
-        sequence(literal(':'), rawWhitespace, g.Identifier)
+        sequence(colon, rawWhitespace, g.Identifier)
       )
     ))),
-    children => any(requireToken(children[0]).value)
+    children => tokenAny(children)
   );
   const pageHeader = node<ValueNode>(
     'PageHeader',
@@ -4329,10 +4296,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       sequence(PageSelector, many(PageSelector)),
       sequence(g.Keyword, oneOrMore(PageSelector))
     ),
-    (children) => {
-      const values = children.filter(isValueNode);
-      return values.length === 1 ? values[0]! : spaced(values);
-    }
+    children => spacedValues(children)
   );
   const atRulePreludeClause = choice(g.DottedAtRuleKeyword, pageHeader, g.AtRulePreludeClause);
   const AtRulePrelude = node<ValueNode | null>(
@@ -4340,7 +4304,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       optional(atRulePreludeClause),
       many(sequence(
-        literal(','),
+        comma,
         atRulePreludeClause
       ))
     ),
@@ -4384,9 +4348,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ContainerQueryInParens = node<ValueNode>(
     'ContainerQueryInParens',
     sequence(
-      literal('('),
+      openParen,
       g.ContainerQueryClause,
-      literal(')')
+      closeParen
     ),
     children => block(requireValueNode(children[1]))
   );
@@ -4444,16 +4408,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const ContainerQueryPrelude = node<ValueNode>(
     'ContainerQueryPrelude',
-    oneOrMoreSep(g.ContainerQueryClause, literal(',')),
-    (children) => {
-      const values = children.filter(isValueNode);
-      return values.length === 1
-        ? values[0]!
-        : list(
-            values,
-            ','
-          );
-    }
+    oneOrMoreSep(g.ContainerQueryClause, comma),
+    children => commaValues(children)
   );
   const ContainerPrelude = node<ValueNode>(
     'ContainerPrelude',
@@ -4464,10 +4420,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       ),
       g.ContainerQueryPrelude
     ),
-    (children) => {
-      const values = children.filter(isValueNode);
-      return values.length === 1 ? values[0]! : spaced(values);
-    }
+    children => spacedValues(children)
   );
 
   /*
@@ -4493,7 +4446,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * reject them here instead of letting a generic header steal their input.
    */
   const atRuleHeaderKeyword = token(noTrivia(g.StatementAtRuleName));
-  const typedAtRuleHeader = not(routed());
+  const typedAtRuleHeader = not(routedToken);
 
   /*
    * The compiler route rejects this slot normally. The public CST route is
@@ -4537,32 +4490,25 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       caseInsensitiveWhen(
         ['@scope', '@custom-selector'],
         sequence(
-          routed(),
+          routedToken,
           ScopeStatementPrelude
         )
       ),
       caseInsensitiveWhen(
         '@media',
         sequence(
-          routed(),
+          routedToken,
           not(choice(
-            literal('{'),
-            literal(';')
+            openBrace,
+            semicolon
           )),
           g.AtRulePrelude
         )
       ),
       caseInsensitiveWhen(typedAtRuleStatementNames, g.typedAtRuleHeader),
-      otherwise(sequence(
-        routed(),
-        g.AtRulePrelude
-      ))
+      otherwise(routedAtRulePrelude)
     ),
-    (children) => {
-      const name = requireToken(children.find(isToken)!).value;
-      const prelude = children.find(isValueNode) ?? null;
-      return { name, prelude };
-    }
+    atRuleHeader
   );
 
   /*
@@ -4572,15 +4518,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    */
   const RoutedAtRuleStatementHeader = node<JessAtRuleHeader>(
     'AtRuleStatementHeader',
-    sequence(
-      routed(),
-      g.AtRulePrelude
-    ),
-    (children) => {
-      const name = requireToken(children.find(isToken)!).value;
-      const prelude = children.find(isValueNode) ?? null;
-      return { name, prelude };
-    }
+    routedAtRulePrelude,
+    atRuleHeader
   );
 
   /*
@@ -4596,15 +4535,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       caseInsensitiveWhen(
         '@media',
         sequence(
-          routed(),
-          not(literal('{')),
+          routedToken,
+          notOpenBrace,
           g.MediaPrelude
         )
       ),
       caseInsensitiveWhen(
         '@container',
         sequence(
-          routed(),
+          routedToken,
           requiredContainerPrelude
         )
       ),
@@ -4649,22 +4588,22 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'GeneralTemplateQuoted',
     noTrivia(choice(
       sequence(
-        literal('"'),
+        doubleQuote,
         many(choice(
           g.DollarBrace,
           templateExpression,
           interpolatedDoubleQuotedText
         )),
-        literal('"')
+        doubleQuote
       ),
       sequence(
-        literal('\''),
+        singleQuote,
         many(choice(
           g.DollarBrace,
           templateExpression,
           interpolatedSingleQuotedText
         )),
-        literal('\'')
+        singleQuote
       )
     )),
     children => interpolationFromTemplateChildren(children)
@@ -4686,14 +4625,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.DollarBrace,
       {
         gate: state => isInStyleQuery(state),
-        combinator: sequence(literal(':'), withCtx(state => enterStyleQuery(state, true), g.EnclosedContent))
+        combinator: sequence(colon, withCtx(state => enterStyleQuery(state, true), g.EnclosedContent))
       },
-      literal(':'),
+      colon,
       node('BareDollar', bareDollar, (_children, _fields, span, _rawChildren, _triviaLog, state) => bareDollarFrom(span, state)),
       g.EnclosedGroup,
       g.GeneralTemplateQuoted,
       customValueBlockCommentRun,
-      literal('/'),
+      slash,
       generalTemplateText
     ))),
     children => interpolationFromTemplateChildren(children)
@@ -4706,14 +4645,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     choice(
       noTrivia(sequence(
         g.Identifier,
-        literal('('),
+        openParen,
         g.EnclosedContent,
-        literal(')')
+        closeParen
       )),
       noTrivia(sequence(
-        literal('('),
+        openParen,
         g.EnclosedContent,
-        literal(')')
+        closeParen
       ))
     ),
     (children, _fields, span) => children.length === 4
@@ -4726,34 +4665,28 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const SupportsNot = node<Keyword>(
     'SupportsNot',
     g.QueryNot,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const SupportsLogical = node<Keyword>(
     'SupportsLogical',
     g.QueryAndOr,
-    children => keyword(requireToken(children[0]).value)
+    children => tokenKeyword(children)
   );
   const SupportsFeature = node<ValueNode>(
     'SupportsFeature',
     noTrivia(choice(
       sequence(
-        literal('('),
-        optional(rawWhitespace),
+        openParen,
+        optionalWhitespace,
         g.QueryFeatureName,
-        optional(rawWhitespace),
-        literal(':'),
-        optional(rawWhitespace),
+        optionalWhitespace,
+        colon,
+        optionalWhitespace,
         g.SupportsAtom,
-        optional(rawWhitespace),
-        literal(')')
+        optionalWhitespace,
+        closeParen
       ),
-      sequence(
-        literal('('),
-        optional(rawWhitespace),
-        g.QueryFeatureName,
-        optional(rawWhitespace),
-        literal(')')
-      )
+      bareFeature
     )),
     children => reduceColonFeature(
       children,
@@ -4773,9 +4706,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'SupportsInParens',
     choice(
       sequence(
-        literal('('),
+        openParen,
         withCtx(state => enterSupportsGroup(state), g.SupportsCondition),
-        literal(')')
+        closeParen
       ),
       g.SupportsFeature,
       g.Enclosed,
@@ -4847,7 +4780,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       charsetAtRuleName,
       g.LiteralQuoted,
-      literal(';')
+      semicolon
     ),
     children => atRuleStatement(
       requireToken(children[0]).value,
@@ -4870,7 +4803,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.Url
       ),
       g.PreprocessorUnknownAtRulePreludeCapture,
-      literal(';')
+      semicolon
     ),
     (children) => {
       const target = children[1];
@@ -4919,7 +4852,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       g.LayerAtKeyword,
       g.AtRulePrelude,
-      literal(';')
+      semicolon
     ),
     children => atRuleStatement(
       requireToken(children[0]).value,
@@ -4959,15 +4892,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.ScopeBlock,
     g.AtRuleBlock,
     g.AtRuleStatement,
-    literal(';')
+    semicolon
   );
+  const atBlockBody = sequence(openBrace, many(atBlockStatement), closeBrace);
 
   /*
    * Shared nested-scope statement set for `$mixin`/`$for`/`$if` bodies: one
    * choice of statement rules plus a bare `;` arm, with no `$extend` arm.
     */
   const nestedBodyStatement = choice(
-    literal(';'),
+    semicolon,
     g.MixinCall,
     g.ValueBlockDeclaration,
     g.VariableDeclaration,
@@ -4987,23 +4921,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.AtRuleBlock,
     g.AtRuleStatement
   );
+  const nestedBody = sequence(openBrace, many(nestedBodyStatement), closeBrace);
   const SupportsAtRuleBlock = node<AtRuleBlock>(
     'SupportsAtRuleBlock',
     sequence(
       g.SupportsAtKeyword,
       g.SupportsPrelude,
-      literal('{'),
-      many(atBlockStatement),
-      literal('}')
+      atBlockBody
     ),
-    (children, _fields, span) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireValueNode(children[1]),
-      collectBlockStatements(
-        children,
-        3
-      )
-    ), children), span)
+    (children, _fields, span) => atRuleBlockFrom(children, requireValueNode(children[1]), collectBlockStatements(children, 3), children, span)
   );
 
   /*
@@ -5033,7 +4959,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       /* Statement span, terminator excluded — see `Declaration`. */
       field('statement', sequence(
         g.Identifier,
-        literal(':'),
+        colon,
         g.HeaderValue
       )),
 
@@ -5044,8 +4970,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * `choice(literal(';'), peek(literal('}')))`. See DESIGN-DECISIONS P11.
        */
       choice(
-        literal(';'),
-        peek(literal('}'))
+        semicolon,
+        peek(closeBrace)
       )
     ),
     (children, fields) => {
@@ -5065,18 +4991,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       propertyAtRuleName,
       g.PropertyName,
-      literal('{'),
+      openBrace,
       many(g.PropertyDescriptor),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireKeyword(children[1]),
-      requireStatements(children.slice(
-        3,
-        -1
-      ))
-    ), children), span)
+    (children, _fields, span) => atRuleBlockFrom(children, requireKeyword(children[1]), requireStatements(children.slice(3, -1)), children, span)
   );
 
   /*
@@ -5089,15 +5008,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       g.keyframeSelector,
       many(sequence(
-        literal(','),
+        comma,
         g.keyframeSelector
       )),
-      literal('{'),
+      openBrace,
       many(choice(
         g.Declaration,
-        literal(';')
+        semicolon
       )),
-      literal('}')
+      closeBrace
     ),
     (children) => {
       const selectors = children.filter((child): child is SimpleSelector => typeof child === 'object' && child !== null && 'type' in child && child.type === 'SimpleSelector')
@@ -5124,18 +5043,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.CustomPropertyValue,
         g.LiteralQuoted
       ),
-      literal('{'),
+      openBrace,
       many(g.KeyframeBlock),
-      literal('}')
+      closeBrace
     ),
-    (children, _fields, span) => withSourceSpan(withBlockBody(atRuleBlock(
-      requireToken(children[0]).value,
-      requireValueNode(children[1]),
-      requireStatements(children.slice(
-        3,
-        -1
-      ))
-    ), children), span)
+    (children, _fields, span) => atRuleBlockFrom(children, requireValueNode(children[1]), requireStatements(children.slice(3, -1)), children, span)
   );
 
   /*
@@ -5176,8 +5088,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * invocation, a loop/guard head) never reaches this head, so it is unaffected.
    */
   const reservedVarHead = noTrivia(sequence(
-    literal('$'),
-    optional(literal('^')),
+    dollar,
+    optional(caret),
     reservedVarName
   ));
 
@@ -5185,37 +5097,34 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     not(reservedVarHead),
     choice(
       noTrivia(sequence(
-        literal('$'),
-        literal('^'),
+        dollar,
+        caret,
         dollarName,
         literal('?:')
       )),
       noTrivia(sequence(
-        literal('$'),
+        dollar,
         dollarName,
         literal('?:')
       )),
       sequence(
         noTrivia(sequence(
-          literal('$'),
-          literal('^'),
+          dollar,
+          caret,
           dollarName
         )),
         choice(
           literal('::='),
           literal(':='),
-          literal(':')
+          colon
         )
       ),
       sequence(
-        noTrivia(sequence(
-          literal('$'),
-          dollarName
-        )),
+        noTrivia(dollarNamed),
         choice(
           literal('::='),
           literal(':='),
-          literal(':')
+          colon
         )
       )
     )
@@ -5233,7 +5142,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       assignHead,
       statementValue,
-      optional(literal(';'))
+      optionalSemicolon
     ),
     reduceVarDeclaration
   );
@@ -5253,7 +5162,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       assignHead,
       g.ValueBlock,
-      optional(literal(';'))
+      optionalSemicolon
     ),
     reduceVarDeclaration
   );
@@ -5357,9 +5266,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'CustomGroup',
     parser({ trivia: customValueCommentTrivia },
       choice(
-        sequence(literal('('), many(g.CustomInnerPart), literal(')')),
-        sequence(literal('['), many(g.CustomInnerPart), literal(']')),
-        sequence(literal('{'), many(g.CustomInnerPart), literal('}'))
+        sequence(openParen, customInnerParts, closeParen),
+        sequence(openBracket, customInnerParts, closeBracket),
+        sequence(openBrace, customInnerParts, closeBrace)
       )
     ),
     children => children.slice()
@@ -5417,9 +5326,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * stays in place (ledger F12), and a `//` there is value text, as in css,
        * Less and SCSS.
        */
-      parser({ trivia: customValueGapTrivia }, sequence(literal(':'), g.CustomValue)),
+      parser({ trivia: customValueGapTrivia }, sequence(colon, g.CustomValue)),
       optional(g.Important),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children) => {
       const name = children[0];
@@ -5464,7 +5373,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
             InterpolatedProperty,
             g.Identifier
           ),
-          literal(':'),
+          colon,
           statementValue,
 
           /*
@@ -5473,7 +5382,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
            * position so an ident-colon construct followed by a block falls
            * through to `Ruleset` instead of matching as a declaration.
            */
-          not(literal('{')),
+          notOpenBrace,
           optional(g.Important)
         )),
 
@@ -5483,8 +5392,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
          * as `div: hover` and strands `, .b { … }`.
          */
         choice(
-          literal(';'),
-          not(literal(','))
+          semicolon,
+          not(comma)
         )
       )
     ),
@@ -5529,10 +5438,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       scopeAtRuleName,
       noTrivia(sequence(
         g.PreprocessorUnknownAtRulePreludeCapture,
-        literal('{')
+        openBrace
       )),
       many(atBlockStatement),
-      literal('}')
+      closeBrace
     ),
     (children, _fields, span) => {
       /* The optional prelude capture emits no child when empty, so anchor on the
@@ -5540,14 +5449,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * unchanged whether or not a prelude child is present. */
       const preludeText = requireToken(children[1]).value === '{' ? '' : requireToken(children[1]).value.trim();
       const prelude = preludeText === '' ? null : preludeText;
-      return withSourceSpan(withBlockBody(atRuleBlock(
-        requireToken(children[0]).value,
-        prelude === null ? null : any(prelude),
-        collectBlockStatements(
-          children,
-          2
-        )
-      ), children), span);
+      return atRuleBlockFrom(children, prelude === null ? null : any(prelude), collectBlockStatements(children, 2), children, span);
     }
   );
 
@@ -5572,9 +5474,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         propertyAtRuleName
       )))),
       g.AtRuleHeader,
-      literal('{'),
-      many(atBlockStatement),
-      literal('}')
+      atBlockBody
     ),
     (children, _fields, span) => withSourceSpan(withBlockBody(atRuleBlock(
       requireJessAtRuleHeader(children[0]).name,
@@ -5589,7 +5489,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'AtRuleStatement',
     sequence(
       g.AtRuleStatementHeader,
-      literal(';')
+      semicolon
     ),
     (children) => {
       const header = requireJessAtRuleHeader(children[0]);
@@ -5618,9 +5518,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.GenericAtRuleName,
       noTrivia(sequence(
         g.PreprocessorUnknownAtRulePreludeCapture,
-        literal('{'),
+        openBrace,
         g.PreprocessorUnknownAtRuleBodyCapture,
-        literal('}')
+        closeBrace
       ))
     ),
     (children) => {
@@ -5646,10 +5546,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const MixinParam = node<Param>(
     'MixinParam',
     sequence(
-      literal('$'),
+      dollar,
       dollarName,
       optional(sequence(
-        literal(':'),
+        colon,
         g.ValueSpaceGroup
       ))
     ),
@@ -5663,12 +5563,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const MixinParams = node<Param[]>(
     'MixinParams',
     sequence(
-      literal('('),
+      openParen,
       optional(oneOrMoreSep(
         g.MixinParam,
-        literal(',')
+        comma
       )),
-      literal(')')
+      closeParen
     ),
     children => children.filter(isParam)
   );
@@ -5676,9 +5576,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'MixinCallArgument',
     choice(
       sequence(
-        literal('$'),
+        dollar,
         dollarName,
-        literal(':'),
+        colon,
         g.ValueSpaceGroup
       ),
       g.ValueSpaceGroup
@@ -5688,11 +5588,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       if (value === undefined) {
         throw new TypeError('Jess grammar produced a mixin argument without a value.');
       }
-      const named = children.some(child => isToken(child) && child.value === ':');
-      const name = named
-        ? children.find((child): child is Token => isToken(child) && child.value !== '$' && child.value !== ':')
-        : undefined;
-      return callArg(value, name?.value, false, name === undefined ? undefined : '$');
+      return namedCallArgument(children, value);
     }
   );
 
@@ -5711,32 +5607,27 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const MixinContentBlock = node<AnonymousMixin>(
     'MixinContentBlock',
     sequence(
-      literal(':'),
+      colon,
       optional(g.MixinParams),
-      literal('{'),
-      many(nestedBodyStatement),
-      literal('}')
+      nestedBody
     ),
     reduceLambda
   );
   const MixinCall = node<MixinCall>(
     'MixinCall',
     sequence(
-      literal('$'),
-      literal('>'),
+      dollar,
+      greaterThan,
       mixinNameToken,
       many(sequence(
-        literal('>'),
+        greaterThan,
         mixinNameToken
       )),
-      literal('('),
-      optional(oneOrMoreSep(
-        g.MixinCallArgument,
-        literal(',')
-      )),
-      literal(')'),
+      openParen,
+      optional(mixinCallArguments),
+      closeParen,
       optional(g.MixinContentBlock),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     (children) => {
       const names = children.filter(isToken)
@@ -5766,11 +5657,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ReferenceCall = node<Reference>(
     'ReferenceCall',
     sequence(
-      literal('$'),
+      dollar,
       dollarName,
-      literal('('),
-      literal(')'),
-      optional(literal(';'))
+      openParen,
+      closeParen,
+      optionalSemicolon
     ),
     (children, _fields, span, rawChildren) => {
       const name = requireToken(children[1]).value;
@@ -5792,13 +5683,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       g.MixinParams,
       optional(sequence(
         syntaxWord('when'),
-        literal('('),
+        openParen,
         g.MixinGuard,
-        literal(')')
+        closeParen
       )),
-      literal('{'),
-      many(nestedBodyStatement),
-      literal('}')
+      nestedBody
     ),
     (children) => {
       const bodyOpen = children.findIndex(child =>
@@ -5848,20 +5737,14 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const BlockLambda = node<AnonymousMixin>(
     'BlockLambda',
     sequence(
-      literal('@'),
+      atSign,
       choice(
         sequence(
           lambdaParamsParser,
-          optional(literal('>')),
-          literal('{'),
-          many(nestedBodyStatement),
-          literal('}')
+          optional(greaterThan),
+          nestedBody
         ),
-        sequence(
-          literal('{'),
-          many(nestedBodyStatement),
-          literal('}')
-        )
+        nestedBody
       )
     ),
     reduceLambda
@@ -5878,10 +5761,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     parser(
       { trivia: whitespace },
       sequence(
-        literal('@'),
+        atSign,
         g.MixinParams,
-        literal('>'),
-        not(literal('{')),
+        greaterThan,
+        notOpenBrace,
         g.Value
       )
     ),
@@ -5913,29 +5796,26 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const ForName = node<string>(
     'ForName',
-    sequence(
-      literal('$'),
-      dollarName
-    ),
+    dollarNamed,
     children => requireToken(children[1]).value
   );
   const ForBinding = node<ForBinding>(
     'ForBinding',
     choice(
       sequence(
-        literal('['),
+        openBracket,
         g.ForName,
-        literal(','),
+        comma,
         g.ForName,
-        literal(']')
+        closeBracket
       ),
       sequence(
         g.ForName,
         optional(sequence(
-          literal(','),
+          comma,
           g.ForName,
           optional(sequence(
-            literal(','),
+            comma,
             g.ForName
           ))
         ))
@@ -5976,7 +5856,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const ForRange = node<Range>(
     'ForRange',
     sequence(
-      optional(literal('>')),
+      optional(greaterThan),
       g.ForRangeBound,
       syntaxWord('to'),
       optional(literal('<')),
@@ -6015,8 +5895,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       g.ValueAtom,
       many(sequence(
-        literal(','),
-        optional(rawWhitespace),
+        comma,
+        optionalWhitespace,
         g.ValueAtom
       ))
     ),
@@ -6034,17 +5914,15 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'For',
     sequence(
       syntaxWord('$for'),
-      literal('('),
+      openParen,
       g.ForBinding,
       syntaxWord('of'),
       choice(
         g.ForRange,
         g.ForSource
       ),
-      literal(')'),
-      literal('{'),
-      many(nestedBodyStatement),
-      literal('}')
+      closeParen,
+      nestedBody
     ),
     children => forNode(
       requireValueNode(children[4]),
@@ -6081,15 +5959,11 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     choice(
       sequence(
         g.LogicalNot,
-        literal('('),
+        openParen,
         g.IfGuard,
-        literal(')')
+        closeParen
       ),
-      sequence(
-        literal('('),
-        g.IfGuard,
-        literal(')')
-      ),
+      ifGuardGroup,
       g.GuardValue
     ),
     (children) => {
@@ -6141,17 +6015,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
   const IfCondition = node<GuardNode>(
     'IfCondition',
-    sequence(
-      literal('('),
-      g.IfGuard,
-      literal(')')
-    ),
+    ifGuardGroup,
     children => requireGuardNode(children[1])
   );
   const IfBody = node<Statement[]>(
     'IfBody',
     sequence(
-      literal('{'),
+      openBrace,
 
       /*
        * Selected branches publish declarations and definitions into their
@@ -6160,7 +6030,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
        * remain held until their respective models are available.
        */
       many(nestedBodyStatement),
-      literal('}')
+      closeBrace
     ),
     children => collectBodyStatements(
       children,
@@ -6232,10 +6102,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
 
   /** One simple selector, or a piece that joins one, in a `CompoundSelector`. */
   const compoundItem = choice(
-    parser(
-      { trivia: whitespace },
-      g.AttributeSelector
-    ),
+    spacedAttribute,
     g.PseudoSelector,
     g.InterpolatedParentSuffix,
     g.InterpolatedSimple,
@@ -6301,7 +6168,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'SelectorList',
     oneOrMoreSep(
       g.RelativeSelector,
-      literal(',')
+      comma
     ),
     (children, _fields, span) => withSourceSpan(reduceSelectorList(children), span)
   );
@@ -6311,10 +6178,10 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
       syntaxWord('$apply'),
       g.PseudoSelectorCompound,
       many(sequence(
-        literal(','),
+        comma,
         g.PseudoSelectorCompound
       )),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     children => apply(children.filter(isSelectorTerm))
   );
@@ -6323,12 +6190,9 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     sequence(
       syntaxWord('$extend'),
       g.PseudoSelectorComplex,
-      many(sequence(
-        literal(','),
-        g.PseudoSelectorComplex
-      )),
+      many(commaPseudoComplex),
       optional(syntaxWord('!exact')),
-      optional(literal(';'))
+      optionalSemicolon
     ),
     children => children.filter(isSelectorBranch)
       .map(target => ({ target: selist(target), partial: !children.some(child => isToken(child) && child.value === '!exact') }))
@@ -6341,7 +6205,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
    * `NestedRuleset` so the two differ ONLY in their selector-list rule.
    */
   const rulesetBodyItem = choice(
-    literal(';'),
+    semicolon,
     g.MixinCall,
     g.ValueBlockDeclaration,
     g.VariableDeclaration,
@@ -6361,13 +6225,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.AtRuleBlock,
     g.AtRuleStatement
   );
+  const rulesetBody = sequence(many(rulesetBodyItem), closeBrace);
   const Ruleset = node<Ruleset>(
     'Ruleset',
     sequence(
       g.SelectorList,
-      literal('{'),
-      many(rulesetBodyItem),
-      literal('}')
+      openBrace,
+      rulesetBody
     ),
     (children) => {
       requireExactToken(
@@ -6399,9 +6263,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     'NestedRuleset',
     sequence(
       g.NestedSelectorList,
-      choice(literal('{'), sequence(g.RulePreludeRest, literal('{'))),
-      many(rulesetBodyItem),
-      literal('}')
+      choice(openBrace, sequence(g.RulePreludeRest, openBrace)),
+      rulesetBody
     ),
     (children) => {
       const rest = children[1];
