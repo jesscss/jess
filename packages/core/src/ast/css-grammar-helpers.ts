@@ -429,7 +429,7 @@ export function styleFeature(children: readonly unknown[]): ValueNode {
  * A function-form or parenthesized `<general-enclosed>`: its grammar-owned
  * content is one `Interpolation`; a leading opener makes it a call.
  */
-export function enclosedCall(children: readonly unknown[]): ValueNode {
+export function enclosedCall(children: readonly unknown[], span: AstSourceSpan, state: unknown): ValueNode {
   const content = children.find((child): child is Interpolation => isNodeType(
     child,
     'Interpolation'
@@ -438,12 +438,12 @@ export function enclosedCall(children: readonly unknown[]): ValueNode {
     throw new TypeError('CSS general-enclosed lost its grammar-owned content.');
   }
   const head = children[0];
-  return isTerminalText(head) && tokenText(head) !== '('
+  return generalEnclosedGroup(isTerminalText(head) && tokenText(head) !== '('
     ? funcCall(
         functionOpenName(head),
         [content]
       )
-    : block(content);
+    : block(content), span, state);
 }
 
 /*
