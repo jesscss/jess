@@ -80,6 +80,27 @@ With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 `@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
 which you link from the page yourself. There is no webpack plugin yet.
 
+In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
+page. The page reloads when the edit changes what `set()` does.
+
+### Vue
+
+`<style lang="less">` works in a `.vue` file with `vite-plugin-jess`. A component
+cannot import `set` from its own `<style>`: put `@expose` in a `.less` file, and
+import that file in `<script>`.
+
+### TypeScript
+
+Add the plugin's types to `tsconfig.json`, so that TypeScript knows `set` and
+`vars`:
+
+```json title="tsconfig.json"
+{ "compilerOptions": { "types": ["vite-plugin-jess/client"] } }
+```
+
+With Rollup, use `rollup-plugin-jess/client`. The types are the same for every
+stylesheet, so they do not check the names you pass.
+
 ## `set(values, element?)`
 
 `set()` changes exposed variables on the page. It writes custom properties on an

@@ -56,6 +56,28 @@ Vite (see `vite-plugin-jess`) the module imports its CSS, so Vite injects it in
 dev and bundles it in a build, and a `.module.*` stylesheet goes through Vite's
 CSS Modules. Rollup has no CSS Modules, so there its CSS is not scoped.
 
+Stylesheets that share a base name are emitted under their folders:
+`a/index.less` and `b/index.less` become `a/index.css` and `b/index.css`. The
+`cssFileName` option names them yourself.
+
+## Source maps
+
+Set `output.sourceMap` in the `config` option or in your `styles.config` file.
+Under Rollup each CSS file then has a `.map` file beside it. Under Vite, use
+Vite's `css.devSourcemap` instead.
+
+## TypeScript
+
+Add the plugin's types to `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "types": ["rollup-plugin-jess/client"] } }
+```
+
+They declare the default export, `set` and `vars` for every `.less` and `.jess`
+import. They are the same for every file, so TypeScript does not check that a
+stylesheet exposes a variable, or its name.
+
 ## Exposed variables
 
 A stylesheet that exposes a variable writes each value that reads it as a
@@ -124,6 +146,7 @@ to bundle it. Vite resolves it on its own.
 ## Options
 
 - `config`: passed to the `jess` compiler. See `jess`’s `ConfigOptions`.
+- `cssFileName`: a function from a stylesheet's path to the name of its CSS file.
 - `colorNames`: accept a colour name from `vars()` and `set()` for a variable a
   computed value reads as a colour. Default `false`.
 

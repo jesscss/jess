@@ -515,12 +515,28 @@ or needs JS) to decide what ships in the bundle.
   The stylesheet's module is the virtual id `\0jess:<file>.js`, so no CSS
   plugin claims it.
 - **CSS.** Rollup: emitted as the asset `<name>.css` (`emitCss`,
-  `cssFileName`). Vite: the module imports `<file>.css`, an id beside the
+  `cssFileName`), or, for stylesheets that share a base name, their path below
+  the folder that holds them all. Vite: the module imports `<file>.css`, an id beside the
   stylesheet that no file backs, so Vite injects it in dev and bundles it in a
   build, and `url()`, `@import` and `composes` in it resolve from the
-  stylesheet's directory. The plugin's `handleHotUpdate` adds that id to an
-  edit of the stylesheet. `<file>?inline` is the same CSS as a string. A
+  stylesheet's directory. The plugin's `handleHotUpdate` answers an edit of the
+  stylesheet with that id, which Vite swaps in place. It answers with the
+  stylesheet's module too, which reloads the page, when anything but the CSS in
+  it changed (its importers hold its `set`), and always for a `.module.*`
+  stylesheet, whose class map they hold. `<file>?inline` is the same CSS as a string. A
   `<link>` to a `.less` or `.jess` file is not served in dev.
+- **Vue.** `@vitejs/plugin-vue` asks for each `<style lang="less">` as
+  `App.vue?vue&type=style&index=0&lang.less`. The plugin compiles it in
+  `transform`, before Vite's CSS plugin, under an id Vite reads as CSS
+  (`…&lang.css?.less`), so Vue scopes it and Vite's CSS Modules read it as they
+  do any style. Vue imports a block for its CSS alone, or for its class map, so
+  what a block exposes has no `set`: a component imports a `.less` file for that.
+- **Source maps.** Rollup has none for CSS: with `output.sourceMap` the plugin
+  emits the `.map` its CSS names. Vite has them in dev only
+  (`css.devSourcemap`), where the plugin returns the compile's map to it.
+- **Types.** `vite-plugin-jess/client` and `rollup-plugin-jess/client` declare
+  `*.less` and `*.jess`. A pattern stands for every stylesheet, so keys are
+  `string`.
 - **Resolving the runtime.** The module's `@jesscss/patch-css` and `@jesscss/fns` imports resolve from
   the stylesheet, then from the plugin. Vite resolves bare imports itself; a
   Rollup build needs `@rollup/plugin-node-resolve`.

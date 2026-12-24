@@ -32,6 +32,45 @@ The module's default export is the CSS. `./theme.less?inline` is that CSS as a
 string, with nothing injected. Import a stylesheet from JavaScript: a `<link>`
 to a `.less` or `.jess` file is not served in dev.
 
+## Editing in dev
+
+When you save a stylesheet, its CSS is swapped without reloading the page, and
+values given to `set()` stay. The page reloads when the edit changes what `set()`
+does, such as a new exposed variable or a new starting value. It also reloads for
+a `.module.*` stylesheet and an `?inline` import. A script that already read the
+default export keeps the old CSS string until the page reloads.
+
+## Vue
+
+`<style lang="less">` and `<style lang="jess">` in a `.vue` file work, with
+`scoped`, `module` and `src`. The order of `vue()` and `jess()` does not matter.
+
+A component cannot import `set` from its own `<style>`. Put the `@expose` in a
+`.less` file, and import that file in `<script>`:
+
+```vue
+<script setup>
+import { set } from './theme.less';
+</script>
+```
+
+## Source maps
+
+Set Vite's `css.devSourcemap` to get CSS source maps in dev. Vite has no CSS
+source maps in a build.
+
+## TypeScript
+
+Add the plugin's types to `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "types": ["vite-plugin-jess/client"] } }
+```
+
+They include `vite/client`, and declare the default export, `set` and `vars` for
+every `.less` and `.jess` import. They are the same for every file, so TypeScript
+does not check that a stylesheet exposes a variable, or its name.
+
 ## CSS Modules
 
 A `.module.less` (or `.module.jess`) stylesheet goes through Vite's CSS

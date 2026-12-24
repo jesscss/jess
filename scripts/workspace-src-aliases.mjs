@@ -19,6 +19,7 @@ import { resolve } from 'node:path';
  * stale lib module (and its lib copy of `@jesscss/core`, so `instanceof` across
  * the boundary is false). An export whose target is not `./lib/<file>.js`, or
  * whose `src/<file>.ts` does not exist, THROWS rather than falling back to lib.
+ * A declaration-only export (`rollup-plugin-jess/client`) has nothing to run.
  * The parsers' `grammar/interpreter/*` exports are the one twinless kind (the
  * interpreter build of `src/grammar/<variant>.ts`), so they stay on lib.
  *
@@ -68,7 +69,7 @@ export function workspaceSrcAliases(root) {
         return;
       }
       for (const [key, target] of Object.entries(pkg.exports ?? {})) {
-        if (key.endsWith('.json')) {
+        if (key.endsWith('.json') || (typeof target === 'object' && Object.keys(target).join() === 'types')) {
           continue;
         }
         const entry = typeof target === 'string' ? target : target.import;
