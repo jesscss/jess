@@ -21,20 +21,20 @@ const CALL = /^(?:rgb|hsl)a?\((?:\s*[-+]?[\d.]+(?:%|deg)?\s*(?:[,/\s]|\)$)){3,4}
 /** Whether a page reads the colour `text` calls. */
 export const isColorCall = (text: string): boolean => CALL.test(text);
 
-/** The colour of an {@link isColorCall}, spelled `src`. */
-export function readColorCall(src: string): Color {
-  const rgb = /^r/i.test(src);
-  const [a = 0, b = 0, c = 0, alpha = 1] = (src.match(/[-+.\d]+%?/g) ?? []).map((text, i) => {
+/** The colour of an {@link isColorCall}, spelled `call`. */
+export function readColorCall(call: string): Color {
+  const rgb = /^r/i.test(call);
+  const [a = 0, b = 0, c = 0, alpha = 1] = (call.match(/[-+.\d]+%?/g) ?? []).map((text, i) => {
     const number = parseFloat(text);
     const percent = text.endsWith('%');
     return i < 3 && rgb ? percent ? number * 255 / 100 : number : percent || (i % 3 > 0) ? number / 100 : number;
   });
   const hsl = [((a % 360) + 360) % 360, clamp(b, 1), clamp(c, 1)] as const;
   const color: Mutable<Color> = rgb
-    ? new ColorValueNode([clamp(a, 255), clamp(b, 255), clamp(c, 255)], clamp(alpha, 1), RGB, src)
-    : new HslColorValueNode(hslToRgb(...hsl), clamp(alpha, 1), hsl, HSL, src);
-  color.src = src;
-  if (!src.includes(',')) {
+    ? new ColorValueNode([clamp(a, 255), clamp(b, 255), clamp(c, 255)], clamp(alpha, 1), RGB, call)
+    : new HslColorValueNode(hslToRgb(...hsl), clamp(alpha, 1), hsl, HSL, call);
+  color.src = call;
+  if (!call.includes(',')) {
     color.modernSyntax = true;
   }
   return color;

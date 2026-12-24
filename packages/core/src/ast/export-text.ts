@@ -55,9 +55,9 @@ export function exportText<F, T>(e: ExportLane<F>, node: object, template: T, { 
     /* `url(@x)` splices no template: its one value is the last read. */
     const { content, made } = text.made.length > 0 || url !== true || inputs.length === 0
       ? text
-      : { content: css.slice(4, -1), made: [{ part: inputs.at(-1)!.recipe, text: css.slice(4, -1) }] };
+      : lastRead(inputs.at(-1)!);
     const inner = quote === undefined ? content : quotedBytes(content, quote);
-    if (made.map(piece => piece.text).join('') !== content || inputs.length === 0 || !inputs.every(input => made.some(({ part }) => holds(part, input, inputs)))) {
+    if (made.map(piece => piece.text).join('') !== content || inputs.length === 0 || !holdsEach(inputs, made)) {
       exportNotWritten(node, `@${name}`, name, e, UNFOLLOWED);
     }
     if (css !== (url === true ? `url(${inner})` : inner)) {
@@ -108,11 +108,18 @@ const isString = (v: ValueGroup): boolean => {
   return !isValueGroupArray(value) && value.type === 'Quoted';
 };
 
-/** Whether a piece is `input`, or the value it stands for: an export of an export is read as both. */
-const holds = (part: TextPart, input: ExportInput, inputs: readonly ExportInput[]): boolean => {
-  const recipe = typeof part === 'string' ? undefined : 'unquote' in part ? part.unquote : part;
-  return recipe !== undefined && inputs.some(each => each.recipe === recipe && each.value === input.value);
-};
+/** Whether the value of each input is a piece's: an export of an export is read as both, with one value. */
+function holdsEach(inputs: readonly ExportInput[], made: readonly Piece[]): boolean {
+  const recipes = new Set(made.map(({ part }) => typeof part === 'string' ? undefined : 'unquote' in part ? part.unquote : part));
+  const held = new Set(inputs.filter(input => recipes.has(input.recipe)).map(input => input.value));
+  return inputs.every(input => held.has(input.value));
+}
+
+/** The text of `url(@x)`: the value read. */
+function lastRead({ recipe, value }: ExportInput): { content: string; made: Piece[] } {
+  const content = emitValue(value);
+  return { content, made: [{ part: recipe, text: content }] };
+}
 
 /** The pieces of one spliced value: what it reads, each item of a list that reads one, or the text it is. */
 function pieceOf(value: EvalValue, unquote: boolean, inputs: readonly ExportInput[], splice: (value: EvalValue) => string): Piece[] {
@@ -127,7 +134,7 @@ function pieceOf(value: EvalValue, unquote: boolean, inputs: readonly ExportInpu
   }
   const items = isValueGroupArray(value) ? value : value.type === 'List' ? value.value : [];
   const pieces = items.map(item => pieceOf(item, false, inputs, splice));
-  if (!pieces.flat().some(({ part }) => typeof part !== 'string')) {
+  if (!pieces.some(each => each.some(({ part }) => typeof part !== 'string'))) {
     return [{ part: text, text }];
   }
   const glue = isValueGroupArray(value) || value.type !== 'List' ? ' ' : sepGlue(value.sep);

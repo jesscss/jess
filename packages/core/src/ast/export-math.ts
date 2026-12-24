@@ -48,8 +48,10 @@ export function exportMath<F, V extends ValueGroup>(e: ExportLane<F>, reads: Mat
   return combineAll(operands, (values) => {
     const result = compute(values);
     const { name, run } = RUNTIME_MATH.get(op)!;
-    const args = values.map((value): ExportArg => inputs.filter(each => each.value === lone(value)).at(-1)?.recipe ?? emitValue(value));
-    if (inputs.length === 0 || !inputs.every(each => values.some(value => lone(value) === each.value)) || !isRunBy(run, values, result)) {
+    const read = new Map(inputs.map((input): [ValueGroup, ExportInput] => [input.value, input]));
+    const args = values.map((value): ExportArg => read.get(lone(value))?.recipe ?? emitValue(value));
+    values.forEach(value => read.delete(lone(value)));
+    if (inputs.length === 0 || read.size > 0 || !isRunBy(run, values, result)) {
       outer.push(...inputs);
       return result;
     }
