@@ -123,6 +123,25 @@ describe('Less path resolution', () => {
     expect(css).toContain('.from-adjacent-file { color: green; }');
   });
 
+  /* `optional`: "continue compiling when file is not found" (docs, features/imports.md). */
+  it.each([
+    ['at the root', '@import (inline, optional) "missing.css";\n.a { b: c; }'],
+    ['before an extend', '@import (optional, inline) "missing.css";\n.a { b: c; }\n.d:extend(.x) { }'],
+    ['in a rule', '.a { @import (inline, optional) "missing.css"; b: c; }'],
+    ['in a mixin', '.m() { @import (inline, optional) "missing.css"; }\n.a { b: c; .m(); }']
+  ])('skips a missing (inline, optional) import %s', async (_where, source) => {
+    const compiler = new Compiler({ compile: { plugins: [lessPlugin()], searchPaths: [tempDir] } });
+    const entry = path.join(tempDir, 'entry.less');
+    fs.writeFileSync(entry, source);
+    const { css, errors } = await compiler.renderToResult(entry, {});
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  b: c;\n}\n');
+
+    fs.writeFileSync(entry, source.replace(/\((?:inline, optional|optional, inline)\)/, '(inline)'));
+    const required = await compiler.renderToResult(entry, {});
+    expect(required.errors.map(error => error.code)).toEqual(['import/not-found']);
+  });
+
   it('keeps that nested inline-import base while extend planning preloads imports', async () => {
     const nestedDir = path.join(tempDir, 'nested');
     fs.mkdirSync(nestedDir);

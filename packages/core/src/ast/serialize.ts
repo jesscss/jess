@@ -210,7 +210,7 @@ import {
 } from './value-eval.js';
 import type { Fn, FnCtx, FnIo } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
 import { defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
-import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, serialForEach } from '@jesscss/awaitable-pipe';
+import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
@@ -218,7 +218,7 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { consuming, decidedByPage, exportIf } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
@@ -292,7 +292,7 @@ import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
 import { rerouteForPlacedPlugins } from '../plugin-reroute.js';
 import { Deprecation } from '../deprecation.js';
-import { ERR, WARN, toDiagnostic } from '../error/diagnostics.js';
+import { ERR, WARN } from '../error/diagnostics.js';
 import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
@@ -304,10 +304,6 @@ import type { Trivia, TriviaMap } from '../types/index.js';
 const { rulesetMixin, syntheticCall, withArgs, withSpan } = serializerNodes;
 
 /* ---------------------------------------------------- MaybePromise glue */
-
-function observeRejectedThenable(value: Promise<unknown>): void {
-  void value.then(undefined, () => undefined);
-}
 
 /**
  * Narrow the recursive readonly-array arm shared by authored values and mixin
@@ -702,26 +698,35 @@ function importsOnce(options: string | null): boolean {
  * `importDocument` option remains a narrow context-free test seam.
  */
 function importThroughContext(context: Context): NonNullable<SerializeOptions['importDocument']> {
-  const importError = (request: ImportDocumentRequest, error: unknown): never => {
+  const importFailed = ({ node, specifier, options }: ImportDocumentRequest, error: unknown): ImportDocument => {
+    /*
+     * `(optional)` suppresses ONLY the missing-file diagnostic, and the import
+     * then contributes nothing at all — no rules, no text and no CSS terminal. A
+     * file that exists but fails to parse still raises: `optional` means "may be
+     * absent", not "may be broken".
+     */
+    if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {
+      return { document: null };
+    }
     if (error instanceof JessError && error.code !== 'import/not-found') {
       throw error;
     }
-    const location = callSiteLocation(request.node, { context });
-    if (error instanceof JessError && error.code === 'import/not-found') {
+    const location = callSiteLocation(node, { context });
+    if (error instanceof JessError) {
       throw ERR.importNotFound({
-        node: request.node,
+        node,
         ...location,
         meta: {
-          specifier: request.specifier,
+          specifier,
           from: location.ctx.file?.path ?? process.cwd()
         }
       });
     }
     throw ERR.importLoadFailed({
-      node: request.node,
+      node,
       ...location,
       meta: {
-        specifier: request.specifier,
+        specifier,
         reason: error instanceof Error ? error.message : String(error)
       }
     });
@@ -733,7 +738,7 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
         const file = await context.readInlineImport(specifier);
         return { inline: file.source, file };
       } catch (error) {
-        importError(request, error);
+        return importFailed(request, error);
       }
     }
 
@@ -754,16 +759,7 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
         ? { type: 'less', mustLoad: true }
         : { mustLoad: dashImport || importOptionWords(node.options).includes('reference') || node.mode === 'compose' });
     } catch (error) {
-      /*
-       * `(optional)` suppresses ONLY the missing-file diagnostic, and the import
-       * then contributes nothing at all — no rules and no CSS terminal. A file
-       * that exists but fails to parse still raises: `optional` means "may be
-       * absent", not "may be broken".
-       */
-      if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {
-        return { document: null };
-      }
-      importError(request, error);
+      return importFailed(request, error);
     }
 
     /*
@@ -2329,7 +2325,7 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   }
   const built = orderedMixinsForStatements(st, f, e);
   if (isThenable(built)) {
-    observeRejectedThenable(built);
+    void observed(built);
     throw ERR.asyncInSyncPosition({
       node: f.statements?.[0] ?? {},
       meta: { where: 'mixin-index build (an interpolated selector used as a mixin key)' }
@@ -4957,7 +4953,7 @@ function withUnitErrors<T>(node: object, e: Lane, run: () => MaybePromise<T>): M
   try {
     const result = run();
     return isThenable(result)
-      ? result.then(value => value, error => throwUnitArithmetic(error, node, e))
+      ? observed(result.then(undefined, error => throwUnitArithmetic(error, node, e)))
       : result;
   } catch (error) {
     throwUnitArithmetic(error, node, e);
@@ -5582,7 +5578,7 @@ function lookupBinding(node: Lookup, frame: Frame | null, e: Lane): { value: Bin
   if (node.kind === 'var') {
     const name = lookupName(node, frame, e);
     if (isThenable(name)) {
-      observeRejectedThenable(name);
+      void observed(name);
       return undefined;
     }
     return resolveVarRef(frame, name, node.scope, e, READS_EXPORT);
@@ -6494,7 +6490,7 @@ function evalCollectionEntries(
         if (!isValueSlotArray(item.value) && item.value.type === 'Collection') {
           const spreadEntries = evalCollectionEntries(item.value, frame, e, projectMixinValues);
           if (isThenable(spreadEntries)) {
-            return spreadEntries.then((resolved) => {
+            return mapMaybe(spreadEntries, (resolved) => {
               for (const entry of resolved.items) {
                 entries.set(entry.key, entry);
               }
@@ -6508,7 +6504,7 @@ function evalCollectionEntries(
         }
         const spread = evalTypedSlot(item.value, frame, e, projectMixinValues);
         if (isThenable(spread)) {
-          return spread.then((resolved) => {
+          return mapMaybe(spread, (resolved) => {
             addSpread(resolved);
             return run(index + 1);
           });
@@ -6541,7 +6537,7 @@ function evalCollectionEntries(
         key = makeKeyword(item.name);
       }
       if (isThenable(key)) {
-        return key.then((resolvedKey) => {
+        return mapMaybe(key, (resolvedKey) => {
           const value = isMixinCallValue(valueSlot)
             ? force(literal(''))
             : projectMixinValues && node.type === 'AnonymousMixin'
@@ -6561,7 +6557,7 @@ function evalCollectionEntries(
           ? evalCollection(valueSlot, frame, e, true)
           : evalArgument(valueSlot, frame, e, ARG_NONE, projectMixinValues);
       if (isThenable(value)) {
-        return value.then((resolvedValue) => {
+        return mapMaybe(value, (resolvedValue) => {
           addEntry(important, key, resolvedValue);
           return run(index + 1);
         });
@@ -7134,7 +7130,7 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
     return memoPureDeclMap(base, frame, e, () => {
       const resolved = evalCollection(base, frame, e, true);
       if (isThenable(resolved)) {
-        observeRejectedThenable(resolved);
+        void observed(resolved);
         throw ERR.asyncInSyncPosition({
           node: base,
           ...callSiteLocation(base, e.s),
@@ -7642,7 +7638,7 @@ function resolveReferenceResult(
         /* A computed key is read where the lookup is written, as `[@@k]`'s name is: `.jess` `[$k]` is a variable key, like JS (owner 2026-11-27). */
         const evaluatedKey = evalTypedSlot(step.name, frame ?? valueFrame, e, true);
         if (isThenable(evaluatedKey)) {
-          observeRejectedThenable(evaluatedKey);
+          void observed(evaluatedKey);
           throw ERR.asyncInSyncPosition({
             node: step.name,
             ...callSiteLocation(step.name, e.s),
@@ -9005,7 +9001,7 @@ function pluginVariableHit(name: string, frame: Frame | null, e: Lane): PluginVa
     return null;
   }
   if (isThenable(resolved)) {
-    observeRejectedThenable(resolved);
+    void observed(resolved);
     return null;
   }
   return { value: resolved, important: false };
@@ -9036,7 +9032,7 @@ function pluginFnContext(
       }
       const result = e.ev.call(name, makeList([...args], ','), e.modes, null, e.s.io);
       if (isThenable(result)) {
-        observeRejectedThenable(result);
+        void observed(result);
         return undefined;
       }
       return result;
@@ -9226,9 +9222,6 @@ function evalCall(
               ? dispatchCall(node, frame, e, ev, undefined, 'local')
               : withSourceOwner(e, sourceOwner, () => pluginCallFailure(node, error, frame, e))))
           : result;
-        if (isThenable(settled)) {
-          observeRejectedThenable(settled);
-        }
         return mapMaybe(settled, value => value === undefined
           ? evalCall(node, frame, deriveLane(e, 'noPluginHost'), demanded)
           : value);
@@ -9346,10 +9339,10 @@ function dispatchCall(
         ? { args: ordered === vals ? args : (node.modern ? vals : makeList(vals, ',')), keywords }
         : undefined, keywords);
       if (isThenable(result)) {
-        return result.then((value) => {
+        return observed(result.then((value) => {
           warnConsumedKept(vals, value, node, e);
           return value;
-        }, error => invalidFunctionCall(node, error, e));
+        }, error => invalidFunctionCall(node, error, e)));
       }
       warnConsumedKept(vals, result, node, e);
       return result;
@@ -9595,10 +9588,12 @@ function writtenBlockBody(
  * built-in that merely declines an argument shape, and it must never be
  * swallowed into a verbatim re-emission with nothing said.
  *
-   * In fail-fast mode it aborts with the function name, the underlying throw,
-   * and the call site. Under `breakOnError: false`, `functionMode: 'error'`
-   * records the same diagnostic as a collected error and preserves the call so
-   * "keep compiling" never means "say nothing".
+ * With `breakOnError` (the default) it aborts with the function name, the
+ * underlying throw and the call site. A caller that collects errors instead
+ * (`breakOnError: false`) keeps the call as written, with the same diagnostic
+ * recorded: as an error for a result that is no value, a tree feature that is
+ * not supported or any other compiler error, and under `functionMode: 'error'`;
+ * else as a warning. "Keep compiling" never means "say nothing".
  */
 function pluginCallFailure(
   node: FunctionCall,
@@ -9606,39 +9601,20 @@ function pluginCallFailure(
   frame: Frame | null,
   e: Lane
 ): MaybePromise<EvalValue> {
-  if (error instanceof JessError) {
-    throw error.attributeTo(callSiteLocation(node, e.s));
-  }
   const reason = error instanceof Error ? error.message : String(error);
   const stack = error instanceof Error && typeof error.stack === 'string' ? error.stack : undefined;
-
-  /*
-   * `breakOnError` is the render-level "stop at the first real problem" switch,
-   * and a plugin fault IS a real problem: it aborts unless the caller explicitly
-   * opted into collecting failures instead (`breakOnError: false`).
-   */
+  const at = callSiteLocation(node, e.s);
+  const failure = error instanceof JessError
+    ? error.attributeTo(at)
+    : ERR.pluginFunctionThrew({ node, ...at, ...(stack === undefined ? {} : { note: stack }), meta: { name: node.name, reason } });
   if (e.s.context?.opts.breakOnError !== false) {
-    throw ERR.pluginFunctionThrew({
-      node,
-      ...callSiteLocation(node, e.s),
-      ...(stack === undefined ? {} : { note: stack }),
-      meta: { name: node.name, reason }
-    });
+    throw failure;
   }
-  if (e.modes.functionMode === 'error') {
-    const diagnostic = ERR.pluginFunctionThrew({
-      node,
-      ...callSiteLocation(node, e.s),
-      ...(stack === undefined ? {} : { note: stack }),
-      meta: { name: node.name, reason }
-    });
-    e.s.context.errors.push(toDiagnostic(diagnostic));
-    return preserveCall(node, frame, e);
+  if (error instanceof JessError || e.modes.functionMode === 'error') {
+    e.s.context.recordError(failure);
+  } else {
+    e.s.context.warnAtNode('plugin/function-threw', 'plugin', node, { name: node.name, reason }, stack === undefined ? undefined : { note: stack });
   }
-  e.s.context?.warnAtNode('plugin/function-threw', 'plugin', node, {
-    name: node.name,
-    reason
-  }, stack === undefined ? undefined : { note: stack });
   return preserveCall(node, frame, e);
 }
 
@@ -9822,7 +9798,7 @@ const selectorBranches = (items: readonly ValueGroup[], unquote: boolean): strin
  */
 function interpSelectorPart(part: InterpRef, frame: Frame | null, e: Lane, place: SelectorPlace): MaybePromise<string[] | string> {
   const value = interpRefValue(part, frame, e, ARG_SELECTOR);
-  return isThenable(value) ? value.then(v => selectorPart(v, part.unquote, place)) : selectorPart(value, part.unquote, place);
+  return isThenable(value) ? observed(value.then(v => selectorPart(v, part.unquote, place))) : selectorPart(value, part.unquote, place);
 }
 
 /** [selector-capture] What a value spliced at `place` is: a comma list, or one selector of a selector value ({@link isSelectorItem}), placed as {@link placeSelectorList} says, any other value its bytes. */
@@ -9919,7 +9895,7 @@ function resolveSimpleTexts(sim: SimpleToken, frame: Frame | null, e: Lane, befo
       }
       const piece = interpSelectorPart(part, entryFrame, e, selectorPlace(interp.parts, i, before, next !== undefined, continuesAfter(interp.parts[i + 1], next)));
       if (isThenable(piece)) {
-        return piece.then(value => step(i + 1, splice(out, value)));
+        return mapMaybe(piece, value => step(i + 1, splice(out, value)));
       }
       out = splice(out, piece);
     }
@@ -9989,7 +9965,7 @@ function interpTokenSpelling(token: SimpleToken): string {
 /** `value`, read where a selector interpolation cannot be awaited: an awaitable one is {@link AsyncSelectorInterp} at `sim`. */
 function settledSelectorSync<T>(value: MaybePromise<T>, sim: SimpleToken): T {
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    void observed(value);
     throw new AsyncSelectorInterp(sim);
   }
   return value;
@@ -10042,7 +10018,7 @@ function resolveSelectorBranch(c: SelectorBranch, frame: Frame | null, e: Lane, 
 function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: Lane): string {
   const value = mapMaybe(resolveSelectorBranch(c, frame, e), oneText);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: c,
       ...callSiteLocation(c, e.s),
@@ -10723,7 +10699,7 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
   }
   const text = mapMaybe(resolveSimpleTexts(sim, frame, e), oneText);
   if (isThenable(text)) {
-    observeRejectedThenable(text);
+    void observed(text);
     return PSEUDO_LAST;
   }
   return isPseudoElementName(text) ? PSEUDO_LAST : PSEUDO_NONE;
@@ -10739,7 +10715,7 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
  */
 function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: Lane): number {
   const text = namesText(parts, (ref: InterpRef) => interpRefValue(ref, frame, e, ARG_SELECTOR), (value, ref) => isThenable(value)
-    ? (observeRejectedThenable(value), null)
+    ? (observed(value), null)
     : parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value)) ? undefined : interpRefBytes(value, ref.unquote));
   return text === undefined ? PSEUDO_CAPTURE : text === null ? PSEUDO_TEXT : pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
 }
@@ -10747,7 +10723,7 @@ function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = compose(parents, child, frame, e);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: child,
       ...callSiteLocation(child, e.s),
@@ -10868,7 +10844,7 @@ function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybeProm
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = ownStrings(list, frame, e);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: list,
       ...callSiteLocation(list, e.s),
@@ -11352,7 +11328,7 @@ function put(e: Emit, s: string): void {
  * the reserved chunk therefore maps the settled bytes like any written chunk.
  */
 function putPending(e: Emit, bytes: MaybePromise<string>): void {
-  e.pending.push({ i: e.chunks.length, p: Promise.resolve(bytes) });
+  e.pending.push({ i: e.chunks.length, p: observed(Promise.resolve(bytes)) });
   e.chunks.push('');
 }
 
@@ -14977,7 +14953,7 @@ function emitDocumentStatements(
  */
 function settled<T>(value: MaybePromise<T>, where: string, node: object, e: Lane): T {
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({ node, ...callSiteLocation(node, e.s), meta: { where } });
   }
   return value;
@@ -17896,7 +17872,8 @@ function finishDefaultMixinValues(
  * literal keeps the caller frame, its closure bound by `bindDetached`.
  */
 /**
- * What an expanded mixin body gives its caller's frame. [scope-leak] Its own `@x:`
+ * What an expanded mixin body gives its caller's frame, when its document lets
+ * it ({@link leaksToCaller}). [scope-leak] Its own `@x:`
  * declarations unlock into the caller scope (visible to later siblings; R9). This
  * runs outside Context's source scope: only the shared source body owns that
  * scope; the lexical caller owns its published facts. [ruleset-unlock] A ruleset
@@ -17908,27 +17885,24 @@ function finishDefaultMixinValues(
  * MixinDefs and paren-less rulesets, interleaved) rather than re-scanning the body.
  */
 function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
-  leakBodyVars(frame, def.rules, callFrame);
-  publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
-  if (def.ruleMixin !== true) {
-    publishExplicitRulesets(frame, def.rules, callFrame, e);
+  if (leaksToCaller(callFrame.sourceOwner, e)) {
+    leakBodyVars(frame, def.rules, callFrame);
+    publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
+    if (def.ruleMixin !== true) {
+      publishExplicitRulesets(frame, def.rules, callFrame, e);
+    }
   }
 }
 
 function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame): void {
   for (const s of rules) {
-    if (s.type !== 'VariableDeclaration') {
-      continue;
-    }
-    const v = s.value;
-
     /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
-    if (isMixinCallValue(v)) {
+    if (s.type !== 'VariableDeclaration' || isMixinCallValue(s.value)) {
       continue;
     }
     const leak: LeakedBinding = {
-      value: v,
-      frame: !isValueSlotArray(v) && (isValueBlock(v) || isTypedLiteral(v)) ? callerFrame : callFrame
+      value: s.value,
+      frame: !isValueSlotArray(s.value) && (isValueBlock(s.value) || isTypedLiteral(s.value)) ? callerFrame : callFrame
     };
     const map = (activationOf(callerFrame).leaked ??= new Map());
     leakedWrite();
@@ -18005,11 +17979,10 @@ function publishExplicitRulesets(frame: Frame, rules: Statement[], callFrame: Fr
      * the existing source facts; `flatten` reuses this exact frame when it later
      * emits the rule. This is not a copied Ruleset or a second walk.
      */
-    let placement = callFrame.rulePlacements?.get(statement);
-    if (placement?.parent !== callFrame) {
-      /* The rule sits in the called body, so it is that body's document's source. */
-      placement = activateRuleFrame(statement, callFrame, e, callFrame.sourceOwner ?? null);
-    }
+    const placed = callFrame.rulePlacements?.get(statement);
+
+    /* The rule sits in the called body, so it is that body's document's source. */
+    const placement = placed?.parent === callFrame ? placed : activateRuleFrame(statement, callFrame, e, callFrame.sourceOwner ?? null);
     (activationOf(frame).publishedRules ??= []).push({ rule: statement, frame: placement });
     addPathHeads(frame.pathHeads, statement, placement.parent ?? frame);
   }
@@ -18057,16 +18030,16 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
 
 /** Build the overlay frame for a detached-ruleset call (definition scope has
  * priority; caller scope is the fallback). Publishes the ruleset's mixin defs
- * into the CALLER frame (Less scope unlocking). Returns null if the variable is
- * not bound to (or does not conditionally produce) a detached ruleset. */
+ * into the CALLER frame (Less scope unlocking) when its document lets it
+ * ({@link leaksToCaller}). */
 function referenceCallFrame(
   dr: ValueBlock,
   frame: Frame,
-  definitionFrame: Frame | null = frame,
-  sourceOwner: object | null = null,
-  bindings: Map<string, CallValue> | null = null,
-  extendPlacement: object | undefined = undefined
-): { dr: ValueBlock; callFrame: Frame } {
+  definitionFrame: Frame | null,
+  sourceOwner: object | null | undefined,
+  bindings: Map<string, CallValue> | null,
+  e: Emit
+): Frame {
   /*
    * A value-block node is canonical and can be passed through several loop
    * activations. Its lexical home is therefore the FRAME that resolved THIS call,
@@ -18084,10 +18057,12 @@ function referenceCallFrame(
   callFrame.sourceOwner = sourceOwner;
 
   /* [extend/dynamic] each call places its body's rules apart (Frame.extendPlacement) */
-  callFrame.extendPlacement = extendPlacement;
+  callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
   callFrame.importScope = importScopeOf(frame);
-  publishMixins(frame, own); // unlocking: caller sees the ruleset's mixins
-  return { dr, callFrame };
+  if (leaksToCaller(sourceOwner, e)) {
+    publishMixins(frame, own); // unlocking: caller sees the ruleset's mixins
+  }
+  return callFrame;
 }
 
 /** Expand a detached-ruleset call (`@ruleset();`) — splice its body through
@@ -18157,17 +18132,10 @@ function expandReferenceCall(
   const binding = detachedBinding(resolved.frame ?? frame, dr);
   const definitionFrame = binding?.lexicalFrame ?? resolved.frame;
   const splice = (bindings: Map<string, CallValue> | null): MaybePromise<void> => {
-    const r = referenceCallFrame(
-      dr,
-      frame,
-      definitionFrame,
-      binding?.sourceOwner ?? resolved.sourceOwner,
-      bindings,
-      e.dynamicExtend === null ? undefined : {}
-    );
-    const drBody = valueBlockBody(r.dr);
-    if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
+    const callFrame = referenceCallFrame(dr, frame, definitionFrame, binding?.sourceOwner ?? resolved.sourceOwner, bindings, e);
+    const drBody = valueBlockBody(dr);
+    if (e.dynamicExtend !== null && dr.type === 'AnonymousMixin' && dr.extendInstructions !== undefined) {
+      recordBodyExtends(e.dynamicExtend, dr.extendInstructions, callFrame, e);
     }
 
     /*
@@ -18177,10 +18145,10 @@ function expandReferenceCall(
      * block bound in an imported document reads that document's trivia.
      */
     const executeBody = () => {
-      const bodyTrivia = drBody.length === 0 ? undefined : bodyTriviaReplay(r.dr, e);
+      const bodyTrivia = drBody.length === 0 ? undefined : bodyTriviaReplay(dr, e);
       const walked = mapMaybe(
-        activateBodyDependencies(drBody, r.callFrame, e),
-        () => walkBody(drBody, r.callFrame, splicePlacement(at, inline, bodyTrivia, at.applyExpansion, resolved.call ?? at.within), e)
+        activateBodyDependencies(drBody, callFrame, e),
+        () => walkBody(drBody, callFrame, splicePlacement(at, inline, bodyTrivia, at.applyExpansion, resolved.call ?? at.within), e)
       );
       if (bodyTrivia === undefined) {
         return walked;
@@ -18189,7 +18157,7 @@ function expandReferenceCall(
         closeBodyTrivia(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
       });
     };
-    return withSourceOwner(e, r.callFrame.sourceOwner, executeBody);
+    return withSourceOwner(e, callFrame.sourceOwner, executeBody);
   };
 
   /*
@@ -18546,15 +18514,7 @@ function forRangeItems(node: Range, frame: Frame | null, e: Emit): ForItem[] {
   const end = evalTyped(node.end, frame, e);
   const step = node.step === null ? null : evalTyped(node.step, frame, e);
   if (isThenable(start) || isThenable(end) || isThenable(step)) {
-    if (isThenable(start)) {
-      observeRejectedThenable(start);
-    }
-    if (isThenable(end)) {
-      observeRejectedThenable(end);
-    }
-    if (isThenable(step)) {
-      observeRejectedThenable(step);
-    }
+    void combineAll<unknown, void>([start, end, step], () => undefined);
     throw ERR.asyncInSyncPosition({
       node,
       ...callSiteLocation(node, e.s),
@@ -21611,11 +21571,16 @@ function evalStatementCall(node: FunctionCall, frame: Frame, e: Emit): MaybeProm
     : evalTyped(node, frame, e), (value) => {
     const legal = !isValueGroupArray(value) && STATEMENT_RESULT_POSITIONS[value.type][position];
     if (!legal) {
-      throw ERR.invalidStatement({
+      const failure = ERR.invalidStatement({
         node,
         ...callSiteLocation(node, e.s),
         meta: { what: `The result of "${node.name}()", ${isValueGroupArray(value) ? 'a value list' : `a ${value.type === 'FunctionCall' ? 'Keyword' : value.type}`} \`${emitValue(value)}\`,` }
       });
+
+      /* A call that failed is written as authored, and its own error says why ({@link pluginCallFailure}). */
+      if (e.s.context?.hasErrorAt(failure) !== true) {
+        throw failure;
+      }
     }
     return value;
   });
@@ -21981,7 +21946,7 @@ function concatPreludeParts(parts: Array<MaybePromise<SupportsPreludePart[]>>): 
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index]!;
     if (isThenable(part)) {
-      return Promise.all(parts.slice(index)).then(rest => [...out, ...rest.flat()]);
+      return combineAll(parts.slice(index), rest => [...out, ...rest.flat()]);
     }
     out.push(...part);
   }

@@ -79,12 +79,12 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | **Source maps** | | | | |
 | Mapping positions; inline, URL, rootpath, include-source, API forms | `usage/sourcemaps.md`, DD:237 | trace-mapping on nested, compressed, imported, mixin, banner | WORKS | |
 | `lessc --source-map` into another folder | LO:432 "path from the sourcemap output file to the base directory" | `lessc --source-map src/main.less dist/main.css` | WRONG | `sources` is `main.less`, should be `../src/main.less`; dev tools cannot find the file |
-| `--source-map-basepath=` relative | LO:446 `less-files/` | `--source-map-basepath=src` | WRONG | Nothing stripped; full machine paths are written |
+| `--source-map-basepath=` relative | LO:446 `less-files/` | `--source-map-basepath=src` | WORKS | Read from the working directory; a source outside it is a `../` path (`packages/jess/test/sourcemap.test.ts`) |
 | `sourceMap.outputFilename` | LO:418 | API | PARTIAL | Ignored; the real key is `sourceMapFilename` |
 | **Plugins** | | | | |
 | `@plugin` function plugins | DD:449 owner | Deno, scope, npm names, options, modern mode | WORKS | |
 | `tree.Expression` returned from an `@plugin` function | DD:449 | list of two dimensions | WORKS | Prints `1px 2px`; a comma list and nested lists too, and a plain JavaScript array is a comma list (`packages/jess/test/less/plugin-values.test.ts`) |
-| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | The same tree nodes, factories and conversions as `@plugin`. Still missing here: `this.context` (variables, built-in functions, `!important`) and `less.logger`. Missing in both: built-in functions read with `functionRegistry.get` during `install()`, `tree.X.prototype.type`, `Color.toHSL`. A plugin that uses one of these can fail |
+| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | The same tree nodes, factories, conversions, `this.context` and `less.logger` as `@plugin` (`packages/jess/test/less/plugin-values.test.ts` runs both ways). Missing in both: built-in functions read with `functionRegistry.get` during `install()`, `tree.X.prototype.type`, `Color.toHSL`. A plugin that uses one of these can fail |
 | Visitor, pre/post-processor, file-manager plugins | DD:449 owner: "Visitors: never" | real clean-css, autoprefix, npm-import, glob plugins | REMOVED | Clear message naming the replacement |
 | `@use` of `.mjs`, `.ts`, `.json` | `features/use.md` | each | WORKS | |
 | `@use` of a CommonJS file exporting functions | none | `module.exports = {tw(){}}` | QUESTION | `internal/unknown … not a supported stylesheet value` at 1:1 |

@@ -19,7 +19,7 @@
  * `iscolor(@a)`) reach the evaluator.
  */
 
-import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
+import { combineAll, isThenable, mapMaybe, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { IfValueBranch, ValueSlot } from './nodes.js';
 import { type EvalModes, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { makeList } from './value-factory.js';
@@ -115,11 +115,11 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
       const decided = node.g !== 'and';
       const l = evalGuard(node.left, deps, inner);
       const rest = (a: boolean): MaybePromise<boolean> => a === decided ? decided : evalGuard(node.right, deps, inner);
-      return isThenable(l) ? l.then(rest) : rest(l);
+      return mapMaybe(l, rest);
     }
     case 'not': {
       const negated = evalGuard(node.inner, deps, inner);
-      return isThenable(negated) ? negated.then(value => !value) : !negated;
+      return mapMaybe(negated, value => !value);
     }
     case 'truth': {
       /*
@@ -128,7 +128,7 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
        * The dialects do not arrive here: they lower to comparisons (§4.4.2).
        */
       const value = deps.resolveTyped(node.value, group || undefined);
-      return isThenable(value) ? value.then(isTruthy) : isTruthy(value);
+      return mapMaybe(value, isTruthy);
     }
     case 'cmp':
     case 'match': {
@@ -161,7 +161,7 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
         !holdsKeptOperation(a) && !holdsKeptOperation(b)
         && (node.g === 'match' ? ev.compareMatch(node.op, a, b, deps.modes) : ev.compare(node.op, a, b, deps.modes));
       return isThenable(left) || isThenable(right)
-        ? Promise.all([left, right]).then(([a, b]) => compare(a, b))
+        ? observed(Promise.all([left, right]).then(([a, b]) => compare(a, b)))
         : compare(left, right);
     }
     case 'call': {
@@ -189,7 +189,7 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
       }
       const check = (values: ValueGroup[]): boolean =>
         ev.typeCheck(node.name, makeList(values, ','), deps.modes);
-      return pending ? Promise.all(pending).then(check) : check(settled);
+      return pending ? combineAll(pending, check) : check(settled);
     }
     case 'default':
       return deps.isDefault();
@@ -232,7 +232,7 @@ export function partialGuard(
     case 'css': {
       const bare = cssTest(node.value);
       const left = (text: string): CssCondition => ({ text: inConditionParens(node.parens, text), bare: text });
-      return isThenable(bare) ? bare.then(left) : left(bare);
+      return mapMaybe(bare, left);
     }
     case 'not': {
       if (!hasCssTest(node.inner)) {
@@ -246,7 +246,7 @@ export function partialGuard(
         const bare = `${node.word} ${value.text}`;
         return { text: inConditionParens(node.parens, bare), bare };
       };
-      return isThenable(inner) ? inner.then(negated) : negated(inner);
+      return mapMaybe(inner, negated);
     }
     case 'and':
     case 'or': {
@@ -285,7 +285,7 @@ export function partialGuard(
           }
           return step(index + 1);
         };
-        return isThenable(decided) ? decided.then(next) : next(decided);
+        return mapMaybe(decided, next);
       };
       return step(0);
     }
@@ -340,7 +340,7 @@ export function pickCssIfBranches<T>(
       }
       return step(index + 1);
     };
-    return isThenable(decided) ? decided.then(next) : next(decided);
+    return mapMaybe(decided, next);
   };
   return step(0);
 }

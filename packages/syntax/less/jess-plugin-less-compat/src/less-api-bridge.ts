@@ -1,4 +1,4 @@
-import type { MaybePromise } from '@jesscss/awaitable-pipe';
+import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import {
   defineFunction,
   ERR,
@@ -8,8 +8,9 @@ import {
   type PluginRawArgument,
   type ValueGroup
 } from '@jesscss/core';
+import { callLessFunction, lessLogger } from './call-context.js';
 import { lessPluginRefusal, lessTreeApi, type LessTreeApi } from './less-tree.js';
-import { checkedResult, fromConvertedValue, fromNativeLessResult, toNativeLessValue } from './values.js';
+import { checkedResult, fromConvertedValue, fromNativeLessResult } from './values.js';
 
 export type NativeLessFunction = (...args: unknown[]) => unknown;
 
@@ -84,6 +85,7 @@ export interface NativeLessFunctionRegistry {
 }
 
 export type NativeLessApi = LessTreeApi & {
+  readonly logger: typeof lessLogger;
   functions: { functionRegistry: NativeLessFunctionRegistry };
 };
 
@@ -95,9 +97,6 @@ type PluginModuleLoader = (request: Parameters<NonNullable<PluginHost['loadPlugi
 type PluginHostOptions = {
   readonly loadPluginModule?: PluginModuleLoader;
 };
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  value !== null && typeof value === 'object' && 'then' in value && typeof value.then === 'function';
 
 function isLoadedPluginModule(value: unknown): value is LoadedPluginModule {
   if (typeof value !== 'object' || value === null) {
@@ -111,7 +110,8 @@ function isLoadedPluginModule(value: unknown): value is LoadedPluginModule {
     && Object.values(value.functions).every(fn => typeof fn === 'function');
 }
 
-type NativeCall = { readonly name: string; readonly fn: NativeLessFunction; readonly label: string };
+type InstallingPlugin = { readonly label: string; readonly manager: { readonly less: NativeLessApi } };
+type NativeCall = InstallingPlugin & { readonly name: string; readonly fn: NativeLessFunction };
 
 export class LessApiBridge {
   readonly less: NativeLessApi;
@@ -122,8 +122,8 @@ export class LessApiBridge {
   #contextualFns = new WeakMap<Fn, ContextualPluginFunction>();
   #registered = new Map<string, NativeLessFunction>();
 
-  /** The plugin whose `install` is running: the one its functions' refusals name. */
-  #installing: string | undefined;
+  /** The plugin whose `install` is running: the one its functions' refusals name, and whose manager they are called with. */
+  #installing: InstallingPlugin | undefined;
 
   constructor(plugins: readonly NativeLessPlugin[] = []) {
     this.registry = {
@@ -137,7 +137,7 @@ export class LessApiBridge {
       },
       get: name => this.#registered.get(name.toLowerCase())
     };
-    this.less = { ...lessTreeApi(), functions: { functionRegistry: this.registry } };
+    this.less = { ...lessTreeApi(), logger: lessLogger, functions: { functionRegistry: this.registry } };
     const installedPlugins: NativeLessPlugin[] = [];
     const pluginCache: Record<string, NativeLessPlugin> = {};
     plugins.forEach((plugin, index) => {
@@ -157,7 +157,7 @@ export class LessApiBridge {
 
       /* 4.x plugins reach these before the hook call (`new less.visitors.Visitor(this)`). */
       const less = Object.defineProperties(
-        { ...lessTreeApi(refuse), functions: this.less.functions },
+        { ...lessTreeApi(refuse), logger: lessLogger, functions: this.less.functions },
         refusedGetters('less', ['visitors', 'FileManager', 'environment'])
       );
       const manager: NativeLessPluginManager = {
@@ -188,7 +188,7 @@ export class LessApiBridge {
         getFileManagers: () => refuse('pluginManager.getFileManagers()')
       };
       Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'postProcessors', 'fileManagers', 'Loader']));
-      this.#installing = label;
+      this.#installing = { label, manager };
       try {
         manager.addPlugin(plugin);
       } catch (error) {
@@ -202,7 +202,7 @@ export class LessApiBridge {
   addFunction(name: string, fn: NativeLessFunction): Fn {
     const lowerName = name.toLowerCase();
     this.#registered.set(lowerName, fn);
-    const call: NativeCall = { name, fn, label: this.#installing ?? name };
+    const call: NativeCall = { name, fn, ...(this.#installing ?? { label: name, manager: { less: this.less } }) };
     const adapted = defineFunction(lowerName, {
       variadic: true,
       params: [],
@@ -227,15 +227,26 @@ export class LessApiBridge {
     return adapted;
   }
 
-  #invokeNative({ name, fn, label }: NativeCall, args: readonly PluginRawArgument[]): ValueGroup | Promise<ValueGroup> {
+  /** `ctx` is the live call site; a call through plain function dispatch has none, and reads no scope. */
+  #invokeNative({ name, fn, label, manager }: NativeCall, args: readonly PluginRawArgument[], ctx?: PluginCallCtx): MaybePromise<ValueGroup> {
     const fail = (error: unknown): never => {
       throw lessPluginRefusal(label, error, name) ?? error;
     };
-    const convert = (result: unknown): ValueGroup =>
-      checkedResult(`Less plugin function "${name}"`, () => fromNativeLessResult(result));
     try {
-      const result = fn(...args.map(toNativeLessValue));
-      return isThenable(result) ? Promise.resolve(result).then(convert).catch(fail) : convert(result);
+      const result = mapMaybe(callLessFunction(manager, fn, args, {
+        variable: variable => ctx?.lookupVariable(variable) ?? null,
+        call: (called, callArgs) => ctx?.callFunction(called, callArgs),
+        fileInfo: ctx?.currentFileInfo ?? null
+      }), ({ raw, logs, important }) => {
+        for (const record of logs) {
+          ctx?.log(record);
+        }
+        if (important) {
+          ctx?.markImportant();
+        }
+        return checkedResult(`Less plugin function "${name}"`, () => fromNativeLessResult(raw));
+      });
+      return isThenable(result) ? result.catch(fail) : result;
     } catch (error) {
       return fail(error);
     }
@@ -268,7 +279,7 @@ export class LessApiBridge {
       return this.#invokeContextual(contextual, args, ctx);
     }
     const native = this.#nativeFns.get(fn);
-    return native ? this.#invokeNative(native, args) : undefined;
+    return native ? this.#invokeNative(native, args, ctx) : undefined;
   }
 
   createPluginHost(optionsOrLoader?: PluginHostOptions | PluginModuleLoader): PluginHost {
