@@ -1167,6 +1167,13 @@ export interface FrameActivation {
   passedOn: Map<string, LeakedBinding[]> | null | undefined;
 
   /**
+   * An `if()` was placed in the body. The flattened writer writes its arm apart from
+   * an at-rule's declarations before it, which then wait for those after it: from here
+   * on the body's own are not recorded, or an earlier `$prop` would read a later one.
+   */
+  branched: boolean;
+
+  /**
    * Source-ordered direct ruleset placements unlocked by executed explicit
    * mixins. They are visible only to later lookup in this caller frame.
    */
@@ -1390,6 +1397,7 @@ export function activationOf(frame: Frame): FrameActivation {
   return frame.activation ??= {
     leaked: undefined,
     passedOn: undefined,
+    branched: false,
     publishedRules: undefined,
     mixinHomes: undefined,
     bindingValueFrames: undefined,
@@ -11632,8 +11640,8 @@ class EmittedTrivia {
     if (i < 0) {
       return false;
     }
-    const owned = this.bits.get(table);
-    return (owned?.[table.canonical[i]!] ?? 0) !== 0;
+    const state = this.bits.get(table)?.[table.canonical[i]!];
+    return state === OWNED_RUN || state === HELD_RUN;
   }
 
   /** Claim run `i`. A HELD run stays held: it is already closed to every replay. */
@@ -11661,7 +11669,7 @@ class EmittedTrivia {
     if (owned[at] === OWNED_RUN) {
       return false;
     }
-    if (owned[at] === FREE_RUN) {
+    if (owned[at] !== HELD_RUN) {
       owned[at] = OWNED_RUN;
     }
     return true;
@@ -11676,7 +11684,7 @@ class EmittedTrivia {
   holdIndex(table: CommentTable, i: number): void {
     const owned = this.bitsOf(table);
     const at = table.canonical[i]!;
-    if (owned[at] === FREE_RUN) {
+    if (owned[at] === FREE_RUN || owned[at] === OPEN_RUN) {
       owned[at] = HELD_RUN;
     }
   }
@@ -11699,7 +11707,7 @@ class EmittedTrivia {
       if (owned[at] !== FREE_RUN) {
         states ??= new Uint8Array(firstRunAtOrAfter(table, end) - from);
         states[i - from] = owned[at]!;
-        owned[at] = FREE_RUN;
+        owned[at] = OPEN_RUN;
       }
     }
     return states === undefined ? undefined : { from, states };
@@ -11745,6 +11753,9 @@ interface SavedRuns {
 const FREE_RUN = 0;
 const OWNED_RUN = 1;
 const HELD_RUN = 2;
+
+/** Freed for the copy that is open: a copy of the same body written inside it (a recursive call) gives it back. */
+const OPEN_RUN = 3;
 
 function inlineBlockCommentText(
   table: CommentTable,
@@ -15166,9 +15177,12 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
 /**
  * The arm of an `if()`/`$if` that execution has reached: the decision
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
- * with the selected arm published into this activation's scoped index.
+ * with the selected arm published into this activation's scoped index. `scope` is
+ * the body its declarations are written in ({@link FrameActivation.branched}).
  */
-function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
+function selectIfBody(node: If, frame: Frame, e: Lane, scope = frame): Statement[] | null {
+  activationOf(scope).branched = true;
+
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
   const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
@@ -16168,7 +16182,10 @@ function flattenWithHeader(
    */
   const executeBody = (): MaybePromise<void> => {
     const bodyTrivia = bodyTriviaReplay(rule, e);
-    const body = makePlacement(noteShown(childComposed, true, e), group, flush, childFrame);
+    const body = makePlacement(
+      noteShown(childComposed, true, e), group, flush, childFrame,
+      at.ownUnread || (at.composed !== null && selectorBuildsName(rule.selector)) || projection?.nestedPlan.get(rule)?.flatten === true
+    );
     body.ancestor = childComposed === null ? null : childAncestor;
     body.partition = partition;
     body.important = at.important;
@@ -16275,18 +16292,23 @@ function isLessDocument(e: Lane): boolean {
 }
 
 /**
- * What a rule's nested body, or an at-rule's in either output, writes once it is
- * all read, as a flattened rule's partition does: a Less `$prop`, and a variable
- * a mixin left, is the last in the body wherever it is read, so both outputs
- * give the same value (ledger V19). `null` writes each part where it stands: in
- * another dialect a `$x` is read as of where it is written.
+ * What a rule's nested body writes once it is all read, as a flattened rule's
+ * partition does: a Less `$prop`, and a variable a mixin left, is the last in the
+ * rule wherever it is read, so both outputs give the same value (ledger V19).
+ * `null` writes each part where it stands: in another dialect a `$x` is read as of
+ * where it is written, and an at-rule's body is written in place in both outputs.
  */
 function bodyLater(e: Emit): Later | null {
   return isLessDocument(e) ? { trailing: [], trailingWithin: null, placement: e.importPlacement, boundary: e.dynamicExtend?.boundary ?? null } : null;
 }
 
-/** Write now, or `later` at this depth, in the document that wrote it and as hidden as it is here. */
-function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefined, write: () => MaybePromise<void>): MaybePromise<void> {
+/**
+ * Write now, or `later` at this depth, in the document that wrote it and as hidden
+ * as it is here. What another dialect's document writes into a `.less` rule is
+ * written where it stands, after what is held: its `$x` is live. `inPlace: false`
+ * leaves that to the write that follows, for one that cannot wait.
+ */
+function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefined, write: () => MaybePromise<void>, inPlace?: boolean): MaybePromise<void> {
   if (later === null) {
     return write();
   }
@@ -16299,13 +16321,17 @@ function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefi
       e.referenceImportDepth = outer;
     });
   });
+  return inPlace ?? !isLessDocument(e) ? writeHeld(later, e) : undefined;
 }
 
-/** Write what `later` holds. */
+/** Write what `later` holds; the comments that wait for the body's next leaf wait on. */
 function writeHeld(later: Later | null, e: Emit): MaybePromise<void> {
-  return later === null
+  const { pendingLeafBlockComments, pendingLeafBlockCommentOwner } = e;
+  return later === null || later.trailing.length === 0
     ? undefined
     : mapMaybe(runTrailing(later, 0, e.s), () => {
+        e.pendingLeafBlockComments = pendingLeafBlockComments;
+        e.pendingLeafBlockCommentOwner = pendingLeafBlockCommentOwner;
         later.trailing.length = 0;
         later.trailingWithin = null;
       });
@@ -16618,6 +16644,14 @@ interface Placement {
   /** Call-level `!important` forced onto the body's declarations. */
   readonly important: boolean;
 
+  /**
+   * A flattened at-rule body here does not make its own declarations readable:
+   * `$color` in it is the enclosing rule's. So it is in a rule written flattened in
+   * both outputs, its `&` building a name (`&-x`) or an extend raising it, where
+   * that has always been the value.
+   */
+  readonly ownUnread: boolean;
+
   /** Less `$property` visibility owner. */
   readonly propertyScope: Frame;
 
@@ -16661,7 +16695,8 @@ function makePlacement(
   composed: string[] | null,
   group: Leaf[],
   flush: () => MaybePromise<void>,
-  propertyScope: Frame
+  propertyScope: Frame,
+  ownUnread = false
 ): PlacementDraft {
   return {
     composed,
@@ -16672,6 +16707,7 @@ function makePlacement(
     later: null,
     within: undefined,
     important: false,
+    ownUnread,
     propertyScope,
     applyExpansion: false,
     lambdaBody: false,
@@ -16701,7 +16737,7 @@ function splicePlacement(
   applyExpansion = at.applyExpansion,
   within = at.within
 ): PlacementDraft {
-  const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope);
+  const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope, at.ownUnread);
   body.ancestor = at.ancestor;
   body.partition = at.partition;
   body.later = at.later;
@@ -16731,10 +16767,7 @@ function importedSheet(at: Placement, inline: NestedLeafBuffer | undefined, hidd
       body.flush = MOOT_FLUSH;
       body.partition = null;
     } else {
-      const leaves = inline?.leaves ?? (at.nested ? undefined : at.group);
-
-      /* No leaf buffer to wait in: they are written where the import stands. */
-      void writeLater(leaves === undefined ? at.later : null, e, at.within, () => emitLeadingDocumentBlockComments(e, '', leaves));
+      emitLeadingDocumentBlockComments(e, '', inline?.leaves ?? (at.nested ? undefined : at.group));
     }
     return walkBody(document.rules, importFrame, body, e);
   };
@@ -16848,10 +16881,10 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             putBlockComment(e, indent, comment);
           }
         }
-      });
+      }, false);
       buf.length = 0;
     });
-    inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf, propertyScope: frame };
+    inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
     rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? 0 : undefined;
 
     /*
@@ -16930,7 +16963,9 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           evaluateLeafStatement(
             node,
             frame,
-            nested ? sharedLeaves?.propertyScope ?? frame : propertyScope,
+
+            /* An `if()` arm a mixin writes in a nested at-rule keeps its own to the mixin: an earlier `$prop` waits past it. */
+            nested && later === null && sharedLeaves === undefined ? frame : propertyScope,
             e,
             imp,
             applyExpansion,
@@ -17041,7 +17076,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * (nested, into a leaf buffer of its own: {@link splicePlacement}).
            */
           flushBuf();
-          const body = selectIfBody(node, frame, e);
+          const body = selectIfBody(node, frame, e, propertyScope);
           if (body) {
             const emitted = walkBody(body, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e);
             if (isThenable(emitted)) {
@@ -17181,8 +17216,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * root, unless the walk records extends: then it runs as this rule's body,
              * its rules RESERVED blocks a fold may reveal (ledger X22), as the flat
              * writer has it.
+             *
+             * What the rule holds is written first: it reads what the rule had before
+             * the import, whose mixins a call held in it would otherwise reach again.
              */
-            const imported = expandStyleImport(
+            const imported = mapMaybe(writeHeld(later, e), () => expandStyleImport(
               node,
               frame,
               e,
@@ -17191,11 +17229,9 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
                 emitLoaded: !reference || (source !== null && e.dynamicExtend !== null)
                   ? importedSheet(at, source === null || reference ? undefined : inlineLeaves, reference, e)
                   : undefined,
-                inRule: source !== null,
-                later,
-                within
+                inRule: source !== null
               }
-            );
+            ));
             if (isThenable(imported)) {
               return imported.then(() => {
                 markAfterRootStatement(node);
@@ -17257,7 +17293,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * still write after the declarations before it.
              */
             const flushed = composed === null || hidden ? flush() : undefined;
-            const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined, later, within }));
+            const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined }));
             if (isThenable(imported)) {
               return imported.then(() => run(index + 1));
             }
@@ -17269,7 +17305,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * asynchronous Context IO. Keep this body cursor alive so a deferred
              * callable's document scope survives the raw-byte read.
              */
-            const imported = mapMaybe(flush(), () => expandStyleImport(node, frame, e, e.importDocument, { later, within }));
+            const imported = mapMaybe(flush(), () => expandStyleImport(node, frame, e, e.importDocument));
             if (isThenable(imported)) {
               return imported.then(() => run(index + 1));
             }
@@ -17295,7 +17331,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            const emitted = emitCallStatement(node, frame, e, write => void writeLater(later, e, within, write));
+            const emitted = emitCallStatement(node, frame, e, write => writeLater(later, e, within, write));
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
@@ -21026,10 +21062,6 @@ interface ImportSite {
 
   /** The import sits in a ruleset's body, which the import planner never walks. */
   readonly inRule?: boolean;
-
-  /** The body's queue ({@link Placement.later}), which what the import writes itself joins. */
-  readonly later?: Later | null;
-  readonly within?: RecursiveCall | undefined;
 }
 
 /**
@@ -21043,7 +21075,7 @@ function expandStyleImport(
   frame: Frame,
   e: Emit,
   importDocument?: SerializeOptions['importDocument'],
-  { emitLoaded, inRule = false, later = null, within }: ImportSite = {}
+  { emitLoaded, inRule = false }: ImportSite = {}
 ): MaybePromise<void> {
   if (node.mode === 'compose' && (frame.outputOf !== undefined || frame.importScope !== undefined)) {
     throw composeNotTopLevel(node, e);
@@ -21073,7 +21105,7 @@ function expandStyleImport(
       if (loaded !== undefined) {
         if ('inline' in loaded) {
           if (e.referenceImportDepth === 0 && !importHasOption(request.options, 'reference')) {
-            return writeLater(later, e, within, () => emitRawInline(loaded, node, e));
+            emitRawInline(loaded, node, e);
           }
           return;
         }
@@ -21176,7 +21208,7 @@ function expandStyleImport(
           }
           const emitSheet = () => emitLoaded
             ? emitLoaded(loaded.document!, bodyFrame)
-            : mapMaybe(writeHeld(later, e), () => emitDocumentStatements(loaded.document!.rules, bodyFrame, e, importDocument, true));
+            : emitDocumentStatements(loaded.document!.rules, bodyFrame, e, importDocument, true);
 
           /* While it is placed, the sheet is one an enclosing import places ({@link importIsNoOp}). */
           const sheetKey = isCompose ? undefined : loaded.key;
@@ -21251,7 +21283,7 @@ function expandStyleImport(
                  * was left unemitted here and swept to the output tail.
                  */
                 if (e.referenceImportDepth === 0 && (!inRule || emitLoaded === undefined)) {
-                  void writeLater(later, e, within, () => emitLeadingDocumentBlockComments(e, INDENT.repeat(e.depth)));
+                  emitLeadingDocumentBlockComments(e, INDENT.repeat(e.depth));
                 }
                 return emit();
               }));
@@ -21309,11 +21341,11 @@ function expandStyleImport(
         });
       }
       if (e.referenceImportDepth === 0) {
-        return writeLater(later, e, within, () => emitCssImportAtRule(node, frame, e));
+        return emitCssImportAtRule(node, frame, e);
       }
     });
   }
-  return writeLater(later, e, within, () => emitCssImportAtRule(node, frame, e));
+  return emitCssImportAtRule(node, frame, e);
 }
 
 /** A missing typed interpolation reference is retryable only at an import boundary. */
@@ -21572,7 +21604,7 @@ function statementCallBytes(node: FunctionCall, frame: Frame, e: Emit): MaybePro
  * at document scope — no trailing `;`), so an `e(...)` escape emits its inner
  * text. Emitted at the current indent; an empty result contributes nothing.
  */
-function emitCallStatement(node: FunctionCall, frame: Frame, e: Emit, place: (write: () => void) => void = write => write()): MaybePromise<void> {
+function emitCallStatement(node: FunctionCall, frame: Frame, e: Emit, place: (write: () => void) => MaybePromise<void> = write => write()): MaybePromise<void> {
   return mapMaybe(statementCallBytes(node, frame, e), bytes => bytes.length === 0
     ? undefined
     : place(() => {
@@ -22260,7 +22292,7 @@ function expandAtRuleBlock(
       if (!at.nested) {
         return writeCollapsedAtRuleBlock(node, bodyFrame, at, e, prelude);
       }
-      const body = nestedPlacement(at.source, bodyFrame, node, bodyLater(e));
+      const body = nestedPlacement(at.source, bodyFrame, node);
       body.important = at.important && takesImportant(node.name);
       const write = (): MaybePromise<void> => mapMaybe(
         activateBodyDependencies(node.rules, bodyFrame, e),
@@ -22401,7 +22433,7 @@ function writeCollapsedAtRuleBlock(
  */
 const SYNC_EXPANSION = 'mixin expansion read by a synchronous namespace/map lookup';
 
-/** Write an at-rule body's own declarations, bare, then the comments after them. */
+/** Write an at-rule body's own declarations, bare, then the comments after them, and empty the group. */
 function writeDirect(leaves: Leaf[], comments: readonly string[], e: Emit): void {
   const mergeMode = mergeGroupMode(leaves);
   if (mergeMode !== MERGE_NONE) {
@@ -22411,6 +22443,7 @@ function writeDirect(leaves: Leaf[], comments: readonly string[], e: Emit): void
       emitLeaf(leaf, e);
     }
   }
+  leaves.length = 0;
   const indent = INDENT.repeat(e.depth + 1);
   for (const comment of comments) {
     putBlockComment(e, indent, comment);
@@ -22433,28 +22466,22 @@ function emitAtRuleBody(
 ): MaybePromise<void> {
   const group: Leaf[] = [];
   const bodyTrivia = owner === undefined ? outer.bodyTrivia : bodyTriviaReplay(owner, e);
-  const later = owner === undefined ? outer.later : bodyLater(e);
-  const flushDirect = (): MaybePromise<void> => {
-    const trailingBlockComments = takePendingLeafBlockComments(e, group);
-    if (group.length !== 0 || trailingBlockComments.length !== 0) {
-      return writeLater(later, e, at.within, writeDirect.bind(null, group.splice(0), trailingBlockComments, e));
-    }
-  };
-  const at = makePlacement(null, group, flushDirect, frame);
-  at.later = later;
-  at.within = outer.within;
+  const flushDirect = (): void => writeDirect(group, takePendingLeafBlockComments(e, group), e);
+  const at = makePlacement(null, group, flushDirect, frame, outer.ownUnread);
   at.bodyTrivia = bodyTrivia;
   at.important = outer.important && (owner === undefined || takesImportant(owner.name));
 
   /** Emit one nested child one level in. */
   const nested = (run: () => MaybePromise<void>): MaybePromise<void> => {
-    void flushDirect();
-    return atDepth(e, 1, () => writeLater(later, e, at.within, run));
+    flushDirect();
+    return atDepth(e, 1, run);
   };
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        recordPropertyDeclaration(frame, node, frame);
+        if (!at.ownUnread && frame.activation?.branched !== true) {
+          recordPropertyDeclaration(frame, node, frame);
+        }
 
         // fallthrough
       case 'Comment':
@@ -22473,8 +22500,7 @@ function emitAtRuleBody(
       case 'Plugin':
         return undefined;
       case 'StyleImport':
-        void flushDirect();
-        return atDepth(e, 1, () => expandStyleImport(node, frame, e, e.importDocument, { later, within: at.within }));
+        return nested(() => expandStyleImport(node, frame, e, e.importDocument));
       case 'ModuleImport':
         return nested(() => {
           emitModuleImport(node, frame, e);
@@ -22529,12 +22555,13 @@ function emitAtRuleBody(
         return stepped.then(() => run(at + 1));
       }
     }
-    if (owner === undefined) {
-      return flushDirect();
+    if (owner !== undefined) {
+      queueBodyTriviaTail(bodyTrivia, group, null, e);
     }
-    queueBodyTriviaTail(bodyTrivia, group, null, e);
-    void flushDirect();
-    return mapMaybe(writeHeld(later, e), () => e.emittedBlockTrivia.closeCopy(bodyTrivia));
+    flushDirect();
+    if (owner !== undefined) {
+      e.emittedBlockTrivia.closeCopy(bodyTrivia);
+    }
   };
   return run(0);
 }
@@ -22582,7 +22609,6 @@ function emitBubbleBody(
     : (owner === undefined ? undefined : extendProjection(e)?.bubbleHeaders?.get(owner)) ?? e.extendedContexts?.get(ctx) ?? ctx;
   const ctxSplit = directHeader === null ? undefined : composedSplitFlags(directHeader, e);
   const own = writesOwn(ctx, e);
-  const later = owner === undefined ? outer.later : bodyLater(e);
   const group: Leaf[] = [];
 
   /*
@@ -22594,41 +22620,47 @@ function emitBubbleBody(
    * twice or changing live-binding activation order. Dynamic bodies retain the
    * existing streaming path below.
    */
-  const deferStaticChildren = ctx !== null && statements.every(statement =>
+  const isStatic = ctx !== null && statements.every(statement =>
     statement.type === 'Declaration'
     || statement.type === 'Comment'
     || statement.type === 'Ruleset'
     || statement.type === 'AtRuleBlock'
     || statement.type === 'AtRuleStatement');
-  const deferredChildren: Array<() => MaybePromise<void>> | null = deferStaticChildren ? [] : null;
+  const staged: Trailing | null = isStatic ? { trailing: [], trailingWithin: null } : null;
+
+  /*
+   * [V19] A staged child, and the declarations before it, read the properties
+   * declared so far, as they do where a body streams. So the declarations after it
+   * are evaluated in a frame of their own, `reads`, whose list adds to a copy of the
+   * one the child was placed under and gives the body's frame when it is written.
+   */
+  let reads = frame;
+  let runs = -1; // how many staged children `reads` stands after
   const flushDirect = (): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
     if (group.length === 0 && trailingBlockComments.length === 0) {
       return;
     }
-    const leaves = group.splice(0);
-    return writeLater(later, e, at.within, () => {
-      if (ctx === null) {
-        return writeDirect(leaves, trailingBlockComments, e);
-      }
+    if (ctx === null) {
+      return writeDirect(group, trailingBlockComments, e);
+    }
 
-      /*
-       * Wrap the direct declarations in the propagated selector context. While the
-       * walk records extends, the rule open on its path is the rule the at-rule
-       * bubbled out of: the header is a slot of that rule, which the deferred fold
-       * rewrites as it rewrites the rule's own header.
-       */
-      const dyn = e.dynamicExtend;
-      const owner = dyn === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1];
-      return atDepth(e, 1, () => mapMaybe(
-        flushBlock(directHeader!, leaves, e, owner?.selector, undefined, trailingBlockComments, ctxSplit),
-        () => {
-          if (owner !== undefined) {
-            recordDynExtendSlot(e, owner, frame, directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(owner, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists));
-          }
+    /*
+     * Wrap the direct declarations in the propagated selector context. While the
+     * walk records extends, the rule open on its path is the rule the at-rule
+     * bubbled out of: the header is a slot of that rule, which the deferred fold
+     * rewrites as it rewrites the rule's own header.
+     */
+    const dyn = e.dynamicExtend;
+    const owner = dyn === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1];
+    return atDepth(e, 1, () => mapMaybe(
+      flushBlock(directHeader!, group.splice(0), e, owner?.selector, undefined, trailingBlockComments, ctxSplit),
+      () => {
+        if (owner !== undefined) {
+          recordDynExtendSlot(e, owner, frame, directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(owner, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists));
         }
-      ));
-    });
+      }
+    ));
   };
 
   /*
@@ -22641,29 +22673,38 @@ function emitBubbleBody(
    * `ctx { … }` block — so hand the expansion a flush that drops back to the body
    * base first, keeping those declarations one level in (not two).
    */
-  const at = makePlacement(ctx, group, () => atDepth(e, -1, flushDirect), frame);
+  const at = makePlacement(ctx, group, () => atDepth(e, -1, flushDirect), frame, outer.ownUnread);
   at.expandBubbledSelectorList = ctx !== null; // [nesting] its rules compose under the context as a list
   at.bodyTrivia = bodyTrivia;
   at.important = outer.important;
-  at.later = later;
-  at.within = outer.within;
 
   /** Write one nested child one level in: where it stands, or after the direct declarations. */
   const nested = (write: () => MaybePromise<void>): MaybePromise<void> => {
-    const place = (): MaybePromise<void> => atDepth(e, 1, () => writeLater(later, e, at.within, write));
-    if (deferredChildren === null) {
-      return mapMaybe(flushDirect(), place);
+    if (staged === null) {
+      return mapMaybe(flushDirect(), () => atDepth(e, 1, write));
     }
-    deferredChildren.push(place);
+    const seen = reads.propertyTimeline;
+    queueTrailing(staged, () => {
+      frame.propertyTimeline = seen;
+      return atDepth(e, 1, write);
+    }, undefined);
   };
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        recordPropertyDeclaration(frame, node, frame);
+        if (staged !== null && staged.trailing.length !== runs) {
+          const before = reads;
+          runs = staged.trailing.length;
+          reads = makeFrame(frame, undefined, null, null, null);
+          reads.propertyTimeline = before.propertyTimeline?.map(fact => fact.frame === before ? { ...fact, frame: reads } : fact);
+        }
+        if (!at.ownUnread && frame.activation?.branched !== true) {
+          recordPropertyDeclaration(reads, node, reads);
+        }
 
         // fallthrough
       case 'Comment':
-        addLeaf(group, null, evaluatedLeaf(node, frame, at.important), e);
+        addLeaf(group, null, evaluatedLeaf(node, reads, at.important), e);
         return undefined;
       case 'FunctionCall':
         return placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e));
@@ -22682,12 +22723,10 @@ function emitBubbleBody(
          * indent one level inside the at-rule exactly like an authored sibling
          * (owner 2026-09-02).
          */
-        return mapMaybe(flushDirect(), () => atDepth(e, 1, () => expandStyleImport(node, frame, e, e.importDocument, {
+        return nested(() => expandStyleImport(node, frame, e, e.importDocument, {
           emitLoaded: (document, importFrame) =>
-            atDepth(e, -1, () => emitBubbleBody(document.rules, importFrame, splicePlacement(at, undefined, undefined), e)),
-          later,
-          within: at.within
-        })));
+            atDepth(e, -1, () => emitBubbleBody(document.rules, importFrame, splicePlacement(at, undefined, undefined), e))
+        }));
       case 'ModuleImport':
         return nested(() => emitModuleImport(node, frame, e));
       case 'UnknownAtRuleBlock':
@@ -22744,21 +22783,13 @@ function emitBubbleBody(
     if (owner !== undefined) {
       closeBodyTrivia(bodyTrivia, group, null, e);
     }
-    const flushed = flushDirect();
-    if (deferredChildren === null) {
-      return flushed;
-    }
-    const runDeferred = (childIndex: number): MaybePromise<void> => {
-      for (let i = childIndex; i < deferredChildren.length; i++) {
-        const emitted = deferredChildren[i]!();
-        if (isThenable(emitted)) {
-          return emitted.then(() => runDeferred(i + 1));
-        }
-      }
-    };
-    return mapMaybe(flushed, () => runDeferred(0));
+    return staged === null
+      ? flushDirect()
+      : mapMaybe(mapMaybe(flushDirect(), () => runTrailing(staged, 0, e.s)), () => {
+          frame.propertyTimeline = reads.propertyTimeline;
+        });
   };
-  return owner === undefined ? run(0) : mapMaybe(run(0), () => writeHeld(later, e));
+  return run(0);
 }
 
 /* ------------------------------------------------------ [nested/R0] emit */
@@ -22780,9 +22811,6 @@ function emitBubbleBody(
 interface NestedLeafBuffer {
   readonly leaves: Leaf[];
   readonly flush: () => void;
-
-  /** The block whose `$name` property lookups see the leaves spliced here. */
-  readonly propertyScope: Frame;
 }
 
 /**
