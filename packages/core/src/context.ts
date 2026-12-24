@@ -419,10 +419,6 @@ export const generateId = (filePath = ''): string => {
   return hashKey((path.isAbsolute(relative) ? path.basename(relative) : relative).replaceAll(path.sep, '/'), 5);
 };
 
-function samePlace(seen: ErrorDiagnostic, error: JessError): boolean {
-  return seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath;
-}
-
 /**
  * This is the context object used for evaluation.
  *
@@ -588,14 +584,15 @@ export class Context {
    * reports the same error once.
    */
   recordError(error: JessError): void {
-    if (!this.errors.some(seen => samePlace(seen, error) && seen.code === error.code && seen.reason === error.reason)) {
+    if (!this.hasErrorAt(error, true)) {
       this.errors.push(toDiagnostic(error));
     }
   }
 
-  /** Whether an error is already recorded at the place `error` points at. */
-  hasErrorAt(error: JessError): boolean {
-    return this.errors.some(seen => samePlace(seen, error));
+  /** Whether an error is already recorded at the place `error` points at, or with `same`, this very error. */
+  hasErrorAt(error: JessError, same = false): boolean {
+    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath
+      && (!same || (seen.code === error.code && seen.reason === error.reason)));
   }
 
   /*
