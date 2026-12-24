@@ -200,9 +200,9 @@ _This has been replaced by the [`math`](#math) option._ Less 5 still accepts it 
 
 | | |
 |---|---|
-| `lessc --relative-urls` | `{ relativeUrls: true }` |
+| `lessc --rewrite-urls=all` | `{ relativeUrls: true }` |
 
-_Has been replaced by `rewriteUrls: "all"`._ Less 5 accepts `relativeUrls` in options and in a `styles.config` as a deprecated spelling of `rewriteUrls`: `true` means `rewriteUrls: "all"`, `false` leaves the default, and an explicit `rewriteUrls` wins. Setting it logs a deprecation warning. As in Less 4.x, `lessc --relative-urls` ignores a value (`--relative-urls=off` is `--relative-urls`), and `-ru` is the short form of `--rewrite-urls`, not of `--relative-urls`.
+_Has been replaced by `rewriteUrls: "all"`._ Less 5 accepts `relativeUrls` in options and in a `styles.config` as a deprecated spelling of `rewriteUrls`: `true` means `rewriteUrls: "all"`, `false` leaves the default, and an explicit `rewriteUrls` wins. Setting it logs a deprecation warning. `lessc` does not accept `--relative-urls`: use `--rewrite-urls=all`, or its short form `-ru=all`.
 
 
 ### Unit Mode
