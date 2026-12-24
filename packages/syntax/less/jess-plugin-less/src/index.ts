@@ -844,26 +844,23 @@ export class LessPlugin implements PluginInterface {
       this.#supplied.delete(file);
     }
 
+    const bare = mapped.filter(p =>
+      !path.isAbsolute(p)
+      && !p.startsWith('./')
+      && !p.startsWith('../')
+      && !p.startsWith('/')
+      && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p));
+
     /*
      * Node resolution only appends candidates after these, and the first that
      * exists is taken, so when one of these exists it cannot change which file
      * loads.
      */
-    if (locateFile(resolved, currentDir) !== null) {
+    if (bare.length === 0 || locateFile(resolved, currentDir) !== null) {
       return resolved;
     }
     const bases = [currentDir, ...searchPaths, process.cwd()];
-    const looksBareSpecifier = (p: string) =>
-      !path.isAbsolute(p)
-      && !p.startsWith('./')
-      && !p.startsWith('../')
-      && !p.startsWith('/')
-      && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p);
-
-    for (const candidate of mapped) {
-      if (!looksBareSpecifier(candidate)) {
-        continue;
-      }
+    for (const candidate of bare) {
       for (const base of bases) {
         const baseDir = path.isAbsolute(base) ? base : path.resolve(currentDir, base);
         let req = this.#requires.get(baseDir);
