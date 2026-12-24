@@ -302,10 +302,23 @@ export class EngineOptionError extends Error {
   readonly code = 'plugin/engine-option';
 
   constructor(where: string, reason: string) {
-    super(`Cannot run this compile in the Deno sandbox: the compiler option at ${where} ${reason}`);
+    const refusal = lessPluginRefusal(where);
+    super(refusal === undefined
+      ? `Cannot run this compile in the Deno sandbox: the compiler option at ${where} ${reason}`
+      : `${refusal} (The option at ${where} ${reason.split(',')[0]!}.)`);
     this.name = 'EngineOptionError';
   }
 }
+
+/**
+ * Why a Less plugin passed to a plugin factory (`lessPlugin({ plugins })`) cannot
+ * be used, when it cannot be sent: a file manager like the ones of Vite and
+ * `less-loader` works in its own process only. `undefined` for any other option.
+ */
+const lessPluginRefusal = (where: string): string | undefined => {
+  const plugin = /\(arguments\)\[\d+\]\.(plugins\[\d+\])/.exec(where)?.[1];
+  return plugin && `A stylesheet that runs a script (\`@plugin\`) compiles in a sandbox, where the Less plugin at \`${plugin}\` cannot work: it needs the process it was made in. Take \`@plugin\` out of the stylesheet, and pass the plugin it names in \`plugins\` too.`;
+};
 
 const isPlainObject = (value: object): boolean => {
   const proto: unknown = Object.getPrototypeOf(value);
@@ -326,7 +339,7 @@ const isPluginModule = (value: unknown): value is { module: string; exportName: 
  */
 export const encodeEngineValue = (value: unknown, where: string): unknown => {
   if (typeof value === 'function') {
-    return { __jessFn: { source: Function.prototype.toString.call(value), where } };
+    return { __jessFn: { source: Function.prototype.toString.call(value), where, refusal: lessPluginRefusal(where) } };
   }
   if (value === null || typeof value !== 'object') {
     return value;
