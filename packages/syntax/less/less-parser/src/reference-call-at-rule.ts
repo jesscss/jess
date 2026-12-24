@@ -4,7 +4,7 @@
  */
 import type { FieldMap, Span } from 'parseman';
 import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, dropStatementStop, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
 import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
 import { dropBareVariables, isImportedModule, rejectBareVariable, reportRecovered } from './parse-state.js';
@@ -125,13 +125,8 @@ export function genericAtRuleFrom(
   children: readonly unknown[],
   fields: FieldMap | undefined,
   span: Span,
-  rawChildren: readonly unknown[],
-  _triviaLog: unknown,
-  state: unknown
+  rawChildren: readonly unknown[]
 ): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
-  if (fields?.opaque !== undefined) {
-    dropStatementStop(state);
-  }
   const tail = isLessTerminalText(children[1], '{') ? 1 : 2;
   const head = children[1];
   const prelude = tail === 2 && isValueNode(head) ? head : null;

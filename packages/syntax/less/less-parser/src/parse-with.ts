@@ -358,11 +358,31 @@ function parseRecovering(
   return { document, recovered };
 }
 
+const UNEXPECTED_SYNTAX = {
+  message: 'Unexpected Less syntax.',
+  reason: 'The parser could not match this token as the start of a Less rule, declaration, or at-rule.',
+  fix: 'Remove the token or rewrite it as valid Less syntax.'
+};
+
+const UNENDED_DECLARATION = {
+  message: 'The declaration cannot continue here. A `;` may be missing before this.',
+  reason: 'A declaration in a block ends at a `;` or at the closing `}`, and nothing it can hold starts with this.',
+  fix: 'End the declaration with a `;`, or correct its value.'
+};
+
 /**
  * The failure `parse()` throws for a run that stopped short, or `null` when the
  * run completed: no recovery error, a value, and no input left unconsumed.
  */
-function runFailure(result: RunResult, input: string, state: unknown): LessParseError | null {
+function runFailure(run: RunResult, input: string, state: unknown): LessParseError | null {
+  /*
+   * The run says where the outermost statement it gave up on starts. A declaration inside
+   * that statement which did not end is what stopped it.
+   */
+  const stop = statementStopOf(state);
+  const unended = stop > ((run.ok ? run.unconsumedFrom : run.span.start) ?? input.length);
+  const result = unended ? { ...run, unconsumedFrom: stop } : run;
+
   /*
    * A recovery error outranks the two branches below, exactly as it does in the
    * CSS parser this one mirrors: it localises the FIRST real problem, where
@@ -379,20 +399,7 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
     );
   }
 
-  /*
-   * The run reports where the outermost statement it gave up on starts. A
-   * declaration inside that statement which did not end is what stopped it.
-   */
-  const stop = statementStopOf(state);
-  if (stop > ((result.ok ? result.unconsumedFrom : result.span.start) ?? input.length)) {
-    return new LessParseError(stop, [], {
-      message: 'The declaration cannot continue here. A `;` may be missing before this.',
-      reason: 'A declaration in a block ends at a `;` or at the closing `}`, and nothing it can hold starts with this.',
-      fix: 'End the declaration with a `;`, or correct its value.',
-      ...positionAt(input, stop)
-    });
-  }
-  if (!result.ok) {
+  if (!result.ok && !unended) {
     return new LessParseError(result.span.start, result.expected, lineOptions(input, result.span));
   }
   if (result.unconsumedFrom !== null) {
@@ -404,7 +411,7 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
      * Rules are also independent of whether a dialect's root span covers
      * trailing trivia, which is a convention the four parsers do not share.
      */
-    if (isStylesheet(result.value) && result.value.rules.length > 0) {
+    if (!unended && isStylesheet(result.value) && result.value.rules.length > 0) {
       return new LessParseError(result.unconsumedFrom, [], {
         message: 'Unexpected Less input after a complete stylesheet.',
         reason:
@@ -414,10 +421,7 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
       });
     }
     return new LessParseError(result.unconsumedFrom, [], {
-      message: 'Unexpected Less syntax.',
-      reason:
-        'The parser could not match this token as the start of a Less rule, declaration, or at-rule.',
-      fix: 'Remove the token or rewrite it as valid Less syntax.',
+      ...(unended ? UNENDED_DECLARATION : UNEXPECTED_SYNTAX),
       ...positionAt(input, result.unconsumedFrom)
     });
   }

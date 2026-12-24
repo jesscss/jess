@@ -77,8 +77,8 @@ describe('Less leftover-input errors', () => {
     }
   });
 
-  it('keeps an unknown at-rule body no declaration reads as text, and does not blame it for a later error', () => {
-    const body = '@foo {\n  color: red\n  width: 1px;\n}';
+  it.each(['@foo', '@foo bar', '@foo (bar)', '@page'])('keeps a %s body no declaration reads as text, and does not blame it for a later error', (name) => {
+    const body = `${name} {\n  color: red\n  width: 1px;\n}`;
     expect(() => parse(body)).not.toThrow();
     expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 1, column: 1 });
   });

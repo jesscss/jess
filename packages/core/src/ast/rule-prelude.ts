@@ -45,12 +45,13 @@ export function statementStopOf(state: unknown): number {
   return statementStopIn(state)?.statementStop ?? -1;
 }
 
-/** The body of an at-rule of an unknown name was kept as text, so what no declaration read in it is no error. */
-export function dropStatementStop(state: unknown): void {
+/** Entering the body of an at-rule of an unknown name as text: what no declaration read in it is no error. */
+export function dropStatementStop<S>(state: S): S {
   const stop = statementStopIn(state);
   if (stop !== undefined) {
     stop.statementStop = -1;
   }
+  return state;
 }
 
 /**
