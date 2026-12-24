@@ -11,6 +11,7 @@ import {
   type SourceOptions,
   type SourceSettings,
   buildEvaluator,
+  knownMath,
   MATH_MODES,
   MODULE_MODES,
   ProvidedModules,
@@ -54,7 +55,7 @@ export const lessPluginDefaults = {
   moduleMode: 'auto' as ModuleMode
 } as const;
 
-const lessValueEvaluator = buildEvaluator(makeLessRegistry());
+const lessValueEvaluator = buildEvaluator(makeLessRegistry(), { knownMath });
 
 /**
  * The documented values of each mode option. Any other value is rejected: read
