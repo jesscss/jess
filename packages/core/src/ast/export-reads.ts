@@ -266,6 +266,9 @@ export interface ExportState<F> {
   /** An export the arguments of the computed call being evaluated read inside a call written out, which names it if that call fails. */
   writtenRead: string | undefined;
 
+  /** The at-rule being written whose descriptors take no `var()` ({@link inAtRuleBody}). */
+  descriptorsOf: string | undefined;
+
   /** The mixin argument being bound, undefined outside one. */
   argument: ExportArgument | undefined;
 
@@ -367,12 +370,38 @@ const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes
 export const IN_LARGER_OPERAND = 'inside math, a list or a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
 export const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules, a string, a url or text spliced around it)';
 
+/**
+ * At-rules whose descriptors take no `var()`: a substitution function is valid
+ * only in a property's value (css-values-5, "Resolving in Properties"), and an
+ * `initial-value` with one is not computationally independent
+ * (css-properties-values-api-1 §4.1). `@font-palette-values` takes one
+ * (css-fonts-4), as `@page` margins and `@keyframes` declarations, being
+ * properties, do.
+ */
+const NO_VAR_AT_RULES: ReadonlySet<string> = new Set(['@font-face', '@property', '@counter-style', '@font-feature-values', '@view-transition', '@color-profile']);
+
+/** Write the body of at-rule `name`, in which an export's read is an error where its descriptors take no `var()`. */
+export function inAtRuleBody<F, T>(x: ExportState<F>, name: string, write: () => T): T {
+  if (x.runtime === undefined || !NO_VAR_AT_RULES.has(name.toLowerCase())) {
+    return write();
+  }
+  const outer = x.descriptorsOf;
+  x.descriptorsOf = name.toLowerCase();
+  try {
+    return write();
+  } finally {
+    x.descriptorsOf = outer;
+  }
+}
+
+const inDescriptors = (atRule: string): string => `in a descriptor of ${atRule}, where CSS allows no var() and a browser ignores one`;
+
 /** The `reader` of a variable read that handles an exported binding itself. */
 export const READS_EXPORT = {};
 
 /** A render's export state, holding nothing until an `@expose` activates ({@link declareExpose}). */
 export function exportState<F>(asWritten: ReadonlySet<string> = NONE): ExportState<F> {
-  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, callReads: undefined, knownReads: false, writtenRead: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
+  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, callReads: undefined, knownReads: false, writtenRead: undefined, descriptorsOf: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -522,6 +551,9 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
   if (ref === undefined || x === undefined || hit === undefined) {
     return hit;
   }
+  if (x.descriptorsOf !== undefined) {
+    exportNotWritten(reader, lookup === 'live' ? `$${name}` : `@${name}`, name, e, inDescriptors(x.descriptorsOf));
+  }
   if (x.knownReads) {
     return ref.source ?? hit;
   }
@@ -550,6 +582,9 @@ export function exportInput<F, H extends { value: CallValue; frame: F }>(hit: H 
   const ref = hit === undefined || x === undefined ? undefined : refOf(x, hit);
   if (ref === undefined) {
     return hit;
+  }
+  if (x?.descriptorsOf !== undefined) {
+    exportNotWritten(reader, `@${name}`, name, e, inDescriptors(x.descriptorsOf));
   }
   if (x?.inputs === undefined || e.channels !== undefined) {
     exportNotWritten(reader, `@${name}`, name, e, 'as the input of a function the runtime cannot run');

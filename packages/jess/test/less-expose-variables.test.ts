@@ -169,6 +169,27 @@ describe('Less @expose variables (A4)', () => {
     await expect(render(source)).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
   });
 
+  /* css-values-5 "Resolving in Properties": var() is valid in a property's value and in no other context. */
+  it.each([
+    ['@font-face', '@font-face { font-family: @x; src: url(a.woff2); }'],
+    ['@font-face', '@font-face { .m(@x); }\n.m(@v) { font-family: @v; }'],
+    ['@font-face', '.m(@x);\n.m(@v) { @font-face { font-family: @v; } }'],
+    ['@property', '@property --a { syntax: "*"; inherits: true; initial-value: @less.percentage(@x); }'],
+    ['@counter-style', '@counter-style z { pad: @x "0"; }'],
+    ['@font-feature-values', '@font-feature-values F { @styleset { a: @x; } }'],
+    ['@view-transition', '@view-transition { navigation: @less.if((@x = 2), auto, none); }'],
+    ['@color-profile', '@color-profile --z { src: @x; }']
+  ])('rejects a read in a descriptor of %s, which takes no var(): %s', async (atRule, body) => {
+    const source = `@use "#less";\n@expose x;\n@x: 2;\n${body}\n.after { v: @x; }`;
+    await expect(render(source)).rejects.toMatchObject({ code: 'eval/expose-not-a-value', reason: expect.stringContaining(`in a descriptor of ${atRule}, where CSS allows no var()`) });
+    await expect(render(source.replace('@expose x;\n', ''))).resolves.toContain(atRule);
+  });
+
+  it('writes a var() in an at-rule that holds properties, and in @font-palette-values (css-fonts-4)', async () => {
+    const css = await render('@expose x;\n@x: 1cm;\n@page { margin: @x; }\n@keyframes k { to { top: @x; } }\n@position-try --p { top: @x; }\n@font-palette-values --z { base-palette: @x; }\n@font-face { font-family: F; }\n.a { top: @x; }');
+    expect(css.match(/var\(--x, 1cm\)/g)).toHaveLength(5);
+  });
+
   it.each([
     ['a mixin argument', '@expose brand;\n@brand: #c00;\n.tint(@c) { color: @c; }\n.btn { .tint(@brand); }', 'color: var(--brand, #c00);'],
     ['a mixin argument in a list', '@expose w;\n@w: 8px;\n.m(@a) { margin: @a; }\n.a { .m(@w 2px); }', 'margin: var(--w, 8px) 2px;'],
