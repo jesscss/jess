@@ -1,8 +1,9 @@
 import { isThenable, observed } from '@jesscss/awaitable-pipe';
 import { hashKey } from '../hash-key.js';
-import { HEX, RGB } from './color.js';
+import { HEX } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
+import { parseHex } from './literal-tag.js';
 import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type Made } from './exposed.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
 import type { BodyOrigin, Fn, ParamSpec } from './functions/types.js';
@@ -53,13 +54,14 @@ export interface ExportIf {
  * colour (`gray` in `lightness(multiply(@brand, gray))`), read as that colour
  * at compile time, as the compile's binder reads it, so the runtime needs no
  * name table for it: the name as written, and its channels. Or a colour the
- * compile computed, in its `format`.
+ * compile computed ({@link computedColor}).
  */
 export interface ExportColor {
   readonly color: string;
   readonly rgb: readonly [number, number, number];
   readonly alpha: number;
   readonly format?: number;
+  readonly hsl?: Color['hsl'];
 }
 
 /** What the exposed variables and the colours a recipe reads ask of the page that runs it. */
@@ -168,20 +170,25 @@ function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: 
     return { color: text, rgb: named.rgb, alpha: named.alpha };
   }
   notes.literalNames ||= color && spellsColorName(value);
-  return !isValueGroupArray(value) && value.type === 'Color' && value.src === undefined ? computedColor(value) : text;
+  return computedColor(value) ?? text;
 }
 
-/** A colour the compile computed, whose text may round its channels, and whose format a function's result may take. */
-const computedColor = ({ bytes, rgb, alpha, format }: Color): ExportColor => ({ color: bytes, rgb, alpha, format: format === HEX ? HEX : RGB });
+/** A colour whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
+function computedColor(v: ValueGroup): ExportColor | undefined {
+  if (isValueGroupArray(v) || v.type !== 'Color') {
+    return undefined;
+  }
+  const { bytes, src, rgb, alpha, format, hsl } = v;
+  const read = format === HEX && hsl === undefined && bytes.startsWith('#') ? parseHex(bytes) : undefined;
+  return (read === undefined ? src !== undefined && (isColorCall(src) || !src.startsWith('#')) : read.alpha === alpha && read.rgb.every((channel, at) => channel === rgb[at]))
+    ? undefined
+    : { color: bytes, rgb, alpha, format, hsl };
+}
 
 /** An exposed variable's compiled value where the page does not read the same one back from its text ({@link literal}). */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return isValueGroupArray(value)
-    ? undefined
-    : value.type === 'Any'
-      ? { join: [value.bytes] }
-      : value.type === 'Color' && value.src === undefined && (isColorCall(value.bytes) || !value.rgb.every(channel => channel === Math.min(255, Math.max(0, Math.round(channel))))) ? computedColor(value) : undefined;
+  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : computedColor(value);
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */

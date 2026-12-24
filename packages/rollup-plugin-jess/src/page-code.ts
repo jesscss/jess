@@ -63,7 +63,7 @@ function readerOf(runtime: ExportRuntimeData, colorNames: boolean): Reader {
 
   /* What the page's reader reads: what calls take, and what a variable read as a value is built from; a variable, or text, a recipe's own argument, which only a text reader reads. */
   const taken = recipes.flatMap(callsIn).flatMap(call => call.args).flatMap(pickedFrom);
-  for (const arg of new Set([...taken, ...recipes.flatMap(operandsIn)].flatMap(arg => typeof arg !== 'string' && 'export' in arg ? ownReads(arg.export, runtime) : []))) {
+  for (const arg of new Set([...taken, ...recipes.flatMap(operandsIn).flatMap(pickedFrom)].flatMap(arg => typeof arg !== 'string' && 'export' in arg ? ownReads(arg.export, runtime) : []))) {
     taken.push(...pickedFrom(runtime.own[arg]!));
   }
   const read = Object.entries(runtime.defaults).filter(([name]) => taken.some(arg => typeof arg !== 'string' && 'export' in arg && arg.export === name));
@@ -160,7 +160,8 @@ class Writer {
     return body === undefined ? `${this.use('call')}(${this.local(recipe.fn.module, recipe.fn.name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
   };
 
-  private readonly color = ({ color, rgb, alpha, format }: ExportColor): string => `${this.use(format === undefined ? 'color' : 'computedColor')}(${JSON.stringify(color)}, ${JSON.stringify(rgb)}, ${alpha}${format === undefined ? '' : `, ${format}`})`;
+  private readonly color = ({ color, rgb, alpha, format, hsl }: ExportColor): string =>
+    `${this.use(format === undefined ? 'color' : 'computedColor')}(${JSON.stringify(color)}, ${JSON.stringify(rgb)}, ${alpha}${format === undefined ? '' : `, ${format}`}${hsl === undefined ? '' : `, ${JSON.stringify(hsl)}`})`;
 
   private readonly literal = (text: string): string => `${this.use(this.reader.value)}(${text})`;
 
@@ -301,7 +302,7 @@ const ownReads = (name: string, runtime: ExportRuntimeData): readonly string[] =
   Object.hasOwn(runtime.own, name) ? [name, ...pickedFrom(runtime.own[name]!).flatMap(arg => typeof arg !== 'string' && 'export' in arg ? ownReads(arg.export, runtime) : [])] : [];
 
 /** The values an argument may be: itself, or those an `if()` picks from. */
-const pickedFrom = (arg: ExportArg): readonly ExportArg[] =>
+const pickedFrom = (arg: TestArg): readonly TestArg[] =>
   typeof arg !== 'string' && 'if' in arg ? arg.if.flatMap(([, value]) => pickedFrom(value)) : [arg];
 
 /**

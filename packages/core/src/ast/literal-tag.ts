@@ -22,7 +22,7 @@
 import type { Color, Value } from './value-eval.js';
 import { HEX } from './color.js';
 import { makeBool, makeKeyword } from './value-factory.js';
-import { ColorValueNode, DimensionValueNode, QuotedValueNode } from './node-ctors.js';
+import { ColorValueNode, DimensionValueNode, HslColorValueNode, QuotedValueNode } from './node-ctors.js';
 import { namedColor } from './color-names.js';
 
 type Mutable<T> = { -readonly [P in keyof T]: T[P] };
@@ -99,7 +99,8 @@ export function spelledColor(src: string, rgb: readonly [number, number, number]
 }
 
 /** A colour a computation gave, `bytes` as it is written, for a browser page that bundles no colour writer. */
-export const computedColor = (bytes: string, rgb: readonly [number, number, number], alpha: number, format: number): Color => new ColorValueNode(rgb, alpha, format, bytes);
+export const computedColor = (bytes: string, rgb: readonly [number, number, number], alpha: number, format: number, hsl?: Color['hsl']): Color =>
+  hsl === undefined ? new ColorValueNode(rgb, alpha, format, bytes) : new HslColorValueNode(rgb, alpha, hsl, format, bytes);
 
 /**
  * Coerce a named-color `Keyword` VALUE to its `Color` at a POINT OF USE
