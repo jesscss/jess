@@ -59,14 +59,10 @@ const hookCases: Array<[string, HookUse, string]> = [
   ['pluginManager.addPostProcessor()', (_less, manager) => manager.addPostProcessor({}), 'output.compress'],
   ['pluginManager.getPostProcessors()', (_less, manager) => manager.getPostProcessors(), 'output.compress'],
   ['pluginManager.postProcessors', (_less, manager) => manager.postProcessors, 'output.compress'],
-  ['pluginManager.addFileManager()', (_less, manager) => manager.addFileManager({}), '@jesscss/plugin-node-modules'],
-  ['pluginManager.getFileManagers()', (_less, manager) => manager.getFileManagers(), '@jesscss/plugin-node-modules'],
-  ['pluginManager.fileManagers', (_less, manager) => manager.fileManagers, '@jesscss/plugin-node-modules'],
   ['pluginManager.Loader', (_less, manager) => manager.Loader, 'pluginManager.addPlugin()'],
 
   /* 4.x plugins reach these before the hook call (`new less.visitors.Visitor(this)`). */
   ['less.visitors', less => Reflect.get(less, 'visitors'), 'visitor'],
-  ['less.FileManager', less => Reflect.get(less, 'FileManager'), '@jesscss/plugin-node-modules'],
   ['less.environment', less => Reflect.get(less, 'environment'), '@jesscss/plugin-node-modules'],
 
   /* A tree node beyond the function-plugin value surface (A12), as a constructor or its 4.x factory. */
@@ -131,6 +127,39 @@ describe('legacy Less plugin-manager hooks', () => {
     };
     Object.setPrototypeOf(plugin, null);
     expect(new LessApiBridge([plugin]).globalFns).toHaveLength(1);
+  });
+
+  it('keeps the file managers plugins add, each extending less.FileManager, in one list', () => {
+    const seen: NativeLessPluginManager[] = [];
+    const add: NativeLessPlugin = {
+      install(less, manager) {
+        seen.push(manager);
+        manager.addFileManager(new class extends less.FileManager {}());
+      }
+    };
+    const { fileManagers } = new LessApiBridge([add, add]);
+
+    expect(fileManagers).toHaveLength(2);
+    expect(seen.map(manager => manager.getFileManagers())).toEqual([fileManagers, fileManagers]);
+  });
+
+  /* less-loader's first plugin sets `webpackLoaderContext` for the plugins after it, and takes its own file manager out again. */
+  it('shares what a plugin sets on its manager, and lets fileManagers and installedPlugins be reassigned', () => {
+    let read: unknown;
+    new LessApiBridge([
+      { install: (_less, manager) => Object.assign(manager, { webpackLoaderContext: 'loader', fileManagers: [], installedPlugins: [] }) },
+      { install: (_less, manager) => read = Reflect.get(manager, 'webpackLoaderContext') }
+    ]);
+
+    expect(read).toBe('loader');
+  });
+
+  it('refuses a file manager in lessCompatPlugin(), whose imports nothing would ask it for, naming the Less plugin', () => {
+    const plugin = new LessCompatPlugin({ plugins: [{ install: (less, manager) => manager.addFileManager(new less.FileManager()) }] });
+    const refused = refusalOf(() => plugin.setContext(new Context({}, [])));
+
+    expect(refused.code).toBe('plugin/unsupported-feature');
+    expect(refused.fix).toContain('lessPlugin({ plugins })');
   });
 
   it('names a plugin with neither a name nor a class by its position in plugins', () => {
