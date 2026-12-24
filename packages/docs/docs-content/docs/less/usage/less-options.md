@@ -274,6 +274,25 @@ The default is `undefined`, not `true` or `false`. Left unset, it is decided per
 
 Setting it to `true` or `false` replaces that choice for every file the setting reaches: a `compile` setting reaches files of every language, `language.less` reaches `.less` files only, and a `styles.config` reaches only the files in its folder and below. The `strict` preset sets it to `false`. Left unset, `.scss` and `.jess` files never read from the caller.
 
+### Leaky Scope
+
+| | |
+|---|---|
+| `styles.config` (`compile` or `language.less`), Jess compile options, Less plugin options | `{ allowLeakyScope: false }` |
+
+There is no `lessc` flag for it.
+
+Whether a mixin call gives the place it is called from the variables and mixins the mixin declares, and a detached ruleset call the mixins it declares:
+
+```less
+.m() { @z: 1; }
+.y { .m(); v: @z; }   // v: 1 by default; an error when allowLeakyScope is false
+```
+
+The default in `.less` files is `true`, and the `strict` preset sets it to `false`. In `.scss` and `.jess` files it is off unless set to `true`. The file that defines the mixin or detached ruleset decides, and a setting reaches files as [Caller Scope](#caller-scope) does. To read one value from a mixin, use a [property / variable accessor](../features/detached-rulesets.md#property--variable-accessors), such as `.m()[@z]`, which works either way.
+
+`leakyScope` is a deprecated spelling of the same option.
+
 #### IE8 Compatibility (Deprecated)
 
 | | |

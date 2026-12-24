@@ -218,7 +218,7 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { consuming, decidedByPage, exportIf } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
-import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
+import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
@@ -17896,7 +17896,8 @@ function finishDefaultMixinValues(
  * literal keeps the caller frame, its closure bound by `bindDetached`.
  */
 /**
- * What an expanded mixin body gives its caller's frame. [scope-leak] Its own `@x:`
+ * What an expanded mixin body gives its caller's frame, when its document lets
+ * it ({@link leaksToCaller}). [scope-leak] Its own `@x:`
  * declarations unlock into the caller scope (visible to later siblings; R9). This
  * runs outside Context's source scope: only the shared source body owns that
  * scope; the lexical caller owns its published facts. [ruleset-unlock] A ruleset
@@ -17908,27 +17909,24 @@ function finishDefaultMixinValues(
  * MixinDefs and paren-less rulesets, interleaved) rather than re-scanning the body.
  */
 function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
-  leakBodyVars(frame, def.rules, callFrame);
-  publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
-  if (def.ruleMixin !== true) {
-    publishExplicitRulesets(frame, def.rules, callFrame, e);
+  if (leaksToCaller(callFrame.sourceOwner, e)) {
+    leakBodyVars(frame, def.rules, callFrame);
+    publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
+    if (def.ruleMixin !== true) {
+      publishExplicitRulesets(frame, def.rules, callFrame, e);
+    }
   }
 }
 
 function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame): void {
   for (const s of rules) {
-    if (s.type !== 'VariableDeclaration') {
-      continue;
-    }
-    const v = s.value;
-
     /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
-    if (isMixinCallValue(v)) {
+    if (s.type !== 'VariableDeclaration' || isMixinCallValue(s.value)) {
       continue;
     }
     const leak: LeakedBinding = {
-      value: v,
-      frame: !isValueSlotArray(v) && (isValueBlock(v) || isTypedLiteral(v)) ? callerFrame : callFrame
+      value: s.value,
+      frame: !isValueSlotArray(s.value) && (isValueBlock(s.value) || isTypedLiteral(s.value)) ? callerFrame : callFrame
     };
     const map = (activationOf(callerFrame).leaked ??= new Map());
     leakedWrite();
@@ -18005,11 +18003,10 @@ function publishExplicitRulesets(frame: Frame, rules: Statement[], callFrame: Fr
      * the existing source facts; `flatten` reuses this exact frame when it later
      * emits the rule. This is not a copied Ruleset or a second walk.
      */
-    let placement = callFrame.rulePlacements?.get(statement);
-    if (placement?.parent !== callFrame) {
-      /* The rule sits in the called body, so it is that body's document's source. */
-      placement = activateRuleFrame(statement, callFrame, e, callFrame.sourceOwner ?? null);
-    }
+    const placed = callFrame.rulePlacements?.get(statement);
+
+    /* The rule sits in the called body, so it is that body's document's source. */
+    const placement = placed?.parent === callFrame ? placed : activateRuleFrame(statement, callFrame, e, callFrame.sourceOwner ?? null);
     (activationOf(frame).publishedRules ??= []).push({ rule: statement, frame: placement });
     addPathHeads(frame.pathHeads, statement, placement.parent ?? frame);
   }
@@ -18057,16 +18054,16 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
 
 /** Build the overlay frame for a detached-ruleset call (definition scope has
  * priority; caller scope is the fallback). Publishes the ruleset's mixin defs
- * into the CALLER frame (Less scope unlocking). Returns null if the variable is
- * not bound to (or does not conditionally produce) a detached ruleset. */
+ * into the CALLER frame (Less scope unlocking) when its document lets it
+ * ({@link leaksToCaller}). */
 function referenceCallFrame(
   dr: ValueBlock,
   frame: Frame,
-  definitionFrame: Frame | null = frame,
-  sourceOwner: object | null = null,
-  bindings: Map<string, CallValue> | null = null,
-  extendPlacement: object | undefined = undefined
-): { dr: ValueBlock; callFrame: Frame } {
+  definitionFrame: Frame | null,
+  sourceOwner: object | null | undefined,
+  bindings: Map<string, CallValue> | null,
+  e: Emit
+): Frame {
   /*
    * A value-block node is canonical and can be passed through several loop
    * activations. Its lexical home is therefore the FRAME that resolved THIS call,
@@ -18084,10 +18081,12 @@ function referenceCallFrame(
   callFrame.sourceOwner = sourceOwner;
 
   /* [extend/dynamic] each call places its body's rules apart (Frame.extendPlacement) */
-  callFrame.extendPlacement = extendPlacement;
+  callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
   callFrame.importScope = importScopeOf(frame);
-  publishMixins(frame, own); // unlocking: caller sees the ruleset's mixins
-  return { dr, callFrame };
+  if (leaksToCaller(sourceOwner, e)) {
+    publishMixins(frame, own); // unlocking: caller sees the ruleset's mixins
+  }
+  return callFrame;
 }
 
 /** Expand a detached-ruleset call (`@ruleset();`) — splice its body through
@@ -18157,17 +18156,10 @@ function expandReferenceCall(
   const binding = detachedBinding(resolved.frame ?? frame, dr);
   const definitionFrame = binding?.lexicalFrame ?? resolved.frame;
   const splice = (bindings: Map<string, CallValue> | null): MaybePromise<void> => {
-    const r = referenceCallFrame(
-      dr,
-      frame,
-      definitionFrame,
-      binding?.sourceOwner ?? resolved.sourceOwner,
-      bindings,
-      e.dynamicExtend === null ? undefined : {}
-    );
-    const drBody = valueBlockBody(r.dr);
-    if (e.dynamicExtend !== null && r.dr.type === 'AnonymousMixin' && r.dr.extendInstructions !== undefined) {
-      recordBodyExtends(e.dynamicExtend, r.dr.extendInstructions, r.callFrame, e);
+    const callFrame = referenceCallFrame(dr, frame, definitionFrame, binding?.sourceOwner ?? resolved.sourceOwner, bindings, e);
+    const drBody = valueBlockBody(dr);
+    if (e.dynamicExtend !== null && dr.type === 'AnonymousMixin' && dr.extendInstructions !== undefined) {
+      recordBodyExtends(e.dynamicExtend, dr.extendInstructions, callFrame, e);
     }
 
     /*
@@ -18177,10 +18169,10 @@ function expandReferenceCall(
      * block bound in an imported document reads that document's trivia.
      */
     const executeBody = () => {
-      const bodyTrivia = drBody.length === 0 ? undefined : bodyTriviaReplay(r.dr, e);
+      const bodyTrivia = drBody.length === 0 ? undefined : bodyTriviaReplay(dr, e);
       const walked = mapMaybe(
-        activateBodyDependencies(drBody, r.callFrame, e),
-        () => walkBody(drBody, r.callFrame, splicePlacement(at, inline, bodyTrivia, at.applyExpansion, resolved.call ?? at.within), e)
+        activateBodyDependencies(drBody, callFrame, e),
+        () => walkBody(drBody, callFrame, splicePlacement(at, inline, bodyTrivia, at.applyExpansion, resolved.call ?? at.within), e)
       );
       if (bodyTrivia === undefined) {
         return walked;
@@ -18189,7 +18181,7 @@ function expandReferenceCall(
         closeBodyTrivia(bodyTrivia, inline?.leaves ?? at.group, inline === undefined ? at.partition : null, e);
       });
     };
-    return withSourceOwner(e, r.callFrame.sourceOwner, executeBody);
+    return withSourceOwner(e, callFrame.sourceOwner, executeBody);
   };
 
   /*

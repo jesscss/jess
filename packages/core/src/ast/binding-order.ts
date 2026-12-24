@@ -22,6 +22,8 @@
  */
 
 import { afterSettled, type MaybePromise } from '@jesscss/awaitable-pipe';
+import type { ResolvedOptions } from '../context.js';
+import { DocumentContext } from '../document-context.js';
 import { holds, type Exclusion } from './exclusion.js';
 import type { CallValue, VariableDeclaration } from './nodes.js';
 import type { BindingCell, Frame } from './serialize.js';
@@ -223,6 +225,17 @@ export interface LiveReadLane {
  */
 export function readsCaller(f: Frame, e: { readonly allowCallerScope: boolean } | undefined): boolean {
   return e === undefined || e.allowCallerScope || f.callerFallback !== true;
+}
+
+/**
+ * [R9/R16] The other direction: whether a mixin body or detached ruleset written
+ * in `owner`'s document (the active one when it has none) gives its caller the
+ * variables and mixins it declares. That is `allowLeakyScope`, and the file that
+ * defines the body decides, as it does for `allowCallerScope`. A consumer with
+ * no document policy leaks.
+ */
+export function leaksToCaller(owner: object | null | undefined, e: { readonly policy: Readonly<ResolvedOptions> | undefined }): boolean {
+  return (owner instanceof DocumentContext ? owner.options : e.policy)?.allowLeakyScope !== false;
 }
 
 /**

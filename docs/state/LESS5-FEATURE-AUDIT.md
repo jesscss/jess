@@ -91,7 +91,7 @@ Wrong CSS with no error comes first.
 - [ ] Source maps written to another folder name the wrong source; a relative base path leaks full paths
 - [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
-- [ ] **R** `allowLeakyScope: false` does nothing
+- [x] **R** `allowLeakyScope: false` does nothing
 - [ ] No TypeScript types for `less`, nor for `import { set } from './theme.less'`
 - [ ] Vite and Rollup plugins: editing an imported file does nothing, and editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist
 - [ ] Plugins: a function passed through `render({ plugins })` has no `this.context` or `less.logger`, which `@plugin` gives it; neither way has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored

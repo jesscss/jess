@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9007
+    "statements": 9005
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
