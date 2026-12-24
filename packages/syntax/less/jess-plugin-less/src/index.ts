@@ -64,7 +64,8 @@ const MODE_OPTION_VALUES = {
   mathMode: MATH_MODES,
   math: [0, 1, 2, 3, ...MATH_MODES, 'strict-legacy'],
   unitMode: UNIT_MODES,
-  moduleMode: MODULE_MODES
+  moduleMode: MODULE_MODES,
+  rewriteUrls: ['all', 'local', 'off', true, false]
 } as const;
 
 function formatOptionValue(value: unknown): string {
