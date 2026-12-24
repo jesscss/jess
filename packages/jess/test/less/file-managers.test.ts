@@ -130,7 +130,15 @@ describe('Less 4 file managers', () => {
       'load/b.less': '.b { file: b; }',
       'node_modules/pkg/c.less': '.c { file: c; }'
     });
-    for (const reason of [{ type: 'File', message: 'gone' }, Object.assign(new Error('gone'), { code: 'MODULE_NOT_FOUND' })]) {
+    const reasons = [
+      { type: 'File', message: 'gone' },
+      Object.assign(new Error('gone'), { code: 'MODULE_NOT_FOUND' }),
+
+      /* What is left of a Node error from another thread, and what less-plugin-npm-import's `resolve` throws. */
+      new Error('ENOENT: no such file or directory, open \'a\''),
+      new Error('Cannot find module \'a\' from \'src\'')
+    ];
+    for (const reason of reasons) {
       const manager = adding({ supports: () => true, loadFile: () => Promise.reject(reason) });
 
       expect((await render('@import "a"; @import "b"; @import "pkg/c";', [manager])).files).toEqual(['a', 'b', 'c']);

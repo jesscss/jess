@@ -537,8 +537,16 @@ const NEVER_A_MANAGED_FILE = /^(?:https?:|\/\/|#)/i;
 /** How a file manager says a file does not exist: `less.FileManager` and `less-loader` by `type`, Node by `code`. */
 const NOT_FOUND: readonly unknown[] = ['File', 'Next', 'MODULE_NOT_FOUND', 'ENOENT'];
 
+/**
+ * The same said by a message alone: a Node error loses its `code` on the way from
+ * the thread Vite 7 and later resolve in, and the `resolve` package
+ * `less-plugin-npm-import` depends on gives none.
+ */
+const NOT_FOUND_MESSAGE = /^(?:ENOENT:|Cannot find module )/;
+
 const isNotFound = (error: unknown): boolean =>
-  isObjectRecord(error) && (NOT_FOUND.includes(error.type) || NOT_FOUND.includes(error.code));
+  isObjectRecord(error)
+  && (NOT_FOUND.includes(error.type) || NOT_FOUND.includes(error.code) || NOT_FOUND_MESSAGE.test(String(error.message)));
 
 /**
  * Imports go to the file managers of the Less 4 plugins in `plugins` first, and
