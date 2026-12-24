@@ -219,3 +219,26 @@ describe('math on an exposed variable inside a value the page computes', () => {
     expect(() => vars({ n: 'red' })).toThrow('numbers in one unit');
   });
 });
+
+/** A list an exposed variable is an item of is made again on the page, as the compile makes it. */
+describe('a function over a list that holds an exposed variable', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['.a { v: @less.length(@big); } @big: @gap 2px;', { gap: '4px' }, [{ gap: '8px' }, { gap: '1px 2px' }]],
+    ['.a { v: @less.length(@big); w: @less.extract(@big, 1); x: @less.extract(@big, 2); } @big: @gap 2px;', { gap: '4px' }, [{ gap: '8px' }]],
+    ['.a { v: @less.extract(@big, 2); } @big: @a, 2px @b, "c, d";', { a: '4px', b: '3px' }, [{ a: '8px' }, { b: 'x' }, { a: '1px', b: '2px' }]],
+    ['.a { v: @less.lightness(@less.extract(@big, 2)); } @big: red, @c, #00f;', { c: '#c00' }, [{ c: '#ccc' }, { c: '#000' }]],
+    ['.a { v: @less.lightness(@less.extract(@big, 1)); } @big: red, @c;', { c: '#c00' }, [{ c: '#ccc' }]],
+    ['.a { v: @less.if((@less.length(@big) > 2), a, b); } @big: @gap 2px;', { gap: '4px' }, [{ gap: '8px' }]],
+    ['.a { v: @less.if((@less.extract(@big, 1) > 5px), a, b); } @big: @gap 2px;', { gap: '4px' }, [{ gap: '8px' }]],
+    ['.a { v: @less.length(@big); } @big: @gap, 2px; @gap: 5px 6px;', { gap: '4px' }, [{ gap: '8px 1px' }, { gap: '8px' }]],
+    ['.m(@l) { v: @less.length(@l); w: @less.extract(@l, 1); } .a { .m(@gap 2px); }', { gap: '4px' }, [{ gap: '8px' }]],
+    ['.a { v: @less.extract(@big, 1); } @big: "a@{n}" 2px;', { n: '4' }, [{ n: '7' }]],
+    ['.a { v: @less.extract(@big, 1); } @big: @gap @gap;', { gap: '4px' }, [{ gap: '7px' }]]
+  ])('%s with %o', async (rules, values, given) => {
+    await follows(rules, values, given);
+  });
+
+  it('is an error where the list holds what the page cannot read', async () => {
+    await expect(compiled(exposing({ gap: '4px' }, '@big: @gap var(--x); .a { v: @less.length(@big); }'), 'less')).rejects.toThrow('Exposed variable');
+  });
+});

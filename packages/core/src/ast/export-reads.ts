@@ -22,6 +22,7 @@ import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
 import { ASKED } from './value-read.js';
 import { assignmentRef, defaultText, exposedRef, type ExposedWrite } from './exposed-assignments.js';
+import { listRecipe } from './export-list.js';
 import { exposedOperand, insideParens, keepAsWritten, mathOnDeferred } from './value-operate.js';
 
 export { inOneUnit } from './export-units.js';
@@ -1166,12 +1167,13 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
   if (origin === undefined) {
     exportNotWritten(node, `@${recipeExport(inputs[0]!.recipe)}`, recipeExport(inputs[0]!.recipe), e, 'as the input of a function the runtime cannot run');
   }
+  const byValue = new Map<object, ExportInput>(inputs.map(input => [input.value, input]));
   const written = new Set<object>(vals.map(lone));
+  const lists = vals.map(v => byValue.has(lone(v)) ? undefined : listRecipe(v, byValue, written, e.s.exports.runtime));
   const stray = inputs.find(input => !written.has(input.value));
   if (stray !== undefined) {
     exportNotWritten(node, `@${recipeExport(stray.recipe)}`, recipeExport(stray.recipe), e, 'inside a larger argument of a function Jess computes, which the runtime cannot follow');
   }
-  const byValue = new Map<object, ExportInput>(inputs.map(input => [input.value, input]));
   const rest = fn?.params.find(param => param.rest === true);
   const runtime = e.s.exports.runtime;
   const args = vals.map((v, index): ExportArg => {
@@ -1188,6 +1190,10 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
         runtime.indirect ||= !takesOnlyColor(param) && passesExport(input.recipe);
       }
       return input.recipe;
+    }
+    const list = lists[index];
+    if (list !== undefined) {
+      return list;
     }
     const keyword = color && !isValueGroupArray(v) && v.type === 'Keyword' ? v : undefined;
     const named = keyword === undefined ? undefined : namedColor(keyword.text);

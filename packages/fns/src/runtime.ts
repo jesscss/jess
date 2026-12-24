@@ -329,6 +329,10 @@ export function readGiven(text: string, read = readWord<Value>): ValueGroup {
   return items.length === 1 ? items[0]! : { type: 'List', value: items, sep: ',', selector: false, bytes: items.map(bytesOf).join(', ') };
 }
 
+/** A list an exposed variable is an item of, made of its items: what a function over that list takes. */
+export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
+export const commas = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, ',');
+
 export const readGivenOrCall = (text: string): ValueGroup => readGiven(text, orCall);
 
 const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
