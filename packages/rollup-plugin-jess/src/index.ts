@@ -168,7 +168,7 @@ function makeRender(config: Partial<ConfigOptions> | undefined): (context: Plugi
   const renders = new Map<string, { source: string; result: RenderResult }>();
   return async (context, file) => {
     context.addWatchFile(file);
-    const source = await readFile(file, 'utf8');
+    const source = new TextDecoder().decode(await readFile(file)); // drops a byte order mark
     let rendered = renders.get(file);
     if (rendered?.source !== source) {
       const result = await compiler.renderToResult(

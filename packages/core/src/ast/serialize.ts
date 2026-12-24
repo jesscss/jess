@@ -36,6 +36,7 @@ import serializerNodes, {
   funcCall,
   importOptionWords,
   importTargetIsCss,
+  interpolation,
   mixinCall,
   mixinDef,
   operation,
@@ -21368,7 +21369,9 @@ function importSpecifier(node: StyleImport, frame: Frame, e: Emit): string {
     if (target.type === 'Quoted') {
       return quotedContentSync(target, frame, e);
     }
-    const bytes = evalBytesSync(node.target, frame, e);
+
+    /* `url(@u)` names the file the variable holds, so its quotes are no part of the path. */
+    const bytes = evalBytesSync(target.type === 'Lookup' ? interpolation([{ ref: target, unquote: true }]) : node.target, frame, e);
     return bytes.startsWith('url(') && bytes.endsWith(')') ? bytes.slice(4, -1) : bytes;
   } catch (error) {
     if (

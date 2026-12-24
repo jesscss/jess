@@ -145,4 +145,18 @@ describe('rollup-plugin-jess', () => {
     }
     expect(printed.join('')).toBe('');
   });
+
+  it('drops a byte order mark from the stylesheet it reads', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
+    try {
+      const input = path.join(directory, 'entry.less');
+      fs.writeFileSync(input, '\uFEFF.a { color: red; }');
+      const bundle = await rollup.rollup({ input, plugins: [jess()] });
+      const { output } = await bundle.generate({ format: 'es' });
+      const css = output.find(item => item.type === 'asset');
+      expect(css?.type === 'asset' ? String(css.source) : '').toMatch(/^\.a \{/);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

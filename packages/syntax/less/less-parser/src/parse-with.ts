@@ -366,8 +366,8 @@ const UNEXPECTED_SYNTAX = {
 
 const UNENDED_DECLARATION = {
   message: 'The declaration cannot continue here. A `;` may be missing before this.',
-  reason: 'A declaration in a block ends at a `;` or at the closing `}`, and nothing it can hold starts with this.',
-  fix: 'End the declaration with a `;`, or correct its value.'
+  reason: 'The text here is not part of a value the declaration can hold.',
+  fix: 'End the declaration before it with a `;`, or correct the value. If this is a selector, give it a `{ … }` block.'
 };
 
 /**

@@ -81,4 +81,12 @@ describe('Import URL', () => {
     await expect(compiler.renderString('@u: "https://example.com/a b"; @import url(@u) screen;', { language: 'less' }))
       .resolves.toBe('@import url("https://example.com/a b") screen;\n');
   });
+
+  /* One value prints one way, whichever position it reaches. */
+  it.each(['~"https://x/a.css"', 'e("https://x/a.css")', '"https://x/a.css"', '\'https://x/a.css\''])('prints the URL %s as a declaration does', async (value) => {
+    const css = await compiler.renderString(`@u: ${value}; @import url(@u); .a { b: url(@u); }`, { language: 'less' });
+    const [, imported, declared] = /^@import (.+);\s+\.a \{\s+b: (.+);/.exec(css) ?? [];
+    expect(imported).toBeDefined();
+    expect(imported).toBe(declared);
+  });
 });

@@ -264,7 +264,9 @@ describe("@jesscss/plugin-less", () => {
     ['x/', '../../up.png', '../up.png'],
     ['', 'https://cdn.example/x/../../up.png', 'https://cdn.example/up.png'],
     ['', 'https://cdn.example', 'https://cdn.example'],
-    ['', 'a/../b.png?from=http://x', 'b.png?from=http://x']
+    ['', 'a/../b.png?from=http://x', 'b.png?from=http://x'],
+    ['', 'a.png?x=/../y', 'a.png?x=/../y'],
+    ['x/', '../a.svg#/../y', './a.svg#/../y']
   ])('resolves dot segments of rootpath %j and %j within the origin', (rootpath, value, expected) => {
     expect(lessPlugin({ rootpath }).transformUrl?.({ value, quoted: false, kind: 'url' })).toBe(expected);
   });

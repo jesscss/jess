@@ -330,12 +330,15 @@ function urlPathStart(url: string): number {
 
 /**
  * Match Less's URL normalization without treating URL text as an import path.
- * A `..` stops at the root of a URL that has one (WHATWG URL, "shorten a path").
+ * A `..` stops at the root of a URL that has one (WHATWG URL, "shorten a path"),
+ * and the path at its query or fragment.
  */
 function normalizeUrlPath(url: string): string {
   const start = urlPathStart(url);
   const normalized: string[] = [];
-  for (const segment of url.slice(start).split('/')) {
+  const end = url.slice(start).search(/[?#]/);
+  const pathEnd = end < 0 ? url.length : start + end;
+  for (const segment of url.slice(start, pathEnd).split('/')) {
     if (segment === '.') {
       continue;
     }
@@ -351,7 +354,7 @@ function normalizeUrlPath(url: string): string {
     }
     normalized.push(segment);
   }
-  return url.slice(0, start) + normalized.join('/');
+  return url.slice(0, start) + normalized.join('/') + url.slice(pathEnd);
 }
 
 function isUrlRelative(url: string): boolean {
