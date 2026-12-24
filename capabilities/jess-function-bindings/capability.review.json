@@ -4,13 +4,13 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "2a8591203d02aef0f64011a7556b819a53a66310cd36bdbd527fe0c6b8ff4813",
   "implementations": {
-    "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
-    "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
+    "owner": "65c7d9c0ab2655be8b4cf1e7bf0672442db1ae6868ee2d42127b6e11a5e1802f",
+    "compiler-convert": "7a8552e0397e1417bc3bf328a884135b458225958aea3ff81aa4478d36fadf2b",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "ea8fe0ea3c3b24c157a3bc9aa9b31662bdb7e8fe9f86679f44127b141bc0964f",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "package.json: release:alpha:preflight also runs the vite-plugin-jess tests, because that package is now published. No function binding, plugin jessFunctions() table or check input changed."
+  "rationale": "The covered files changed for other features: diagnostics.ts prints a diagnostic's reason and fix, plugin.ts drops a byte order mark when it reads a source file, and jess-plugin-less changes url() rewriting and rejects an unknown rewriteUrls value. None of them touches how a function is bound, resolved or called."
 }
