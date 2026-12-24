@@ -190,7 +190,7 @@ class Writer {
       return id === undefined ? `${this.use('unquoted')}(${text})` : `(${text} === undefined ? ${id}(a, v) : ${this.use('unquoted')}(${text}))`;
     }
     return 'join' in recipe
-      ? recipe.quote === undefined ? this.joined(recipe) : `${this.use('unquoted')}(${this.joined(recipe)})`
+      ? this.joined({ join: recipe.join })
       : 'if' in recipe
         ? this.branches(recipe, this.content)
         : 'fn' in recipe && !this.bytes(recipe) ? `${this.use('content')}(${this.call(recipe)})` : this.css(recipe);

@@ -3,7 +3,6 @@ import { hashKey } from '../hash-key.js';
 import { HEX } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
-import { parseHex } from './literal-tag.js';
 import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type Made } from './exposed.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
 import type { BodyOrigin, Fn, ParamSpec } from './functions/types.js';
@@ -158,11 +157,15 @@ function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: Value
   return arg;
 }
 
-/** A value the stylesheet writes, as its text; as its channels, a colour name where a colour is taken (`color`), and a colour its text rounds. */
+/** A value the stylesheet writes, as its text; as its channels, a colour name where a colour is taken (`color`); as it is, one its text does not say ({@link exactValue}). */
 function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: string, notes: Notes): ExportArg {
   const value = lone(v);
+  const exact = exactValue(value);
+  if (exact !== undefined) {
+    return exact;
+  }
   if (!isLiteral(value)) {
-    return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : listOf(e, value, where, notes);
+    return listOf(e, value, where, notes);
   }
   const text = emitValue(value);
   const named = color ? namedColor(text) : undefined;
@@ -170,25 +173,21 @@ function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: 
     return { color: text, rgb: named.rgb, alpha: named.alpha };
   }
   notes.literalNames ||= color && spellsColorName(value);
-  return computedColor(value) ?? text;
+  return text;
 }
 
-/** A colour whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
-function computedColor(v: ValueGroup): ExportColor | undefined {
-  if (isValueGroupArray(v) || v.type !== 'Color') {
-    return undefined;
-  }
-  const { bytes, src, rgb, alpha, format, hsl } = v;
-  const read = format === HEX && hsl === undefined && bytes.startsWith('#') ? parseHex(bytes) : undefined;
-  return (read === undefined ? src !== undefined && (isColorCall(src) || !src.startsWith('#')) : read.alpha === alpha && read.rgb.every((channel, at) => channel === rgb[at]))
+/** A colour no author wrote so, whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
+const computedColor = (v: ValueGroup): ExportColor | undefined =>
+  isValueGroupArray(v) || v.type !== 'Color' || (v.src !== undefined && (v.format === HEX || isColorCall(v.src)))
     ? undefined
-    : { color: bytes, rgb, alpha, format, hsl };
-}
+    : { color: v.bytes, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
 
-/** An exposed variable's compiled value where the page does not read the same one back from its text ({@link literal}). */
+/** A value the page does not read back from its text: unquoted text, a string that holds its own quote, a computed colour. */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : computedColor(value);
+  return !isValueGroupArray(value) && value.type === 'Any'
+    ? { join: [value.bytes] }
+    : !isValueGroupArray(value) && value.type === 'Quoted' && value.value.includes(value.quote) ? { join: [value.value], quote: value.quote } : computedColor(value);
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */
@@ -306,7 +305,7 @@ function listOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: No
 const isLiteral = (v: ValueGroup): boolean =>
   isValueGroupArray(v)
     ? v.every(isLiteral)
-    : v.type === 'List' ? LISTS.has(v.sep) && v.value.every(isLiteral) : v.type !== 'Any';
+    : v.type === 'List' ? LISTS.has(v.sep) && v.value.every(isLiteral) : exactValue(v) === undefined;
 
 type PageMath = (left: ValueGroup, right: ValueGroup) => ValueGroup;
 

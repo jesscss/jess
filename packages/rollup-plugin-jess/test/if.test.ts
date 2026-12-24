@@ -159,7 +159,7 @@ describe('set() on a page where a value reads several exposed variables', () => 
   ])('reads nothing from the page where each value reads one: %s', async (expression) => {
     const { code, set } = await page(exposing({ a: '#c00', b: '#08f' }, `.a { v: ${expression}; }`));
     expect(code).not.toMatch(/getComputedStyle|heldVars/);
-    expect(code).toMatch(/const set = \(values, target\) => \w+\(vars\(values\), target\);/);
+    expect(code).toMatch(/const set = \(values, target\) => [\w$]+\(vars\(values\), target\);/);
     const { root, read } = pageElements();
     set({ a: '#f00' });
     expect(read).not.toHaveBeenCalled();
