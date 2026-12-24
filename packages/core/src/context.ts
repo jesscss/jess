@@ -956,7 +956,7 @@ export class Context {
   /** Full resolved path -> canonical parsed document (legacy Rules during migration or AST v2 Stylesheet). */
   sourceTrees = new Map<string, ParsedDocument>();
 
-  /** Every file or URL an import read, in the order they were first read. */
+  /** Every file or URL the compile read, in the order they were first read. */
   readonly loadedFiles = new Set<string>();
 
   /** Set before a render to record what each import it evaluates resolved to. Unset, nothing is recorded. */
@@ -1212,11 +1212,10 @@ export class Context {
     return false;
   }
 
-  /** The source text at a located path, read by the plugin that located it (a locate-only one defers to the first reader), else from disk. */
+  /** The source text at a located path: what the plugin that located it supplies, else the disk. */
   readSource(resolvedPath: string, locator: PluginInterface | undefined): Promise<string> {
-    const reader = locator && (locator.getSource ? locator : this.plugins.find(plugin => plugin.getSource));
     this.loadedFiles.add(resolvedPath);
-    return reader?.getSource?.(resolvedPath) ?? readSourceFile(resolvedPath);
+    return locator?.getSource?.(resolvedPath) ?? readSourceFile(resolvedPath);
   }
 
   /**
@@ -1269,23 +1268,17 @@ export class Context {
     }
 
     /*
-     * A file path drops its `?query`/`#fragment`. A URL keeps its query: it is
-     * part of which resource the server returns, so it is part of the identity.
+     * A path on disk drops its `?query`/`#fragment`, and one a plugin supplied
+     * is the name it gave. A URL keeps its query: it is part of which resource
+     * the server returns, so it is part of the identity. Its extension comes from
+     * its path, not its host or query.
      */
-    const located = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
-    const normalizedFinalPath = finalPath.split(located ? '#' : /[?#]/)[0]!;
+    const isUrl = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
+    const normalizedFinalPath = isUrl ? finalPath.split('#')[0]! : locator ? finalPath : finalPath.split(/[?#]/)[0]!;
+    const ext = path.extname(isUrl ? new URL(normalizedFinalPath, 'file:///').pathname : normalizedFinalPath);
+    const friendlyPath = isUrl ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
 
-    /*
-     * A URL's extension comes from its path, not its host or query. A URL with
-     * none is fetched as written, as Less 4.x does, and parsed in the importing
-     * document's language.
-     */
-    const ext = located
-      ? path.posix.extname(new URL(normalizedFinalPath, 'file:///').pathname) || (currentPlugin?.supportedExtensions?.[0] ?? '')
-      : path.extname(normalizedFinalPath);
-    const friendlyPath = located ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
-
-    if (!ext) {
+    if (!ext && !locator) {
       throw new Error(`File "${friendlyPath}" not supported`);
     }
 
@@ -1298,10 +1291,8 @@ export class Context {
     };
   }
 
-  /**
-   * Find the appropriate plugin for parsing based on type or extension
-   */
-  private findParserPlugin(type?: string, extension?: string): PluginInterface {
+  /** The plugin that parses a source: the one named `type`, else the one for its extension, else `fallback`. */
+  private findParserPlugin(type?: string, extension?: string, fallback?: PluginInterface): PluginInterface {
     const plugins = this.plugins;
 
     if (type) {
@@ -1315,8 +1306,8 @@ export class Context {
       return plugin;
     }
 
-    if (extension) {
-      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension) && plugin.safeParse);
+    if (extension || fallback) {
+      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension ?? '') && plugin.safeParse) ?? fallback;
       if (!plugin) {
         throw new Error(`No plugin found for extension "${extension}"`);
       }
@@ -1352,6 +1343,7 @@ export class Context {
   }
 
   async getTree(importPath: string, importOptions: ImportOptions = {}) {
+    const importer = this.sourceContext?.plugin;
     const { resolvedPath, triedPaths, friendlyPath, ext, locator } = await this._getPath(importPath);
     const { type } = importOptions;
 
@@ -1370,7 +1362,8 @@ export class Context {
       return seeded;
     }
 
-    const plugin = this.findParserPlugin(type, ext);
+    /** What a plugin supplied under a name no plugin parses is in the importing document's language. */
+    const plugin = this.findParserPlugin(type, ext, locator && importer);
     const parsedSourceKey = this.parsedSourceTreeKey(plugin, resolvedPath);
     const parsed = cached(this.parsedSourceTrees.get(parsedSourceKey));
     if (parsed) {
@@ -1548,6 +1541,7 @@ export class Context {
         meta: { specifier: importPath, from: this.sourceContext?.file?.path ?? process.cwd() }
       });
     }
+    this.loadedFiles.add(resolvedPath);
     return readFile(resolvedPath);
   }
 
@@ -1656,6 +1650,7 @@ export class Context {
     const plugins = this.plugins;
 
     if (!type && isJsonImport) {
+      this.loadedFiles.add(resolvedPath);
       return {
         module: await importJsonModule(resolvedPath),
         triedPaths,
@@ -1699,6 +1694,7 @@ export class Context {
       }
     }
 
+    this.loadedFiles.add(resolvedPath);
     const module = await plugin.import!(resolvedPath, this.opts.scriptSandbox);
     if (!module) {
       throw new Error(`File "${friendlyPath}" not supported`);
@@ -1802,6 +1798,7 @@ export class Context {
     if (cached !== undefined) {
       return cached;
     }
+    this.loadedFiles.add(resolvedPath);
     const loading = plugin.importPlugin(resolvedPath, options, this.opts.scriptSandbox).then(module => ({
       module,
       triedPaths,

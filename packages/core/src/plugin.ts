@@ -252,9 +252,9 @@ export interface PluginInterface {
   locate?(pathCandidates: string[], currentDir: string): null | string | Promise<string | null>;
 
   /**
-   * Get the source code for the file. Context asks the plugin whose `locate`
-   * returned the path; when that plugin has none, the first plugin that has. A
-   * file found on disk is read from disk ({@link readSourceFile}).
+   * Get the source code for the file. Context asks only the plugin whose
+   * `locate` returned the path; without one, the file is read from disk
+   * ({@link readSourceFile}).
    */
   getSource?(absoluteFilePath: string): Promise<string>;
 
@@ -320,7 +320,7 @@ export interface PluginInterface {
    */
   readonly sandboxesScripts?: boolean;
 
-  /** Optional lifecycle hooks used by lazy plugin loading. */
+  /** Called at the start of a compile, before its entry is parsed. */
   prewarm?(): void | Promise<void>;
   dispose?(): void | Promise<void>;
 

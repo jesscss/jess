@@ -80,8 +80,8 @@ describe('the disk', () => {
     ['nothing else has the file', [paths], 'disk'],
     ['a plugin only reads files others located', [reader, paths], 'disk'],
     ['the plugin that located the file, and every other, reads none', [locator, paths], 'disk'],
-    ['a plugin has it, wherever it is listed', [paths, supplier], 'supplier'],
-    ['a plugin located it and another reads it', [paths, locator, reader], 'reader']
+    ['a plugin located it and only another reads files', [paths, locator, reader], 'disk'],
+    ['a plugin has it, wherever it is listed', [paths, supplier], 'supplier']
   ])('is the default: %s', async (_when, plugins, source) => {
     await expect(new Context({}, plugins).readInlineImport(file)).resolves.toMatchObject({ fullPath: file, source });
   });

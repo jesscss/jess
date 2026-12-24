@@ -504,7 +504,7 @@ const resolveJsReadRoot = (
 const loadsConfig = (sourcePath: string): boolean =>
   path.isAbsolute(sourcePath) && !sourcePath.split(path.sep).includes('node_modules');
 
-/** The files a render's imports read (`RenderResult.loadedUrls`). */
+/** The files a render read (`RenderResult.loadedUrls`). */
 const importedFiles = (context: Context): string[] => {
   const entry = path.resolve(context.entryFilePath);
   return [...context.loadedFiles].filter(file => file !== entry);

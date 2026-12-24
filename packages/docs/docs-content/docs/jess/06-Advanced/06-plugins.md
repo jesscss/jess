@@ -123,8 +123,11 @@ const compiler = new Compiler({
 **Supplies a file.** The disk is only the fallback. A plugin that supplies files
 itself implements `locate` and `getSource` together: `locate` answers with the path it
 has text for, and `getSource` returns that text. It wins over a file on disk wherever
-it is in the list, and the path needs no file on disk at all. A path that no plugin's
-`locate` answers for is looked up on disk and read from there. A plugin that does its
+it is in the list, and the path needs no file on disk at all. When no plugin parses the
+path's extension, the text is parsed in the language of the document that imports it. A
+path that no plugin's `locate` answers for is looked up on disk and read from there. So a
+plugin with only `locate` names a file that is read from disk, and a `getSource` without a
+`locate` is never called. A plugin that does its
 own lookup can use the same functions: `resolvePaths`, `locateFile` and
 `readSourceFile` from `@jesscss/core`.
 
