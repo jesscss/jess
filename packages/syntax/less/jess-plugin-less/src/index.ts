@@ -630,9 +630,10 @@ export class LessPlugin extends AbstractPlugin {
     return this.#addsUrlArgs(value, kind) ? 'urlArgs' : undefined;
   }
 
-  /** Whether `urlArgs` goes on a `url()` target: never on an import path or a `data:` URI. */
+  /** Whether `urlArgs` goes on a `url()` target: never on an import path, a `data:` URI or a fragment of this document. */
   #addsUrlArgs(value: string, kind: UrlTransformRequest['kind']): boolean {
-    return Boolean(this.opts.urlArgs) && kind !== 'import' && !value.trimStart().toLowerCase().startsWith('data:');
+    const target = value.trimStart();
+    return Boolean(this.opts.urlArgs) && kind !== 'import' && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
   }
 
   expandImport(importPath: string, currentDir: string) {
