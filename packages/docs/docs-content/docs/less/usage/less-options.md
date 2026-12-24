@@ -419,7 +419,7 @@ The CSS ends with a `/*# sourceMappingURL=… */` annotation. Without a [Source 
 
 | | |
 |---|---|
-| `lessc --source-map=file.map` | `{ sourceMap: { outputFilename: 'file.map' } }` |
+| `lessc --source-map=file.map` | `{ sourceMap: { sourceMapFilename: 'file.map' } }` |
 
 #### Source Map Rootpath
 
