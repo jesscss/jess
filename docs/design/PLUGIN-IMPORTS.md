@@ -26,7 +26,7 @@ column is up to date.
 | `canResolveImport` | Opt in to loading a URL, or refuse it with a reason, before anything else runs. Told whether the import must load. | remote-import |
 | `resolve` | Rewrite or add paths. A chain: each plugin gets the last one's answer, the importing language first. | `AbstractPlugin` (joins the folder, then search paths), Less and SCSS (`#less`, `#sass/…`), Less again (packages), node-modules |
 | `locate` | Pick the one that exists. First answer wins, in the order the plugins are listed, then the disk. | remote-import, Less (what its file managers supply) |
-| `getSource` | Read it. Asked of the plugin that located it, else the first plugin that can read. The disk reads what it located. | remote-import, Less |
+| `getSource` | Read it. Asked of the plugin that located it, else read from disk. | remote-import, Less |
 
 Until this work every plugin inherited the disk's `locate` and `getSource` from
 `AbstractPlugin`, so the first one listed was the disk, before any plugin after it.
@@ -134,7 +134,8 @@ managers they add, in the hooks it already had:
 
 | Hook | What the Less plugin does in it |
 |---|---|
-| `setContext` | Installs `plugins`, as before, and keeps the file managers they added. |
+| `prewarm` | Installs `plugins`, before the entry is parsed: `less-loader` reads what its plugin set up also when the entry does not parse. |
+| `setContext` | Registers the functions they added, as before. |
 | `canResolveImport` | Says yes to a name that looks like a URL (`npm://pkg`) when a file manager supports it. |
 | `expandImport` | As before: `foo.less`, then `foo`. It also marks the names as a Less document's. |
 | `resolve` | Asks the last added file manager that supports the name **as written**, and awaits its `loadFile`. The file it names, made absolute from the importing folder, is the only path. When no manager supports the name, or it is not found, the paths and packages, as before. |
@@ -143,8 +144,13 @@ managers they add, in the hooks it already had:
 
 - That absolute file is the import-once identity, the base of nested imports and
   what `loadedUrls` lists.
-- A manager is never asked about `http:`, `https:`, `//` or `#` names, or about
-  another language's imports.
+- A manager is never asked about `http:`, `https:` or `//` names, or a module the Less
+  plugin provides (`#less`). Of another language's imports it is asked only about names
+  that look like a URL (`npm://pkg`): the others arrive as absolute paths.
+- Its file keeps the name it gave, `?` and `#` included (`w?/*.less`), and is parsed in the
+  importing document's language when no plugin parses its extension (`common/**`), the rule
+  a URL without an extension already had.
+- A result without `filename` or `contents` is an error at the import.
 - "Not found" is a rejection with the `type` `less.FileManager` and `less-loader`
   use, Node's `code`, or the message of either when the `code` is missing: errors
   lose it between Vite's threads. Any other rejection is reported at the import with
@@ -153,7 +159,7 @@ managers they add, in the hooks it already had:
 ### The disk is the fallback
 
 `Context` looks on disk once, after every plugin's `locate` has answered nothing, and
-reads from disk what it found there. `AbstractPlugin` keeps only `resolve`. So a
+reads from disk what it found there, or what a plugin with no `getSource` located. `AbstractPlugin` keeps only `resolve`. So a
 plugin that supplies a file wins over the disk from any place in the list, and the
 Jess, Less, SCSS, CSS, JS, node-modules and compat plugins have no disk lookup of
 their own. The three functions behind it, `resolvePaths`, `locateFile` and
@@ -161,8 +167,8 @@ their own. The three functions behind it, `resolvePaths`, `locateFile` and
 
 ### Supplied text belongs to one import of one compile
 
-- `resolve` stores the text, `locate` answers for it once, `getSource` hands it over
-  and drops it. An import that no manager loaded finds nothing stored for its file.
+- `resolve` stores the text, `locate` answers for it once, `getSource` gives it. An
+  import that no manager loaded is not answered for, so its file comes from disk.
 - One compile keeps a document per path **and** plugin that located it, so the disk's
   file and a supplied one of the same path are not taken for each other. A file is
   still imported once by its path, whoever supplied it.
@@ -174,7 +180,9 @@ their own. The three functions behind it, `resolvePaths`, `locateFile` and
   compiles at once would mix them: it has to make one for each.
 
 Two fixes in core, for every plugin: `locate` skips folders, and
-`RenderResult.loadedUrls` lists the files the imports read.
+`RenderResult.loadedUrls` lists the files the render read: imports, data and script
+modules, `@plugin` scripts, and the files of `data-uri()` and `image-size()`. What a
+script loads itself is not in it.
 
 ### `less.FileManager`
 

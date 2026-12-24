@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { Compiler as BareCompiler } from '@jesscss/compiler';
 import lessPlugin from '@jesscss/plugin-less';
 import type { NativeLessFileManager, NativeLessPlugin } from '@jesscss/plugin-less-compat';
 import { Compiler } from '../../src/index.js';
@@ -36,7 +37,7 @@ const adding = (...managers: NativeLessFileManager[]): NativeLessPlugin => ({
 });
 
 /** Renders `source` as `src/main.<language>` and lists its errors and the `file:` value of each rule. */
-async function render(source: string, plugins: NativeLessPlugin[], { language = 'less', compiler = new Compiler() } = {}) {
+async function render(source: string, plugins: NativeLessPlugin[], { language = 'less', compiler = new Compiler() }: { language?: string; compiler?: BareCompiler } = {}) {
   const result = await compiler.renderToResult(
     { source, filePath: at(`src/main.${language}`), language },
     { compile: { plugins: [lessPlugin({ plugins })], searchPaths: [at('load')] }, suppressWarnings: true }
@@ -73,6 +74,58 @@ describe('Less 4 file managers', () => {
     expect(files).toEqual(['a', 'all']);
     expect(manager.calls[0]).toEqual(['parts/*.less', `${at('src')}/`, { paths: [at('load')], ext: '.less' }, {}]);
     expect(loadedUrls).toEqual([at('src/parts/*.less'), at('src/parts/a.less')]);
+  });
+
+  /* What less-plugin-glob 3.0.0 does: its name is the pattern, its text an `@import (less)` of each match. `common/**` is its README's example. */
+  it.each(['common/**', 'common/*', 'theme.*', 'w?/*.less', 'w#/*.less', '{common,w1}/*'])('supply a text for the pattern %s', async (pattern) => {
+    write({ 'src/common/a.less': '.a { file: a; }', 'src/common/b.css': '.b { file: b; }' });
+    const glob: NativeLessPlugin = {
+      install(less, manager) {
+        manager.addFileManager(Object.assign(new less.FileManager(), {
+          supports: (name: string) => name.includes('*'),
+          loadFile: async (name: string) => ({
+            contents: ['a.less', 'b.css'].map(file => `@import (less) "${at(`src/common/${file}`)}";`).join('\n'),
+            filename: name
+          })
+        }));
+      }
+    };
+    const { files, errors, loadedUrls } = await render(`@import "${pattern}";`, [glob]);
+
+    expect(errors).toEqual([]);
+    expect(files).toEqual(['a', 'b']);
+    expect(loadedUrls[0]).toBe(at(`src/${pattern}`));
+  });
+
+  it('supply Less when no plugin parses the extension of the file they name', async () => {
+    const texts = ['p.css', 'p.vue', 'p', 'v.less?x=1'].map((filename, index) => [`npm://${index}`, { filename, contents: `.p { @v: p${index}; file: @v; }` }] as const);
+    const source = texts.map(([name]) => `@import "${name}";`).join(' ');
+    const { files, errors, loadedUrls } = await render(source, [adding(new Texts(Object.fromEntries(texts)))], { compiler: new BareCompiler({}) });
+
+    expect(errors).toEqual([]);
+    expect(files).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(loadedUrls).toEqual(texts.map(([, { filename }]) => at(`src/${filename}`)));
+  });
+
+  it('are installed once, before the entry is parsed', async () => {
+    for (const source of ['.a { b: c; }', '.a { b: ', '.a { b: @none; }']) {
+      let installs = 0;
+      await render(source, [{ install: () => void installs++ }]).catch(() => undefined);
+      expect(installs).toBe(1);
+    }
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['no text', { filename: 'a.less' }],
+    ['no name', { contents: '.a { file: a; }' }]
+  ])('report a result with %s at the import', async (_what, result) => {
+    const broken = { supports: () => true, loadFile: async () => result };
+    const plugin: NativeLessPlugin = { install: (less, manager) => manager.addFileManager(Object.assign(new less.FileManager(), broken)) };
+
+    expect((await render('.d { e: f; }\n@import "a";', [plugin])).errors).toMatchObject([
+      { code: 'import/load-failed', message: expect.stringContaining('gave no file. Its loadFile() must give { filename, contents }'), line: 2 }
+    ]);
   });
 
   it('supply the text of a file that is also on disk, once per file', async () => {
@@ -122,6 +175,12 @@ describe('Less 4 file managers', () => {
     expect(css).toContain('@import "https://h.example/a";');
     expect(css).toContain('@import "//h.example/b";');
     expect(css).toContain('b: 50%');
+  });
+
+  it('load an alias that starts with `#`', async () => {
+    const manager = new Texts({ '#al/a': { filename: 'a.less', contents: '.a { file: a; }' } });
+
+    expect((await render('@import "#al/a";', [adding(manager)])).files).toEqual(['a']);
   });
 
   it('leave an import they do not find to the disk, the load paths and packages', async () => {
@@ -301,6 +360,29 @@ describe('the files a render lists', () => {
     expect((await render(source, [])).loadedUrls.toSorted()).toEqual(expected);
     expect((await new Compiler().renderToResult(at('src/main.less'))).loadedUrls.toSorted()).toEqual(expected);
   });
+
+  it('include data, script and `@plugin` modules, and the files of data-uri() and image-size()', async () => {
+    write({
+      'src/tok.json': '{ "tone": "teal" }',
+      'src/mod.js': 'export const size = 3;',
+      'src/one.js': 'module.exports = { install: (_less, _manager, functions) => functions.add("one", () => 1) };',
+      'src/a.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="5"/>',
+      'src/b.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="7"/>'
+    });
+    const images = '.a { c: data-uri("a.svg"); d: image-size("b.svg"); e: data-uri("none.svg"); }';
+    const names = async (source: string, language = 'less') => {
+      const { errors, loadedUrls } = await render(source, [], { language });
+      expect(errors).toEqual([]);
+      return loadedUrls.map(file => path.relative(at('src'), file)).toSorted();
+    };
+
+    expect(await names(images)).toEqual(['a.svg', 'b.svg']);
+    expect(await names('@use "./tok.json"; .a { b: @tok.tone; }')).toEqual(['tok.json']);
+    expect(await names('@-use "./mod.js" as m; .a { b: $m.size; }', 'jess')).toEqual(['mod.js']);
+
+    /* A stylesheet with `@plugin` compiles in the sandbox. */
+    expect(await names(`@plugin "one"; ${images} .c { d: one(); }`)).toEqual(['a.svg', 'b.svg', 'one.js']);
+  }, 60_000);
 
   it('include those of a render that fails', async () => {
     write({ 'src/a.less': '.a { b: @missing; }' });

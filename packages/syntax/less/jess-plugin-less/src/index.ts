@@ -505,8 +505,8 @@ function lessPolicy(own: LessModeSettings, source: LessModeSettings = {}): LessP
   };
 }
 
-/** Names no Less 4 file manager is asked about: a web address, and a module a plugin provides (`#less`). */
-const NEVER_A_MANAGED_FILE = /^(?:https?:|\/\/|#)/i;
+/** Names no Less 4 file manager is asked about, with the modules this plugin provides (`#less`). */
+const WEB_ADDRESS = /^(?:https?:|\/\/)/i;
 
 /** How a file manager says a file does not exist: `less.FileManager` and `less-loader` by `type`, Node by `code`. */
 const NOT_FOUND: readonly unknown[] = ['File', 'Next', 'MODULE_NOT_FOUND', 'ENOENT'];
@@ -553,13 +553,13 @@ export class LessPlugin implements PluginInterface {
   readonly #rewriteUrls: LessPluginOptions['rewriteUrls'];
   private readonly pluginHosts = new WeakMap<Context, PluginHost>();
 
-  /** The file managers `plugins` added. */
-  #fileManagers: readonly NativeLessFileManager[] = [];
+  /** `plugins`, installed for this compile, with the file managers they added. */
+  #installed: LessApiBridge | undefined;
 
   /** The names of the import now being resolved, when a Less document wrote it. */
   #expanded: readonly string[] | undefined;
 
-  /** Text a file manager supplied, by its file, for one import: `resolve` adds it, `locate` answers for it once, `getSource` hands it over. */
+  /** Text a file manager supplied, by its file, for one import: `resolve` adds it, `locate` answers for it once, `getSource` gives it. */
   readonly #supplied = new Map<string, { readonly text: string; readonly located: boolean }>();
 
   /** A `require` per base directory; it holds only that directory's `node_modules` lookup paths, never file state. */
@@ -684,6 +684,12 @@ export class LessPlugin implements PluginInterface {
     return this.#fileManagerFor(specifier, currentDir, searchPaths) !== undefined;
   }
 
+  /** Installs `plugins` before the entry is parsed, so what a host set up in `install` is there when the parse fails. */
+  prewarm(): void {
+    const { plugins = [] } = this.opts;
+    this.#installed = plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+  }
+
   setContext(context: Context): void {
     const { plugins = [] } = this.opts;
     const isEntry = context.documentContext?.plugin === this;
@@ -695,9 +701,8 @@ export class LessPlugin implements PluginInterface {
 
     let host = this.pluginHosts.get(context);
     if (!host) {
-      const bridge = new LessApiBridge(plugins);
-      this.#fileManagers = bridge.fileManagers;
-      host = bridge.createPluginHost({
+      this.#installed ??= plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+      host = (this.#installed ?? new LessApiBridge([])).createPluginHost({
         loadPluginModule: async ({ specifier, options }) => {
           /*
            * `@plugin` loads and executes a script module. When script modules
@@ -761,9 +766,9 @@ export class LessPlugin implements PluginInterface {
 
   /** The file manager that loads `name`, as written: the last added one that supports it. */
   #fileManagerFor(name: string, currentDir: string, paths: string[]): NativeLessFileManager | undefined {
-    return NEVER_A_MANAGED_FILE.test(name)
+    return WEB_ADDRESS.test(name) || providedModules.packageOf(name) !== undefined
       ? undefined
-      : this.#fileManagers.findLast(manager => manager.supports(name, `${currentDir}/`, { paths, ext: '.less' }, {}));
+      : this.#installed?.fileManagers.findLast(manager => manager.supports(name, `${currentDir}/`, { paths, ext: '.less' }, {}));
   }
 
   resolve(filePath: string | string[], currentDir: string, searchPaths: string[]): string[] | Promise<string[]> {
@@ -786,11 +791,14 @@ export class LessPlugin implements PluginInterface {
   /** Loads `name` with `manager` and returns its file, made absolute; `undefined` when it is not found. */
   async #load(manager: NativeLessFileManager, name: string, currentDir: string, paths: string[]): Promise<string | undefined> {
     try {
-      const { filename, contents } = await manager.loadFile(name, `${currentDir}/`, { paths, ext: '.less' }, {});
+      const loaded: unknown = await manager.loadFile(name, `${currentDir}/`, { paths, ext: '.less' }, {});
+      if (!isObjectRecord(loaded) || typeof loaded.filename !== 'string' || loaded.contents == null) {
+        throw new Error(`the file manager that loads "${name}" gave no file. Its loadFile() must give { filename, contents }, or reject.`);
+      }
 
-      /* As Context does with a file path, and without the byte order mark, which is no part of the stylesheet. */
-      const file = path.resolve(currentDir, filename).split(/[?#]/)[0]!;
-      this.#supplied.set(file, { text: String(contents).replace(/^\uFEFF/, ''), located: false });
+      /* Without the byte order mark, which is no part of the stylesheet. */
+      const file = path.resolve(currentDir, loaded.filename);
+      this.#supplied.set(file, { text: String(loaded.contents).replace(/^\uFEFF/, ''), located: false });
       return file;
     } catch (error) {
       if (isNotFound(error)) {
@@ -815,8 +823,7 @@ export class LessPlugin implements PluginInterface {
 
   getSource(absoluteFilePath: string): Promise<string> {
     const supplied = this.#supplied.get(absoluteFilePath);
-    this.#supplied.delete(absoluteFilePath);
-    return supplied?.located ? Promise.resolve(supplied.text) : readSourceFile(absoluteFilePath);
+    return supplied ? Promise.resolve(supplied.text) : readSourceFile(absoluteFilePath);
   }
 
   #resolveOnDisk(paths: string[], currentDir: string, searchPaths: string[]): string[] {
@@ -838,12 +845,6 @@ export class LessPlugin implements PluginInterface {
     });
 
     const resolved = resolvePaths(mapped, currentDir, searchPaths);
-
-    /* No file manager supplies this import, so text one supplied for the same file before is not its text. */
-    for (const file of resolved) {
-      this.#supplied.delete(file);
-    }
-
     const bare = mapped.filter(p =>
       !path.isAbsolute(p)
       && !p.startsWith('./')
