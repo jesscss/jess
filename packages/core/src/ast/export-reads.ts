@@ -25,6 +25,7 @@ import { assignmentRef, defaultText, exposedRef, type ExposedWrite } from './exp
 import { exposedOperand, insideParens, keepAsWritten, mathOnDeferred } from './value-operate.js';
 
 export { inOneUnit } from './export-units.js';
+export { exportMath, followsMath, mathReads } from './export-math.js';
 
 /**
  * Ledger A4: a variable an `@expose` names (A20) publishes a custom property, so a
@@ -273,6 +274,9 @@ export interface ExportState<F> {
    */
   inputs: Array<ExportInput> | undefined;
 
+  /** Whether math on an input is one too ({@link exportMath}): in a condition, a branch and text. A call written to a property reads the `var()` in its math, as its CSS form holds it. */
+  followsMath: boolean;
+
   /** The exports the call being dispatched read as its arguments ({@link onlyExportsUnknown}). */
   callReads: ReadonlyArray<ExportInput> | undefined;
 
@@ -427,7 +431,7 @@ export const READS_EXPORT = {};
 
 /** A render's export state, holding nothing until an `@expose` activates ({@link declareExpose}). */
 export function exportState<F>(asWritten: ReadonlySet<string> = NONE): ExportState<F> {
-  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, callReads: undefined, knownReads: false, followed: undefined, spliced: asSpliced, writtenRead: undefined, descriptorsOf: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
+  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, followsMath: false, callReads: undefined, knownReads: false, followed: undefined, spliced: asSpliced, writtenRead: undefined, descriptorsOf: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -815,20 +819,21 @@ export function exportCall<F>(
   if (x === undefined) {
     return dispatch(args(false));
   }
-  const outer = x.inputs;
+  const { inputs: outer, writtenRead: outerWritten, followsMath } = x;
   const inputs: NonNullable<ExportState<F>['inputs']> = [];
   const checks = e.checks;
   const argument = outer === undefined && checks === 'argument' ? x.argument : undefined;
-  const outerWritten = x.writtenRead;
   let typed: Array<MaybePromise<ValueGroup>>;
   let written: string | undefined;
   let knownSlots: ValueGroup[] | undefined;
   x.inputs = inputs;
+  x.followsMath = followsMath && outer !== undefined;
   x.writtenRead = undefined;
   try {
     typed = args(false);
   } finally {
     x.inputs = outer;
+    x.followsMath = followsMath;
     written = x.writtenRead;
     x.writtenRead = outerWritten ?? written;
   }
@@ -1210,7 +1215,7 @@ const isColorArgument = (arg: ExportArg): boolean =>
   typeof arg !== 'string' && ('export' in arg || 'color' in arg || ('if' in arg && arg.if.every(([, value]) => isColorArgument(value))));
 
 /** Whether an argument is an export, or an `if()` that may pick one. */
-const passesExport = (arg: ExportArg): boolean =>
+export const passesExport = (arg: ExportArg): boolean =>
   typeof arg !== 'string' && ('export' in arg || ('if' in arg && arg.if.some(([, value]) => passesExport(value))));
 
 /** The first export a recipe reads. */

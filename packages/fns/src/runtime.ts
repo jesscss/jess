@@ -315,6 +315,9 @@ export { compareNumber, equalNumber, hasUnit, holdsKeptOperation, isColor, isKey
 /** What text built from an exposed variable writes of a string: `quotedBytes` puts it in quotes, {@link unquoted} takes it out of them, as `@{x}` does. */
 export { quotedBytes } from '@jesscss/core/value';
 
+/** Math on an exposed variable that a function, a condition or text reads. */
+export { minus, modulo, over, plus, times } from '@jesscss/core/value';
+
 export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
 /** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */

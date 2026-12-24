@@ -215,7 +215,7 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { argumentStatementKind, customChecks, declareExpose, exposedWritten, inAtRuleBody, inOneUnit, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { argumentStatementKind, customChecks, declareExpose, exposedWritten, inAtRuleBody, inOneUnit, mathReads, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportMath, followsMath, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
 import { consuming, decidedByPage, exportIf, exportText } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
@@ -5200,7 +5200,7 @@ function evalTyped(
           : mapMaybe(evalValue(node, frame, e), v => force(v));
       }
       return mapMaybe(lookupName(node, frame, e), (nm) => {
-        const hit = argument === ARG_INPUT
+        const hit = argument === ARG_INPUT || (argument === ARG_OPERAND && followsMath(e))
           ? exportInput(resolveVarRef(frame, nm, node.scope, e, READS_EXPORT), nm, node, e)
           : resolveVarRef(frame, nm, node.scope, e, node);
         if (!hit) {
@@ -5301,7 +5301,7 @@ function evalTyped(
         frame,
         deriveLane(e, 'paren'),
         projectMixinValues,
-        writtenAsAuthored(argument) || (argument === ARG_INPUT && e.s.exports.runtime !== undefined && readsOneVariable(node.value)) ? argument : ARG_NONE
+        writtenAsAuthored(argument) || ((argument === ARG_INPUT || (argument === ARG_OPERAND && followsMath(e))) && e.s.exports.runtime !== undefined && readsOneVariable(node.value)) ? argument : ARG_NONE
       ), v => keepAuthoredGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
     case 'Collection':
       /*
@@ -6371,9 +6371,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * that do not convert still raise here, and under `preserve` the kept
        * `calc(…)` still reaches the boundary that warns about it (ledger F8).
        */
-      const l = evalTyped(node.left, frame, e, false, ARG_OPERAND);
-      const r = evalTyped(node.right, frame, e, false, ARG_OPERAND);
-      return combineAll([l, r], (values) => {
+      const reads = mathReads(e);
+      return exportMath(e, reads, node.operator, [evalTyped(node.left, frame, e, false, ARG_OPERAND), evalTyped(node.right, frame, e, false, ARG_OPERAND)], (values) => {
         try {
           /*
            * The operand rule (ledger V36) reads the values, never their written

@@ -46,15 +46,17 @@ interface Recorded<T> {
 
 /** Evaluate `read`, recording the exports it reads as inputs, or writing each as its `var()` when `asInput` is false. */
 function recordReads<F, T>(x: ExportState<F>, asInput: boolean, read: () => MaybePromise<T>): Recorded<T> {
-  const { inputs: outer, writtenRead } = x;
+  const { inputs: outer, writtenRead, followsMath } = x;
   const inputs: ExportInput[] = [];
   x.inputs = asInput ? inputs : undefined;
+  x.followsMath = true;
   x.writtenRead = undefined;
   try {
     const value = read();
     return { value, inputs, written: x.writtenRead };
   } finally {
     x.inputs = outer;
+    x.followsMath = followsMath;
     x.writtenRead = writtenRead ?? x.writtenRead;
   }
 }

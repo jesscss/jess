@@ -79,9 +79,10 @@ export function exportText<F, T>(e: ExportLane<F>, node: object, template: T, { 
 
 /** `read` over the exports' compile-time values: what it gave, each input it read, and what its template spliced. */
 function following<F>(x: ExportState<F>, read: () => MaybePromise<EvalValue>) {
-  const { inputs, knownReads, followed, spliced } = x;
+  const { inputs, knownReads, followed, followsMath, spliced } = x;
   const text = { value: '' as MaybePromise<EvalValue>, inputs: new Array<ExportInput>(), followed, made: new Array<Piece>(), content: '' };
   x.inputs = text.inputs;
+  x.followsMath = true;
   x.knownReads = true;
   x.followed = undefined;
   x.spliced = (content, parts, values, splice) => {
@@ -94,6 +95,7 @@ function following<F>(x: ExportState<F>, read: () => MaybePromise<EvalValue>) {
   } finally {
     text.followed = x.followed;
     x.inputs = inputs;
+    x.followsMath = followsMath;
     x.knownReads = knownReads;
     x.followed = followed;
     x.spliced = spliced;

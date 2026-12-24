@@ -76,6 +76,9 @@ export {
 // --- value-domain map (Collection) accessors ---
 export { CollectionOverlay, isCollection, collectionEntries, collectionEntryIndex, collectionKeyIndex } from './ast/value-collection.js';
 
+// --- a page's math ---
+export { minus, modulo, over, plus, times } from './ast/page-math.js';
+
 // --- a page's colour function reader ---
 export { isColorCall, readColorCall } from './ast/color-call.js';
 

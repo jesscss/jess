@@ -193,3 +193,29 @@ describe('a colour function given for an exposed variable', () => {
     }
   });
 });
+
+/** Math a function, a condition or text reads is computed again on the page, as the compile computes it. */
+describe('math on an exposed variable inside a value the page computes', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['@less.if((@n * 2 > 10), a, b)', { n: '4' }, [{ n: '7' }, { n: '5' }, { n: '5.01' }]],
+    ['@less.if((@n + 1 > 10px), a, b)', { n: '4px' }, [{ n: '9px' }, { n: '9.5px' }]],
+    ['@less.if((@n - @m = 0), a, b)', { n: '4', m: '3' }, [{ n: '3' }, { m: '3.5' }, { n: '3.5', m: '3.5' }]],
+    ['@less.if(((@n + 1) * 2 > 10) and (@n / 2 < 4), a, b)', { n: '4' }, [{ n: '7' }, { n: '9' }]],
+    ['@less.if((@n % 3 = 0), a, b)', { n: '4' }, [{ n: '9' }]],
+    ['@less.if((@n * 2 > 50%), a, b)', { n: '4%' }, [{ n: '30%' }]],
+    ['@less.if((@less.lightness(@c) * 2 > 90%), a, b)', { c: '#c00' }, [{ c: '#ccc' }, { c: '#000' }]],
+    ['@less.if((-@n + 1 > 0), a, b)', { n: '4' }, [{ n: '-2' }, { n: '.5' }]],
+    ['@less.if((@less.lightness(@less.darken(@c, (@n + 1) * 1%)) > 30%), a, b)', { n: '4', c: '#c00' }, [{ n: '11' }, { c: '#0f0' }]],
+    ['"@{d}px"; @d: @n * 2', { n: '4' }, [{ n: '7' }, { n: '.25' }]],
+    ['@less.if((@d > 10), "@{d}px", a); @d: @n + @n', { n: '4' }, [{ n: '7' }]]
+  ])('%s with %o', async (value, values, given) => {
+    await follows(`.a { v: ${value}; }`, values, given);
+  });
+
+  it('is an error where the page cannot compute it, and refuses what a compile converts', async () => {
+    await expect(compiled(exposing({ n: '1in' }, '.a { v: @less.if((@n + 1px > 2in), a, b); }'), 'less')).rejects.toThrow('Exposed variable');
+    const { vars } = await page(exposing({ n: '4px' }, '.a { v: @less.if((@n + 1px > 10px), a, b); }'));
+    expect(() => vars({ n: '1in' })).toThrow('numbers in one unit');
+    expect(() => vars({ n: 'red' })).toThrow('numbers in one unit');
+  });
+});
