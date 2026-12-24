@@ -140,9 +140,6 @@
   "packages/core/src/ast/value-eval.ts": [
     "There is nothing to operate on, and no spelling of the operation that is not a hole (`calc( + 1px)`), so it raises in every unit mode — Less 4.x rejects it too (\"Operation on an invalid type\")."
   ],
-  "packages/core/src/ast/value-guards.ts": [
-    "Whether an operand carries a dedicated `.compare` (less.js: Dimension/Color/Quoted)."
-  ],
   "packages/core/src/ast/value-operate.ts": [
     "A unitless `+`/`-` operand adopts the other operand's unit in every mode and every dialect (`4 + 3px` → `7px`, `1.5 - 1rem` → `0.5rem`), as Less 4.x `strictUnits` and Sass do: `strict` rejects only two different real units (owner 2026-10-06, ledger V27)."
   ],

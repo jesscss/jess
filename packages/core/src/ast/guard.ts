@@ -58,25 +58,12 @@ export type ValueResolver = (v: ValueSlot) => MaybePromise<string>;
  * every consumer below checks `isThenable` before reaching for a promise. No
  * guard that could already be answered synchronously gains a microtask hop.
  */
-export type TypedResolver<V = ValueSlot> = (v: V, group?: boolean) => MaybePromise<ValueGroup>;
+export type TypedResolver = (v: ValueSlot, group?: boolean) => MaybePromise<ValueGroup>;
 
-/**
- * What {@link evalGuard} reads of a condition whose operands are `V`: a
- * {@link GuardNode} is one over value slots, and the condition a browser
- * runtime decides (export-reads.ts `ExportIf`) one over its recipe's arguments.
- */
-export type Decision<V> =
-  | { readonly g: 'cmp' | 'match'; readonly op: string; readonly left: V; readonly right: V; readonly parens: number }
-  | { readonly g: 'and' | 'or'; readonly left: Decision<V>; readonly right: Decision<V>; readonly parens: number }
-  | { readonly g: 'not'; readonly inner: Decision<V>; readonly parens: number }
-  | { readonly g: 'truth'; readonly value: V; readonly parens: number }
-  | { readonly g: 'call'; readonly name: string; readonly args: readonly V[]; readonly parens: number }
-  | { readonly g: 'css' | 'default'; readonly parens: number };
-
-export interface GuardEvalDeps<V = ValueSlot> {
+export interface GuardEvalDeps {
   /** Typed resolver (comparison / type-fn leaves compare typed values). */
-  resolveTyped: TypedResolver<V>;
-  ev: Pick<ValueEvaluator, 'compare' | 'compareMatch' | 'typeCheck'> | null;
+  resolveTyped: TypedResolver;
+  ev: ValueEvaluator | null;
   modes: EvalModes;
 
   /** True iff no non-default definition matched (the `default()` value). */
@@ -106,7 +93,7 @@ export interface GuardEvalDeps<V = ValueSlot> {
  * `outer` is what the enclosing condition hands down: `true` inside a group,
  * `false` once a `when` guard's own pair is passed, `undefined` before any pair.
  */
-export function evalGuard<V>(node: Decision<V>, deps: GuardEvalDeps<V>, outer?: boolean): MaybePromise<boolean> {
+export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean): MaybePromise<boolean> {
   const group = outer === true || (deps.whenGuard && outer === undefined ? node.parens > 1 : node.parens > 0);
   const inner = group || (outer === undefined && node.parens === 0 ? undefined : false);
   switch (node.g) {

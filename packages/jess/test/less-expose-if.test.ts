@@ -1,8 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExportArg, ExportIf, ExportRecipe, Fn } from '@jesscss/core';
-import * as less from '@jesscss/fns/less';
-import { call, color, createRuntime, emitValue, pick, readNamed, readUnnamed, type Derived, type Reader, type RuntimeRecipe } from '@jesscss/fns/runtime';
-import { holdRatio } from '@jesscss/patch-css';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
 
@@ -13,9 +9,9 @@ import { unkeyed, unkeyedNames } from './unkeyed.js';
  * 2026-12-24: "@less.if compiles to `var(--foo, {compiled-value})`, and `if`
  * gets bundled and the runtime sets `--foo`"), and the names of the properties
  * the runtime computes: a readable prefix, the stylesheet's key and the
- * recipe's.
+ * recipe's. What the page writes for a new value is tested where its module is
+ * built (`packages/rollup-plugin-jess/test/if.test.ts`).
  */
-const functions: Readonly<Record<string, unknown>> = less;
 
 const compile = async (source: string, language: 'less' | 'jess' = 'less', filePath = `entry.${language}`, compress = false) =>
   new Compiler(compress ? { output: { compress } } : {}).renderToResult({ filePath, source, language });
@@ -27,41 +23,6 @@ const exposing = (values: Readonly<Record<string, string>>, body: string): strin
 const plain = (values: Readonly<Record<string, string>>, body: string): string =>
   `@use "#less";\n${Object.entries(values).map(([name, value]) => `@${name}: ${value};\n`).join('')}${body}`;
 
-/** The exports a recipe reads, as the generated module lists them. */
-const readBy = (recipe: ExportArg): string[] =>
-  typeof recipe === 'string' || 'color' in recipe ? [] : 'export' in recipe ? [recipe.export] : recipe.args.flatMap(readBy);
-
-const branches = <V extends string | number>(recipe: ExportIf, holds: (value: string | number) => value is V) =>
-  recipe.if.flatMap(([guard, value]) => holds(value) ? [[guard, value] as const] : []);
-
-function toRuntime(recipe: ExportArg, read: Reader): RuntimeRecipe {
-  if (typeof recipe === 'string' || 'export' in recipe) {
-    return recipe;
-  }
-  if ('color' in recipe) {
-    return [color(recipe.color, recipe.rgb, recipe.alpha), []];
-  }
-  const args = recipe.args.map(arg => toRuntime(arg, read));
-  if ('if' in recipe) {
-    return pick(readBy(recipe), branches(recipe, value => typeof value === 'number'), args, read);
-  }
-  const fn = functions[recipe.fn.name];
-  if (typeof fn !== 'function') {
-    throw new Error(`No ${recipe.fn.name}`);
-  }
-  return [call(fn as Fn), args];
-}
-
-/** A property's recipe: an `if()` there is written as its branch's text. */
-const toDerived = (recipe: ExportRecipe, read: Reader): Derived =>
-  'if' in recipe ? pick(readBy(recipe), branches(recipe, value => typeof value === 'string'), recipe.args.map(arg => toRuntime(arg, read)), read) : toRuntime(recipe, read);
-
-/** `css` as the browser resolves it on an element holding `properties`. */
-function resolved(css: string, properties: Readonly<Record<string, string>>): string {
-  const next = css.replace(/var\((--[\w-]+), ((?:[^()]|\([^()]*\))*)\)/g, (_match, name: string, fallback: string) => properties[name] ?? fallback);
-  return next === css ? css : resolved(next, properties);
-}
-
 describe('an if() whose condition reads an exposed variable', () => {
   it('is a var() of the taken branch, and a recipe of the condition and every branch', async () => {
     const { css, runtime, errors } = await compile(exposing({ theme: 'light' }, '.a { color: @less.if((@theme = dark), white, black); }'));
@@ -69,52 +30,25 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(css).toMatch(/^\.a \{\n {2}color: var\(--theme-if-\w{5}-\w{4}, black\);\n\}\n$/);
     expect(unkeyedNames(runtime)).toMatchObject({
       defaults: { theme: 'light' },
-      derived: { '--theme-if': { if: [[{ g: 'cmp', op: '=', left: 0, right: 1 }, 'white'], [null, 'black']], args: [{ export: 'theme' }, 'dark'] } }
+      derived: { '--theme-if': { if: [[{ g: 'text', value: { export: 'theme' } }, 'white'], [null, 'black']] } }
     });
   });
 
-  /* Each stylesheet's own values, then what set() is given. The CSS the runtime leaves is the CSS a compile of the new values writes. */
-  it.each<[string, Record<string, string>, ReadonlyArray<Record<string, string>>]>([
-    ['@less.if((@theme = dark), white, black)', { theme: 'light' }, [{ theme: 'dark' }, { theme: 'dim' }]],
-    ['@less.if((@w > 10px), 1px, 2px)', { w: '8px' }, [{ w: '11px' }, { w: '1in' }, { w: '10px' }, { w: '2em' }]],
-    ['@less.if((@w =< 1in), 1px, 2px)', { w: '8px' }, [{ w: '96px' }, { w: '97px' }]],
-    ['@less.if((@w >= 5), 1, 2)', { w: '8px' }, [{ w: '4' }, { w: '5em' }]],
-    ['@less.if((@p > 40%), 1, 2)', { p: '50%' }, [{ p: '30%' }]],
-    ['@less.if((@theme = dark) and not (@w > 10px), 1px, 2px)', { theme: 'light', w: '8px' }, [{ theme: 'dark' }, { theme: 'dark', w: '12px' }, { w: '12px' }]],
-    ['@less.if(((@theme = dark) or (@w > 10px)), 1px, 2px)', { theme: 'light', w: '8px' }, [{ theme: 'dark' }, { w: '12px' }, { theme: 'dim' }]],
-    ['@less.if((@flag), 1px, 2px)', { flag: 'true' }, [{ flag: 'false' }, { flag: 'yes' }]],
-    ['@less.if(@dark, white, black)', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@dark', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.if((@less.lightness(@brand) > 50%), black, white)', { brand: '#c00' }, [{ brand: '#fcc' }]],
-    ['@less.if((@less.iscolor(@x)), 1, 2)', { x: '10px' }, [{ x: '#c00' }, { x: 'red' }, { x: 'auto' }]],
-    ['@less.if((@brand = red), 1, 2)', { brand: '#c00' }, [{ brand: '#f00' }]],
-    ['@less.if((@theme = dark), @less.if((@w > 10px), 1, 2), 3)', { theme: 'light', w: '8px' }, [{ theme: 'dark' }, { theme: 'dark', w: '12px' }, { w: '12px' }]],
-    ['@less.if((@theme = dark), @brand, black)', { theme: 'light', brand: '#c00' }, [{ theme: 'dark' }, { theme: 'dark', brand: '#08f' }]],
-    ['@less.if((@theme = dark), @less.lightness(@brand), 1%)', { theme: 'light', brand: '#c00' }, [{ theme: 'dark', brand: '#08f' }]],
-    ['@less.if((@theme = dark), (1px 2px), ~"a, b")', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.if((@theme = dark), "x y", none)', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['1px solid @less.if((@theme = dark), white, black)', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.lightness(@less.if((@theme = dark), white, black))', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.lightness(@less.if((@theme = dark), @brand, black))', { theme: 'light', brand: '#c00' }, [{ theme: 'dark', brand: '#08f' }]],
-    ['@less.lightness(@less.extract(@less.if((@theme = dark), white blue, blue red), 1))', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.unit(@less.if((@theme = dark), 2em, 3px), pt)', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.length(@less.if((@theme = dark), a b, c))', { theme: 'light' }, [{ theme: 'dark' }]],
-    ['@less.if((@less.if((@theme = dark), 1, 2) = 1), x, y)', { theme: 'light' }, [{ theme: 'dark' }]]
-  ])('the runtime writes what a compile writes: %s of %o', async (expression, values, given) => {
-    const body = `@dark: @less.boolean(@theme = dark);\n.a { v: ${expression}; }`;
-    const source = 'theme' in values ? body : body.replace(/^.*\n/, '');
-    const { css, runtime, errors } = await compile(exposing(values, source));
+  /* What the page still has to ask, once the compile has settled the operator and the other operand. */
+  it.each([
+    ['a word, by its spellings', '@x = dark', { g: 'text', value: { export: 'x' }, in: ['dark', '"dark"', '\'dark\''] }],
+    ['a colour, by its names or a hex', '@x = #f00', { g: 'text', value: { export: 'x' }, in: ['"#f00"', '\'#f00\''], color: { rgb: [255, 0, 0], alpha: 1, names: ['red'] } }],
+    ['a number', '10px >= @x', { g: 'number', op: '<=', value: { export: 'x' }, number: 10, unit: 'px', bytes: '10px' }],
+    ['a flag', '@x', { g: 'text', value: { export: 'x' }, in: ['true'] }],
+    ['a type', '@less.isnumber(@x)', { g: 'bool', value: { args: [{ export: 'x' }], body: { name: 'isNumberOf', any: true } } }],
+    ['a word a function gives', '@less.e(@x) = dark', { g: 'node', value: { args: [{ export: 'x' }] }, in: ['Keyword dark', 'Any dark', 'Quoted ~"dark"', 'Quoted "dark"', 'Quoted \'dark\''] }],
+    ['a stored condition, as itself', '@less.boolean(@x = dark) = false', { g: 'not', inner: { g: 'text', value: { export: 'x' } } }],
+    ['only the part that reads it', '(1 = 1) and (@x = dark) or (1 = 2)', { g: 'text', value: { export: 'x' } }],
+    ['the whole comparison of two exposed variables', '@x = @y', { g: 'cmp', op: '=', left: { export: 'x' }, right: { export: 'y' } }]
+  ])('leaves the page %s', async (_what, condition, test) => {
+    const { runtime, errors } = await compile(exposing({ x: '1px', y: '2px' }, `.a { v: @less.if((${condition}), 1, 2); }`));
     expect(errors).toEqual([]);
-    expect(css).toContain('var(--');
-    expect(resolved(css, {})).toBe((await compile(plain(values, source))).css);
-    const { exports: _exports, derived, colors: _colors, ...spec } = runtime!;
-    const read = spec.names ? readNamed : readUnnamed;
-    const { vars } = createRuntime({ ...spec, hold: holdRatio, emit: emitValue, read, derived: Object.fromEntries(Object.entries(derived).map(([name, recipe]) => [name, toDerived(recipe, read)])) });
-    for (const set of given) {
-      const written = await compile(plain({ ...values, ...set }, source));
-      expect(written.errors).toEqual([]);
-      expect(resolved(css, vars(set))).toBe(written.css);
-    }
+    expect(Object.values(runtime!.derived)).toMatchObject([{ if: [[test, expect.any(String)], [null, expect.any(String)]] }]);
   });
 
   it.each([
@@ -142,6 +76,12 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(runtime!.derived).toEqual({});
   });
 
+  it('is the taken branch when what it reads cannot change it', async () => {
+    const { css, runtime } = await compile(exposing({ theme: 'dark' }, '.a { v: @less.if((@theme = dark) and (1 = 2), 1, @theme); }'));
+    expect(css).toBe('.a {\n  v: var(--theme, dark);\n}\n');
+    expect(runtime!.derived).toEqual({});
+  });
+
   it('leaves a CSS if() as it is', async () => {
     const { css, runtime } = await compile('@-expose brand;\n$brand: #c00;\n.a { color: if(style(--x: 1): $brand; else: blue); }', 'jess');
     expect(css).toContain('color: if(style(--x: 1): var(--brand, #c00); else: blue);');
@@ -153,12 +93,7 @@ describe('an if() whose condition reads an exposed variable', () => {
     const { css, runtime, errors } = await compile(`@-expose theme;\n${source}`, 'jess');
     expect(errors).toEqual([]);
     expect(unkeyed(css)).toContain('color: var(--theme-if, black);');
-    const [name, recipe] = Object.entries(runtime!.derived)[0]!;
-    const { vars } = createRuntime({ keys: runtime!.keys, defaults: runtime!.defaults, units: {}, read: readUnnamed, derived: { [name]: toDerived(recipe, readUnnamed) } });
-    for (const theme of ['dark', 'dim', 'light']) {
-      const written = await compile(source.replace('light', theme), 'jess');
-      expect(resolved(css, vars({ theme }))).toBe(written.css);
-    }
+    expect(Object.values(runtime!.derived)).toMatchObject([{ if: [[{ in: ['dark'] }, 'white'], [{ in: ['dim'] }, 'gray'], [null, 'black']] }]);
   });
 
   it.each([
@@ -177,6 +112,7 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['a media query', '@s: @less.if((@theme = dark), 1px, 2px);\n@media (min-width: @s) { .a { a: b; } }', 'outside a CSS value'],
     ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'outside a CSS value'],
     ['a value inside a written call the condition compares', '.a { v: @less.if((foo(@theme) = dark), 1, 2); }', 'an `if()` condition or branch computes with'],
+    ['a comparison with a function, which the page cannot read', '.a { v: @less.if((@theme = foo(1)), 1, 2); }', 'a comparison with `foo(1)`'],
     ['a pick between !important and not', '@i: red !important;\n.a { v: @less.if((@theme = dark), @i, blue); }', 'one that is not']
   ])('rejects a read in %s', async (_where, body, reason) => {
     const { errors } = await compile(exposing({ theme: 'light' }, body));

@@ -10,10 +10,10 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { FnOrigin } from './module-values.js';
 import type { BodyOrigin } from './functions/types.js';
 import { namedColor } from './color-names.js';
-import type { Decision } from './guard.js';
+import { testArguments, type ExportTest } from './export-test.js';
 import { type CallValue, type Declaration, type FunctionCall, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
 import { calcOperand } from './math-operand.js';
-import { isBrowserColor, takesColor, takesOnlyColor } from './value-dispatch.js';
+import { isBrowserColor, takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
 import { emitValue, isValueGroupArray, type CallResult, type EvalModes, type EvalValue, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { writeCall } from './evaluator.js';
 import { groupItems } from './value-list.js';
@@ -39,21 +39,22 @@ import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDefer
  * arguments. `body` is set when each argument's kind is proven at build time,
  * one colour for each parameter that takes only a colour, so a page whose reader
  * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
+ * It is `any` when each parameter takes any value, so any page may.
  */
-export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: BodyOrigin } | ExportIf;
+export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf;
+
+type ExportBody = BodyOrigin & { readonly any?: true };
 
 /** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
 export type ExportArg = ExportRecipe | ExportColor | string;
 
 /**
  * An `if()` whose condition reads an export: its branches in order, the last one
- * with no condition. The operands of a condition, and a branch's value where a
- * function takes the result, are places in `args`; a branch written to a
- * property is its CSS text, which the runtime writes as it is.
+ * with no test. A branch is a value where a function takes the result; one
+ * written to a property is its CSS text, which the runtime writes as it is.
  */
 export interface ExportIf {
-  readonly if: ReadonlyArray<readonly [Decision<number> | null, string | number]>;
-  readonly args: readonly ExportArg[];
+  readonly if: ReadonlyArray<readonly [ExportTest | null, ExportArg]>;
 }
 
 /**
@@ -1229,7 +1230,7 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
         }
 
         /* An inner call's exports are its own call's arguments, recorded there. */
-        runtime.indirect ||= !takesOnlyColor(param) && 'export' in input.recipe;
+        runtime.indirect ||= !takesOnlyColor(param) && passesExport(input.recipe);
       }
       return input.recipe;
     }
@@ -1243,6 +1244,9 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
     }
     return emitValue(v);
   });
+  if (fn?.bodyExport !== undefined && args.length === fn.params.length && fn.params.every(takesAny)) {
+    return { fn: origin, args, body: { ...fn.bodyExport, any: true } };
+  }
   return fn?.bodyExport !== undefined && provesColors(fn.params, args) ? { fn: origin, args, body: fn.bodyExport } : { fn: origin, args };
 }
 
@@ -1250,15 +1254,23 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
 const provesColors = (params: readonly ParamSpec[], args: readonly ExportArg[]): boolean =>
   params.length === args.length
   && params.every(param => takesOnlyColor(param) && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined)
-  && args.every(arg => typeof arg !== 'string' && ('export' in arg || 'color' in arg));
+  && args.every(isColorArgument);
+
+const isColorArgument = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || 'color' in arg || ('if' in arg && arg.if.every(([, value]) => isColorArgument(value))));
+
+/** Whether an argument is an export, or an `if()` that may pick one. */
+const passesExport = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || ('if' in arg && arg.if.some(([, value]) => passesExport(value))));
 
 /** The first export a recipe reads. */
 function recipeExport(recipe: ExportRecipe): string {
   if ('export' in recipe) {
     return recipe.export;
   }
-  for (const arg of recipe.args) {
-    if (typeof arg !== 'string' && !('color' in arg)) {
+  const args = 'if' in recipe ? recipe.if.flatMap(([test, value]) => [...test === null ? [] : testArguments(test), value]) : recipe.args;
+  for (const arg of args) {
+    if (typeof arg !== 'string' && !('color' in arg) && !('text' in arg)) {
       return recipeExport(arg);
     }
   }

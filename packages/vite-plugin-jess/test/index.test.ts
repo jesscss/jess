@@ -153,20 +153,38 @@ describe('vite-plugin-jess', () => {
     });
   });
 
-  it('bundles an if() with the condition evaluator and no more', async () => {
+  /* A text of each part a condition may need: the value reader, the comparison's error, the unit table and the colour names. */
+  const [READER, GROUND, UNITS, NAMES] = ['computes from CSS literals', 'common ground', '2.54', 'rebeccapurple'] as const;
+
+  /*
+   * A page bundles what its own condition asks and nothing else (core
+   * `exportTest`); with the compiler's whole condition evaluator each was over
+   * 24,700 B. Each ceiling is the measured size plus about 5% and is only ever
+   * lowered (docs/perf/BENCHMARKS.md §10).
+   */
+  it.each([
+    ['a word', '@theme = dark', 'light', 'dark', 1_580, []],
+    ['words, with and, or and not', '((@theme = dark) and not (@theme = dim)) or (@theme = night)', 'light', 'dark', 1_700, []],
+    ['a colour', '@theme = #f00', '#c00', 'red', 2_350, [READER]],
+    ['a unitless number', '@theme > 5', '4', '6', 6_360, [READER, GROUND]],
+    ['a length', '@theme > 10px', '8px', '1in', 7_660, [READER, GROUND, UNITS]],
+    ['a type', '@less.isnumber(@theme)', 'light', '5', 4_630, [READER]],
+    ['a colour type', '@less.iscolor(@theme)', '5', 'red', 7_800, [READER, NAMES]],
+    ['what a function computes', '@less.lightness(@theme) > 50%', '#c00', '#fff', 7_410, [GROUND, UNITS]],
+    ['two exposed variables', '@theme = @other', '1px', '96px', 15_710, [READER, GROUND, UNITS, NAMES]]
+  ])('bundles for a condition on %s only what decides it', async (_what, condition, initial, theme, ceiling, parts) => {
     await inProject([
       ['main.js', `export { vars } from './theme.less';\n`],
-      ['theme.less', `@use "#less";\n@expose theme;\n@theme: light;\n.a { color: @less.if((@theme = dark), white, black); }\n`]
+      ['theme.less', `@use "#less";\n@expose theme, other;\n@theme: ${initial};\n@other: 1in;\n.a { color: @less.if((${condition}), white, black); }\n`]
     ], async (root) => {
       const { js } = await built(root);
-
-      /* 24,771 B measured; the ceiling is that plus about 5%, as above. The compiler's own comparisons, which read colour names and units, are most of it. */
-      expect(js.length).toBeLessThan(26_000);
+      expect(js.length).toBeLessThan(ceiling);
+      expect([READER, GROUND, UNITS, NAMES].filter(part => js.includes(part))).toEqual(parts);
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-      expect(isRuntime(module) && unkeyed(module.vars({ theme: 'dark' }))).toEqual({ '--theme': 'dark', '--theme-if': 'white' });
+      expect(isRuntime(module) && unkeyed(module.vars({ theme }))).toEqual({ '--theme': theme, '--theme-if': 'white' });
     });
   });
 

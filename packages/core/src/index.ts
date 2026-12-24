@@ -41,6 +41,7 @@ export type { ApplySelectorKind, ExtendSelectorKind, SelectorPolicyKind } from '
 export { prepareStaticImports, serialize } from './ast/serialize.js';
 export type { PreparedImports, PrepareStaticImportsOptions, SerializeOptions, Position } from './ast/serialize.js';
 export type { ExportArg, ExportColor, ExportIf, ExportRecipe, ExportRuntimeData } from './ast/export-reads.js';
+export type { ExportTest, TestArg } from './ast/export-test.js';
 export type { FnOrigin } from './ast/module-values.js';
 export type { BodyOrigin } from './ast/functions/types.js';
 

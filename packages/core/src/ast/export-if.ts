@@ -2,7 +2,8 @@ import { combineAll, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe
 import { namedColor } from './color-names.js';
 import { derivedName, exporting, exportNotWritten, IN_LARGER_OPERAND, lone, markArgument, OUTSIDE_VALUE, reaching, readsOf, recordDefaults, spellsColorName, withChecks, type ExportArg, type ExportIf, type ExportInput, type ExportLane, type ExportState } from './export-reads.js';
 import type { GuardNode } from './guard-node.js';
-import { evalGuard, type Decision, type GuardEvalDeps, type TypedResolver } from './guard.js';
+import { exportTest, type ExportTest, type Operand, type TestArg } from './export-test.js';
+import { evalGuard, type GuardEvalDeps, type TypedResolver } from './guard.js';
 import type { ValueSlot } from './nodes.js';
 import { emitValue, isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
 import { writeCall } from './evaluator.js';
@@ -112,8 +113,12 @@ function recordIf<F, V, T extends EvalValue>(e: ExportLane<F>, choice: Choice<V,
 
   /* With no `else`, the last branch is no value. */
   const all: ReadonlyArray<Branch<V | undefined>> = branches.at(-1)!.guard === null ? branches : [...branches, { guard: null, value: undefined }];
-  const operands: Array<Recorded<ValueGroup>> = [];
-  const guards = all.map(({ guard }) => guard === null ? null : recipeGuard(guard, false, (slot, group) => operands.push(reached.operand(slot, group)) - 1));
+  const operands = new Map<ValueSlot, Recorded<ValueGroup>>();
+  for (const { guard } of all) {
+    if (guard !== null) {
+      eachOperand(guard, false, (slot, group) => operands.set(slot, reached.operand(slot, group)));
+    }
+  }
   const before = e.s.importantMarks;
   let important = 0;
   const arms = withChecks(e, checks, () => all.map((branch) => {
@@ -126,30 +131,38 @@ function recordIf<F, V, T extends EvalValue>(e: ExportLane<F>, choice: Choice<V,
     exportNotWritten(reader, `@${reached.name}`, reached.name, e, 'to pick between a value that is `!important` and one that is not, which a custom property cannot hold');
   }
   const printed = outer === undefined && e.modes.compress === true ? withChecks(e, checks, () => value(all[reached.taken]!.value, false)) : arms[reached.taken]!.value;
-  return mapMaybe(combineAll(operands.map(each => each.value), known => known), known => combineAll([printed, ...arms.map(arm => arm.value)], ([first, ...rest]) => {
-    const args = operands.map((each, index) => recordedArg(reader, each, known[index]!, false, e));
-    const reads = readsOf(operands.flatMap(({ inputs }) => inputs));
+  return mapMaybe(combineAll([...operands.values()].map(each => each.value), known => known), known => combineAll([printed, ...arms.map(arm => arm.value)], ([first, ...rest]) => {
+    const args = new Map([...operands].map(([slot, each], index): [ValueSlot, Operand] =>
+      [slot, each.inputs.length > 0 || each.written !== undefined
+        ? { value: known[index]!, reads: true, arg: () => recordedArg(reader, each, known[index]!, false, e) }
+        : { value: known[index]!, reads: false, arg: () => literalArg(reader, reached.name, each, known[index]!, e) }]));
+    const reads = readsOf([...operands.values()].flatMap(({ inputs }) => inputs));
     const held = grouped(first!);
     const values = rest.map(grouped);
     const runtime = exporting(x)!.runtime;
-    runtime.indirect = true;
     markArgument(reached.argument);
     if (outer === undefined) {
       /* A custom property set to nothing is removed, so no value is a space. */
-      const recipe: ExportIf = { if: guards.map((guard, index) => [guard, emitValue(values[index]!) || ' ']), args };
+      const recipe = decided(choice, all, args, index => emitValue(values[index]!) || ' ');
+      if (recipe.if[0]![0] === null) {
+        return held;
+      }
       recordDefaults(runtime, reads);
       return exposedOperand(writeCall('var', makeList([makeKeyword(derivedName(runtime, recipe, choice.name, e)), held], ','), e.modes));
     }
     const inputs = arms.flatMap(arm => arm.inputs);
     const unit = dimensionUnit(held);
 
+    const recipe = decided(choice, all, args, index => recordedArg(writtenNode(all[index]!.value) ?? reader, arms[index]!, values[index]!, true, e));
+    if (recipe.if[0]![0] === null) {
+      outer.push(...arms[reached.taken]!.inputs);
+      return held;
+    }
+
     /* Its own object: a call's arguments are told apart by identity (`callRecipe`). */
     const result: ValueGroup = isValueGroupArray(held) ? [...held] : withFields(held, {});
     outer.push({
-      recipe: {
-        if: guards.map((guard, index) => [guard, operands.length + index]),
-        args: [...args, ...arms.map((arm, index) => recordedArg(writtenNode(all[index]!.value) ?? reader, arm, values[index]!, true, e))]
-      },
+      recipe,
       value: result,
       reads: [...reads, ...readsOf(inputs)],
       passed: inputs.flatMap(reaching),
@@ -157,6 +170,21 @@ function recordIf<F, V, T extends EvalValue>(e: ExportLane<F>, choice: Choice<V,
     });
     return result;
   }));
+}
+
+/** The recipe of `branches`: each with what a page runs to decide it ({@link exportTest}), up to the first that always holds, without those that never do. */
+function decided(choice: { readonly deps: GuardEvalDeps; readonly located: (run: () => MaybePromise<boolean>) => MaybePromise<boolean> }, branches: ReadonlyArray<{ readonly guard: GuardNode | null }>, operands: ReadonlyMap<ValueSlot, Operand>, value: (index: number) => ExportArg): ExportIf {
+  const kept: Array<readonly [ExportTest | null, ExportArg]> = [];
+  for (const [index, { guard }] of branches.entries()) {
+    const test = guard === null || exportTest(guard, operands, choice);
+    if (test !== false) {
+      kept.push([test === true ? null : test, value(index)]);
+    }
+    if (test === true) {
+      break;
+    }
+  }
+  return { if: kept };
 }
 
 /** The unit of a length or number, else undefined. */
@@ -169,25 +197,44 @@ function writtenNode(slot: unknown): object | undefined {
   return Array.isArray(slot) ? writtenNode(slot.find(part => typeof part === 'object')) : typeof slot === 'object' && slot !== null ? slot : undefined;
 }
 
-/** `guard` over places in a recipe's arguments, each operand given its place by `place` with the paren group {@link evalGuard} reads it in. */
-function recipeGuard(guard: GuardNode, outer: boolean, place: (slot: ValueSlot, group: boolean | undefined) => number): Decision<number> {
+/** Each operand of `guard`, with the paren group {@link evalGuard} reads it in. */
+function eachOperand(guard: GuardNode, outer: boolean, visit: (slot: ValueSlot, group: boolean | undefined) => void): void {
   const group = outer || guard.parens > 0;
   switch (guard.g) {
     case 'cmp':
     case 'match':
-      return { g: guard.g, op: guard.op, left: place(guard.left, group || undefined), right: place(guard.right, group || undefined), parens: 0 };
+      visit(guard.left, group || undefined);
+      visit(guard.right, group || undefined);
+      break;
     case 'and':
     case 'or':
-      return { g: guard.g, left: recipeGuard(guard.left, group, place), right: recipeGuard(guard.right, group, place), parens: 0 };
+      eachOperand(guard.left, group, visit);
+      eachOperand(guard.right, group, visit);
+      break;
     case 'not':
-      return { g: 'not', inner: recipeGuard(guard.inner, group, place), parens: 0 };
+      eachOperand(guard.inner, group, visit);
+      break;
     case 'truth':
-      return { g: 'truth', value: place(guard.value, group || undefined), parens: 0 };
+      visit(guard.value, group || undefined);
+      break;
     case 'call':
-      return { g: 'call', name: guard.name, args: guard.args.map(slot => place(slot, false)), parens: 0 };
+      guard.args.forEach(slot => visit(slot, false));
+      break;
     default:
-      return { g: guard.g, parens: 0 };
+      break;
   }
+}
+
+/** {@link recordedArg} of what a condition compares an export with, which the page reads: it reads no function. */
+function literalArg<F>(reader: object, name: string, operand: Recorded<unknown>, v: ValueGroup, e: ExportLane<F>): TestArg {
+  if (!isValueGroupArray(v) && v.type === 'Any') {
+    return { text: v.bytes };
+  }
+  const arg = recordedArg(reader, operand, v, false, e);
+  if (typeof arg === 'string' && arg.replace(/"[^"]*"|'[^']*'/g, '').includes('(')) {
+    exportNotWritten(reader, `@${name}`, name, e, `in a comparison with \`${arg}\`, a function the runtime cannot read`);
+  }
+  return arg;
 }
 
 /**

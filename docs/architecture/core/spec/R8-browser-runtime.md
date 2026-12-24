@@ -265,10 +265,18 @@ or needs JS) to decide what ships in the bundle.
 - **`if()`** (owner 2026-12-24: *"@less.if compiles to `var(--foo,
   {compiled-value})`, and `if` gets bundled and the runtime sets `--foo`"*). A
   value-position `if()` whose condition reads an exposed variable writes
-  `var(--theme-if-…, <the taken branch>)` and records `{ if, args }`
-  (`export-if.ts` `exportIf`): each branch's condition over places in `args`,
-  and its value, which is CSS text where the `if()` is a value and a place in
-  `args` where it is the input of a computed function. A condition that is itself a
+  `var(--theme-if-…, <the taken branch>)` and records `{ if }`
+  (`export-if.ts` `exportIf`): what the page runs to decide each branch, and its
+  value, which is CSS text where the `if()` is a value and a recipe where it is
+  the input of a computed function. The compile knows the operator and every
+  operand but the exposed one, so it reduces each condition to what is still open
+  (`export-test.ts` `exportTest`), always by asking its own `evalGuard`: equality
+  with a word is the spellings that `evalGuard` calls equal, with a colour also its
+  names and any hex of it, with a number `compareNumber`, a type check one
+  predicate, and a part that reads no exposed variable its answer. Only two exposed
+  variables, a list or an order between texts leave the page the whole
+  comparison. A condition those answers settle leaves the taken branch and no
+  recipe. A condition that is itself a
   value (`@less.boolean(@theme = dark)`, `.jess` `$($theme == dark)`) is one of
   `true` and `false`. The recipe is made only when deciding the `if()` read an
   exposed variable. Then every branch and every operand is evaluated, and one that
@@ -277,7 +285,8 @@ or needs JS) to decide what ships in the bundle.
   `var(--x, )` and the runtime sets a space, which is an empty value: setting a
   property to nothing would remove it. A read inside math, a list or a call written
   out in an operand is `eval/expose-not-a-value`, as in a computed function's
-  argument, and so are branches of which only some are `!important`. A CSS `if()`
+  argument, and so is a comparison with a function the page's reader refuses
+  (`@image = url(a.png)`), and so are branches of which only some are `!important`. A CSS `if()`
   (`media()`, `style()`, `supports()`) is not decided here.
 - **What cannot be followed** raises `eval/expose-not-a-value`: an argument
   that holds the exposed variable inside a larger value (`@a: @w 2; length(@a)`, or a
@@ -348,10 +357,14 @@ or needs JS) to decide what ships in the bundle.
   computed arguments alone: `call(fn)` over an imported defined function, which
   passes the runtime's context and refuses a promise; a built-in's body called
   directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls"); or `color(…)` for
-  a literal colour. An `if()` is `pick(names, branches, recipes, read)`, which
-  decides with the compiler's own `evalGuard` and comparisons (`guardChecks`,
-  imported from `@jesscss/core/value`), so only a page that has one bundles them
-  (24.8 KB minified, 8.7 KB gzip, measured 2026-12-24 for the light/dark example). A derived property whose own call is a body marked `bytes`
+  a literal colour. On a page with an `if()` the module writes each recipe
+  as JavaScript over the exports' texts (`conditional.ts`): the branches, `and`, `or`
+  and `not` are JavaScript's own, a word's equality is a text test, and any other
+  condition imports the one function of the compiler's comparison it needs. An
+  operand is read only where the condition gets to it. Whole pages, minified as
+  an iife (2026-12-24): a word 1.3 KB, a colour 1.9 KB, a type 3.6 KB (`iscolor` 6.4 KB,
+  with the colour names), a unitless number 4.8 KB, a length 5.7 KB, `lightness()` against a
+  percentage 5.5 KB, two exposed variables 12.1 KB; an exposed value alone is 0.5 KB. A derived property whose own call is a body marked `bytes`
   is written `(a) => body(...a).bytes`, giving its text; `emit` writes any other
   result, and `createRuntime` defaults it to `emitValue`. The generated module
   calls `createVars`, passes `emit` only when some property needs it, and

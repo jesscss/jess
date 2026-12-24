@@ -21,7 +21,7 @@ import { groupItems, groupSeparator } from './value-list.js';
 import { keepAsWritten, keptMathOf, mathText, operate } from './value-operate.js';
 import { isMathFunctionName } from './math-functions.js';
 import { isNegatable, negatedMath, writtenCallValue } from './math-operand.js';
-import { guardChecks } from './value-guards.js';
+import { compare as compareValues, compareMatch as compareMatchValues, typeCheck as typeCheckValues } from './value-guards.js';
 import type { FnRegistry, FunctionDeclined } from './value-dispatch.js';
 import { numberArguments } from './value-dispatch.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
@@ -225,6 +225,27 @@ export function buildEvaluator(
     return fn === undefined ? undefined : fn.params.map(p => p.name);
   };
 
+  /*
+   * `unitMode` reaches comparison, not just arithmetic: `strictUnits` used to make
+   * `1px + 3em` a hard error while `2px > 1em` stayed a silent `false`.
+   */
+  const compare = (op: string, left: ValueGroup, right: ValueGroup, modes: EvalModes): boolean =>
+    compareValues(op, left, right, modes.unitMode);
+
+  const compareMatch = (op: string, left: ValueGroup, right: ValueGroup, modes: EvalModes): boolean =>
+    compareMatchValues(op, left, right, modes.unitMode);
+
+  const typeCheck = (name: string, args: ValueGroup, _modes: EvalModes): boolean => {
+    const values: Value[] = [];
+    for (const value of groupItems(args)) {
+      if (isValueGroupArray(value)) {
+        return false;
+      }
+      values.push(value);
+    }
+    return typeCheckValues(name, values);
+  };
+
   const evaluator: ValueEvaluator = {
     /* `.scss` computes `*` and `/` units as Dart Sass does (ledger V32). */
     operate: options.sassCalculations === true ? (op, left, right, modes) => operate(op, left, right, modes, true) : operate,
@@ -232,9 +253,9 @@ export function buildEvaluator(
     paramNames,
     has: name => registry.has(name),
     fn: name => registry.get(name),
-    compare: guardChecks.compare,
-    compareMatch: guardChecks.compareMatch,
-    typeCheck: guardChecks.typeCheck,
+    compare,
+    compareMatch,
+    typeCheck,
     sassCalculations: options.sassCalculations === true,
     sassOperands: options.sassOperands === true,
     cssMath: options.cssMath

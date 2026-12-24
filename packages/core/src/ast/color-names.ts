@@ -76,6 +76,10 @@ export function namedColor(name: string): NamedColor | undefined {
   return rgb === undefined ? undefined : { rgb: [rgb >> 16, (rgb >> 8) & 255, rgb & 255], alpha: 1 };
 }
 
+/** Every CSS colour keyword that names this colour, lowercase. */
+export const namesOf = ({ rgb: [r, g, b], alpha }: NamedColor): string[] =>
+  alpha === 0 && r + g + b === 0 ? ['transparent'] : alpha === 1 ? [...namedRgb()].flatMap(([name, key]) => key === (r << 16 | g << 8 | b) ? [name] : []) : [];
+
 /**
  * Reverse of {@link namedColor}: the SHORTEST CSS color keyword for an opaque
  * rgb triple, or `undefined` when no name matches. Used by compressed output to

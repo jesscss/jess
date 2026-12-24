@@ -7,7 +7,7 @@ const runtime = (recipe: ExportRecipe) => ({
   derived: { p: recipe }
 });
 const call = (module: string): ExportRecipe => ({ fn: { module, name: 'f' }, args: [{ export: 'a' }] });
-const condition = (module: string): ExportRecipe => ({ if: [[{ g: 'truth', value: 0, parens: 0 }, 'x'], [null, 'y']], args: [call(module)] });
+const condition = (module: string): ExportRecipe => ({ if: [[{ g: 'not', inner: { g: 'cmp', op: '=', left: call(module), right: { text: 'z' } } }, 'x'], [null, 'y']] });
 
 describe('packageRuntime', () => {
   it.each([['a call', call], ['a call an if() decides on', condition]])('refuses a relative module in %s', (_what, recipe) => {

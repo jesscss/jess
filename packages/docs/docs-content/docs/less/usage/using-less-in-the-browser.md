@@ -130,9 +130,9 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. An `if()` that reads an
-exposed variable brings the compiler's comparisons, about 9 KB with gzip. No parser or compiler is
-included.
+one that recalculates `lightness()` adds about 3 KB. One whose `if()` tests for a
+word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
+numbers adds about 5 KB. No parser or compiler is included.
 
 ## Without a bundler
 
