@@ -216,7 +216,7 @@ import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
-import { exportIf } from './export-if.js';
+import { consuming, decidedByPage, exportIf } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
@@ -5367,7 +5367,7 @@ function evalTyped(
        */
       return mapMaybe(evalCall(node, frame, e, !writtenAsAuthored(argument)), v => isLiteral(v) ? keepAsWritten(makeKeyword(v)) : v);
     case 'Condition':
-      return exporting(e.s.exports) === undefined
+      return !decidedByPage(e.s.exports, node)
         ? mapMaybe(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), makeBool)
         : exportIf(e, {
             node,
@@ -5411,7 +5411,7 @@ function evalTyped(
       if (!e.ev) {
         return mapMaybe(evalValue(node, frame, e), v => force(v));
       }
-      const computed = evalTypedSlot(node.value, frame, deriveLane(e, node._callArgument ? 'callBoundary' : 'parenBoundary'), projectMixinValues, argument);
+      const computed = evalTypedSlot(node.value, frame, deriveLane(consuming(e, node.value), node._callArgument ? 'callBoundary' : 'parenBoundary'), projectMixinValues, argument);
       return isAuthoredGroupExpression(node) ? mapMaybe(computed, v => keepAuthoredGroup(v, e)) : computed;
     }
     case 'Interpolation': {
@@ -6238,7 +6238,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
          */
         return mapMaybe(evalValueSlot(node.value, frame, e), v => literal(`(${emitValue(v)})`));
       }
-      const computed = evalValueSlot(node.value, frame, deriveLane(e, node._callArgument ? 'callBoundary' : 'parenBoundary'));
+      const computed = evalValueSlot(node.value, frame, deriveLane(consuming(e, node.value), node._callArgument ? 'callBoundary' : 'parenBoundary'));
       return isAuthoredGroupExpression(node) ? mapMaybe(computed, v => keepAuthoredGroup(v, e)) : computed;
     }
     case 'Condition':

@@ -1,6 +1,7 @@
 import { combineAll, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import { namedColor } from './color-names.js';
 import { derivedName, exporting, exportNotWritten, IN_LARGER_OPERAND, lone, markArgument, OUTSIDE_VALUE, reaching, readsOf, recordDefaults, spellsColorName, withChecks, type ExportArg, type ExportIf, type ExportInput, type ExportLane, type ExportState } from './export-reads.js';
+import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { GuardNode } from './guard-node.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './export-test.js';
 import { evalGuard, type GuardEvalDeps, type TypedResolver } from './guard.js';
@@ -55,6 +56,22 @@ function recordReads<F, T>(x: ExportState<F>, asInput: boolean, read: () => Mayb
     x.writtenRead = writtenRead ?? x.writtenRead;
   }
 }
+
+/** `e`, noting `value` when it is a condition, through the groups around it: all of a computation (`boolean()`, `.jess` `$( … )`), so its own value is used. */
+export function consuming<F, L extends { readonly s: { readonly exports: ExportState<F> } }>(e: L, value: ValueSlot): L {
+  const runtime = e.s.exports.runtime;
+  if (runtime === undefined || isValueSlotArray(value)) {
+    return e;
+  }
+  if (value.type === 'Condition') {
+    runtime.consumed.add(value);
+  }
+  return value.type === 'Block' ? consuming(e, value.value) : e;
+}
+
+/** Whether a condition may be a `var()` the page decides: its own value is used, alone or by a computed call. One in a call written out (`foo((@a = b))`) is neither, and a read there is an error. */
+export const decidedByPage = (x: ExportState<unknown>, condition: object): boolean =>
+  x.runtime !== undefined && (x.inputs !== undefined || x.runtime.consumed.has(condition));
 
 /**
  * An `if()` or a condition in a value, in a document that exports a variable

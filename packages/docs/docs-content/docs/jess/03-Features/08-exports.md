@@ -44,8 +44,10 @@ value from your stylesheet as the fallback:
 So the page looks right before any script runs, and without one.
 
 A generated property is named for the variable and the function, then a short key
-for the stylesheet's path and one for the calculation, so two stylesheets on a
-page never share one. The name stays the same from build to build.
+for the stylesheet's path and one for the calculation, so the stylesheets of a
+project do not set each other's. Two packages built separately can share a path,
+such as `src/theme.jess`; a calculation written the same in both then has one name.
+The name stays the same from build to build.
 
 `@-expose` lists names without their `$`.
 
@@ -100,6 +102,11 @@ The first call leaves this on `<html>`:
 - **Names.** Leave out the sigil. A dash becomes camelCase: `gap-size` is
   `gapSize`. A name the stylesheet does not expose throws a `TypeError`.
 - **Only what you pass changes.** `set({ gapSize: '4px' })` leaves `brand` alone.
+  A value that depends on several variables is worked out from the ones you pass
+  and what the element has now for the others, inherited values included.
+- **An element keeps what you set on it.** If you set one of those variables on
+  `card` and later another on the page, the value on `card` stays as it was
+  until you call `set()` on `card` again.
 - **Calculated values follow.** Most calculations are written as CSS, so the
   browser does them. One that CSS cannot express, like `lightness()` above, is
   recalculated by `set()` with the same function the compiler used.
@@ -114,7 +121,9 @@ The first call leaves this on `<html>`:
 
 ## `vars(values)`
 
-`vars()` returns what `set()` would write and touches nothing. Use it where a
+`vars()` returns the custom properties for the values you pass and touches
+nothing. It does not read the page: a variable you leave out has the value it has
+in the stylesheet, so pass every variable that differs from it. Use it where a
 framework owns the element, or on a server:
 
 ```jsx

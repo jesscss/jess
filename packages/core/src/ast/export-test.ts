@@ -177,7 +177,7 @@ function textTest(value: Exclude<ExportArg, string>, literal: Value, holds: (val
   }
   return color === undefined
     ? spelled.length > 0 && { g: 'text', value, in: spelled }
-    : { g: 'text', value, in: spelled, color: { rgb: color.rgb, alpha: color.alpha, names: namesOf(color).filter(name => holds(sniffUnnamed(name.toUpperCase()))) } };
+    : { g: 'text', value, in: spelled, color: { rgb: color.rgb, alpha: color.alpha, names: namesOf(color).filter(name => [name, name.toUpperCase()].every(text => holds(sniffUnnamed(text)))) } };
 }
 
 /** A test of an `if()`'s picked value, such as `boolean()`'s, where every branch is a word or a number: the conditions of those it holds for. */

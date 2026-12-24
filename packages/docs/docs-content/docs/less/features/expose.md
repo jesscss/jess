@@ -66,7 +66,7 @@ List the names without their `@`, separated by commas. Declare the variables as 
 
 The value from your stylesheet is always there as the fallback, so the page looks right before any script runs.
 
-A generated name such as `--theme-if-gg8qx-vwwa` holds a short key for the stylesheet's path and one for the calculation, so two stylesheets on a page never share one, and the name stays the same from build to build.
+A generated name such as `--theme-if-gg8qx-vwwa` holds a short key for the stylesheet's path and one for the calculation, so the stylesheets of a project do not set each other's, and the name stays the same from build to build. Two packages built separately can share a path, such as `src/theme.less`; a calculation written the same in both then has one name.
 
 ## Switching between values
 

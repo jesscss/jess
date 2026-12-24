@@ -65,6 +65,24 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(Object.keys(runtime!.derived)).toHaveLength(1);
   });
 
+  it.each<[string, 'less' | 'jess', string, string]>([
+    ['boolean()', 'less', '.a { v: @less.boolean(@theme = dark); }', 'v: var(--theme-boolean, false);'],
+    ['boolean() in a call written out', 'less', '.a { v: foo(@less.boolean(@theme = dark)); }', 'v: foo(var(--theme-boolean, false));'],
+    ['a .jess computation', 'jess', '.a { v: $($theme == dark); }', 'v: var(--theme-boolean, false);'],
+    ['a .jess computation in a call written out', 'jess', '.a { v: foo($($theme == dark)); }', 'v: foo(var(--theme-boolean, false));'],
+    ['the input of a computed call', 'less', '.a { v: @less.length((@theme = dark)); }', 'v: var(--theme-length, 1);']
+  ])('is a var() of a condition whose own value is used: %s', async (_where, language, body, printed) => {
+    const { css, errors } = await compile(language === 'less' ? exposing({ theme: 'light' }, body) : `@-expose theme;\n$theme: light;\n${body}`, language);
+    expect(errors).toEqual([]);
+    expect(unkeyed(css)).toContain(printed);
+  });
+
+  it('gives the runtime a colour function as a hex, and prints it as written', async () => {
+    const { css, runtime } = await compile(exposing({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) b' }, '.a { v: @less.if((@theme = dark) and (@brand = red), 1, 2) @less.length(@list) @brand; }'));
+    expect(runtime!.defaults).toEqual({ theme: 'light', brand: '#c80000', list: 'a, #cc0000 b' });
+    expect(css).toContain('var(--brand, rgb(200, 0, 0));');
+  });
+
   it('sets a space for a missing else, as a property set to nothing is removed', async () => {
     const { runtime } = await compile(exposing({ theme: 'dark' }, '.a { v: @less.if((@theme = dark), white); }'));
     expect(unkeyedNames(runtime!.derived)).toMatchObject({ '--theme-if': { if: [[{}, 'white'], [null, ' ']] } });
@@ -112,6 +130,12 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['a media query', '@s: @less.if((@theme = dark), 1px, 2px);\n@media (min-width: @s) { .a { a: b; } }', 'outside a CSS value'],
     ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'outside a CSS value'],
     ['a value inside a written call the condition compares', '.a { v: @less.if((foo(@theme) = dark), 1, 2); }', 'an `if()` condition or branch computes with'],
+    ['a condition a call written out holds, such as an if() without its module', '.a { v: if((@theme = dark), 1, 2); }', 'outside a CSS value'],
+    ['a condition a written boolean() holds', '.a { v: boolean(@theme = dark); }', 'outside a CSS value'],
+    ['a condition an unknown function holds', '.a { v: foo(1 (@theme = dark)); }', 'outside a CSS value'],
+    ['a condition a written call in math holds', '.a { v: (foo(@theme = dark) + 1); }', 'outside a CSS value'],
+    ['a condition a variable carries into a written call', '@e: (@theme = dark);\n.a { v: foo(@e); }', 'outside a CSS value'],
+    ['a condition a computed call holds inside a written one', '.a { v: @less.length(foo((@theme = dark))); }', 'inside a larger argument'],
     ['a comparison with a function, which the page cannot read', '.a { v: @less.if((@theme = foo(1)), 1, 2); }', 'a comparison with `foo(1)`'],
     ['a pick between !important and not', '@i: red !important;\n.a { v: @less.if((@theme = dark), @i, blue); }', 'one that is not']
   ])('rejects a read in %s', async (_where, body, reason) => {

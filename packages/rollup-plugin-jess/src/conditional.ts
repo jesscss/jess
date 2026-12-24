@@ -1,4 +1,4 @@
-import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportTest, TestArg } from './recipe.js';
+import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, TestArg } from './recipe.js';
 
 /** How a page's module writes what a recipe with an `if()` is made of. */
 export interface ConditionalWriter {
@@ -119,6 +119,26 @@ export const callsIn = (arg: TestArg): readonly ExportCall[] =>
     : 'if' in arg
       ? arg.if.flatMap(([test, value]) => [...test === null ? [] : operands(test), value]).flatMap(callsIn)
       : [arg, ...arg.args.flatMap(callsIn)];
+
+/** The exports a recipe reads, and those the CSS text of its branches does, through the generated properties that text names. */
+const exportsIn = (arg: TestArg, runtime: ExportRuntimeData): readonly string[] =>
+  typeof arg === 'string'
+    ? Array.from(arg.matchAll(/var\(--([^\s,)]+)/g), ([, name = '']) => {
+        const derived = runtime.derived[`--${name}`];
+        return derived === undefined ? [name] : exportsIn(derived, runtime);
+      }).flat()
+    : 'export' in arg
+      ? [arg.export]
+      : 'if' in arg
+        ? arg.if.flatMap(([test, value]) => [...test === null ? [] : operands(test), value]).flatMap(each => exportsIn(each, runtime))
+        : 'fn' in arg ? arg.args.flatMap(each => exportsIn(each, runtime)) : [];
+
+/** By generated property computed from several exports, their keys: what `set()` reads from the page (`currentVars`). */
+export const severalReads = (runtime: ExportRuntimeData): Readonly<Record<string, readonly string[]>> =>
+  Object.fromEntries(Object.entries(runtime.derived).map(([property, recipe]): [string, string[]] => {
+    const names = exportsIn(recipe, runtime);
+    return [property, Object.keys(runtime.keys).filter(key => names.includes(runtime.keys[key]!))];
+  }).filter(([, keys]) => keys.length > 1));
 
 /** The values an argument may be: itself, or those an `if()` picks from. */
 export const pickedFrom = (arg: ExportArg): readonly ExportArg[] =>

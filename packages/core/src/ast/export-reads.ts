@@ -20,7 +20,7 @@ import { groupItems } from './value-list.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
 import { ASKED } from './value-read.js';
-import { assignmentRef, exposedRef, type ExposedWrite } from './exposed-assignments.js';
+import { assignmentRef, defaultText, exposedRef, type ExposedWrite } from './exposed-assignments.js';
 import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDeferred, ratioOf } from './value-operate.js';
 
 /**
@@ -119,6 +119,9 @@ export interface ExportRuntime {
 
   /** By export of no known unit, the function whose slot fixed the unit it takes ({@link formUnits}). */
   readonly slots: Map<string, string>;
+
+  /** Each condition whose own value is used (export-if.ts `consuming`). */
+  readonly consumed: Set<object>;
 }
 
 /**
@@ -439,7 +442,7 @@ export function declareExpose<F>(node: VariableExpose, nested: boolean, frame: F
       x.homes.set(exported.name, { frame, node });
     }
   }
-  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), percent: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), properties: new Map(), slots: new Map() };
+  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), percent: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), properties: new Map(), slots: new Map(), consumed: new Set() };
 }
 
 /**
@@ -952,7 +955,7 @@ function slotUnit(name: string, args: ValueGroup): string | undefined {
 export function recordDefaults(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>): void {
   for (const read of reads) {
     if (!runtime.defaults.has(read.name)) {
-      runtime.defaults.set(read.name, emitValue(read.value));
+      runtime.defaults.set(read.name, defaultText(read.value));
     }
   }
 }

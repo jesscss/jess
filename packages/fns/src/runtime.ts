@@ -1,5 +1,5 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
-import { exposedVars, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
+import { exposedVars, formatNumber, ratioOf, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
 import type { Fn, ValueGroup } from '@jesscss/core/value';
 import type { Value } from '@jesscss/core/value';
 import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
@@ -103,7 +103,7 @@ export interface Runtime {
    */
   vars(values: ExportValues): Record<string, string>;
 
-  /** Write {@link Runtime.vars} on `target`'s inline style, the document root by default. */
+  /** Write {@link Runtime.vars} on `target`'s inline style, the document root by default, computed from what `target` holds of every export not given ({@link currentVars}). */
   set(values: ExportValues, target?: StyleTarget): void;
 }
 
@@ -133,10 +133,61 @@ export function createVars<V extends object | string>(spec: RuntimeSpec<V>): Run
   };
 }
 
+/** What {@link currentVars} reads of a stylesheet. */
+export interface CurrentSpec {
+  readonly vars: Runtime['vars'];
+  readonly keys: ExposedSpec['keys'];
+
+  /** By generated property computed from several exports, the key of each, those its branches read included. */
+  readonly reads: Readonly<Record<string, readonly string[]>>;
+
+  /** What an export's custom property stands for: {@link percentHeld} when a `%` export is one of `reads`. */
+  readonly held?: (name: string, text: string) => string;
+}
+
+/** The page's, in a browser. */
+declare const document: { readonly documentElement: StyleTarget };
+declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
+
+/**
+ * What `set` writes on a page where a value reads several exports: `vars` of
+ * `given`, with each such value computed from what `target` holds of the
+ * others, set on it or inherited, and the compile-time value of one it does not
+ * hold. An export only a branch of an `if()` reads counts, as the `var()` in
+ * that branch resolves where the property is written. A detached element has no
+ * computed style, so its own is read.
+ */
+export function currentVars({ vars, keys, reads, held }: CurrentSpec, given: ExportValues, target: StyleTarget = document.documentElement): Record<string, string> {
+  const out = vars(given);
+  const all: Record<string, string> = { ...given };
+  const several = Object.keys(reads).filter(property => reads[property]!.some(key => Object.hasOwn(given, key)));
+  for (const key of several.flatMap(property => reads[property]!)) {
+    const property = `--${keys[key]}`;
+    const text = Object.hasOwn(all, key) ? '' : (getComputedStyle(target).getPropertyValue(property) || target.style.getPropertyValue(property)).trim();
+    if (text !== '') {
+      all[key] = held === undefined ? text : held(keys[key]!, text);
+    }
+  }
+  const current = vars(all);
+  for (const property of several) {
+    if (current[property] !== undefined) {
+      out[property] = current[property];
+    }
+  }
+  return out;
+}
+
+/** A `%` export's percentage from the ratio its custom property holds, `0.5` as `50%`; any other export's text. */
+export const percentHeld = (ratios: readonly string[]) => (name: string, text: string): string =>
+  ratios.includes(name) ? `${formatNumber(ratioOf(Number(text) * 100, 1))}%` : text;
+
 /** {@link Runtime.vars} and {@link Runtime.set}, writing each derived value with `emitValue` unless `spec` says otherwise. */
 export function createRuntime(spec: RuntimeSpec): Runtime {
   const vars = createVars({ emit: emitValue, ...spec });
-  return { vars, set: (values, target) => writeVars(vars(values), target) };
+  const { keys, derived, ratios } = spec;
+  const several = Object.fromEntries(Object.entries(derived).map(([property, recipe]): [string, string[]] =>
+    [property, Object.keys(keys).filter(key => reads(recipe, { [keys[key]!]: '' }))]));
+  return { vars, set: (values, target) => writeVars(currentVars({ vars, keys, reads: several, held: percentHeld(ratios) }, values, target), target) };
 }
 
 function reads<V>(recipe: Derived<V>, values: ExportValues): boolean {

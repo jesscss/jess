@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Compiler, type ConfigOptions } from 'jess';
 import type { Plugin, PluginContext, RollupLog } from 'rollup';
-import { callsIn, conditional, hasIf, pickedFrom } from './conditional.js';
+import { callsIn, conditional, hasIf, pickedFrom, severalReads } from './conditional.js';
 import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, RenderResult } from './recipe.js';
 
 type Diagnostic = RenderResult['errors'][number] | RenderResult['warnings'][number];
@@ -290,6 +290,20 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
   };
 }
 
+/** What `set` writes: `vars` of the values given, unless a derived value reads several exports, which reads the others from the page and names the keys twice. */
+function setterCode(runtime: ExportRuntimeData, local: (module: string, name: string) => string): { keys: readonly string[]; written: string } {
+  const reads = severalReads(runtime);
+  const read = Object.values(reads).flat();
+  if (read.length === 0) {
+    return { keys: [], written: 'vars(values)' };
+  }
+  const held = read.some(key => runtime.ratios.includes(runtime.keys[key]!)) ? `, held: ${local('@jesscss/fns/runtime', 'percentHeld')}(${JSON.stringify(runtime.ratios)})` : '';
+  return {
+    keys: [`const keys = ${JSON.stringify(runtime.keys)};`],
+    written: `${local('@jesscss/fns/runtime', 'currentVars')}({ vars, keys, reads: ${JSON.stringify(reads)}${held} }, values, target)`
+  };
+}
+
 /** The stylesheet's JS module: its CSS, and the runtime when it exposes variables. */
 export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, cssImport?: string, colorNames = false): string {
   const modules = cssImport?.endsWith('.module.css') === true;
@@ -325,14 +339,16 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
     } else {
       const held = hold === undefined ? '' : `, hold: ${local('@jesscss/patch-css', hold)}`;
       const own = reader.includes('=>');
+      const { keys, written } = setterCode(runtime, local);
       lines.push(`import { createVars${own ? '' : `, ${reader} as read`} } from '@jesscss/fns/runtime';`, `import { writeVars } from '@jesscss/patch-css';`);
       for (const [module, members] of imports) {
         lines.push(`import { ${members.join(', ')} } from ${JSON.stringify(module)};`);
       }
 
       lines.push(
-        `export const vars = createVars({ keys: ${JSON.stringify(runtime.keys)}, defaults: ${JSON.stringify(runtime.defaults)}${hold === undefined ? '' : `, units: ${JSON.stringify(runtime.units)}`}${hold === 'holdRatio' ? `, ratios: ${JSON.stringify(runtime.ratios)}` : ''}${held}${hex}, read${own ? `: ${reader}` : ''}${emit}, derived: { ${derived.join(', ')} } });`,
-        `export const set = (values, target) => writeVars(vars(values), target);`
+        ...keys,
+        `export const vars = createVars({ keys${keys.length > 0 ? '' : `: ${JSON.stringify(runtime.keys)}`}, defaults: ${JSON.stringify(runtime.defaults)}${hold === undefined ? '' : `, units: ${JSON.stringify(runtime.units)}`}${hold === 'holdRatio' ? `, ratios: ${JSON.stringify(runtime.ratios)}` : ''}${held}${hex}, read${own ? `: ${reader}` : ''}${emit}, derived: { ${derived.join(', ')} } });`,
+        `export const set = (values, target) => writeVars(${written}, target);`
       );
     }
   }
