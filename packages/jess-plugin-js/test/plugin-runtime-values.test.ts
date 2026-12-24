@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { makeDimension, makeList, sniffLiteral } from '@jesscss/core';
-import { invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
+import { invokeExport, invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
 
 /*
  * The script runtime's call boundary, driven directly: a Less 4 plugin
@@ -133,12 +133,19 @@ describe('plugin runtime call boundary', () => {
       expect(value).toMatchObject({ type: 'Color', rgb: [255, 255, 255] });
     });
 
+    it('reads a map a script export returned as a map again', async () => {
+      const script = path.join(dir, 'exports.mjs');
+      fs.writeFileSync(script, 'export const same = map => map;\nexport const read = map => `${map.constructor.name} ${map.ruleset.rules[0].value.value}`;\n');
+      const returned = await invokeExport(script, 'same', [map]);
+      expect(await invokeExport(script, 'read', [returned])).toBe('Mixin #fff');
+    });
+
     it('refuses a map inside a list, which is no value', async () => {
-      await expect(call('map-in-list', [map])).rejects.toThrow('tree.DetachedRuleset as a value');
+      await expect(call('map-in-list', [map])).rejects.toMatchObject({ name: 'LessPluginResultError', message: 'a detached ruleset' });
     });
 
     it('returns a list built from tree nodes, arrays and plain script values', async () => {
-      expect((await call('nested-list')).value).toEqual(makeList([[makeDimension(1, 'px'), makeDimension(2)], sniffLiteral('a')], ','));
+      expect((await call('nested-list')).value).toEqual(makeList([makeList([makeDimension(1, 'px'), makeDimension(2)], ','), sniffLiteral('a')], ','));
     });
 
     it('keeps a raw Anonymous result as raw text', async () => {

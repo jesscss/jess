@@ -1,4 +1,5 @@
-import { UNSUPPORTED_LESS_TREE_NODES } from '@jesscss/core';
+import { ERR, UNSUPPORTED_LESS_TREE_NODES } from '@jesscss/core';
+import { sepGlue } from '@jesscss/core/ast';
 
 /*
  * The Less 4 `tree` a function plugin reads and builds: the one definition for
@@ -19,6 +20,23 @@ export class UnsupportedLessPluginApiError extends Error {
     this.name = 'UnsupportedLessPluginApiError';
   }
 }
+
+/** A plugin function returned something that is no value; the message is only what it was (`a ruleset`). */
+export class LessPluginResultError extends Error {
+  constructor(what: string) {
+    super(what);
+    this.name = 'LessPluginResultError';
+  }
+}
+
+/**
+ * The diagnostic a refusal thrown by `plugin` is, or by its function `name`;
+ * `undefined` for any other error, which is the plugin's own.
+ */
+export const lessPluginRefusal = (plugin: string, error: unknown, name = ''): Error | undefined =>
+  error instanceof UnsupportedLessPluginApiError
+    ? ERR.pluginUnsupported({ meta: { plugin, feature: error.message } })
+    : error instanceof LessPluginResultError ? ERR.pluginInvalidResult({ meta: { plugin, name, what: error.message } }) : undefined;
 
 export const refuseLessPluginApi = (feature: string): never => {
   throw new UnsupportedLessPluginApiError(feature);
@@ -64,25 +82,26 @@ export class Node {
   }
 }
 
-/**
- * Less's unit model, reduced to the single fact plugin authors read or pass on:
- * the unit string. `Dimension` accepts either a plain string or a `Unit`, which
- * is how `new tree.Dimension(next.value - 0.02, next.unit)` keeps its unit.
- */
+/** Less's unit model: what `dim.unit` is, and what a `Dimension` is built from. In text it is its unit (`'px'`). */
 export class Unit extends Node {
   readonly type: string = 'Unit';
   numerator: string[];
-  denominator: string[] = [];
+  denominator: string[];
+  backupUnit: string | undefined;
 
-  constructor(numerator?: string | readonly string[]) {
+  constructor(numerator?: string | readonly string[], denominator?: readonly string[], backupUnit?: string) {
     super();
-    this.numerator = typeof numerator === 'string'
-      ? (numerator ? [numerator] : [])
-      : Array.isArray(numerator) ? numerator.slice() : [];
+    this.numerator = typeof numerator === 'string' ? [numerator].filter(Boolean) : [...numerator ?? []];
+    this.denominator = [...denominator ?? []];
+    this.backupUnit = backupUnit ?? this.numerator[0];
   }
 
   clone(): Unit {
-    return new Unit(this.numerator);
+    return new Unit(this.numerator, this.denominator, this.backupUnit);
+  }
+
+  is(unit: unknown): boolean {
+    return this.toCSS().toUpperCase() === String(unit).toUpperCase();
   }
 
   isEmpty(): boolean {
@@ -92,6 +111,10 @@ export class Unit extends Node {
   override toCSS(): string {
     return this.numerator.join('*');
   }
+
+  override valueOf(): string {
+    return this.toCSS();
+  }
 }
 
 const unitOf = (unit: unknown): Unit =>
@@ -100,7 +123,7 @@ const unitOf = (unit: unknown): Unit =>
 export class Dimension extends Node {
   readonly type: string = 'Dimension';
   value: number;
-  private ownUnit: Unit;
+  unit: Unit;
 
   /**
    * Mirrors less.js: the numeric part is `parseFloat`d off `value` and the unit
@@ -113,15 +136,7 @@ export class Dimension extends Node {
     if (Number.isNaN(this.value)) {
       throw new Error(`Less @plugin: tree.Dimension received a non-numeric value (${JSON.stringify(value)}).`);
     }
-    this.ownUnit = unitOf(unit);
-  }
-
-  get unit(): string {
-    return this.ownUnit.toString();
-  }
-
-  set unit(next: string | Unit) {
-    this.ownUnit = unitOf(next);
+    this.unit = unitOf(unit);
   }
 
   override valueOf(): number {
@@ -130,7 +145,7 @@ export class Dimension extends Node {
 
   /** Read as a number it is its number; joined to text it keeps its unit (`'calc(' + size + ')'`). */
   [Symbol.toPrimitive](hint: string): number | string {
-    return hint === 'number' || (hint === 'default' && this.unit === '') ? this.value : this.toCSS();
+    return hint === 'number' || (hint === 'default' && String(this.unit) === '') ? this.value : this.toCSS();
   }
 
   override toCSS(): string {
@@ -146,8 +161,8 @@ export class Dimension extends Node {
     if (!(other instanceof Dimension)) {
       return undefined;
     }
-    const a = this.unit;
-    const b = other.unit;
+    const a = String(this.unit);
+    const b = String(other.unit);
     if (a !== b && a !== '' && b !== '') {
       return undefined;
     }
@@ -161,8 +176,8 @@ export class Dimension extends Node {
     if (!(other instanceof Dimension)) {
       throw new Error(`Less @plugin: tree.Dimension.operate("${op}") needs a Dimension operand.`);
     }
-    const a = this.unit;
-    const b = other.unit;
+    const a = String(this.unit);
+    const b = String(other.unit);
     if ((op === '+' || op === '-') && a !== b && a !== '' && b !== '') {
       throw new Error(`Less @plugin: incompatible units "${a}" and "${b}" in a "${op}" operation.`);
     }
@@ -255,8 +270,9 @@ export class Quoted extends Node {
     this.escaped = escaped;
   }
 
+  /** An escaped string's CSS is its text. */
   override toCSS(): string {
-    return `${this.escaped ? '~' : ''}${this.quote}${this.value}${this.quote}`;
+    return this.escaped ? this.value : `${this.quote}${this.value}${this.quote}`;
   }
 }
 
@@ -396,6 +412,9 @@ export class Mixin extends Node {
   }
 }
 
+/** The separator a `tree.Value` is written with: a comma, but for a slash. */
+export const listSeparator = (separator: unknown): ',' | '/' => (separator === '/' ? '/' : ',');
+
 export class Value extends Node {
   readonly type: string = 'Value';
 
@@ -404,8 +423,7 @@ export class Value extends Node {
   }
 
   override toCSS(): string {
-    const sep = this.separator === ' ' ? ' ' : `${this.separator} `;
-    return this.value.map(cssOf).join(sep);
+    return this.value.map(cssOf).join(this.separator === ' ' ? ' ' : sepGlue(listSeparator(this.separator)));
   }
 
   override valueOf(): string {

@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  callBuiltIn,
   checkedResult,
   fromExportResult,
-  fromNativeLessValue,
   lessTreeApi,
   refuseLessPluginApi,
   toNativeLessValue,
@@ -384,7 +384,7 @@ const createCallContext = (runtime, facts) => {
   const functionRegistry = {
     get(name) {
       const fnName = String(name);
-      return (...callArgs) => liveCall(fnName, facts.call(fnName, callArgs.map(arg => fromNativeLessValue(arg))));
+      return (...callArgs) => liveCall(fnName, callBuiltIn(fnName, callArgs, facts.call));
     },
     add: refuseRegistrationInBody
   };

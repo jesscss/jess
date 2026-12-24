@@ -87,6 +87,7 @@ export type JessErrorCode =
   | 'extend/not-accessible'
   | 'plugin/unsupported-feature'
   | 'plugin/invalid-option'
+  | 'plugin/invalid-result'
   | 'plugin/function-threw'
   | 'plugin/load-failed'
   | 'plugin/log'
@@ -841,6 +842,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       reason:
         'The value interpolated into selector "${selector}" is a comma-separated list; a list can\'t be spliced into a selector position.',
       fix: 'Use each() to distribute a rule over a list instead of interpolating the list into the selector.'
+    }
+  ],
+  [
+    'plugin/invalid-result',
+    {
+      summary: 'Function "${name}" returned ${what}, which is not a value',
+      reason: '"${name}" (from "${plugin}") returned ${what}, by itself or inside a list. A call is replaced by the value its function returns, and ${what} has no CSS value.',
+      fix: 'Return a dimension, color, string, keyword or list from "${name}", and write rules and declarations in the stylesheet.'
     }
   ],
   [

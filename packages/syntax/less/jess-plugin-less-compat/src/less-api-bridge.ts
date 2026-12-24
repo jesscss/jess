@@ -8,8 +8,8 @@ import {
   type PluginRawArgument,
   type ValueGroup
 } from '@jesscss/core';
-import { lessTreeApi, UnsupportedLessPluginApiError, type LessTreeApi } from './less-tree.js';
-import { checkedResult, fromNativeLessResult, fromNativeLessValue, toNativeLessValue } from './values.js';
+import { lessPluginRefusal, lessTreeApi, type LessTreeApi } from './less-tree.js';
+import { checkedResult, fromConvertedValue, fromNativeLessResult, toNativeLessValue } from './values.js';
 
 export type NativeLessFunction = (...args: unknown[]) => unknown;
 
@@ -111,12 +111,6 @@ function isLoadedPluginModule(value: unknown): value is LoadedPluginModule {
     && Object.values(value.functions).every(fn => typeof fn === 'function');
 }
 
-/** A failure of the plugin `label` names, with a refused Less 4 API reported as the diagnostic it is. */
-const pluginFailure = (label: string, error: unknown): unknown =>
-  error instanceof UnsupportedLessPluginApiError
-    ? ERR.pluginUnsupported({ meta: { plugin: label, feature: error.message } })
-    : error;
-
 type NativeCall = { readonly name: string; readonly fn: NativeLessFunction; readonly label: string };
 
 export class LessApiBridge {
@@ -198,7 +192,7 @@ export class LessApiBridge {
       try {
         manager.addPlugin(plugin);
       } catch (error) {
-        throw pluginFailure(label, error);
+        throw lessPluginRefusal(label, error) ?? error;
       }
     });
     this.#installing = undefined;
@@ -235,7 +229,7 @@ export class LessApiBridge {
 
   #invokeNative({ name, fn, label }: NativeCall, args: readonly PluginRawArgument[]): ValueGroup | Promise<ValueGroup> {
     const fail = (error: unknown): never => {
-      throw pluginFailure(label, error);
+      throw lessPluginRefusal(label, error, name) ?? error;
     };
     const convert = (result: unknown): ValueGroup =>
       checkedResult(`Less plugin function "${name}"`, () => fromNativeLessResult(result));
@@ -258,14 +252,14 @@ export class LessApiBridge {
   ): ValueGroup | Promise<ValueGroup> {
     const result = fn(args, {
       lookupVariable: name => ctx.lookupVariable(name),
-      callFunction: (name, callArgs) => ctx.callFunction(name, callArgs.map(fromNativeLessValue)),
+      callFunction: (name, callArgs) => ctx.callFunction(name, callArgs.map(fromConvertedValue)),
       currentFileInfo: ctx.currentFileInfo,
       log: record => ctx.log(record),
       markImportant: () => ctx.markImportant()
     });
     return isThenable(result)
-      ? Promise.resolve(result).then(fromNativeLessResult)
-      : fromNativeLessResult(result);
+      ? Promise.resolve(result).then(value => fromNativeLessResult(value, fromConvertedValue))
+      : fromNativeLessResult(result, fromConvertedValue);
   }
 
   invokeRawFunction(fn: Fn, args: readonly PluginRawArgument[], ctx: PluginCallCtx): MaybePromise<ValueGroup | undefined> {

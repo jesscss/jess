@@ -27,7 +27,10 @@ autoprefixer) on the compiled CSS.
   nodes and factories (`less.dimension(1, 'px')`) a `@plugin` file gets, then
   adapts function arguments and return values at the Jess boundary. A function
   returns a value; a ruleset, declaration or at-rule is refused with
-  `plugin/unsupported-feature`.
+  `plugin/invalid-result`. A plain JavaScript array is a comma list; use
+  `less.expression([...])` for a space-separated one. A dimension's `unit` is a
+  `less.tree.Unit` (`numerator`, `is()`, `isEmpty()`), and in text it is its
+  unit: `String(value.unit) === 'px'`.
 
 For example, migrate a Less `functionRegistry.add('increment', fn)` contribution
 to a typed function and register it through `functions`:

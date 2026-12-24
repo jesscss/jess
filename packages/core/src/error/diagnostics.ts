@@ -825,12 +825,7 @@ const UNSUPPORTED_PLUGIN_API_REPLACEMENTS: ReadonlyMap<string, string> = new Map
   ['less.FileManager', NO_FILE_MANAGERS],
   ['less.environment', NO_FILE_MANAGERS],
   ...UNSUPPORTED_TREE_NODE_REASONS.map(([name, reason]): [string, string] => [`tree.${name}`, reason]),
-  ['tree.Ruleset with selectors', `Only an anonymous declaration list crosses the plugin value boundary. ${VALUES_ONLY}`],
-  ['tree.Ruleset as a value', `A ruleset is a statement, not a value. ${VALUES_ONLY}`],
-  ['tree.DetachedRuleset as a value', `A detached ruleset is not a value a function can return or pass on. ${VALUES_ONLY}`],
-  ['tree.Declaration as a value', `A declaration is a statement, not a value. ${VALUES_ONLY}`],
-  ['an object that is not a tree node as a value', `The object has no CSS spelling. ${VALUES_ONLY}`],
-  ...UNSUPPORTED_TREE_NODE_REASONS.map(([name, reason]): [string, string] => [`tree.${name} as a value`, reason])
+  ['tree.Ruleset with selectors', `Only an anonymous declaration list crosses the plugin value boundary. ${VALUES_ONLY}`]
 ]);
 
 export function makeJessErrorFromDiagnostic(
@@ -1380,6 +1375,17 @@ export const ERR = {
         replacement: UNSUPPORTED_PLUGIN_API_REPLACEMENTS.get(args.meta.feature)
           ?? 'Remove the plugin, or replace what it does with a supported plugin API.'
       }
+    });
+  },
+
+  /** A Less plugin function returned something that is not a value: a ruleset, a declaration, an object that is no tree node. */
+  pluginInvalidResult(
+    args: Common & { meta: { plugin: string; name: string; what: string } }
+  ) {
+    return makeJessError({
+      code: 'plugin/invalid-result',
+      phase: 'plugin',
+      ...args
     });
   },
 

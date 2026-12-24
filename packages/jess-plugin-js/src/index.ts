@@ -1,11 +1,10 @@
 import {
-  type JessError,
   type Plugin,
   type ScriptSandboxRoute,
   AbstractPlugin,
-  ERR,
   recordPluginModule
 } from '@jesscss/core';
+import { lessPluginRefusal } from '@jesscss/plugin-less-compat';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -76,21 +75,6 @@ export class PluginFunctionError extends Error {
     this.originalName = originalName;
   }
 }
-
-/**
- * The sandbox refused a Less 4 plugin-manager API or tree node
- * (`UnsupportedLessPluginApiError` of `@jesscss/plugin-less-compat`, whose message is the
- * member refused). It is reported
- * as the `plugin/unsupported-feature` diagnostic the in-process bridge of
- * `@jesscss/plugin-less-compat` raises, not as a script that threw.
- */
-const lessPluginApiRefusal = (
-  plugin: string,
-  result: { error?: string; errorName?: string }
-): JessError | undefined =>
-  result.errorName === 'UnsupportedLessPluginApiError' && result.error !== undefined
-    ? ERR.pluginUnsupported({ meta: { plugin, feature: result.error } })
-    : undefined;
 
 /**
  * Child-process stdio streams are typed as bare `Writable`/`Readable`, which do
@@ -872,7 +856,7 @@ export class JsPlugin extends AbstractPlugin {
             return await runtime.invokeExport(modulePath, item.name, args);
           } catch (err) {
             const fields = thrownFields(err);
-            throw lessPluginApiRefusal(path.basename(modulePath), fields) ?? new Error(fields.error);
+            throw lessPluginRefusal(path.basename(modulePath), err, item.name) ?? new Error(fields.error);
           }
         }
         : item.value;
@@ -890,7 +874,7 @@ export class JsPlugin extends AbstractPlugin {
       names = await runtime.loadLessPlugin(modulePath, options);
     } catch (err) {
       const fields = thrownFields(err);
-      throw lessPluginApiRefusal(path.basename(modulePath), fields)
+      throw lessPluginRefusal(path.basename(modulePath), err)
         ?? new PluginFunctionError(path.basename(modulePath), fields.error, fields.stack);
     }
     const functions: Record<string, ContextualPluginFunction> = {};
@@ -911,7 +895,7 @@ export class JsPlugin extends AbstractPlugin {
           );
         } catch (err) {
           const fields = thrownFields(err);
-          throw lessPluginApiRefusal(path.basename(modulePath), fields)
+          throw lessPluginRefusal(path.basename(modulePath), err, functionName)
             ?? new PluginFunctionError(functionName, fields.error, fields.stack, fields.errorName);
         }
         for (const record of outcome.logs) {

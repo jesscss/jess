@@ -817,16 +817,13 @@ importers:
       '@jesscss/core':
         specifier: workspace:*
         version: link:../../../core
-      '@jesscss/less-parser':
-        specifier: workspace:*
-        version: link:../less-parser
-      '@jesscss/plugin-node-modules':
-        specifier: workspace:*
-        version: link:../../../jess-plugin-node-modules
     devDependencies:
       '@jesscss/fns':
         specifier: workspace:*
         version: link:../../../fns
+      '@jesscss/less-parser':
+        specifier: workspace:*
+        version: link:../less-parser
       less-plugin-autoprefix:
         specifier: ^2.0.0
         version: 2.0.0
