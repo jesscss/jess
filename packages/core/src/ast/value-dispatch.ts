@@ -101,6 +101,10 @@ export function takesOnlyColor(param: ParamSpec | undefined): boolean {
   return type === 'Color' || (Array.isArray(type) && type.every(kind => kind === 'Color' || kind === 'FunctionCall'));
 }
 
+/** Whether a parameter must be given and takes any value, so nothing given for it is refused. */
+export const takesAny = (param: ParamSpec): boolean =>
+  param.type === 'any' && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined;
+
 /**
  * A parameter typed as a number (it accepts a `Dimension` and not a `List`)
  * expects a number, so a slash list passed to it is its quotient

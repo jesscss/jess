@@ -1,4 +1,4 @@
-import type { ExportRecipe, ExportRuntimeData, PluginInterface } from '@jesscss/core';
+import type { ExportArg, ExportRecipe, ExportTest, TestArg, ExportRuntimeData, PluginInterface } from '@jesscss/core';
 
 /**
  * `runtime` with each function's module as the browser runtime module imports
@@ -21,6 +21,10 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   if ('export' in recipe) {
     return recipe;
   }
+  const packageArg = (arg: ExportArg): ExportArg => typeof arg === 'string' || 'color' in arg ? arg : packageRecipe(arg, plugins);
+  if ('if' in recipe) {
+    return { if: recipe.if.map(([test, value]) => [test && packageTest(test, packageArg), packageArg(value)]) };
+  }
   const { module, name } = recipe.fn;
   const provided = plugins.reduce<string | undefined>((found, plugin) => found ?? plugin.packageModule?.(module), undefined);
   if (provided === undefined && (module.startsWith('.') || module.startsWith('/'))) {
@@ -32,6 +36,21 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   return {
     ...recipe,
     fn: { module: provided ?? module, name },
-    args: recipe.args.map(arg => typeof arg === 'string' || 'color' in arg ? arg : packageRecipe(arg, plugins))
+    args: recipe.args.map(packageArg)
   };
+}
+
+/** `test` with each operand's functions renamed by `arg`. */
+function packageTest(test: ExportTest, arg: (arg: ExportArg) => ExportArg): ExportTest {
+  const operand = (each: TestArg): TestArg => typeof each !== 'string' && 'text' in each ? each : arg(each);
+  switch (test.g) {
+    case 'and':
+    case 'or': return { ...test, left: packageTest(test.left, arg), right: packageTest(test.right, arg) };
+    case 'not': return { ...test, inner: packageTest(test.inner, arg) };
+    case 'text': return test;
+    case 'cmp':
+    case 'match': return { ...test, left: operand(test.left), right: operand(test.right) };
+    case 'call': return { ...test, args: test.args.map(operand) };
+    default: return { ...test, value: arg(test.value) };
+  }
 }

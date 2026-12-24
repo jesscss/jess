@@ -1,5 +1,6 @@
 import { combineAll, isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
+import { hashKey } from '../hash-key.js';
 import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
@@ -9,15 +10,17 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { FnOrigin } from './module-values.js';
 import type { BodyOrigin } from './functions/types.js';
 import { namedColor } from './color-names.js';
+import { testArguments, type ExportTest } from './export-test.js';
 import { type CallValue, type Declaration, type FunctionCall, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
 import { calcOperand } from './math-operand.js';
-import { isBrowserColor, takesColor, takesOnlyColor } from './value-dispatch.js';
+import { isBrowserColor, takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
 import { emitValue, isValueGroupArray, type CallResult, type EvalModes, type EvalValue, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { writeCall } from './evaluator.js';
 import { groupItems } from './value-list.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
-import { assignmentRef, exposedRef, type ExposedWrite } from './exposed-assignments.js';
+import { ASKED } from './value-read.js';
+import { assignmentRef, defaultText, exposedRef, type ExposedWrite } from './exposed-assignments.js';
 import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDeferred, ratioOf } from './value-operate.js';
 
 /**
@@ -36,8 +39,23 @@ import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDefer
  * arguments. `body` is set when each argument's kind is proven at build time,
  * one colour for each parameter that takes only a colour, so a page whose reader
  * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
+ * It is `any` when each parameter takes any value, so any page may.
  */
-export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: ReadonlyArray<ExportRecipe | ExportColor | string>; readonly body?: BodyOrigin };
+export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf;
+
+type ExportBody = BodyOrigin & { readonly any?: true };
+
+/** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
+export type ExportArg = ExportRecipe | ExportColor | string;
+
+/**
+ * An `if()` whose condition reads an export: its branches in order, the last one
+ * with no test. A branch is a value where a function takes the result; one
+ * written to a property is its CSS text, which the runtime writes as it is.
+ */
+export interface ExportIf {
+  readonly if: ReadonlyArray<readonly [ExportTest | null, ExportArg]>;
+}
 
 /**
  * A colour name a recipe's own argument writes for a parameter checked as a
@@ -101,6 +119,9 @@ export interface ExportRuntime {
 
   /** By export of no known unit, the function whose slot fixed the unit it takes ({@link formUnits}). */
   readonly slots: Map<string, string>;
+
+  /** Each condition whose own value is used (export-if.ts `consuming`). */
+  readonly consumed: Set<object>;
 }
 
 /**
@@ -205,11 +226,17 @@ export interface ExportArgument {
 }
 
 /** An export a computed call's argument reads, with the value it read. */
-interface ExportInput {
+export interface ExportInput {
   readonly recipe: ExportRecipe;
 
   /** The exports read through it and their values, recorded as defaults when a recipe holding them is written. */
   readonly reads?: ReadonlyArray<{ readonly name: string; readonly value: ValueGroup }>;
+
+  /** Of `reads`, those the value may be of, for an `if()`, whose condition's exports reach nothing past it ({@link reaching}). */
+  readonly passed?: ReadonlyArray<{ readonly name: string; readonly value: ValueGroup }>;
+
+  /** Whether it is an `if()` of lengths in several units, which no CSS form reads, as a form is written for one. */
+  readonly mixedUnits?: boolean;
   readonly value: ValueGroup;
 }
 
@@ -322,7 +349,10 @@ export interface ExportLane<F> {
   /** The declaration whose value is being written, `'argument'` while a mixin argument is bound, else undefined. */
   checks: Declaration | 'argument' | undefined;
   readonly modes: EvalModes;
-  readonly s: { readonly context: Context | undefined; readonly exports: ExportState<F> };
+  readonly s: { readonly context: Context | undefined; readonly exports: ExportState<F>; readonly importantMarks: number };
+
+  /** What reads the value: {@link ASKED} for a condition's operand. */
+  readonly readAt: object | undefined;
 
   /** A colour's channels being read again for its consumer, where an export is not known. */
   readonly channels?: unknown;
@@ -334,6 +364,8 @@ export interface ExportLane<F> {
 type SlotEvaluator = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations'>;
 
 const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes, which the runtime cannot follow';
+export const IN_LARGER_OPERAND = 'inside math, a list or a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
+export const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules, a string, a url or text spliced around it)';
 
 /** The `reader` of a variable read that handles an exported binding itself. */
 export const READS_EXPORT = {};
@@ -362,7 +394,7 @@ export function mixedReads(x: Pick<ExportState<unknown>, 'runtime'>): ReadonlySe
 }
 
 /** The state when something is exported, else undefined. */
-function exporting<F>(x: ExportState<F>): (ExportState<F> & { runtime: ExportRuntime }) | undefined {
+export function exporting<F>(x: ExportState<F>): (ExportState<F> & { runtime: ExportRuntime }) | undefined {
   return hasRuntime(x) ? x : undefined;
 }
 
@@ -410,7 +442,7 @@ export function declareExpose<F>(node: VariableExpose, nested: boolean, frame: F
       x.homes.set(exported.name, { frame, node });
     }
   }
-  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), percent: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), properties: new Map(), slots: new Map() };
+  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), percent: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), properties: new Map(), slots: new Map(), consumed: new Set() };
 }
 
 /**
@@ -496,8 +528,7 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
   if (e.checks === 'argument') {
     markArgument(x.argument);
   } else if (typeof e.checks !== 'object') {
-    exportNotWritten(reader, lookup === 'live' ? `$${name}` : `@${name}`, name, e,
-      'outside a CSS value (a selector, an at-rule prelude, a condition, a string, a url or text spliced around it)');
+    exportNotWritten(reader, lookup === 'live' ? `$${name}` : `@${name}`, name, e, x.inputs !== undefined && e.readAt === ASKED ? IN_LARGER_OPERAND : OUTSIDE_VALUE);
   }
   x.writtenRead = name;
   return ref.call === undefined ? hit : { value: ref.call, frame: hit.frame, evaluated: null, at: 0, cell: null };
@@ -663,7 +694,7 @@ export function exposedRead<F, L extends ExportLane<F> & { readonly writtenFrom:
 }
 
 /** Note that the mixin argument being bound reads an export. */
-function markArgument(argument: ExportArgument | undefined): void {
+export function markArgument(argument: ExportArgument | undefined): void {
   if (argument !== undefined) {
     argument.read = true;
   }
@@ -787,22 +818,21 @@ export function exportCall<F>(
           const recipe = callRecipe(node, fn, vals, inputs, e);
           const reads = readsOf(inputs);
           if (outer !== undefined) {
-            outer.push({ recipe, value: result, reads });
+            outer.push({ recipe, value: result, reads, passed: inputs.flatMap(reaching) });
             return result;
           }
           recordDefaults(x.runtime, reads);
           if (typeof checks !== 'object' && checks !== 'argument') {
-            exportNotWritten(node, `@${recipeExport(recipe)}`, recipeExport(recipe), e,
-              'outside a CSS value (a selector, an at-rule prelude, a condition, a string, a url or text spliced around it)');
+            exportNotWritten(node, `@${recipeExport(recipe)}`, recipeExport(recipe), e, OUTSIDE_VALUE);
           }
-          return writeCall('var', makeList([makeKeyword(derivedName(x.runtime, recipe, node.name)), result], ','), e.modes);
+          return writeCall('var', makeList([makeKeyword(derivedName(x.runtime, recipe, node.name, e)), result], ','), e.modes);
         };
-        if (outer === undefined && (typeof checks === 'object' || checks === 'argument') && isFormResult(computed, vals) && takesForm(fn, knownSlots ?? vals.map(val => slotValue(val, e.ev)), vals, inputs, e.ev)) {
+        if (outer === undefined && (typeof checks === 'object' || checks === 'argument') && isFormResult(computed, vals) && !inputs.some(input => input.mixedUnits) && takesForm(fn, knownSlots ?? vals.map(val => slotValue(val, e.ev)), vals, inputs, e.ev)) {
           /* After an await the lane holds no argument, so the reads below cannot mark this one. */
           markArgument(argument);
           return mapMaybe(
-            recovering(() => dispatch(asWritten(e, checks, args).map((read, index) => mapMaybe(read, value => typedRead(vals[index], value)))), onNoForm(recorded)),
-            form => isUnwrittenBuiltin(form) ? recorded() : recordUnits(x.runtime, readsOf(inputs), form, node, e)
+            recovering(() => dispatch(withChecks(e, checks, () => args(true)).map((read, index) => mapMaybe(read, value => typedRead(vals[index], value)))), onNoForm(recorded)),
+            form => isUnwrittenBuiltin(form) ? recorded() : recordUnits(x.runtime, inputs.flatMap(reaching), form, node, e)
           );
         }
         return recorded();
@@ -816,8 +846,11 @@ function dispatchReading<F>(x: ExportState<F>, inputs: ReadonlyArray<ExportInput
 }
 
 /** The exports a call's arguments read, with the values they read. */
-const readsOf = (inputs: ReadonlyArray<ExportInput>): ReadonlyArray<{ name: string; value: ValueGroup }> =>
+export const readsOf = (inputs: ReadonlyArray<ExportInput>): ReadonlyArray<{ name: string; value: ValueGroup }> =>
   inputs.flatMap(input => 'export' in input.recipe ? [{ name: input.recipe.export, value: input.value }] : input.reads ?? []);
+
+/** The exports whose values reach what takes `input`. */
+export const reaching = (input: ExportInput): ReadonlyArray<{ name: string; value: ValueGroup }> => input.passed ?? readsOf([input]);
 
 /**
  * The unit of each export a CSS form reads, so the runtime takes no other: CSS
@@ -919,10 +952,10 @@ function slotUnit(name: string, args: ValueGroup): string | undefined {
  * The compile-time value of each export a recipe reads, the first read
  * standing.
  */
-function recordDefaults(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>): void {
+export function recordDefaults(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>): void {
   for (const read of reads) {
     if (!runtime.defaults.has(read.name)) {
-      runtime.defaults.set(read.name, emitValue(read.value));
+      runtime.defaults.set(read.name, defaultText(read.value));
     }
   }
 }
@@ -958,12 +991,12 @@ const onNoForm = (recorded: () => EvalValue) => (error: unknown): EvalValue => {
   throw error;
 };
 
-/** A call's arguments with each export written as its `var()`, possibly after an await, where the lane no longer checks for this call. */
-function asWritten<F>(e: ExportLane<F>, checks: ExportLane<F>['checks'], args: (asWritten: boolean) => Array<MaybePromise<ValueGroup>>): Array<MaybePromise<ValueGroup>> {
+/** `run` with the lane checking for `checks` again, possibly after an await, where it no longer does. */
+export function withChecks<F, T>(e: ExportLane<F>, checks: ExportLane<F>['checks'], run: () => T): T {
   const current = e.checks;
   e.checks = checks;
   try {
-    return args(true);
+    return run();
   } finally {
     e.checks = current;
   }
@@ -1049,7 +1082,7 @@ const isInvalidFunction = (error: unknown): error is JessError =>
 const isNoForm = (error: unknown): boolean =>
   error instanceof JessError && error.cause instanceof Error && error.cause.name === 'NoCssForm';
 
-const lone = (v: ValueGroup): ValueGroup => isValueGroupArray(v) && v.length === 1 ? v[0]! : v;
+export const lone = (v: ValueGroup): ValueGroup => isValueGroupArray(v) && v.length === 1 ? v[0]! : v;
 
 const isCallValue = (v: ValueGroup): boolean => {
   const value = lone(v);
@@ -1166,7 +1199,7 @@ function mixedSum(v: EvalValue): boolean {
 }
 
 /** Whether a value spells a colour name in any of its items: what the runtime would have to read back as a colour. */
-const spellsColorName = (v: ValueGroup): boolean =>
+export const spellsColorName = (v: ValueGroup): boolean =>
   isValueGroupArray(v)
     ? v.some(spellsColorName)
     : v.type === 'List'
@@ -1189,18 +1222,18 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
   const byValue = new Map<object, ExportInput>(inputs.map(input => [input.value, input]));
   const rest = fn?.params.find(param => param.rest === true);
   const runtime = e.s.exports.runtime;
-  const args = vals.map((v, index): ExportRecipe | ExportColor | string => {
+  const args = vals.map((v, index): ExportArg => {
     const input = byValue.get(lone(v));
     const param = fn?.params[index] ?? rest;
     const color = takesColor(param);
     if (input !== undefined) {
       if (runtime !== undefined) {
         if (color) {
-          markColors(runtime, readsOf([input]));
+          markColors(runtime, reaching(input));
         }
 
         /* An inner call's exports are its own call's arguments, recorded there. */
-        runtime.indirect ||= !takesOnlyColor(param) && 'export' in input.recipe;
+        runtime.indirect ||= !takesOnlyColor(param) && passesExport(input.recipe);
       }
       return input.recipe;
     }
@@ -1214,38 +1247,57 @@ function callRecipe<F>(node: FunctionCall, fn: Fn | undefined, vals: readonly Va
     }
     return emitValue(v);
   });
+  if (fn?.bodyExport !== undefined && args.length === fn.params.length && fn.params.every(takesAny)) {
+    return { fn: origin, args, body: { ...fn.bodyExport, any: true } };
+  }
   return fn?.bodyExport !== undefined && provesColors(fn.params, args) ? { fn: origin, args, body: fn.bodyExport } : { fn: origin, args };
 }
 
 /** Whether each argument is one colour for a parameter that takes only one: an export the runtime reads as a colour, or a colour the recipe writes. */
-const provesColors = (params: readonly ParamSpec[], args: ReadonlyArray<ExportRecipe | ExportColor | string>): boolean =>
+const provesColors = (params: readonly ParamSpec[], args: readonly ExportArg[]): boolean =>
   params.length === args.length
   && params.every(param => takesOnlyColor(param) && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined)
-  && args.every(arg => typeof arg !== 'string' && ('export' in arg || 'color' in arg));
+  && args.every(isColorArgument);
+
+const isColorArgument = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || 'color' in arg || ('if' in arg && arg.if.every(([, value]) => isColorArgument(value))));
+
+/** Whether an argument is an export, or an `if()` that may pick one. */
+const passesExport = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || ('if' in arg && arg.if.some(([, value]) => passesExport(value))));
 
 /** The first export a recipe reads. */
 function recipeExport(recipe: ExportRecipe): string {
   if ('export' in recipe) {
     return recipe.export;
   }
-  for (const arg of recipe.args) {
-    if (typeof arg !== 'string' && !('color' in arg)) {
+  const args = 'if' in recipe ? recipe.if.flatMap(([test, value]) => [...test === null ? [] : testArguments(test), value]) : recipe.args;
+  for (const arg of args) {
+    if (typeof arg !== 'string' && !('color' in arg) && !('text' in arg)) {
       return recipeExport(arg);
     }
   }
   return '';
 }
 
-/** The generated custom property a recipe writes: one name per recipe, `--<export>-<fn>` with the function as `called` names it, numbered when another recipe or an export has it. */
-function derivedName(runtime: ExportRuntime, recipe: ExportRecipe, called: string): string {
+/**
+ * The generated custom property a recipe writes: `--<export>-<fn>`, with the
+ * function as `called` names it, then the stylesheet's key (context.ts
+ * `generateId`) and the recipe's. The first keeps two stylesheets on one page
+ * apart; the second is made from the recipe, not its place, so an edit
+ * elsewhere in the file renames nothing `set()` has written (owner 2026-12-24).
+ * Four characters (36^4 keys): among 300 recipes of one export and function the
+ * odds of a shared key are about 1 in 37, and then the later one is keyed again.
+ */
+export function derivedName<F>(runtime: ExportRuntime, recipe: ExportRecipe, called: string, e: ExportLane<F>): string {
   const key = JSON.stringify(recipe);
   const known = runtime.named.get(key);
   if (known !== undefined) {
     return known;
   }
-  const base = `--${recipeExport(recipe)}-${called.slice(called.lastIndexOf('.') + 1)}`;
-  for (let n = 1; ; n++) {
-    const name = n === 1 ? base : `${base}-${n}`;
+  const base = `--${recipeExport(recipe)}-${called.slice(called.lastIndexOf('.') + 1)}-${e.s.context?.id ?? hashKey('', 5)}`;
+  for (let text = key; ; text += ' ') {
+    const name = `${base}-${hashKey(text, 4)}`;
     if (!runtime.exports.has(name.slice(2)) && !runtime.derived.has(name)) {
       runtime.derived.set(name, recipe);
       runtime.named.set(key, name);
@@ -1255,7 +1307,7 @@ function derivedName(runtime: ExportRuntime, recipe: ExportRecipe, called: strin
 }
 
 /** An exported variable read where a `var()` cannot replace it. */
-function exportNotWritten(reader: object | undefined, symbol: string, name: string, e: ExportLane<unknown>, where: string): never {
+export function exportNotWritten(reader: object | undefined, symbol: string, name: string, e: ExportLane<unknown>, where: string): never {
   const node = reader ?? {};
   throw ERR.exposeNotAValue({ node, ...callSiteLocation(node, e.s), meta: { symbol, name, where } });
 }
