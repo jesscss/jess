@@ -17599,11 +17599,9 @@ function expandCall(
           /*
              * [closure] (ledger R16) the body is hermetic: a free variable resolves in the
              * mixin's DEFINITION scope and its params only, never the call site. `parent`
-             * = the definition frame; `fallback` = the caller chain, kept only for its
-             * non-read roles: the ruleset-mixin parent-exclusion check (`parentExcludes`)
-             * and caller-published mixins. A namespaced call already descends to the
-             * definition scope (home is confined to the namespace), so it takes no caller
-             * fallback.
+             * = the definition frame; `fallback` = the caller chain, of a namespaced call
+             * as of a bare one: a legacy document's second pass reads it (R19/R20), and
+             * the parent-exclusion check walks it (`parentExcludes`).
              */
           const homeFrame = homes.get(def) ?? frame;
           const callFrame = paramFrame(homeFrame, def.rules, bindings, cellsForParams(bindings, closureFrames ?? undefined, frame));
@@ -17613,7 +17611,7 @@ function expandCall(
           /* [extend/dynamic] Each call places its body's rules apart (see Frame.extendPlacement). */
           callFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
           callFrame.importScope = importScopeOf(frame);
-          calledFrom(callFrame, call.path.length > 0 ? homeFrame : frame, depth);
+          calledFrom(callFrame, frame, depth);
           takeMixinValueBindings(boundSourceKeys, e, callFrame);
           if (e.dynamicExtend !== null && def.extendInstructions !== undefined) {
             recordBodyExtends(e.dynamicExtend, def.extendInstructions, callFrame, e);
