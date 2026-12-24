@@ -99,6 +99,12 @@ function assertPackedManifest(pkg, tarball, expectedVersion) {
     `${pkg.name}: packed ${manifest.version ?? '(missing version)'}, expected ${expectedVersion}`
   );
 
+  /* npm rejects a provenance publish whose manifest does not name this repository. */
+  assert(
+    manifest.repository?.url === 'git+https://github.com/jesscss/jess.git',
+    `${pkg.name}: packed repository.url is ${manifest.repository?.url ?? '(missing)'}; npm needs git+https://github.com/jesscss/jess.git to accept provenance`
+  );
+
   /*
    * npm does not install devDependencies for a normal consumer, but it does
    * publish their metadata. A local path here is still a broken release

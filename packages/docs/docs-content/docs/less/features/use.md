@@ -1,0 +1,107 @@
+---
+title: "@use"
+slug: "/features/use"
+audiences:
+  - less
+origin: less
+---
+`@use` brings functions and data into a stylesheet: Less's own functions, a JSON file, or a JavaScript module. For another stylesheet, use [`@compose`](./compose).
+
+```less
+@use "#less";
+@use "./tokens.json";
+
+.button {
+  color: @tokens.brand;
+  border-color: @less.darken(#cc0000, 10%);
+}
+```
+
+`@-use` is another spelling of the same thing. A file with `@use` is in [modern mode](./modern-mode).
+
+## Less functions
+
+`@use "#less";` imports every Less function under the name `@less`:
+
+```less
+@use "#less";
+.a { color: @less.fade(#3366ff, 50%); }
+```
+
+`#less` is a short name for the package module `@jesscss/fns/less`. Either can be used.
+
+## JSON data
+
+A JSON file becomes a map, named after the file:
+
+```json title="tokens.json"
+{
+  "brand": "#cc0000",
+  "size": { "sm": "4px" }
+}
+```
+
+```less
+@use "./tokens.json";
+
+.card {
+  color: @tokens.brand;
+  padding: @tokens.size.sm;
+}
+```
+
+```css
+.card {
+  color: #cc0000;
+  padding: 4px;
+}
+```
+
+`@tokens[brand]` works too.
+
+A JSON string is text. Less can write it as a value, but cannot pass it to a color function or do math with it: `@less.darken(@tokens.brand, 10%)` and `(@tokens.size.sm * 2)` are errors. Keep a value you calculate with in a `.less` file, and load it with [`@compose`](./compose).
+
+## JavaScript modules
+
+A module's exports become members with the same names:
+
+```js title="sizes.js"
+export const gap = '3px';
+export function double(size) {
+  return `${size.value * 2}px`;
+}
+```
+
+```less
+@use "./sizes.js";
+
+.card {
+  gap: @sizes.gap;
+  width: @sizes.double(10px);
+}
+```
+
+```css
+.card {
+  gap: 3px;
+  width: 20px;
+}
+```
+
+A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
+
+This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles, never in the browser:
+
+```bash
+npm install --save-dev @jesscss/plugin-js
+```
+
+`@use` replaces [`@plugin`](./plugins), which is deprecated.
+
+## Rules and limits
+
+- **The name comes from the file name**, and Less has no `as` to change it. `@use "./my-tokens.json";` is read as `@my-tokens`. The file name must work as a variable name, so `my.tokens.json` is an error.
+- **Write it at the top level** of the file. It is a syntax error inside a rule.
+- **It can come after the code that uses it.** The names are available in the whole file.
+- **It is not for stylesheets.** `@use "./theme.less"` is an error; write `@compose "./theme.less"`.
+- **It adds nothing to the CSS** by itself.

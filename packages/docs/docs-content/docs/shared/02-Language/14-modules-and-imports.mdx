@@ -51,81 +51,16 @@ The dash applies only to Less's own at-rules; CSS at-rules such as `@media` or
   which asks for a CSS import: `@-import (css) "print.css" print;` outputs
   `@import "print.css" print;`.
 
-Use `@compose` for a stylesheet dependency with isolated scope. A `@compose` is
-written at the top level of a stylesheet: inside a ruleset, an at-rule block, a
-mixin, a guard or a loop it is an error (`compose/not-top-level`), and so is one in
-a sheet you `@import` into such a block. `@import` and `@use` may be nested.
+## Module at-rules
 
-```less title="theme.less"
-@primary: #3366ff;
-@spacing: {
-  compact: 4px;
-  normal: 8px;
-}
+| At-rule | What it does |
+| --- | --- |
+| [`@compose`](../features/compose) | Loads another stylesheet, with its variables and mixins under a name. |
+| [`@use`](../features/use) | Loads Less's functions, JSON data or a JavaScript module. |
+| [`@expose`](../features/expose) | Lets the page change a variable while it runs. |
 
-.theme-base {
-  color: @primary;
-}
-```
-
-```less title="app.less"
-@compose "./theme.less";
-
-.button {
-  color: @theme.primary;
-  padding: @theme.spacing.normal;
-}
-```
-
-The default namespace comes from the file name. Set it explicitly with
-`as name`, or use `as *` to merge the module's own members into the current
-scope:
-
-```less
-@compose "./theme.less" as brand;
-.button { color: @brand.primary; }
-
-@compose "./layout.less" as *;
-.card { gap: @card-gap; }
-```
-
-Prefer a namespace. `as *` is convenient for migration, but makes the source of
-a name harder to see.
-
-## Isolated, non-transitive scope
-
-A composed module cannot read variables from its importer. Its own composed or
-imported dependencies also stay private: composing `library.less` does not give
-the caller direct access to members from `library.less`'s dependencies.
-
-This differs from legacy `@import`, which folds a source file into the current
-scope and lets names leak through the import graph.
-
-## Configuration with `with` and `set`
-
-Both forms pass variable values into a module:
-
-```less
-@compose "./theme.less" with {
-  @primary: rebeccapurple;
-}
-```
-
-- `with` configures one compose edge. A later compose starts from the module's
-  defaults, and each configured edge emits its own CSS.
-- `set` establishes one shared configuration for that resolved module during
-  the compilation. Later plain composes reuse it. Repeating the same `set` is
-  allowed; a conflicting `set` is an error.
-- A plain compose, or a module using shared `set` configuration, emits that
-  module's CSS once. Two separate `with` configurations each emit their result.
-
-Less variables are configurable declarations, so a module can use an ordinary
-declaration as its default:
-
-```less title="theme.less"
-@primary: blue;
-.theme { color: @primary; }
-```
+A file that uses any of them is in [modern mode](../features/modern-mode), where Less
+functions are imported instead of being available everywhere.
 
 ## `@import` remains a legacy bridge
 
@@ -317,78 +252,8 @@ several modules can export the same name.
 
 <AudienceGate include={['less']}>
 
-Less 5 supports `@use`, also spelled `@-use`. The namespace always
-comes from the file name; Less does not accept an `as` clause and does not
-implement `@from`.
-
-```less
-@use "./tokens.json";
-@use "./my-functions.js";
-
-.card {
-  color: @tokens[color];
-  width: @my-functions.double(10px);
-}
-```
-
-Use `@plugin` only for legacy Less plugin modules. It is deprecated in favor
-of `@use`.
-
-## Modern mode
-
-A Less file that uses `@use` or `@compose` anywhere is in modern mode.
-(`@export` will join them when Less implements it.) In modern mode the Less
-built-in functions are not available until you import them, the same as in
-Jess. Import them with `@use "#less";` and call them through the `less`
-namespace:
-
-```less
-@use "#less";
-
-.button {
-  color: @less.darken(#3366ff, 10%);
-  padding: min(-5px, 1px);
-}
-```
-
-```css
-.button {
-  color: #0040ff;
-  padding: min(-5px, 1px);
-}
-```
-
-`#less` is a short name for the package module `@jesscss/fns/less`, so
-`@use "@jesscss/fns/less";` loads the same functions under the same `less`
-namespace.
-
-A call that is not imported is treated like any unknown CSS function: its
-name and call shape stay, and its arguments are evaluated like any other value,
-so with `@gap: 5px`, `min(-@gap, 1px)` outputs `min(-5px, 1px)`. That is what keeps `min()`, `max()`, `round()` and the other CSS math
-functions correct in modern mode: the browser clamps their result to what the
-property allows, so `min(-5px, 1px)` gives a padding of `0`, where the computed
-`-5px` would be invalid.
-
-That includes `if()`, `boolean()` and `each()`. In legacy mode Less turns
-them into conditions and loops; in modern mode they are ordinary function calls,
-and unless imported they keep their call shape with their arguments evaluated,
-like any other unknown function.
-
-A file with none of these directives is in legacy mode, and its built-in calls
-compute as they did in Less 4. The mode belongs to each file: a legacy file
-brought in with `@import` keeps its built-ins inside a modern file, and a
-modern file stays modern inside a legacy one.
-
-To put every `.less` file in modern mode, set the `moduleMode` option to
-`modern` (the default is `auto`):
-
-```js title="styles.config.js"
-export default {
-  language: {
-    less: { moduleMode: 'modern' }
-  }
-};
-```
+See [`@use`](../features/use) for JSON data, JavaScript modules and Less's own functions,
+and [Legacy and modern mode](../features/modern-mode) for what `@use` changes in a file.
 
 </AudienceGate>
 

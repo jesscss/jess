@@ -58,6 +58,10 @@ export default {
             'features/selector-capture',
             'features/imports',
             'features/modules-and-imports',
+            'features/modern-mode',
+            'features/use',
+            'features/compose',
+            'features/expose',
             'features/maps',
             'features/extend',
             'features/merge'

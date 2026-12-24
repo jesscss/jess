@@ -18,6 +18,7 @@ origin: less
 | | |
 |---|---|
 | [webpack less-loader](https://webpack.js.org/loaders/less-loader/) | Official webpack loader for compiling Less. |
+| [vite-plugin-jess](https://www.npmjs.com/package/vite-plugin-jess) | Compiles `.less` imports with the Less 5 engine, and adds `set()` for [exposed variables](../usage/using-less-in-the-browser). |
 | [Vite CSS preprocessor options](https://vite.dev/config/shared-options.html#css-preprocessoroptions) | Configure Less under `css.preprocessorOptions`. |
 | [Angular component styling](https://angular.dev/guide/components/styling) | Angular supports Less for component styles and global styles. |
 | [Svelte preprocess](https://raw.githubusercontent.com/sveltejs/svelte-preprocess/main/docs/preprocessing.md) | Less preprocessing before Svelte compile. |

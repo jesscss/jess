@@ -120,7 +120,9 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         return null;
       }
       const resolved = await this.resolve(request, importer, { skipSelf: true });
-      if (resolved === null || resolved.external) {
+
+      // `@rollup/plugin-node-resolve` resolves the path it found again, through this plugin: that id is already the module's.
+      if (resolved === null || resolved.external || resolved.id.startsWith(MODULE)) {
         return resolved;
       }
       if (inline) {

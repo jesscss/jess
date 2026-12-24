@@ -116,9 +116,24 @@ export const MEMBER_TABLE = '$members';
 const isMemberTable = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/**
+ * The export naming the members that are the dialect's special forms, syntax
+ * its grammar lowers rather than functions (`@jesscss/fns/less`'s `if`): a plain
+ * object of each form's name and its spelling, which the error for a call in
+ * any other shape shows. It is not a member.
+ */
+export const FORM_TABLE = '$forms';
+
+/** The spelling of the special form `name` that a module declares, if it does. */
+export function moduleForm(module: Readonly<Record<string, unknown>> | undefined, name: string): string | undefined {
+  const table = module?.[FORM_TABLE];
+  const spelling = isMemberTable(table) && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined;
+  return typeof spelling === 'string' ? spelling : undefined;
+}
+
 /** A module's members by the names a stylesheet reads them under. */
 export function moduleMembers(module: Readonly<Record<string, unknown>>): [string, unknown][] {
-  const members = Object.entries(module).filter(([name]) => name !== MEMBER_TABLE);
+  const members = Object.entries(module).filter(([name]) => name !== MEMBER_TABLE && name !== FORM_TABLE);
   const table = module[MEMBER_TABLE];
   return isMemberTable(table) ? members.concat(Object.entries(table)) : members;
 }
@@ -126,7 +141,7 @@ export function moduleMembers(module: Readonly<Record<string, unknown>>): [strin
 /** The member a stylesheet names `name`: an export, else an entry of the member table. */
 export function requireModuleMember(module: Readonly<Record<string, unknown>>, name: string): unknown {
   const table = module[MEMBER_TABLE];
-  if (name !== MEMBER_TABLE && Object.prototype.hasOwnProperty.call(module, name)) {
+  if (name !== MEMBER_TABLE && name !== FORM_TABLE && Object.prototype.hasOwnProperty.call(module, name)) {
     return module[name];
   }
   if (isMemberTable(table) && Object.prototype.hasOwnProperty.call(table, name)) {

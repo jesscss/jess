@@ -27,7 +27,7 @@ export function expressionWroteParens(node: Expression): boolean {
   return !isValueSlotArray(node.value) && sourceStartOf(node) !== sourceStartOf(node.value);
 }
 
-function mixinArgumentSource(value: CallValue): string {
+export function mixinArgumentSource(value: CallValue): string {
   if (isValueSlotArray(value)) {
     return value.map(part => mixinArgumentSource(part)).join(' ');
   }
@@ -62,6 +62,8 @@ function mixinArgumentSource(value: CallValue): string {
       return value._asCall !== null
         ? mixinArgumentSource(value._asCall)
         : expressionWroteParens(value) ? `(${mixinArgumentSource(value.value)})` : mixinArgumentSource(value.value);
+    /* Only an error message reads it: a call with one is never written out. */
+    case 'AnonymousMixin': return '{…}';
     default:
       break;
   }

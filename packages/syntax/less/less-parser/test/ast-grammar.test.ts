@@ -952,6 +952,13 @@ describe('Less AST grammar facts', () => {
     }
   });
 
+  it('gives a raw run the bare-variable error it held', () => {
+    const source = '@use "#less"; @foo(1) q @bar { c: d }';
+    const state = createLessParseState(source);
+    const result = run(lessGrammar.Document, source, { trivia: lessGrammar.whitespace, state });
+    expect(() => recoveredProblemsOf(state, result)).toThrow(LessBareVariableInterpolationError);
+  });
+
   it.each([
     '@expose @a: selector(1px);',
     '@expose @a: /b;',
