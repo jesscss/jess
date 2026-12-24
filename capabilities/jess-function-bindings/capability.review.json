@@ -5,12 +5,12 @@
   "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
     "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
-    "compiler-convert": "3da4612f80256a7553b49123e37312e30c3f24d2d306b6d4b14494bcbf4ce93f",
+    "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "24c30a51e6f8c161e954e5683621897c13bf4a7c325cbf41f3cb367954ced024",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "packages/compiler/src/index.ts: only a comment about source map paths changed. How a converted .jess file names the function it imports is unchanged."
+  "rationale": "merged if() over an exposed variable with the shared Less plugin tree; how .jess functions are bound and called is unchanged"
 }
