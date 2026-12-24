@@ -549,6 +549,13 @@ const isNotFound = (error: unknown): boolean =>
   && (NOT_FOUND.includes(error.type) || NOT_FOUND.includes(error.code) || NOT_FOUND_MESSAGE.test(String(error.message)));
 
 /**
+ * Ends the path `resolve` gives for a file a file manager supplied. The disk has no
+ * such path, so no other plugin's lookup answers for the file, which can be on disk
+ * too, and Context drops it as it does any `#fragment`.
+ */
+const SUPPLIED = '#file-manager';
+
+/**
  * Imports go to the file managers of the Less 4 plugins in `plugins` first, and
  * to the disk when they have no answer (owner 2026-12-24).
  */
@@ -804,7 +811,7 @@ export class LessPlugin implements PluginInterface {
     return manager === undefined
       ? this.#resolveOnDisk(candidates, currentDir, searchPaths)
       : this.#load(manager, name, currentDir, searchPaths).then(file =>
-          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file]);
+          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file + SUPPLIED]);
   }
 
   /** Loads `name` with `manager` and returns its file, made absolute; `undefined` when it is not found. */
@@ -827,7 +834,7 @@ export class LessPlugin implements PluginInterface {
   }
 
   locate(pathCandidates: string[], currentDir: string): string | null {
-    return pathCandidates.find(candidate => this.#supplied.has(candidate)) ?? disk.locate(pathCandidates, currentDir);
+    return pathCandidates.find(candidate => candidate.endsWith(SUPPLIED)) ?? disk.locate(pathCandidates, currentDir);
   }
 
   getSource(absoluteFilePath: string): Promise<string> {

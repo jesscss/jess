@@ -25,7 +25,7 @@ column is up to date.
 | `expandImport` | The names a language tries. Asked of the importing file's language only. | Less, SCSS |
 | `canResolveImport` | Opt in to loading a URL, or refuse it with a reason, before anything else runs. Told whether the import must load. | remote-import |
 | `resolve` | Rewrite or add paths. A chain: each plugin gets the last one's answer, the importing language first. | `AbstractPlugin` (folder, then search paths), Less and SCSS (`#less`, `#sass/…`), Less again (packages), node-modules |
-| `locate` | Pick the one that exists. First answer wins, the importing language first. | `AbstractPlugin` (disk), remote-import |
+| `locate` | Pick the one that exists. First answer wins, in the order the plugins are listed. | `AbstractPlugin` (disk), remote-import |
 | `getSource` | Read it. Asked of the plugin that located it, else the first plugin that can read. | `AbstractPlugin` (disk), remote-import |
 
 The same path lookup serves `@import`, `(inline)`, `@use`, `@compose`, `@plugin`,
@@ -58,7 +58,8 @@ The same path lookup serves `@import`, `(inline)`, `@use`, `@compose`, `@plugin`
 
 ## What did not work
 
-Fixed by what is described below: the first four rows, the first for Less only.
+Fixed by what is described below: the first four rows, the first two for Less file
+managers only.
 
 | Gap | Cause |
 |---|---|
@@ -132,8 +133,8 @@ managers they add, in the hooks it already had:
 | `setContext` | Installs `plugins`, as before, and keeps the file managers they added. |
 | `canResolveImport` | Says yes to a name that looks like a URL (`npm://pkg`) when a file manager supports it. |
 | `expandImport` | As before: `foo.less`, then `foo`. It also marks the names as a Less document's. |
-| `resolve` | Asks the last added file manager that supports the name **as written**, and awaits its `loadFile`. The file it names, made absolute from the importing folder, is the only path. When no manager supports the name, or it is not found, the disk and packages, as before. |
-| `locate` | The file a manager supplied exists. Else the disk. |
+| `resolve` | Asks the last added file manager that supports the name **as written**, and awaits its `loadFile`. The file it names, made absolute from the importing folder, is the only path, with a `#file-manager` at its end. When no manager supports the name, or it is not found, the disk and packages, as before. |
+| `locate` | A path with that ending exists. Else the disk. |
 | `getSource` | The text the manager supplied. Else the disk. |
 
 - That absolute file is the import-once identity, the base of nested imports and
@@ -145,13 +146,19 @@ managers they add, in the hooks it already had:
   lose it between Vite's threads. Any other rejection is reported at the import with
   the manager's reason, also for `(optional)`.
 
-Two changes in core, for every plugin:
+The ending is there because `locate` goes down the plugin list, where two plugins
+that inherit the disk lookup come before Less's: they would answer for a supplied
+file that is also on disk. The disk has no file with that ending, so they do not, and
+the compiler already drops a `#fragment` from what `locate` returns.
 
-- `locate` asks the importing document's plugin first, as `resolve` did. Before,
-  the disk lookup other plugins inherit came before Less's, so a manager could not
-  supply its own text for a name that is also a file.
-- `locate` skips folders, and `RenderResult.loadedUrls` lists the files the imports
-  read. Both were broken.
+Asking the importing document's plugin first in `locate`, as `resolve` does, was
+tried instead, and undone. Its disk lookup then comes before a plugin that reads
+files itself, and `public-api-contract` pins such a plugin. For any plugin to win over
+the disk in any order, the disk would have to be asked after every plugin, which
+means not inheriting it in each: a change to the plugin system, not made here.
+
+Two fixes in core, for every plugin: `locate` skips folders, and
+`RenderResult.loadedUrls` lists the files the imports read.
 
 ### `less.FileManager`
 

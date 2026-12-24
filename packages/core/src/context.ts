@@ -1235,9 +1235,6 @@ export class Context {
     let locator: PluginInterface | undefined;
     const currentPlugin = currentDocument?.plugin;
 
-    /** The importing document's plugin has first dibs on every step: what it does not answer, the others do in order. */
-    const plugins = new Set(currentPlugin ? [currentPlugin, ...this.plugins] : this.plugins);
-
     /**
      * First, expand imports. Expansion is filesystem probing (`foo` → `foo.less`,
      * `_foo.scss`, …) that `locate` settles by existence; a URL names exactly one
@@ -1250,13 +1247,13 @@ export class Context {
       throw new Error(`No paths found for import "${importPath}"`);
     }
 
-    /** Each plugin resolves what the one before it answered. */
-    for (const plugin of plugins) {
+    /** Each plugin resolves what the one before it answered, the importing document's first. */
+    for (const plugin of new Set(currentPlugin ? [currentPlugin, ...this.plugins] : this.plugins)) {
       paths = await plugin.resolve?.(paths, currentDirectory, searchPaths) ?? paths;
     }
 
     /** Now, locate the first matching file */
-    for (const plugin of plugins) {
+    for (const plugin of this.plugins) {
       const result = await plugin.locate?.(paths, currentDirectory);
       if (result) {
         finalPath = result;

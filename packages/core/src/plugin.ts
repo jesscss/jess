@@ -246,7 +246,6 @@ export interface PluginInterface {
 
   /**
    * Pick the first one that exists. Return null to let another plugin handle the path.
-   * The importing document's plugin is asked first, as in `resolve`, then the rest in order.
    */
   locate?(pathCandidates: string[], currentDir: string): null | string | Promise<string | null>;
 
