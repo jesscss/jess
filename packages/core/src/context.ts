@@ -581,17 +581,18 @@ export class Context {
   /**
    * Record an evaluation error and go on, for a compile that collects them
    * (`breakOnError: false`, ledger P45). A body evaluated more than once
-   * reports each place once.
+   * reports the same error once.
    */
   recordError(error: JessError): void {
-    if (!this.hasErrorAt(error)) {
+    if (!this.hasErrorAt(error, true)) {
       this.errors.push(toDiagnostic(error));
     }
   }
 
-  /** Whether an error is already recorded at the place `error` points at. */
-  hasErrorAt(error: JessError): boolean {
-    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath);
+  /** Whether an error is already recorded at the place `error` points at, or with `same`, this very error. */
+  hasErrorAt(error: JessError, same = false): boolean {
+    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath
+      && (!same || (seen.code === error.code && seen.reason === error.reason)));
   }
 
   /*
