@@ -1,6 +1,7 @@
 import { combineAll, isThenable, mapMaybe, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
+import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isDimension, knownUnit } from './css-math.js';
 import { writeCall } from './evaluator.js';
@@ -379,13 +380,21 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
     }
     return isFn(how) ? isUnwritten(out) ? undefined : ownForm(grouped(out)) : grouped(out);
   } catch (error) {
-    /* The page computes what the compile does, so what has no form is its step ({@link generated}). */
-    if (how !== undefined) {
+    /* The page computes what the compile does, so a step CSS has no value for is its step ({@link generated}). */
+    if (how !== undefined && isNoForm(error)) {
       return undefined;
     }
     throw error;
   }
 }
+
+/**
+ * Whether a step failed because CSS has no value for it: a form that says so, or
+ * maths on what CSS has no maths for. By name: `@jesscss/core/value` holds its own
+ * copy of the class.
+ */
+const isNoForm = (error: unknown): boolean =>
+  (error instanceof Error && error.name === 'NoCssForm') || (error instanceof JessError && error.code === 'eval/invalid-operand');
 
 /** A function's form, whose calls it wrote, so math on it knows its unit ({@link knownUnit}). */
 const ownForm = (v: ValueGroup): ValueGroup =>
