@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { makeDimension, makeKeyword, makeList, sniffLiteral } from '@jesscss/core';
+import { makeDimension, makeList, sniffLiteral } from '@jesscss/core';
 import { invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
 
 /*
@@ -51,6 +51,7 @@ functions.addMultiple({
   },
   'first-map-value': map => map.ruleset.rules[0].value,
   'map-in-list': map => new tree.Value([new tree.Dimension(1), map]),
+  'nested-list': () => new tree.Value([[new tree.Dimension(1, 'px'), 2], 'a']),
   'raw': () => new tree.Anonymous('a: b'),
   'unquoted': () => new tree.Quoted('', 'url(x.svg)')
 });
@@ -132,8 +133,12 @@ describe('plugin runtime call boundary', () => {
       expect(value).toMatchObject({ type: 'Color', rgb: [255, 255, 255] });
     });
 
-    it('reads a map inside a list as no value', async () => {
-      expect((await call('map-in-list', [map])).value).toEqual(makeList([makeDimension(1), makeKeyword('')], ','));
+    it('refuses a map inside a list, which is no value', async () => {
+      await expect(call('map-in-list', [map])).rejects.toThrow('tree.DetachedRuleset as a value');
+    });
+
+    it('returns a list built from tree nodes, arrays and plain script values', async () => {
+      expect((await call('nested-list')).value).toEqual(makeList([[makeDimension(1, 'px'), makeDimension(2)], sniffLiteral('a')], ','));
     });
 
     it('keeps a raw Anonymous result as raw text', async () => {

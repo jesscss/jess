@@ -767,7 +767,7 @@ const NO_VISITORS = 'Less v5 has no visitor API: remove the plugin, or port what
 const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: transform the source before it reaches the compiler.';
 const NO_POST_PROCESSORS = 'Less v5 does not run CSS post-processors: for minification (less-plugin-clean-css) set output.compress (`compress` in less.render / lessc); otherwise run the tool, e.g. PostCSS with autoprefixer, on the compiled CSS.';
 const NO_FILE_MANAGERS = 'Less v5 has no custom file managers: for npm imports (less-plugin-npm-import) use @jesscss/plugin-node-modules; other import resolution belongs in a Jess plugin\'s resolve/locate hooks.';
-const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword, list or declaration list): write the rest in the stylesheet.';
+const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword or list): write the rest in the stylesheet.';
 
 /*
  * Less 4 tree nodes beyond the function-plugin value surface, each with the
@@ -825,7 +825,12 @@ const UNSUPPORTED_PLUGIN_API_REPLACEMENTS: ReadonlyMap<string, string> = new Map
   ['less.FileManager', NO_FILE_MANAGERS],
   ['less.environment', NO_FILE_MANAGERS],
   ...UNSUPPORTED_TREE_NODE_REASONS.map(([name, reason]): [string, string] => [`tree.${name}`, reason]),
-  ['tree.Ruleset with selectors', `Only an anonymous declaration list crosses the plugin value boundary. ${VALUES_ONLY}`]
+  ['tree.Ruleset with selectors', `Only an anonymous declaration list crosses the plugin value boundary. ${VALUES_ONLY}`],
+  ['tree.Ruleset as a value', `A ruleset is a statement, not a value. ${VALUES_ONLY}`],
+  ['tree.DetachedRuleset as a value', `A detached ruleset is not a value a function can return or pass on. ${VALUES_ONLY}`],
+  ['tree.Declaration as a value', `A declaration is a statement, not a value. ${VALUES_ONLY}`],
+  ['an object that is not a tree node as a value', `The object has no CSS spelling. ${VALUES_ONLY}`],
+  ...UNSUPPORTED_TREE_NODE_REASONS.map(([name, reason]): [string, string] => [`tree.${name} as a value`, reason])
 ]);
 
 export function makeJessErrorFromDiagnostic(

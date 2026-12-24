@@ -79,7 +79,7 @@ export class PluginFunctionError extends Error {
 
 /**
  * The sandbox refused a Less 4 plugin-manager API or tree node
- * (`UnsupportedLessPluginApiError` in `runtime-worker.ts`, whose message is the
+ * (`UnsupportedLessPluginApiError` of `@jesscss/plugin-less-compat`, whose message is the
  * member refused). It is reported
  * as the `plugin/unsupported-feature` diagnostic the in-process bridge of
  * `@jesscss/plugin-less-compat` raises, not as a script that threw.

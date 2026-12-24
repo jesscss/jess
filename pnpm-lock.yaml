@@ -612,6 +612,9 @@ importers:
       '@jesscss/fns':
         specifier: workspace:*
         version: link:../fns
+      '@jesscss/plugin-less-compat':
+        specifier: workspace:*
+        version: link:../syntax/less/jess-plugin-less-compat
       deno:
         specifier: 2.9.6
         version: 2.9.6

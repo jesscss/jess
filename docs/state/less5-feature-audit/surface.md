@@ -83,8 +83,8 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | `sourceMap.outputFilename` | LO:418 | API | PARTIAL | Ignored; the real key is `sourceMapFilename` |
 | **Plugins** | | | | |
 | `@plugin` function plugins | DD:449 owner | Deno, scope, npm names, options, modern mode | WORKS | |
-| `tree.Expression` returned from an `@plugin` function | DD:449 | list of two dimensions | WRONG | Prints `[object Object],[object Object]` |
-| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | Simple ones work. `tree.Value`, `Expression`, `URL`, `Call` and `less.dimension()` are missing, so a plugin that works with `@plugin` can fail here |
+| `tree.Expression` returned from an `@plugin` function | DD:449 | list of two dimensions | WORKS | Prints `1px 2px`; a comma list, nested lists and a plain array too (`packages/jess/test/less/plugin-values.test.ts`) |
+| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | The same tree nodes, factories and conversions as `@plugin`. Still missing: `this.context` (variables, built-in functions, `!important`) and `less.logger`, so a plugin that uses them can fail here |
 | Visitor, pre/post-processor, file-manager plugins | DD:449 owner: "Visitors: never" | real clean-css, autoprefix, npm-import, glob plugins | REMOVED | Clear message naming the replacement |
 | `@use` of `.mjs`, `.ts`, `.json` | `features/use.md` | each | WORKS | |
 | `@use` of a CommonJS file exporting functions | none | `module.exports = {tw(){}}` | QUESTION | `internal/unknown … not a supported stylesheet value` at 1:1 |

@@ -10,8 +10,6 @@
 export { LessCompatPlugin, default as lessCompatPlugin, type LessCompatPluginOptions } from './plugin.js';
 export {
   LessApiBridge,
-  fromNativeLessValue,
-  toNativeLessValue,
   type ContextualPluginFunction,
   type NativeLessApi,
   type NativeLessFunction,
@@ -19,4 +17,6 @@ export {
   type NativeLessPlugin,
   type NativeLessPluginManager
 } from './less-api-bridge.js';
+export { lessTreeApi, refuseLessPluginApi, type LessTree, type LessTreeApi } from './less-tree.js';
+export { checkedResult, fromExportResult, fromNativeLessValue, toNativeLessValue, toResultData } from './values.js';
 export { default } from './plugin.js';
