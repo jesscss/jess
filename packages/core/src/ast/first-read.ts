@@ -260,7 +260,7 @@ function warmChain(cell: BindingCell, e: Lane, flags: number, node: Lookup): voi
     try {
       const value = keepRead(c, frame, e, flags, node);
       if (isThenable(value)) {
-        observed(value);
+        void observed(value);
         return;
       }
     } catch {

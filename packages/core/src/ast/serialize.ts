@@ -2325,7 +2325,7 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   }
   const built = orderedMixinsForStatements(st, f, e);
   if (isThenable(built)) {
-    observed(built);
+    void observed(built);
     throw ERR.asyncInSyncPosition({
       node: f.statements?.[0] ?? {},
       meta: { where: 'mixin-index build (an interpolated selector used as a mixin key)' }
@@ -5578,7 +5578,7 @@ function lookupBinding(node: Lookup, frame: Frame | null, e: Lane): { value: Bin
   if (node.kind === 'var') {
     const name = lookupName(node, frame, e);
     if (isThenable(name)) {
-      observed(name);
+      void observed(name);
       return undefined;
     }
     return resolveVarRef(frame, name, node.scope, e, READS_EXPORT);
@@ -7130,7 +7130,7 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
     return memoPureDeclMap(base, frame, e, () => {
       const resolved = evalCollection(base, frame, e, true);
       if (isThenable(resolved)) {
-        observed(resolved);
+        void observed(resolved);
         throw ERR.asyncInSyncPosition({
           node: base,
           ...callSiteLocation(base, e.s),
@@ -7638,7 +7638,7 @@ function resolveReferenceResult(
         /* A computed key is read where the lookup is written, as `[@@k]`'s name is: `.jess` `[$k]` is a variable key, like JS (owner 2026-11-27). */
         const evaluatedKey = evalTypedSlot(step.name, frame ?? valueFrame, e, true);
         if (isThenable(evaluatedKey)) {
-          observed(evaluatedKey);
+          void observed(evaluatedKey);
           throw ERR.asyncInSyncPosition({
             node: step.name,
             ...callSiteLocation(step.name, e.s),
@@ -9001,7 +9001,7 @@ function pluginVariableHit(name: string, frame: Frame | null, e: Lane): PluginVa
     return null;
   }
   if (isThenable(resolved)) {
-    observed(resolved);
+    void observed(resolved);
     return null;
   }
   return { value: resolved, important: false };
@@ -9032,7 +9032,7 @@ function pluginFnContext(
       }
       const result = e.ev.call(name, makeList([...args], ','), e.modes, null, e.s.io);
       if (isThenable(result)) {
-        observed(result);
+        void observed(result);
         return undefined;
       }
       return result;
@@ -9965,7 +9965,7 @@ function interpTokenSpelling(token: SimpleToken): string {
 /** `value`, read where a selector interpolation cannot be awaited: an awaitable one is {@link AsyncSelectorInterp} at `sim`. */
 function settledSelectorSync<T>(value: MaybePromise<T>, sim: SimpleToken): T {
   if (isThenable(value)) {
-    observed(value);
+    void observed(value);
     throw new AsyncSelectorInterp(sim);
   }
   return value;
@@ -10018,7 +10018,7 @@ function resolveSelectorBranch(c: SelectorBranch, frame: Frame | null, e: Lane, 
 function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: Lane): string {
   const value = mapMaybe(resolveSelectorBranch(c, frame, e), oneText);
   if (isThenable(value)) {
-    observed(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: c,
       ...callSiteLocation(c, e.s),
@@ -10699,7 +10699,7 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
   }
   const text = mapMaybe(resolveSimpleTexts(sim, frame, e), oneText);
   if (isThenable(text)) {
-    observed(text);
+    void observed(text);
     return PSEUDO_LAST;
   }
   return isPseudoElementName(text) ? PSEUDO_LAST : PSEUDO_NONE;
@@ -10723,7 +10723,7 @@ function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = compose(parents, child, frame, e);
   if (isThenable(value)) {
-    observed(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: child,
       ...callSiteLocation(child, e.s),
@@ -10844,7 +10844,7 @@ function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybeProm
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = ownStrings(list, frame, e);
   if (isThenable(value)) {
-    observed(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({
       node: list,
       ...callSiteLocation(list, e.s),
@@ -14953,7 +14953,7 @@ function emitDocumentStatements(
  */
 function settled<T>(value: MaybePromise<T>, where: string, node: object, e: Lane): T {
   if (isThenable(value)) {
-    observed(value);
+    void observed(value);
     throw ERR.asyncInSyncPosition({ node, ...callSiteLocation(node, e.s), meta: { where } });
   }
   return value;
