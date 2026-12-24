@@ -560,29 +560,99 @@ $j: 7px;
       ['own.less', '@e: 5px;\n.n { right: @e; }\n']
     ] as const;
 
+    /** The CSS of a build of `main.js` in `root`, its white space single spaces. */
+    async function vueCss(root: string, plugins: InlineConfig['plugins']): Promise<string> {
+      const result = await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins,
+        build: { write: false, minify: false, cssMinify: false, rollupOptions: { external: ['vue'] }, lib: { entry: path.join(root, 'main.js'), formats: ['es'], fileName: 'main' } }
+      });
+      const first = [result].flat()[0];
+      const output = first !== undefined && 'output' in first ? first.output : [];
+      const asset = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
+      return (asset?.type === 'asset' ? String(asset.source) : '').replace(/\s+/g, ' ');
+    }
+
     it.each([
       ['before', () => [jess(), vue()]],
       ['after', () => [vue(), jess()]]
     ])('compiles each block, with the plugin %s vue()', async (_order, plugins) => {
       await inProject(files, async (root) => {
-        const result = await build({
-          root,
-          configFile: false,
-          logLevel: 'silent',
-          plugins: plugins(),
-          build: { write: false, minify: false, cssMinify: false, rollupOptions: { external: ['vue'] }, lib: { entry: path.join(root, 'main.js'), formats: ['es'], fileName: 'main' } }
-        });
-        const first = [result].flat()[0];
-        const output = first !== undefined && 'output' in first ? first.output : [];
-        const asset = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
-        const css = (asset?.type === 'asset' ? String(asset.source) : '').replace(/\s+/g, ' ');
+        const css = await vueCss(root, plugins());
         const scope = /\[data-v-\w+\]/.exec(css)?.[0];
         expect(css).toContain('.plain { color: #123;');
-        expect(css).toContain(`&${scope} { width: 6px;`);
-        expect(css).toContain(`.n${scope} { height: 2px;`);
+        expect(css).toContain(`.t${scope} { width: 6px;`);
+        expect(css).toContain(`.t .n${scope} { height: 2px;`);
         expect(css).toMatch(/\._m_\w+ { top: 2px;/);
         expect(css).toContain('.j { left: 7px;');
         expect(css).toContain(`.n${scope} { right: 5px;`);
+      });
+    });
+
+    /*
+     * Vue scopes one rule's selector at a time, so a scoped style reaches it
+     * without nesting: nested, `[data-v-x] .child` asks for the scope on an
+     * element inside `.wrap`, which no child component's root has around it.
+     */
+    it.each([
+      ['a child component\'s root', '.wrap { :deep(.child) { top: 0; } }', '.wrap[S] .child { top: 0;'],
+      ['a direct child', '.wrap { > :deep(.child) { top: 0; } }', '.wrap[S] > .child { top: 0;'],
+      ['two levels down', '.wrap { .mid { :deep(.child) { top: 0; } } }', '.wrap .mid[S] .child { top: 0;'],
+      ['inside @media', '.wrap { @media print { :deep(.child) { top: 0; } } }', '@media print { .wrap[S] .child { top: 0;'],
+      ['after &', '.wrap { & :deep(.child) { top: 0; } }', '.wrap[S] .child { top: 0;'],
+      ['beside a selector of the component', '.wrap { :deep(.child), .own { top: 0; } }', '.wrap[S] .child, .wrap .own[S] { top: 0;'],
+      ['slotted content', '.wrap { :slotted(.s) { top: 0; } }', '.wrap .s[S-s] { top: 0;'],
+
+      /* Vue keeps nothing of a selector but its `:global()`. */
+      ['a global selector', '.wrap { left: 0; } :global(.dark .wrap) { top: 0; }', '.dark .wrap { top: 0;']
+    ])('scopes a nested selector for %s, whatever `collapseNesting` says', async (_name, style, expected) => {
+      await inProject([
+        ['main.js', `export { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" scoped>\n${style}\n</style>\n<style lang="less" scoped src="./own.less"></style>\n`],
+        ['own.less', style]
+      ], async (root) => {
+        for (const collapseNesting of [undefined, false, 'compact'] as const) {
+          const css = (await vueCss(root, [vue(), jess({ config: { output: { collapseNesting } } })])).replace(/data-v-\w+/g, 'S');
+          expect(css.split(expected)).toHaveLength(3);
+        }
+      });
+    });
+
+    it('keeps the nesting of a stylesheet elsewhere that a component also scopes', async () => {
+      await inProject([
+        ['main.js', `import './own.less';\nexport { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" scoped src="./own.less"></style>\n<style lang="less" src="./own.less"></style>\n<style lang="less">\n.x { .y { top: v-bind(z); } }\n</style>\n`],
+        ['own.less', '.wrap { .own { top: 0; } }']
+      ], async (root) => {
+        const css = (await vueCss(root, [vue(), jess()])).replace(/data-v-\w+/g, 'S');
+        expect(css.split('.wrap { .own { top: 0; } }')).toHaveLength(3);
+        expect(css.split('.wrap .own[S] { top: 0; }')).toHaveLength(2);
+        expect(css).toMatch(/\.x { \.y { top: var\(--[\w-]+\); } }/);
+      });
+    });
+
+    /* CSS Modules drops a `:global` with a block of rules in it, and leaves the block. */
+    it('compiles a `:global` block in a CSS Modules style', async () => {
+      await inProject([
+        ['main.js', `export { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" module>\n:global { .g { .h { top: 0; } } }\n</style>\n`]
+      ], async (root) => {
+        expect(await vueCss(root, [vue(), jess()])).toContain('.g .h { top: 0; }');
+      });
+    });
+
+    /* Nuxt asks for a component's styles again, by the ids they were given, to put them in the page. */
+    it.each(['&inline&used', '?inline&used'])('compiles a block asked for with `%s`', async (inline) => {
+      await inProject(files, async (root) => {
+        await inDev(root, ['/App.vue'], async (server) => {
+          for (const block of ['/App.vue?vue&type=style&index=0&lang.css?.less', '/App.vue?vue&type=style&index=0&lang.less']) {
+            const code = (await server.transformRequest(`${block}${inline}`))?.code;
+            expect(code).toContain('export default ');
+            expect(code).toContain('color: #123');
+          }
+        });
       });
     });
 

@@ -7,7 +7,8 @@ import type { RenderResult } from './recipe.js';
 
 export type Diagnostic = RenderResult['errors'][number] | RenderResult['warnings'][number];
 
-type Rendered = { readonly source: string; readonly result: RenderResult; reported: boolean };
+/** A stylesheet's renders from one source: nested as authored, and flat (see {@link Stylesheets.compile}). */
+type Rendered = { readonly source: string; nested?: RenderResult; flat?: RenderResult; reported: boolean };
 
 export const LANGUAGES: ReadonlyMap<string, string> = new Map([['.jess', 'jess'], ['.less', 'less']]);
 
@@ -45,44 +46,51 @@ export class Stylesheets {
     this.#config = config;
   }
 
-  compile(file: string, source: string, language: string): Promise<RenderResult> {
+  /**
+   * Compiles a stylesheet; `flat` without nesting, for a step after this one that
+   * reads one selector at a time. It is `'native'` whatever the config says:
+   * `false` is what that step can't read, and `'compact'` folds
+   * `:deep(.a), .b` into one `:is()`, where `.b` loses its scope.
+   */
+  compile(file: string, source: string, language: string, flat: boolean): Promise<RenderResult> {
     const config = { ...this.#config, suppressWarnings: true };
     if (this.viteRoot !== undefined) {
       /* Vite writes the map comment itself in dev, and has no CSS maps in a build. */
-      const maps = { sourceMap: this.viteMaps && { disableSourcemapAnnotation: true } };
-      config.output = Array.isArray(config.output) ? [...config.output, maps] : { ...config.output, ...maps };
+      const output = { sourceMap: this.viteMaps && { disableSourcemapAnnotation: true }, ...(flat ? { collapseNesting: 'native' as const } : {}) };
+      config.output = Array.isArray(config.output) ? [...config.output, output] : { ...config.output, ...output };
     }
     return this.#compiler.renderToResult({ filePath: file, source, language }, config);
   }
 
   /** A stylesheet's render from its current source, which its module and its CSS share. */
-  async #rendered(file: string): Promise<Rendered> {
+  async #rendered(file: string, flat: boolean): Promise<{ current: Rendered; result: RenderResult }> {
     const source = await readFile(file, 'utf8');
     let current = this.#renders.get(file);
     if (current?.source !== source) {
-      current = { source, result: await this.compile(file, source, LANGUAGES.get(path.extname(file))!), reported: false };
+      current = { source, reported: false };
       this.#renders.set(file, current);
     }
-    return current;
+    const result = current[flat ? 'flat' : 'nested'] ??= await this.compile(file, source, LANGUAGES.get(path.extname(file))!, flat);
+    return { current, result };
   }
 
   /** A stylesheet's current render, its diagnostics not reported. */
   async current(file: string): Promise<RenderResult> {
-    return (await this.#rendered(file)).result;
+    return (await this.#rendered(file, false)).result;
   }
 
   /** A stylesheet's current render, its diagnostics reported: a warning once. */
-  async render(context: PluginContext, file: string): Promise<RenderResult> {
+  async render(context: PluginContext, file: string, flat = false): Promise<RenderResult> {
     context.addWatchFile(file);
-    const current = await this.#rendered(file);
-    report(context, file, current.reported ? { ...current.result, warnings: [] } : current.result);
+    const { current, result } = await this.#rendered(file, flat);
+    report(context, file, current.reported ? { ...result, warnings: [] } : result);
     current.reported = true;
-    return current.result;
+    return result;
   }
 
   /** The render a build made of `file`. */
   last(file: string): RenderResult | undefined {
-    return this.#renders.get(file)?.result;
+    return this.#renders.get(file)?.nested;
   }
 
   /** A render's CSS as Vite takes it, with its source map when Vite wants one. */
@@ -112,15 +120,18 @@ export class Stylesheets {
 
 export type SourceMap = { version: number; sources: string[]; names: string[]; mappings: string };
 
-/** A render's source map, naming each source that is a file by its whole path. */
-export function mapOf(result: RenderResult, file: string): SourceMap | null {
+/** A render's source map, naming each source that is a file by its whole path, or by its path from the folder `from`. */
+export function mapOf(result: RenderResult, file: string, from?: string): SourceMap | null {
   if (result.map === undefined) {
     return null;
   }
   const map: SourceMap = JSON.parse(result.map);
   return { ...map, sources: map.sources.map((source) => {
     const whole = path.resolve(path.dirname(file), source);
-    return existsSync(whole) ? whole : source;
+    if (!existsSync(whole)) {
+      return source;
+    }
+    return from === undefined ? whole : path.relative(from, whole).replaceAll(path.sep, '/');
   }) };
 }
 

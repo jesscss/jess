@@ -175,6 +175,43 @@ describe('rollup-plugin-jess', () => {
     expect(Object.keys(await assetsOf(files, {}))).toEqual(['theme.css']);
   });
 
+  it('writes a source map where `sourceMapFilename` says, with the sources `sourceMapRootpath` gives', async () => {
+    const files = {
+      /* eslint-disable @typescript-eslint/naming-convention -- file names */
+      'src/main.js': `import './theme.less';\n`,
+      'src/theme.less': '.a { top: 0; }\n'
+      /* eslint-enable @typescript-eslint/naming-convention */
+    };
+    const named = await assetsOf(files, { config: { output: { sourceMap: { sourceMapFilename: 'maps/z.map' } } } });
+    expect(named['theme.css']).toMatch(/\/\*# sourceMappingURL=maps\/z\.map \*\/$/);
+    expect(JSON.parse(named['maps/z.map']!)).toMatchObject({ file: '../theme.css', sources: ['../../src/theme.less'] });
+
+    const rooted = await assetsOf(files, { config: { output: { sourceMap: { sourceMapRootpath: '/root/' } } } });
+    expect(JSON.parse(rooted['theme.css.map']!)).toMatchObject({ sources: ['/root/theme.less'] });
+
+    /* The author's own address for the map stays, as does the map's name beside the CSS. */
+    const hosted = await assetsOf(files, { config: { output: { sourceMap: { sourceMapURL: 'https://cdn.test/x.map' } } } });
+    expect(hosted['theme.css']).toMatch(/sourceMappingURL=https:\/\/cdn\.test\/x\.map \*\/$/);
+    expect(Object.keys(hosted).sort()).toEqual(['theme.css', 'theme.css.map']);
+  });
+
+  it('names no source map in the CSS a script imports, which has none beside it', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
+    try {
+      const input = path.join(directory, 'theme.less');
+      fs.writeFileSync(input, '.a { top: 0; }\n');
+      for (const emitCss of [true, false]) {
+        const bundle = await rollup.rollup({ input, plugins: [jess({ emitCss, config: { output: { sourceMap: true } } })] });
+        const { output } = await bundle.generate({ format: 'es' });
+        expect(output).toHaveLength(emitCss ? 3 : 1);
+        expect(output[0].code).toContain('.a {');
+        expect(output[0].code).not.toContain('sourceMappingURL');
+      }
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('renders a `.jess` module with Jess syntax through the public compiler integration', async () => {
     const result = await buildFile('./direct.jess');
     const css = result.find(item => item.type === 'asset' && item.fileName === 'direct.css');

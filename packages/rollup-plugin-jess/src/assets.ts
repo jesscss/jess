@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { PluginContext } from 'rollup';
-import { mapOf, MODULE, type SourceMap, type Stylesheets } from './stylesheets.js';
+import type { RenderResult } from './recipe.js';
+import { mapOf, MODULE, type Stylesheets } from './stylesheets.js';
 
 type CssFileName = ((id: string) => string) | undefined;
 
@@ -13,46 +14,73 @@ export function emitCssAssets(context: PluginContext, styles: Stylesheets, cssFi
 
 /** Emits each map a stylesheet's CSS names, its sources relative to it in the folder `output`. */
 export function emitMaps(context: PluginContext, styles: Stylesheets, cssFileName: CssFileName, output: string): void {
-  for (const { fileName, map } of assets(context.getModuleIds(), styles, cssFileName)) {
-    if (map !== undefined) {
-      const from = path.dirname(path.resolve(output, fileName));
-      const sources = map.sources.map(source => path.isAbsolute(source) ? path.relative(from, source).replaceAll(path.sep, '/') : source);
-      context.emitFile({ type: 'asset', fileName: `${fileName}.map`, source: JSON.stringify({ ...map, file: path.basename(fileName), sources }) });
+  for (const { file, fileName, result, mapName } of assets(context.getModuleIds(), styles, cssFileName)) {
+    const map = mapName === undefined ? null : mapOf(result, file, path.dirname(path.resolve(output, mapName)));
+    if (mapName !== undefined && map !== null) {
+      context.emitFile({ type: 'asset', fileName: mapName, source: JSON.stringify({ ...map, file: path.posix.relative(path.posix.dirname(mapName), fileName) }) });
     }
   }
 }
 
-/** What Rollup emits for each stylesheet among `ids`: its CSS, and the map a `sourceMappingURL` comment of its own names. */
-function assets(ids: Iterable<string>, styles: Stylesheets, cssFileName: CssFileName): { fileName: string; css: string; map?: SourceMap }[] {
+const mapComment = (url: string | undefined): string => `/*# sourceMappingURL=${url} */`;
+
+/** A render's CSS without the comment that names its map file; a map in the comment itself stays. */
+export function withoutMapComment({ css, sourceMapURL }: RenderResult): string {
+  const comment = mapComment(sourceMapURL);
+  return css.endsWith(comment) ? css.slice(0, -comment.length) : css;
+}
+
+type Asset = { readonly file: string; readonly fileName: string; readonly result: RenderResult; readonly css: string; readonly mapName?: string };
+
+/** What Rollup emits for each stylesheet among `ids`: its CSS, and the name of its map unless the CSS holds the map. */
+function assets(ids: Iterable<string>, styles: Stylesheets, cssFileName: CssFileName): Asset[] {
   const files = [...ids].filter(id => id.startsWith(MODULE)).map(id => id.slice(MODULE.length, -'.js'.length));
-  return files.flatMap((file) => {
+  const names = assetNames(files);
+  return files.flatMap((file): Asset[] => {
     const result = styles.last(file);
     if (result === undefined) {
       return [];
     }
-    const fileName = cssFileName?.(file) ?? assetName(file, files);
-    const map = result.map === undefined || result.css.includes('sourceMappingURL=data:') ? null : mapOf(result, file);
-    if (map === null) {
-      return [{ fileName, css: result.css }];
+    const fileName = cssFileName?.(file) ?? names.get(file)!;
+    const { css, map, sourceMapURL: url } = result;
+    if (map === undefined || url === undefined || css.includes('sourceMappingURL=data:')) {
+      return [{ file, fileName, result, css }];
     }
 
-    /* The compile names the map after the stylesheet; the comment names the file emitted. */
-    const comment = (name: string): string => `/*# sourceMappingURL=${name}.map */`;
-    const own = comment(`${stem(file)}.css`);
-    return [{ fileName, css: result.css.endsWith(own) ? `${result.css.slice(0, -own.length)}${comment(path.basename(fileName))}` : result.css, map }];
+    /* The compile names the map after the stylesheet, where the asset may have another name; a URL that is no path below the CSS stays the author's. */
+    const outside = /^(?:[a-z][a-z\d+.-]*:|\/|\.\.)/i.test(url);
+    const name = outside || url === `${stem(file)}.css.map` ? `${path.posix.basename(fileName)}.map` : url;
+    const bare = withoutMapComment(result);
+    return [{ file, fileName, result, css: outside || bare === css ? css : `${bare}${mapComment(name)}`, mapName: path.posix.join(path.posix.dirname(fileName), name) }];
   });
 }
 
 const stem = (file: string): string => path.basename(file, path.extname(file));
 
-/** A stylesheet's asset: `<name>.css`, or its path below the folder that holds every stylesheet of that name. */
-function assetName(file: string, files: readonly string[]): string {
-  const same = files.filter(other => stem(other).toLowerCase() === stem(file).toLowerCase());
-  let shared = path.dirname(file);
-  while (shared !== path.dirname(shared) && !same.every(other => other.startsWith(shared + path.sep))) {
-    shared = path.dirname(shared);
+/** `values` by what `key` gives each. */
+function grouped(values: readonly string[], key: (value: string) => string): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  for (const value of values) {
+    const group = groups.get(key(value)) ?? [];
+    group.push(value);
+    groups.set(key(value), group);
   }
-  const directory = path.relative(shared, path.dirname(file)).replaceAll(path.sep, '/');
-  const twin = same.some(other => other !== file && path.dirname(other) === path.dirname(file));
-  return path.posix.join(directory, `${twin ? path.basename(file) : stem(file)}.css`);
+  return groups;
+}
+
+/** Each stylesheet's asset: `<name>.css`, or its path below the folder that holds every stylesheet of that name. */
+function assetNames(files: readonly string[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const same of grouped(files, file => stem(file).toLowerCase()).values()) {
+    let shared = path.dirname(same[0]!);
+    while (shared !== path.dirname(shared) && !same.every(file => file.startsWith(shared + path.sep))) {
+      shared = path.dirname(shared);
+    }
+    for (const [directory, twins] of grouped(same, path.dirname)) {
+      for (const file of twins) {
+        names.set(file, path.posix.join(path.relative(shared, directory).replaceAll(path.sep, '/'), `${twins.length > 1 ? path.basename(file) : stem(file)}.css`));
+      }
+    }
+  }
+  return names;
 }

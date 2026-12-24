@@ -63,8 +63,9 @@ Stylesheets that share a base name are emitted under their folders:
 ## Source maps
 
 Set `output.sourceMap` in the `config` option or in your `styles.config` file.
-Under Rollup each CSS file then has a `.map` file beside it. Under Vite, use
-Vite's `css.devSourcemap` instead.
+Under Rollup each CSS file then has a `.map` file beside it, or where
+`sourceMapFilename` says, starting from the CSS file. Under Vite, use Vite's
+`css.devSourcemap` instead.
 
 ## TypeScript
 

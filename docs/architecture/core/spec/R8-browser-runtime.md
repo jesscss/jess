@@ -529,10 +529,17 @@ or needs JS) to decide what ships in the bundle.
   `App.vue?vue&type=style&index=0&lang.less`. The plugin compiles it in
   `transform`, before Vite's CSS plugin, under an id Vite reads as CSS
   (`…&lang.css?.less`), so Vue scopes it and Vite's CSS Modules read it as they
-  do any style. Vue imports a block for its CSS alone, or for its class map, so
+  do any style. A `scoped` or `module` style, a `src` included, compiles with
+  `collapseNesting: 'native'` over any setting: Vue scopes each rule by its own
+  selector, so a nested `:deep()` never matched, and `'compact'` folds
+  `:deep(.a), .b` into one `:is()` that loses the scope of `.b`. The same file
+  imported elsewhere is a render of its own. Vue imports a block for its CSS
+  alone, or for its class map, so
   what a block exposes has no `set`: a component imports a `.less` file for that.
 - **Source maps.** Rollup has none for CSS: with `output.sourceMap` the plugin
-  emits the `.map` its CSS names. Vite has them in dev only
+  emits the `.map` its CSS names, where it names it; a map URL outside the CSS's
+  folder stays as written, and the map is beside the CSS. The CSS string a module
+  exports names no map file. Vite has them in dev only
   (`css.devSourcemap`), where the plugin returns the compile's map to it.
 - **Types.** `vite-plugin-jess/client` and `rollup-plugin-jess/client` declare
   `*.less` and `*.jess`. A pattern stands for every stylesheet, so keys are

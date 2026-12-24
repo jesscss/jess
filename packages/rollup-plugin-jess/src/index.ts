@@ -2,12 +2,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConfigOptions } from 'jess';
 import type { Plugin } from 'rollup';
-import { emitCssAssets, emitMaps } from './assets.js';
+import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
 import { callsIn, conditional, hasIf, pickedFrom, severalReads } from './conditional.js';
 import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, RenderResult } from './recipe.js';
 import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
 import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
-import { VueStyles } from './vue.js';
+import { REWRITTEN, VueStyles } from './vue.js';
 
 export type JessRollupPluginOptions = {
   /**
@@ -63,7 +63,7 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
 
   /** Each stylesheet's module under Vite as last served, without its CSS. */
   const served = new Map<string, string>();
-  const moduleOf = (file: string, { css, runtime }: RenderResult): string => moduleCode(css, runtime, styles.viteRoot === undefined ? undefined : cssId(file), options.colorNames === true);
+  const moduleOf = (file: string, result: RenderResult): string => moduleCode(withoutMapComment(result), result.runtime, styles.viteRoot === undefined ? undefined : cssId(file), options.colorNames === true);
 
   return {
     name: 'jess',
@@ -114,7 +114,7 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       const [css = id] = id.split('?', 1);
       const sheet = styles.servedCss(css);
       if (sheet !== undefined) {
-        return styles.cssOf(await styles.render(this, sheet), sheet);
+        return styles.cssOf(await styles.render(this, sheet, REWRITTEN.test(id)), sheet);
       }
       if (!id.startsWith(MODULE)) {
         return null;

@@ -85,11 +85,18 @@ which you link from the page yourself. There is no webpack plugin yet.
 In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
 page. The page reloads when the edit changes what `set()` does.
 
+The default export is the CSS as a string. A script that already read it keeps the
+old string after such a swap. If you put that string on the page yourself, as in a
+shadow root, import `./theme.jess?inline`: editing it reloads the page.
+
 ### Vue
 
 `<style lang="jess">` works in a `.vue` file with `vite-plugin-jess`. A component
 cannot import `set` from its own `<style>`: put `@-expose` in a `.jess` file, and
 import that file in `<script>`.
+
+A `scoped` or `module` style is always written without nesting, whatever
+`collapseNesting` says, so that `:deep()` works in a nested rule.
 
 ### TypeScript
 

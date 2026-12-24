@@ -6,9 +6,18 @@ import { LANGUAGES, log, report, type Diagnostic, type SourceMap, type Styleshee
 /**
  * A `<style>` of a Vue component as `@vitejs/plugin-vue` requests it, and the
  * language its last part names: `App.vue?vue&type=style&index=0&lang.less`, or
- * `theme.less?vue&type=style&index=0&src=true&lang.less` for a `src`.
+ * `theme.less?vue&type=style&index=0&src=true&lang.less` for a `src`. Nuxt
+ * asks again for the id this plugin gave it, with `&inline&used`
+ * or `?inline&used`.
  */
-const VUE_STYLE = /\?vue&type=style&.*\.(\w+)$/;
+const VUE_STYLE = /\?vue&type=style&.*\.(\w+)([?&]inline\b.*)?$/;
+
+/**
+ * A `<style scoped>` or `<style module>`, whose CSS has to be flat: Vue scopes
+ * each rule by its own selector, so it can't put the scope a nested `:deep()`
+ * needs on the rule around it, and CSS Modules drops a nested `:global { … }`.
+ */
+export const REWRITTEN = /\?vue&type=style&.*(?:&scoped=|&lang\.module\.)/;
 
 /** The `<style>` blocks of Vue components, under Vite. */
 export class VueStyles {
@@ -48,7 +57,7 @@ export class VueStyles {
     if (this.#styles.viteRoot === undefined || language === undefined || this.#styles.servedCss(file) !== undefined) {
       return null;
     }
-    const result = await this.#styles.compile(file, code, language);
+    const result = await this.#styles.compile(file, code, language, REWRITTEN.test(id));
     if (result.errors.length > 0 || result.warnings.length > 0) {
       const text = await readFile(file, 'utf8');
       report(context, file, result, diagnostic => inComponent(diagnostic, file, text, code));
@@ -89,6 +98,7 @@ function vueStyleId(styles: Stylesheets, id: string): string {
   if (LANGUAGES.has(path.extname(file))) {
     return `${styles.serveCss(file)}${id.slice(file.length).replace(/&index=\d+/, '&index=0').replace(/&scoped=(\w+)/, '$&&id=$1')}`;
   }
-  const language = path.extname(id);
-  return LANGUAGES.has(language) && !id.endsWith(`?${language}`) ? `${id.slice(0, -language.length)}.css?${language}` : id;
+  const [, language, inline = ''] = VUE_STYLE.exec(id) ?? [];
+  const block = id.slice(0, id.length - inline.length);
+  return LANGUAGES.has(`.${language}`) && !block.endsWith(`?.${language}`) ? `${block.slice(0, -`.${language}`.length)}.css?.${language}${inline}` : id;
 }
