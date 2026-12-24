@@ -13,7 +13,7 @@ origin: less
 
 .button {
   color: @tokens.brand;
-  border-color: @less.darken(@tokens.brand, 10%);
+  border-color: @less.darken(#cc0000, 10%);
 }
 ```
 
@@ -59,6 +59,8 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
+A JSON string is text. Less can write it as a value, but cannot pass it to a color function or do math with it: `@less.darken(@tokens.brand, 10%)` and `(@tokens.size.sm * 2)` are errors. Keep a value you calculate with in a `.less` file, and load it with [`@compose`](./compose).
+
 ## JavaScript modules
 
 A module's exports become members with the same names:
@@ -98,7 +100,7 @@ npm install --save-dev @jesscss/plugin-js
 
 ## Rules and limits
 
-- **The name comes from the file name**, and Less has no `as` to change it. `@use "./my-tokens.json";` is read as `@my-tokens`.
+- **The name comes from the file name**, and Less has no `as` to change it. `@use "./my-tokens.json";` is read as `@my-tokens`. The file name must work as a variable name, so `my.tokens.json` is an error.
 - **Write it at the top level** of the file. It is a syntax error inside a rule.
 - **It can come after the code that uses it.** The names are available in the whole file.
 - **It is not for stylesheets.** `@use "./theme.less"` is an error; write `@compose "./theme.less"`.

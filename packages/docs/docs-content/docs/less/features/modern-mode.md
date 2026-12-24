@@ -59,7 +59,12 @@ The file switches to modern mode, so add `@use "#less";` and prefix its Less fun
 ```
 :::
 
-Functions inside a guard, such as `when (iscolor(@c))` and `when (default())`, need no prefix in either mode.
+In a guard, `default()` and type checks such as `iscolor()` need no prefix in either mode. Any other Less function does, and without it the guard does not match, with no error:
+
+```less
+.m(@c) when (lightness(@c) > 50%) { … }          // ✗ in modern mode, never matches
+.m(@c) when (@less.lightness(@c) > 50%) { … }    // ✓
+```
 
 ## Mixing modes
 

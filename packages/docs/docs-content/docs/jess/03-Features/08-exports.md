@@ -50,7 +50,7 @@ So the page looks right before any script runs, and without one.
 With Vite:
 
 ```bash
-npm install --save-dev vite-plugin-jess
+npm install --save-dev vite-plugin-jess@alpha
 ```
 
 ```js title="vite.config.js"
@@ -72,7 +72,7 @@ document.querySelector('input[type=color]').addEventListener('input', (event) =>
 });
 ```
 
-With Rollup, use `rollup-plugin-jess` the same way, together with
+With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 `@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
 which you link from the page yourself. There is no webpack plugin yet.
 

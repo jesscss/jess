@@ -107,6 +107,7 @@ It is also an error to pass it to a mixin that does one of these with it.
 - Two files that each declare and expose the same name are an error, and so are two names that become the same JavaScript name, such as `brand-color` and `brandColor`.
 
 **Values**
+- Give both sides of `+` and `-` a unit. Write `(@gap + 1px)`: `(@gap + 1)` becomes a `calc()` that browsers ignore.
 - The structure is fixed when you compile. `set()` changes values, not which rules or properties exist.
 - Color math such as `@a + @b` is an error when both colors are only known in the browser.
 - When a calculation depends on the variable's unit, `set()` accepts only that unit: a variable that started as `10px` cannot become `1em` there, and `set()` throws.

@@ -48,7 +48,7 @@ A file with `@expose` needs it to use them: see [Legacy and Modern Mode](../feat
 With Vite:
 
 ```bash
-npm install --save-dev vite-plugin-jess
+npm install --save-dev vite-plugin-jess@alpha
 ```
 
 ```js title="vite.config.js"
@@ -70,7 +70,7 @@ document.querySelector('input[type=color]').addEventListener('input', (event) =>
 });
 ```
 
-With Rollup, use `rollup-plugin-jess` the same way, together with
+With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 `@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
 which you link from the page yourself. There is no webpack plugin yet.
 
@@ -135,6 +135,9 @@ custom property yourself:
 ```js
 document.documentElement.style.setProperty('--brand', '#08f');
 ```
+
+A percentage is stored as a number, as the CSS shows: `@w: 50%` becomes
+`var(--w, 0.5)`, so set `--w` to `0.6` for `60%`. `set()` does that for you.
 
 Everything written as CSS follows it. A calculated property such as
 `--brand-lightness` does not, so use the plugin when a stylesheet has one.

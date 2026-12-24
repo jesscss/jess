@@ -23,13 +23,13 @@ runtime (below). The 1.x runtime-module architecture is gone. For Vite, use
 Using npm:
 
 ```console
-npm install rollup-plugin-jess --save-dev
+npm install rollup-plugin-jess@alpha --save-dev
 ```
 
 Using yarn:
 
 ```console
-yarn add rollup-plugin-jess -D
+yarn add rollup-plugin-jess@alpha -D
 ```
 
 ## Usage

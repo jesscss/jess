@@ -31,7 +31,7 @@ Less 5.x in this docs track runs on the Jess engine, which is designed to match 
 
 ### Legacy and modern mode
 
-Existing files compile as they always have. A file that uses one of Less 5's module at-rules ([`@use`](../features/use), [`@compose`](../features/compose) or [`@expose`](../features/expose)) switches to modern mode, where Less functions are imported and called as `@less.darken()`. See [Legacy and Modern Mode](../features/modern-mode).
+Existing files keep every Less function without importing it. A file that uses one of Less 5's module at-rules ([`@use`](../features/use), [`@compose`](../features/compose) or [`@expose`](../features/expose)) switches to modern mode, where Less functions are imported and called as `@less.darken()`. See [Legacy and Modern Mode](../features/modern-mode).
 
 ### CSS nesting support
 

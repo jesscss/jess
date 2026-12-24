@@ -83,7 +83,7 @@ Every top-level variable in a stylesheet is a default you can replace.
 }
 ```
 
-`set` changes them for the whole compilation, so every other plain `@compose` of the same file gets the same values:
+`set` changes them for the whole compilation, so every plain `@compose` of the same file after it gets the same values:
 
 ```less
 @compose "./theme.less" set { @primary: red; }
@@ -97,7 +97,7 @@ The file's CSS is written once, however many times it is composed. The exception
 ## Rules and limits
 
 - **Write it at the top level** of a stylesheet. Inside a rule, a mixin or an at-rule block, it is an error.
-- **`set` can be used once per file.** A second `set` with different values is an error.
+- **`set` comes first, and once.** It is an error after a plain `@compose` of the same file, and so is a second `set` with different values.
 - **A name in `with` or `set` that the file does not declare is ignored**, without a message. Check the spelling if a value has no effect.
 - **It is not for functions or data.** Use [`@use`](./use) for those.
 

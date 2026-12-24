@@ -10,7 +10,7 @@ in dev and bundles it in a build.
 ## Install
 
 ```console
-npm install vite-plugin-jess --save-dev
+npm install vite-plugin-jess@alpha --save-dev
 ```
 
 ## Usage
