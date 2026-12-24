@@ -24,6 +24,9 @@ const buildFile = async (filePath: string) => {
   return output;
 };
 
+/** Generated names in a text or a runtime's properties without their stylesheet's and recipe's keys (`--brand-lightness-ngjp5-13wg`). */
+const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
+
 describe('rollup-plugin-jess', () => {
   it('calls a body directly only for a recipe whose arguments the page proves colours', () => {
     const fn = { module: '@jesscss/fns/less', name: 'lightness' };
@@ -60,7 +63,7 @@ describe('rollup-plugin-jess', () => {
     const bundle = await rollup.rollup({ input: path.resolve(__dirname, './runtime.less'), plugins: [nodeResolve(), commonJs(), jess()] });
     const { output } = await bundle.generate({ format: 'es' });
     const css = output.find(item => item.type === 'asset' && item.fileName === 'runtime.css');
-    expect(css && css.type === 'asset' ? String(css.source) : '').toContain('opacity: var(--brand-lightness, 40%);');
+    expect(unkeyed(css && css.type === 'asset' ? String(css.source) : '')).toContain('opacity: var(--brand-lightness, 40%);');
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
     try {
@@ -70,7 +73,7 @@ describe('rollup-plugin-jess', () => {
       const recompiled = await new Compiler().renderString('@use "#less";\n.a { b: @less.lightness(#08f); }', { filePath: 'entry.less', extension: '.less' });
       expect(isRuntime(module)).toBe(true);
       if (isRuntime(module)) {
-        expect(recompiled).toContain(`b: ${module.vars({ brand: '#08f' })['--brand-lightness']};`);
+        expect(recompiled).toContain(`b: ${unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']};`);
         expect(module.vars({ brand: '#08f' })['--brand']).toBe('#08f');
       }
     } finally {

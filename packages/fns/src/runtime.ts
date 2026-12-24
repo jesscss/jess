@@ -1,8 +1,8 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
-import { exposedVars, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
+import { exposedVars, formatNumber, ratioOf, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
 import type { Fn, ValueGroup } from '@jesscss/core/value';
 import type { Value } from '@jesscss/core/value';
-import { DEFAULT_MODES, emitValue, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor } from '@jesscss/core/value';
+import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
 
 /**
  * The browser runtime for a stylesheet's exported variables (ledger A4,
@@ -17,17 +17,17 @@ import { DEFAULT_MODES, emitValue, isValueGroupArray, makeList, parseHex, sniffL
  * How a derived value is computed, as the generated module writes it: an
  * export, an argument's compile-time CSS, or a computation and its arguments.
  */
-export type RuntimeRecipe = { readonly export: string } | string | Call<ValueGroup>;
+export type RuntimeRecipe<V = ValueGroup> = { readonly export: string } | string | Call<V, V>;
 
 /** A computation and the recipes of its arguments. */
-type Call<T> = readonly [(args: ValueGroup[]) => T, readonly RuntimeRecipe[]];
+type Call<T, V = ValueGroup> = readonly [(args: V[]) => T, ReadonlyArray<RuntimeRecipe<V>>];
 
 /**
  * A derived property's recipe: a {@link RuntimeRecipe}, or the call of a body
  * whose declared result is one node that is not `Any`, written as its text
  * (`(a) => body(...a).bytes`), so the page needs no value writer for it.
  */
-export type Derived = RuntimeRecipe | Call<string>;
+export type Derived<V = ValueGroup> = RuntimeRecipe<V> | Call<string, V>;
 
 /** What a recipe calls with its computed arguments: a built-in's body, {@link call} over a defined function, or {@link color}. */
 export type Compute = (args: ValueGroup[]) => ValueGroup;
@@ -56,16 +56,20 @@ export function call(fn: Fn): Compute {
   };
 }
 
-/** What a compiled stylesheet's module hands {@link createRuntime}. */
-export interface RuntimeSpec extends ExposedSpec {
+/**
+ * What a compiled stylesheet's module hands {@link createRuntime}. `V` is what
+ * its reader makes of an export's text: a value, or the text itself on a page
+ * with an `if()`, whose recipes read it only where a condition gets to it.
+ */
+export interface RuntimeSpec<V = ValueGroup> extends ExposedSpec {
   /** The compile-time CSS of each export a derived value reads. */
   readonly defaults: Readonly<Record<string, string>>;
 
   /** Each generated custom property, by name, with how it is computed. */
-  readonly derived: Readonly<Record<string, Derived>>;
+  readonly derived: Readonly<Record<string, Derived<V>>>;
 
   /** Writes a derived value that is not already text: `emitValue`, which the generated module passes only when a recipe's result needs it. */
-  readonly emit?: (value: ValueGroup) => string;
+  readonly emit?: (value: V) => string;
 
   /** The check a given export's value takes: `checkUnit` when a CSS form reads an export, `holdRatio` for a `%` export, none otherwise, so a page bundles only what its exports need. */
   readonly hold?: Hold<ExposedSpec>;
@@ -80,11 +84,11 @@ export interface RuntimeSpec extends ExposedSpec {
    * otherwise. So a page bundles only the reader it needs, and the name table
    * only when names can arrive (R8 spec, colour names).
    */
-  readonly read: Reader;
+  readonly read: Reader<V>;
 }
 
 /** A reader of a value's text; `hexKey`, the export's key, when the value is given for an export that takes the hex check. */
-export type Reader = (text: string, hexKey?: string) => ValueGroup;
+export type Reader<V = ValueGroup> = (text: string, hexKey?: string) => V;
 
 export type { ExportValues, StyleTarget };
 
@@ -99,17 +103,17 @@ export interface Runtime {
    */
   vars(values: ExportValues): Record<string, string>;
 
-  /** Write {@link Runtime.vars} on `target`'s inline style, the document root by default. */
+  /** Write {@link Runtime.vars} on `target`'s inline style, the document root by default, computed from what `target` holds of every export not given ({@link currentVars}). */
   set(values: ExportValues, target?: StyleTarget): void;
 }
 
 /** {@link Runtime.vars} alone, so a page that never calls `set` bundles no writer. */
-export function createVars(spec: RuntimeSpec): Runtime['vars'] {
+export function createVars<V extends object | string>(spec: RuntimeSpec<V>): Runtime['vars'] {
   return (given: ExportValues): Record<string, string> => {
     const values: Record<string, string> = {};
     const out = exposedVars(spec, given, spec.hold, values);
-    const parsed = new Map<string, ValueGroup>();
-    const read = (name: string): ValueGroup => {
+    const parsed = new Map<string, V>();
+    const read = (name: string): V => {
       let value = parsed.get(name);
       if (value === undefined) {
         const given = values[name];
@@ -129,13 +133,64 @@ export function createVars(spec: RuntimeSpec): Runtime['vars'] {
   };
 }
 
+/** What {@link currentVars} reads of a stylesheet. */
+export interface CurrentSpec {
+  readonly vars: Runtime['vars'];
+  readonly keys: ExposedSpec['keys'];
+
+  /** By generated property computed from several exports, the key of each, those its branches read included. */
+  readonly reads: Readonly<Record<string, readonly string[]>>;
+
+  /** What an export's custom property stands for: {@link percentHeld} when a `%` export is one of `reads`. */
+  readonly held?: (name: string, text: string) => string;
+}
+
+/** The page's, in a browser. */
+declare const document: { readonly documentElement: StyleTarget };
+declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
+
+/**
+ * What `set` writes on a page where a value reads several exports: `vars` of
+ * `given`, with each such value computed from what `target` holds of the
+ * others, set on it or inherited, and the compile-time value of one it does not
+ * hold. An export only a branch of an `if()` reads counts, as the `var()` in
+ * that branch resolves where the property is written. A detached element has no
+ * computed style, so its own is read.
+ */
+export function currentVars({ vars, keys, reads, held }: CurrentSpec, given: ExportValues, target: StyleTarget = document.documentElement): Record<string, string> {
+  const out = vars(given);
+  const all: Record<string, string> = { ...given };
+  const several = Object.keys(reads).filter(property => reads[property]!.some(key => Object.hasOwn(given, key)));
+  for (const key of several.flatMap(property => reads[property]!)) {
+    const property = `--${keys[key]}`;
+    const text = Object.hasOwn(all, key) ? '' : (getComputedStyle(target).getPropertyValue(property) || target.style.getPropertyValue(property)).trim();
+    if (text !== '') {
+      all[key] = held === undefined ? text : held(keys[key]!, text);
+    }
+  }
+  const current = vars(all);
+  for (const property of several) {
+    if (current[property] !== undefined) {
+      out[property] = current[property];
+    }
+  }
+  return out;
+}
+
+/** A `%` export's percentage from the ratio its custom property holds, `0.5` as `50%`; any other export's text. */
+export const percentHeld = (ratios: readonly string[]) => (name: string, text: string): string =>
+  ratios.includes(name) ? `${formatNumber(ratioOf(Number(text) * 100, 1))}%` : text;
+
 /** {@link Runtime.vars} and {@link Runtime.set}, writing each derived value with `emitValue` unless `spec` says otherwise. */
 export function createRuntime(spec: RuntimeSpec): Runtime {
   const vars = createVars({ emit: emitValue, ...spec });
-  return { vars, set: (values, target) => writeVars(vars(values), target) };
+  const { keys, derived, ratios } = spec;
+  const several = Object.fromEntries(Object.entries(derived).map(([property, recipe]): [string, string[]] =>
+    [property, Object.keys(keys).filter(key => reads(recipe, { [keys[key]!]: '' }))]));
+  return { vars, set: (values, target) => writeVars(currentVars({ vars, keys, reads: several, held: percentHeld(ratios) }, values, target), target) };
 }
 
-function reads(recipe: Derived, values: ExportValues): boolean {
+function reads<V>(recipe: Derived<V>, values: ExportValues): boolean {
   return typeof recipe === 'string'
     ? false
     : isCall(recipe)
@@ -143,14 +198,14 @@ function reads(recipe: Derived, values: ExportValues): boolean {
       : Object.hasOwn(values, recipe.export);
 }
 
-function isCall<R extends Derived>(recipe: R): recipe is Extract<R, readonly unknown[]> {
+function isCall<R>(recipe: R): recipe is Extract<R, readonly unknown[]> {
   return Array.isArray(recipe);
 }
 
 /** `read` is an export's value, given or compile-time, parsed once per {@link Runtime.vars}; `text` reads a recipe's own argument. A derived property's call may give its result as text. */
-function run(recipe: RuntimeRecipe, read: (name: string) => ValueGroup, text: Reader): ValueGroup;
-function run(recipe: Derived, read: (name: string) => ValueGroup, text: Reader): ValueGroup | string;
-function run(recipe: Derived, read: (name: string) => ValueGroup, text: Reader): ValueGroup | string {
+function run<V>(recipe: RuntimeRecipe<V>, read: (name: string) => V, text: Reader<V>): V;
+function run<V>(recipe: Derived<V>, read: (name: string) => V, text: Reader<V>): V | string;
+function run<V>(recipe: Derived<V>, read: (name: string) => V, text: Reader<V>): V | string {
   if (typeof recipe === 'string') {
     return text(recipe);
   }
@@ -205,7 +260,7 @@ function parseValue(text: string, literal: (word: string) => Value): ValueGroup 
   return items.length === 1 ? items[0]! : makeList(items, ',');
 }
 
-function readWord(word: string, literal: (word: string) => Value): ValueGroup {
+function readWord<T>(word: string, literal: (word: string) => T): T {
   if (word.includes('(') && word[0] !== '"' && word[0] !== '\'') {
     throw new TypeError(`The runtime computes from CSS literals (#c00, 8px, red); "${word}" is a function.`);
   }
@@ -236,3 +291,42 @@ function split(text: string, separator: ',' | ' '): string[] {
   parts.push(text.slice(start));
   return parts.map(part => part.trim()).filter(part => part !== '');
 }
+
+/*
+ * What the condition of an `if()` over an exported variable runs (core's
+ * `ExportTest`). The generated module writes `and`, `or`, `not`, the branches
+ * and a word's equality as JavaScript over the export's text, so a page bundles
+ * below only what its own conditions ask.
+ */
+export { compareNumber, equalNumber, hasUnit, holdsKeptOperation, isColor, isKeyword, isNumber, isString, isTruthy, numericGround } from '@jesscss/core/value';
+
+/** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */
+export function readGiven(text: string): ValueGroup {
+  const items = split(text, ',').map((item) => {
+    const words = split(item, ' ').map(word => readWord(word, sniffUnnamed));
+    return words.length === 1 ? words[0]! : words;
+  });
+  return items.length === 1 ? items[0]! : { type: 'List', value: items, sep: ',', selector: false, bytes: items.map(bytesOf).join(', ') };
+}
+
+const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
+
+/** Whether `text` is a hex of the colour. A function is refused, as one could be that colour. */
+export const isHexOf = (text: string, rgb: readonly number[], alpha: number): boolean =>
+  readWord(text.trim(), word => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
+
+/** The compiler's comparison of two values as a condition asks it (core `evalGuard`): not true of math kept for its units, which has no value. */
+export const holds = (op: string, left: ValueGroup, right: ValueGroup): boolean =>
+  !holdsKeptOperation(left) && !holdsKeptOperation(right) && compare(op, left, right);
+
+/** {@link holds}, false where two values have no order. */
+export const matches = (op: string, left: ValueGroup, right: ValueGroup): boolean =>
+  !holdsKeptOperation(left) && !holdsKeptOperation(right) && compareMatch(op, left, right);
+
+/** A type predicate of one value; a space list is of none. */
+export const typeIs = (value: ValueGroup, is: (value: Value, unit?: string) => boolean, unit?: string): boolean =>
+  !isValueGroupArray(value) && is(value, unit);
+
+/** The type check `name` of `values`. */
+export const typeOf = (name: string, values: readonly ValueGroup[]): boolean =>
+  values.every((value): value is Value => !isValueGroupArray(value)) && typeCheck(name, values);

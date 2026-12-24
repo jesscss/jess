@@ -34,11 +34,17 @@ value from your stylesheet as the fallback:
   color: var(--brand, #c00);
   border-color: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));
   padding: calc(var(--gap-size, 10px) * 2);
-  opacity: var(--brand-lightness, 40%);
+  opacity: var(--brand-lightness-gg8qx-13wg, 40%);
 }
 ```
 
 So the page looks right before any script runs, and without one.
+
+A generated property is named for the variable and the function, then a short key
+for the stylesheet's path and one for the calculation, so the stylesheets of a
+project do not set each other's. Two packages built separately can share a path,
+such as `src/theme.less`; a calculation written the same in both then has one name.
+The name stays the same from build to build.
 
 `@use "#less"` imports the Less functions, which are then called as `@less.name()`.
 A file with `@expose` needs it to use them: see [Legacy and Modern Mode](../features/modern-mode).
@@ -88,32 +94,41 @@ set({ brand: '#08f' }, card);    // only `card` and what is inside it
 The first call leaves this on `<html>`:
 
 ```html
-<html style="--brand: #08f; --brand-lightness: 50%;">
+<html style="--brand: #08f; --brand-lightness-gg8qx-13wg: 50%;">
 ```
 
 - **Names.** Leave out the sigil. A dash becomes camelCase: `gap-size` is
   `gapSize`. A name the stylesheet does not expose throws a `TypeError`.
 - **Only what you pass changes.** `set({ gapSize: '4px' })` leaves `brand` alone.
+  A value that depends on several variables is worked out from the ones you pass
+  and what the element has now for the others, inherited values included.
+- **An element keeps what you set on it.** If you set one of those variables on
+  `card` and later another on the page, the value on `card` stays as it was
+  until you call `set()` on `card` again.
 - **Calculated values follow.** Most calculations are written as CSS, so the
   browser does them. One that CSS cannot express, like `lightness()` above, is
   recalculated by `set()` with the same function the compiler used.
+- **Conditions follow too.** `@less.if((@theme = dark), white, black)` switches when `set()` changes `theme`,
+  decided as the compiler decides it.
 - **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
   `set()` has to calculate with must be a hex color, which is what
   `<input type="color">` gives you. A color name throws unless you pass
   `colorNames: true` to the plugin, which adds the list of names to your bundle.
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
-  and the same for a calculated one such as `--brand-lightness`.
+  and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
 
 ## `vars(values)`
 
-`vars()` returns what `set()` would write and touches nothing. Use it where a
+`vars()` returns the custom properties for the values you pass and touches
+nothing. It does not read the page: a variable you leave out has the value it has
+in the stylesheet, so pass every variable that differs from it. Use it where a
 framework owns the element, or on a server:
 
 ```jsx
 import { vars } from './theme.less';
 
 <div style={vars({ brand: '#08f' })}>…</div>
-// { '--brand': '#08f', '--brand-lightness': '50%' }
+// { '--brand': '#08f', '--brand-lightness-gg8qx-13wg': '50%' }
 ```
 
 ## What can be exposed
@@ -124,8 +139,9 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. No parser or compiler is
-included.
+one that recalculates `lightness()` adds about 3 KB. One whose `if()` tests for a
+word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
+numbers adds about 5 KB. No parser or compiler is included.
 
 ## Without a bundler
 
@@ -140,7 +156,7 @@ A percentage is stored as a number, as the CSS shows: `@w: 50%` becomes
 `var(--w, 0.5)`, so set `--w` to `0.6` for `60%`. `set()` does that for you.
 
 Everything written as CSS follows it. A calculated property such as
-`--brand-lightness` does not, so use the plugin when a stylesheet has one.
+`--brand-lightness-gg8qx-13wg` does not, so use the plugin when a stylesheet has one.
 
 ## Development build
 

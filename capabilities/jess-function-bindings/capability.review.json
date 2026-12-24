@@ -8,9 +8,9 @@
     "compiler-convert": "7a8552e0397e1417bc3bf328a884135b458225958aea3ff81aa4478d36fadf2b",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
-    "jess-expose-round-trip": "ea8fe0ea3c3b24c157a3bc9aa9b31662bdb7e8fe9f86679f44127b141bc0964f",
+    "jess-expose-round-trip": "24c30a51e6f8c161e954e5683621897c13bf4a7c325cbf41f3cb367954ced024",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "import url(@u) prints the variable's value as a declaration does, and its quotes are dropped only to find the file; no function binding changed"
+  "rationale": "import targets named by a variable, and if() over an exposed variable, are values; how functions are bound and called is unchanged"
 }
