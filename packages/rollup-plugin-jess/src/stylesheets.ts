@@ -70,7 +70,10 @@ export class Stylesheets {
       current = { source, reported: false };
       this.#renders.set(file, current);
     }
-    const result = current[flat ? 'flat' : 'nested'] ??= await this.compile(file, source, LANGUAGES.get(path.extname(file))!, flat);
+
+    /* Vite's CSS Modules step drops a nested `:global { … }`. */
+    const level = flat || (this.viteRoot !== undefined && MODULES.test(file)) ? 'flat' : 'nested';
+    const result = current[level] ??= await this.compile(file, source, LANGUAGES.get(path.extname(file))!, level === 'flat');
     return { current, result };
   }
 

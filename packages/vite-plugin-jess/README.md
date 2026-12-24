@@ -89,6 +89,9 @@ Modules, as a `.module.css` file does: Jess evaluates it, then Vite scopes its
 class names. The default export is the class map, and Vite's `css.modules`
 options apply.
 
+Its CSS is written without nesting, whatever `collapseNesting` says, because CSS
+Modules can't read `:global { … }` inside a nested rule.
+
 A stylesheet that also exposes variables has named exports `vars` and `set`, so
 a class named `.vars` or `.set` is read from the default export.
 

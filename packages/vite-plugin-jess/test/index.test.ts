@@ -771,6 +771,17 @@ export const text: string = styles;
     });
   });
 
+  /* CSS Modules reads `:global` in a whole selector; in a nested one it renames the class. */
+  it.each([
+    ['a nested block', '.card { :global { .btn { color: red; } } }', /^\._card_\w+ \.btn{color:red}$/],
+    ['a block', ':global { .btn { color: red; } }', /^\.btn{color:red}$/],
+    ['a selector', '.card { :global(.btn) { color: red; } }', /^\._card_\w+ \.btn{color:red}$/]
+  ])('keeps the names `:global` holds in a `.module.less`: %s', async (_, less, css) => {
+    await inProject([['main.js', `export { default } from './a.module.less';\n`], ['a.module.less', less]], async (root) => {
+      expect((await built(root)).css.trim()).toMatch(css);
+    });
+  });
+
   it('scopes a `.module.less` through Vite\'s CSS Modules, the class map as its default export', async () => {
     const result = await build({
       root: __dirname,
