@@ -8,7 +8,7 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | **Toolchains** | | | | |
 | Vite built-in Less (`css.preprocessorOptions`) | `tools/frameworks-using-less.md:22` lists it; no owner ruling removes it. DD:449 (A12) makes `addFileManager` a non-goal but does not mention Vite | `import './plain.less'` in Vite 5.4, 6.4, 7.3, 8.4 with less@5 | MISSING | Every file fails: `[less] Class extends value undefined is not a constructor or null` (Vite extends `less.FileManager`) |
 | webpack `less-loader` | `tools/frameworks-using-less.md:20`, `third-party-compilers.md:18`. DESIGN-DECISIONS-NOTES.md:635: options kept because "Ant Design via less-loader depend on `modifyVars`"; owner: "oh if ant design uses them we should use them" | less-loader 13.1.3 + webpack 5 | MISSING | Same TypeError on every file; `webpackImporter:false` also fails; peer range excludes 5 |
-| Vue `<style lang="less">` with `vite-plugin-jess` | Not recorded | `App.vue`, plugin before and after `vue()` | QUESTION | `ENOENT … App.vue?vue&type=style…lang.less`. The built-in path fails too, so Vue has no working route. Svelte's `svelte-preprocess` fails on missing `result.imports` |
+| Vue `<style lang="less">` with `vite-plugin-jess` | Owner approved it 2026-12-24 (`LESS5-FEATURE-AUDIT.md`, "Decided") | `App.vue`, plugin before and after `vue()`: plain, `scoped`, `module`, `src`, `@import`; build and dev on Vite 5 to 8 | WORKS | `@expose` in a block writes its `var()`, but nothing can import `set` from a block: put it in a `.less` file. Svelte's `svelte-preprocess` fails on missing `result.imports` |
 | `rollup-plugin-postcss`, `svelte-preprocess` | `third-party-compilers.md` | each with less@5 | MISSING | Both fail only because `result.imports` is undefined |
 | `gulp-less` | `third-party-compilers.md` | compile | WORKS | |
 | **Official browser output** | | | | |
@@ -18,13 +18,13 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | Server-side rendering | BR:107 | `build.ssr` and `ssrLoadModule` | WORKS | |
 | CSS Modules `.module.less` | R8:436 | class map, `&__el`, with `@expose` | WORKS | |
 | `?inline` | R8:447 | Vite build and SSR | WORKS | |
-| Hot update, the imported file itself | R8:449 `handleHotUpdate` | edit `theme.less`, `plain.less`, `card.module.less` in dev | PARTIAL | New CSS is served, but Vite does a full page reload, not a style swap |
+| Hot update, the imported file itself | R8 slice 4, `handleHotUpdate` | edit `theme.less` and `plain.less` in dev, in Chrome on Vite 5 to 8; `card.module.less` and `?inline` at the server | WORKS | The style is swapped. The page reloads when the edit changes what `set()` does, and for `.module.*` and `?inline` |
 | Hot update / watch, a file it `@import`s | same | edit `parts/tokens.less` (Vite dev), same under Rollup `watch` | WRONG | Nothing happens: no reload, no rebuild; even a page reload serves the old CSS until the entry file is edited or the server restarts. Only the entry is watched and the render cache is keyed on its text |
-| TypeScript types for `.less` imports with `@expose` | Not documented | `import { set } from './theme.less'` in `tsc`, with and without `vite/client` | MISSING | TS2307 / `TS2305: Module '"*.less"' has no exported member 'set'`. The plugins ship no ambient types |
+| TypeScript types for `.less` imports with `@expose` | `vite-plugin-jess` README | `import { set } from './theme.less'` in `tsc`, with `vite-plugin-jess/client` and `rollup-plugin-jess/client` | WORKS | One declaration serves every stylesheet, so keys are `string` |
 | Rollup build, CSS asset | rollup-plugin-jess README | build | WORKS | |
-| Rollup: two sheets with the same base name | README `cssFileName` | `a/index.less` + `b/index.less` | WRONG | Both emit `index.css`; the first one's CSS is lost, with only a Rollup overwrite warning. `cssFileName` works around it |
-| Rollup: CSS source map | `config` option | `config.output.sourceMap:true` | PARTIAL | CSS ends with `sourceMappingURL=index.css.map`, no map is emitted, and the name ignores `cssFileName` |
-| Vite `css.devSourcemap` | Not recorded | dev server | QUESTION | Map points at the non-existent `theme.less.css`, not `theme.less` |
+| Rollup: two sheets with the same base name | README `cssFileName` | `a/index.less` + `b/index.less` | WORKS | `a/index.css` and `b/index.css` |
+| Rollup: CSS source map | `config` option | `config.output.sourceMap:true` | WORKS | The `.map` is emitted beside the CSS that names it |
+| Vite `css.devSourcemap` | `vite-plugin-jess` README | dev server, Vite 5 to 8 | WORKS | Names `theme.less`, the files it imports, and a `.vue` file. Vite has no CSS maps in a build |
 | Vite aliases in `@import "@/shared.less"` | Not recorded | `resolve.alias` | QUESTION | `Import not found`. `~pkg/x.less` also fails; plain `pkg/x.less` works |
 | `styles.config`, `@plugin`, npm imports, `config` option through the Vite plugin | README Options | build | WORKS | The `config` option beats the file |
 | Errors and warnings through Vite/Rollup | R8 "Diagnostics" | undefined variable, twice-declared exposed variable | WORKS | Right file, line, column and frame; text is only "Name not found" (see Errors) |
@@ -83,8 +83,8 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | `sourceMap.outputFilename` | LO:418 | API | PARTIAL | Ignored; the real key is `sourceMapFilename` |
 | **Plugins** | | | | |
 | `@plugin` function plugins | DD:449 owner | Deno, scope, npm names, options, modern mode | WORKS | |
-| `tree.Expression` returned from an `@plugin` function | DD:449 | list of two dimensions | WRONG | Prints `[object Object],[object Object]` |
-| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | Simple ones work. `tree.Value`, `Expression`, `URL`, `Call` and `less.dimension()` are missing, so a plugin that works with `@plugin` can fail here |
+| `tree.Expression` returned from an `@plugin` function | DD:449 | list of two dimensions | WORKS | Prints `1px 2px`; a comma list and nested lists too, and a plain JavaScript array is a comma list (`packages/jess/test/less/plugin-values.test.ts`) |
+| `render({plugins:[…]})` | DD:449 | function plugin | PARTIAL | The same tree nodes, factories and conversions as `@plugin`. Still missing here: `this.context` (variables, built-in functions, `!important`) and `less.logger`. Missing in both: built-in functions read with `functionRegistry.get` during `install()`, `tree.X.prototype.type`, `Color.toHSL`. A plugin that uses one of these can fail |
 | Visitor, pre/post-processor, file-manager plugins | DD:449 owner: "Visitors: never" | real clean-css, autoprefix, npm-import, glob plugins | REMOVED | Clear message naming the replacement |
 | `@use` of `.mjs`, `.ts`, `.json` | `features/use.md` | each | WORKS | |
 | `@use` of a CommonJS file exporting functions | none | `module.exports = {tw(){}}` | QUESTION | `internal/unknown … not a supported stylesheet value` at 1:1 |

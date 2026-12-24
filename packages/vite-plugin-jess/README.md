@@ -32,12 +32,65 @@ The module's default export is the CSS. `./theme.less?inline` is that CSS as a
 string, with nothing injected. Import a stylesheet from JavaScript: a `<link>`
 to a `.less` or `.jess` file is not served in dev.
 
+## Editing in dev
+
+When you save a stylesheet, its CSS is swapped without reloading the page, and
+values given to `set()` stay. The page reloads when the edit changes what `set()`
+does: a new exposed variable, or a new starting value for one that `set()`
+calculates something from. It also reloads for a `.module.*` stylesheet.
+
+A script that already read the default export keeps the old CSS string until the
+page reloads. If you put that string on the page yourself, as in a shadow root,
+import `./theme.less?inline`: editing it reloads the page.
+
+## Vue
+
+`<style lang="less">` and `<style lang="jess">` in a `.vue` file work, with
+`scoped`, `module` and `src`. The order of `vue()` and `jess()` does not matter.
+
+The CSS of a `scoped` or `module` style is always written without nesting, as
+`collapseNesting: 'native'` writes it. This overrides your own `collapseNesting`
+setting: Vue and CSS Modules read one selector at a time, and `:deep()` in a
+nested rule would match nothing. Other styles follow your setting.
+
+Vue keeps only what is inside `:global()`, and drops the rest of the selector, the
+rules around it included. Write the whole selector in it: `:global(.dark .card)`.
+
+A component cannot import `set` from its own `<style>`. Put the `@expose` in a
+`.less` file, and import that file in `<script>`:
+
+```vue
+<script setup>
+import { set } from './theme.less';
+</script>
+```
+
+## Source maps
+
+Set Vite's `css.devSourcemap` to get CSS source maps in dev. Vite has no CSS
+source maps in a build.
+
+## TypeScript
+
+Add the plugin's types to `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "types": ["vite-plugin-jess/client"] } }
+```
+
+They include `vite/client`, and declare the default export, `set` and `vars` for
+every `.less` and `.jess` import. They are the same for every file, so TypeScript
+does not check that a stylesheet exposes a variable, or its name.
+
 ## CSS Modules
 
 A `.module.less` (or `.module.jess`) stylesheet goes through Vite's CSS
 Modules, as a `.module.css` file does: Jess evaluates it, then Vite scopes its
 class names. The default export is the class map, and Vite's `css.modules`
 options apply.
+
+Its CSS is written without nesting, whatever `collapseNesting` says, because CSS
+Modules can't read `:global { … }` inside a nested rule.
 
 A stylesheet that also exposes variables has named exports `vars` and `set`, so
 a class named `.vars` or `.set` is read from the default export.

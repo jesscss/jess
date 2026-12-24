@@ -2477,8 +2477,9 @@ tree barrel is now gated on `packages/core`, not on `packages/fns`.
 A Less `@plugin` function or a script `@use` export runs in the same realm as
 the compiler: a sandboxed compile runs whole in Deno (ledger A19), so no
 cross-process transport is left, and the tagged-JSON hop is gone.
-`packages/jess-plugin-js/src/plugin-values.ts` converts the compiler's values
-into the legacy Less facade's `less.tree` classes (`Dimension`, `Color`,
+`packages/syntax/less/jess-plugin-less-compat/src/values.ts` converts the
+compiler's values, for a `@plugin` file and for a plugin passed as an object, into
+the legacy Less facade's (`less-tree.ts`) `less.tree` classes (`Dimension`, `Color`,
 `Quoted`, `Keyword`, `Anonymous`, `Value`, `Expression`, and a map as a
 `Mixin` of `Declaration`s) and a result back, once each way.
 

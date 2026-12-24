@@ -2,7 +2,7 @@
   "reviewVersion": 2,
   "id": "jess-function-bindings",
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
-  "contractDigest": "2a8591203d02aef0f64011a7556b819a53a66310cd36bdbd527fe0c6b8ff4813",
+  "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
     "owner": "f144f6df561893df09e3e2b2b62a95d5067dd350400866c93b59682297ae3290",
     "compiler-convert": "7a8552e0397e1417bc3bf328a884135b458225958aea3ff81aa4478d36fadf2b",
@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "import targets named by a variable, and if() over an exposed variable, are values; how functions are bound and called is unchanged"
+  "rationale": "import targets named by a variable are values, merged with the shared Less plugin tree; how .jess functions are bound and called is unchanged"
 }
