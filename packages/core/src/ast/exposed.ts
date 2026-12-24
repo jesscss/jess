@@ -95,10 +95,10 @@ type Rewrite = (part: ValueGroup) => ValueGroup;
 /** One render's exposed variables. */
 export interface ExposedState<F> extends ExposedDeclarations<F> {
   /** By value, how it was made, for each that depends on an exposed variable. */
-  readonly made: WeakMap<object, Made>;
+  readonly made: Map<object, Made>;
 
   /** The `var()`s and forms {@link css} wrote, which math reads as what the compile knows. */
-  readonly forms: WeakSet<object>;
+  readonly forms: Set<object>;
 
   /** The at-rule being written whose descriptors take no `var()` ({@link inAtRuleBody}). */
   descriptorsOf: string | undefined;
@@ -125,7 +125,19 @@ const itemsOf = (v: ValueGroup): readonly ValueGroup[] =>
 
 /** Whether an exposed variable is in `v`. */
 export const depends = (x: ExposedState<unknown>, v: EvalValue): boolean =>
-  x.runtime !== undefined && typeof v !== 'string' && (x.made.has(v) || itemsOf(v).some(item => depends(x, item)));
+  x.runtime !== undefined && typeof v !== 'string' && (x.made.has(v) || (isValueGroupArray(v)
+    ? anyDepends(x, v)
+    : v.type === 'List' ? depends(x, v.value) : v.type === 'Collection' && anyDepends(x, itemsOf(v))));
+
+/** {@link depends} of any, asked of every value a stylesheet that exposes one makes, so it allocates nothing. */
+function anyDepends(x: ExposedState<unknown>, values: readonly EvalValue[]): boolean {
+  for (const value of values) {
+    if (depends(x, value)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** What `v` was made from: its own step, or its items when it is a list. */
 export const madeFrom = (x: ExposedState<unknown>, v: EvalValue): readonly EvalValue[] =>
@@ -143,7 +155,7 @@ export function combine<F, P extends EvalValue, V extends EvalValue>(e: ExposedL
   }
   return combineAll(parts, (known): MaybePromise<V | ValueGroup> => {
     const made = make(known);
-    if (!known.some(part => depends(x, part))) {
+    if (!anyDepends(x, known)) {
       return made;
     }
 
