@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import nodeResolve from '@rollup/plugin-node-resolve';
 import { Compiler } from 'jess';
 import * as rollup from 'rollup';
@@ -13,20 +14,30 @@ export type Runtime = { vars: (values: Values) => Values; set: (values: Values, 
 export const isRuntime = (module: unknown): module is Runtime =>
   typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function' && 'set' in module && typeof module.set === 'function';
 
+/** The author's functions tests call as `@own`, from beside a stylesheet in this folder. */
+export const OWN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'own.js');
+
+const compiler = new Compiler();
+
 export const compiled = async (source: string, language: string): Promise<string> => {
-  const { css, errors } = await new Compiler().renderToResult({ filePath: `theme.${language}`, source, language });
+  const { css, errors } = await compiler.renderToResult({ filePath: path.join(path.dirname(OWN), `theme.${language}`), source, language });
   if (errors[0] !== undefined) {
     throw errors[0];
   }
   return css;
 };
 
-/** The bundled page module of a stylesheet, its CSS, its code and the modules bundled in it. */
-export async function page(source: string, language = 'less'): Promise<Runtime & { css: string; code: string; modules: readonly string[] }> {
+/** The bundled page module of a stylesheet, beside `files` and `own.js`, its CSS, its code and the modules bundled in it. */
+export async function page(source: string, language = 'less', files: readonly (readonly [string, string])[] = []): Promise<Runtime & { css: string; code: string; modules: readonly string[] }> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
   try {
     const input = path.join(directory, `theme.${language}`);
     fs.writeFileSync(input, source);
+    fs.copyFileSync(OWN, path.join(directory, 'own.js'));
+    for (const [name, text] of files) {
+      fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
+      fs.writeFileSync(path.join(directory, name), text);
+    }
     const bundle = await rollup.rollup({ input, plugins: [nodeResolve(), jess()] });
     const { output } = await bundle.generate({ format: 'es' });
     const css = output.find(item => item.type === 'asset');

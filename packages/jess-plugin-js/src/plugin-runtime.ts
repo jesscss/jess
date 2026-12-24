@@ -2,6 +2,7 @@
 import * as fs from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { mapMaybe } from '@jesscss/awaitable-pipe';
 import {
   callLessFunction,
   checkedResult,
@@ -323,15 +324,15 @@ export const invokeLessPluginFunction = async (modulePath: string, functionName:
   return { value: checkedResult(`Less @plugin function "${functionName}"`, () => toResultData(raw)), logs, important };
 };
 
-export const invokeExport = async (modulePath, exportName, args) => {
-  const mod = await importScript(modulePath);
-  const target = mod?.[exportName];
-  if (typeof target !== 'function') {
-    throw new Error(`Export "${exportName}" is not callable.`);
-  }
-  const raw = await target(...args.map(arg => toNativeLessValue(arg)));
-  return checkedResult(`"${exportName}"`, () => fromExportResult(raw));
-};
+/** Calls a loaded module's function, as a page does (`@jesscss/plugin-less-compat/page`): a promise only when it returns one. */
+export const invokeExport = (modulePath, exportName, args) =>
+  mapMaybe(moduleCache.get(modulePath)?.mod ?? importScript(modulePath), (mod) => {
+    const target = mod?.[exportName];
+    if (typeof target !== 'function') {
+      throw new Error(`Export "${exportName}" is not callable.`);
+    }
+    return mapMaybe(target(...args.map(arg => toNativeLessValue(arg))), raw => checkedResult(`"${exportName}"`, () => fromExportResult(raw)));
+  });
 
 export const computeResponse = async (req) => {
   try {

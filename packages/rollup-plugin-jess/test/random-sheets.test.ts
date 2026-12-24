@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Compiler } from 'jess';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { moduleCode } from '../src/index.js';
-import { compiled, computed, exposing, isRuntime, pageElements, plain, resolved, type Runtime, type Values } from './page.js';
+import { computed, exposing, isRuntime, pageElements, plain, resolved, type Runtime, type Values } from './page.js';
 import { sheet } from './random-sheets.js';
 
 /*
@@ -14,7 +14,23 @@ import { sheet } from './random-sheets.js';
 const SHEETS = Number(process.env['SHEETS'] ?? 60);
 const FROM = Number(process.env['FROM'] ?? 1);
 const OUT = process.env['OUT'];
+
+/** One sheet in this many calls an author's own functions: each of its compiles runs in Deno. */
+const OWN = Number(process.env['OWN'] ?? 4);
 const CACHE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../node_modules/.cache/random-sheets');
+
+/** One compiler, and so one Deno process, for every sheet; `own.js` is beside this file. */
+const compiler = new Compiler();
+const FILE = fileURLToPath(new URL('./theme.less', import.meta.url));
+const cssOf = async (source: string): Promise<string> => {
+  const { css, errors } = await compiler.renderToResult({ filePath: FILE, source, language: 'less' });
+  if (errors[0] !== undefined) {
+    throw errors[0];
+  }
+  return css;
+};
+
+afterAll(() => compiler.dispose());
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,8 +56,10 @@ it('a page holds what a compile of the same values writes', async () => {
   const found: object[] = [];
   fs.mkdirSync(CACHE, { recursive: true });
   for (let seed = FROM; seed < FROM + SHEETS; seed++) {
-    const { values, body, steps } = sheet(seed);
-    const fresh = (now: Values): Promise<string> => compiled(plain({ ...values, ...now }, body), 'less');
+    const own = seed % OWN === 0;
+    const { values, body: rules, steps } = sheet(seed, own);
+    const body = own ? `@use "./own.js";\n${rules}` : rules;
+    const fresh = (now: Values): Promise<string> => cssOf(plain({ ...values, ...now }, body));
     let known: string;
     try {
       known = await fresh({});
@@ -49,7 +67,7 @@ it('a page holds what a compile of the same values writes', async () => {
       counts.invalid++;
       continue;
     }
-    const { css, runtime, errors } = await new Compiler().renderToResult({ filePath: 'theme.less', source: exposing(values, body), language: 'less' });
+    const { css, runtime, errors } = await compiler.renderToResult({ filePath: FILE, source: exposing(values, body), language: 'less' });
     if (errors[0] !== undefined || runtime === undefined) {
       const error = errors[0];
       const reason = `${error?.code ?? ''} ${(error?.reason ?? 'no runtime').replace(/[@$]\w+/g, '@x').replace(/`[^`]*`/g, '`…`')}`;

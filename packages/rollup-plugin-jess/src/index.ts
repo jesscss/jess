@@ -1,3 +1,4 @@
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConfigOptions } from 'jess';
@@ -45,6 +46,10 @@ export type JessRollupPluginOptions = {
 /** What a stylesheet's import asks for when it wants the CSS as a string: Vite's CSS plugin reads it off the CSS id. */
 const INLINE = '?inline';
 
+/** Whether a module only Node or Deno has is one a bundler option puts a browser module in place of. */
+const isBundled = (resolved: { readonly id: string; readonly external: boolean | 'absolute' } | null): boolean =>
+  resolved !== null && resolved.external === false && !isBuiltin(resolved.id) && !resolved.id.includes('browser-external');
+
 /** Where the runtime's own imports (`@jesscss/patch-css`, `@jesscss/fns/…`) resolve from: this package, which depends on them. */
 const ANCHOR = fileURLToPath(import.meta.url);
 
@@ -60,6 +65,9 @@ const ANCHOR = fileURLToPath(import.meta.url);
 export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule>(context: HotUpdate<M>): Promise<M[]> } {
   const styles = new Stylesheets(options.config);
   const vue = new VueStyles(styles);
+
+  /** By file, the stylesheet a page runs a script's function for: each script, and what it imports. */
+  const scripts = new Map<string, string>();
 
   /** Each stylesheet's module under Vite as last served, without its CSS. */
   const served = new Map<string, string>();
@@ -82,7 +90,19 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       });
     },
 
-    async resolveId(source, importer) {
+    async resolveId(source, importer, options) {
+      const caller = importer === undefined ? undefined : scripts.get(importer);
+      if (caller !== undefined) {
+        const resolved = await this.resolve(source, importer, { skipSelf: true });
+        const server = 'ssr' in options && options.ssr === true;
+        if (!server && (isBuiltin(source) || /^(?:npm|jsr):/.test(source)) && !isBundled(resolved)) {
+          this.error({ id: importer, message: `\`${importer}\` imports \`${source}\`, which a browser cannot run. \`${caller}\` calls a function of it with an exposed variable, so the page runs it too.` });
+        }
+        if (resolved !== null && !resolved.external) {
+          scripts.set(resolved.id, caller);
+        }
+        return resolved;
+      }
       const sheet = styles.requested(source);
       if (sheet !== undefined) {
         return sheet;
@@ -91,7 +111,12 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         return vue.resolve(this, source, importer);
       }
       if (importer?.startsWith(MODULE)) {
-        return (await this.resolve(source, importer.slice(MODULE.length, -'.js'.length), { skipSelf: true })) ?? this.resolve(source, ANCHOR, { skipSelf: true });
+        const from = importer.slice(MODULE.length, -'.js'.length);
+        const resolved = (await this.resolve(source, from, { skipSelf: true })) ?? await this.resolve(source, ANCHOR, { skipSelf: true });
+        if (resolved !== null && path.isAbsolute(source)) {
+          scripts.set(resolved.id, from);
+        }
+        return resolved;
       }
       const inline = styles.viteRoot !== undefined && source.endsWith(INLINE);
       const request = inline ? source.slice(0, -INLINE.length) : source;

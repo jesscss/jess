@@ -3,14 +3,14 @@ import { hashKey } from '../hash-key.js';
 import { HEX } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
-import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type Made } from './exposed.js';
+import { parseHex } from './literal-tag.js';
+import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type ExposedState, type Made } from './exposed.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
-import type { BodyOrigin, Fn, ParamSpec } from './functions/types.js';
-import type { FnOrigin } from './module-values.js';
+import type { BodyOrigin, Fn, FnOrigin, ParamSpec, ScriptCaller } from './functions/types.js';
 import type { ValueSlot } from './nodes.js';
 import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
 import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
-import { emitValue, isValueGroupArray, type Color, type EvalValue, type ValueGroup } from './value-eval.js';
+import { emitValue, isValueGroupArray, type Any, type Color, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
 import { makeQuoted, withFields } from './value-factory.js';
 
 /**
@@ -18,9 +18,10 @@ import { makeQuoted, withFields } from './value-factory.js';
  * arguments. `body` is set when each argument's kind is proven at build time,
  * one colour for each parameter that takes only a colour, so a page whose reader
  * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
- * It is `any` when each parameter takes any value, so any page may.
+ * It is `any` when each parameter takes any value, so any page may. `kinds`: of
+ * a script's function, what its arguments may be ({@link kindsOf}).
  */
-export type ExportRecipe = ExportLeaf | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf | ExportText;
+export type ExportRecipe = ExportLeaf | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody; readonly kinds?: readonly string[] } | ExportIf | ExportText;
 
 interface ExportLeaf {
   readonly export: string;
@@ -31,10 +32,11 @@ type ExportBody = BodyOrigin & { readonly any?: true };
 /** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
 export type ExportArg = ExportRecipe | ExportColor | string;
 
-/** Text built from exports, its parts in order, in `quote` when it is a string: a recipe's own text, or, for `unquote`, the content of what may be a string. */
+/** Text built from exports, its parts in order, in `quote` when it is a string, or, `escaped`, one written without it (`~"…"`): a recipe's own text, or, for `unquote`, the content of what may be a string. */
 export interface ExportText {
   readonly join: readonly TextPart[];
   readonly quote?: string;
+  readonly escaped?: string;
 }
 
 export type TextPart = string | ExportRecipe | { readonly unquote: ExportRecipe };
@@ -178,14 +180,25 @@ function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: 
 
 /** A colour no author wrote so, whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
 const computedColor = (v: ValueGroup): ExportColor | undefined =>
-  isValueGroupArray(v) || v.type !== 'Color' || (v.src !== undefined && (v.format === HEX || isColorCall(v.src)))
+  isValueGroupArray(v) || v.type !== 'Color' || (v.src !== undefined && (v.format === HEX ? isSpelled(v, v.src) : isColorCall(v.src)))
     ? undefined
     : { color: v.bytes, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
+
+/** Whether a hex or a name says a colour's channels: a script's function may return one it was given with others. */
+function isSpelled({ rgb, alpha }: Color, src: string): boolean {
+  const spelled = src.startsWith('#') ? parseHex(src) : namedColor(src);
+  return isColorCall(src) || (spelled !== undefined && spelled.alpha === alpha && spelled.rgb.every((channel, i) => channel === rgb[i]));
+}
 
 /** A value the page does not read back from its text: unquoted text, a computed colour. */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : computedColor(value);
+  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes], ...unquotedFrom(value) } : computedColor(value);
+}
+
+/** The quote unquoted text was written in (`~"…"`), which a script's function reads. */
+function unquotedFrom({ escapedQuote }: Any): Pick<ExportText, 'escaped'> {
+  return escapedQuote === '' ? {} : { escaped: escapedQuote };
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */
@@ -218,13 +231,19 @@ function recipeOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: 
 
 function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made, fn: Fn, notes: Notes): ExportRecipe {
   const { origin, bodyExport: body } = fn;
-  if (origin === undefined || pending) {
+  if (pending) {
+    refuse(e, v, 'as the input of an async function, which a page cannot wait for');
+  }
+  if (origin === undefined) {
     refuse(e, v, 'as the input of a function the runtime cannot run');
   }
+  const { caller } = origin;
   const rest = fn.params.find(param => param.rest === true);
   const args = parts.map((part, index): ExportArg => {
     const param = fn.params[index] ?? rest;
-    const color = takesColor(param);
+
+    /* A script's function reads a colour name as a colour, whatever its parameter. */
+    const color = caller !== undefined || takesColor(param);
     if (color) {
       markColors(e, part, notes);
     }
@@ -232,10 +251,40 @@ function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made
     notes.indirect ||= !takesOnlyColor(param) && passesExport(arg);
     return arg;
   });
+  if (caller !== undefined) {
+    const kinds = new Set(parts.flatMap(part => kindsOf(e.s.exports, part, caller)));
+    return { fn: origin, args, kinds: Object.keys(caller.kinds).filter(kind => kinds.has(kind)) };
+  }
   return body !== undefined && args.length === fn.params.length && fn.params.every(takesAny)
     ? { fn: origin, args, body: { ...body, any: true } }
     : body !== undefined && provesColors(fn.params, args) ? { fn: origin, args, body } : { fn: origin, args };
 }
+
+/**
+ * The kinds of value `v` may be in a page: a literal's own, a variable's as the
+ * stylesheet gives it, each branch's of an `if()`, a function's own and those it
+ * is given, and any for a script's.
+ */
+function kindsOf(x: ExposedState<unknown>, v: EvalValue, caller: ScriptCaller): readonly string[] {
+  const value = lone(grouped(v));
+  const { how, parts = [] } = x.made.get(value) ?? {};
+  const kindsIn = (items: readonly EvalValue[]): readonly string[] => items.flatMap(item => kindsOf(x, item, caller));
+  if (isFn(how) && how.origin?.caller !== undefined) {
+    return Object.keys(caller.kinds);
+  }
+  if (isChoice(how)) {
+    return kindsIn(parts.slice(how.slots.length));
+  }
+
+  /* Unquoted text (`~"dark"`) given again from a script is a word. */
+  const given = isRead(how) && !isValueGroupArray(value) && value.type === 'Any' ? ['Keyword'] : [];
+  return [...given, ...kindsIn(parts), ...isValueGroupArray(value) ? ['Group', ...kindsIn(value)] : value.type === 'List' ? ['List', ...kindsIn(value.value)] : [kindOf(value, caller)]];
+}
+
+const kindOf = (value: Value, { kinds }: ScriptCaller): string =>
+  value.type === 'Bool' || value.type === 'Arithmetic' || value.type === 'FunctionCall'
+    ? 'Keyword'
+    : value.type === 'Keyword' && namedColor(value.text) !== undefined ? 'Color' : value.type in kinds ? value.type : 'Text';
 
 /** Each exposed variable that reaches a colour parameter through `v` and whose value holds a colour is a colour one (R8-13; owner, 2026-11-13). */
 function markColors(e: ExposedLane<unknown>, v: EvalValue, notes: Notes): void {
@@ -399,7 +448,7 @@ function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how }: M
   const [only] = join;
   return quoted !== undefined
     ? { join, quote: quoted.quote }
-    : join.length === 1 && typeof only === 'object' && !('unquote' in only) ? only : { join };
+    : join.length === 1 && typeof only === 'object' && !('unquote' in only) ? only : { join, ...!isValueGroupArray(v) && v.type === 'Any' ? unquotedFrom(v) : {} };
 }
 
 /** Whether a URL option changes an address, a relative one say, which a page cannot know of the one it is given. */

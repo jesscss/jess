@@ -154,10 +154,15 @@ class Writer {
   /** Whether a call gives one node, whose text is its `bytes`, so a page whose values all are bundles no value writer. */
   private readonly bytes = (recipe: ExportCall): boolean => this.bodyOf(recipe)?.bytes === true;
 
-  private readonly call = (recipe: ExportCall): string => {
+  private readonly call = (recipe: ExportCall, result: 'value' | 'text' = 'value'): string => {
     const body = this.bodyOf(recipe);
     const args = recipe.args.map(this.value).join(', ');
-    return body === undefined ? `${this.use('call')}(${this.local(recipe.fn.module, recipe.fn.name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
+    const { fn: { caller, module, name }, kinds = [] } = recipe;
+    if (caller !== undefined) {
+      const used = kinds.map(kind => `${kind}: ${this.local(caller.module, caller.kinds[kind]!)}`).join(', ');
+      return `${this.local(caller.module, caller[result])}(${this.local(module, name)}, [${args}], { ${used} })`;
+    }
+    return body === undefined ? `${this.use('call')}(${this.local(module, name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
   };
 
   private readonly color = ({ color, rgb, alpha, format, hsl }: ExportColor): string =>
@@ -177,7 +182,7 @@ class Writer {
             ? this.branches(recipe, this.css)
             : 'color' in recipe
               ? JSON.stringify(recipe.color)
-              : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
+              : recipe.fn.caller !== undefined ? this.call(recipe, 'text') : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
 
   /** A recipe as text built from it writes it: a string's content. */
   private readonly content = (recipe: ExportArg): string => {
@@ -206,8 +211,8 @@ class Writer {
     `(${recipe.if.map(([test, arg]) => test === null ? write(arg) : `${this.decided(test)} ? ${write(arg)} : `).join('')})`;
 
   /** Text as a value: a string, or unquoted text, which is no literal it may spell. */
-  private readonly textValue = ({ join, quote }: ExportText): string =>
-    quote === undefined ? `({ type: 'Any', bytes: ${this.joined({ join })}, escapedQuote: '', groups: 0 })` : `${this.use('quotedText')}(${this.joined({ join })}, ${JSON.stringify(quote)})`;
+  private readonly textValue = ({ join, quote, escaped = '' }: ExportText): string =>
+    quote === undefined ? `({ type: 'Any', bytes: ${this.joined({ join })}, escapedQuote: ${JSON.stringify(escaped)}, groups: 0 })` : `${this.use('quotedText')}(${this.joined({ join })}, ${JSON.stringify(quote)})`;
 
   /** A value a call takes. */
   private readonly value = (arg: ExportArg): string =>

@@ -4,7 +4,8 @@ import {
   AbstractPlugin,
   recordPluginModule
 } from '@jesscss/core';
-import { lessPluginRefusal } from '@jesscss/plugin-less-compat';
+import { isThenable } from '@jesscss/awaitable-pipe';
+import { lessPluginRefusal, SCRIPT_CALLER } from '@jesscss/plugin-less-compat';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,7 +30,7 @@ import {
 /** The script runtime (`plugin-runtime.ts`), loaded only inside the compile engine. */
 type InProcessRuntime = {
   loadModule(modulePath: string): Promise<Array<{ name: string; kind: 'function' | 'value'; value?: unknown }>>;
-  invokeExport(modulePath: string, exportName: string, args: readonly unknown[]): Promise<unknown>;
+  invokeExport(modulePath: string, exportName: string, args: readonly unknown[]): unknown;
   loadLessPlugin(modulePath: string, options: string | null): Promise<string[]>;
   invokeLessPluginFunction(
     modulePath: string,
@@ -857,17 +858,21 @@ export class JsPlugin extends AbstractPlugin {
   private async importInProcess(modulePath: string): Promise<Record<string, unknown>> {
     const runtime = await this.runtime();
     const moduleObject: Record<string, unknown> = {};
-    for (const item of await runtime.loadModule(modulePath)) {
-      moduleObject[item.name] = item.kind === 'function'
-        ? async (...args: unknown[]) => {
-          try {
-            return await runtime.invokeExport(modulePath, item.name, args);
-          } catch (err) {
-            const fields = thrownFields(err);
-            throw lessPluginRefusal(path.basename(modulePath), err, item.name) ?? new Error(fields.error);
-          }
+    for (const { name, kind, value } of await runtime.loadModule(modulePath)) {
+      const failed = (err: unknown): never => {
+        throw lessPluginRefusal(path.basename(modulePath), err, name) ?? new Error(thrownFields(err).error);
+      };
+      const call = (...args: unknown[]): unknown => {
+        try {
+          const result = runtime.invokeExport(modulePath, name, args);
+          return isThenable(result) ? result.catch(failed) : result;
+        } catch (err) {
+          return failed(err);
         }
-        : item.value;
+      };
+
+      /* A page imports the file the compile loaded, and calls it as the compile does. */
+      moduleObject[name] = kind === 'function' ? Object.assign(call, { origin: { module: modulePath, name, caller: SCRIPT_CALLER } }) : value;
     }
     return moduleObject;
   }

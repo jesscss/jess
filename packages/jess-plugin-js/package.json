@@ -34,6 +34,7 @@
     "test": "vitest --run --passWithNoTests"
   },
   "dependencies": {
+    "@jesscss/awaitable-pipe": "workspace:*",
     "@jesscss/core": "workspace:*",
     "@jesscss/fns": "workspace:*",
     "@jesscss/plugin-less-compat": "workspace:*",

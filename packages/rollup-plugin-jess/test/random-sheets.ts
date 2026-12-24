@@ -28,7 +28,8 @@ function randomOf(seed: number): () => number {
 
 const KINDS: readonly Kind[] = ['color', 'length', 'percent', 'number', 'word', 'text'];
 
-export function sheet(seed: number): Sheet {
+/** `own`: calls the functions of `own.js` too, as `@own`. */
+export function sheet(seed: number, own = false): Sheet {
   const random = randomOf(seed);
   const below = (n: number): number => Math.floor(random() * n);
   const pick = <T>(from: readonly T[]): T => from[below(from.length)]!;
@@ -53,7 +54,9 @@ export function sheet(seed: number): Sheet {
   const any = (depth: number): string => value(pick(KINDS), depth);
 
   const compared = (depth: number): string => {
-    switch (below(10)) {
+    switch (below(own ? 12 : 10)) {
+      case 10: return `(@own.isBig(${value('length', depth)}))`;
+      case 11: return `(@own.kind(${any(depth)}) = Dimension)`;
       case 0: return `(${value('number', depth)} > ${value('number', 0)})`;
       case 1: return `(${value('length', depth)} >= ${value('length', 0)})`;
       case 2: return `(${read('word')} = ${literal('word')})`;
@@ -64,6 +67,20 @@ export function sheet(seed: number): Sheet {
       case 7: return `(${compared(0)} and ${compared(0)})`;
       case 8: return `(${compared(0)} or ${compared(0)})`;
       default: return `(not ${compared(0)})`;
+    }
+  };
+
+  /** A call of an author's own function (`own.js`) whose result is of `kind`. */
+  const ownCall = (kind: Kind, depth: number): string => {
+    const of = (of: Kind): string => value(of, depth);
+    const same = (): string => pick([`@own.same(${of(kind)})`, `@own.item(${of(kind)} ${any(depth)}, 0)`]);
+    switch (kind) {
+      case 'color': return pick([() => `@own.inverted(${of('color')})`, () => `@own.hex(${of('color')})`, same])();
+      case 'length': return pick([() => `@own.double(${of('length')})`, () => `@own.scale(${of('length')}, ${of('number')})`, () => `@own.larger(${of('length')}, ${of('length')})`, same])();
+      case 'percent': return pick([() => `@own.double(${of('percent')})`, same])();
+      case 'number': return pick([() => `@own.halved(${any(depth)})`, () => `@own.red(${of('color')})`, () => `@own.count(${any(depth)} ${any(depth)})`, same])();
+      case 'word': return pick([() => `@own.kind(${any(depth)})`, () => `@own.word(${of('word')})`, () => `@own.isBig(${of('number')})`, same])();
+      case 'text': return pick([() => `@own.shout(${of('text')})`, same])();
     }
   };
 
@@ -80,6 +97,9 @@ export function sheet(seed: number): Sheet {
       return `@less.extract(${value(kind, inner)} ${any(inner)}, 1)`;
     }
     const of = (of: Kind): string => value(of, inner);
+    if (own && random() < 0.4) {
+      return ownCall(kind, inner);
+    }
     switch (kind) {
       case 'color': return pick([
         () => `@less.${pick(['darken', 'lighten', 'saturate', 'desaturate', 'fade', 'tint', 'shade'])}(${of('color')}, ${of('percent')})`,

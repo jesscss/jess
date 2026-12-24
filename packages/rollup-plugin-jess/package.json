@@ -42,6 +42,7 @@
   "dependencies": {
     "@jesscss/fns": "workspace:*",
     "@jesscss/patch-css": "workspace:*",
+    "@jesscss/plugin-less-compat": "workspace:*",
     "jess": "workspace:*"
   },
   "peerDependencies": {

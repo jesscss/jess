@@ -150,7 +150,7 @@ export function report(context: PluginContext, file: string, { errors: [error], 
 
 export function log(diagnostic: Diagnostic, file: string): RollupLog {
   return {
-    message: diagnostic.message,
+    message: diagnostic.reason && diagnostic.reason !== diagnostic.message ? `${diagnostic.message}. ${diagnostic.reason}` : diagnostic.message,
     id: file,
     ...(diagnostic.line > 0 ? { loc: { file: diagnostic.filePath ?? file, line: diagnostic.line, column: diagnostic.column } } : {})
   };

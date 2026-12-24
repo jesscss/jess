@@ -38,7 +38,8 @@ export type {
   PluginDetachedDeclaration
 } from './ast/value-eval.js';
 
-export { DEFAULT_MODES, emitValue, isValueGroup, isValueGroupArray } from './ast/value-eval.js';
+export { DEFAULT_MODES, emitValue, isValueGroup, isValueGroupArray, sepGlue } from './ast/value-eval.js';
+export { moduleFunctionResult } from './ast/module-result.js';
 
 // --- value constructors + accessors ---
 export {
