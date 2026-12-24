@@ -255,7 +255,7 @@ describe('Less modern mode (P36)', () => {
       ['if() inside a condition', '@w: 5px; a { b: $if((@w > $if((true), 1px, 2px)), y, n); c: $if(not $if(true, true, false), y, n); d: $boolean($if((true), 2, 3) > 1); }', 'a {\n  b: y;\n  c: n;\n  d: true;\n}\n'],
       ['a call as a query feature', '@bp: $unit(5, px); @media (min-width: $unit(5, px)) and (width > $unit(6, px)) { a { b: c; } } @container (min-width: @bp) { a { b: c; } }', '@media (min-width: 5px) and (width > 6px) {\n  a {\n    b: c;\n  }\n}\n@container (min-width: 5px) {\n  a {\n    b: c;\n  }\n}\n'],
       ['a query in a called ruleset', '@d: { @media (min-width: $unit(5, px)) { b: c; } } a { @d(); }', 'a {\n  @media (min-width: 5px) {\n    b: c;\n  }\n}\n'],
-      ['words in a condition', '@a: 2; @t: true; a { b: $if((@a > 1) and (@t), y, n); c: $if(not (@a = 2), y, n); d: $if(@a > 1 and @a < 2, y, n); e: $if((@a = 1) or (@t) and not (@a = 3), y, n); f: $boolean(@t and @a = 2); g: $if((@t) and(@a = 3), y, n); h: $if(not(@a = 3) and (@t), y, n); }', 'a {\n  b: y;\n  c: n;\n  d: n;\n  e: y;\n  f: true;\n  g: n;\n  h: y;\n}\n'],
+      ['words in a condition', '@a: 2; @t: true; a { b: $if((@a > 1) and (@t), y, n); c: $if(not (@a = 2), y, n); d: $if(@a > 1 and @a < 2, y, n); e: $if((@a = 1) or (@t) and not (@a = 3), y, n); f: $boolean(@t and @a = 2); h: $if(not(@a = 3) and (@t), y, n); }', 'a {\n  b: y;\n  c: n;\n  d: n;\n  e: y;\n  f: true;\n  h: y;\n}\n'],
       ['nested calls', 'a { b: $darken($if($boolean(2 > 1), red, blue), 10%); }', 'a {\n  b: #cc0000;\n}\n'],
       ['a call as an operand', 'a { b: ($if((true), 2px, 3px) * 2); }', 'a {\n  b: 4px;\n}\n'],
       ['each() at the root', '$each(1 2, { .a-@{value} { v: @value @key @index; } });', '.a-1 {\n  v: 1 1 1;\n}\n.a-2 {\n  v: 2 2 2;\n}\n'],
@@ -311,9 +311,48 @@ describe('Less modern mode (P36)', () => {
       });
     });
 
+    describe.each([
+      ['at the root', (body: string) => body],
+      ['in a rule', (body: string) => `a { ${body} }`],
+      ['in a mixin body', (body: string) => `.mixin() { ${body} } .mixin();`]
+    ])('a missing `;` %s', (_where, place) => {
+      it.each([
+        ['@list, { .n { v: @value; } }', '.q { c: d; }'],
+        ['1 2, { .n { v: @value; } }', '.q { c: d; }'],
+        ['@map, { .n { v: @value; } }', '.q { c: d; }'],
+        ['@list, { .x-@{value} { a: b } }', '.q { c: d; }'],
+        ['@list, #(@v, @k) { .n-@{v} { a: @k } }', '.q { c: d; }'],
+        ['1 2, { b+: @value }', 'c: @c;'],
+        ['@list, { b+: @value }', 'c: calc(@c + 1px) @c;'],
+        ['@list, { b+: @value }', '.q(@c);'],
+        ['@list, { b+: @value }', '.q when (@c = 1) { c: d }']
+      ])('after @less.each(%s) and before %s names the call', async (args, next) => {
+        const source = `@use "#less"; @list: 1 2; @map: { k: v }; @c: 1; .q(@x) { y: z }\n${place(`@less.each(${args})\n${next}`)}`;
+        await expect(less(source)).rejects.toMatchObject({
+          code: 'eval/invalid-function', line: 2, column: place('^').indexOf('^') + 1,
+          reason: '"less.each" could not be evaluated: expected `each(list, { … });`'
+        });
+      });
+    });
+
+    it('leaves a bare variable after any other call head the error it was', async () => {
+      for (const statement of ['@foo.bar(@c) .q { c: d }', '@foo.bar(1) .q @c { c: d }', '@foo.bar(1) { @less.each(1 2, {}); } @foo (1) c: @c;', '@foo (1) c @c { @foo (@c) d { e: f } }', '@foo (@c) .q { c: d }']) {
+        await expect(less(`@use "#less"; @c: 1; @foo: { x: y };\n${statement}`)).rejects.toMatchObject({
+          code: 'parse/unsupported-bare-variable-interpolation', line: 2, column: statement.indexOf('@c') + 1
+        });
+      }
+    });
+
+    it('is no at-rule where a variable hides the module', async () => {
+      for (const source of ['a { @less: { x: y }; @less.each(@list, { b: c }) .q { c: d } }', '.m(@less) { @less.each(@list, { b: c }) .q { c: d } } .m({});']) {
+        await expect(less(`@use "#less"; @list: 1 2;\n${source}`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+      }
+    });
+
     it('is an at-rule, as before, where the name is no module', async () => {
       await expect(less('@use "#less";\nx { @foo.each(a) { b: c } }\n@foo.if(a > b) { x { y: z } }\n@foo.each(a) b { x: y }'))
         .resolves.toBe('x {\n  @foo .each(a) {\n    b: c;\n  }\n}\n@foo .if(a > b) {\n  x {\n    y: z;\n  }\n}\n@foo .each(a) b {\n  x: y;\n}\n');
+      await expect(less('@foo.bar(a) /* b */ c;')).resolves.toBe('@foo .bar(a) c;\n');
     });
 
     it.each([

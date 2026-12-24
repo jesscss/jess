@@ -123,7 +123,7 @@ describe('a special form called as a member', () => {
   it.each([
     '(@a > 1)', '@a > 1', '(@a = 2) and (@b = 1)', '(@a) or (@b)', 'not (@a = 2)', 'not @a', '(iscolor(@a))', 'true', '@a and @b',
     '((@a) and (@b))', '(@a = 1) and not (@b)', '@a > 1 and @b < 2', '@a or @b and @c', 'not (@a) > 2', '(@a) = 2 and (@b)', '1 2 and @b', '@l = 1 2 and @b',
-    '(@a = 1) and(@b = 2)', '@a /* c */ and @b', '@a + 1 > 2 and @b', '@a < 1 < 2 and @b'
+    '@a /* c */ and @b', '@a + 1 > 2 and @b', '@a < 1 < 2 and @b'
   ])('reads the condition %s as the bare if() does', (written) => {
     expect(guardOf(`@less.if(${written}, 1, 2)`)).toEqual(guardOf(`if(${written}, 1, 2)`));
   });
@@ -131,6 +131,12 @@ describe('a special form called as a member', () => {
   it.each(['not @a > 1', '@a AND @b', '@a and', '@a = = 1'])('stays a reference with the condition %s, which the bare form rejects', (written) => {
     expect(first(`a { b: @less.if(${written}, 1, 2); }`)).toMatchObject({ value: { type: 'Reference' } });
     expect(() => parse(`a { b: if(${written}, 1, 2); }`)).toThrow();
+  });
+
+  it('stays a reference where a glued word reads as a call', () => {
+    for (const written of ['(@a = 1) and(@b = 2)', '@a and(@b)', '@a or(@b) and @c']) {
+      expect(first(`a { b: @less.if(${written}, 1, 2); }`)).toMatchObject({ value: { type: 'Reference' } });
+    }
   });
 
   it('reads a nested statement once', () => {

@@ -90,7 +90,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
+  readonly document: LessDocumentFacts & Required<Pick<LessDocumentFacts, 'bareVariables' | 'forgivenSelectorItems'>>;
 }
 
 /*
@@ -102,7 +102,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], forgivenSelectorItems: [] },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [] },
     rejectBareVariable
   };
 }
@@ -314,13 +314,20 @@ function parseRecovering(
       'Less AST grammar is missing its public document entry.'
     );
   }
-  const { diagnostics, forgivenSelectorItems } = state.document;
-  const result = run(entry, input, {
-    trivia,
-    state,
-    rootTrivia: { select: commentTriviaLabels }
-  });
-
+  const { diagnostics, bareVariables, forgivenSelectorItems } = state.document;
+  let result: ReturnType<typeof run>;
+  try {
+    result = run(entry, input, {
+      trivia,
+      state,
+      rootTrivia: { select: commentTriviaLabels }
+    });
+  } finally {
+    /* A bare variable still held is the error, and the first: over any the run raised after it. */
+    if (bareVariables[0] !== undefined) {
+      rejectBareVariable(...bareVariables[0]);
+    }
+  }
   const failure = runFailure(result, input);
   if (failure !== null) {
     throw failure;

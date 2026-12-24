@@ -231,13 +231,13 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from './exclusion.js';
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
-import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleForm, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
+import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
@@ -7834,8 +7834,10 @@ function moduleReferenceCall(
     return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn, form: undefined };
   }
 
-  if (node.steps.length - stepIndex < 2) {
-    return undefined;
+  /* A form is Less's, so only its reference (`@ns.if(…)`) calls one. */
+  const form = node.base.kind === 'var' ? moduleFormCall(name, node.steps, resolved.value, e.s) : undefined;
+  if (form !== undefined || node.steps.length - stepIndex < 2) {
+    return form;
   }
   const call = node.steps[node.steps.length - 1]!;
   if (call.type !== 'Call') {
@@ -7849,12 +7851,7 @@ function moduleReferenceCall(
     name += `.${step.name}`;
   }
   const fn = lookupModuleFunction(frame, name.toLowerCase());
-
-  /* `@ns.if(…)`: a form is Less's, so only its reference reads one, which names one member of `ns`. */
-  const form = fn === undefined && node.base.kind === 'var' && node.steps.length === 2
-    ? moduleForm(e.s.namespaceImports?.get(resolved.value)?.module, name.slice(name.indexOf('.') + 1).toLowerCase())
-    : undefined;
-  return fn === undefined && form === undefined ? undefined : { name, call, fn, form };
+  return fn === undefined ? undefined : { name, call, fn, form: undefined };
 }
 
 /** {@link resolveReferenceResult}, or `null` for a module function's call: it reaches no binding, its value is what it returns. */
@@ -7875,7 +7872,7 @@ function evalModuleReferenceCall(
     return literal(node.raw);
   }
   return selected.fn === undefined
-    ? evalIntrospection(call, frame, e) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
+    ? (node.steps.length > 2 ? undefined : evalIntrospection(call, frame, e)) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
     : dispatchCall(call, frame, deriveLane(e, 'call'), e.ev, selected.fn, 'imported');
 }
 

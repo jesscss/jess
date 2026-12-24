@@ -48,7 +48,7 @@ function writtenRun(value: ValueSlot): readonly ValueNode[] {
 }
 
 // The word `and`, `or` or `not` a part of a run is, in lowercase, or ''.
-function wordOf(part: ValueNode): string {
+function wordOf(part: ValueNode): 'and' | 'or' | 'not' | '' {
   const word = part.type === 'Keyword' ? part.src.toLowerCase() : '';
   return word === 'and' || word === 'or' || word === 'not' ? word : '';
 }
@@ -57,19 +57,19 @@ function isComparison(part: ValueNode | undefined): part is Any {
   return part?.type === 'Any' && isComparisonOperator(part.src);
 }
 
-// `and(@b)` or `or(@b)`, which after an operand is the word and its group.
-function joinedCall(part: ValueNode): 'and' | 'or' | undefined {
-  const { src } = part.type === 'Expression' && !isValueSlotArray(part.value) && part.value.type === 'Condition' ? part.value : { src: '' };
-  return src.startsWith('and(') ? 'and' : src.startsWith('or(') ? 'or' : undefined;
+// A call lowered to a condition: `and(…)`, `or(…)`, `not(…)`, `boolean(…)`.
+function isConditionCall(part: ValueNode): boolean {
+  return part.type === 'Expression' && !isValueSlotArray(part.value) && part.value.type === 'Condition';
 }
 
 // An argument of a form: the condition a paren group reads its `and`, `or` and
-// `not` as, any other value itself, or `undefined` where the bare form's is an
-// error: a word in another case, a word or comparison with no operand, or
-// `not 1 > 2`, which does not say what `not` negates.
+// `not` as, any other value itself, or `undefined`, an error at evaluation, where
+// a guess would be a wrong answer: a word in another case, a word or comparison
+// with no operand, `not 1 > 2`, which does not say what `not` negates, and
+// `@a and(@b)`, where the glued word reads as a call.
 function formArgument(value: ValueSlot): ValueSlot | undefined {
   const run = writtenRun(value);
-  if (!run.some((part, at) => wordOf(part) !== '' || isComparison(part) || (at > 0 && joinedCall(part) !== undefined))) {
+  if (!run.some((part, at) => wordOf(part) !== '' || isComparison(part) || (at > 0 && isConditionCall(part)))) {
     return value;
   }
   const children: unknown[] = [];
@@ -78,33 +78,25 @@ function formArgument(value: ValueSlot): ValueSlot | undefined {
   let vague = false;
   for (const [at, part] of run.entries()) {
     const last = children.at(-1);
+    const operand = isValueNode(last);
     const word = wordOf(part);
-    const joined = word === 'and' || word === 'or' ? word : isValueNode(last) ? joinedCall(part) : undefined;
-    if (word !== '' && part.type === 'Keyword' && word !== part.src) {
-      return undefined;
-    }
-    if (joined !== undefined) {
-      if (!isValueNode(last)) {
+    if (word !== '') {
+      // `and` and `or` follow an operand, and `not` opens a term.
+      if (part.type !== 'Keyword' || word !== part.src || (word === 'not' ? last !== undefined && !isLessParenLogical(last) : !operand)) {
         return undefined;
       }
-      children.push(parenLogicalFrom(joined, [joined], { start: NO_SPAN, end: NO_SPAN }));
+      children.push(word === 'not' ? { value: word } : parenLogicalFrom(word, [word], { start: NO_SPAN, end: NO_SPAN }));
       worded = true;
-      vague = false;
-      if (part.type === 'Expression') {
-        children.push(block(part.value));
-      }
-    } else if (word === 'not') {
-      if (last !== undefined && !isLessParenLogical(last)) {
-        return undefined;
-      }
-      children.push({ value: word });
-      worded = vague = true;
+      vague = word === 'not';
     } else if (isComparison(part)) {
-      if (vague || !isValueNode(last)) {
+      if (vague || !operand) {
         return undefined;
       }
       children.push({ value: part.src });
-    } else if (isValueNode(last)) {
+    } else if (operand) {
+      if (isConditionCall(part)) {
+        return undefined;
+      }
       children.splice(-1, 1, runOperand(flattenRuns([last, part])));
     } else if (part.type === 'Block' && part.delimiter === 'paren' && part.escaped !== true) {
       vague = false;

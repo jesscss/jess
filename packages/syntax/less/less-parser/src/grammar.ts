@@ -31,9 +31,9 @@ import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
 import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
-import { closeAmbientFunctions, contextOf, functionScopeOf, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
+import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
-import { LESS_EXPOSE, LessBareVariableInterpolationError, LessDynamicCharsetError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
+import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
   appendInterpolationLiteral,
   combinatorTailReducer,
@@ -372,7 +372,7 @@ type LessRules = {
   ImportTailParen: Combinator<unknown>;
   whitespace: Combinator<unknown>;
   blockBody: Combinator<unknown>;
-  BareVariableInterpolation: Combinator<never>;
+  BareVariableInterpolation: Combinator<string>;
   terminalValuePiece: Combinator<unknown>;
   valuePiece: Combinator<unknown>;
   pseudoArgumentInner: Combinator<unknown>;
@@ -1154,9 +1154,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const BareVariableInterpolation = node(
     'BareVariableInterpolation',
     noTrivia(sequence(regex(/@(?=[-_a-zA-Z0-9\u0080-\uffff])/), lessVariableName)),
-    (children, _fields, span) => {
+    (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const name = requireSupportedVariableName(children[1], span.start, span.end);
-      throw new LessBareVariableInterpolationError(span.start, span.end, name);
+      return holdBareVariable(name, span, state);
     }
   );
   const PropertyReference = node(
@@ -1641,7 +1641,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       if (!isQuoted(path) || path.interp !== null) {
         throw new TypeError('Less @use requires a quoted module path.');
       }
-      closeAmbientFunctions(state);
+      importModule(path.value, state);
       return withSourceSpan(moduleImport(path, 'use', null), span);
     }
   );

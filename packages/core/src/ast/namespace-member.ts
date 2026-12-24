@@ -282,6 +282,20 @@ export interface ModuleMemberCall {
   readonly form: string | undefined;
 }
 
+/**
+ * The special form `@name.if(…)` calls, where `binding`, what `name` is bound to,
+ * is a module that declares it. A `.q(…)` read on after the call is the next
+ * statement, where the `;` between them is missing.
+ */
+export function moduleFormCall(name: string, [member, call, next]: Reference['steps'], binding: CallValue, s: NamespaceSession): ModuleMemberCall | undefined {
+  if (member?.type !== 'LookupStep' || member.kind !== 'member' || typeof member.name !== 'string' || call?.type !== 'Call'
+    || (next !== undefined && (next.type !== 'LookupStep' || next.kind !== 'member'))) {
+    return undefined;
+  }
+  const form = moduleForm(s.namespaceImports?.get(binding)?.module, member.name.toLowerCase());
+  return form === undefined ? undefined : { name: `${name}.${member.name}`, call, fn: undefined, form };
+}
+
 /** A module member's call that no value or statement can come of is an error where it is written, never CSS (ledger J1). */
 export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, reason: string, s: NamespaceSession): never {
   throw ERR.invalidFunction({ node, ...callSiteLocation(node, s), meta: { name, reason } });
@@ -301,15 +315,21 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
   const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.src : first !== undefined && 'lit' in first ? first.lit : '';
   const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
-  const bound = member === undefined ? undefined : lookup(frame, name, 'scoped', e);
-  const imported = bound === undefined ? undefined : e.s.namespaceImports.get(bound.value);
+  let imported: NamespaceImport | undefined;
+
+  /* Out to the root, which holds the module where a variable hides it: such a call would be CSS otherwise. */
+  for (let at = member === undefined ? null : frame; at && imported === undefined; at = at.parent) {
+    const bound = lookup(at, name, 'scoped', e);
+    imported = bound === undefined ? undefined : e.s.namespaceImports.get(bound.value);
+  }
   if (member === undefined || imported === undefined) {
     return;
   }
   const form = moduleForm(imported.module, member.toLowerCase());
+  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
   throw ERR.invalidFunction({
-    node,
-    ...callSiteLocation(node, e.s),
+    node: site,
+    ...callSiteLocation(site, e.s),
     meta: { name: `${name}.${member}`, reason: `expected ${form === undefined ? `a call that ends with \`;\`` : `\`${form}\``}` }
   });
 }

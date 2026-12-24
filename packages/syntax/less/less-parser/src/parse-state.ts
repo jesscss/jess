@@ -6,9 +6,14 @@
  * table only as a type, while `grammar.ts` consumes it inside reducers. A shared
  * third module keeps that a straight line rather than a cycle.
  */
+import type { Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
 import type { BareVariableRejection, ForgivenSelectorItem, FunctionScope, SelectorCaptureProblem } from '@jesscss/core/ast';
+import { deriveModuleNamespace } from '@jesscss/core/ast';
 import { LessBareVariableInterpolationError, type LessRecoveredError } from './parse-error.js';
+
+/** A held bare variable's start, end and name: what {@link rejectBareVariable} takes. */
+export type HeldBareVariable = readonly [start: number, end: number, name: string];
 
 /** What the reducers of one Less parse share and write ({@link LessParseState.document}). */
 export interface LessDocumentFacts {
@@ -26,6 +31,12 @@ export interface LessDocumentFacts {
    * 2026-10-09). A run without it (the raw grammar) raises the problem instead.
    */
   readonly diagnostics: LessRecoveredError[];
+
+  /** The name each `@use` before here binds. */
+  readonly modules?: string[];
+
+  /** Each bare variable ({@link holdBareVariable}) read after a call head, until the head's statement says what it is. */
+  readonly bareVariables?: HeldBareVariable[];
 
   /** Each `:is()` / `:where()` item that is not a selector, for the compiler's warning (`forgivingSelectorItem`). */
   readonly forgivenSelectorItems?: ForgivenSelectorItem[];
@@ -124,6 +135,42 @@ export function valueStopOf(state: unknown): ValueStop | undefined {
  */
 export function rejectBareVariable(start: number, end: number, name: string): never {
   throw new LessBareVariableInterpolationError(start, end, name);
+}
+
+// A bare `@name` in a prelude is an error (ledger P7), raised where it is read.
+// After the call head that opened the prelude, in a document that imports a
+// module, it is held until the statement is known: past `@less.each(…)`, what
+// lost its `;` is the call.
+export function holdBareVariable(name: string, { start, end }: Span, state: unknown): string {
+  const document = contextOf(state) === 'at-rule-rest' ? documentOf(state) : undefined;
+  if (!document?.modules?.length) {
+    return rejectBareVariable(start, end, name);
+  }
+  document.bareVariables?.push([start, end, name]);
+  return `@${name}`;
+}
+
+// Drop what was held since `start`, where the statement there is a module's call. Any other stays, and is the error.
+export function dropBareVariables(start: number, state: unknown): void {
+  const held = documentOf(state)?.bareVariables ?? [];
+  const from = held.findIndex(([at]) => at >= start);
+  if (from >= 0) {
+    held.splice(from);
+  }
+}
+
+// Whether `name` is a module an `@use` before here imports.
+export function isImportedModule(name: string, state: unknown): boolean {
+  return documentOf(state)?.modules?.includes(name) === true;
+}
+
+// An `@use` binds its module's name and puts the document in modern mode ({@link closeAmbientFunctions}).
+export function importModule(path: string, state: unknown): void {
+  closeAmbientFunctions(state);
+  const name = deriveModuleNamespace(path);
+  if (name !== null) {
+    documentOf(state)?.modules?.push(name);
+  }
 }
 
 /** The public Less default, shared by wrapper and raw-grammar entry points. */
