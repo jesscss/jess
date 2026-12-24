@@ -80,7 +80,7 @@ Pass a different `startRule` (any capitalized grammar rule, e.g. `'SelectorList'
 | `@jesscss/less-parser/grammar` | `lessGrammar` | The compiled Less AST grammar (a rule map). Extend it with `compose()` or drive it directly with parseman's `run`. See the variant table below. |
 | `@jesscss/less-parser` (`.`) | `parse` | Parse Less directly to canonical AST v2 `Stylesheet`. It does not load the CST grammar. |
 | `@jesscss/less-parser` (`.`) | `createLessParseState` | Build the run state `parse()` builds, from the same options, for a raw run of a `grammar/*` table. Returns an opaque `LessRunState`. See [Extending with your own builders](#extending-with-your-own-builders). |
-| `@jesscss/less-parser` (`.`) | `recoveredProblemsOf` | Given a `LessRunState` and what the raw `run()` returned, the recovered problems `safeParse()` reports for a completed stylesheet run. It is empty for a run that stopped short, so check `result.ok`, `unconsumedFrom` and `errors` first. |
+| `@jesscss/less-parser` (`.`) | `recoveredProblemsOf` | Given a `LessRunState` and what the raw `run()` returned, the recovered problems `safeParse()` reports for a completed stylesheet run. It is empty for a run that stopped short, so check `result.ok`, `unconsumedFrom` and `errors` too. Always call it: it throws `parse()`'s error for a bare `@name` in an at-rule prelude that the run could only judge at the end (`@foo(1) q @bar { … }` after an `@use`). |
 
 ### Line-aware entries
 
