@@ -20,10 +20,14 @@
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
     },
+    "./client": {
+      "types": "./client.d.ts"
+    },
     "./package.json": "./package.json"
   },
   "files": [
-    "lib"
+    "lib",
+    "client.d.ts"
   ],
   "scripts": {
     "ci": "pnpm build && pnpm test",
@@ -42,8 +46,10 @@
     "vite": ">=5.0.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
     "tsdown": "~0.21.7",
-    "vite": "^6.4.3"
+    "vite": "^6.4.3",
+    "vue": "^3.5.48"
   },
   "author": "Matthew Dean",
   "license": "MIT"
