@@ -62,7 +62,7 @@ A plugin can load imports itself, with `pluginManager.addFileManager()`: an alia
 Two limits:
 
 - A file manager's `loadFile` can return a promise or a result. `loadFileSync` and `supportsSync` are never called.
-- A stylesheet that uses `@plugin` runs in the script sandbox. A plugin that uses anything from outside its `install` function cannot go there, so such a stylesheet fails to compile with it. Vite's and `less-loader`'s own plugins are of this kind.
+- A stylesheet that uses `@plugin` runs in the script sandbox. A plugin that uses anything from outside its `install` function cannot go there, so such a stylesheet fails to compile with it. Vite's and `less-loader`'s own plugins are of this kind. Pass the plugin that `@plugin` names in the `plugins` option instead.
 
 ## Node.js
 
