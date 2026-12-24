@@ -702,26 +702,35 @@ function importsOnce(options: string | null): boolean {
  * `importDocument` option remains a narrow context-free test seam.
  */
 function importThroughContext(context: Context): NonNullable<SerializeOptions['importDocument']> {
-  const importError = (request: ImportDocumentRequest, error: unknown): never => {
+  const importFailed = ({ node, specifier, options }: ImportDocumentRequest, error: unknown): ImportDocument => {
+    /*
+     * `(optional)` suppresses ONLY the missing-file diagnostic, and the import
+     * then contributes nothing at all — no rules, no text and no CSS terminal. A
+     * file that exists but fails to parse still raises: `optional` means "may be
+     * absent", not "may be broken".
+     */
+    if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {
+      return { document: null };
+    }
     if (error instanceof JessError && error.code !== 'import/not-found') {
       throw error;
     }
-    const location = callSiteLocation(request.node, { context });
-    if (error instanceof JessError && error.code === 'import/not-found') {
+    const location = callSiteLocation(node, { context });
+    if (error instanceof JessError) {
       throw ERR.importNotFound({
-        node: request.node,
+        node,
         ...location,
         meta: {
-          specifier: request.specifier,
+          specifier,
           from: location.ctx.file?.path ?? process.cwd()
         }
       });
     }
     throw ERR.importLoadFailed({
-      node: request.node,
+      node,
       ...location,
       meta: {
-        specifier: request.specifier,
+        specifier,
         reason: error instanceof Error ? error.message : String(error)
       }
     });
@@ -733,7 +742,7 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
         const file = await context.readInlineImport(specifier);
         return { inline: file.source, file };
       } catch (error) {
-        importError(request, error);
+        return importFailed(request, error);
       }
     }
 
@@ -754,16 +763,7 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
         ? { type: 'less', mustLoad: true }
         : { mustLoad: dashImport || importOptionWords(node.options).includes('reference') || node.mode === 'compose' });
     } catch (error) {
-      /*
-       * `(optional)` suppresses ONLY the missing-file diagnostic, and the import
-       * then contributes nothing at all — no rules and no CSS terminal. A file
-       * that exists but fails to parse still raises: `optional` means "may be
-       * absent", not "may be broken".
-       */
-      if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {
-        return { document: null };
-      }
-      importError(request, error);
+      return importFailed(request, error);
     }
 
     /*

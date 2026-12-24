@@ -129,7 +129,7 @@ Built packages: Jess 2.0.0-alpha.38, Less 5.0.0-beta.1. Ledger = `docs/architect
 | **Imports and scope** | | | | |
 | Order of CSS `@import`s | N9 (`DESIGN-DECISIONS.md:354`) (open): "in lexical import order" | `@import url("https://fonts.googleapis.com/css2?family=X"); @import url("theme.css");` | WRONG | Reversed: `theme.css` is written first. Happens when an import with no file extension comes before one ending in `.css`. |
 | Import options, media query on import | A7 (`DESIGN-DECISIONS.md:444`); A10 (`DESIGN-DECISIONS.md:448`); A17 (`DESIGN-DECISIONS.md:455`) | `reference`, `optional`, `multiple`, `inline`, `css`, `less`, pairs | WORKS |  |
-| `@import (optional, inline)` of a missing file | `features/imports.md:54`: "continue compiling when file is not found" | `@import (optional, inline) "nope.css";` | PARTIAL | `import/not-found`. `(optional, reference)` works. |
+| `@import (optional, inline)` of a missing file | `features/imports.md:54`: "continue compiling when file is not found" | `@import (optional, inline) "nope.css";` | WORKS | Skipped, as with `(optional, reference)`. |
 | `@import "t" layer(x)` / `supports(…)` on a Less file | A10 (`DESIGN-DECISIONS.md:448`) "deferral is OWNER-ACCEPTED (2026-09-02)" | each | MISSING | Error with a workaround. Accepted deferral, still not built. |
 | Variables of `@import "lib" screen;` | N13 (`DESIGN-DECISIONS.md:357`) (open) | `@import "t" screen; .a{b:@v}` | QUESTION | `@v` is undefined outside the media block. |
 | URL options on CSS `@import` targets | N8 (`DESIGN-DECISIONS.md:353`) (open) | `rootpath`, `urlArgs`, `rewriteUrls` | QUESTION | `rootpath` applies to both spellings, `urlArgs` only to `url()`. Not ruled. |

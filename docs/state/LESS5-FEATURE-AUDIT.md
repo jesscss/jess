@@ -61,7 +61,8 @@ Wrong CSS with no error comes first.
 - [ ] **R** A plain class (`@t.btn()`), `#ns` mixins, and `@t.lift() !important` through a named `@compose`
 - [ ] **R** `@compose … as *` where a mixin uses its own `@less.` functions
 - [ ] **R** `@import url(@u)`
-- [ ] **R** `@import (inline, optional)` of a missing file; other extensions read as Less; `@compose "x.css"`
+- [x] **R** `@import (inline, optional)` of a missing file
+- [ ] **R** Other extensions read as Less; `@compose "x.css"`
 - [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
