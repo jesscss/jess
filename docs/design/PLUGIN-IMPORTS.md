@@ -1,6 +1,6 @@
 # How plugins find and load imports: audit
 
-Status: audit, and a proposal at the end that is not decided or built.
+Status: audit, then what to build.
 
 Owner, 2026-12-24, verbatim: *"audit the fucking plugin's feature set and tests
 BEFORE deciding what can be simplified"*. Earlier the same day: *"make sure you're
@@ -110,50 +110,41 @@ What they share:
 Function plugins (`functions.add`) work today and must keep working. Visitors,
 pre-processors and post-processors stay refused (ledger A12).
 
-## Proposal: one rule, no new hook
+## What to build: the Less plugin fulfils its own imports
 
-**A plugin that claims an import goes first.**
+Owner, 2026-12-24, verbatim: *"plugins should be able to do whatever they want.....
+so the Less plugin should be allowed to delegate support whatever less-loader wants
+to do"*; *"plugins are allowed to "fulfill" the request. there's no requirement that
+Jess loads off disk, that's just the fallback/default behavior"*; *"there's a method
+that's use to "fulfill" the request after the file is resolved"*; *"that's part of
+the plugin design. It could just be that the Less plugin doesn't implement it"*.
 
-`canResolveImport` already receives the import as written and the importing
-folder, but is asked only about URLs. Ask it about every import. The plugin that
-says yes gets the first `resolve` and the first `locate`, and supplies the text, as
-the locating plugin does now. What it does not locate continues down the usual
-path. The names to try still come only from the importing language, so an alias in
-a `.scss` file finds `_foo.scss` and one in a `.less` file does not.
+It is that. The importing file's plugin already gets the import as written
+(`expandImport`), the first `resolve`, and through `getSource` supplies the text of
+what it located. The Less plugin inherits the disk versions and never asks the file
+managers installed in it. No hook changes, and no plugin "claims" anything new.
 
-`resolve`'s own comment already promises `@/alias`; this makes it true.
+1. The Less plugin asks its installed Less 4 file managers in those hooks, last added
+   first, and falls back to what it does today. The compat layer accepts
+   `addFileManager` and `less.FileManager` instead of refusing them.
+2. `locate` asks the importing file's plugin first, as `resolve` already does. Today
+   it goes down the plugin list, where two other plugins' inherited disk lookups come
+   before Less's, so the disk is not the fallback for a name that is also a file.
 
-Tried as a throwaway patch of about 15 lines in `Context._getPath`:
+Run with (1) as a stand-in on unmodified 2.0.0-alpha.38: the real
+`less-plugin-npm-import` and `less-plugin-glob`, and a manager shaped like Vite's
+(aliases, nested, optional, `data-uri()`, `@use "#less"`, web URLs left alone), all
+work. The one failure, a manager's own text for a file that is also on disk, works
+with (2). Vite and `less-loader` themselves have not been run.
 
-- Worked with it: the real `less-plugin-npm-import` and `less-plugin-glob`, a file
-  manager shaped like Vite's, aliases in Less and SCSS (partials and index files
-  included), text supplied for a file on disk, and a URL rewritten to a package.
-  `less-loader` and Vite themselves were not run.
-- Of 1,334 core, remote-import, node-modules and import tests, one failed: it
-  counts claims, and the patch asked twice. A real version asks once.
+- A manager's file name is made absolute from the importing folder: it is the
+  import-once identity and the base of nested imports, and other plugins would
+  otherwise rewrite it.
+- A manager is never asked about `http:`, `https:`, `//` or `#` names.
+- Open: a stylesheet that uses `@plugin` compiles in the sandbox, which a file
+  manager from the host process cannot enter.
 
-The Less 4 compatibility plugin then turns each file manager into one Jess plugin,
-and `less` only exports the `FileManager` class they extend.
-
-### What it must handle
-
-- **Web URLs.** Vite's manager claims everything, so
-  `@import "https://fonts.googleapis.com/css2?…"` became an error in the trial. The
-  compatibility plugin never claims `http:`, `https:` or `//`; remote imports stay
-  behind their allow list.
-- **`@plugin`.** A stylesheet that uses `@plugin` compiles in the sandbox, which a
-  file manager from the host process cannot enter. Unsolved.
-
-### Simplifications the audit supports
-
-1. Remove the Less plugin's own package lookup and its test-only path. The
-   node-modules plugin does the same job. It needs that plugin to see the bare
-   name, so it is a separate step after the rule above, and it would also let SCSS
-   import from packages.
-2. Keep `locate` and `getSource` separate. Remote imports are located without a
-   request, which a test pins, and import-once checks the location before reading.
-
-### Separate fixes
+## Separate fixes
 
 - `locate` must skip folders.
 - The result must list the imported files.
