@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "f18727ed8642a12dabbbb880ce982b70e981654b6fcd0df826f7a5e993328274",
+      "aggregate": "1127f822afc0779eee981d7c9df704c8d0ed3c9f12910b70a14dcf6fabe2ff5f",
       "threw": 103
     },
     {
@@ -156,7 +156,7 @@
       "cst": "a031199b70a7a162"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/new-division.less": {
-      "ast": "733703c285609637",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "6585c941ddb23b06"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/parens.less": {
@@ -200,7 +200,7 @@
       "cst": "6ba9fb1dbfae809c"
     },
     "node_modules/@less/test-data/tests-config/math/parens-division/parens.css": {
-      "ast": "733703c285609637",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "3a584bd16e6b4af9"
     },
     "node_modules/@less/test-data/tests-config/math/strict/css.css": {
@@ -216,7 +216,7 @@
       "cst": "fba0145e9f1eedb5"
     },
     "node_modules/@less/test-data/tests-config/math/strict/parens.css": {
-      "ast": "733703c285609637",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "32fbfd5e3937eae7"
     },
     "node_modules/@less/test-data/tests-config/modifyVars/extended.css": {
@@ -708,7 +708,7 @@
       "cst": "395078fb2e5c365b"
     },
     "node_modules/@less/test-data/tests-error/eval/mixin-as-value.less": {
-      "ast": "733703c285609637",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "6c5317bf04a96d2a"
     },
     "node_modules/@less/test-data/tests-error/eval/mixin-not-defined-2.less": {
@@ -864,7 +864,7 @@
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-error/parse/custom-property-unmatched-block-1.less": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-error/parse/custom-property-unmatched-block-2.less": {
@@ -904,7 +904,7 @@
       "cst": "854f78f175eed4d1"
     },
     "node_modules/@less/test-data/tests-error/parse/invalid-color-with-comment.less": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-error/parse/mixed-mixin-definition-args-1.less": {
@@ -1376,7 +1376,7 @@
       "cst": "3239ccbde166fc71"
     },
     "node_modules/@less/test-data/tests-unit/functions/functions.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-unit/functions/functions.less": {
@@ -1384,7 +1384,7 @@
       "cst": "aeb3de7d6692b279"
     },
     "node_modules/@less/test-data/tests-unit/functions/legacy/functions.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-unit/functions/legacy/functions.less": {
@@ -3300,11 +3300,11 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/important-boundary.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/important-doubled.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/important-lone.css": {
@@ -3312,7 +3312,7 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/important-misplaced.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/invalid-selector.css": {
@@ -3444,7 +3444,7 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-unclosed-bracket.css": {
-      "ast": "05ff841cacec261a",
+      "ast": "d97c7ed63a8d96e0",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-unclosed-function.css": {
@@ -3606,5 +3606,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "jesscss/jess#613 (style() query values) and #629 (U+26 read as math). No entry changed between accepted and rejected. Every moved tree was diffed node by node against 2.0.0-alpha.36. Less AST 117/897: 111 entries move only in the block offsets that @media and @container bodies now record, as the css, SCSS and jess trees already do (P39); a unicode-range or %hh text is a Keyword, so math on it is the V36 error (owner 2026-10-22) and U+0-7F inside calc() is one token (css-syntax-3 4.3.14); a prelude function's content that holds no interpolation is plain text (P2). CST 17/897: UnicodeRange inside MathValue, ContainerStyleQuery renamed to the css rule QueryFunction (P39), and expected-token lists of inputs that were already rejected."
+  "authority": "owner OK 2026-12-24 for these 12 entries (error messages of files that do not parse, jesscss/jess#755): \"so we just improved the error messages. yes if that's all you mean, by all means\""
 }
