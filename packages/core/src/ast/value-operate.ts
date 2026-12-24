@@ -887,7 +887,7 @@ export function overPercent(left: Value, right: Value): Value | undefined {
 }
 
 /** Whether `v` holds an export's ratio read ({@link isRatioProduct}). */
-function readsRatio(v: EvalValue): boolean {
+export function readsRatio(v: EvalValue): boolean {
   if (typeof v === 'string') {
     return false;
   }

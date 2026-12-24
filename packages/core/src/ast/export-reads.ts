@@ -21,7 +21,7 @@ import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
 import { ASKED } from './value-read.js';
 import { assignmentRef, defaultText, exposedRef, type ExposedWrite } from './exposed-assignments.js';
-import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDeferred, ratioOf } from './value-operate.js';
+import { cancelPercent, exposedOperand, insideParens, keepAsWritten, mathOnDeferred, ratioOf, readsRatio } from './value-operate.js';
 
 /**
  * Ledger A4: a variable an `@expose` names (A20) publishes a custom property, so a
@@ -883,6 +883,33 @@ function recordUnits<F>(runtime: ExportRuntime, reads: ReadonlyArray<{ name: str
   });
   return form;
 }
+
+/**
+ * The operands of math over an export's read, a plain number beside a unit in that
+ * unit, as Less computes the known values: `(@gap + 1)` of `@gap: 4px` is
+ * `calc(var(--gap, 4px) + 1px)`. CSS adds no number to a length (css-values-4
+ * §10.9). `%` drops the unit instead, as its result is in the dividend's. The
+ * math is right only in the units the compile saw, so `set()` takes no other
+ * ({@link formUnits}).
+ */
+export function inOneUnit<F>(e: ExportLane<F>, op: string, left: Value, right: Value, keeps: boolean): readonly [Value, Value] {
+  const x = keeps || (op !== '+' && op !== '-' && op !== '%') ? undefined : exporting(e.s.exports);
+  if (x === undefined || !(readsRatio(left) || readsRatio(right))) {
+    return [left, right];
+  }
+  const [from, to] = [knownUnit(left), knownUnit(right)];
+  if (from === undefined || to === undefined || from === to || (from !== '' && to !== '')) {
+    return [left, right];
+  }
+  for (const side of [left, right]) {
+    formUnits(x.runtime, side, undefined, true, () => {});
+  }
+  return from !== '' ? [left, inUnit('*', right, from)] : op === '%' ? [left, inUnit('/', right, to)] : [inUnit('*', left, to), right];
+}
+
+/** A number given `unit` (`*`), `1` as `1px` and `var(--n, 1)` as `var(--n, 1) * 1px`, or a value in `unit` as its number (`/`). */
+const inUnit = (op: '*' | '/', v: Value, unit: string): Value =>
+  isDimension(v) ? makeDimension(v.number, op === '*' ? unit : '') : mathOnDeferred(op, v, makeDimension(1, unit));
 
 const unitWord = (unit: string): string => unit === '' ? 'a number' : unit === '%' ? 'a percentage' : `a value in ${unit}`;
 
