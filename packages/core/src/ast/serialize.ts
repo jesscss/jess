@@ -22446,10 +22446,10 @@ function emitAtRuleBody(
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
+        recordPropertyDeclaration(frame, node, frame);
+
+        // fallthrough
       case 'Comment':
-        if (node.type === 'Declaration') {
-          recordPropertyDeclaration(frame, node, frame);
-        }
         addLeaf(group, null, evaluatedLeaf(node, frame, at.important), e);
         return undefined;
       case 'FunctionCall':
@@ -22651,10 +22651,10 @@ function emitBubbleBody(
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
+        recordPropertyDeclaration(frame, node, frame);
+
+        // fallthrough
       case 'Comment':
-        if (node.type === 'Declaration') {
-          recordPropertyDeclaration(frame, node, frame);
-        }
         addLeaf(group, null, evaluatedLeaf(node, frame, at.important), e);
         return undefined;
       case 'FunctionCall':
