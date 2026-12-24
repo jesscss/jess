@@ -60,6 +60,29 @@ describe('Less leftover-input errors', () => {
     expect(failure.fix).toBeTruthy();
   });
 
+  it.each([
+    ['in a rule', '.a {\n  color: red\n  width^: 1px;\n}'],
+    ['in a nested rule, after others', '.x { y: z; }\n.a {\n  .b {\n    color: red\n    width^: 1px;\n  }\n}'],
+    ['in @media', '@media print {\n  .a {\n    color: red\n    width^: 1px\n  }\n}'],
+    ['before a variable', '.a {\n  color: red\n  @b^: 1px;\n}'],
+    ['at the furthest of several', '.a {\n  font: bold .t { x: y; }\n  color: red\n  width^: 1px;\n}']
+  ])('points at the text after a missing semicolon %s', (_label, marked) => {
+    const source = marked.replace('^', '');
+    const before = marked.slice(0, marked.indexOf('^')).split('\n');
+    for (const entry of [parse, parseWithPositions]) {
+      const failure = failureOf(source, entry);
+      expect([failure.line, failure.column]).toEqual([before.length, before.at(-1)!.length + 1]);
+      expect(failure.message).toBe('The declaration cannot continue here. A `;` may be missing before this.');
+      expect(failure.fix).toContain('`;`');
+    }
+  });
+
+  it('keeps an unknown at-rule body no declaration reads as text, and does not blame it for a later error', () => {
+    const body = '@foo {\n  color: red\n  width: 1px;\n}';
+    expect(() => parse(body)).not.toThrow();
+    expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 1, column: 1 });
+  });
+
   it('does not claim a complete stylesheet when nothing was parsed', () => {
     /*
      * Leading trivia advances the consumed span without producing a single

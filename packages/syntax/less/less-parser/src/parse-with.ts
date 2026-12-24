@@ -35,7 +35,9 @@ import {
   withValueBoundaryTrivia,
   type AtRuleStatement,
   type ForgivenSelectorItem,
-  type Stylesheet
+  type Stylesheet,
+  statementStopOf,
+  type StatementStop
 } from '@jesscss/core/ast';
 import type { lessGrammar } from './grammar/ast.js';
 import { LessParseError, type LessRecoveredError } from './parse-error.js';
@@ -90,7 +92,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
+  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
 }
 
 /*
@@ -102,7 +104,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [] },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], statementStop: -1 },
     rejectBareVariable
   };
 }
@@ -139,7 +141,7 @@ export function createLessParseState(input: string, options: LessParseOptions = 
  */
 export function recoveredProblemsOf(state: LessRunState, result: RunResult): readonly LessRecoveredError[] {
   rejectHeldBareVariable(state);
-  return runFailure(result, sourceFromState(state) ?? '') === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
+  return runFailure(result, sourceFromState(state) ?? '', state) === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
 }
 
 function requireMode<const M extends string>(
@@ -329,7 +331,7 @@ function parseRecovering(
   } finally {
     rejectHeldBareVariable(state);
   }
-  const failure = runFailure(result, input);
+  const failure = runFailure(result, input, state);
   if (failure !== null) {
     throw failure;
   }
@@ -360,7 +362,7 @@ function parseRecovering(
  * The failure `parse()` throws for a run that stopped short, or `null` when the
  * run completed: no recovery error, a value, and no input left unconsumed.
  */
-function runFailure(result: RunResult, input: string): LessParseError | null {
+function runFailure(result: RunResult, input: string, state: unknown): LessParseError | null {
   /*
    * A recovery error outranks the two branches below, exactly as it does in the
    * CSS parser this one mirrors: it localises the FIRST real problem, where
@@ -375,6 +377,20 @@ function runFailure(result: RunResult, input: string): LessParseError | null {
       recoveryError.expected,
       lineOptions(input, recoveryError.span)
     );
+  }
+
+  /*
+   * The run reports where the outermost statement it gave up on starts. A
+   * declaration inside that statement which did not end is what stopped it.
+   */
+  const stop = statementStopOf(state);
+  if (stop > ((result.ok ? result.unconsumedFrom : result.span.start) ?? input.length)) {
+    return new LessParseError(stop, [], {
+      message: 'The declaration cannot continue here. A `;` may be missing before this.',
+      reason: 'A declaration in a block ends at a `;` or at the closing `}`, and nothing it can hold starts with this.',
+      fix: 'End the declaration with a `;`, or correct its value.',
+      ...positionAt(input, stop)
+    });
   }
   if (!result.ok) {
     return new LessParseError(result.span.start, result.expected, lineOptions(input, result.span));

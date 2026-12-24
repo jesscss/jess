@@ -3811,12 +3811,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * block, a statement that is not a declaration and runs into `{…}` is a rule
    * (css-syntax-3 §5.5.5, §5.5.6; css-nesting-1 §3.1), so it parses, its prelude in one
    * simple selector and the error at it (ledger P45). What the declaration left
-   * before the `{` is the prelude's rest. The `{` is tried first.
+   * before the `{` is the prelude's rest, which no `{` starts.
    */
   const DeclarationPreludeBlock = node(
     'DeclarationPreludeBlock',
     sequence(
-      choice(openBrace, sequence(g.RulePreludeRest, openBrace)),
+      optional(g.RulePreludeRest),
+      openBrace,
       g.blockBody,
       closeBrace
     ),
