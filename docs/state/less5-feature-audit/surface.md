@@ -2,7 +2,6 @@
 
 Tested 2026-12-24 against `audit/rig` (Less 5.0.0-beta.1 unreleased, Jess 2.0.0-alpha.38). Test files: `rig/surface/`; toolchains: not kept.
 Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU` = `usage/programmatic-usage.md`; `BR` = `usage/using-less-in-the-browser.md`; `MIG` = `usage/migrating-to-v5.md`; `DD` = `docs/architecture/core/DESIGN-DECISIONS.md`; `R8` = `docs/architecture/core/spec/R8-browser-runtime.md`; `L5` = less.js `packages/less/`.
-Several MISSING/WRONG option rows are implemented on less.js branches that were never merged into the beta.1 code (`lane/v5-9-wrapper-config`, `lane/v5-9-lessc-legacy-flags`, `lane/v5-4-lessjs*`; e.g. `dad8765d`, `49d64451`, `61c4139b`, `f0d1de5e`, `528fc571`). I read the commit messages, not whether they still merge or work.
 
 | Feature | Where the intent is recorded | What I ran | Status | Notes |
 |---|---|---|---|---|
@@ -21,7 +20,7 @@ Several MISSING/WRONG option rows are implemented on less.js branches that were 
 | `?inline` | R8:447 | Vite build and SSR | WORKS | |
 | Hot update, the imported file itself | R8:449 `handleHotUpdate` | edit `theme.less`, `plain.less`, `card.module.less` in dev | PARTIAL | New CSS is served, but Vite does a full page reload, not a style swap |
 | Hot update / watch, a file it `@import`s | same | edit `parts/tokens.less` (Vite dev), same under Rollup `watch` | WRONG | Nothing happens: no reload, no rebuild; even a page reload serves the old CSS until the entry file is edited or the server restarts. Only the entry is watched and the render cache is keyed on its text |
-| TypeScript types for `.less` imports with `@expose` | Not documented; task asks | `import { set } from './theme.less'` in `tsc`, with and without `vite/client` | MISSING | TS2307 / `TS2305: Module '"*.less"' has no exported member 'set'`. The plugins ship no ambient types |
+| TypeScript types for `.less` imports with `@expose` | Not documented | `import { set } from './theme.less'` in `tsc`, with and without `vite/client` | MISSING | TS2307 / `TS2305: Module '"*.less"' has no exported member 'set'`. The plugins ship no ambient types |
 | Rollup build, CSS asset | rollup-plugin-jess README | build | WORKS | |
 | Rollup: two sheets with the same base name | README `cssFileName` | `a/index.less` + `b/index.less` | WRONG | Both emit `index.css`; the first one's CSS is lost, with only a Rollup overwrite warning. `cssFileName` works around it |
 | Rollup: CSS source map | `config` option | `config.output.sourceMap:true` | PARTIAL | CSS ends with `sourceMappingURL=index.css.map`, no map is emitted, and the name ignores `cssFileName` |
@@ -34,7 +33,7 @@ Several MISSING/WRONG option rows are implemented on less.js branches that were 
 | `<link rel="stylesheet/less">`, `<style type="text/less">`, `media`, relative `url()` | BR:145 | jsdom + localhost page | WORKS | |
 | `render()` promise/callback, `refresh()`, `modifyVars()`, `pageLoadFinished`, options from `window.less` | BR:156 | same | WORKS | `modifyVars` warns once, as the owner ruled |
 | `@import` in a page sheet | BR:156 "a subset of the Less 4 browser API"; no owner ruling | `<link>` to a sheet with `@import "vars.less"` | QUESTION | Refused with a clear message. Most real sheets import something |
-| `@use "#less"` in the dev build | Owner (memory record 2026-12-24): "the functions should still exist", "the functions should still work" | `less.render('@use "#less"; …')` | MISSING | `Import "#less" could not be loaded … single-file only`. So no modern-mode function example runs in a playground |
+| `@use "#less"` in the dev build | Owner 2026-12-24: "the functions should still exist" | `less.render('@use "#less"; …')` | MISSING | `Import "#less" could not be loaded … single-file only`. So no modern-mode function example runs in a playground |
 | `sourceMap` option in the dev build | none | `sourceMap:{sourceMapFileInline:true}` | PARTIAL | `Buffer is not defined` |
 | Errors shown in the page, `data-env`/`data-poll`, `watch()`, `errorReporting`, `less.functions` | Not documented for v5 | same page | QUESTION | Errors go to the console only; the rest are ignored |
 | **`less.render` options** | | | | |

@@ -62,7 +62,7 @@ points you at the source; then you read the source. Treat a subagent's
 
 ## Release — Jess / Less v5 alpha
 
-- [state/LESS5-FEATURE-AUDIT.md](state/LESS5-FEATURE-AUDIT.md): **the beta bar** — every feature intended for `.less`, where the intent is recorded, and whether it works in a build of the published packages. A missing or partial row blocks the beta.
+- [state/LESS5-FEATURE-AUDIT.md](state/LESS5-FEATURE-AUDIT.md): **the beta bar** — every feature intended for `.less`, where the intent is recorded, and whether it works in a build of the published packages. A missing or partial feature blocks the beta, unless only input nobody would write reaches it.
 - [process/less-v5-release-plan.md](process/less-v5-release-plan.md): release STRATEGY + the two-track **operating model** (§Operating model): release cadence and roadmap run in parallel; ship alphas as user-facing work lands.
 - [process/releasing-alpha.md](process/releasing-alpha.md): release MECHANICS — branch/version policy, cut the snapshot from `dev`, publish order, one-command flow.
 - [state/less-v5-alpha-readiness.md](state/less-v5-alpha-readiness.md): the current-alpha readiness gate.

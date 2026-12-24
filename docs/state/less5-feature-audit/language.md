@@ -1,4 +1,4 @@
-# Lane `language`: features and functions of `.less` in Less 5
+# Features and functions of `.less` in Less 5
 
 Built packages in `rig` (Jess 2.0.0-alpha.38, Less 5.0.0-beta.1). All cases are in `rig/language/` (`c1.txt`…`c15.txt`, run with `node m.mjs cN.txt [imp]`; doc examples with `docs.mjs`, inline pairs with `ex2.mjs`, functions with `fn4.mjs`).
 

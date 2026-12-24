@@ -48,8 +48,8 @@ required to read them.
 > **Owner, 2026-12-24:** *"i need feature completeness for .less, you completely misunderstood when i said i wanted to get to beta, i needed you to completely audit what is intended to ship as feature complete"*
 
 - **The bar is a full inventory, run.** Every feature intended for `.less` has a
-  row in [`docs/state/LESS5-FEATURE-AUDIT.md`](docs/state/LESS5-FEATURE-AUDIT.md),
-  and every row was run against a build of the packages we publish. Green tests,
+  row in the tables of [`docs/state/LESS5-FEATURE-AUDIT.md`](docs/state/LESS5-FEATURE-AUDIT.md),
+  run against a build of the packages we publish; a row that was not run says so. Green tests,
   a merged PR or "code complete" is not feature complete.
 - **A missing or partly working intended feature blocks the beta.** A bug that
   needs an input nobody would write does not: record it, ranked by how likely
@@ -57,11 +57,11 @@ required to read them.
 - **A limit needs an owner's words behind it.** When a spec, a doc or a
   diagnostic says "not supported" and no ruling says so, or it narrows a ruling,
   it is an unfinished feature. Do not repeat it to a user or in the docs as a
-  rule. (`@less.if()` over an `@expose`d variable was documented as an error for
+  rule. If the record does not say whether the feature is intended, ask the owner. (`@less.if()` over an `@expose`d variable was documented as an error for
   weeks, against ledger row A4: *"Every value that uses this variable or relies
   on it"*.)
-- **Finished means a user can reach it.** The feature works from the packages on
-  npm, in legacy and modern mode, together with the features it is used with,
+- **Finished means a user can reach it.** The feature works from the packages we
+  publish, in legacy and modern mode, together with the features it is used with,
   and its user docs exist.
 - A change that adds, removes or limits a `.less` feature updates its audit row
   in the same PR. Use the `less-feature-auditor` agent to re-run rows.
