@@ -4,13 +4,13 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
-    "owner": "e498623c12f1724350be5fdd8569021bfe671c5c27dc24b0d3045c9630d1ec6f",
-    "compiler-convert": "8b227d3bf07727342e39f58987c7ed2273137e970eca82a6215e3e231d74cbee",
+    "owner": "3db08c7ab2efb2d712b4764c19e1e04658aaf65cf0a9b8d1aba38b5fff7bb7ec",
+    "compiler-convert": "7f30778f0bbbd1020b885f66d8f483c3c6256e88a0a1d3c1885423cdf28ad244",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "24c30a51e6f8c161e954e5683621897c13bf4a7c325cbf41f3cb367954ced024",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "the Less plugin's import hooks ask file managers and the compiler lists loaded files; jessFunctions and its callers are unchanged"
+  "rationale": "The disk lookup and read moved from every plugin to Context, after them; which plugin answers a function binding, and what it binds, is unchanged."
 }
