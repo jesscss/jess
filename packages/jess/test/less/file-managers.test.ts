@@ -213,6 +213,82 @@ describe('Less 4 file managers', () => {
     manager.supports = () => false;
     expect((await render('@import "a";', plugins, { compiler })).files).toEqual(['disk']);
   });
+
+  it('supply a file to the Less documents that import it, and not to another language or a `(inline)` import of its own', async () => {
+    write({ 'src/theme.less': '@import (multiple) "a";', 'src/a.less': '.disk { file: disk; }' });
+    const manager = adding(new Texts({ a: { filename: 'a.less', contents: '.manager { file: manager; }' } }));
+
+    /* Each order: the manager's text first, and the disk's first. */
+    for (const [source, expected] of [
+      ['@import "theme.less"; @import "a.less";', ['manager', 'disk']],
+      ['@import "a.less"; @import "theme.less";', ['disk', 'manager']]
+    ] as const) {
+      expect((await render(source, [manager], { language: 'scss' })).files).toEqual(expected);
+    }
+    expect((await render('@import "a"; @import (inline, multiple) "a.less"; @import (multiple) "a.less"; @import (multiple) "a";', [manager])).files)
+      .toEqual(['manager', 'disk', 'disk', 'manager']);
+  });
+
+  it('belong to one compile: two at the same time share neither managers nor text', async () => {
+    write({ 'src/a.less': '.disk { file: disk; }', 'src/b.less': '.disk { file: disk; }' });
+    const compiler = new Compiler();
+    let compiles = 0;
+    const waiting: Array<() => void> = [];
+
+    /* One plugin object for both compiles, whose managers answer only when both compiles are asking. */
+    const plugin: NativeLessPlugin = {
+      install(_less, manager) {
+        const compile = `compile${++compiles}`;
+        manager.addFileManager({
+          supports: () => true,
+          loadFile: async (name) => {
+            await new Promise<void>((resolve) => {
+              waiting.push(resolve);
+              if (waiting.length === 2) {
+                waiting.splice(0).forEach(go => go());
+              }
+            });
+            return { filename: `${name}.less`, contents: `.x { file: ${compile}; }` };
+          }
+        });
+      }
+    };
+    const plugins = [lessPlugin({ plugins: [plugin] })];
+    const results = await Promise.all([1, 2].map(() => compiler.renderToResult(
+      { source: '@import "a"; @import "b";', filePath: at('src/main.less'), language: 'less' },
+      { compile: { plugins } }
+    )));
+
+    expect(results.map(({ css }) => Array.from(css.matchAll(/file: (\w+)/g), match => match[1])).toSorted())
+      .toEqual([['compile1', 'compile1'], ['compile2', 'compile2']]);
+  });
+
+  it('are refused with a script in the stylesheet, saying what to do, when their plugin cannot be made again in the sandbox', async () => {
+    write({ 'src/ten.js': 'module.exports = { install: (_less, _manager, functions) => functions.add("ten", () => 10) };' });
+    const source = '@plugin "ten"; .a { b: ten(); }';
+    const instance: NativeLessPlugin = new class {
+      install(): void {}
+    }();
+    const refused = [
+      [adding(new Texts({})), 'uses `managers` from outside its own body'],
+      [instance, 'is an instance of']
+    ] as const;
+    const compiler = new Compiler();
+    for (const [plugin, reason] of refused) {
+      const { errors } = await render(source, [plugin], { compiler }).catch((error: Error) => ({ errors: [error] }));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]!.message).toContain('Take `@plugin` out of the stylesheet, and pass the plugin it names in `plugins` too.');
+      expect(errors[0]!.message).toContain(reason);
+    }
+
+    /* What the message says to do, and a plugin that is made again. */
+    const ten: NativeLessPlugin = { install: (_less, _manager, functions) => functions.add('ten', () => 10) };
+    const own: NativeLessPlugin = {
+      install: (less, manager) => manager.addFileManager(Object.assign(new less.FileManager(), { supports: (name: string) => name.startsWith('own:') }))
+    };
+    expect((await render('.a { b: ten(); }', [adding(new Texts({})), ten])).css).toContain('b: 10');
+    expect((await render(source, [own], { compiler })).css).toContain('b: 10');
+  }, 60_000);
 });
 
 describe('the files a render lists', () => {

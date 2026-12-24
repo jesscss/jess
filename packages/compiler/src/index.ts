@@ -1206,12 +1206,8 @@ export class Compiler {
     }
     const loaded = this.hooks.prepareSource
       ? await measureProfileAsync(profile, 'getPreparedRootTree', async () => {
-          const { resolvedPath } = await context.resolveImportPath(filePath!);
-          const sourceGetter = context.plugins.find(plugin => plugin.getSource);
-          if (!sourceGetter?.getSource) {
-            throw new Error('No source getter found');
-          }
-          const rootSource = await sourceGetter.getSource(resolvedPath);
+          const { resolvedPath, locator } = await context.resolveImportPath(filePath!);
+          const rootSource = await context.readSource(resolvedPath, locator);
           const prepared = preparedSourceOf(this.hooks.prepareSource?.(rootSource, {
             ...pluginContext,
             filePath: resolvedPath

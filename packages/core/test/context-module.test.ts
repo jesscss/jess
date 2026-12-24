@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Context } from '../src/context.js';
-import { AbstractPlugin } from '../src/plugin.js';
+import { AbstractPlugin, locateFile } from '../src/plugin.js';
 
 class ResolverOnlyPlugin extends AbstractPlugin {
   name = 'resolver-only';
@@ -18,7 +18,7 @@ class ResolverOnlyPlugin extends AbstractPlugin {
 
   override locate(pathCandidates: string[], currentDir: string): null | string {
     this.locateCalls++;
-    return super.locate(pathCandidates, currentDir);
+    return locateFile(pathCandidates, currentDir);
   }
 }
 
@@ -63,6 +63,33 @@ class ScriptImportPlugin extends AbstractPlugin {
     return { loaded: path.basename(absoluteFilePath) };
   }
 }
+
+describe('the disk', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-core-disk-'));
+  const file = path.join(dir, 'a.txt');
+  fs.writeFileSync(file, '\uFEFFdisk', 'utf8');
+  fs.mkdirSync(path.join(dir, 'folder'));
+  const paths = new (class extends AbstractPlugin {
+    name = 'paths';
+  })();
+  const locator = { name: 'locator', locate: (candidates: string[]) => candidates.find(candidate => candidate === file) ?? null };
+  const supplier = { ...locator, name: 'supplier', getSource: async () => 'supplier' };
+  const reader = { name: 'reader', getSource: async () => 'reader' };
+
+  it.each([
+    ['nothing else has the file', [paths], 'disk'],
+    ['a plugin only reads files others located', [reader, paths], 'disk'],
+    ['the plugin that located the file, and every other, reads none', [locator, paths], 'disk'],
+    ['a plugin has it, wherever it is listed', [paths, supplier], 'supplier'],
+    ['a plugin located it and another reads it', [paths, locator, reader], 'reader']
+  ])('is the default: %s', async (_when, plugins, source) => {
+    await expect(new Context({}, plugins).readInlineImport(file)).resolves.toMatchObject({ fullPath: file, source });
+  });
+
+  it.each(['folder', 'none.txt', 'a.txt/b', 'x'.repeat(5000), 'a\0b'])('has no file for %.20s', async (name) => {
+    await expect(new Context({}, [paths]).resolveImportPath(path.join(dir, name))).rejects.toMatchObject({ code: 'import/not-found' });
+  });
+});
 
 describe('Context.getModule', () => {
   it('does not resolve a bare module without a resolver plugin', async () => {

@@ -1,4 +1,4 @@
-import { AbstractPlugin } from '@jesscss/core';
+import { locateFile, readSourceFile, resolvePaths } from '@jesscss/core';
 
 /** What a file manager is told about an import: the load paths, and the extension of the importing language. */
 export interface LessLoadFileOptions {
@@ -27,12 +27,6 @@ export interface NativeLessFileManager {
   ): LessLoadedFile | PromiseLike<LessLoadedFile>;
 }
 
-class DiskFiles extends AbstractPlugin {
-  name = 'less-files';
-}
-
-const disk = new DiskFiles();
-
 /**
  * `less.FileManager`, which Less 4 file managers extend: it reads a file from the
  * importing folder, then the load paths. It has the members Vite, `less-loader`,
@@ -56,10 +50,10 @@ export class LessFileManager implements NativeLessFileManager {
   /** A file that does not exist rejects with `type: 'File'`, which `less-loader` reads. */
   async loadFile(filename: string, currentDirectory: string, options: LessLoadFileOptions = {}, _environment?: object): Promise<LessLoadedFile> {
     const names = [options.ext ? this.tryAppendExtension(filename, options.ext) : filename, filename];
-    const found = disk.locate(disk.resolve(names, currentDirectory, [...options.paths ?? []]), currentDirectory);
+    const found = locateFile(resolvePaths(names, currentDirectory, options.paths ?? []), currentDirectory);
     if (found === null) {
       throw Object.assign(new Error(`'${filename}' wasn't found`), { type: 'File' });
     }
-    return { filename: found, contents: await disk.getSource(found) };
+    return { filename: found, contents: await readSourceFile(found) };
   }
 }

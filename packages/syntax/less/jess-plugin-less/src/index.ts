@@ -1,6 +1,5 @@
 import {
   type Plugin,
-  AbstractPlugin,
   Context,
   type UrlTransformRequest,
   ERR,
@@ -11,9 +10,12 @@ import {
   type SourceOptions,
   type SourceSettings,
   buildEvaluator,
+  locateFile,
   MATH_MODES,
   MODULE_MODES,
   ProvidedModules,
+  readSourceFile,
+  resolvePaths,
   UNIT_MODES,
   logger, recordPluginModule, type PluginHost, type ValueEvaluator } from '@jesscss/core';
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
@@ -211,18 +213,8 @@ export function prepareLessRootSource(
 export class LessPluginResolver {
   private pluginInstanceCache = new Map<LessPluginCacheKey, PluginInterface>();
 
-  /*
-   * Native Less plugin hooks are consumer objects. Their identity and order
-   * affect registered functions, so they are part of the Less adapter cache key.
-   */
-  private nativePluginIds = new Map<unknown, number>();
-  private nextNativePluginId = 0;
-
-  private getCacheKey(
-    lessOptions: Record<string, unknown>,
-    nativePlugins: readonly unknown[] = []
-  ): LessPluginCacheKey {
-    const optionsKey = stableStringify({
+  private getCacheKey(lessOptions: Record<string, unknown>): LessPluginCacheKey {
+    return stableStringify({
       strict: lessOptions.strict,
       math: lessOptions.math,
       mathMode: lessOptions.mathMode,
@@ -241,25 +233,14 @@ export class LessPluginResolver {
       urlArgs: lessOptions.urlArgs,
       processImports: lessOptions.processImports
     });
-    if (nativePlugins.length === 0) {
-      return optionsKey;
-    }
-    const nativePluginKey = nativePlugins.map((plugin) => {
-      let id = this.nativePluginIds.get(plugin);
-      if (id === undefined) {
-        id = ++this.nextNativePluginId;
-        this.nativePluginIds.set(plugin, id);
-      }
-      return id;
-    });
-    return `${optionsKey}|native-plugins:${nativePluginKey.join(',')}`;
   }
 
   /**
    * The Less plugin for these options. `context`, when the options were
    * resolved for a render, lets an invalid value name the config file it came from.
    * `ownOptions` are the options the user built the plugin with, which the
-   * settings scoped to each source override ({@link LessPlugin}).
+   * settings scoped to each source override ({@link LessPlugin}). With native
+   * plugins it is a new one each time, as it holds what they do in one compile.
    */
   getOrCreate(
     lessOptions: Record<string, unknown>,
@@ -268,8 +249,8 @@ export class LessPluginResolver {
     ownOptions: Record<string, unknown> = {}
   ): PluginInterface {
     const ownKey = this.getCacheKey(ownOptions);
-    const key = `${this.getCacheKey(lessOptions, nativePlugins)}|own:${ownKey}`;
-    let plugin = this.pluginInstanceCache.get(key);
+    const key = `${this.getCacheKey(lessOptions)}|own:${ownKey}`;
+    let plugin = nativePlugins.length === 0 ? this.pluginInstanceCache.get(key) : undefined;
     if (!plugin) {
       checkModeOptions(lessOptions, context);
       const pluginOptions: LessPluginOptions = {
@@ -278,7 +259,9 @@ export class LessPluginResolver {
       };
       const own: LessPluginOptions = { ...ownOptions };
       plugin = new LessPlugin(pluginOptions, own);
-      this.pluginInstanceCache.set(key, plugin);
+      if (nativePlugins.length === 0) {
+        this.pluginInstanceCache.set(key, plugin);
+      }
     }
     return plugin;
   }
@@ -312,8 +295,6 @@ export class LessPluginResolver {
       }
     }
     this.pluginInstanceCache.clear();
-    this.nativePluginIds.clear();
-    this.nextNativePluginId = 0;
   }
 }
 
@@ -524,13 +505,6 @@ function lessPolicy(own: LessModeSettings, source: LessModeSettings = {}): LessP
   };
 }
 
-/** The import hooks as every Jess plugin has them, on the disk. */
-class DiskFiles extends AbstractPlugin {
-  name = 'less-disk';
-}
-
-const disk = new DiskFiles();
-
 /** Names no Less 4 file manager is asked about: a web address, and a module a plugin provides (`#less`). */
 const NEVER_A_MANAGED_FILE = /^(?:https?:|\/\/|#)/i;
 
@@ -549,15 +523,10 @@ const isNotFound = (error: unknown): boolean =>
   && (NOT_FOUND.includes(error.type) || NOT_FOUND.includes(error.code) || NOT_FOUND_MESSAGE.test(String(error.message)));
 
 /**
- * Ends the path `resolve` gives for a file a file manager supplied. The disk has no
- * such path, so no other plugin's lookup answers for the file, which can be on disk
- * too, and Context drops it as it does any `#fragment`.
- */
-const SUPPLIED = '#file-manager';
-
-/**
  * Imports go to the file managers of the Less 4 plugins in `plugins` first, and
- * to the disk when they have no answer (owner 2026-12-24).
+ * to the disk when they have no answer (owner 2026-12-24). An instance with
+ * `plugins` holds one compile's file managers and the text they supplied, so each
+ * compile needs its own; {@link LessPluginResolver} makes it.
  */
 export class LessPlugin implements PluginInterface {
   name = 'less';
@@ -584,14 +553,14 @@ export class LessPlugin implements PluginInterface {
   readonly #rewriteUrls: LessPluginOptions['rewriteUrls'];
   private readonly pluginHosts = new WeakMap<Context, PluginHost>();
 
-  /** The file managers of `plugins`, as the latest compile installed them. */
+  /** The file managers `plugins` added. */
   #fileManagers: readonly NativeLessFileManager[] = [];
 
   /** The names of the import now being resolved, when a Less document wrote it. */
   #expanded: readonly string[] | undefined;
 
-  /** Text a file manager supplied, by its file. */
-  readonly #supplied = new Map<string, string>();
+  /** Text a file manager supplied, by its file, for one import: `resolve` adds it, `locate` answers for it once, `getSource` hands it over. */
+  readonly #supplied = new Map<string, { readonly text: string; readonly located: boolean }>();
 
   /** A `require` per base directory; it holds only that directory's `node_modules` lookup paths, never file state. */
   readonly #requires = new Map<string, NodeJS.Require>();
@@ -811,7 +780,7 @@ export class LessPlugin implements PluginInterface {
     return manager === undefined
       ? this.#resolveOnDisk(candidates, currentDir, searchPaths)
       : this.#load(manager, name, currentDir, searchPaths).then(file =>
-          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file + SUPPLIED]);
+          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file]);
   }
 
   /** Loads `name` with `manager` and returns its file, made absolute; `undefined` when it is not found. */
@@ -821,7 +790,7 @@ export class LessPlugin implements PluginInterface {
 
       /* As Context does with a file path, and without the byte order mark, which is no part of the stylesheet. */
       const file = path.resolve(currentDir, filename).split(/[?#]/)[0]!;
-      this.#supplied.set(file, String(contents).replace(/^\uFEFF/, ''));
+      this.#supplied.set(file, { text: String(contents).replace(/^\uFEFF/, ''), located: false });
       return file;
     } catch (error) {
       if (isNotFound(error)) {
@@ -833,13 +802,21 @@ export class LessPlugin implements PluginInterface {
     }
   }
 
-  locate(pathCandidates: string[], currentDir: string): string | null {
-    return pathCandidates.find(candidate => candidate.endsWith(SUPPLIED)) ?? disk.locate(pathCandidates, currentDir);
+  locate(pathCandidates: string[]): string | null {
+    for (const file of pathCandidates) {
+      const supplied = this.#supplied.get(file);
+      if (supplied?.located === false) {
+        this.#supplied.set(file, { text: supplied.text, located: true });
+        return file;
+      }
+    }
+    return null;
   }
 
   getSource(absoluteFilePath: string): Promise<string> {
     const supplied = this.#supplied.get(absoluteFilePath);
-    return supplied === undefined ? disk.getSource(absoluteFilePath) : Promise.resolve(supplied);
+    this.#supplied.delete(absoluteFilePath);
+    return supplied?.located ? Promise.resolve(supplied.text) : readSourceFile(absoluteFilePath);
   }
 
   #resolveOnDisk(paths: string[], currentDir: string, searchPaths: string[]): string[] {
@@ -860,7 +837,7 @@ export class LessPlugin implements PluginInterface {
       return candidate;
     });
 
-    const resolved = disk.resolve(mapped, currentDir, searchPaths);
+    const resolved = resolvePaths(mapped, currentDir, searchPaths);
 
     /* No file manager supplies this import, so text one supplied for the same file before is not its text. */
     for (const file of resolved) {
@@ -868,11 +845,11 @@ export class LessPlugin implements PluginInterface {
     }
 
     /*
-     * Node resolution only appends candidates after these, and `locate` takes
-     * the first that exists, so when one of these exists it cannot change
-     * which file loads.
+     * Node resolution only appends candidates after these, and the first that
+     * exists is taken, so when one of these exists it cannot change which file
+     * loads.
      */
-    if (disk.locate(resolved, currentDir) !== null) {
+    if (locateFile(resolved, currentDir) !== null) {
       return resolved;
     }
     const bases = [currentDir, ...searchPaths, process.cwd()];
