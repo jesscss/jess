@@ -659,3 +659,15 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 - 2026-12-14 — orchestrator, separating the two uses of the name: the build-time render option (Node, less-loader; compiled once into static CSS; what Ant Design v4 and earlier use for Less theming) and the browser method `less.modifyVars()` (recompiles the page live). Question verbatim: *"Given that, should the build-time options still warn as deprecated?"*
 - 2026-12-14 — owner answer, verbatim: *"i think you're conflating my words with two things... for Node.js no warning is necessary. For the browser, either it errors as not supported or works ONLY WITH the dev build that compiles in-browser (but still warns). So you need to make sure those builds / distributables are all set up correctly."*
 - Provenance (agent): before this, Jess supported the options from 2026-07-28 (`d3cea40cd`, agent work), the Less 5 wrapper rejected them (agent choice), and O16 was an orchestrator judgment. None of those was an owner decision; this row is.
+
+## Less 5 beta scope (A10, A12, N13)
+
+- 2026-12-24 — put to the owner (orchestrator), verbatim: *"I need your call on these. My recommendation is yes to all six"*, with this table under "Should Less 5…":
+  - *"work with Vite's built-in Less and `less-loader`?"*
+  - *"support `@import "x.less" layer(x)` and `supports(…)`?"* (today: *"Error; you accepted putting it off in September"*)
+  - *"let JSON colors and sizes work in functions and math?"*
+  - *"let you use variables and mixins from `@import "lib" screen` outside that media query?"*
+  - *"allow `@import` in page styles in the development browser build?"*
+  - *"support `<style lang="less">` in Vue, through our Vite plugin?"*
+- 2026-12-24 — the question, verbatim: *"Should I build all six of those for the beta, including the small part of the file manager API that Vite and `less-loader` need?"* Owner answer, verbatim: *"yep all of it"*.
+- What it changes (agent): it ends A10's `layer(…)`/`supports(…)` deferral, answers N13 (visible), and narrows A12's non-goal for file managers to what Vite and `less-loader` use. The rest of A12 stands: visitors, processors and the full `less.tree` stay out. Each row is updated by the change that builds it.

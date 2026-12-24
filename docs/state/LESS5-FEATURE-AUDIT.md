@@ -1,0 +1,156 @@
+# Less 5 feature audit
+
+What `.less` is meant to do in 5.0, and whether it does. The bar is in
+[`AGENTS.md`](../../AGENTS.md): Less 5 is a beta when every intended feature
+works, and a missing or partial one blocks it. This file is the list that bar is
+read against.
+
+**Measured 2026-12-24** on Jess 2.0.0-alpha.38 and the unreleased Less
+5.0.0-beta.1, installed from packed packages. The rows behind this
+page are in [`less5-feature-audit/`](less5-feature-audit/):
+
+| Table | Covers |
+|---|---|
+| [`language.md`](less5-feature-audit/language.md) | the user docs, and every function in legacy files, modern files, with `var()` and with `@expose` |
+| [`surface.md`](less5-feature-audit/surface.md) | options, `lessc`, the API, plugins, source maps, both browser builds |
+| [`rulings.md`](less5-feature-audit/rulings.md) | the decisions ledger and the specs |
+| [`known-gaps.md`](less5-feature-audit/known-gaps.md) | open issues, skipped tests, "not supported" errors, to-dos |
+
+437 rows: 243 work, 27 are deliberate removals, 167 need a fix or an answer. The
+tables overlap, so the work below is shorter than that. Each row gives its input;
+a row that was not run says so. References such as `rig/…` name the test project
+the rows ran in, which is not in the repository.
+
+**Keeping it true:** a change that closes a row ticks it here, with its pull
+request, in the same change. A row is ticked only when a test runs its input.
+**R** marks a row the maintainers reproduced separately from the audit.
+
+## Blocks the beta: ordinary Less
+
+Wrong CSS with no error comes first.
+
+### Values and functions
+
+- [ ] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
+- [ ] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
+- [ ] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
+- [ ] **R** `$prop` gives a different value in nested and flattened output
+- [ ] **R** `-webkit-calc()` gets a second `calc()` inside it
+- [ ] **R** `isdefined(@map[nope])` is true
+- [ ] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
+- [ ] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
+- [ ] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
+- [ ] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a function that returns a list or an object fails
+- [ ] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
+
+### Mixins, scope and extend
+
+- [ ] **R** `.m() !important` misses declarations inside a nested `@media` or `@supports`
+- [ ] **R** `#ns.m()` cannot read a caller's variable in a legacy file; `.m()` can
+- [ ] **R** A mixin's variables reach the caller through one mixin but not through two
+- [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
+- [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
+- [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
+- [ ] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`
+- [ ] **R** `@d()` with no `;` is written into the CSS
+- [ ] `&()`, `&(-1)` and root placement `&(<)` are parse errors; the owner chose `&(<)`
+
+### Modules and imports
+
+- [ ] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently
+- [ ] **R** A plain class (`@t.btn()`), `#ns` mixins, and `@t.lift() !important` through a named `@compose`
+- [ ] **R** `@compose … as *` where a mixin uses its own `@less.` functions
+- [ ] **R** `@import url(@u)`
+- [ ] **R** `@import (inline, optional)` of a missing file; other extensions read as Less; `@compose "x.css"`
+- [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
+- [ ] `@import` does not warn towards `@compose` (ledger A2)
+- [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
+- [ ] **R** `"@{t.gap}"` in a string prints as written
+- [ ] A byte order mark in an imported file breaks its first selector
+
+### `@expose`
+
+- [ ] **R** `if()` and `boolean()` on an exposed variable
+- [ ] **R** Generated names clash between stylesheets
+- [ ] **R** `--x: @{brand}`, `"text @{name}"`, `url("@{img}")`, `@{n}px`
+- [ ] **R** `(@gap + 1)` prints an invalid `calc()`; the same line gives `5px` when `@gap` is not exposed
+- [ ] **R** `@font-face` and `@property` print a `var()` that browsers ignore; they must be an error
+- [ ] **R** The author's own JavaScript functions, functions over a list, maths on two exposed colours
+- [ ] `lightness(darken(@brand, 10%))` ships 416 KB of script
+
+### Using it
+
+- [ ] **R** `less.render` with a relative `filename` finds no imports
+- [ ] **R** `result.imports` is undefined, which breaks `rollup-plugin-postcss` and `svelte-preprocess`
+- [ ] **R** Error messages do not name what is undefined
+- [ ] **R** `strictMath` is ignored
+- [ ] `relativeUrls`, `allowRemoteImports`, `functionMode` and invalid `math` values are ignored
+- [ ] A missing semicolon is reported at the start of the outermost rule
+- [ ] Documented `lessc` flags are rejected: `-m=`, `-rp=`, `-ru=`, `-sm=on`, `--strict-math`, `--line-numbers`, `--lint`, `--allow-remote-imports`, `--plugin`, `-M`
+- [ ] Relative `--include-path` resolves from the source file, not the working directory
+- [ ] Source maps written to another folder name the wrong source; a relative base path leaks full paths
+- [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
+- [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
+- [ ] **R** `allowLeakyScope: false` does nothing
+- [ ] No TypeScript types for `less`, nor for `import { set } from './theme.less'`
+- [ ] Vite and Rollup plugins: editing an imported file does nothing, and editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist
+- [ ] Plugins: a list returned from an `@plugin` function prints `[object Object]`; `render({ plugins })` lacks nodes that `@plugin` has; a remote-import plugin in `plugins` is ignored
+- [ ] `dumpLineNumbers`, `ieCompat`, `insecure` and `strictImports` are dropped with no warning
+- [ ] `lessc`: an output file with another extension is ignored; no input exits 0; `NO_COLOR` is ignored
+- [ ] Development browser build: `@use "#less"` fails, and so does an inline source map
+
+### Silent results that need a message
+
+- [ ] `@x * 2 / 3` prints `4px * 2 / 3`, as ruled, with nothing to say it is invalid CSS
+- [ ] `@expose` or `@use` in a file turns off ambient functions, so `darken(@brand, 10%)` is written into the CSS and `when (lightness(@c) > 50%)` never matches
+
+### Decided 2026-12-24
+
+The owner approved these for the beta
+([notes](../architecture/core/DESIGN-DECISIONS-NOTES.md#less-5-beta-scope-a10-a12-n13)).
+
+- [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
+- [ ] `@import "x.less" layer(x)` and `supports(…)`
+- [ ] **R** Colours and sizes from a JSON file work in functions and maths
+- [ ] Variables and mixins of `@import "lib" screen` are visible outside the media query
+- [ ] `@import` inside a page's `<style>` in the development browser build
+- [ ] Vue `<style lang="less">` through the Vite plugin
+
+## Needs an owner decision
+
+| Question | Proposed answer |
+|---|---|
+| **R** `alpha(opacity=50)` prints `alpha(false)`; the ledger reads it as an ordinary call (V11, P47) | Error: the value can only be wrong |
+| Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
+| `(reference)` on `@compose`: no way to load a library without its CSS | Support it |
+| A guard on a selector list: `.a, .b when (@m)` | Support it |
+| `@t.mk()[@w]`: a mixin's result through a named `@compose`; the ledger says no member functions | Support the lookup |
+| `@t > .m();` is written into the CSS | Error, naming `@t.m()` |
+| Two composed files with the same derived name: the second wins silently | Error, naming `as` |
+| `@expose` of a map fails with an untrue message | Refuse it at the `@expose`, with the reason |
+| `@use "./x.js" with { … }` is accepted and ignored | Error |
+| `@use` of a CommonJS file that exports functions | Support it |
+| `.scss` and `.jess` imports from the `less` package | Error that names the plugin to install |
+| `@l[-1]` as the last item | Support it |
+| `extract()` and `length()` on an argument with commas and spaces | Follow the list the author wrote |
+| `#ns when (default())`, an example in the docs, is an error | Support it |
+| `rootpath` and `urlArgs` on CSS `@import` targets | Both apply, in both spellings |
+| The `@expose` setter script from `lessc` and `less.render`, for other bundlers | After 5.0; Vite and Rollup first |
+| `less.parse`, unknown option names, `$brand.value`, one variable of two kinds | After 5.0 |
+
+## Recorded, does not block
+
+Rare or unlikely input, or an error whose wording could be better. Each has a row
+in the tables.
+
+- **Extend:** attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
+- **Selectors and at-rules:** `@scope` in flattened output, a declaration after a nested `&` in a flattened `@media`, `.a:not(&)`, `@foo (@{x})`.
+- **Values:** a string with an escaped line break, two identical `content: "+"` declarations, division inside a guard comparison, `{…}` around a function argument, `fade(#333, ~"var(--a)")`, `@less.e("a: b")` as a statement, `@less.if()` with maths inside `and`, `d: a*`, and other declarations that are not CSS.
+- **Mixins:** `.m(url(@{b}.png))[@r]`, an `if()` that picks a ruleset and is then read with `[c]`, a captured selector list passed through a variable, the message for `b: .m()`.
+- **Other:** comments in odd places, `image-width()` of a missing file, the message for a missing entry file, `lessc --ie-compat` and `--insecure`, npm 12 and the Deno install script (not run).
+
+## Not covered
+
+Angular, webpack beyond the loader failure, a real browser (jsdom only),
+Windows, `less` with the published remote-import plugin, and the Deno sandbox's
+limits.
