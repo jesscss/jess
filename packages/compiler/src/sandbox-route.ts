@@ -24,6 +24,8 @@ export type RenderResult = {
   css: string;
   errors: ErrorDiagnostic[];
   warnings: WarningDiagnostic[];
+
+  /** Each file or URL the entry's imports read, `(inline)` ones and those of a failed render included; never the entry. */
   loadedUrls: string[];
 
   /** v3 source map JSON, present only when source maps are enabled. */

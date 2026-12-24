@@ -956,6 +956,9 @@ export class Context {
   /** Full resolved path -> canonical parsed document (legacy Rules during migration or AST v2 Stylesheet). */
   sourceTrees = new Map<string, ParsedDocument>();
 
+  /** Every file or URL an import read, in the order they were first read. */
+  readonly loadedFiles = new Set<string>();
+
   /** Set before a render to record what each import it evaluates resolved to. Unset, nothing is recorded. */
   importTargets?: ImportTargets;
   private readonly parsedSourceTrees = new Map<string, ParsedDocument>();
@@ -1212,6 +1215,7 @@ export class Context {
     if (!reader?.getSource) {
       throw new Error('No source getter found');
     }
+    this.loadedFiles.add(resolvedPath);
     return reader.getSource(resolvedPath);
   }
 
@@ -1227,10 +1231,12 @@ export class Context {
     const currentDirectory = currentDocument?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
 
-    const plugins = this.plugins;
     let finalPath: string | undefined;
     let locator: PluginInterface | undefined;
-    let currentPlugin = currentDocument?.plugin;
+    const currentPlugin = currentDocument?.plugin;
+
+    /** The importing document's plugin has first dibs on every step: what it does not answer, the others do in order. */
+    const plugins = new Set(currentPlugin ? [currentPlugin, ...this.plugins] : this.plugins);
 
     /**
      * First, expand imports. Expansion is filesystem probing (`foo` → `foo.less`,
@@ -1244,34 +1250,14 @@ export class Context {
       throw new Error(`No paths found for import "${importPath}"`);
     }
 
-    /** Give current context plugin first dibs to resolve */
-    if (currentPlugin?.resolve) {
-      const result = await currentPlugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
-      }
+    /** Each plugin resolves what the one before it answered. */
+    for (const plugin of plugins) {
+      paths = await plugin.resolve?.(paths, currentDirectory, searchPaths) ?? paths;
     }
 
-    /** Try to resolve using resolver plugins */
+    /** Now, locate the first matching file */
     for (const plugin of plugins) {
-      if (plugin === currentPlugin) {
-        continue;
-      }
-      if (!plugin.resolve) {
-        continue;
-      }
-      const result = await plugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
-      }
-    }
-
-    /** Now, try to locate the first matching file using locator plugins */
-    for (const plugin of plugins) {
-      if (!plugin.locate) {
-        continue;
-      }
-      const result = await plugin.locate(paths, currentDirectory);
+      const result = await plugin.locate?.(paths, currentDirectory);
       if (result) {
         finalPath = result;
         locator = plugin;

@@ -3,7 +3,7 @@ import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.
 export type { ImportOptions } from './import-options.js';
 import type { Context, ContextOptions, ResolvedOptions, SourceOptions, SourceSettings } from './context.js';
 import { join, isAbsolute, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { type ErrorDiagnostic, type WarningDiagnostic } from './jess-error.js';
 import type { ApplySelectorKind, ExtendSelectorKind } from './types/config.js';
@@ -246,6 +246,7 @@ export interface PluginInterface {
 
   /**
    * Pick the first one that exists. Return null to let another plugin handle the path.
+   * The importing document's plugin is asked first, as in `resolve`, then the rest in order.
    */
   locate?(pathCandidates: string[], currentDir: string): null | string | Promise<string | null>;
 
@@ -394,14 +395,14 @@ export abstract class AbstractPlugin implements PluginInterface {
     return new TextDecoder().decode(await readFile(absoluteFilePath));
   }
 
-  /** Gets the first match from the filesystem that exists. A URL is not a file, so it is left to the plugin that claims it. */
+  /** Gets the first match from the filesystem that is a file, not a folder. A URL is not a file, so it is left to the plugin that claims it. */
   locate(pathCandidates: string[], currentDir: string): null | string {
     for (const candidate of pathCandidates) {
       if (EXTERNAL_IMPORT_SPECIFIER.test(candidate)) {
         continue;
       }
       const absolutePath = isAbsolute(candidate) ? candidate : join(currentDir, candidate);
-      if (existsSync(absolutePath)) {
+      if (existsSync(absolutePath) && !statSync(absolutePath).isDirectory()) {
         return absolutePath;
       }
     }

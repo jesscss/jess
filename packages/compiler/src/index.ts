@@ -504,6 +504,12 @@ const resolveJsReadRoot = (
 const loadsConfig = (sourcePath: string): boolean =>
   path.isAbsolute(sourcePath) && !sourcePath.split(path.sep).includes('node_modules');
 
+/** The files a render's imports read (`RenderResult.loadedUrls`). */
+const importedFiles = (context: Context): string[] => {
+  const entry = path.resolve(context.entryFilePath);
+  return [...context.loadedFiles].filter(file => file !== entry);
+};
+
 const getConsumerResolutionBaseDir = (
   filePath: string | undefined,
   configFilePath: string | undefined
@@ -1584,7 +1590,7 @@ export class Compiler {
         css,
         errors: [...context.errors],
         warnings: [...context.warnings],
-        loadedUrls: [],
+        loadedUrls: importedFiles(context),
         ...(map === undefined ? {} : { map }),
         ...(sourceMapURL === undefined ? {} : { sourceMapURL }),
         ...(runtime === undefined ? {} : { runtime })
@@ -1604,7 +1610,6 @@ export class Compiler {
         });
       }
 
-      const loadedUrls: string[] = [];
       finalizeRenderProfile(profile, {
         method: 'renderToResult',
         filePath,
@@ -1617,7 +1622,7 @@ export class Compiler {
         css: '',
         errors,
         warnings,
-        loadedUrls
+        loadedUrls: importedFiles(context)
       };
     }
   }

@@ -49,6 +49,7 @@ describe('Less import names', () => {
     ['a dotted name with .less added first', 'foo.v2', ['src/foo.v2.less'], 'src/foo.v2.less'],
     ['a name in a folder', 'parts/foo', ['src/parts/foo.less'], 'src/parts/foo.less'],
     ['the importing folder before a load path', 'foo', ['src/foo.less', 'first/foo.less'], 'src/foo.less'],
+    ['a load path past a folder of the same name', 'foo', ['src/foo/index.less', 'first/foo.less'], 'first/foo.less'],
     ['the load paths in order', 'foo', ['first/foo.less', 'second/foo.less'], 'first/foo.less'],
     ['the last load path', 'foo', ['second/foo.less'], 'second/foo.less'],
     ['a load path before a package', 'pkg/foo', ['second/pkg/foo.less', 'node_modules/pkg/foo.less'], 'second/pkg/foo.less'],
@@ -64,7 +65,7 @@ describe('Less import names', () => {
     ['a partial in a load path', 'first/_foo.less'],
     ['another language', 'src/foo.scss']
   ])('does not find %s', async (_what, file) => {
-    expect(await found('less', 'foo', [file])).toEqual([expect.stringMatching(/^import\//)]);
+    expect(await found('less', 'foo', [file])).toEqual(['import/not-found']);
   });
 });
 
