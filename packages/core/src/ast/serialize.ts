@@ -7854,6 +7854,10 @@ function moduleReferenceCall(
   return fn === undefined && form === undefined ? undefined : { name, call, fn, form };
 }
 
+/** {@link resolveReferenceResult}, or `null` for a module function's call: it reaches no binding, its value is what it returns. */
+const resolveUncalled = (node: Reference, frame: Frame | null, e: Lane): ReferenceResult | null =>
+  moduleReferenceCall(node, frame, e) === undefined ? resolveReferenceResult(node, frame, e) : null;
+
 function evalModuleReferenceCall(
   node: Reference,
   frame: Frame | null,
@@ -7945,7 +7949,7 @@ function bindingByReference(hit: BindingHit | undefined, e: Lane): BindingHit | 
  * `isdefined(@x)` / `isruleset(@x)`: detached-ruleset introspection that inspects
  * the BINDING without byte-materializing it (a value-block arg is not
  * value-serializable, and `isdefined` must swallow an unbound reference rather
- * than throw `@x is undefined`). Returns the `true`/`false` literal, or `undefined`
+ * than throw `@x is undefined`). Returns a boolean, which a condition reads as one, or `undefined`
  * when `node` is not one of these calls (fall through to normal dispatch).
  */
 function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): EvalValue | undefined {
@@ -7958,7 +7962,7 @@ function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): Ev
   const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
     ? resolveBinding(arg, frame, e)?.value
     : arg;
-  return literal(bound !== undefined && (node.name === 'isdefined' || (!isValueSlotArray(bound) && isValueBlock(bound))) ? 'true' : 'false');
+  return makeBool(bound !== undefined && (node.name === 'isdefined' || (!isValueSlotArray(bound) && isValueBlock(bound))));
 }
 
 /**
@@ -18018,10 +18022,7 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
     return hit === undefined ? undefined : following(hit.value, hit.frame, e, resolveValueBlock, hit.at);
   }
   if (node.type === 'Reference') {
-    if (moduleReferenceCall(node, frame, e) !== undefined) {
-      return undefined;
-    }
-    const resolved = resolveReferenceResult(node, frame, e);
+    const resolved = resolveUncalled(node, frame, e);
     return resolved === null ? undefined : followingReached(resolved, frame, e, resolveValueBlock);
   }
   if (node.type === 'IfValue') {
@@ -18306,9 +18307,8 @@ function resolveForRuleset(
     return null;
   }
 
-  /* An imported function's call (`@less.range(3)`) is its result, as an ambient call's is. */
-  if (node.type === 'Reference' && moduleReferenceCall(node, frame, e) === undefined) {
-    const resolved = resolveReferenceResult(node, frame, e);
+  if (node.type === 'Reference') {
+    const resolved = resolveUncalled(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
       ? null
       : followingReached(resolved, null, e, resolveForRuleset);
@@ -22100,7 +22100,7 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
         return whileReached(e, () => withExcluded(e, value, hit.frame, hit.at, () => evalQueryPreludeParts(value, hit.frame, e)), node);
       });
     case 'Reference': {
-      const resolved = resolveReferenceResult(node, frame, e);
+      const resolved = resolveUncalled(node, frame, e);
       if (resolved === null || isMixinCallValue(resolved.value)) {
         return mapMaybe(evalBytes(node, frame, e), leaf);
       }

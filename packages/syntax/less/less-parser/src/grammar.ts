@@ -2994,14 +2994,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * A bare `@name` in the custom-value token stream. In a custom-property value
    * it is text, written as authored (ledger P2). In an ordinary declaration's
    * `var()` fallback — the one context that reads the same parts under
-   * `var-fallback` context (`VarFallback`) — a Less variable is read there as in
-   * any argument, and a typed at-keyword (`@media`) stays text (ledger P2,
+   * `var-fallback` context (`VarFallback`) — a Less variable, with its lookups
+   * and calls, is read there as in any argument, and a typed at-keyword (`@media`) stays text (ledger P2,
    * owner 2026-10-09: "it's a CSS function"). One family, one gated arm.
    */
   const customAtName: Combinator<CustomValuePart> = choice(
     {
       gate: state => contextOf(state) === 'var-fallback',
-      combinator: choice(g.CustomAtKeywordText, g.VariableReference)
+      combinator: choice(g.CustomAtKeywordText, g.VariableReferenceChain)
     },
     g.CustomValueAtName
   );

@@ -191,6 +191,7 @@ describe('Less @expose variables (A4)', () => {
     ['an if() arm', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: @less.if((true), @brand, blue); }', 'v: var(--brand, #c00);'],
     ['an if() statement arm', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { @less.if((true), { v: @brand; }); }', 'v: var(--brand, #c00);'],
     ['an each() body', '@use "#less";\n@expose brand;\n@brand: #c00;\n@less.each(1 2, { .a-@{value} { v: @brand; } });', '.a-2 {\n  v: var(--brand, #c00);'],
+    ['a function whose name is no identifier', '@use "#less";\n@expose w;\n@w: 8px;\n.a { v: @less.%("%s-y", @w); }', 'v: var(--w-string-format, "8px-y");'],
     ['a unit, which picks no form', '@use "#less";\n@expose u;\n@u: em;\n.b { v: @less.unit(5px, @u); }', 'v: var(--u-unit, 5em);'],
     ['a method, which picks no form', '@use "#less";\n@expose m;\n@m: relative;\n.b { v: @less.darken(#c00, 10%, @m); }', 'v: var(--m-darken, #b80000);']
   ])('follows the exposed variable through %s', async (_what, source, expected) => {

@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9008
+    "statements": 9007
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -345,7 +345,7 @@
     "statements": 49
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts": {
-    "statements": 1111
+    "statements": 1106
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts#callWithLayout": {
     "params": 6

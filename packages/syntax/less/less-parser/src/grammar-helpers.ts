@@ -21,7 +21,7 @@
 
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
-import { callArgumentSource, expressionWroteParens } from './mixin-reference-source.js';
+import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
 import { NO_SPAN, any, block, isInterpolation, isMixinCall, isNodeType, isQuoted, isReference, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
@@ -120,7 +120,7 @@ type RulesetTailFact = {
 };
 /** What a class/id statement's prefix continues into. */
 type ClassIdTailFact = MixinDefinitionFact | MixinCallFact | BareMixinCallFact | RulesetTailFact;
-type CustomValuePart = string | InterpolationFact | Lookup | readonly CustomValuePart[];
+type CustomValuePart = string | InterpolationFact | ValueNode | readonly CustomValuePart[];
 type EnclosedNameFact = { readonly name: string };
 type FunctionConditionFact = {
   readonly guard: MixinGuard;
@@ -897,7 +897,7 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
     } else if (isInterpolationFact(part)) {
       hasInterpolation = true;
       interpolationParts.push({ ref: part.ref, unquote: true });
-    } else if (isVarRef(part)) {
+    } else if (isValueNode(part)) {
       hasInterpolation = true;
       interpolationParts.push({ ref: part, unquote: false });
     } else {
@@ -969,9 +969,7 @@ function trimCustomValueEnd(value: ValueNode): ValueNode {
 function customPartsFromChildren(children: readonly unknown[]): CustomValuePart[] {
   const parts: CustomValuePart[] = [];
   for (const child of children) {
-    if (isInterpolationFact(child)) {
-      parts.push(child);
-    } else if (isVarRef(child)) {
+    if (isInterpolationFact(child) || isValueNode(child)) {
       parts.push(child);
     } else if (Array.isArray(child)) {
       parts.push(customPartsFromChildren(child));
@@ -1786,9 +1784,9 @@ function isLessGuardOperand(value: unknown): value is LessGuardOperand {
   return has(value, 'kind') && value.kind === 'less-guard-operand';
 }
 
-/** A bare operand read as a condition: `default()`, a guard call, or its truth. */
+/** A bare operand read as a condition: `default()`, a guard call, or its truth. `isdefined()` and `isruleset()` ask about a binding, not a value, so a guard reads their result, as `if()` does. */
 function bareOperandGuard(value: ValueNode): MixinGuard {
-  if (isFunctionCall(value)) {
+  if (isFunctionCall(value) && value.name !== 'isdefined' && value.name !== 'isruleset') {
     return isDefaultGuardCall(value)
       ? guardDefault(0)
       : guardCall(value.name, value.args.map(arg => requireValueNode(arg.value)), 0);
@@ -1938,11 +1936,6 @@ function functionConditionSource(value: ValueSlot): string {
   }
   const node = requireValueNode(value);
   switch (node.type) {
-    case 'Keyword': case 'Color': case 'Quoted': case 'Any': case 'Dimension': case 'Condition': return node.src;
-    /* A lookup/call chain (`@map[k]`, `#ns.m()[k]`) carries its spelling in `raw`. */
-    case 'Lookup': case 'Reference': return node.type === 'Lookup' && node.kind === 'var'
-      ? `@${typeof node.name === 'string' ? node.name : functionConditionSource(node.name)}`
-      : node.raw;
     case 'FunctionCall': return `${node.name}(${node.args.map(argument => `${argument.name === undefined ? '' : `@${argument.name}: `}${functionConditionSource(argument.value)}`).join(', ')})`;
     /* A query's `name: value` (an if-test's `supports(x: y)`) is spelled as a query spells it. */
     case 'Operation': return `${functionConditionSource(node.left)}${node.operator === ':' ? '' : ' '}${node.operator} ${functionConditionSource(node.right)}`;
@@ -1963,8 +1956,7 @@ function functionConditionSource(value: ValueSlot): string {
     }
     case 'List': return node.value.map(functionConditionSource).join(sepGlue(node.sep));
     case 'Sequence': return node.parts.map(functionConditionSource).join(' ');
-    case 'Url': return `url(${functionConditionSource(node.value)})`;
-    default: throw new TypeError(`Less function condition cannot preserve ${node.type}.`);
+    default: return mixinArgumentSource(node);
   }
 }
 

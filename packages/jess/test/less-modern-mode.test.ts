@@ -248,6 +248,13 @@ describe('Less modern mode (P36)', () => {
       ['boolean(), not(), and(), or()', 'a { b: $boolean(2 > 1); c: $not(true); d: $and(true, false); e: $or(false, true); }', 'a {\n  b: true;\n  c: false;\n  d: false;\n  e: true;\n}\n'],
       ['isdefined()', '@x: 1; a { b: $isdefined(@x); c: $isdefined(@nope); }', 'a {\n  b: true;\n  c: false;\n}\n'],
       ['isruleset()', '@r: { b: c }; @x: 1; a { b: $isruleset(@r); c: $isruleset(@x); }', 'a {\n  b: true;\n  c: false;\n}\n'],
+      ['isdefined() as a condition', '@x: 1; a { b: $if($isdefined(@x), y, n); c: $boolean($isdefined(@x)); d: $not($isdefined(@nope)); e: $if(($isdefined(@x) = true), y, n); }', 'a {\n  b: y;\n  c: true;\n  d: true;\n  e: y;\n}\n'],
+      ['a variable holding isdefined()', '@x: 1; @h: $isdefined(@x); a { b: $if(@h, y, n); c: @h; }', 'a {\n  b: y;\n  c: true;\n}\n'],
+      ['isdefined() and isruleset() in guards', '@x: 1; @r: { b: c }; a when ($isdefined(@x)) { b: c; } .m() when ($isruleset(@r)) { d: e; } a { .m(); }', 'a {\n  b: c;\n}\na {\n  d: e;\n}\n'],
+      ['isruleset() in an if() statement', '@r: { b: c }; a { $if(($isruleset(@r)), { x: y; }, { z: w; }); }', 'a {\n  x: y;\n}\n'],
+      ['if() inside a condition', '@w: 5px; a { b: $if((@w > $if((true), 1px, 2px)), y, n); c: $if(not $if(true, true, false), y, n); d: $boolean($if((true), 2, 3) > 1); }', 'a {\n  b: y;\n  c: n;\n  d: true;\n}\n'],
+      ['a call as a query feature', '@bp: $unit(5, px); @media (min-width: $unit(5, px)) and (width > $unit(6, px)) { a { b: c; } } @container (min-width: @bp) { a { b: c; } }', '@media (min-width: 5px) and (width > 6px) {\n  a {\n    b: c;\n  }\n}\n@container (min-width: 5px) {\n  a {\n    b: c;\n  }\n}\n'],
+      ['a query in a called ruleset', '@d: { @media (min-width: $unit(5, px)) { b: c; } } a { @d(); }', 'a {\n  @media (min-width: 5px) {\n    b: c;\n  }\n}\n'],
       ['nested calls', 'a { b: $darken($if($boolean(2 > 1), red, blue), 10%); }', 'a {\n  b: #cc0000;\n}\n'],
       ['a call as an operand', 'a { b: ($if((true), 2px, 3px) * 2); }', 'a {\n  b: 4px;\n}\n'],
       ['each() at the root', '$each(1 2, { .a-@{value} { v: @value @key @index; } });', '.a-1 {\n  v: 1 1 1;\n}\n.a-2 {\n  v: 2 2 2;\n}\n'],
@@ -265,6 +272,13 @@ describe('Less modern mode (P36)', () => {
       await expect(less(legacy(source))).resolves.toBe(expected);
       await expect(less(`@use "#less";\n${modern(source)}`)).resolves.toBe(expected);
       await expect(less(`${modern(source)}\n@use "@jesscss/fns/less";`)).resolves.toBe(expected);
+    });
+
+    it('computes in a var() or env() fallback, beside text and nested', async () => {
+      await expect(less('@use "#less";\na { b: var(--b, @less.if((true), 1, 2)); c: var(--b, var(--c, @less.unit(5, px) 2px)); d: env(x, @less.darken(red, 10%)); }'))
+        .resolves.toBe('a {\n  b: var(--b, 1);\n  c: var(--b, var(--c, 5px 2px));\n  d: env(x, #cc0000);\n}\n');
+      await expect(less('@m: { y: 2 }; a { b: var(--b, @m[y]); c: var(--b, @media (x)); }'))
+        .resolves.toBe('a {\n  b: var(--b, 2);\n  c: var(--b, @media (x));\n}\n');
     });
 
     it.each([
