@@ -1163,6 +1163,9 @@ export interface FrameActivation {
    */
   leaked: Map<string, LeakedBinding[]> | null | undefined;
 
+  /** The variables a called mixin passes on, left to it by its body's own calls: read only where nothing in the whole chain has the name, not even a direct `leaked` one (R9). */
+  passedOn: Map<string, LeakedBinding[]> | null | undefined;
+
   /**
    * Source-ordered direct ruleset placements unlocked by executed explicit
    * mixins. They are visible only to later lookup in this caller frame.
@@ -1386,6 +1389,7 @@ function calledFrom(frame: Frame, caller: Frame | null, depth: number): Frame {
 export function activationOf(frame: Frame): FrameActivation {
   return frame.activation ??= {
     leaked: undefined,
+    passedOn: undefined,
     publishedRules: undefined,
     mixinHomes: undefined,
     bindingValueFrames: undefined,
@@ -3407,11 +3411,12 @@ function parentExcludes(frame: Frame | null, rules: Statement[]): boolean {
   return false;
 }
 
-function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): BindingHit | undefined {
+/** The variable a mixin call left: one a call left directly anywhere in the chain, else one it passed on ({@link FrameActivation.passedOn}). */
+function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane, kind: 'leaked' | 'passedOn' = 'leaked'): BindingHit | undefined {
   scopedRead();
-  let fb: Frame | null | undefined;
-  for (let f = frame; f; f = f.parent) {
-    const stack = f.activation?.leaked?.get(name);
+  let fb: Frame | null = null;
+  for (let f = frame; f;) {
+    const stack = f.activation?.[kind]?.get(name);
     if (stack) {
       for (let i = stack.length - 1; i >= 0; i--) {
         const leak = stack[i]!;
@@ -3423,11 +3428,11 @@ function lookupLeakedBinding(frame: Frame | null, name: string, e?: Lane): Bindi
     if (f.fallback && !fb && readsCaller(f, e)) {
       fb = f.fallback;
     }
+    const next: Frame | null = f.parent ?? fb;
+    fb = f.parent && fb;
+    f = next;
   }
-  if (fb) {
-    return lookupLeakedBinding(fb, name, e);
-  }
-  return undefined;
+  return kind === 'leaked' ? lookupLeakedBinding(frame, name, e, 'passedOn') : undefined;
 }
 
 /** `watch`, when given, watches every frame the read visits ({@link watchScopedRead}) and learns of any binding an exclusion skips ({@link holdsFor}). */
@@ -17820,8 +17825,9 @@ function finishDefaultMixinValues(
 /**
  * What an expanded mixin body gives its caller's frame, when its document lets
  * it ({@link leaksToCaller}). [scope-leak] Its own `@x:` declarations, and the
- * variables its body's own calls left it, unlock into the caller scope (visible
- * to later siblings; {@link leakVar}). This runs outside Context's source scope:
+ * variables its body's own calls left it, below every direct one
+ * ({@link FrameActivation.passedOn}), unlock into the caller scope (visible to
+ * later siblings; {@link leakVar}). This runs outside Context's source scope:
  * only the shared source body owns that scope; the lexical caller owns its
  * published facts. [ruleset-unlock] A ruleset (or nested mixin def) declared
  * inside the body ALSO unlocks, so a later sibling can call it as a mixin (less@4
@@ -17833,9 +17839,11 @@ function finishDefaultMixinValues(
  */
 function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
   if (leaksToCaller(callFrame.sourceOwner, e)) {
-    /* What a call left the body, first, so the body's own `@x:` goes above it; of each name only the last is read. */
-    for (const [name, stack] of callFrame.activation?.leaked ?? []) {
-      leakVar(frame, name, stack[stack.length - 1]!);
+    /* What the body's calls left it, the direct ones last, as they are read first; of each name only the last is read. */
+    for (const kind of ['passedOn', 'leaked'] as const) {
+      for (const [name, stack] of callFrame.activation?.[kind] ?? []) {
+        leakVar(frame, name, stack[stack.length - 1]!, 'passedOn');
+      }
     }
     for (const s of def.rules) {
       /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
@@ -17865,8 +17873,8 @@ function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, 
  * the callee frame by the read that reaches it. A detached ruleset or typed
  * literal keeps the caller frame, its closure bound by `bindDetached`.
  */
-function leakVar(frame: Frame, name: string, leak: LeakedBinding): void {
-  const map = (activationOf(frame).leaked ??= new Map());
+function leakVar(frame: Frame, name: string, leak: LeakedBinding, kind: 'leaked' | 'passedOn' = 'leaked'): void {
+  const map = (activationOf(frame)[kind] ??= new Map());
   leakedWrite();
   const stack = map.get(name);
   if (stack) {
