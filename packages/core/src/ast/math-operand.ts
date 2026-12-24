@@ -18,8 +18,9 @@
  * HARD MODULE BOUNDARY: the value domain and the operand rule only.
  */
 import { isMathFunctionName } from './math-functions.js';
-import type { FunctionCall as CallNode, Operation, ValueSlot } from './nodes.js';
+import { block, type FunctionCall as CallNode, type Operation, type ValueNode, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
+import { isAuthoredGroupExpression } from './provenance.js';
 import { DivisionByZeroError, InvalidOperandError, emitValue, isValueGroupArray, joinGroup, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWrittenMath, withFields } from './value-factory.js';
 import { convertible } from './value-units.js';
@@ -185,6 +186,33 @@ export const isGluedCall = (node: CallNode): boolean => node.name.charCodeAt(0) 
 /** A glued-minus call a feature query tests, written as it is (`written`): a call, which math around it reads without negating it ({@link operatedIn}'s `tested`). */
 export const testedCall = (node: CallNode, written: EvalValue): EvalValue =>
   typeof written === 'string' ? makeFunctionCall(node.name, makeKeyword(written.slice(node.name.length + 1, -1)), written) : written;
+
+/**
+ * `slot` as `calc()` holds it: each operation written in it is CSS's math, kept
+ * as written. The grammars mark it so in the functions they know by name, which
+ * a prefixed `calc()` is not.
+ */
+export function heldInCalc(slot: ValueSlot): ValueSlot {
+  return isValueSlotArray(slot) ? slot.map(heldInCalc) : heldNode(slot);
+}
+
+function heldNode(node: ValueNode): ValueNode {
+  switch (node.type) {
+    case 'Operation':
+      return withFields(node, { left: heldNode(node.left), right: heldNode(node.right), inMathFunction: true });
+    case 'Block':
+      return withFields(node, { value: heldInCalc(node.value) });
+
+    case 'List':
+      return withFields(node, { value: node.value.map(heldInCalc) });
+
+    /* Less reads a group in the argument of a call it does not know as a computation's boundary: here it is a group. */
+    case 'Expression':
+      return isAuthoredGroupExpression(node) ? block(heldInCalc(node.value)) : isValueSlotArray(node.value) || node.value.type !== 'Operation' ? node : heldNode(node.value);
+    default:
+      return node;
+  }
+}
 
 /** A `supports()` test written out as a call (`.less` `if(supports(…): …)`): its length and first letter are read before its name. */
 export const isSupportsCall = (node: CallNode): boolean =>
