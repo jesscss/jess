@@ -108,6 +108,18 @@ describe('text built from an exposed variable', () => {
 });
 
 /** A built-in Less writes as a CSS form is computed on the page over the value given, without the evaluator that prints the form. */
+describe('a function over text built from an exposed variable', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['@less.escape(\'<svg fill="@{brand}"/>\')', { brand: '#c00' }, [{ brand: '#00c' }, { brand: 'red' }]],
+    ['@less.color("#@{h}")', { h: 'c00' }, [{ h: 'fff' }, { h: '123456' }]],
+    ['@less.e("@{n}px")', { n: '4' }, [{ n: '9' }]],
+    ['@less.length("a @{n}")', { n: '4' }, [{ n: '9' }]],
+    ['@less.lightness(@less.color("#@{h}"))', { h: 'c00' }, [{ h: 'fff' }]]
+  ])('takes the text when it is all it computes from: %s', async (call, values, given) => {
+    await follows(`.a { v: ${call}; }`, values, given);
+  });
+});
+
 describe('a function over a function a CSS form defines', () => {
   const colors: readonly Values[] = [{ c: '#0c0' }, { c: '#123456' }, { c: '#fff' }, { c: '#11223380' }];
   it.each<[string, Values, readonly Values[]]>([

@@ -153,10 +153,10 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
  * of its own on a page with an `if()` or text), the hex check's keys and the value writer.
  */
 function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (module: string, name: string) => string): { derived: string[]; reader: string; hex: string; emit: string } {
-  /* What the calls take, which the page's reader reads: each export, and a recipe's own argument as text, which only a text reader reads. */
+  /* What the calls take, which the page's reader reads: each export, and text, a recipe's own argument or a string put together, which only a text reader reads. */
   const recipes = Object.values(runtime.derived);
   const taken = recipes.flatMap(callsIn).flatMap(call => call.args).flatMap(pickedFrom);
-  const text = taken.some(arg => typeof arg === 'string');
+  const text = taken.some(arg => typeof arg === 'string' || ('join' in arg && arg.quote !== undefined));
   const read = Object.entries(runtime.defaults).filter(([name]) => taken.some(arg => typeof arg !== 'string' && 'export' in arg && arg.export === name));
 
   /* Names are read when asked for, or when the stylesheet itself writes one the runtime reads: a colour export's value, or a recipe's own argument. */
