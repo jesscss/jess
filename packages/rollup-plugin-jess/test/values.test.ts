@@ -161,3 +161,35 @@ describe('a function over a function a CSS form defines', () => {
     expect(differ).toEqual([]);
   });
 });
+
+/** A page takes an `rgb()` or `hsl()` for an exposed variable when its stylesheet itself gives one, as it does a colour name (R8-13). */
+describe('a colour function given for an exposed variable', () => {
+  const colors = [
+    'rgb(0, 200, 0)', 'rgb(18 52 86)', 'rgba(1, 2, 3, .5)', 'rgb(1 2 3 / 50%)', 'rgb(10%, 20.5%, 30%)', 'rgb(300, -5, 0)', 'RGB(1,2,3)', 'rgb(127.5 0 0)',
+    'hsl(210, 50%, 40%)', 'hsl(210.5 50.5% 40%)', 'hsl(-30deg 50% 40% / .5)', 'hsla(400, 120%, 40%, 25%)', 'hsl(210 50 40)', 'hsl(90, 0%, 33%)', '#c00', '#11223380'
+  ];
+  it.each<[string, Values, readonly string[]?]>([
+    ['.a { v: @less.lightness(@c); }', { c: 'rgb(200, 0, 0)' }],
+    ['.a { v: @less.lightness(@c); }', { c: 'hsl(210 50% 40%)' }],
+    ['.a { v: @less.multiply(@c, #ccc) @less.multiply(@less.darken(@c, 10%), #ddd); }', { c: 'rgb(200 0 0 / .5)' }],
+    ['.a { v: @less.length(@c) @less.luma(@less.extract(@c, 1)); }', { c: 'rgb(200, 0, 0)' }],
+    ['.a { v: @less.if((@c = #12345680), 1, 2) @less.if((@c = rgb(0, 200, 0)), 1, 2); }', { c: 'rgb(200, 0, 0)' }],
+    ['.a { v: @less.if((@less.lightness(@c) > 39%), 1, 2); }', { c: 'hsl(210 50% 40%)' }],
+    ['.a { v: @less.if((@less.iscolor(@c)), 1, 2) @less.lightness(@c); }', { c: 'red', d: 'rgb(200, 0, 0)' }, []]
+  ])('%s with %o', async (body, values, given = colors) => {
+    await follows(body, values, given.map(c => ({ c })));
+  });
+
+  it('is refused on a page whose stylesheet gives none, which bundles no reader for it', async () => {
+    const { vars, code } = await page(exposing({ c: '#c00' }, '.a { v: @less.lightness(@c); }'));
+    expect(() => vars({ c: 'rgb(1, 2, 3)' })).toThrow('`c` received `rgb(1, 2, 3)`');
+    expect(code).not.toContain('hslToRgb');
+  });
+
+  it('is refused when the page cannot read it', async () => {
+    const { vars } = await page(exposing({ c: 'rgb(200, 0, 0)' }, '.a { v: @less.lightness(@c); }'));
+    for (const c of ['hwb(210 20% 30%)', 'oklch(60% 0.2 30)', 'rgb(none 0 0)', 'rgb(from red r g b)', 'hsl(.5turn 50% 40%)', 'rgb(1 2)', 'rgb(1 2 3', 'calc(1px)', 'red']) {
+      expect(() => vars({ c }), c).toThrow(TypeError);
+    }
+  });
+});

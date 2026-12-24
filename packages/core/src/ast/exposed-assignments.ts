@@ -9,6 +9,7 @@ import { exportState, mixedReads, type ExportLane, type ExportRef, type ExportSt
 import { funcCall, keyword, type CallValue, type VariableDeclaration } from './nodes.js';
 import type { BindingCell, Frame } from './serialize.js';
 import { HEX } from './color.js';
+import { isColorCall } from './color-call.js';
 import { emitValue, isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
 import { makeColorRgb, makeList } from './value-factory.js';
 
@@ -94,7 +95,7 @@ export function exposedWrite<F>(e: ExportLane<F>, node: VariableDeclaration, own
   }
 }
 
-/** An export's value as the runtime's default: its CSS, a colour's function (`rgb(200, 0, 0)`), which the runtime does not read, as the hex it computes to. */
+/** An export's value as the runtime's default: its CSS, a colour's function the runtime does not read ({@link isColorCall}) as the hex it computes to. */
 export function defaultText(value: ValueGroup): string {
   const text = emitValue(value);
   return text.includes('(') ? emitValue(colorsAsHex(value)) : text;
@@ -105,7 +106,7 @@ const colorsAsHex = (v: ValueGroup): ValueGroup =>
     ? v.map(colorsAsHex)
     : v.type === 'List'
       ? makeList(v.value.map(colorsAsHex), v.sep)
-      : v.type === 'Color' && v.bytes.includes('(') ? makeColorRgb(v.rgb, v.alpha, HEX) : v;
+      : v.type === 'Color' && v.bytes.includes('(') && !isColorCall(v.bytes) ? makeColorRgb(v.rgb, v.alpha, HEX) : v;
 
 /**
  * Each exposed variable assigned more than once has its last value as the

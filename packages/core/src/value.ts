@@ -76,6 +76,9 @@ export {
 // --- value-domain map (Collection) accessors ---
 export { CollectionOverlay, isCollection, collectionEntries, collectionEntryIndex, collectionKeyIndex } from './ast/value-collection.js';
 
+// --- a page's colour function reader ---
+export { isColorCall, readColorCall } from './ast/color-call.js';
+
 // --- value serializer ---
 export { HEX, RGB, HSL, holdsNone, serializeColor, hslToRgb } from './ast/color.js';
 export { serializeValue } from './ast/serialize-value.js';

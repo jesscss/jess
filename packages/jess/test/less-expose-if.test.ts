@@ -77,9 +77,9 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(unkeyed(css)).toContain(printed);
   });
 
-  it('gives the runtime a colour function as a hex, and prints it as written', async () => {
-    const { css, runtime } = await compile(exposing({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) b' }, '.a { v: @less.if((@theme = dark) and (@brand = red), 1, 2) @less.length(@list) @brand; }'));
-    expect(runtime!.defaults).toEqual({ theme: 'light', brand: '#c80000', list: 'a, #cc0000 b' });
+  it('gives the runtime a colour function as written, as a hex when the runtime does not read it, and prints it as written', async () => {
+    const { css, runtime } = await compile(exposing({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) hsl(0turn 100% 40%)' }, '.a { v: @less.if((@theme = dark) and (@brand = red), 1, 2) @less.length(@list) @brand; }'));
+    expect(runtime!.defaults).toEqual({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) #cc0000' });
     expect(css).toContain('var(--brand, rgb(200, 0, 0));');
   });
 

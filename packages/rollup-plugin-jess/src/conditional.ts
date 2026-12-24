@@ -14,6 +14,9 @@ export interface ConditionalWriter {
   /** What `text`, JavaScript that gives a string, spells, as an argument of a call. */
   readonly literal: (text: string) => string;
 
+  /** Whether the page reads an `rgb()` or `hsl()` ({@link takesCalls}). */
+  readonly calls: boolean;
+
   /** A colour name the stylesheet writes, as its value. */
   readonly color: (recipe: ExportColor) => string;
 
@@ -66,7 +69,7 @@ const textValue = (arg: ExportText, w: ConditionalWriter, read: (text: string) =
 
 /** A value a condition reads. */
 function operand(arg: TestArg, w: ConditionalWriter): string {
-  const given = (text: string): string => `${w.local(RUNTIME, 'readGiven')}(${text})`;
+  const given = (text: string): string => `${w.local(RUNTIME, w.calls ? 'readGivenOrCall' : 'readGiven')}(${text})`;
   if (typeof arg === 'string') {
     return given(JSON.stringify(arg));
   }
@@ -87,7 +90,7 @@ function condition(test: ExportTest, w: ConditionalWriter): string {
       const tests = [isOneOf(`${text}.trim()`, test.in)];
       if (test.color !== undefined) {
         const { names, rgb, alpha } = test.color;
-        tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${use('isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
+        tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${use(w.calls ? 'isColorOf' : 'isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
       }
       return `(${tests.filter(each => each !== '').join(' || ')})`;
     }
@@ -125,6 +128,10 @@ function operands(test: ExportTest): readonly TestArg[] {
     default: return [test.value];
   }
 }
+
+/** Whether the stylesheet itself gives an exposed variable the page reads as an `rgb()` or `hsl()`, so the page takes one too (as it does a colour name, R8-13). */
+export const takesCalls = (runtime: ExportRuntimeData): boolean =>
+  Object.values(runtime.defaults).some(css => /(?:^|[\s,])(?:rgb|hsl)a?\(/i.test(css));
 
 /** Every call in a recipe. */
 export const callsIn = (arg: TestArg): readonly ExportCall[] =>

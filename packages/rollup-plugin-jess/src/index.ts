@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { ConfigOptions } from 'jess';
 import type { Plugin } from 'rollup';
 import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
-import { callsIn, conditional, isWritten, pickedFrom, severalReads } from './conditional.js';
+import { callsIn, conditional, isWritten, pickedFrom, severalReads, takesCalls } from './conditional.js';
 import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, RenderResult } from './recipe.js';
 import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
 import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
@@ -166,10 +166,12 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
    * The reader is the least the page needs: hex only when no recipe holds
    * text and every export a recipe reads goes straight to a colour
    * parameter, so it is one colour, and its compile-time CSS, which the
-   * reader also reads, is a hex. An export passed through another function
+   * reader also reads, is a hex, or an `rgb()` or `hsl()`, which the page
+   * then takes too. An export passed through another function
    * may be a list (`luma(extract(@list, 1))`).
    */
-  const hexOnly = !names && !text && runtime.direct && read.every(([, css]) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(css));
+  const hexOnly = !names && !text && runtime.direct && read.every(([, css]) => /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([^()]*\))$/i.test(css));
+  const calls = takesCalls(runtime);
 
   /*
    * A call whose arguments the page proves one colour each, on a page that
@@ -210,7 +212,7 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
   /* With an `if()` or text each recipe is JavaScript over the exports' texts, read where a call takes one, for the hex check with the key a given value came by. */
   const conditions = recipes.some(isWritten);
   const keyed = hex !== '' && read.length > 0;
-  const reader = hexOnly ? 'readHex' : names ? 'readNamed' : conditions && !keyed ? 'readGiven' : 'readUnnamed';
+  const reader = `${hexOnly ? 'readHex' : names ? 'readNamed' : conditions && !keyed ? 'readGiven' : 'readUnnamed'}${calls ? 'OrCall' : ''}`;
   const derived = Object.entries(runtime.derived).map(([name, recipe]) => {
     const property = JSON.stringify(name);
     if (!conditions) {
@@ -220,6 +222,7 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
     const given = (name: string): string => `a[${exports.includes(name) ? exports.indexOf(name) : exports.push(name) - 1}]`;
     const js = conditional(recipe, {
       local,
+      calls,
       text: name => `${given(name)}${keyed ? '.text' : ''}`,
       read: name => `${local('@jesscss/fns/runtime', reader)}(${keyed ? `${given(name)}.text, ${given(name)}.key` : given(name)})`,
       literal: text => `${local('@jesscss/fns/runtime', reader)}(${text})`,

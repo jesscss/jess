@@ -247,8 +247,13 @@ describe('vite-plugin-jess', () => {
       } else {
         expect(named).toThrow(new TypeError('`brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.'));
 
-        /* Function text is refused, with no advice to take names, which would not help. */
-        expect(() => isRuntime(module) && module.vars({ brand: 'rgb(0 0 255)' })).toThrow(/^(?!.*colorNames).*rgb\(0 0 255\)/);
+        /* An `rgb()` is read where the stylesheet itself gives one, and refused elsewhere, with no advice to take names, which would not help. */
+        const called = (): unknown => isRuntime(module) && unkeyed(module.vars({ brand: 'rgb(0 0 255)' }))['--brand-lightness'];
+        if (own === '#c00') {
+          expect(called).toThrow(/^(?!.*colorNames).*rgb\(0 0 255\)/);
+        } else {
+          expect(called()).toBe('50%');
+        }
       }
     });
   });

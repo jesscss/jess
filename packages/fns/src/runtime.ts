@@ -2,7 +2,7 @@ import { isThenable } from '@jesscss/awaitable-pipe';
 import { exposedVars, formatNumber, ratioOf, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
 import type { Fn, ValueGroup } from '@jesscss/core/value';
 import type { Value } from '@jesscss/core/value';
-import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
+import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, makeList, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
 
 /**
  * The browser runtime for a stylesheet's exported variables (ledger A4,
@@ -221,7 +221,7 @@ const notHex = (key: string, given: string, named: boolean): TypeError =>
   new TypeError(`\`${key}\` received \`${given.trim()}\`, which is not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
 
 /** A hex colour, `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, and nothing else: the reader of a page whose recipes read only colour exports. */
-export function readHex(text: string, hexKey?: string): ValueGroup {
+export function readHex(text: string, hexKey?: string): Value {
   const src = text.trim();
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(src)) {
     const { rgb, alpha } = parseHex(src);
@@ -236,8 +236,21 @@ export const readNamed: Reader = (text, hexKey) => parseValue(text, gated(sniffL
 /** A value with a colour name read as the keyword it spells. */
 export const readUnnamed: Reader = (text, hexKey) => parseValue(text, gated(sniffUnnamed, text, hexKey));
 
+type Literal = (word: string) => Value;
+
+/**
+ * `literal`, reading an `rgb()` or `hsl()` too: what each `…OrCall` reader does,
+ * which a page has when its stylesheet itself gives an exposed variable as one,
+ * so no other page bundles it.
+ */
+const orCall = (word: string, literal: Literal): Value => isColorCall(word) ? readColorCall(word) : readWord(word, literal);
+
+export const readHexOrCall: Reader = (text, hexKey) => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text, hexKey);
+export const readNamedOrCall: Reader = (text, hexKey) => parseValue(text, gated(sniffLiteral, text, hexKey), orCall);
+export const readUnnamedOrCall: Reader = (text, hexKey) => parseValue(text, gated(sniffUnnamed, text, hexKey), orCall);
+
 /** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name anywhere in a list is refused, and a function word fails in the reader first. */
-const gated = (literal: (word: string) => Value, given: string, hexKey: string | undefined) => hexKey === undefined
+const gated = (literal: Literal, given: string, hexKey: string | undefined) => hexKey === undefined
   ? literal
   : (word: string): Value => {
       if (/^[a-z]/i.test(word)) {
@@ -248,13 +261,12 @@ const gated = (literal: (word: string) => Value, given: string, hexKey: string |
 
 /**
  * A value as the runtime is given it: a comma list of space lists of
- * literals. ponytail: no function syntax (`rgb(…)`, `calc(…)`) — `<input
- * type="color">` gives hex; parse with the dialect's colour functions if
- * authors need more.
+ * literals. ponytail: no `calc(…)`, nor any function but `rgb()` and
+ * `hsl()` on a page that takes them ({@link orCall}).
  */
-function parseValue(text: string, literal: (word: string) => Value): ValueGroup {
+function parseValue(text: string, literal: Literal, read = readWord<Value>): ValueGroup {
   const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(word => readWord(word, literal));
+    const words = split(item, ' ').map(word => read(word, literal));
     return words.length === 1 ? words[0]! : words;
   });
   return items.length === 1 ? items[0]! : makeList(items, ',');
@@ -289,7 +301,7 @@ function split(text: string, separator: ',' | ' '): string[] {
     }
   }
   parts.push(text.slice(start));
-  return parts.map(part => part.trim()).filter(part => part !== '');
+  return parts.map(part => part.trim()).filter(part => part);
 }
 
 /*
@@ -306,19 +318,25 @@ export { quotedBytes } from '@jesscss/core/value';
 export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
 /** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */
-export function readGiven(text: string): ValueGroup {
+export function readGiven(text: string, read = readWord<Value>): ValueGroup {
   const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(word => readWord(word, sniffUnnamed));
+    const words = split(item, ' ').map(word => read(word, sniffUnnamed));
     return words.length === 1 ? words[0]! : words;
   });
   return items.length === 1 ? items[0]! : { type: 'List', value: items, sep: ',', selector: false, bytes: items.map(bytesOf).join(', ') };
 }
+
+export const readGivenOrCall = (text: string): ValueGroup => readGiven(text, orCall);
 
 const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
 
 /** Whether `text` is a hex of the colour. A function is refused, as one could be that colour. */
 export const isHexOf = (text: string, rgb: readonly number[], alpha: number): boolean =>
   readWord(text.trim(), word => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
+
+/** {@link isHexOf}, of an `rgb()` or `hsl()` too. */
+export const isColorOf = (text: string, rgb: readonly number[], alpha: number): boolean =>
+  isColorCall(text.trim()) ? colorCompare(readColorCall(text.trim()), { rgb, alpha }) === 0 : isHexOf(text, rgb, alpha);
 
 /** The compiler's comparison of two values as a condition asks it (core `evalGuard`): not true of math kept for its units, which has no value. */
 export const holds = (op: string, left: ValueGroup, right: ValueGroup): boolean =>
