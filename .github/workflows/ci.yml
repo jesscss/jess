@@ -485,8 +485,10 @@ jobs:
       # `compose([cssBaseRules, …])` grammar fuses from the base's built-lib
       # `composedPieces` provenance, not source, so the base lib must exist. The
       # less/scss/jess W-phase compose flips all rely on this same prime.
-      - name: Prime — build parser-shared + css-parser + core + fns + config
-        run: pnpm --filter '@jesscss/parser-shared' --filter '@jesscss/css-parser' --filter '@jesscss/core...' --filter '@jesscss/fns...' --filter 'styles-config' build
+      # plugin-js runs a stylesheet's plugins in a Deno worker, which loads the built
+      # `@jesscss/plugin-less-compat` (the Less `tree` a plugin is given).
+      - name: Prime — build parser-shared + css-parser + core + fns + config + plugin-less-compat
+        run: pnpm --filter '@jesscss/parser-shared' --filter '@jesscss/css-parser' --filter '@jesscss/core...' --filter '@jesscss/fns...' --filter 'styles-config' --filter '@jesscss/plugin-less-compat' build
 
       # Each parser's `interpreter-parity.test.ts` compares its two SHIPPED bundles
       # (`lib/grammar/*` vs `lib/grammar/interpreter/*`), so the remaining three
