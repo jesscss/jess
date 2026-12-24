@@ -3,36 +3,11 @@ import * as pageBuild from '../../fns/lib/less/runtime.js';
 import { call, readNamed } from '@jesscss/fns/runtime';
 import { emitValue, type Fn } from '@jesscss/core/value';
 import { afterEach, vi } from 'vitest';
-import { compiled, computed, element, exposing, page, pageElements, plain, resolved, type Values } from './page.js';
+import { compiled, computed, element, exposing, follows, page, pageElements, plain, resolved, type Values } from './page.js';
 
 /** `css`, its `calc()` and `rem()` computed as the browser computes them: by the compiler, over values it knows. */
 const computedMath = (css: string): Promise<string> =>
   compiled(`@use "#less";\n${css.replaceAll('calc(', '(').replaceAll('rem(', '@less.mod(')}`, 'less');
-
-/**
- * `body` over `values`, exposed: the page holds what a compile of the new values
- * writes, for the values it compiled, for each of `given`, and for each set in
- * turn, with another stylesheet of the same variables on the page.
- */
-async function follows(body: string, values: Values, given: readonly Values[], read: (css: string) => string | Promise<string> = css => css): Promise<void> {
-  const { vars, set, css } = await page(exposing(values, body));
-  const other = await page(exposing(values, `.other { v: "x"; }\n${body}`));
-  const fresh = (now: Values, of = body): Promise<string> => compiled(plain({ ...values, ...now }, of), 'less');
-  expect(css).toContain('var(--');
-  expect(await read(resolved(css, {}))).toBe(await fresh({}));
-  for (const now of given) {
-    expect(await read(resolved(css, vars(now))), JSON.stringify(now)).toBe(await fresh(now));
-  }
-  pageElements();
-  const target = element();
-  let now: Values = {};
-  for (const each of given) {
-    now = { ...now, ...each };
-    set(each, target);
-    other.set(each, target);
-    expect(await read(resolved(css, computed(target))), `${JSON.stringify(each)} in turn`).toBe(await fresh(now));
-  }
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -141,7 +116,7 @@ describe('a function over a function a CSS form defines', () => {
   const isFn = (value: unknown): value is Fn => typeof value === 'function';
   const written = (functions: object, name: string, args: readonly string[]): string => {
     const fn: unknown = Reflect.get(functions, name);
-    return isFn(fn) ? emitValue(call(fn)(args.map(arg => readNamed(arg)))) : 'no function';
+    return isFn(fn) ? emitValue(call(fn, args.map(arg => readNamed(arg)))) : 'no function';
   };
   const inputs = ['#c00', '#123456', '#fff', '#808080', '#11223380', '#1234', 'red'];
   const amounts = ['0%', '10%', '33.3%', '100%', '250%', '-20%'];

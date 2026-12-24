@@ -157,8 +157,7 @@ describe('Less @expose variables (A4)', () => {
     ['a guard on @arguments', '@expose w;\n@w: 8px;\n.m(@a) when (@arguments > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a type guard on a rest parameter', '@expose brand;\n@brand: #c00;\n.m(@rest...) when (iscolor(@rest)) { v: yes; }\n.a { .m(@brand); }'],
     ['an if() statement condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { @less.if((@w > 2px), { v: yes; }); }'],
-    ['an each() list', '@use "#less";\n@expose w;\n@w: 8px;\n@less.each(@w, { .a { v: @value; } });'],
-    ['a computed function of a rest parameter among others', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.length(@rest); }\n.a { .m(@brand; 2); }']
+    ['an each() list', '@use "#less";\n@expose w;\n@w: 8px;\n@less.each(@w, { .a { v: @value; } });']
   ])('rejects a read in %s', async (_where, source) => {
     await expect(render(source)).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
   });
@@ -217,7 +216,7 @@ describe('Less @expose variables (A4)', () => {
     ['a direct mixin argument', '@expose brand;\n@brand: #c00;\n.m(@c) { color: @c; }\n.a { .m(@brand); }', 'color: var(--brand, #c00);'],
     ['a rest parameter', '@expose w;\n@w: 8px;\n.m(@rest...) { margin: @rest; }\n.a { .m(@w); }', 'margin: var(--w, 8px);'],
     ['@arguments', '@expose w;\n@w: 8px;\n.m(@a) { margin: @arguments; }\n.a { .m(@w); }', 'margin: var(--w, 8px);'],
-    ['a computed function of a rest parameter', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.lightness(@rest); }\n.a { .m(@brand); }', 'v: var(--brand-lightness, 40%);'],
+    ['a computed function of a rest parameter', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.length(@rest); }\n.a { .m(@brand; 2); }', 'v: var(--brand-length, 2);'],
     ['a computed function in calc()', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: calc(@less.lightness(@brand) * 2); }', 'v: calc(var(--brand-lightness, 40%) * 2);'],
     ['a function with a CSS form', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: @less.darken(@brand, 10%); }', 'v: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));'],
     ['nested CSS forms', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: @less.lighten(@less.darken(@brand, 10%), 5%); }', 'v: hsl(from hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100)) h s clamp(0, l + 5, 100));'],
@@ -277,11 +276,12 @@ describe('Less @expose variables (A4)', () => {
     await expect(render('@expose c;\n@c: #c00;\n.a { v: @c + #11111180; }', true)).resolves.toBe('.a{v:rgb(from var(--c,#c00) clamp(0,r + 17,255) clamp(0,g + 17,255) clamp(0,b + 17,255) / calc(alpha * .4980392157 + .5019607843))}');
   });
 
-  it.each([
-    ['two colours', '@expose c, d;\n@c: #c00;\n@d: #111;\n.a { v: @c + @d; }'],
-    ['a colour and a number', '@expose c;\n@c: #c00;\n.a { v: @c + var(--k); }']
-  ])('fails colour maths with both sides only the browser knows: %s', async (_what, source) => {
-    await expect(render(source)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  it('fails colour maths on an exposed variable and what only the browser knows', async () => {
+    await expect(render('@expose c;\n@c: #c00;\n.a { v: @c + var(--k); }')).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
+  });
+
+  it('computes colour maths on two exposed variables in the page', async () => {
+    await expect(render('@expose c, d;\n@c: #c00;\n@d: #111;\n.a { v: @c + @d; }')).resolves.toContain('v: var(--c-math, #dd1111);');
   });
 
   it('reads a known number by its magnitude under strict units, as colour maths over a known colour does', async () => {
@@ -324,8 +324,8 @@ describe('Less @expose variables (A4)', () => {
       }
     }
 
-    /* The runtime cannot read files; these functions carry no marker yet (jesscss/jess#554). */
-    it.fails('rejects an exposed variable it reads', async () => {
+    /* The runtime cannot read files. */
+    it('rejects an exposed variable it reads', async () => {
       await expect(renderBesideImage('@use "#less";\n@expose img;\n@img: "a.png";\n.a { v: @less.unit(@less.image-width(@img)); }'))
         .rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
     });
@@ -396,6 +396,7 @@ describe('Less @expose variables (A4)', () => {
           args: [{ fn: { module: '@jesscss/fns/less/runtime', name: 'multiply' }, args: [{ export: 'brand' }, '#888'] }]
         }
       },
+      own: {},
       colors: ['brand'],
       names: false,
       ownNames: false,

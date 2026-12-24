@@ -478,10 +478,9 @@ describe('a glued minus in a slot of a form is the math it means', () => {
 describe('an export inside a larger argument, by what the slot holds at compile time', () => {
   const exposed = (held: string, source: string): string => `@use "#less"; @expose a; @a: ${held}; .x { v: ${source}; }`;
 
-  it.each([
-    ['5px', '@less.sin((@a * 2))']
-  ])('@a: %s; %s has no form that holds it and no recipe', async (held, source) => {
-    await expect(css(exposed(held, source))).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
+  it('@a: 5px; @less.sin((@a * 2)) has no form that holds it, so the page computes the math too', async () => {
+    const result = await new Compiler({}).renderToResult({ ...options, source: exposed('5px', '@less.sin((@a * 2))') });
+    expect(Object.values(result.runtime?.derived ?? {})).toMatchObject([{ fn: { name: 'sin' }, args: [{ fn: { name: 'times' }, args: [{ export: 'a' }, '2'] }] }]);
   });
 
   it.each([
@@ -517,9 +516,9 @@ describe('an export inside a larger argument, by what the slot holds at compile 
     expect(result.runtime?.derived).toEqual({});
   });
 
-  it('a recipe has no fixed argument that holds an export', async () => {
-    await expect(css('@use "#less"; @expose a, b; @a: #c00; @b: 3%; .x { v: @less.contrast(@a, #111, #eee, (@b * 2)); }'))
-      .rejects.toMatchObject({ code: 'eval/expose-not-a-value', reason: expect.stringContaining('inside a larger argument') });
+  it('a recipe computes math on an export inside an argument', async () => {
+    const result = await new Compiler({}).renderToResult({ ...options, source: '@use "#less"; @expose a, b; @a: #c00; @b: 3%; .x { v: @less.contrast(@a, #111, #eee, (@b * 2)); }' });
+    expect(Object.values(result.runtime?.derived ?? {})).toMatchObject([{ fn: { name: 'contrast' }, args: [{ export: 'a' }, '#111', '#eee', { fn: { name: 'times' }, args: [{ export: 'b' }, '2'] }] }]);
   });
 
   it('a recipe keeps a plain `var()` as its fixed argument', async () => {

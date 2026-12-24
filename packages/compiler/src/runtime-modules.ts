@@ -10,11 +10,9 @@ import type { ExportArg, ExportRecipe, ExportTest, TestArg, ExportRuntimeData, P
  * resolved file at bind time if a relative function module is ever needed.
  */
 export function packageRuntime(runtime: ExportRuntimeData, plugins: readonly PluginInterface[]): ExportRuntimeData {
-  const derived: Record<string, ExportRecipe> = {};
-  for (const [name, recipe] of Object.entries(runtime.derived)) {
-    derived[name] = packageRecipe(recipe, plugins);
-  }
-  return { ...runtime, derived };
+  const each = (recipes: Readonly<Record<string, ExportRecipe>>): Readonly<Record<string, ExportRecipe>> =>
+    Object.fromEntries(Object.entries(recipes).map(([name, recipe]) => [name, packageRecipe(recipe, plugins)]));
+  return { ...runtime, derived: each(runtime.derived), own: each(runtime.own) };
 }
 
 function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]): ExportRecipe {

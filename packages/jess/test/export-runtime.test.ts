@@ -1,11 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ExportColor, ExportRecipe, Fn } from '@jesscss/core';
+import type { ExportColor, ExportRecipe, ExportRuntimeData, Fn, ValueGroup } from '@jesscss/core';
 import { define, makeDimension } from '@jesscss/core/value';
 import * as less from '@jesscss/fns/less/runtime';
-import { holdRatio } from '@jesscss/patch-css';
-import { call, color, createRuntime, emitValue, readNamed, readUnnamed, type RuntimeRecipe } from '@jesscss/fns/runtime';
+import { holdRatio, writeVars } from '@jesscss/patch-css';
+import { call, color, createVars, emitValue, readNamed, readUnnamed, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -19,23 +19,40 @@ import { unkeyed, unkeyedNames } from './unkeyed.js';
  */
 const modules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { '@jesscss/fns/less/runtime': less };
 
-function toRuntime(recipe: ExportRecipe | ExportColor | string): RuntimeRecipe {
-  if (typeof recipe === 'string' || 'export' in recipe) {
-    return recipe;
-  }
-  if ('color' in recipe) {
-    return [color(recipe.color, recipe.rgb, recipe.alpha), []];
-  }
-  if ('if' in recipe) {
-    throw new Error('less-expose-if.test.ts runs an if()');
-  }
-  const fn = modules[recipe.fn.module]?.[recipe.fn.name];
-  if (typeof fn !== 'function') {
-    throw new Error(`No ${recipe.fn.name} in ${recipe.fn.module}`);
-  }
+/** What the page runs of a stylesheet, as `rollup-plugin-jess` writes it, with each value read by `read`. */
+function varsOf({ runtime }: { readonly runtime?: ExportRuntimeData }, read: Reader = readNamed): Vars {
+  const compute = (recipe: ExportRecipe | ExportColor | string, value: ReadValue): ValueGroup => {
+    if (typeof recipe === 'string') {
+      return read(recipe);
+    }
+    if ('export' in recipe) {
+      return value(recipe.export);
+    }
+    if ('color' in recipe) {
+      return color(recipe.color, recipe.rgb, recipe.alpha);
+    }
+    if (!('fn' in recipe)) {
+      throw new Error('less-expose-if.test.ts runs an if()');
+    }
+    const fn = modules[recipe.fn.module]?.[recipe.fn.name];
+    if (typeof fn !== 'function') {
+      throw new Error(`No ${recipe.fn.name} in ${recipe.fn.module}`);
+    }
 
-  return [call(fn as Fn), recipe.args.map(toRuntime)];
+    return call(fn as Fn, recipe.args.map(arg => compute(arg, value)));
+  };
+  const reads = (recipe: ExportRecipe | ExportColor | string): string[] =>
+    typeof recipe === 'string' || 'color' in recipe ? [] : 'export' in recipe ? [recipe.export] : 'fn' in recipe ? recipe.args.flatMap(reads) : [];
+  return createVars({
+    ...runtime!,
+    hold: holdRatio,
+    read,
+    derived: Object.fromEntries(Object.entries(runtime!.derived).map(([name, recipe]): [string, Derived] => [name, [(_texts, value) => emitValue(compute(recipe, value)), reads(recipe)]]))
+  });
 }
+
+/** `lightness(@brand)`, over an exposed `@brand: #c00`. */
+const BRAND_LIGHTNESS = { keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, ratios: [], read: readNamed, derived: { '--brand-lightness': [(_texts: unknown, value: ReadValue) => emitValue(call(less.lightness, [value('brand')])), ['brand']] } } satisfies Parameters<typeof createVars>[0];
 
 async function compileWithPartial(partial: string, a = '#c00') {
   const dir = mkdtempSync(join(tmpdir(), 'jess-export-partial-'));
@@ -80,9 +97,8 @@ describe('the export runtime', () => {
     ['@less.lightness(@less.spin(@brand, 30))', '#123']
   ])('writes what a compile writes: %s with %s', async (expression, value) => {
     const exported = await compile(`@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: ${expression}; }`);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ brand: value });
-    const [property] = Object.keys(derived);
+    const vars = varsOf(exported)({ brand: value });
+    const [property] = Object.keys(exported.runtime!.derived);
     const recompiled = await compile(`@use "#less";\n@brand: ${value};\n.a { v: ${expression}; }`);
     expect(vars['--brand']).toBe(value);
     expect(recompiled.css).toContain(`v: ${vars[property!]};`);
@@ -145,9 +161,8 @@ describe('the export runtime', () => {
     ['@less.lightness(@less.mix(@brand, red))', '#c00', '#08f']
   ])('runs %s of %s on the runtime, where no form holds it', async (expression, value, later) => {
     const exported = await compile(`@use "#less";\n@expose brand;\n@brand: ${value};\n.a { v: ${expression}; }`);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const [property] = Object.keys(derived);
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ brand: later });
+    const [property] = Object.keys(exported.runtime!.derived);
+    const vars = varsOf(exported)({ brand: later });
     const recompiled = await compile(`@use "#less";\n@brand: ${later};\n.a { v: ${expression}; }`);
     expect(recompiled.css).toContain(`v: ${vars[property!]};`);
   });
@@ -184,8 +199,7 @@ describe('the export runtime', () => {
   it('runs a mix of two exports on the runtime beyond 100%, as no form holds it', async () => {
     const exported = await compile('@use "#less";\n@expose a, b;\n@a: #336699;\n@b: red;\n.a { v: @less.mix(@a, @b, 150%); }');
     expect(unkeyed(exported.css)).toContain('v: var(--a-mix, #0099e6);');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: '#000', b: '#fff' })).toHaveProperty(Object.keys(derived)[0]!, '#000000');
+    expect(varsOf(exported)({ a: '#000', b: '#fff' })).toHaveProperty(Object.keys(exported.runtime!.derived)[0]!, '#000000');
   });
 
   /* A colour name the recipe itself writes is read at compile time, so the runtime runs it with no name table. */
@@ -199,8 +213,7 @@ describe('the export runtime', () => {
     const source = (a: string): string => `@use "#less";\n@expose a;\n@a: ${a};\n.x { v: ${expression}; }`;
     const exported = await compile(source(initial));
     expect(exported.runtime!.names).toBe(false);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readUnnamed, derived }).vars({ a: value });
+    const vars = varsOf(exported, readUnnamed)({ a: value });
     const { css } = await compile(source(value));
     const written = Object.entries(vars).filter(([key]) => css.includes(`v: var(${key},`));
     expect(written).toHaveLength(1);
@@ -209,9 +222,8 @@ describe('the export runtime', () => {
 
   it('runs rgb() as a recipe inside a function with no CSS form', async () => {
     const exported = await compile('@use "#less";\n@expose r;\n@r: 200;\n.a { v: @less.lightness(@less.rgb(@r, 0, 0)); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ r: '100' });
-    expect(vars[Object.keys(derived)[0]!]).toBe('19.607843137%');
+    const vars = varsOf(exported)({ r: '100' });
+    expect(vars[Object.keys(exported.runtime!.derived)[0]!]).toBe('19.607843137%');
   });
 
   it.each([
@@ -221,8 +233,7 @@ describe('the export runtime', () => {
     '@less.contrast(rgba(1, 2, 3, .5), @a)'
   ])('compiles %s beside what it cannot read, and says so if the export is set', async (expression) => {
     const exported = await compile(`@use "#less";\n@expose a;\n@a: #c00;\n.x { v: ${expression}; }`);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(() => createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: '#333' })).toThrow('The runtime computes from CSS literals');
+    expect(() => varsOf(exported)({ a: '#333' })).toThrow('The runtime computes from CSS literals');
   });
 
   it('holds a percentage as its ratio, which every read multiplies back', async () => {
@@ -230,7 +241,7 @@ describe('the export runtime', () => {
     expect(exported.css).toContain('v: rgb(from #333 r g b / calc(var(--a, 0.25) * 100%));');
     expect(exported.css).toContain('w: calc(var(--a, 0.25) * 100%);');
     expect(exported.runtime!.derived).toEqual({});
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(runtime.vars({ a: '50%' })).toEqual({ '--a': '0.5' });
     expect(runtime.vars({ a: '33.3%' })).toEqual({ '--a': '0.333' });
     expect(() => runtime.vars({ a: '.5' })).toThrow('a is read by a CSS form in %');
@@ -239,7 +250,7 @@ describe('the export runtime', () => {
   it('writes a percentage\'s ratio in the digits of its compile-time fallback', async () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 33.333333333333%;\n.x { w: @a; }');
     const fallback = /var\(--a, ([^)]+)\)/.exec(exported.css)?.[1];
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(fallback).toBe('0.3333333333');
     expect(runtime.vars({ a: '33.333333333333%' })).toEqual({ '--a': fallback });
   });
@@ -280,14 +291,13 @@ describe('the export runtime', () => {
     expect(exported.css).toContain('v: calc(var(--b, var(--a, 0.25)) * 100%);');
     expect(exported.css).toContain('w: calc(var(--b, var(--a, 0.25)) * 100 * 1px);');
     expect(exported.runtime!.ratios).toEqual(['a', 'b']);
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(runtime.vars({ b: '50%' })).toEqual({ '--b': '0.5' });
   });
 
   it('holds a percentage only a recipe reads as its ratio too', async () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 50%;\n.x { v: @less.ispercentage(@a); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived });
+    const runtime = { vars: varsOf(exported) };
     expect(unkeyedNames(runtime.vars({ a: '20%' }))).toEqual({ '--a': '0.2', '--a-ispercentage': 'true' });
     expect(() => runtime.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
   });
@@ -296,7 +306,7 @@ describe('the export runtime', () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: var(--y);\n.x { color: @less.fade(#c00, @a); }');
     expect(exported.css).toContain('color: rgb(from #c00 r g b / calc(var(--a, var(--y)) / 100%));');
     expect(exported.runtime!.ratios).toEqual([]);
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(runtime.vars({ a: '50%' })).toEqual({ '--a': '50%' });
     expect(() => runtime.vars({ a: '.5' })).toThrow('a is read by a CSS form in %');
   });
@@ -306,9 +316,10 @@ describe('the export runtime', () => {
     ['@a: 50%;', '@less.percentage((@a + 1px))'],
     ['@a: 50%;', '@less.ceil((@a + 1px))'],
     ['@a: 5px;', '@less.unit((@a + 1%), px)']
-  ])('has no form for a sum of two units over an export, as the known value has none: %s %s', async (declared, expression) => {
-    const exported = await compile(`@use "#less";\n@expose a;\n${declared}\n.x { v: ${expression}; }`);
-    expect(exported.errors?.[0]?.code).toBe('eval/expose-not-a-value');
+  ])('fails on a sum of two units over an export, as it does with nothing exposed: %s %s', async (declared, expression) => {
+    for (const expose of ['', '@expose a;\n']) {
+      expect((await compile(`@use "#less";\n${expose}${declared}\n.x { v: ${expression}; }`)).errors?.[0]?.code).toBe('eval/invalid-function');
+    }
   });
 
   it('keeps the form over a sum of two units only the browser knows', async () => {
@@ -322,7 +333,7 @@ describe('the export runtime', () => {
     const exported = await compile(`@use "#less";\n@expose a;\n@a: var(--y);\n.x { v: ${expression}; }`);
     expect(exported.css).toContain(`v: ${printed};`);
     expect(exported.runtime!.units).toEqual({ a: '' });
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(() => runtime.vars({ a: '10%' })).toThrow('a is read by a CSS form in a number');
     expect(runtime.vars({ a: '10' })).toEqual({ '--a': '10' });
   });
@@ -356,9 +367,9 @@ describe('the export runtime', () => {
     expect((await compile('@use "#less";\n@a: 50%;\n.x { v: calc(@a / 1%); }')).css).toContain('v: calc(50% / 1%);');
   });
 
-  it('has no form for a sum over a percentage a term of which does not fold', async () => {
+  it('has no form for a sum over a percentage a term of which does not fold, so the page computes it', async () => {
     const exported = await compile('@use "#less";\n@expose a, n;\n@a: 50%;\n@n: 2;\n.x { v: @less.unit((@a + 1% * @n), px); }');
-    expect(exported.errors?.[0]).toMatchObject({ code: 'eval/expose-not-a-value', reason: expect.stringContaining('divides a percentage') });
+    expect(unkeyed(exported.css)).toContain('v: var(--a-unit, 52px);');
   });
 
   it.each([
@@ -368,7 +379,7 @@ describe('the export runtime', () => {
   ])('takes only the unit a form reads an export in inside a larger argument: %s %s', async (declared, expression, units, refused) => {
     const exported = await compile(`@use "#less";\n${declared}\n.x { v: ${expression}; }`);
     expect(exported.runtime!.units).toEqual(units);
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(() => runtime.vars(refused)).toThrow('is read by a CSS form in');
   });
 
@@ -404,7 +415,7 @@ describe('the export runtime', () => {
     const exported = await compile(`@use "#less";\n${declared}\n.x { v: ${expression}; }`);
     expect(exported.css).toContain(`v: ${printed};`);
     expect(exported.runtime!.derived).toEqual({});
-    expect(() => createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} }).vars(values)).not.toThrow();
+    expect(() => varsOf(exported)(values)).not.toThrow();
   });
 
   it.each([
@@ -414,7 +425,7 @@ describe('the export runtime', () => {
   ])('refuses a unit a CSS form would read differently: %s %s set to %s', async (declared, expression, set, unit) => {
     const exported = await compile(`@use "#less";\n@expose a;\n${declared}\n.x { v: ${expression}; }`);
     expect(exported.runtime!.derived).toEqual({});
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} });
+    const runtime = { vars: varsOf(exported) };
     expect(() => runtime.vars({ a: set })).toThrow(`a is read by a CSS form in ${unit}`);
     expect(() => runtime.vars({ a: '3' + (unit === 'a number' ? '' : unit) })).not.toThrow();
   });
@@ -422,20 +433,12 @@ describe('the export runtime', () => {
   it('takes any unit for an export only read as written or by a recipe', async () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 5px;\n.x { v: @a; w: @less.sin(@a); }');
     expect(exported.runtime!.units).toEqual({});
-    expect(() => createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived: {} }).vars({ a: '2em' })).not.toThrow();
+    expect(() => varsOf(exported)({ a: '2em' })).not.toThrow();
   });
 
   it('recomputes @less.sin(@a) where the CSS function does not take a length', async () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 0px;\n.x { v: @less.sin(@a); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(Object.values(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: '0px' }))).toContain('0');
-  });
-
-  it.each([
-    ['16px', '@less.sin((@a * 2))']
-  ])('has no value for @a: %s in %s', async (value, expression) => {
-    const exported = await compile(`@use "#less";\n@expose a;\n@a: ${value};\n.x { v: ${expression}; }`);
-    expect(exported.errors?.[0]?.code).toBe('eval/expose-not-a-value');
+    expect(Object.values(varsOf(exported)({ a: '0px' }))).toContain('0');
   });
 
   it.each([
@@ -443,8 +446,7 @@ describe('the export runtime', () => {
     ['#c00', '50%', '#eee']
   ])('recomputes beside a fixed argument it can read: %s', async (color, set, printed) => {
     const exported = await compile(`@use "#less";\n@expose a;\n@a: 1%;\n.x { v: @less.contrast(${color}, #111, #eee, @a); }`);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(Object.values(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: set }))).toContain(printed);
+    expect(Object.values(varsOf(exported)({ a: set }))).toContain(printed);
   });
 
   it.each([
@@ -507,7 +509,7 @@ describe('the export runtime', () => {
     ['.25', '@less.hsv(var(--h), 50%, @a)', 'hwb(var(--h) calc(0.5 * var(--a, 0.25) * 100%) calc(100% - var(--a, 0.25) * 100%))'],
     ['50%', '@less.hsv(@a, 50%, 50%)', 'hwb(calc(var(--a, 0.5) * 100 * 3.6) 25% 50%)'],
     ['16px', '@less.sqrt(@a)', 'calc(sqrt(var(--a, 16px) / 1px) * 1px)'],
-    ['16px', '@less.sqrt(-@a)', 'calc(sqrt(-1 * var(--a, 16px) / 1px) * 1px)'],
+    ['-16px', '@less.sqrt(-@a)', 'calc(sqrt(-1 * var(--a, -16px) / 1px) * 1px)'],
     ['16px', '@less.sqrt((@a * 2))', 'calc(sqrt((var(--a, 16px) * 2) / 1px) * 1px)'],
     ['4px', '@less.pow(@a, 2)', 'calc(pow(var(--a, 4px) / 1px, 2) * 1px)'],
     ['16px', '@less.pow(var(--x), @a)', 'pow(var(--x), var(--a, 16px) / 1px)'],
@@ -547,15 +549,13 @@ describe('the export runtime', () => {
     ['@a: var(--p), var(--q);', '@less.length(@a)', { a: '1, 2, 3' }, '3']
   ])('runs a recipe of one export whose default holds a call: %s %s', async (declaration, expression, values, result) => {
     const exported = await compile(`@use "#less";\n@expose a;\n${declaration}\n.x { v: ${expression}; }`);
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars(values);
+    const vars = varsOf(exported)(values);
     expect(Object.values(vars)).toContain(result);
   });
 
   it('recomputes a string with parens as a compile does', async () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: c;\n.x { v: @less.replace("a(b)", "b", @a); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: 'z' });
+    const vars = varsOf(exported)({ a: 'z' });
     expect(Object.values(vars)).toContain('"a(z)"');
   });
 
@@ -568,39 +568,36 @@ describe('the export runtime', () => {
 
   it('computes only what reads a given export', async () => {
     const exported = await compile('@use "#less";\n@expose a, b;\n@a: #c00;\n@b: #00c;\n.x { v: @less.lightness(@a); w: @less.lightness(@b); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(unkeyedNames(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ b: '#fff' }))).toEqual({ '--b': '#fff', '--b-lightness': '100%' });
+    expect(unkeyedNames(varsOf(exported)({ b: '#fff' }))).toEqual({ '--b': '#fff', '--b-lightness': '100%' });
   });
 
   it('takes each value by its JavaScript key, the name with dash-case turned to camelCase', async () => {
     const exported = await compile('@use "#less";\n@expose brand-color;\n@brand-color: #c00;\n.a { v: @less.lightness(@brand-color); }');
-    const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived });
+    const runtime = { vars: varsOf(exported) };
     expect(unkeyedNames(runtime.vars({ brandColor: '#000' }))).toEqual({ '--brand-color': '#000', '--brand-color-lightness': '0%' });
     expect(() => runtime.vars({ 'brand-color': '#000' })).toThrow('no variable with the key brand-color');
   });
 
   it('rejects a value given as a function', () => {
-    const runtime = createRuntime({ keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, emit: emitValue, read: readNamed, derived: { '--brand-lightness': [call(less.lightness), [{ export: 'brand' }]] } });
-    expect(() => runtime.vars({ brand: 'hsl(10, 50%, 50%)' })).toThrow('"hsl(10, 50%, 50%)" is a function');
+    const vars = createVars(BRAND_LIGHTNESS);
+    expect(() => vars({ brand: 'hsl(10, 50%, 50%)' })).toThrow('"hsl(10, 50%, 50%)" is a function');
   });
 
   it('refuses a defined function that computes asynchronously', () => {
     const later = define('later', { params: [], variadic: true, body: async () => makeDimension(1) });
-    expect(() => call(later)([])).toThrow('later() computes asynchronously, which the runtime cannot do.');
+    expect(() => call(later, [])).toThrow('later() computes asynchronously, which the runtime cannot do.');
   });
 
   it('sets the properties on the target it is given', async () => {
     const set: Record<string, string> = {};
-    createRuntime({ keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, emit: emitValue, read: readNamed, derived: { '--brand-lightness': [call(less.lightness), [{ export: 'brand' }]] } })
-      .set({ brand: '#000' }, {
-        style: {
-          getPropertyValue: name => set[name] ?? '',
-          setProperty: (name, value) => {
-            set[name] = value;
-          }
+    writeVars(createVars(BRAND_LIGHTNESS)({ brand: '#000' }), {
+      style: {
+        getPropertyValue: name => set[name] ?? '',
+        setProperty: (name, value) => {
+          set[name] = value;
         }
-      });
+      }
+    });
     expect(set).toEqual({ '--brand': '#000', '--brand-lightness': '0%' });
   });
 });

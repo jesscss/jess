@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import nodeResolve from '@rollup/plugin-node-resolve';
 import { Compiler } from 'jess';
 import * as rollup from 'rollup';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import jess from '../src/index.js';
 
 export type Values = Readonly<Record<string, string>>;
@@ -79,4 +79,29 @@ export function pageElements(): { root: PageElement; card: PageElement; read: Re
   vi.stubGlobal('document', { documentElement: root });
   vi.stubGlobal('getComputedStyle', read);
   return { root, card: element(root), read };
+}
+
+/**
+ * `body` over `values`, exposed: the page holds what a compile of the new values
+ * writes, for the values it compiled, for each of `given`, and for each set in
+ * turn, with another stylesheet of the same variables on the page.
+ */
+export async function follows(body: string, values: Values, given: readonly Values[], read: (css: string) => string | Promise<string> = css => css): Promise<void> {
+  const { vars, set, css } = await page(exposing(values, body));
+  const other = await page(exposing(values, `.other { v: "x"; }\n${body}`));
+  const fresh = (now: Values, of = body): Promise<string> => compiled(plain({ ...values, ...now }, of), 'less');
+  expect(css).toContain('var(--');
+  expect(await read(resolved(css, {}))).toBe(await fresh({}));
+  for (const now of given) {
+    expect(await read(resolved(css, vars(now))), JSON.stringify(now)).toBe(await fresh(now));
+  }
+  pageElements();
+  const target = element();
+  let now: Values = {};
+  for (const each of given) {
+    now = { ...now, ...each };
+    set(each, target);
+    other.set(each, target);
+    expect(await read(resolved(css, computed(target))), `${JSON.stringify(each)} in turn`).toBe(await fresh(now));
+  }
 }

@@ -1,8 +1,8 @@
 import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isDimension, knownUnit } from './css-math.js';
-import type { ExportLane, ExportRuntime } from './export-reads.js';
-import type { FunctionCall } from './nodes.js';
+import type { ExposedLane } from './exposed.js';
+import type { ExportRuntime } from './exposed-declare.js';
 import { isValueGroupArray, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
 import { makeDimension } from './value-factory.js';
 import { groupItems } from './value-list.js';
@@ -44,27 +44,27 @@ export function noteRatio(runtime: ExportRuntime, name: string): void {
  * as an operand or in `sqrt()`, a sibling's unit in `min()` ({@link slotUnit}),
  * two such units being `eval/expose-unit-conflict`. A `%` export is its ratio's
  * ({@link noteRatio}) (docs/architecture/core/spec/R8-browser-runtime.md).
- * Returns `form`.
  */
-export function recordUnits<F>(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, form: EvalValue, node: FunctionCall, e: ExportLane<F>): EvalValue {
-  for (const read of reads) {
-    if (ratioOfHeld(read.value) !== undefined) {
-      noteRatio(runtime, read.name);
-    } else if (isDimension(read.value)) {
-      runtime.units.set(read.name, read.value.unit);
-      runtime.written.add(read.name);
-    }
-  }
+export function recordUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, form: EvalValue, node: object, called: string, e: ExposedLane<unknown>): void {
+  noteUnits(runtime, reads);
   formUnits(runtime, form, undefined, false, (name, unit) => {
     const had = runtime.units.get(name);
     if (had === undefined) {
       runtime.units.set(name, unit);
-      runtime.slots.set(name, node.name);
+      runtime.slots.set(name, called);
     } else if (had !== unit) {
-      throw ERR.exposeUnitConflict({ node, ...callSiteLocation(node, e.s), meta: { name, fn: node.name, unit: unitWord(unit), other: runtime.slots.get(name) ?? 'another function', otherUnit: unitWord(had) } });
+      throw ERR.exposeUnitConflict({ node, ...callSiteLocation(node, e.s), meta: { name, fn: called, unit: unitWord(unit), other: runtime.slots.get(name) ?? 'another function', otherUnit: unitWord(had) } });
     }
   });
-  return form;
+}
+
+/** Each of `reads` is taken in its compile-time value's unit alone. */
+export function noteUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>): void {
+  for (const { name, value } of reads) {
+    if (isDimension(value) && !runtime.ratios.has(name)) {
+      runtime.units.set(name, value.unit);
+    }
+  }
 }
 
 /**
@@ -73,19 +73,15 @@ export function recordUnits<F>(runtime: ExportRuntime, reads: ReadonlyArray<{ na
  * `calc(var(--gap, 4px) + 1px)`. CSS adds no number to a length (css-values-4
  * §10.9). `%` drops the unit instead, as its result is in the dividend's. The
  * math is right only in the units the compile saw, so `set()` takes no other
- * ({@link formUnits}).
+ * ({@link noteUnits}).
  */
-export function inOneUnit<F>(e: ExportLane<F>, op: string, left: Value, right: Value, keeps: boolean): readonly [Value, Value] {
-  const runtime = keeps || (op !== '+' && op !== '-' && op !== '%') ? undefined : e.s.exports.runtime;
-  if (runtime === undefined || !(readsRatio(left) || readsRatio(right))) {
+export function inOneUnit(e: ExposedLane<unknown>, op: string, left: Value, right: Value, keeps: boolean): readonly [Value, Value] {
+  if (keeps || e.s.exports.runtime === undefined || (op !== '+' && op !== '-' && op !== '%') || !(readsRatio(left) || readsRatio(right))) {
     return [left, right];
   }
   const [from, to] = [knownUnit(left), knownUnit(right)];
   if (from === undefined || to === undefined || from === to || (from !== '' && to !== '')) {
     return [left, right];
-  }
-  for (const side of [left, right]) {
-    formUnits(runtime, side, undefined, true, () => {});
   }
   return from !== '' ? [left, inUnit('*', right, from)] : op === '%' ? [left, inUnit('/', right, to)] : [inUnit('*', left, to), right];
 }

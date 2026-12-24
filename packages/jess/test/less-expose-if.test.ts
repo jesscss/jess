@@ -70,6 +70,11 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['boolean() in a call written out', 'less', '.a { v: foo(@less.boolean(@theme = dark)); }', 'v: foo(var(--theme-boolean, false));'],
     ['a .jess computation', 'jess', '.a { v: $($theme == dark); }', 'v: var(--theme-boolean, false);'],
     ['a .jess computation in a call written out', 'jess', '.a { v: foo($($theme == dark)); }', 'v: foo(var(--theme-boolean, false));'],
+    ['a call written out, such as an if() without its module', 'less', '.a { v: if((@theme = dark), 1, 2); }', 'v: if(var(--theme-boolean, false), 1, 2);'],
+    ['a written boolean()', 'less', '.a { v: boolean(@theme = dark); }', 'v: boolean(var(--theme-boolean, false));'],
+    ['a list in an unknown function', 'less', '.a { v: foo(1 (@theme = dark)); }', 'v: foo(1 var(--theme-boolean, false));'],
+    ['a written call in math', 'less', '.a { v: (foo(@theme = dark) + 1); }', 'v: calc(foo(var(--theme-boolean, false)) + 1);'],
+    ['a variable a written call reads', 'less', '@e: (@theme = dark);\n.a { v: foo(@e); }', 'v: foo(var(--theme-boolean, false));'],
     ['the input of a computed call', 'less', '.a { v: @less.length((@theme = dark)); }', 'v: var(--theme-length, 1);']
   ])('is a var() of a condition whose own value is used: %s', async (_where, language, body, printed) => {
     const { css, errors } = await compile(language === 'less' ? exposing({ theme: 'light' }, body) : `@-expose theme;\n$theme: light;\n${body}`, language);
@@ -130,12 +135,7 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['a media query', '@s: @less.if((@theme = dark), 1px, 2px);\n@media (min-width: @s) { .a { a: b; } }', 'outside a CSS value'],
     ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'outside a CSS value'],
     ['a value inside a written call the condition compares', '.a { v: @less.if((foo(@theme) = dark), 1, 2); }', 'an `if()` condition or branch computes with'],
-    ['a condition a call written out holds, such as an if() without its module', '.a { v: if((@theme = dark), 1, 2); }', 'outside a CSS value'],
-    ['a condition a written boolean() holds', '.a { v: boolean(@theme = dark); }', 'outside a CSS value'],
-    ['a condition an unknown function holds', '.a { v: foo(1 (@theme = dark)); }', 'outside a CSS value'],
-    ['a condition a written call in math holds', '.a { v: (foo(@theme = dark) + 1); }', 'outside a CSS value'],
-    ['a condition a variable carries into a written call', '@e: (@theme = dark);\n.a { v: foo(@e); }', 'outside a CSS value'],
-    ['a condition a computed call holds inside a written one', '.a { v: @less.length(foo((@theme = dark))); }', 'inside a larger argument'],
+    ['a condition written out', '@e: (@theme = dark);\n.a { v: @e; }', 'outside a CSS value'],
     ['a comparison with a function, which the page cannot read', '.a { v: @less.if((@theme = foo(1)), 1, 2); }', 'a comparison with `foo(1)`'],
     ['a pick between !important and not', '@i: red !important;\n.a { v: @less.if((@theme = dark), @i, blue); }', 'one that is not']
   ])('rejects a read in %s', async (_where, body, reason) => {

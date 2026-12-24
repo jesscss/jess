@@ -780,7 +780,7 @@ function grounded(op: string, c: Compared, left: ValueGroup, right: ValueGroup):
 /**
  * {@link compare} with a number on the right, for `=` and the relational
  * operators: what a page runs for an `if()` over an exposed variable that
- * compares it with one (export-test.ts). `measure` is {@link numericGround}, or
+ * compares it with one (exposed-test.ts). `measure` is {@link numericGround}, or
  * undefined when `right` is unitless, which compares on magnitude alone.
  */
 export function compareNumber(op: string, left: ValueGroup, right: Dimension, measure?: Measure): boolean {

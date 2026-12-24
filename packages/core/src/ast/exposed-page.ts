@@ -1,0 +1,415 @@
+import { isThenable, observed } from '@jesscss/awaitable-pipe';
+import { hashKey } from '../hash-key.js';
+import { isColorCall } from './color-call.js';
+import { namedColor } from './color-names.js';
+import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT, type Choice, type ExposedLane, type Made } from './exposed.js';
+import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
+import type { BodyOrigin, Fn, ParamSpec } from './functions/types.js';
+import type { FnOrigin } from './module-values.js';
+import type { ValueSlot } from './nodes.js';
+import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
+import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
+import { emitValue, isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
+import { makeQuoted, withFields } from './value-factory.js';
+
+/**
+ * How a page computes a value: an exposed variable's, or a call of `fn` over its
+ * arguments. `body` is set when each argument's kind is proven at build time,
+ * one colour for each parameter that takes only a colour, so a page whose reader
+ * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
+ * It is `any` when each parameter takes any value, so any page may.
+ */
+export type ExportRecipe = ExportLeaf | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf | ExportText;
+
+interface ExportLeaf {
+  readonly export: string;
+}
+
+type ExportBody = BodyOrigin & { readonly any?: true };
+
+/** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
+export type ExportArg = ExportRecipe | ExportColor | string;
+
+/** Text built from exports, its parts in order, in `quote` when it is a string: a recipe's own text, or, for `unquote`, the content of what may be a string. */
+export interface ExportText {
+  readonly join: readonly TextPart[];
+  readonly quote?: string;
+}
+
+export type TextPart = string | ExportRecipe | { readonly unquote: ExportRecipe };
+
+/**
+ * An `if()` whose condition reads an export: its branches in order, the last one
+ * with no test. A branch is a value where a function takes the result; one
+ * written to a property is its CSS text, which the runtime writes as it is.
+ */
+export interface ExportIf {
+  readonly if: ReadonlyArray<readonly [ExportTest | null, ExportArg]>;
+}
+
+/**
+ * A colour name a recipe's own argument writes for a parameter checked as a
+ * colour (`gray` in `lightness(multiply(@brand, gray))`), read as that colour
+ * at compile time, as the compile's binder reads it, so the runtime needs no
+ * name table for it: the name as written, and its channels.
+ */
+export interface ExportColor {
+  readonly color: string;
+  readonly rgb: readonly [number, number, number];
+  readonly alpha: number;
+}
+
+/** What the exposed variables and the colours a recipe reads ask of the page that runs it. */
+export interface Notes {
+  /** Each exposed variable whose value holds a colour and reaches a parameter checked as one. */
+  readonly colors: Set<string>;
+
+  /** Whether one of those spells its own value as a colour name, so the page takes names for it (R8-13). */
+  ownNames: boolean;
+
+  /** Whether an exposed variable is passed where more than a colour is taken. */
+  indirect: boolean;
+
+  /** Whether an argument the stylesheet writes spells a colour name the page would read. */
+  literalNames: boolean;
+
+  /** The values whose CSS is in the recipe. */
+  readonly css: Set<EvalValue>;
+}
+
+const newNotes = (): Notes => ({ colors: new Set(), ownNames: false, indirect: false, literalNames: false, css: new Set() });
+
+const RUNTIME = '@jesscss/fns/runtime';
+const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes, which the runtime cannot follow';
+const IN_LARGER_OPERAND = 'inside math, a list or a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
+const UNFOLLOWED = 'inside text the runtime cannot put together again';
+const REWRITTEN = 'in an address `rootpath`, `rewriteUrls` or `urlArgs` changes, which the runtime cannot do';
+
+/** What the page runs for `v`: as a value a function takes, or, for a property, with the CSS of the branches it picks between. */
+export function pageOf(e: ExposedLane<unknown>, v: ValueGroup, css: boolean): { readonly recipe: ExportRecipe; readonly notes: Notes } {
+  const notes = newNotes();
+  const made = e.s.exports.made.get(v);
+  const how = made?.how;
+  return {
+    recipe: css && made !== undefined && isChoice(how)
+      ? { if: armsOf(e, made, how, notes).map(([test, arm]) => {
+          notes.css.add(arm);
+
+          /* A custom property set to nothing is removed, so no value is a space. */
+          return [test, emitWrittenPart(e, arm) || ' '] as const;
+        }) }
+      : recipeOf(e, v, IN_LARGER_ARGUMENT, notes),
+    notes
+  };
+}
+
+/** The branch a choice always takes, whatever the exposed variables are, or undefined. */
+export function takenOf(e: ExposedLane<unknown>, { how, parts }: Made): EvalValue | undefined {
+  if (!isChoice(how)) {
+    return undefined;
+  }
+  const arms = testsOf(e, parts, how, newNotes());
+  return arms[0]?.[0] === null ? parts[how.slots.length + arms[0][1]] : undefined;
+}
+
+const armsOf = (e: ExposedLane<unknown>, { parts }: Made, how: Choice, notes: Notes): ReadonlyArray<readonly [ExportTest | null, EvalValue]> =>
+  testsOf(e, parts, how, notes).map(([test, index]) => [test, parts[how.slots.length + index]!]);
+
+/** What the page runs to decide each branch, up to the first that always holds, without those that never do. */
+function testsOf(e: ExposedLane<unknown>, parts: readonly EvalValue[], how: Choice, notes: Notes): ReadonlyArray<readonly [ExportTest | null, number]> {
+  const operands = new Map(how.slots.map((slot, index): [ValueSlot, Operand] => {
+    const value = grouped(parts[index]!);
+    return [slot, depends(e.s.exports, value)
+      ? { value, reads: true, arg: () => recipeOf(e, value, IN_LARGER_OPERAND, notes) }
+      : { value, reads: false, arg: () => compared(e, parts, value, notes) }];
+  }));
+  const kept: Array<readonly [ExportTest | null, number]> = [];
+  for (const [index, guard] of how.guards.entries()) {
+    const test = guard === null || exportTest(guard, operands, how);
+    if (test !== false) {
+      kept.push([test === true ? null : test, index]);
+    }
+    if (test === true) {
+      break;
+    }
+  }
+  return kept;
+}
+
+const grouped = (v: EvalValue): ValueGroup => typeof v === 'string' ? makeQuoted(v, '', true) : v;
+
+/** What a condition compares an exposed variable with, which the page reads: it reads no function. */
+function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: ValueGroup, notes: Notes): TestArg {
+  if (!isValueGroupArray(v) && v.type === 'Any') {
+    return { text: v.bytes };
+  }
+  const arg = literal(v, false, notes);
+  if (typeof arg === 'string' && !isColorCall(arg) && arg.replace(/"[^"]*"|'[^']*'/g, '').includes('(')) {
+    refuse(e, parts.find(part => depends(e.s.exports, part)) ?? v, `in a comparison with \`${arg}\`, a function the runtime cannot read`);
+  }
+  return arg;
+}
+
+/** A value the stylesheet writes, as its text; as its channels, a colour name where a colour is taken (`color`), and a colour its text rounds. */
+function literal(v: ValueGroup, color: boolean, notes: Notes): ExportColor | string {
+  const value = lone(v);
+  const text = emitValue(value);
+  const named = color ? namedColor(text) : undefined;
+  if (named !== undefined) {
+    return { color: text, rgb: named.rgb, alpha: named.alpha };
+  }
+  notes.literalNames ||= color && spellsColorName(value);
+  return !isValueGroupArray(value) && value.type === 'Color' && value.src === undefined && !value.rgb.every(Number.isInteger)
+    ? { color: text, rgb: value.rgb, alpha: value.alpha }
+    : text;
+}
+
+/** An argument the page passes: what computes it, or what the stylesheet writes. */
+const argOf = (e: ExposedLane<unknown>, v: EvalValue, color: boolean, where: string, notes: Notes): ExportArg =>
+  typeof v === 'string' ? v : depends(e.s.exports, v) ? recipeOf(e, v, where, notes) : literal(v, color, notes);
+
+/** How the page computes `v`, which depends on an exposed variable; `where` it is, for the error when the page cannot. */
+function recipeOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: Notes): ExportRecipe {
+  const x = e.s.exports;
+  const value = lone(v);
+  const made = x.made.get(value);
+  if (made === undefined) {
+    return listOf(e, value, where, notes);
+  }
+  const { how, parts } = made;
+  if (isRead(how)) {
+    return { export: how.name };
+  }
+  if (isChoice(how)) {
+    return { if: armsOf(e, made, how, notes).map(([test, arm]) => [test, argOf(e, arm, true, IN_LARGER_OPERAND, notes)]) };
+  }
+  if (isFn(how)) {
+    return callOf(e, value, made, how, notes);
+  }
+  if (made.same && how === undefined && typeof parts[0] === 'object') {
+    return recipeOf(e, parts[0], where, notes);
+  }
+  return (how === undefined || how === TEXT ? undefined : mathOf(e, value, how, parts, where, notes)) ?? textOf(e, value, made, notes) ?? refuse(e, v, where);
+}
+
+function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made, fn: Fn, notes: Notes): ExportRecipe {
+  const { origin, bodyExport: body } = fn;
+  if (origin === undefined || pending) {
+    refuse(e, v, 'as the input of a function the runtime cannot run');
+  }
+  const rest = fn.params.find(param => param.rest === true);
+  const args = parts.map((part, index): ExportArg => {
+    const param = fn.params[index] ?? rest;
+    const color = takesColor(param);
+    if (color) {
+      markColors(e, part, notes);
+    }
+    const arg = argOf(e, part, color, IN_LARGER_ARGUMENT, notes);
+    notes.indirect ||= !takesOnlyColor(param) && passesExport(arg);
+    return arg;
+  });
+  return body !== undefined && args.length === fn.params.length && fn.params.every(takesAny)
+    ? { fn: origin, args, body: { ...body, any: true } }
+    : body !== undefined && provesColors(fn.params, args) ? { fn: origin, args, body } : { fn: origin, args };
+}
+
+/** Each exposed variable that reaches a colour parameter through `v` and whose value holds a colour is a colour one (R8-13; owner, 2026-11-13). */
+function markColors(e: ExposedLane<unknown>, v: EvalValue, notes: Notes): void {
+  for (const { name, value } of readsIn(e.s.exports, v, false)) {
+    if (holdsColor(value)) {
+      notes.colors.add(name);
+      notes.ownNames ||= spellsColorName(value);
+    }
+  }
+}
+
+/** Whether a value is or lists a colour: a hex, a function's colour, or a name. */
+const holdsColor = (v: ValueGroup): boolean =>
+  isValueGroupArray(v)
+    ? v.some(holdsColor)
+    : v.type === 'List'
+      ? holdsColor(v.value)
+      : v.type === 'Color' || (v.type === 'Keyword' && namedColor(v.text) !== undefined);
+
+/** Whether a value spells a colour name in any of its items: what the runtime would have to read back as a colour. */
+const spellsColorName = (v: ValueGroup): boolean =>
+  isValueGroupArray(v)
+    ? v.some(spellsColorName)
+    : v.type === 'List'
+      ? spellsColorName(v.value)
+      : v.type === 'Keyword'
+        ? namedColor(v.text) !== undefined
+        : v.type === 'Color' && namedColor(emitValue(v)) !== undefined;
+
+/** Whether each argument is one colour for a parameter that takes only one: an export the runtime reads as a colour, or a colour the recipe writes. */
+const provesColors = (params: readonly ParamSpec[], args: readonly ExportArg[]): boolean =>
+  params.length === args.length
+  && params.every(param => takesOnlyColor(param) && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined)
+  && args.every(isColorArgument);
+
+const isColorArgument = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || 'color' in arg || ('if' in arg && arg.if.every(([, value]) => isColorArgument(value))));
+
+/** Whether an argument is an export, or an `if()` that may pick one. */
+const passesExport = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('export' in arg || ('if' in arg && arg.if.some(([, value]) => passesExport(value))));
+
+/** The runtime's function that makes a list of its items, by separator. */
+const LISTS: ReadonlyMap<string, string> = new Map([[' ', 'spaced'], [',', 'commas']]);
+
+/** A list one of whose items depends on an exposed variable, which the page makes again of its items. */
+function listOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: Notes): ExportRecipe {
+  const name = LISTS.get(isValueGroupArray(v) ? ' ' : v.type === 'List' ? v.sep : '');
+  const args = name === undefined
+    ? []
+    : madeFrom(e.s.exports, v).map((item): ExportArg => {
+        if (typeof item !== 'string' && !depends(e.s.exports, item) && !isLiteral(item)) {
+          refuse(e, v, where);
+        }
+        notes.literalNames ||= typeof item !== 'string' && !depends(e.s.exports, item) && spellsColorName(item);
+        return typeof item === 'string' || depends(e.s.exports, item) ? argOf(e, item, false, where, notes) : emitValue(item);
+      });
+  if (name === undefined) {
+    refuse(e, v, where);
+  }
+  notes.indirect = true;
+  const fn = { module: RUNTIME, name };
+  return { fn, args, body: { ...fn, any: true } };
+}
+
+/** Whether the runtime reads `v` back from its CSS: a literal, or a list of them. */
+const isLiteral = (v: ValueGroup): boolean =>
+  isValueGroupArray(v)
+    ? v.every(isLiteral)
+    : v.type === 'List' ? LISTS.has(v.sep) && v.value.every(isLiteral) : v.type === 'Quoted' || ((v.type === 'Dimension' || v.type === 'Color' || v.type === 'Keyword') && !v.bytes.includes('('));
+
+type PageMath = (left: ValueGroup, right: ValueGroup) => ValueGroup;
+
+/** By operator, the runtime's functions for it (`page-math.ts`): of numbers, and of colours. */
+const MATH: ReadonlyMap<string, ReadonlyArray<readonly [string, PageMath]>> = new Map([
+  ['+', [['plus', plus], ['plusColor', plusColor]]],
+  ['-', [['minus', minus], ['minusColor', minusColor]]],
+  ['*', [['times', times], ['timesColor', timesColor]]],
+  ['/', [['over', over], ['overColor', overColor]]],
+  ['%', [['modulo', modulo], ['moduloColor', moduloColor]]]
+]);
+
+/** Math the page computes, where its own function gives the compile's value of the two operands. */
+function mathOf(e: ExposedLane<unknown>, v: ValueGroup, op: string, parts: readonly EvalValue[], where: string, notes: Notes): ExportRecipe | undefined {
+  const [left, right] = parts.map(part => lone(grouped(part)));
+  const found = left === undefined || right === undefined ? undefined : MATH.get(op)?.find(([, run]) => isRunBy(run, left, right, v));
+  if (found === undefined) {
+    return undefined;
+  }
+  const color = found[0].endsWith('Color');
+  const args = parts.map((part) => {
+    const taken = color && holdsColor(grouped(part));
+    if (taken) {
+      markColors(e, part, notes);
+    }
+    const arg = argOf(e, part, taken, where, notes);
+    notes.indirect ||= !taken && passesExport(arg);
+    return arg;
+  });
+  const fn = { module: RUNTIME, name: found[0] };
+  return { fn, args, body: { ...fn, any: true, bytes: true } };
+}
+
+function isRunBy(run: PageMath, left: ValueGroup, right: ValueGroup, v: ValueGroup): boolean {
+  try {
+    const result = run(left, right);
+    return !isValueGroupArray(result) && !isValueGroupArray(v) && result.type === v.type && result.bytes === v.bytes;
+  } catch {
+    return false;
+  }
+}
+
+/** Marks a part's place in the text a step writes: `UNQUOTED` where it writes a string's content, `WHOLE` where it writes the value. */
+const UNQUOTED = '\uE000';
+const WHOLE = '\uE001';
+const END = '\uE002';
+const PLACE = new RegExp(`([${UNQUOTED}${WHOLE}])(\\d+)${END}`);
+
+/**
+ * Text a step writes around exposed variables: a string, a `url()`, a template.
+ * The step runs again over a mark in place of each, and what is around the
+ * marks is the text the page puts them in.
+ */
+function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how, called }: Made, notes: Notes): ExportRecipe | undefined {
+  if (again === undefined || isValueGroupArray(v) || (v.type !== 'Quoted' && v.type !== 'Any' && v.type !== 'Keyword' && v.type !== 'Url')) {
+    return undefined;
+  }
+  const x = e.s.exports;
+  const marked: ValueGroup[] = [];
+  const mark = (part: ValueGroup): ValueGroup => {
+    if (!depends(x, part) || !x.made.has(part)) {
+      return depends(x, part) ? rebuilt(part, mark) : part;
+    }
+    const at = marked.push(part) - 1;
+    return withFields(makeQuoted(`${UNQUOTED}${at}${END}`, '"', false), { bytes: `${WHOLE}${at}${END}` });
+  };
+  const out = again(mark);
+  if (isThenable(out)) {
+    void observed(out);
+    return undefined;
+  }
+  const quoted = typeof out !== 'string' && !isValueGroupArray(out) && out.type === 'Quoted' && !out.escaped ? out : undefined;
+  const pieces = (quoted?.value ?? emitValue(out)).split(PLACE);
+  let text = '';
+  const join: TextPart[] = [];
+  for (let index = 0; index < pieces.length; index += 3) {
+    if (pieces[index] !== '') {
+      join.push(pieces[index]!);
+      text += pieces[index]!;
+    }
+    const part = marked[Number(pieces[index + 2] ?? -1)];
+    if (part !== undefined) {
+      const recipe = recipeOf(e, part, UNFOLLOWED, notes);
+      const single = lone(part);
+      const unquote = pieces[index + 1] === UNQUOTED;
+      join.push(unquote ? { unquote: recipe } : recipe);
+      text += unquote && !isValueGroupArray(single) && single.type === 'Quoted' ? single.value : emitValue(part);
+    }
+  }
+  if (text !== (v.type === 'Quoted' && quoted !== undefined ? v.value : emitValue(v)) || (called === 'url' && rewrites(e))) {
+    refuse(e, parts.find(part => depends(x, part)) ?? v, called === 'url' ? REWRITTEN : how === undefined ? IN_LARGER_ARGUMENT : UNFOLLOWED);
+  }
+  const [only] = join;
+  return quoted !== undefined
+    ? { join, quote: quoted.quote }
+    : join.length === 1 && typeof only === 'object' && !('unquote' in only) ? only : { join };
+}
+
+/** Whether a URL option changes an address, a relative one say, which a page cannot know of the one it is given. */
+const rewrites = (e: ExposedLane<unknown>): boolean =>
+  ['a', './a'].some(address => [true, false].some(quoted => (e.s.context?.transformUrl(address, quoted) ?? address) !== address));
+
+/** The first exposed variable a recipe reads. */
+const firstOf = (e: ExposedLane<unknown>, v: EvalValue): string => readsIn(e.s.exports, v, true)[0]?.name ?? '';
+
+/**
+ * The generated custom property a recipe writes: `--<export>-<fn>`, with the
+ * function as `called` names it, then the stylesheet's key (context.ts
+ * `generateId`) and the recipe's. The first keeps two stylesheets on one page
+ * apart; the second is made from the recipe, not its place, so an edit
+ * elsewhere in the file renames nothing `set()` has written (owner 2026-12-24).
+ * Four characters (36^4 keys): among 300 recipes of one export and function the
+ * odds of a shared key are about 1 in 37, and then the later one is keyed again.
+ */
+export function derivedName(e: ExposedLane<unknown>, v: EvalValue, recipe: ExportRecipe, called: string): string {
+  const { runtime } = e.s.exports;
+  const key = JSON.stringify(recipe);
+  const known = runtime!.named.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const base = `--${firstOf(e, v)}-${called.slice(called.lastIndexOf('.') + 1)}-${e.s.context?.id ?? hashKey('', 5)}`;
+  for (let text = key; ; text += ' ') {
+    const name = `${base}-${hashKey(text, 4)}`;
+    if (!runtime!.exports.has(name.slice(2)) && !runtime!.taken.has(name)) {
+      runtime!.taken.add(name);
+      runtime!.named.set(key, name);
+      return name;
+    }
+  }
+}

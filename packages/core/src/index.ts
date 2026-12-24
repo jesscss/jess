@@ -40,8 +40,9 @@ export type { ApplySelectorKind, ExtendSelectorKind, SelectorPolicyKind } from '
 /** Canonical AST-v2 stylesheet execution. Parser construction stays under `./ast`. */
 export { prepareStaticImports, serialize } from './ast/serialize.js';
 export type { PreparedImports, PrepareStaticImportsOptions, SerializeOptions, Position } from './ast/serialize.js';
-export type { ExportArg, ExportColor, ExportIf, ExportRecipe, ExportRuntimeData } from './ast/export-reads.js';
-export type { ExportTest, TestArg } from './ast/export-test.js';
+export type { ExportArg, ExportColor, ExportIf, ExportRecipe, ExportText } from './ast/exposed-page.js';
+export type { ExportRuntimeData } from './ast/exposed-declare.js';
+export type { ExportTest, TestArg } from './ast/exposed-test.js';
 export type { FnOrigin } from './ast/module-values.js';
 export type { BodyOrigin } from './ast/functions/types.js';
 

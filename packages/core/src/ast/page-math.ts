@@ -7,7 +7,8 @@
  * HARD MODULE BOUNDARY: the value domain.
  */
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
-import { isValueGroupArray, type Dimension, type ValueGroup } from './value-eval.js';
+import { colorWith } from './color-operate.js';
+import { isValueGroupArray, type Color, type Dimension, type ValueGroup } from './value-eval.js';
 import { makeDimension } from './value-factory.js';
 
 /** `compute` of two numbers, a unit on the right taken only beside none, or the same one where `shared`. */
@@ -24,3 +25,18 @@ export const minus = /* @__PURE__ */ math('-', subExact, true);
 export const times = /* @__PURE__ */ math('*', mulExact, false);
 export const over = /* @__PURE__ */ math('/', (left, right) => left / right, false);
 export const modulo = /* @__PURE__ */ math('%', modExact, true);
+
+/** `compute` of two colours, or of one and a number. */
+const colorMath = (compute: (left: number, right: number) => number) => (left: ValueGroup, right: ValueGroup): Color => {
+  const holds = (v: ValueGroup): v is Color | Dimension => !isValueGroupArray(v) && (v.type === 'Color' || v.type === 'Dimension');
+  if (!holds(left) || !holds(right) || (left.type !== 'Color' && right.type !== 'Color')) {
+    throw new TypeError('The runtime computes colour math of two colours, or of one and a number.');
+  }
+  return colorWith(compute, left, right);
+};
+
+export const plusColor = /* @__PURE__ */ colorMath(addExact);
+export const minusColor = /* @__PURE__ */ colorMath(subExact);
+export const timesColor = /* @__PURE__ */ colorMath(mulExact);
+export const overColor = /* @__PURE__ */ colorMath((left, right) => left / right);
+export const moduloColor = /* @__PURE__ */ colorMath(modExact);
