@@ -767,7 +767,7 @@ const NO_VISITORS = 'Less v5 has no visitor API: remove the plugin, or port what
 const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: transform the source before it reaches the compiler.';
 const NO_POST_PROCESSORS = 'Less v5 does not run CSS post-processors: for minification (less-plugin-clean-css) set output.compress (`compress` in less.render / lessc); otherwise run the tool, e.g. PostCSS with autoprefixer, on the compiled CSS.';
 const NO_FILE_MANAGERS = 'Less v5 has no custom file managers: for npm imports (less-plugin-npm-import) use @jesscss/plugin-node-modules; other import resolution belongs in a Jess plugin\'s resolve/locate hooks.';
-const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword, list or declaration list): write the rest in the stylesheet.';
+const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword or list): write the rest in the stylesheet.';
 
 /*
  * Less 4 tree nodes beyond the function-plugin value surface, each with the
@@ -1375,6 +1375,17 @@ export const ERR = {
         replacement: UNSUPPORTED_PLUGIN_API_REPLACEMENTS.get(args.meta.feature)
           ?? 'Remove the plugin, or replace what it does with a supported plugin API.'
       }
+    });
+  },
+
+  /** A Less plugin function returned something that is not a value: a ruleset, a declaration, an object that is no tree node. */
+  pluginInvalidResult(
+    args: Common & { meta: { plugin: string; name: string; what: string } }
+  ) {
+    return makeJessError({
+      code: 'plugin/invalid-result',
+      phase: 'plugin',
+      ...args
     });
   },
 

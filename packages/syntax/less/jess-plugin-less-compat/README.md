@@ -23,9 +23,14 @@ autoprefixer) on the compiled CSS.
   bodies receive typed values and `FnCtx` capabilities.
 - **Less plugin function bridge** — pass Less-style plugins with
   `install(less, manager, functions)` through `plugins`. The bridge supplies a
-  Less-shaped `functions.functionRegistry` and the supported `less.tree`
-  constructor facades, then lazily adapts function arguments and return values at
-  the Jess boundary.
+  Less-shaped `functions.functionRegistry` and the `less.tree`
+  nodes and factories (`less.dimension(1, 'px')`) a `@plugin` file gets, then
+  adapts function arguments and return values at the Jess boundary. A function
+  returns a value; a ruleset, declaration or at-rule is refused with
+  `plugin/invalid-result`. A plain JavaScript array is a comma list; use
+  `less.expression([...])` for a space-separated one. A dimension's `unit` is a
+  `less.tree.Unit` (`numerator`, `is()`, `isEmpty()`), and in text it is its
+  unit: `String(value.unit) === 'px'`.
 
 For example, migrate a Less `functionRegistry.add('increment', fn)` contribution
 to a typed function and register it through `functions`:

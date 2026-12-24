@@ -45,7 +45,7 @@ Paths: `F/` = `packages/docs/docs-content/docs/less/features/`, `U/` = `…/docs
 | Merged `@media` queries | DD:227 O2 "v5 does NOT merge `@media`" | `F/nested.md:12`, `F/detached-rulesets.md:79`, `F/extend.md:431` | REMOVED | Output correct; all three pages still show merged queries. |
 | `layer()`/`supports()` on a compile-time `@import` | DD:448 A10, "OWNER-ACCEPTED (2026-09-02)" | `@import "theme" layer(base);` | REMOVED | Clear error. A media query on the import works; `(css)` keeps all three. |
 | `:extend` across `@media` as documented | EXTEND-SEMANTICS §8 (l.746) | `F/extend.md:366-430` | REMOVED | Reaches nested media as ruled; page stale. |
-| Plugin visitors, `tree.AtRule`, statement-returning functions | DD A12, J7; owner 2026-10-04 "minimal" plugin API | `pluginManager.addVisitor()`, `tree.AtRule`, a function returning a ruleset | REMOVED | First two: clear errors. The third says ``Keyword `[object Object]` ``. |
+| Plugin visitors, `tree.AtRule`, statement-returning functions | DD A12, J7; owner 2026-10-04 "minimal" plugin API | `pluginManager.addVisitor()`, `tree.AtRule`, a function returning a ruleset | REMOVED | Clear errors, for a plugin loaded either way (`packages/jess/test/less/plugin-values.test.ts`). |
 
 ## 3. Working
 

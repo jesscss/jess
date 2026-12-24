@@ -140,8 +140,8 @@ imported into the host process. A global `jess` therefore needs
   host uses, from where it is installed, and renders with the script runtime
   in-process. A plugin call is a function call: the compiler's values become
   the Less 4 tree nodes a plugin reads, and its result becomes a compiler
-  value, each converted once (`toPluginValue` / `fromPluginValue` in
-  `plugin-values.ts`), with no wire format in between.
+  value, each converted once (`toNativeLessValue` / `fromNativeLessValue`
+  in `@jesscss/plugin-less-compat`), with no wire format in between.
 - **Plugins load once.** A script loads once per Deno process and loads again
   only when its file changes.
 - **One trust domain per compiler.** Scripts share the engine's realm with the

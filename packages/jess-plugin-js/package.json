@@ -36,6 +36,7 @@
   "dependencies": {
     "@jesscss/core": "workspace:*",
     "@jesscss/fns": "workspace:*",
+    "@jesscss/plugin-less-compat": "workspace:*",
     "deno": "2.9.6"
   },
   "devDependencies": {
