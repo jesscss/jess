@@ -6,6 +6,7 @@ import { emitJess } from '@jesscss/core';
 import { parse as parseLess } from '@jesscss/less-parser';
 import { jessFunctions } from '@jesscss/plugin-less';
 import { Compiler } from '../src/index.js';
+import { unkeyed, unkeyedNames } from './unkeyed.js';
 
 /**
  * Ledger A20: `.jess` exposes variables with `@-expose brand;`, as Less does with
@@ -19,10 +20,10 @@ async function compiled(source: string, language: Language) {
   return new Compiler({}).renderToResult({ filePath: `entry.${language}`, source, language });
 }
 
-/** The CSS, runtime and error codes of a compile. */
+/** The CSS, runtime and error codes of a compile, whose generated names have no key, as the key is the file's. */
 async function outcome(source: string, language: Language) {
   const { css, runtime, errors } = await compiled(source, language);
-  return { css, runtime, errors: errors.map(error => error.code) };
+  return { css: unkeyed(css), runtime: unkeyedNames(runtime), errors: errors.map(error => error.code) };
 }
 
 const LESS_FUNCTIONS = jessFunctions();
@@ -35,7 +36,7 @@ const EXPOSED: ReadonlyArray<readonly [string, string]> = [
   ['a percentage read as its ratio', '@use "#less";\n@expose r;\n@r: 10%;\n.x { v: rgb(@r, 0, 0); }\n'],
   ['an export of an export', '@use "#less";\n@expose a, b;\n@a: 10%;\n@b: @a;\n.x { v: rgb(@b, 0%, 0%); }\n'],
   ['functions with a CSS form', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { color: @less.fade(@brand, 50%); background: @less.darken(@brand, 10%); }\n'],
-  ['a slash list a built-in reads', '@use "#less";\n@expose a;\n@a: 1/2;\n.x { b: @less.percentage(@a); c: @less.ceil(@a); }\n'],
+  ['a slash list a built-in reads', '@use "#less";\n@expose a;\n@a: 1/2;\n.x { b: @less.percentage(@a); c: @less.ceil(@a); }\n']
 ];
 
 const REJECTED: ReadonlyArray<readonly [string, string]> = [
@@ -166,9 +167,9 @@ describe('.jess reads of an exposed variable assigned more than once (A22)', () 
   it('reads the variable into a computed value before a later declaration, with the final value as the runtime default', async () => {
     const { css, errors, runtime } = await compiled('@-use "#less";\n@-expose brand;\n$brand: #c00;\n.button { opacity: $less.lightness($brand); }\n$brand: #f80;\n.link { color: $brand; }\n', 'jess');
     expect(errors).toEqual([]);
-    expect(css).toBe('.button {\n  opacity: var(--brand-lightness, 40%);\n}\n.link {\n  color: var(--brand, #f80);\n}\n');
+    expect(unkeyed(css)).toBe('.button {\n  opacity: var(--brand-lightness, 40%);\n}\n.link {\n  color: var(--brand, #f80);\n}\n');
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-    expect(runtime?.derived).toEqual({ '--brand-lightness': expect.objectContaining({ args: [{ export: 'brand' }] }) });
+    expect(unkeyedNames(runtime?.derived)).toEqual({ '--brand-lightness': expect.objectContaining({ args: [{ export: 'brand' }] }) });
     expect(runtime?.defaults).toEqual({ brand: '#f80' });
   });
 

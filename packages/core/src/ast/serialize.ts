@@ -215,7 +215,8 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { argumentStatementKind, declareExpose, exposedWritten, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { consuming, decidedByPage, exportIf } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
@@ -239,7 +240,7 @@ import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, t
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
-import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
+import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
 import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
@@ -4160,11 +4161,11 @@ function makeResolver(frame: Frame | null, e: Lane): ValueResolver {
  * returned UNWRAPPED when it is already settled, so the overwhelmingly common
  * synchronous guard costs nothing extra.
  */
-function makeTypedResolver(frame: Frame | null, e: Lane): TypedResolver {
+function makeTypedResolver(frame: Frame | null, e: Lane, argument: ArgumentMode = ARG_NONE): TypedResolver {
   /* The lane of a condition's paren group ({@link TypedResolver}), derived once. */
   let paren: Lane | undefined;
   return (v: ValueSlot, group?: boolean) => mapMaybe(
-    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call')),
+    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, argument),
     value => warnConsumedOperand(value, v, e)
   );
 }
@@ -5366,7 +5367,16 @@ function evalTyped(
        */
       return mapMaybe(evalCall(node, frame, e, !writtenAsAuthored(argument)), v => isLiteral(v) ? keepAsWritten(makeKeyword(v)) : v);
     case 'Condition':
-      return mapMaybe(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), makeBool);
+      return !decidedByPage(e.s.exports, node)
+        ? mapMaybe(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), makeBool)
+        : exportIf(e, {
+            node,
+            name: 'boolean',
+            branches: [{ guard: node.guard, value: true }, { guard: null, value: false }],
+            deps: guardDeps(frame, e, false, ARG_INPUT),
+            located: run => withUnitErrors(node, e, run),
+            value: taken => makeBool(taken === true)
+          });
     case 'IfValue': {
       const unlowered = unloweredCall(node, frame, e);
       if (unlowered !== null) {
@@ -5378,7 +5388,7 @@ function evalTyped(
        * lowered Less `if()` is a call, so its arguments are on a call lane. A
        * written CSS `if()` is kept as written, as a call that cannot compute is
        * (`$($x * 2)` writes `if(…) * 2`, as it writes `var(--x) * 2`). */
-      return pickIfValue(node, frame, node._asCall === null ? e : deriveLane(e, 'call'), (taken, ae) => taken === undefined
+      return evalIfValue<ValueGroup>(node, frame, node._asCall === null ? e : deriveLane(e, 'call'), (taken, ae) => taken === undefined
         ? NULL
         : evalTypedSlot(taken, frame, ae, projectMixinValues, argument), bytes => keepAsWritten(makeKeyword(bytes)));
     }
@@ -5401,7 +5411,7 @@ function evalTyped(
       if (!e.ev) {
         return mapMaybe(evalValue(node, frame, e), v => force(v));
       }
-      const computed = evalTypedSlot(node.value, frame, deriveLane(e, node._callArgument ? 'callBoundary' : 'parenBoundary'), projectMixinValues, argument);
+      const computed = evalTypedSlot(node.value, frame, deriveLane(consuming(e, node.value), node._callArgument ? 'callBoundary' : 'parenBoundary'), projectMixinValues, argument);
       return isAuthoredGroupExpression(node) ? mapMaybe(computed, v => keepAuthoredGroup(v, e)) : computed;
     }
     case 'Interpolation': {
@@ -6228,7 +6238,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
          */
         return mapMaybe(evalValueSlot(node.value, frame, e), v => literal(`(${emitValue(v)})`));
       }
-      const computed = evalValueSlot(node.value, frame, deriveLane(e, node._callArgument ? 'callBoundary' : 'parenBoundary'));
+      const computed = evalValueSlot(node.value, frame, deriveLane(consuming(e, node.value), node._callArgument ? 'callBoundary' : 'parenBoundary'));
       return isAuthoredGroupExpression(node) ? mapMaybe(computed, v => keepAuthoredGroup(v, e)) : computed;
     }
     case 'Condition':
@@ -6246,10 +6256,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * comparison lands, and "reached the value lane" cannot be the discriminator.
        * The `Expression` node marks that position (§7.1).
        */
-      if (e.ev && e.exprBoundary) {
-        return mapMaybe(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), makeBool);
-      }
-      return writtenCondition(node.guard, frame, e);
+      return e.ev && e.exprBoundary ? evalTyped(node, frame, e) : writtenCondition(node.guard, frame, e);
     case 'Operation': {
       if (node.operator === 'and' || node.operator === 'or') {
         return evalLogicalOperation(node, frame, e);
@@ -6405,7 +6412,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       /* An unmatched Less `if(@c, a)` is empty bytes, exactly what an absent
        * value emits. An unmatched CSS `if()` in SCSS or `.jess` is no value, so
        * its declaration is not written, as Dart Sass writes none for `null`. */
-      return pickIfValue(node, frame, node._asCall === null ? e : deriveLane(e, 'call'), (taken, ae) => taken === undefined
+      return evalIfValue<EvalValue>(node, frame, node._asCall === null ? e : deriveLane(e, 'call'), (taken, ae) => taken === undefined
         ? (node._asCall === null ? NULL : literal(''))
         : evalValueSlot(taken, frame, ae), literal);
     }
@@ -8079,9 +8086,9 @@ function unloweredCall(node: AuthoredCallSlot, frame: Frame | null, e: Lane): Fu
  *  condition on the written lane of an F5 call is decided in the context that
  *  lane came from ({@link Lane.writtenFrom}). A ruleset's `when` guard passes
  *  `whenGuard` ({@link GuardEvalDeps.whenGuard}). */
-function guardDeps(frame: Frame | null, e: Lane, whenGuard = false): GuardEvalDeps {
+function guardDeps(frame: Frame | null, e: Lane, whenGuard = false, argument: ArgumentMode = ARG_NONE): GuardEvalDeps {
   const decide = e.writtenFrom ?? e;
-  return { resolveTyped: makeTypedResolver(frame, deriveLane(decide, 'condition')), ev: decide.ev, modes: decide.modes, isDefault: () => false, whenGuard };
+  return { resolveTyped: makeTypedResolver(frame, deriveLane(decide, 'condition'), argument), ev: decide.ev, modes: decide.modes, isDefault: () => false, whenGuard };
 }
 
 /**
@@ -8132,7 +8139,7 @@ function pickIfValue<T>(
    * is evaluated. A test is the browser's, never a call to a function of its
    * name, so it is written out with its arguments evaluated.
    */
-  return node.branches.some(branch => branch.guard !== null && hasCssTest(branch.guard)) || node.branches.every(branch => branch.guard === null)
+  return isCssIf(node.branches)
     ? pickCssIfBranches(
         node.branches,
         guard => withUnitErrors(node, e, () => partialGuard(guard, deps, (value, lane = e.reached || e.checks !== undefined ? deriveLane(e, e.reached ? 'unreached' : 'unchecked') : e) => mapMaybe(
@@ -8144,6 +8151,26 @@ function pickIfValue<T>(
           write(`${node.name}(${kept.map((item, at) => writtenBranch(item.condition, emitValueC(values[at]!, e))).join(sepGlue(';', e.compress === true))}${node.trailingSemicolon ? ';' : ''})`))
       )
     : mapMaybe(step(0), taken => use(taken, e));
+}
+
+/** An `if()` as a value: {@link pickIfValue}'s, or, when its condition reads an exposed variable, one the runtime decides again ([A4], {@link exportIf}). */
+function evalIfValue<T extends EvalValue>(
+  node: IfValue,
+  frame: Frame | null,
+  e: Lane,
+  use: (taken: ValueSlot | undefined, e: Lane) => MaybePromise<T>,
+  write: (bytes: string) => T
+): MaybePromise<T | ValueGroup> {
+  return exporting(e.s.exports) === undefined || isCssIf(node.branches)
+    ? pickIfValue(node, frame, e, use, write)
+    : exportIf(e, {
+        node: node._asCall ?? node,
+        name: 'if',
+        branches: node.branches,
+        deps: guardDeps(frame, e, false, ARG_INPUT),
+        located: run => withUnitErrors(node, e, run),
+        value: (taken, canonical) => use(taken, canonical && e.compress ? deriveLane(e, 'splice') : e)
+      });
 }
 
 /** Classify one binding root structurally and cache that render-local decision. */
@@ -17988,13 +18015,6 @@ function publishExplicitRulesets(frame: Frame, rules: Statement[], callFrame: Fr
   }
 }
 
-/** The taken arm of a value-position `$if`, resolved on the SYNCHRONOUS lane —
- *  `@x: $if (…) { {…} } $else { {…} }; @x();` splices the chosen arm's
- *  declarations. `undefined` when no arm matches. */
-function pickIfBranch(node: IfValue, frame: Frame | null, e: Lane): ValueSlot | undefined {
-  return settled(pickIfValue(node, frame, e, taken => taken, () => undefined), '$if value-arm block resolution', node, e);
-}
-
 /**
  * Resolve a binding node to the {@link ValueBlock} it names or produces:
  * follow `@var` → `@var` chains AND evaluate a conditional `if(cond, A, B)` whose
@@ -18027,7 +18047,9 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
   }
   if (node.type === 'IfValue') {
     const unlowered = unloweredCall(node, frame, e);
-    const taken = unlowered === null ? pickIfBranch(node, frame, e) : unlowered.type === 'Reference' ? unlowered : undefined;
+    const taken = unlowered === null
+      ? settled(pickIfValue<ValueSlot | undefined>(node, frame, e, branch => branch, () => undefined), '$if value-arm block resolution', node, e)
+      : unlowered.type === 'Reference' ? unlowered : undefined;
     return taken === undefined ? undefined : resolveValueBlock(taken, frame, e);
   }
   return undefined;

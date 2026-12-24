@@ -8,6 +8,7 @@ import { holdRatio } from '@jesscss/patch-css';
 import { call, color, createRuntime, emitValue, readNamed, readUnnamed, type RuntimeRecipe } from '@jesscss/fns/runtime';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
+import { unkeyed, unkeyedNames } from './unkeyed.js';
 
 /* eslint-disable @typescript-eslint/naming-convention -- keys are module specifiers and custom property names. */
 
@@ -24,6 +25,9 @@ function toRuntime(recipe: ExportRecipe | ExportColor | string): RuntimeRecipe {
   }
   if ('color' in recipe) {
     return [color(recipe.color, recipe.rgb, recipe.alpha), []];
+  }
+  if ('if' in recipe) {
+    throw new Error('less-expose-if.test.ts runs an if()');
   }
   const fn = modules[recipe.fn.module]?.[recipe.fn.name];
   if (typeof fn !== 'function') {
@@ -150,8 +154,8 @@ describe('the export runtime', () => {
 
   it('runs @less.mix((@a), (@b), 150%) on the runtime, as it does with no parens', async () => {
     const exported = await compile('@use "#less";\n@expose a, b;\n@a: #c00;\n@b: #08f;\n.a { v: @less.mix((@a), (@b), 150%); }');
-    expect(Object.keys(exported.runtime!.derived)).toEqual(['--a-mix']);
-    expect(exported.css).toContain('v: var(--a-mix, ');
+    expect(Object.keys(exported.runtime!.derived).map(unkeyed)).toEqual(['--a-mix']);
+    expect(unkeyed(exported.css)).toContain('v: var(--a-mix, ');
   });
 
   it('fails @less.contrast((@a)) of a number, as it does with no parens', async () => {
@@ -179,9 +183,9 @@ describe('the export runtime', () => {
 
   it('runs a mix of two exports on the runtime beyond 100%, as no form holds it', async () => {
     const exported = await compile('@use "#less";\n@expose a, b;\n@a: #336699;\n@b: red;\n.a { v: @less.mix(@a, @b, 150%); }');
-    expect(exported.css).toContain('v: var(--a-mix, #0099e6);');
+    expect(unkeyed(exported.css)).toContain('v: var(--a-mix, #0099e6);');
     const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: '#000', b: '#fff' })['--a-mix']).toBe('#000000');
+    expect(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ a: '#000', b: '#fff' })).toHaveProperty(Object.keys(derived)[0]!, '#000000');
   });
 
   /* A colour name the recipe itself writes is read at compile time, so the runtime runs it with no name table. */
@@ -207,7 +211,7 @@ describe('the export runtime', () => {
     const exported = await compile('@use "#less";\n@expose r;\n@r: 200;\n.a { v: @less.lightness(@less.rgb(@r, 0, 0)); }');
     const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
     const vars = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ r: '100' });
-    expect(vars['--r-lightness']).toBe('19.607843137%');
+    expect(vars[Object.keys(derived)[0]!]).toBe('19.607843137%');
   });
 
   it.each([
@@ -284,7 +288,7 @@ describe('the export runtime', () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 50%;\n.x { v: @less.ispercentage(@a); }');
     const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
     const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived });
-    expect(runtime.vars({ a: '20%' })).toEqual({ '--a': '0.2', '--a-ispercentage': 'true' });
+    expect(unkeyedNames(runtime.vars({ a: '20%' }))).toEqual({ '--a': '0.2', '--a-ispercentage': 'true' });
     expect(() => runtime.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
   });
 
@@ -449,7 +453,7 @@ describe('the export runtime', () => {
     ['@less.hsl(#333, @a)', '5%', 'var(--a-hsl, hsla(0, 0%, 20%, 0.05))']
   ])('keeps the recipe of %s when the export is %s, which no form reads there', async (expression, value, printed) => {
     const exported = await compile(`@use "#less";\n@expose a;\n@a: ${value};\n.x { v: ${expression}; }`);
-    expect(exported.css).toContain(`v: ${printed};`);
+    expect(unkeyed(exported.css)).toContain(`v: ${printed};`);
     expect(Object.keys(exported.runtime!.derived)).toHaveLength(1);
   });
 
@@ -565,14 +569,14 @@ describe('the export runtime', () => {
   it('computes only what reads a given export', async () => {
     const exported = await compile('@use "#less";\n@expose a, b;\n@a: #c00;\n@b: #00c;\n.x { v: @less.lightness(@a); w: @less.lightness(@b); }');
     const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
-    expect(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ b: '#fff' })).toEqual({ '--b': '#fff', '--b-lightness': '100%' });
+    expect(unkeyedNames(createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived }).vars({ b: '#fff' }))).toEqual({ '--b': '#fff', '--b-lightness': '100%' });
   });
 
   it('takes each value by its JavaScript key, the name with dash-case turned to camelCase', async () => {
     const exported = await compile('@use "#less";\n@expose brand-color;\n@brand-color: #c00;\n.a { v: @less.lightness(@brand-color); }');
     const derived = Object.fromEntries(Object.entries(exported.runtime!.derived).map(([name, recipe]) => [name, toRuntime(recipe)]));
     const runtime = createRuntime({ keys: exported.runtime!.keys, defaults: exported.runtime!.defaults, units: exported.runtime!.units, ratios: exported.runtime!.ratios, hold: holdRatio, emit: emitValue, read: readNamed, derived });
-    expect(runtime.vars({ brandColor: '#000' })).toEqual({ '--brand-color': '#000', '--brand-color-lightness': '0%' });
+    expect(unkeyedNames(runtime.vars({ brandColor: '#000' }))).toEqual({ '--brand-color': '#000', '--brand-color-lightness': '0%' });
     expect(() => runtime.vars({ 'brand-color': '#000' })).toThrow('no variable with the key brand-color');
   });
 
