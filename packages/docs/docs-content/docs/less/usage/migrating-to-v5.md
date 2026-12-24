@@ -620,10 +620,10 @@ Example:
 Example:
 
 ```bash
-# old
+# Less 4.x; Less 5 does not accept --relative-urls
 lessc --relative-urls --line-numbers=all src/styles.less dist/styles.css
 
-# preferred
+# Less 5
 lessc --rewrite-urls=all --source-map src/styles.less dist/styles.css
 ```
 

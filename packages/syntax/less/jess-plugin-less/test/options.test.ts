@@ -16,7 +16,8 @@ describe('Less plugin mode options', () => {
     ['moduleMode', 'modren', '\'auto\' or \'modern\''],
     ['unitMode', 'stict', '\'loose\', \'preserve\' or \'strict\''],
     ['mathMode', 'paren', '\'always\', \'parens-division\', \'parens\' or \'strict\''],
-    ['math', 'alwys', '0, 1, 2, 3, \'always\', \'parens-division\', \'parens\', \'strict\' or \'strict-legacy\'']
+    ['math', 'alwys', '0, 1, 2, 3, \'always\', \'parens-division\', \'parens\', \'strict\' or \'strict-legacy\''],
+    ['rewriteUrls', 'loacl', '\'all\', \'local\', \'off\', true or false']
   ])('rejects an unknown %s value instead of reading it as another mode', (option, value, allowed) => {
     let thrown: unknown;
     try {
@@ -48,6 +49,9 @@ describe('Less plugin mode options', () => {
     }
     for (const mathMode of ['always', 'parens-division', 'parens', 'strict'] as const) {
       expect(dialectDefaults({ mathMode })?.mathMode).toBe(mathMode);
+    }
+    for (const rewriteUrls of ['all', 'local', 'off', true, false] as const) {
+      expect(() => lessPlugin({ rewriteUrls })).not.toThrow();
     }
     expect(dialectDefaults({ math: 0 })?.mathMode).toBe('always');
     expect(dialectDefaults({ math: 'strict-legacy' })?.mathMode).toBe('parens');

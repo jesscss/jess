@@ -246,6 +246,31 @@ describe("@jesscss/plugin-less", () => {
     })).toBe('folder (1)/css/background.css?v=1');
   });
 
+  it('adds no URL query arguments to a reference into the same document', () => {
+    const plugin = lessPlugin({ urlArgs: 'v=1' });
+    for (const quoted of [true, false]) {
+      expect(plugin.transformUrl?.({ value: '#clip', quoted, kind: 'url' })).toBe('#clip');
+      expect(plugin.transformUrl?.({ value: 'a.svg#clip', quoted, kind: 'url' })).toBe('a.svg?v=1#clip');
+    }
+    expect(plugin.escapedUrlSkips?.({ value: '#clip', quoted: false, kind: 'url' })).toBeUndefined();
+  });
+
+  it.each([
+    ['https://cdn.example/x/', '../up.png', 'https://cdn.example/up.png'],
+    ['https://cdn.example/x/', '../../../up.png', 'https://cdn.example/up.png'],
+    ['//cdn.example/x/', '../../up.png', '//cdn.example/up.png'],
+    ['/x/', '../up.png', '/up.png'],
+    ['/x/', '../../up.png', '/up.png'],
+    ['x/', '../../up.png', '../up.png'],
+    ['', 'https://cdn.example/x/../../up.png', 'https://cdn.example/up.png'],
+    ['', 'https://cdn.example', 'https://cdn.example'],
+    ['', 'a/../b.png?from=http://x', 'b.png?from=http://x'],
+    ['', 'a.png?x=/../y', 'a.png?x=/../y'],
+    ['x/', '../a.svg#/../y', './a.svg#/../y']
+  ])('resolves dot segments of rootpath %j and %j within the origin', (rootpath, value, expected) => {
+    expect(lessPlugin({ rootpath }).transformUrl?.({ value, quoted: false, kind: 'url' })).toBe(expected);
+  });
+
   it('prepares only Less root source with Less variable override options', () => {
     expect(prepareLessRootSource('.a { color: @tone; }', {
       language: 'less',
