@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Context } from '@jesscss/core';
 import { defineFunction, emitValue, HEX, makeColorHsl, makeDimension, makeKeyword, sniffLiteral, type PluginCallCtx, type Value } from '@jesscss/core';
-import { LessApiBridge, toNativeLessValue } from '../src/less-api-bridge.js';
+import { LessApiBridge } from '../src/less-api-bridge.js';
 import { LessCompatPlugin } from '../src/plugin.js';
+import { toNativeLessValue } from '../src/values.js';
 
 const fnCtx: PluginCallCtx = {
   modes: { unitMode: 'preserve' },

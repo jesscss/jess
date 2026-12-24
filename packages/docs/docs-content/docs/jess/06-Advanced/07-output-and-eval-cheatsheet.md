@@ -120,6 +120,8 @@ once and never errors.
 ### Mixin variable leaks are low priority
 A variable a mixin unlocks into the caller is low priority: a lexical binding
 always wins, and the leaked variable is used only where nothing lexical binds.
+A `.jess` or `.scss` file leaks only when `allowLeakyScope` is `true`; a `.less`
+file leaks unless it is `false`.
 
 ### `if()` / `boolean()` are branch-lazy
 The branch not taken is never evaluated.

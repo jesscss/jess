@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 9008
+    "statements": 8996
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -73,7 +73,7 @@
     "statements": 70
   },
   "packages/core/src/ast/serialize.ts#evalValue": {
-    "statements": 138
+    "statements": 136
   },
   "packages/core/src/ast/serialize.ts#evalCollectionEntries": {
     "statements": 59
@@ -342,7 +342,7 @@
     "statements": 86
   },
   "packages/jess-plugin-js/src/index.ts#JsPlugin.startWorker": {
-    "statements": 49
+    "statements": 48
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts": {
     "statements": 1102

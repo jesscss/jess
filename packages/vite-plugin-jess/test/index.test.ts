@@ -1,7 +1,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { build, createServer } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import ts from '@typescript/typescript6';
+import { build, createServer, type InlineConfig, type ViteDevServer } from 'vite';
 import jess from '../src/index.js';
 
 type Runtime = { css: string; vars: (values: Record<string, string>) => Record<string, string> };
@@ -18,6 +20,9 @@ function isRuntime(module: unknown): module is Runtime {
   return typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function';
 }
 
+/** Generated names in a text or a runtime's properties without their stylesheet's and recipe's keys (`--brand-lightness-ngjp5-13wg`). */
+const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
+
 describe('vite-plugin-jess', () => {
   it('bundles the CSS and the runtime of a stylesheet that exposes variables', async () => {
     const result = await build({
@@ -30,7 +35,7 @@ describe('vite-plugin-jess', () => {
     const first = [result].flat()[0];
     const output = first !== undefined && 'output' in first ? first.output : [];
     const css = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
-    expect(css?.type === 'asset' ? String(css.source) : '').toContain('var(--brand-lightness,');
+    expect(unkeyed(css?.type === 'asset' ? String(css.source) : '')).toContain('var(--brand-lightness,');
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vite-plugin-jess-'));
     try {
@@ -41,7 +46,7 @@ describe('vite-plugin-jess', () => {
       if (isRuntime(module)) {
         expect(module.css).toContain('var(--brand,');
         // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-        expect(module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+        expect(unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
       }
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -83,13 +88,13 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('color:var(--brand, #c00)');
-      expect(css).toContain('var(--brand-lightness,');
+      expect(unkeyed(css)).toContain('var(--brand-lightness,');
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       expect(module).toHaveProperty('set');
       // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
     });
   });
 
@@ -101,13 +106,13 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('color:var(--brand, #c00)');
-      expect(css).toContain('opacity:var(--brand-lightness, 40%)');
+      expect(unkeyed(css)).toContain('opacity:var(--brand-lightness, 40%)');
       expect(css).toContain('color:var(--brand, #f80)');
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
     });
   });
 
@@ -120,7 +125,68 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
+    });
+  });
+
+  /* Ledger A4 (owner 2026-12-24): the runtime sets the generated property of an `if()`, and two stylesheets on one page share none. */
+  it('sets each property of two stylesheets on one element to what a compile of the new values writes', async () => {
+    const sheet = (theme: string, dark: string, light: string, item: number, sizes: string): string =>
+      `@use "#less";\n@theme: ${theme};\n@sizes: ${sizes};\n.a { color: @less.if((@theme = dark), ${dark}, ${light}); width: @less.extract(@sizes, ${item}); }\n`;
+    await inProject([
+      ['main.js', `export { set as setA } from './a.less';\nexport { set as setB } from './b.less';\n`],
+      ['a.less', `@expose theme, sizes;\n${sheet('light', 'tan', 'teal', 1, '1px 2px')}`],
+      ['b.less', `@expose theme, sizes;\n${sheet('light', 'red', 'navy', 2, '1px 2px')}`],
+      ['a-dark.less', sheet('dark', 'tan', 'teal', 1, '3px 4px')],
+      ['b-dark.less', sheet('dark', 'red', 'navy', 2, '3px 4px')],
+      ['dark.js', `import './a-dark.less';\nimport './b-dark.less';\n`]
+    ], async (root) => {
+      const { css, js } = await built(root);
+      const file = path.join(root, 'main.mjs');
+      fs.writeFileSync(file, js);
+      const module: Record<string, (values: Record<string, string>, target: unknown) => void> = await import(file);
+      const element = new Map<string, string>();
+      const target = { style: { setProperty: (name: string, value: string) => element.set(name, value), getPropertyValue: (name: string) => element.get(name) ?? '' } };
+      module.setA!({ theme: 'dark', sizes: '3px 4px' }, target);
+      module.setB!({ theme: 'dark', sizes: '3px 4px' }, target);
+      expect(element.size).toBe(6);
+      fs.writeFileSync(path.join(root, 'main.js'), fs.readFileSync(path.join(root, 'dark.js')));
+      expect(css.replace(/var\((--[\w-]+), [^)]*\)/g, (_match, name: string) => element.get(name) ?? '')).toBe((await built(root)).css);
+    });
+  });
+
+  /* A text of each part a condition may need: the value reader, the comparison's error, the unit table and the colour names. */
+  const [READER, GROUND, UNITS, NAMES] = ['computes from CSS literals', 'common ground', '2.54', 'rebeccapurple'] as const;
+
+  /*
+   * A page bundles what its own condition asks and nothing else (core
+   * `exportTest`); with the compiler's whole condition evaluator each was over
+   * 24,700 B. Each ceiling is the measured size plus about 5% and is only ever
+   * lowered (docs/perf/BENCHMARKS.md §10).
+   */
+  it.each([
+    ['a word', '@theme = dark', 'light', 'dark', 1_580, []],
+    ['words, with and, or and not', '((@theme = dark) and not (@theme = dim)) or (@theme = night)', 'light', 'dark', 1_700, []],
+    ['a colour', '@theme = #f00', '#c00', 'red', 2_350, [READER]],
+    ['a unitless number', '@theme > 5', '4', '6', 6_360, [READER, GROUND]],
+    ['a length', '@theme > 10px', '8px', '1in', 7_660, [READER, GROUND, UNITS]],
+    ['a type', '@less.isnumber(@theme)', 'light', '5', 4_630, [READER]],
+    ['a colour type', '@less.iscolor(@theme)', '5', 'red', 7_800, [READER, NAMES]],
+    ['what a function computes', '@less.lightness(@theme) > 50%', '#c00', '#fff', 7_410, [GROUND, UNITS]],
+    ['two exposed variables', '@theme = @other', '1px', '96px', 15_710, [READER, GROUND, UNITS, NAMES]]
+  ])('bundles for a condition on %s only what decides it', async (_what, condition, initial, theme, ceiling, parts) => {
+    await inProject([
+      ['main.js', `export { vars } from './theme.less';\n`],
+      ['theme.less', `@use "#less";\n@expose theme, other;\n@theme: ${initial};\n@other: 1in;\n.a { color: @less.if((${condition}), white, black); }\n`]
+    ], async (root) => {
+      const { js } = await built(root);
+      expect(js.length).toBeLessThan(ceiling);
+      expect([READER, GROUND, UNITS, NAMES].filter(part => js.includes(part))).toEqual(parts);
+      const file = path.join(root, 'main.mjs');
+      fs.writeFileSync(file, js);
+      const module: unknown = await import(file);
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
+      expect(isRuntime(module) && unkeyed(module.vars({ theme }))).toEqual({ '--theme': theme, '--theme-if': 'white' });
     });
   });
 
@@ -131,7 +197,7 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { js } = await built(root);
 
-      /* ponytail: a size ceiling is the cheap check that no form reached it; with the evaluator it is over 500 KB. Each ceiling is its measured size plus about 5% and is only ever lowered (docs/perf/BENCHMARKS.md §10). 3,932 B measured (1,741 B gzip), with the body's result written as its bytes, so no value writer; 4,447 B with the writer; 4,841 B with the context; 6,956 B with the defined function; 7,124 B with the legacy hex port; 7,652 B with the full hsl conversion, one binder loop over per-parameter checks and its definition-time check that a flag has its wrapper (7,445 B without it); 8,387 B with a spelled colour built without the colour writer; 11,115 B with the hex-only reader; 14,571 B with the value text reader; 14,514 B measured (5,281 B gzip), with patch-css minified; 14,737 B before; 15,717 B with the unit check and unit tables; 19,126 B with the binder's general check, and no colour-name table (R8-13); 22,359 B when it came with every value reader and the binder, 31,736 B before functions had one calling convention, 43,976 B when every node constructor and the color-name object came with it. */
+      /* ponytail: a size ceiling is the cheap check that no form reached it; with the evaluator it is over 500 KB. Each ceiling is its measured size plus about 5% and is only ever lowered (docs/perf/BENCHMARKS.md §10). 3,943 B measured (1,741 B gzip before the 11 B of a generated name's keys), with the body's result written as its bytes, so no value writer; 4,447 B with the writer; 4,841 B with the context; 6,956 B with the defined function; 7,124 B with the legacy hex port; 7,652 B with the full hsl conversion, one binder loop over per-parameter checks and its definition-time check that a flag has its wrapper (7,445 B without it); 8,387 B with a spelled colour built without the colour writer; 11,115 B with the hex-only reader; 14,571 B with the value text reader; 14,514 B measured (5,281 B gzip), with patch-css minified; 14,737 B before; 15,717 B with the unit check and unit tables; 19,126 B with the binder's general check, and no colour-name table (R8-13); 22,359 B when it came with every value reader and the binder, 31,736 B before functions had one calling convention, 43,976 B when every node constructor and the color-name object came with it. */
       expect(js.length).toBeLessThan(4_130);
       expect(js).not.toContain('a flag needs its wrapper');
       expect(js).not.toContain('missing required argument');
@@ -174,8 +240,8 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
-      const named = (): unknown => isRuntime(module) && module.vars({ brand: 'blue' })['--brand-lightness'];
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
+      const named = (): unknown => isRuntime(module) && unkeyed(module.vars({ brand: 'blue' }))['--brand-lightness'];
       if (names) {
         expect(named()).toBe('50%');
       } else {
@@ -198,7 +264,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('25.098039216%');
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('25.098039216%');
     });
   });
 
@@ -215,7 +281,7 @@ describe('vite-plugin-jess', () => {
       const module: unknown = await import(file);
       expect(() => isRuntime(module) && module.vars({ brand: 'blue' })).toThrow('`brand` received `blue`, which is not a hex colour');
       expect(() => isRuntime(module) && module.vars({ l: 'red #00f' })).toThrow('`l` received `red #00f`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.');
-      expect(isRuntime(module) && module.vars({ l: '#000 #00f' })['--l-luma']).toBe('0%');
+      expect(isRuntime(module) && unkeyed(module.vars({ l: '#000 #00f' }))['--l-luma']).toBe('0%');
     });
   });
 
@@ -229,8 +295,8 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ list: '#f00 #00f' })['--list-luma']).toBe('7.22%');
-      expect(isRuntime(module) && module.vars({ list: '#f00, #00f' })['--list-luma']).toBe('7.22%');
+      expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00 #00f' }))['--list-luma']).toBe('7.22%');
+      expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00, #00f' }))['--list-luma']).toBe('7.22%');
       expect(() => isRuntime(module) && module.vars({ list: '#f00 blue' })).toThrow('`list` received `#f00 blue`, which is not a hex colour');
     });
   });
@@ -244,7 +310,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ a: '"#f00"' })['--a-lightness']).toBe('50%');
+      expect(isRuntime(module) && unkeyed(module.vars({ a: '"#f00"' }))['--a-lightness']).toBe('50%');
     });
   });
 
@@ -260,7 +326,7 @@ describe('vite-plugin-jess', () => {
       for (const given of ['#00f red', '#00f, red', 'blue,#00f']) {
         expect(() => isRuntime(module) && module.vars({ b: given })).toThrow(`\`b\` received \`${given}\`, which is not a hex colour`);
       }
-      expect(isRuntime(module) && module.vars({ b: '#fff #000' })['--b-luma']).toBe('0%');
+      expect(isRuntime(module) && unkeyed(module.vars({ b: '#fff #000' }))['--b-luma']).toBe('0%');
     });
   });
 
@@ -273,7 +339,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      const vars = isRuntime(module) ? module.vars({ a: '20%' }) : {};
+      const vars = isRuntime(module) ? unkeyed(module.vars({ a: '20%' })) : {};
       expect(vars['--a']).toBe('0.2');
       expect(vars['--a-ispercentage']).toBe('true');
       expect(() => isRuntime(module) && module.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
@@ -391,6 +457,331 @@ describe('vite-plugin-jess', () => {
     });
   });
 
+  /** A dev server for `root`, once a page has loaded `modules`, passed to `run`. */
+  async function inDev(root: string, modules: readonly string[], run: (server: ViteDevServer) => Promise<void>, config: InlineConfig = {}): Promise<void> {
+    const server = await createServer({ root, configFile: false, logLevel: 'silent', plugins: [vue(), jess()], resolve: { alias: { vue: path.resolve(__dirname, '../node_modules/vue') } }, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', ...config });
+    try {
+      for (const url of modules) {
+        await server.transformRequest(url);
+      }
+      await run(server);
+    } finally {
+      await server.close();
+    }
+  }
+
+  /** What the dev server tells the page after `file` becomes `text`: the modules to swap, or a full reload. */
+  async function edited(server: ViteDevServer, file: string, text: string): Promise<string[]> {
+    const sent: string[] = [];
+    const { hot } = server.environments.client;
+    const send = vi.spyOn(hot, 'send').mockImplementation((...[payload]: unknown[]) => {
+      if (typeof payload === 'object' && payload !== null && 'type' in payload) {
+        const updates = 'updates' in payload && Array.isArray(payload.updates) ? payload.updates.map(update => String(update.path)) : [];
+        sent.push(...payload.type === 'full-reload' ? ['full-reload'] : updates);
+      }
+    });
+    try {
+      fs.writeFileSync(file, text);
+      server.watcher.emit('change', file);
+      await vi.waitFor(() => expect(sent).not.toEqual([]), 5_000);
+      return sent;
+    } finally {
+      send.mockRestore();
+    }
+  }
+
+  describe('editing a stylesheet in dev', () => {
+    const theme = (brand: string, property: string): string => `@use "#less";\n@expose brand;\n@brand: ${brand};\n.a { ${property}: @brand; opacity: @less.lightness(@brand); }\n`;
+
+    it('swaps its CSS, and reloads the page only when what `set` does changed', async () => {
+      await inProject([
+        ['main.js', `import css, { set } from './theme.less';\nimport './plain.less';\nset({ brand: css });\n`],
+        ['theme.less', theme('#c00', 'color')],
+        ['plain.less', '.p { color: red; }\n']
+      ], async (root) => {
+        const module = (name: string): string => `\0jess:${root}/${name}.js`;
+        const served = async (server: ViteDevServer, url: string): Promise<string> => (await server.transformRequest(url))?.code ?? '';
+        await inDev(root, ['/main.js', module('theme.less'), '/theme.less.css', module('plain.less'), '/plain.less.css'], async (server) => {
+          expect(await edited(server, `${root}/plain.less`, '.p { color: blue; }\n')).toEqual(['/plain.less.css']);
+          expect(await served(server, '/plain.less.css')).toContain('blue');
+
+          /* The page keeps its `set`, and a page opened now gets the new CSS from both modules. */
+          expect(await edited(server, `${root}/theme.less`, theme('#c00', 'background'))).toEqual(['/theme.less.css']);
+          expect(await served(server, '/theme.less.css')).toContain('background');
+          expect(await served(server, module('theme.less'))).toContain('background');
+
+          /* `set` and `vars` hold the value a stylesheet starts with, so whatever imported them runs again. */
+          expect(await edited(server, `${root}/theme.less`, theme('#08f', 'background'))).toEqual(['full-reload']);
+          expect(await served(server, module('theme.less'))).toContain('#08f');
+        });
+      });
+    });
+
+    it('shows an error in place, and the fix', async () => {
+      await inProject([
+        ['main.js', `import './plain.less';\n`],
+        ['plain.less', '.p { color: red; }\n']
+      ], async (root) => {
+        await inDev(root, ['/main.js', `\0jess:${root}/plain.less.js`, '/plain.less.css'], async (server) => {
+          expect(await edited(server, `${root}/plain.less`, '.p { color: @nope; }\n')).toEqual(['/plain.less.css']);
+          await expect(server.transformRequest('/plain.less.css')).rejects.toThrow('Name not found');
+          expect(await edited(server, `${root}/plain.less`, '.p { color: green; }\n')).toEqual(['/plain.less.css']);
+        });
+      });
+    });
+  });
+
+  describe('a Vue component\'s <style>', () => {
+    const app = `<script setup>
+const label = 'x';
+</script>
+<template><p class="t"><b class="n" :class="$style.m">{{ label }}</b></p></template>
+<style lang="less">
+@import './tokens.less';
+.plain { color: @ink; }
+</style>
+<style lang="less" scoped>
+@w: 2px;
+.t { width: (@w * 3); .n { height: @w; } }
+</style>
+<style lang="less" module>
+.m { top: (1px + 1); }
+</style>
+<style lang="jess">
+$j: 7px;
+.j { left: $j; }
+</style>
+<style lang="less" scoped src="./own.less"></style>
+`;
+    const files = [
+      ['App.vue', app],
+      ['main.js', `export { default } from './App.vue';\n`],
+      ['tokens.less', '@ink: #123;\n'],
+      ['own.less', '@e: 5px;\n.n { right: @e; }\n']
+    ] as const;
+
+    /** The CSS of a build of `main.js` in `root`, its white space single spaces. */
+    async function vueCss(root: string, plugins: InlineConfig['plugins']): Promise<string> {
+      const result = await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins,
+        build: { write: false, minify: false, cssMinify: false, rollupOptions: { external: ['vue'] }, lib: { entry: path.join(root, 'main.js'), formats: ['es'], fileName: 'main' } }
+      });
+      const first = [result].flat()[0];
+      const output = first !== undefined && 'output' in first ? first.output : [];
+      const asset = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
+      return (asset?.type === 'asset' ? String(asset.source) : '').replace(/\s+/g, ' ');
+    }
+
+    it.each([
+      ['before', () => [jess(), vue()]],
+      ['after', () => [vue(), jess()]]
+    ])('compiles each block, with the plugin %s vue()', async (_order, plugins) => {
+      await inProject(files, async (root) => {
+        const css = await vueCss(root, plugins());
+        const scope = /\[data-v-\w+\]/.exec(css)?.[0];
+        expect(css).toContain('.plain { color: #123;');
+        expect(css).toContain(`.t${scope} { width: 6px;`);
+        expect(css).toContain(`.t .n${scope} { height: 2px;`);
+        expect(css).toMatch(/\._m_\w+ { top: 2px;/);
+        expect(css).toContain('.j { left: 7px;');
+        expect(css).toContain(`.n${scope} { right: 5px;`);
+      });
+    });
+
+    /*
+     * Vue scopes one rule's selector at a time, so a scoped style reaches it
+     * without nesting: nested, `[data-v-x] .child` asks for the scope on an
+     * element inside `.wrap`, which no child component's root has around it.
+     */
+    it.each([
+      ['a child component\'s root', '.wrap { :deep(.child) { top: 0; } }', '.wrap[S] .child { top: 0;'],
+      ['a direct child', '.wrap { > :deep(.child) { top: 0; } }', '.wrap[S] > .child { top: 0;'],
+      ['two levels down', '.wrap { .mid { :deep(.child) { top: 0; } } }', '.wrap .mid[S] .child { top: 0;'],
+      ['inside @media', '.wrap { @media print { :deep(.child) { top: 0; } } }', '@media print { .wrap[S] .child { top: 0;'],
+      ['after &', '.wrap { & :deep(.child) { top: 0; } }', '.wrap[S] .child { top: 0;'],
+      ['beside a selector of the component', '.wrap { :deep(.child), .own { top: 0; } }', '.wrap[S] .child, .wrap .own[S] { top: 0;'],
+      ['slotted content', '.wrap { :slotted(.s) { top: 0; } }', '.wrap .s[S-s] { top: 0;'],
+
+      /* Vue keeps nothing of a selector but its `:global()`. */
+      ['a global selector', '.wrap { left: 0; } :global(.dark .wrap) { top: 0; }', '.dark .wrap { top: 0;']
+    ])('scopes a nested selector for %s, whatever `collapseNesting` says', async (_name, style, expected) => {
+      await inProject([
+        ['main.js', `export { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" scoped>\n${style}\n</style>\n<style lang="less" scoped src="./own.less"></style>\n`],
+        ['own.less', style]
+      ], async (root) => {
+        for (const collapseNesting of [undefined, false, 'compact'] as const) {
+          const css = (await vueCss(root, [vue(), jess({ config: { output: { collapseNesting } } })])).replace(/data-v-\w+/g, 'S');
+          expect(css.split(expected)).toHaveLength(3);
+        }
+      });
+    });
+
+    it('keeps the nesting of a stylesheet elsewhere that a component also scopes', async () => {
+      await inProject([
+        ['main.js', `import './own.less';\nexport { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" scoped src="./own.less"></style>\n<style lang="less" src="./own.less"></style>\n<style lang="less">\n.x { .y { top: v-bind(z); } }\n</style>\n`],
+        ['own.less', '.wrap { .own { top: 0; } }']
+      ], async (root) => {
+        const css = (await vueCss(root, [vue(), jess()])).replace(/data-v-\w+/g, 'S');
+        expect(css.split('.wrap { .own { top: 0; } }')).toHaveLength(3);
+        expect(css.split('.wrap .own[S] { top: 0; }')).toHaveLength(2);
+        expect(css).toMatch(/\.x { \.y { top: var\(--[\w-]+\); } }/);
+      });
+    });
+
+    /* CSS Modules drops a `:global` with a block of rules in it, and leaves the block. */
+    it('compiles a `:global` block in a CSS Modules style', async () => {
+      await inProject([
+        ['main.js', `export { default } from './App.vue';\n`],
+        ['App.vue', `<template><i /></template>\n<style lang="less" module>\n:global { .g { .h { top: 0; } } }\n</style>\n`]
+      ], async (root) => {
+        expect(await vueCss(root, [vue(), jess()])).toContain('.g .h { top: 0; }');
+      });
+    });
+
+    /* Nuxt asks for a component's styles again, by the ids they were given, to put them in the page. */
+    it.each(['&inline&used', '?inline&used'])('compiles a block asked for with `%s`', async (inline) => {
+      await inProject(files, async (root) => {
+        await inDev(root, ['/App.vue'], async (server) => {
+          for (const block of ['/App.vue?vue&type=style&index=0&lang.css?.less', '/App.vue?vue&type=style&index=0&lang.less']) {
+            const code = (await server.transformRequest(`${block}${inline}`))?.code;
+            expect(code).toContain('export default ');
+            expect(code).toContain('color: #123');
+          }
+        });
+      });
+    });
+
+    /* Vue finds the block's module by the language its URL ends with. */
+    it('swaps the CSS of an edited block, and of the file a block names', async () => {
+      await inProject(files, async (root) => {
+        const vueBlock = /import "(\/[^"]*type=style[^"]*)"/g;
+        await inDev(root, [], async (server) => {
+          const main = (await server.transformRequest('/App.vue'))?.code ?? '';
+          const blocks = [...main.matchAll(vueBlock)].map(([, url]) => url!);
+          expect(blocks).toHaveLength(4);
+          for (const url of blocks) {
+            await server.transformRequest(url);
+          }
+          expect(await edited(server, `${root}/App.vue`, app.replace('color: @ink', 'background: @ink'))).toEqual([blocks[0]]);
+
+          /* Vite's client asks for it by its URL up to a second `?`. */
+          const asked = blocks[0]!.split('?').slice(0, 2).join('?');
+          expect((await server.transformRequest(asked))?.code).toContain('background: #123');
+          expect(await edited(server, `${root}/own.less`, '.n { right: 9px; }\n')).toEqual([blocks[3]]);
+          expect((await server.transformRequest(blocks[3]!))?.code).toContain('right: 9px');
+        });
+      });
+    });
+
+    it.each(['build', 'dev'])('places an error in the component, in %s', async (mode) => {
+      await inProject([['App.vue', app.replace('height: @w', 'height: @nope')], ...files.slice(1)], async (root) => {
+        const failure = async (): Promise<unknown> => {
+          if (mode === 'build') {
+            return build({ root, configFile: false, logLevel: 'silent', plugins: [vue(), jess()], build: { write: false, rollupOptions: { external: ['vue'] }, lib: { entry: path.join(root, 'main.js'), formats: ['es'] } } });
+          }
+          return inDev(root, ['/App.vue'], async (server) => {
+            const url = /import "(\/[^"]*index=1[^"]*)"/.exec((await server.transformRequest('/App.vue'))?.code ?? '')?.[1];
+            await server.transformRequest(url ?? '');
+          });
+        };
+        const line = app.split('\n').findIndex(text => text.includes('height: @w')) + 1;
+        await expect(failure()).rejects.toMatchObject({
+          message: expect.stringContaining('Name not found'),
+          loc: { file: `${root}/App.vue`, line, column: app.split('\n')[line - 1]!.indexOf('@w;') + 1 }
+        });
+      });
+    });
+  });
+
+  describe('CSS source maps', () => {
+    /** The source map a dev module's CSS carries. */
+    const mapIn = (code: string): { sources: string[]; sourcesContent: string[]; mappings: string } | undefined => {
+      const data = /sourceMappingURL=data:application\/json;base64,([\w+/=]+)/.exec(code)?.[1];
+      return data === undefined ? undefined : JSON.parse(Buffer.from(data, 'base64').toString());
+    };
+
+    it('names the stylesheet, its imports and a component in dev, when `css.devSourcemap` is on', async () => {
+      await inProject([
+        ['theme.less', `@import './tokens.less';\n.a { color: @ink; }\n`],
+        ['tokens.less', '@ink: #123;\n.t { color: @ink; }\n'],
+        ['App.vue', `<template><p /></template>\n<style lang="less">\n.b { color: red; }\n</style>\n`]
+      ], async (root) => {
+        await inDev(root, [`\0jess:${root}/theme.less.js`, '/App.vue'], async (server) => {
+          const css = (await server.transformRequest('/theme.less.css'))?.code ?? '';
+          const map = mapIn(css);
+          expect(map?.sources).toEqual([`${root}/tokens.less`, `${root}/theme.less`]);
+          expect(map?.sourcesContent[1]).toContain('.a { color: @ink; }');
+          expect(css.match(/sourceMappingURL/g)).toHaveLength(1);
+
+          const block = mapIn((await server.transformRequest('/App.vue?vue&type=style&index=0&lang.css?.less'))?.code ?? '');
+          expect(block?.sources).toEqual([`${root}/App.vue`]);
+
+          /* The first line of CSS comes from the component's third line (`E` is 2, counted from 0). */
+          expect(block?.mappings).toMatch(/^AAEA/);
+        }, { css: { devSourcemap: true } });
+      });
+    });
+
+    /* Vite has no CSS maps in a build, so nothing is there for a comment to name. */
+    it('leaves no comment that names a map Vite does not write', async () => {
+      await inProject([
+        ['main.js', `export { default } from './theme.less';\n`],
+        ['theme.less', '.a { color: red; }\n']
+      ], async (root) => {
+        const { css, js } = await built(root, { config: { output: { sourceMap: true } } });
+        expect(css).toContain('.a');
+        expect(css + js).not.toContain('sourceMappingURL');
+      });
+    });
+  });
+
+  it('declares to TypeScript what a stylesheet\'s module exports', async () => {
+    await inProject([
+      ['app.ts', `import css, { set, vars } from './theme.less';
+import styles, { set as setCard } from './card.module.less';
+import jess, { set as setJess } from './theme.jess';
+import cards, { vars as cardVars } from './card.module.jess';
+import inline from './theme.less?inline';
+export const texts: string[] = [css, jess, inline, styles['card']!, cards['card']!];
+export const brand: string | undefined = { ...vars({ brand: '#08f' }), ...cardVars({}) }['--brand'];
+set({ brand: '#08f' });
+setCard({ brand: '#08f' }, document.body);
+setJess({ brand: '#08f' });
+// @ts-expect-error -- a value is CSS text
+set({ brand: 1 });
+// @ts-expect-error -- a CSS Modules stylesheet's default export is its class map
+export const text: string = styles;
+`]
+    ], async (root) => {
+      const program = ts.createProgram([path.resolve(__dirname, '../client.d.ts'), path.join(root, 'app.ts')], {
+        noEmit: true,
+        strict: true,
+        types: [],
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ESNext,
+        moduleResolution: ts.ModuleResolutionKind.Bundler
+      });
+      const errors = ts.getPreEmitDiagnostics(program).map(({ file, messageText }) => `${file?.fileName}: ${ts.flattenDiagnosticMessageText(messageText, '\n')}`);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  /* CSS Modules reads `:global` in a whole selector; in a nested one it renames the class. */
+  it.each([
+    ['a nested block', '.card { :global { .btn { color: red; } } }', /^\._card_\w+ \.btn{color:red}$/],
+    ['a block', ':global { .btn { color: red; } }', /^\.btn{color:red}$/],
+    ['a selector', '.card { :global(.btn) { color: red; } }', /^\._card_\w+ \.btn{color:red}$/]
+  ])('keeps the names `:global` holds in a `.module.less`: %s', async (_, less, css) => {
+    await inProject([['main.js', `export { default } from './a.module.less';\n`], ['a.module.less', less]], async (root) => {
+      expect((await built(root)).css.trim()).toMatch(css);
+    });
+  });
+
   it('scopes a `.module.less` through Vite\'s CSS Modules, the class map as its default export', async () => {
     const result = await build({
       root: __dirname,
@@ -415,8 +806,8 @@ describe('vite-plugin-jess', () => {
         expect(module.card).toBe(module.classes.card);
         expect(module.classes.card).not.toBe('card');
         expect(text).toContain(`.${module.classes.card}{color:var(--brand, #c00)}`);
-        expect(text).toContain(`.${module.classes.card__title}{opacity:var(--brand-lightness, 40%)}`);
-        expect(module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
+        expect(unkeyed(text)).toContain(`.${module.classes.card__title}{opacity:var(--brand-lightness, 40%)}`);
+        expect(unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
       }
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

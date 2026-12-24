@@ -128,6 +128,10 @@ export function isIfTestCall(value: ValueSlot): value is FunctionCall {
   return name === 'media' || name === 'supports' || name === 'style';
 }
 
+/** Whether an `if()` of these branches is a CSS `if()`: it holds a CSS test, or only `else` branches. */
+export const isCssIf = (branches: ReadonlyArray<{ readonly guard: GuardNode | null }>): boolean =>
+  branches.some(({ guard }) => guard !== null && hasCssTest(guard)) || branches.every(({ guard }) => guard === null);
+
 /** Whether a guard tree holds a CSS `if()` test, which leaves it undecided at compile time. */
 export function hasCssTest(node: GuardNode): boolean {
   switch (node.g) {

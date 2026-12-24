@@ -362,7 +362,7 @@ describe('remote @import', () => {
     const theme = 'https://cdn.example.com/theme/';
 
     it.each([
-      ['off', { rootpath: '/static/' }, css('/static/fonts.css', '/static/img/a.png', '/static/img/b.png', '/c.png', '../../e.png')],
+      ['off', { rootpath: '/static/' }, css('/static/fonts.css', '/static/img/a.png', '/static/img/b.png', '/c.png', '/e.png')],
       ['all', {}, css(`${theme}fonts.css`, `${theme}img/a.png`, `${theme}img/b.png`, 'https://cdn.example.com/c.png', 'https://cdn.example.com/e.png')],
       ['all', { rootpath: '/static/' }, css(`${theme}fonts.css`, `${theme}img/a.png`, `${theme}img/b.png`, 'https://cdn.example.com/c.png', 'https://cdn.example.com/e.png')],
       ['local', {}, css('fonts.css', 'img/a.png', `${theme}img/b.png`, 'https://cdn.example.com/c.png', 'https://cdn.example.com/e.png')]

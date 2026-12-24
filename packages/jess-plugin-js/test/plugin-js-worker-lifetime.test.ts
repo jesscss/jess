@@ -131,6 +131,26 @@ describe('@jesscss/plugin-js worker lifetime', () => {
   });
 
   /*
+   * The process is gone and Node has not reported its exit yet, so the request
+   * is written to a pipe with no reader. An `error` event nobody listens to
+   * would end the host.
+   */
+  it('fails a call written to a worker that has just died, and starts a clean one for the next', async () => {
+    const modulePath = writeModule('export function ok() { return 1; }');
+    const plugin = jsPlugin({ jsReadRoot: path.dirname(modulePath) }) as JsPlugin;
+    plugins.push(plugin);
+    const mod = await sandboxed(plugin).import(modulePath);
+    expect(await mod.ok()).toBe(1);
+
+    const { pid } = plugin['worker']!;
+    process.kill(pid!, 'SIGKILL');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // the exit event cannot be delivered meanwhile
+    await expect(mod.ok()).rejects.toThrow('Deno worker exited unexpectedly.');
+    expect(await (await sandboxed(plugin).import(modulePath)).ok()).toBe(1);
+    expect(plugin['worker']?.pid).not.toBe(pid);
+  });
+
+  /*
    * A host killed by a signal (Vitest stops its forks with SIGTERM) runs no exit
    * handler, so a broker socket still on disk would stay in /tmp for good. Once
    * the worker has connected, none is.

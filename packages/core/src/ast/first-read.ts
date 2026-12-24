@@ -5,7 +5,7 @@
  * reads may share a value, keeps the value with the context of its read, and
  * computes an accumulator's chain oldest first.
  */
-import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
+import { isThenable, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { BindingHit } from './binding-order.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { CallValue, Lookup } from './nodes.js';
@@ -260,7 +260,7 @@ function warmChain(cell: BindingCell, e: Lane, flags: number, node: Lookup): voi
     try {
       const value = keepRead(c, frame, e, flags, node);
       if (isThenable(value)) {
-        void Promise.resolve(value).catch(() => undefined);
+        void observed(value);
         return;
       }
     } catch {

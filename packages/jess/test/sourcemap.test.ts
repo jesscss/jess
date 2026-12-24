@@ -197,6 +197,53 @@ describe('source map generation (live AST-v2 render path)', () => {
     expect(elsewhere.sourceMapURL).toBe('../maps/entry.css.map');
   });
 
+  describe('a source outside the basepath folder', () => {
+    let sub: string;
+
+    /* `subx` starts with the name of the entry's folder, `sub`. */
+    beforeEach(() => {
+      sub = path.join(dir, 'sub');
+      fs.mkdirSync(sub);
+      fs.mkdirSync(path.join(dir, 'subx'));
+      fs.writeFileSync(path.join(dir, 'subx', 'x.less'), '.x {\n  color: green;\n}\n');
+      fs.writeFileSync(path.join(sub, 'main.less'), '@import "../subx/x";\n.m {\n  color: red;\n}\n');
+    });
+
+    const mapOf = async (sourceMap: true | { sourceMapBasepath?: string; sourceMapRootpath?: string; sourceMapURL?: string }) => {
+      const { map, sourceMapURL } = await new Compiler().renderToResult(path.join(sub, 'main.less'), { output: { sourceMap } });
+      return { sources: (JSON.parse(map!) as V3Map).sources, sourceMapURL };
+    };
+
+    it('is a relative path from it', async () => {
+      const relative = ['../subx/x.less', 'main.less'];
+      expect((await mapOf(true)).sources).toEqual(relative);
+      expect((await mapOf({ sourceMapBasepath: sub })).sources).toEqual(relative);
+      expect((await mapOf({ sourceMapBasepath: `${sub}/` })).sources).toEqual(relative);
+      expect((await mapOf({ sourceMapBasepath: path.join(dir, 'subx') })).sources).toEqual(['x.less', '../sub/main.less']);
+    });
+
+    it('follows the rootpath', async () => {
+      expect((await mapOf({ sourceMapRootpath: 'dev-files' })).sources).toEqual(['dev-files/../subx/x.less', 'dev-files/main.less']);
+    });
+
+    it('reads a relative basepath from the working directory', async () => {
+      expect((await mapOf({ sourceMapBasepath: path.relative(process.cwd(), dir) })).sources).toEqual(['subx/x.less', 'sub/main.less']);
+    });
+
+    it('leaves a map URL in a folder that only starts with the basepath whole', async () => {
+      const url = path.join(dir, 'subx', 'main.css.map');
+      expect((await mapOf({ sourceMapBasepath: sub, sourceMapURL: url })).sourceMapURL).toBe(url);
+    });
+
+    it('names text rendered for a relative file path from its folder, and text with no file as it is', async () => {
+      const text = { source: '.a { color: red; }', language: 'less' };
+      const named = await new Compiler().renderToResult({ ...text, filePath: 'less-files/v.less' }, { output: { sourceMap: true } });
+      expect(JSON.parse(named.map!)).toMatchObject({ sources: ['v.less'] });
+      const unnamed = await new Compiler().renderToResult({ ...text, extension: '.less' }, { output: { sourceMap: { sourceMapBasepath: sub } } });
+      expect(JSON.parse(unnamed.map!)).toMatchObject({ sources: ['virtual.less'] });
+    });
+  });
+
   /* A source no mapping names (an import that only defines variables) is neither listed nor embedded. */
   it('embeds sourcesContent only for sources a mapping names', async () => {
     fs.writeFileSync(path.join(dir, 'vars.less'), '@c: red;\n');

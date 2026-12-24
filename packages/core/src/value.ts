@@ -83,10 +83,11 @@ export { decimalStep, round } from './ast/round.js';
 export { addExact, modExact, mulExact, percentToFraction, subExact } from './ast/decimal.js';
 
 // --- shared value COMPARISON primitive (§5.1) ---
-export { compareOrder } from './ast/value-guards.js';
+export { colorCompare, compare, compareMatch, compareNumber, compareOrder, equalNumber, hasUnit, isColor, isKeyword, isNumber, isString, numericGround, typeCheck } from './ast/value-guards.js';
+export { isTruthy } from './ast/value-truth.js';
 
 // --- the binary operators (`+ - * /`) every dialect computes with ---
-export { operate, ratioOf } from './ast/value-operate.js';
+export { holdsKeptOperation, operate, ratioOf } from './ast/value-operate.js';
 export { operated as operatedOnUnknown } from './ast/math-operand.js';
 
 // --- unit table / conversion ---

@@ -211,7 +211,8 @@ or needs JS) to decide what ships in the bundle.
   what it writes.
 - **Other reads.** Any other read that resolves to the exposed variable raises
   `eval/expose-not-a-value`: selectors, at-rule preludes (`@media`,
-  `@supports`), guards and conditions, strings, urls, text spliced around the
+  `@supports`), guards and the condition of an `if()` that picks a `{ … }`
+  block, strings, urls, text spliced around the
   read (`@{n}px`, read as a string's splice is) and loop iterables. The guard
   sits in `resolveVarRef`, which every variable read goes through, so a new
   read path is rejected by default; a probe that reads no value opts out with
@@ -238,17 +239,67 @@ or needs JS) to decide what ships in the bundle.
 - **Computed functions (ladder rung 4).** A call of an imported function
   (`@less.lightness(@brand)`) whose argument is an exposed variable (directly, through
   an alias, through a mixin argument, or as a nested computed call) computes on
-  the compile-time value and writes `var(--<name>-<function>, <result>)`:
-  `var(--brand-lightness, 40%)`. The fallback is the value the call has with nothing
+  the compile-time value and writes `var(--<name>-<function>-<keys>, <result>)`:
+  `var(--brand-lightness-gg8qx-13wg, 40%)`. The fallback is the value the call has with nothing
   exposed. Bound as a mixin argument, the generated value is an exposed variable read like
   a direct one: a guard, selector or string reading the parameter raises, and
   a computed function reading it recomputes through the argument as written
   (`.m(@less.darken(@brand, 10%))` then `@less.iscolor(@c)` records both calls). The recipe is recorded (`exportCall`): an exposed variable, an argument's
   compile-time CSS, or `{ fn: { module, name }, args }` naming the module the
-  stylesheet imports and the exposed variable it calls. One name per recipe; a different
-  recipe or an exposed variable that would take the name is numbered
-  (`--brand-lightness-2`). The
+  stylesheet imports and the exposed variable it calls. The
   generated `var()` keeps working in `calc()` and in a call written as-is.
+- **Generated names** (owner 2026-12-24: *"each stylesheet gets a random key
+  that's a hash of its relative file path... this is so its stable across
+  compiles, for hot reloading and such... this key is combined with a key per var
+  replacement... both of these keys can be relatively small"*). A name is
+  `--<name>-<function>-<sheet>-<recipe>` (`export-reads.ts` `derivedName`).
+  The sheet's key (`context.ts` `generateId`, `Context.id`) is five characters
+  hashed from the entry file's path relative to the working directory, with `/`
+  separators; a file outside it keeps its `../` path, one on another Windows
+  drive uses its name, and a source with no path has a fixed key. Two of 300
+  stylesheets share a key with odds of about 1 in 1,300, and two packages built
+  from their own roots share one when their relative paths are the same: a recipe
+  that is the same in both is then one property. The recipe's key is four
+  characters hashed from the recipe, so an edit elsewhere in the file renames
+  nothing; one recipe is one property in a stylesheet, and a key another recipe or
+  an exposed variable already took is hashed again. Neither depends on the output
+  mode, and the page ships no hashing.
+- **`if()`** (owner 2026-12-24: *"@less.if compiles to `var(--foo,
+  {compiled-value})`, and `if` gets bundled and the runtime sets `--foo`"*). A
+  value-position `if()` whose condition reads an exposed variable writes
+  `var(--theme-if-…, <the taken branch>)` and records `{ if }`
+  (`export-if.ts` `exportIf`): what the page runs to decide each branch, and its
+  value, which is CSS text where the `if()` is a value and a recipe where it is
+  the input of a computed function. The compile knows the operator and every
+  operand but the exposed one, so it reduces each condition to what is still open
+  (`export-test.ts` `exportTest`), always by asking its own `evalGuard`: equality
+  with a word is the spellings that `evalGuard` calls equal, with a colour also its
+  names, those equal in both letter cases, and any hex of it, with a number `compareNumber`, a type check one
+  predicate, and a part that reads no exposed variable its answer. Only two exposed
+  variables, a list or an order between texts leave the page the whole
+  comparison. A condition those answers settle leaves the taken branch and no
+  recipe. A condition that is itself a
+  value (`@less.boolean(@theme = dark)`, `.jess` `$($theme == dark)`) is one of
+  `true` and `false`, where its own value is used: all of a computation, or an
+  argument of a computed call. In a call written out (`foo((@theme = dark))`, an
+  `if()` without its `@less.`) or in math a read is `eval/expose-not-a-value`. The
+  recipe is made only when deciding the `if()` read an
+  exposed variable. Then every branch and every operand is evaluated, and one that
+  fails is the compile's error, at its own position. A branch keeps the
+  `var()` or form it would write alone. An `if()` with no `else` writes
+  `var(--x, )` and the runtime sets a space, which is an empty value: setting a
+  property to nothing would remove it. A read inside math, a list or a call written
+  out in an operand is `eval/expose-not-a-value`, as in a computed function's
+  argument, and so is a comparison with a function the page's reader refuses
+  (`@image = url(a.png)`), and so are branches of which only some are `!important`. A CSS `if()`
+  (`media()`, `style()`, `supports()`) is not decided here.
+  Known gaps, where the page does not do what a compile of the same value does: a
+  value or a default the page's reader takes as a function (`rgb(…)` given,
+  `oklch(…)` or `url(…)` as a default) raises; a default colour whose channels are not
+  whole bytes is read as the hex it prints as; units that only `strict` or `preserve`
+  rejects (`6em >= 10px`) are not equal rather than an error; a `/` list and an escape
+  are read as plain text; and an export that is another's read (`@b: @a`) does not
+  follow `@a` in a recipe.
 - **What cannot be followed** raises `eval/expose-not-a-value`: an argument
   that holds the exposed variable inside a larger value (`@a: @w 2; length(@a)`, or a
   mixin argument `@w 2` a function reads), a function that has no import to name
@@ -299,7 +350,9 @@ or needs JS) to decide what ships in the bundle.
   name by its JavaScript key, R8-11; the generated module reads it rather than
   re-deriving the key), `defaults` (the
   compile-time value of each exposed variable a recipe reads, as the runtime reads it:
-  `emitValue`, not the output modes, so compressed CSS may spell it shorter), `units`
+  `emitValue`, not the output modes, so compressed CSS may spell it shorter; a colour
+  written as a function, `rgb(200, 0, 0)`, as the hex it prints as, since the runtime
+  reads no function, so its channels are whole bytes there), `units`
   (the unit of each export a CSS form reads, `''` for a number; slice 3, *Units*) and
   `derived` (each generated property's recipe). JSON, so it crosses the sandbox
   route.
@@ -318,7 +371,15 @@ or needs JS) to decide what ships in the bundle.
   computed arguments alone: `call(fn)` over an imported defined function, which
   passes the runtime's context and refuses a promise; a built-in's body called
   directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls"); or `color(…)` for
-  a literal colour. A derived property whose own call is a body marked `bytes`
+  a literal colour. On a page with an `if()` the module writes each recipe
+  as JavaScript over the exports' texts (`conditional.ts`): the branches, `and`, `or`
+  and `not` are JavaScript's own, a word's equality is a text test, and any other
+  condition imports the one function of the compiler's comparison it needs. An
+  operand is read only where the condition gets to it. Whole pages, minified as
+  an iife (2026-12-24): a word 1.3 KB, a colour 1.9 KB, a type 3.6 KB (`iscolor` 6.4 KB,
+  with the colour names), a unitless number 4.8 KB, a length 5.7 KB, `lightness()` against a
+  percentage 5.5 KB, two exposed variables 12.5 KB, of which reading the page's values
+  is 0.5 KB; an exposed value alone is 0.5 KB. A derived property whose own call is a body marked `bytes`
   is written `(a) => body(...a).bytes`, giving its text; `emit` writes any other
   result, and `createRuntime` defaults it to `emitValue`. The generated module
   calls `createVars`, passes `emit` only when some property needs it, and
@@ -328,7 +389,18 @@ or needs JS) to decide what ships in the bundle.
   compile ran on the given values and the compile-time value of every export
   not given. It is usable as a React or Vue `style` object.
 - **`set(values, target)`** writes `vars(values)` on `target`'s inline style,
-  `document.documentElement` by default, and only a value the style does not
+  `document.documentElement` by default, except that a derived property that reads
+  several exports is computed from what `target` holds of each export not given,
+  then from its compile-time value (`currentVars`). What it holds is its computed
+  style, so inherited values count (its inline style for a detached element, which
+  has no computed one), and a `%` export's ratio is read back as a percentage.
+  Exports only a branch of an `if()` reads count here, as the branch's
+  `var(--brand, …)` resolves on the element the property is written on; `vars()` does
+  not count them. An export that is read and not given is not written, so `target`
+  goes on inheriting it. A derived property already on an inner element is not
+  recomputed when an outer one is set. The generated module lists those properties
+  with their exports (`severalReads`); a page with none writes `vars(values)`, bundles
+  none of this and never reads the computed style. `set` writes only a value the style does not
   already hold, read from the style itself (`writeVars` in `@jesscss/patch-css`). It writes
   at once, without per-frame batching: the browser recomputes style once per
   frame anyway, so batching gains only when the page reads layout between
@@ -443,12 +515,35 @@ or needs JS) to decide what ships in the bundle.
   The stylesheet's module is the virtual id `\0jess:<file>.js`, so no CSS
   plugin claims it.
 - **CSS.** Rollup: emitted as the asset `<name>.css` (`emitCss`,
-  `cssFileName`). Vite: the module imports `<file>.css`, an id beside the
+  `cssFileName`), or, for stylesheets that share a base name, their path below
+  the folder that holds them all. Vite: the module imports `<file>.css`, an id beside the
   stylesheet that no file backs, so Vite injects it in dev and bundles it in a
   build, and `url()`, `@import` and `composes` in it resolve from the
-  stylesheet's directory. The plugin's `handleHotUpdate` adds that id to an
-  edit of the stylesheet. `<file>?inline` is the same CSS as a string. A
+  stylesheet's directory. The plugin's `handleHotUpdate` answers an edit of the
+  stylesheet with that id, which Vite swaps in place. It answers with the
+  stylesheet's module too, which reloads the page, when anything but the CSS in
+  it changed (its importers hold its `set`), and always for a `.module.*`
+  stylesheet, whose class map they hold. `<file>?inline` is the same CSS as a string. A
   `<link>` to a `.less` or `.jess` file is not served in dev.
+- **Vue.** `@vitejs/plugin-vue` asks for each `<style lang="less">` as
+  `App.vue?vue&type=style&index=0&lang.less`. The plugin compiles it in
+  `transform`, before Vite's CSS plugin, under an id Vite reads as CSS
+  (`…&lang.css?.less`), so Vue scopes it and Vite's CSS Modules read it as they
+  do any style. A `scoped` or `module` style, a `src` included, compiles with
+  `collapseNesting: 'native'` over any setting: Vue scopes each rule by its own
+  selector, so a nested `:deep()` never matched, and `'compact'` folds
+  `:deep(.a), .b` into one `:is()` that loses the scope of `.b`. The same file
+  imported elsewhere is a render of its own. Vue imports a block for its CSS
+  alone, or for its class map, so
+  what a block exposes has no `set`: a component imports a `.less` file for that.
+- **Source maps.** Rollup has none for CSS: with `output.sourceMap` the plugin
+  emits the `.map` its CSS names, where it names it; a map URL outside the CSS's
+  folder stays as written, and the map is beside the CSS. The CSS string a module
+  exports names no map file. Vite has them in dev only
+  (`css.devSourcemap`), where the plugin returns the compile's map to it.
+- **Types.** `vite-plugin-jess/client` and `rollup-plugin-jess/client` declare
+  `*.less` and `*.jess`. A pattern stands for every stylesheet, so keys are
+  `string`.
 - **Resolving the runtime.** The module's `@jesscss/patch-css` and `@jesscss/fns` imports resolve from
   the stylesheet, then from the plugin. Vite resolves bare imports itself; a
   Rollup build needs `@rollup/plugin-node-resolve`.
@@ -520,7 +615,7 @@ or needs JS) to decide what ships in the bundle.
   dialect chunk already keeps only the function called.)
 - **Generated names are the exposed variable's namespace.** `@expose brand` publishes
   `--brand` and reserves `--brand-*` for values derived from it; an exposed variable and a
-  generated name never share a name (numbered). Two exposures of one name are one
+  generated name never share a name; two stylesheets' generated names differ by the stylesheet's key (slice 2, *Generated names*). Two exposures of one name are one
   custom property, so they must resolve to one binding (an importer and the file
   it imports may both expose it); two bindings, such as a composed module's
   `@brand` and the importer's own, raise `eval/expose-conflict`, located at one
@@ -532,8 +627,8 @@ or needs JS) to decide what ships in the bundle.
   otherwise kept (`export-reads.ts` `exportKey`: `Brand` stays `Brand`), so two
   names with one key (`brand-color`, `brandColor`) raise
   `eval/expose-key-conflict`, naming both. An exposed variable name
-  is the author's, so it is never numbered. An authored custom property in
-  that namespace (`--brand-lightness: 1%`) is the author's own write and is not
+  is the author's, so it has no key. An authored custom property in
+  that namespace (`--brand-lightness-gg8qx-13wg: 1%`) is the author's own write and is not
   detected, as two authored writes of one custom property are not.
 - **Module shape:** `export const vars`, `export const set`, and a default
   export of the scoped class map once slice 5 exists (R8 API direction below).

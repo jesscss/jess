@@ -17,7 +17,6 @@
     "A negative value that rounds to zero emits `0` (`round(-0.4)`), as in 4.x.",
     "A unitless operand, including a fully cancelled value, is a wildcard compared on raw magnitude, so `(1in/1px) = 1` is true and `= 96` is false (lessc 4.x).",
     "The number is spelled `calc(…)`, so a typed consumer still reads it (`@c: calc(percentage(0.5)); @c * 2` → `100%`) and every position writes the same bytes; lessc 4.9.1 writes each of these the same.",
-    "`<url>` is `sourceMapURL`, else `sourceMapFilename`, else `<output>.css.map` (`<input>.css` when no output name is known), with `sourceMapBasepath` (default: the input file's directory) stripped from its front as from every source, the way Less 4.x `source-map-builder.js` does `removeBasepath(this.sourceMapURL)` (a plain prefix match, as in Less).",
     "This matches 4.x, where render options are the whole configuration.",
     "Matching Less 4 exactly means single-line serialization, which only moves the error.",
     "| O18 | **OPEN — an extended top-level header in the default nested output (`collapseNesting: false`) still joins a branch carrying a pseudo-element plus a suffix to valid branches**, as Less 4 does.",
@@ -88,7 +87,6 @@
     "`color-func-invalid-color.less` and `svg-gradient1.less` through `svg-gradient6.less` now surface errors under the Less-4-parity error options used by `all-less-error.test.ts`; the remaining accepted color fixture is `color-func-invalid-color-2.less`, intentionally preserved because `darken(var(--x), ...)` cannot be evaluated at build time."
   ],
   "packages/compiler/src/index.ts": [
-    "Like Less 4.x (`source-map-builder.js`), the basepath is stripped from the annotation URL as from every source.",
     "ponytail: positions index into the serialized CSS; a postprocessor that rewrites `css` desyncs the map (same limitation as Less 4.x, whose map is also built pre-postprocess)."
   ],
   "packages/config/src/types.ts": [
@@ -140,9 +138,6 @@
   "packages/core/src/ast/value-eval.ts": [
     "There is nothing to operate on, and no spelling of the operation that is not a hole (`calc( + 1px)`), so it raises in every unit mode — Less 4.x rejects it too (\"Operation on an invalid type\")."
   ],
-  "packages/core/src/ast/value-guards.ts": [
-    "Whether an operand carries a dedicated `.compare` (less.js: Dimension/Color/Quoted)."
-  ],
   "packages/core/src/ast/value-operate.ts": [
     "A unitless `+`/`-` operand adopts the other operand's unit in every mode and every dialect (`4 + 3px` → `7px`, `1.5 - 1rem` → `0.5rem`), as Less 4.x `strictUnits` and Sass do: `strict` rejects only two different real units (owner 2026-10-06, ledger V27)."
   ],
@@ -155,9 +150,6 @@
   ],
   "packages/docs/docs-content/docs/less/advanced/extend-is-wrapping.md": [
     "Alternatives that differ in specificity form separate equal-specificity groups, and an alternative that cannot join a group is written out as its own selector — the Less 4.x expanded form, where the selector parts before the match attach to the alternative's first part and those after it to its last part (`.a > .m.c` extended by `.p .q` gives `.a > .m.p .q`)."
-  ],
-  "packages/docs/docs-content/docs/less/usage/sourcemaps.md": [
-    "- **`sourceMapBasepath` is removed from the `sourceMappingURL` annotation**, as from every source path, the way Less 4.x does."
   ],
   "packages/fns/src/less/__tests__/color-serialize.test.ts": [
     "an OPAQUE hex (`#rgb` / `#rrggbb`) that becomes translucent serializes as `rgba(…)`, NOT 8-digit hex (Less 4.x/v5 parity); 2."

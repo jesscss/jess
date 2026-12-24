@@ -5,7 +5,7 @@
  * `\&` or a `&` inside a string or attribute value is not a parent reference.
  */
 import type { Context } from '../context.js';
-import { ERR, toDiagnostic } from '../error/diagnostics.js';
+import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import type { Combinator } from './node.js';
 import {
@@ -96,9 +96,7 @@ export function parentlessBranch(
   if (context.opts.breakOnError !== false) {
     throw error;
   }
-  if (!context.errors.some(seen => seen.code === error.code && seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath)) {
-    context.errors.push(toDiagnostic(error));
-  }
+  context.recordError(error);
   return c;
 }
 

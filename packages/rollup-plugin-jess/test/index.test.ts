@@ -24,6 +24,9 @@ const buildFile = async (filePath: string) => {
   return output;
 };
 
+/** Generated names in a text or a runtime's properties without their stylesheet's and recipe's keys (`--brand-lightness-ngjp5-13wg`). */
+const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
+
 describe('rollup-plugin-jess', () => {
   it('calls a body directly only for a recipe whose arguments the page proves colours', () => {
     const fn = { module: '@jesscss/fns/less', name: 'lightness' };
@@ -60,7 +63,7 @@ describe('rollup-plugin-jess', () => {
     const bundle = await rollup.rollup({ input: path.resolve(__dirname, './runtime.less'), plugins: [nodeResolve(), commonJs(), jess()] });
     const { output } = await bundle.generate({ format: 'es' });
     const css = output.find(item => item.type === 'asset' && item.fileName === 'runtime.css');
-    expect(css && css.type === 'asset' ? String(css.source) : '').toContain('opacity: var(--brand-lightness, 40%);');
+    expect(unkeyed(css && css.type === 'asset' ? String(css.source) : '')).toContain('opacity: var(--brand-lightness, 40%);');
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
     try {
@@ -70,7 +73,7 @@ describe('rollup-plugin-jess', () => {
       const recompiled = await new Compiler().renderString('@use "#less";\n.a { b: @less.lightness(#08f); }', { filePath: 'entry.less', extension: '.less' });
       expect(isRuntime(module)).toBe(true);
       if (isRuntime(module)) {
-        expect(recompiled).toContain(`b: ${module.vars({ brand: '#08f' })['--brand-lightness']};`);
+        expect(recompiled).toContain(`b: ${unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']};`);
         expect(module.vars({ brand: '#08f' })['--brand']).toBe('#08f');
       }
     } finally {
@@ -109,6 +112,106 @@ describe('rollup-plugin-jess', () => {
     expect(output[0].code).toContain('"brand":"brand"');
   });
 
+  /** The assets of a build of `files`, written to a directory under the OS temp dir, by file name. */
+  async function assetsOf(files: Readonly<Record<string, string>>, options: Parameters<typeof jess>[0], warnings: string[] = []): Promise<Record<string, string>> {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-')));
+    try {
+      for (const [name, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+        fs.writeFileSync(path.join(root, name), text);
+      }
+      const bundle = await rollup.rollup({ input: path.join(root, 'src/main.js'), plugins: [jess(options)], onwarn: warning => warnings.push(warning.message) });
+      const { output } = await bundle.generate({ format: 'es', dir: path.join(root, 'dist') });
+      return Object.fromEntries(output.flatMap(item => item.type === 'asset' ? [[item.fileName, String(item.source)]] : []));
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it('gives stylesheets that share a base name a file each', async () => {
+    const warnings: string[] = [];
+    const assets = await assetsOf({
+      /* eslint-disable @typescript-eslint/naming-convention -- file names */
+      'src/main.js': `import './a/index.less';\nimport './b/index.less';\nimport './index.less';\nimport './b/deep/one.less';\nimport './twin.less';\nimport './twin.jess';\nexport const size = 1;\n`,
+      'src/index.less': '.root { top: 0; }',
+      'src/a/index.less': '.a { top: 0; }',
+      'src/b/index.less': '.b { top: 0; }',
+      'src/b/deep/one.less': '.one { top: 0; }',
+      'src/twin.less': '.less { top: 0; }',
+      'src/twin.jess': '.jess { top: 0; }'
+      /* eslint-enable @typescript-eslint/naming-convention */
+    }, {}, warnings);
+    expect(warnings).toEqual([]);
+    expect(Object.fromEntries(Object.entries(assets).map(([name, css]) => [name, /\.(\w+)/.exec(css)?.[1]]))).toEqual({
+      /* eslint-disable @typescript-eslint/naming-convention -- file names */
+      'index.css': 'root',
+      'a/index.css': 'a',
+      'b/index.css': 'b',
+      'one.css': 'one',
+      'twin.less.css': 'less',
+      'twin.jess.css': 'jess'
+      /* eslint-enable @typescript-eslint/naming-convention */
+    });
+  });
+
+  it('emits the source map its CSS names, whose sources resolve from it', async () => {
+    const files = {
+      /* eslint-disable @typescript-eslint/naming-convention -- file names */
+      'src/main.js': `import './theme.less';\n`,
+      'src/theme.less': `@import './parts/tokens.less';\n.a { color: @ink; }\n`,
+      'src/parts/tokens.less': '@ink: #123;\n.t { color: @ink; }\n'
+      /* eslint-enable @typescript-eslint/naming-convention */
+    };
+    const config = { output: { sourceMap: true } };
+    const named = await assetsOf(files, { config, cssFileName: () => 'css/app.css' });
+    expect(Object.keys(named).sort()).toEqual(['css/app.css', 'css/app.css.map']);
+    expect(named['css/app.css']).toMatch(/\/\*# sourceMappingURL=app\.css\.map \*\/$/);
+    expect(JSON.parse(named['css/app.css.map']!)).toMatchObject({ version: 3, file: 'app.css', sources: ['../../src/parts/tokens.less', '../../src/theme.less'] });
+
+    const inline = await assetsOf(files, { config: { output: { sourceMap: { sourceMapFileInline: true } } } });
+    expect(Object.keys(inline)).toEqual(['theme.css']);
+    expect(inline['theme.css']).toContain('sourceMappingURL=data:');
+
+    expect(Object.keys(await assetsOf(files, {}))).toEqual(['theme.css']);
+  });
+
+  it('writes a source map where `sourceMapFilename` says, with the sources `sourceMapRootpath` gives', async () => {
+    const files = {
+      /* eslint-disable @typescript-eslint/naming-convention -- file names */
+      'src/main.js': `import './theme.less';\n`,
+      'src/theme.less': '.a { top: 0; }\n'
+      /* eslint-enable @typescript-eslint/naming-convention */
+    };
+    const named = await assetsOf(files, { config: { output: { sourceMap: { sourceMapFilename: 'maps/z.map' } } } });
+    expect(named['theme.css']).toMatch(/\/\*# sourceMappingURL=maps\/z\.map \*\/$/);
+    expect(JSON.parse(named['maps/z.map']!)).toMatchObject({ file: '../theme.css', sources: ['../../src/theme.less'] });
+
+    const rooted = await assetsOf(files, { config: { output: { sourceMap: { sourceMapRootpath: '/root/' } } } });
+    expect(JSON.parse(rooted['theme.css.map']!)).toMatchObject({ sources: ['/root/theme.less'] });
+
+    /* The author's own address for the map stays, as does the map's name beside the CSS. */
+    const hosted = await assetsOf(files, { config: { output: { sourceMap: { sourceMapURL: 'https://cdn.test/x.map' } } } });
+    expect(hosted['theme.css']).toMatch(/sourceMappingURL=https:\/\/cdn\.test\/x\.map \*\/$/);
+    expect(Object.keys(hosted).sort()).toEqual(['theme.css', 'theme.css.map']);
+  });
+
+  it('names no source map in the CSS a script imports, which has none beside it', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
+    try {
+      const input = path.join(directory, 'theme.less');
+      fs.writeFileSync(input, '.a { top: 0; }\n');
+      for (const emitCss of [true, false]) {
+        const bundle = await rollup.rollup({ input, plugins: [jess({ emitCss, config: { output: { sourceMap: true } } })] });
+        const { output } = await bundle.generate({ format: 'es' });
+        expect(output).toHaveLength(emitCss ? 3 : 1);
+        expect(output[0].code).toContain('.a {');
+        expect(output[0].code).not.toContain('sourceMappingURL');
+      }
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('renders a `.jess` module with Jess syntax through the public compiler integration', async () => {
     const result = await buildFile('./direct.jess');
     const css = result.find(item => item.type === 'asset' && item.fileName === 'direct.css');
@@ -144,5 +247,19 @@ describe('rollup-plugin-jess', () => {
       fs.rmSync(directory, { recursive: true, force: true });
     }
     expect(printed.join('')).toBe('');
+  });
+
+  it('drops a byte order mark from the stylesheet it reads', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
+    try {
+      const input = path.join(directory, 'entry.less');
+      fs.writeFileSync(input, '\uFEFF.a { color: red; }');
+      const bundle = await rollup.rollup({ input, plugins: [jess()] });
+      const { output } = await bundle.generate({ format: 'es' });
+      const css = output.find(item => item.type === 'asset');
+      expect(css?.type === 'asset' ? String(css.source) : '').toMatch(/^\.a \{/);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
