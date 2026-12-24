@@ -130,10 +130,10 @@ afterAll(() => {
 
 describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, compiler }) => {
   let entries = 0;
-  const renderBody = (body: string) => {
+  const renderBody = (body: string, breakOnError = false) => {
     const entry = path.join(dir, `${label}-${entries++}.less`);
     fs.writeFileSync(entry, `${statement}\n@commas: a, b 2; @spaces: 1px 2px; @map: { k: red; g: 2px; e: ~"x y"; };\n${body}\n`);
-    return compiler.renderToResult(entry, { suppressWarnings: true, breakOnError: false });
+    return compiler.renderToResult(entry, { suppressWarnings: true, breakOnError });
   };
   const render = (call: string) => renderBody(`.a { v: ${call}; }`);
 
@@ -190,6 +190,23 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
     expect(errors.map(({ code, message, line }) => ({ code, message, line }))).toEqual([
       { code: 'plugin/unsupported-feature', message: `Plugin "${label}" uses ${feature}, which is not supported`, line: 3 }
     ]);
+  }, 30000);
+
+  /* `breakOnError: false` collects (ledger P45): the rest of the sheet is still checked. */
+  it('goes on after a refused result, and reports each call once', async () => {
+    const { errors, warnings } = await renderBody('.m() { a: fn-object(); }\n.a { .m(); .m(); b: fn-at-rule(); }\n.b { fn-ruleset(); c: fn-nan-item(); }');
+    expect(errors.map(({ code, line }) => ({ code, line })).sort((a, b) => a.line - b.line)).toEqual([
+      { code: 'plugin/invalid-result', line: 3 },
+      { code: 'plugin/unsupported-feature', line: 4 },
+      { code: 'plugin/invalid-result', line: 5 }
+    ]);
+    expect(warnings.map(({ code, line }) => ({ code, line }))).toContainEqual({ code: 'plugin/function-threw', line: 5 });
+  }, 30000);
+
+  it('stops at a refused result with breakOnError', async () => {
+    const { css, errors } = await renderBody('.a { a: fn-object(); }', true);
+    expect(css).toBe('');
+    expect(errors.map(({ code, line }) => ({ code, line }))).toEqual([{ code: 'plugin/invalid-result', line: 3 }]);
   }, 30000);
 
   /* `this.context` is the script sandbox's: a plugin passed as an object has none. */

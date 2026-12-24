@@ -292,7 +292,7 @@ import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
 import { rerouteForPlacedPlugins } from '../plugin-reroute.js';
 import { Deprecation } from '../deprecation.js';
-import { ERR, WARN, toDiagnostic } from '../error/diagnostics.js';
+import { ERR, WARN } from '../error/diagnostics.js';
 import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
@@ -9595,10 +9595,12 @@ function writtenBlockBody(
  * built-in that merely declines an argument shape, and it must never be
  * swallowed into a verbatim re-emission with nothing said.
  *
-   * In fail-fast mode it aborts with the function name, the underlying throw,
-   * and the call site. Under `breakOnError: false`, `functionMode: 'error'`
-   * records the same diagnostic as a collected error and preserves the call so
-   * "keep compiling" never means "say nothing".
+ * With `breakOnError` (the default) it aborts with the function name, the
+ * underlying throw and the call site. A caller that collects errors instead
+ * (`breakOnError: false`) keeps the call as written, with the same diagnostic
+ * recorded: as an error for a result that is no value, a tree feature that is
+ * not supported or any other compiler error, and under `functionMode: 'error'`;
+ * else as a warning. "Keep compiling" never means "say nothing".
  */
 function pluginCallFailure(
   node: FunctionCall,
@@ -9606,39 +9608,20 @@ function pluginCallFailure(
   frame: Frame | null,
   e: Lane
 ): MaybePromise<EvalValue> {
-  if (error instanceof JessError) {
-    throw error.attributeTo(callSiteLocation(node, e.s));
-  }
   const reason = error instanceof Error ? error.message : String(error);
   const stack = error instanceof Error && typeof error.stack === 'string' ? error.stack : undefined;
-
-  /*
-   * `breakOnError` is the render-level "stop at the first real problem" switch,
-   * and a plugin fault IS a real problem: it aborts unless the caller explicitly
-   * opted into collecting failures instead (`breakOnError: false`).
-   */
+  const at = callSiteLocation(node, e.s);
+  const failure = error instanceof JessError
+    ? error.attributeTo(at)
+    : ERR.pluginFunctionThrew({ node, ...at, ...(stack === undefined ? {} : { note: stack }), meta: { name: node.name, reason } });
   if (e.s.context?.opts.breakOnError !== false) {
-    throw ERR.pluginFunctionThrew({
-      node,
-      ...callSiteLocation(node, e.s),
-      ...(stack === undefined ? {} : { note: stack }),
-      meta: { name: node.name, reason }
-    });
+    throw failure;
   }
-  if (e.modes.functionMode === 'error') {
-    const diagnostic = ERR.pluginFunctionThrew({
-      node,
-      ...callSiteLocation(node, e.s),
-      ...(stack === undefined ? {} : { note: stack }),
-      meta: { name: node.name, reason }
-    });
-    e.s.context.errors.push(toDiagnostic(diagnostic));
-    return preserveCall(node, frame, e);
+  if (error instanceof JessError || e.modes.functionMode === 'error') {
+    e.s.context.recordError(failure);
+  } else {
+    e.s.context.warnAtNode('plugin/function-threw', 'plugin', node, { name: node.name, reason }, stack === undefined ? undefined : { note: stack });
   }
-  e.s.context?.warnAtNode('plugin/function-threw', 'plugin', node, {
-    name: node.name,
-    reason
-  }, stack === undefined ? undefined : { note: stack });
   return preserveCall(node, frame, e);
 }
 
@@ -21603,11 +21586,16 @@ function evalStatementCall(node: FunctionCall, frame: Frame, e: Emit): MaybeProm
     : evalTyped(node, frame, e), (value) => {
     const legal = !isValueGroupArray(value) && STATEMENT_RESULT_POSITIONS[value.type][position];
     if (!legal) {
-      throw ERR.invalidStatement({
+      const failure = ERR.invalidStatement({
         node,
         ...callSiteLocation(node, e.s),
         meta: { what: `The result of "${node.name}()", ${isValueGroupArray(value) ? 'a value list' : `a ${value.type === 'FunctionCall' ? 'Keyword' : value.type}`} \`${emitValue(value)}\`,` }
       });
+
+      /* A call that failed is written as authored, and its own error says why ({@link pluginCallFailure}). */
+      if (e.s.context?.hasErrorAt(failure) !== true) {
+        throw failure;
+      }
     }
     return value;
   });

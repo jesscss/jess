@@ -10,7 +10,7 @@ import { attachDocumentFacts, DocumentContext, documentTriviaOf } from './docume
 import * as path from 'node:path';
 import { hashKey } from './hash-key.js';
 import { readFile } from 'node:fs/promises';
-import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, ERR } from './jess-error.js';
+import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, toDiagnostic, ERR } from './jess-error.js';
 import { NO_SPAN, recordNodeOwner, sourceStartOf, triviaMapOf } from './ast/provenance.js';
 import { forgivenSelectorItemsOf } from './ast/forgiving-selector.js';
 import { INJECTED_TEXT_NOTE, extractRelevantLines, fileAt, lineColAt } from './error/code-frame.js';
@@ -573,10 +573,25 @@ export class Context {
    * first one recorded. Something that must not fail the build is a warning.
    */
   failOnRecordedError(): void {
-    const first = this.errors[0];
-    if (first !== undefined) {
-      throw makeJessErrorFromDiagnostic(first);
+    if (this.errors[0] !== undefined) {
+      throw makeJessErrorFromDiagnostic(this.errors[0]);
     }
+  }
+
+  /**
+   * Record an evaluation error and go on, for a compile that collects them
+   * (`breakOnError: false`, ledger P45). A body evaluated more than once
+   * reports each place once.
+   */
+  recordError(error: JessError): void {
+    if (!this.hasErrorAt(error)) {
+      this.errors.push(toDiagnostic(error));
+    }
+  }
+
+  /** Whether an error is already recorded at the place `error` points at. */
+  hasErrorAt(error: JessError): boolean {
+    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath);
   }
 
   /*
