@@ -34,20 +34,20 @@ Wrong CSS with no error comes first.
 - [ ] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
 - [ ] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
 - [ ] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
-- [ ] **R** `$prop` gives a different value in nested and flattened output
-- [ ] **R** `-webkit-calc()` gets a second `calc()` inside it
-- [ ] **R** `isdefined(@map[nope])` is true
+- [x] **R** `$prop` gives a different value in nested and flattened output
+- [x] **R** `-webkit-calc()` gets a second `calc()` inside it
+- [x] **R** `isdefined(@map[nope])` is true
 - [ ] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
-- [ ] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
+- [x] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
 - [ ] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
 - [ ] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a function that returns a list or an object fails
 - [ ] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
 
 ### Mixins, scope and extend
 
-- [ ] **R** `.m() !important` misses declarations inside a nested `@media` or `@supports`
-- [ ] **R** `#ns.m()` cannot read a caller's variable in a legacy file; `.m()` can
-- [ ] **R** A mixin's variables reach the caller through one mixin but not through two
+- [x] **R** `.m() !important` misses declarations inside a nested `@media` or `@supports`
+- [x] **R** `#ns.m()` cannot read a caller's variable in a legacy file; `.m()` can
+- [x] **R** A mixin's variables reach the caller through one mixin but not through two
 - [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
 - [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
 - [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
