@@ -94,8 +94,10 @@ Wrong CSS with no error comes first.
 - [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
 - [x] **R** `allowLeakyScope: false` does nothing
-- [ ] No TypeScript types for `less`, nor for `import { set } from './theme.less'`
-- [ ] Vite and Rollup plugins: editing an imported file does nothing, and editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist
+- [ ] No TypeScript types for `less`
+- [x] No TypeScript types for `import { set } from './theme.less'` (jesscss/jess#758)
+- [ ] Vite and Rollup plugins: editing an imported file does nothing
+- [x] Vite and Rollup plugins: editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist (jesscss/jess#758)
 - [ ] Plugins: neither `@plugin` nor `render({ plugins })` has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored
 - [ ] `dumpLineNumbers`, `ieCompat`, `insecure` and `strictImports` are dropped with no warning
 - [ ] `lessc`: an output file with another extension is ignored; no input exits 0; `NO_COLOR` is ignored
@@ -116,7 +118,7 @@ The owner approved these for the beta
 - [ ] **R** Colours and sizes from a JSON file work in functions and maths
 - [ ] Variables and mixins of `@import "lib" screen` are visible outside the media query
 - [ ] `@import` inside a page's `<style>` in the development browser build
-- [ ] Vue `<style lang="less">` through the Vite plugin
+- [x] Vue `<style lang="less">` through the Vite plugin (jesscss/jess#758)
 
 ## Needs an owner decision
 

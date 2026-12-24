@@ -20,10 +20,14 @@
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
     },
+    "./client": {
+      "types": "./client.d.ts"
+    },
     "./package.json": "./package.json"
   },
   "files": [
-    "lib"
+    "lib",
+    "client.d.ts"
   ],
   "scripts": {
     "ci": "pnpm build && pnpm test",
