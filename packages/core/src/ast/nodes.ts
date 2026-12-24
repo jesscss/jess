@@ -2340,11 +2340,23 @@ export const sassImportUrlIsPlainCss = (spelling: string): boolean =>
   spelling.length >= 5
   && (spelling.startsWith('//') || spelling.startsWith('http://') || spelling.startsWith('https://'));
 
+/**
+ * `url(@u)` names the file the variable holds, as `url("@{u}")` does, so it is
+ * that string: a variable's own quotes are no part of the path.
+ */
+const importTargetOf = (target: Quoted | Url | Interpolation): Quoted | Url | Interpolation => {
+  if (target.type !== 'Url' || target.value.type !== 'Lookup') {
+    return target;
+  }
+  const ref = target.value;
+  return new UrlNode(quoted(`"${ref.raw}"`, ref.raw, '"', false, interpolation([{ ref, unquote: true }])), target._s, target._e);
+};
+
 export const styleImport = (
   name: string,
   target: Quoted | Url | Interpolation,
   fields: StyleImportFields = {}
-): StyleImport => (new StyleImportNode(name, target, fields.options ?? null, fields.alias ?? null, fields.mode ?? 'compose', fields.namespace ?? null, fields.forward ?? false, fields.config ?? null, NO_SPAN, NO_SPAN));
+): StyleImport => (new StyleImportNode(name, importTargetOf(target), fields.options ?? null, fields.alias ?? null, fields.mode ?? 'compose', fields.namespace ?? null, fields.forward ?? false, fields.config ?? null, NO_SPAN, NO_SPAN));
 export const moduleImport = (
   path: Quoted,
   mode: ModuleImport['mode'],

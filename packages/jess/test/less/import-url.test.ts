@@ -59,4 +59,26 @@ describe('Import URL', () => {
     expect(css).toContain('.test');
     expect(css).toContain('color: red');
   });
+
+  /* A variable names the file, so its quotes are not part of the path. */
+  it.each([
+    ['@import url(@u);'],
+    ['@import url( @u );'],
+    ['@import (multiple) url("@{u}");'],
+    ['@compose url(@u);']
+  ])('imports the file the variable in `%s` names', async (statement) => {
+    const render = (source: string): Promise<string> => compiler.renderString(source, {
+      filePath: process.cwd() + '/test/less/import-url.test.less',
+      language: 'less'
+    });
+    const imported = await render('@import "test-import.less";');
+    expect(imported).not.toBe('');
+    await expect(render(`@u: "test-import.less"; ${statement}`)).resolves.toBe(imported);
+    await expect(render('@u: "test-import.less"; @import (reference) url(@u);')).resolves.toBe('');
+  });
+
+  it('leaves an external URL a variable holds as a CSS import', async () => {
+    await expect(compiler.renderString('@u: "https://example.com/a b"; @import url(@u) screen;', { language: 'less' }))
+      .resolves.toBe('@import url("https://example.com/a b") screen;\n');
+  });
 });
