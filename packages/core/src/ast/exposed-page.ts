@@ -182,12 +182,10 @@ const computedColor = (v: ValueGroup): ExportColor | undefined =>
     ? undefined
     : { color: v.bytes, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
 
-/** A value the page does not read back from its text: unquoted text, a string that holds its own quote, a computed colour. */
+/** A value the page does not read back from its text: unquoted text, a computed colour. */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return !isValueGroupArray(value) && value.type === 'Any'
-    ? { join: [value.bytes] }
-    : !isValueGroupArray(value) && value.type === 'Quoted' && value.value.includes(value.quote) ? { join: [value.value], quote: value.quote } : computedColor(value);
+  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : computedColor(value);
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */
