@@ -4,7 +4,7 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
-    "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
+    "owner": "07553e41414c85c36a4d446b8108a6eac5e6a01d50a95d10c621157699a3ecfc",
     "compiler-convert": "3da4612f80256a7553b49123e37312e30c3f24d2d306b6d4b14494bcbf4ce93f",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "packages/compiler/src/index.ts: only a comment about source map paths changed. How a converted .jess file names the function it imports is unchanged."
+  "rationale": "A page imports Less functions from @jesscss/fns/less/runtime, the same exports with their CSS forms as plain JavaScript; math, lists and text over an exposed variable call small functions of @jesscss/fns/runtime; which functions a stylesheet binds is unchanged."
 }
