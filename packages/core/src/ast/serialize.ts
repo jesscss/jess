@@ -7961,6 +7961,21 @@ function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): Ev
   }
   const arg = node.args[0]!.value;
 
+  /* A chain (`@map[key]`) is defined when its read finds something. Only asked about, so what it finds marks nothing `!important`. */
+  if (node.name === 'isdefined' && !isValueSlotArray(arg) && arg.type === 'Reference' && moduleReferenceCall(arg, frame, e) === undefined) {
+    const marks = e.s.importantMarks;
+    let defined = false;
+    try {
+      defined = resolveUncalled(arg, frame, deriveLane(e, 'statement')) !== null;
+    } catch (error) {
+      if (!(error instanceof JessError) || error.code !== 'resolve/name-not-found') {
+        throw error;
+      }
+    }
+    e.s.importantMarks = marks;
+    return makeBool(defined);
+  }
+
   /* What a variable names, through each alias in the scope the alias is written in, as a read of it goes. Any other argument is itself, so defined. */
   const bound = !isValueSlotArray(arg) && arg.type === 'Lookup' && arg.kind === 'var'
     ? resolveBinding(arg, frame, e)?.value
