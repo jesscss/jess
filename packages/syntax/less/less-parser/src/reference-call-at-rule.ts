@@ -5,7 +5,7 @@
 import type { FieldMap, Span } from 'parseman';
 import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
 import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
+import { has, isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
 import { rejectBareVariable, reportRecovered } from './parse-state.js';
 
@@ -28,11 +28,11 @@ export function unknownAtRuleBlockTailFrom(children: readonly unknown[]): Opaque
 }
 
 function isBlockTail(value: unknown): value is BlockTail {
-  return typeof value === 'object' && value !== null && 'bodySpan' in value;
+  return has(value, 'bodySpan');
 }
 
 function isOpaqueTail(value: unknown): value is OpaqueTail {
-  return typeof value === 'object' && value !== null && 'rawBody' in value;
+  return has(value, 'rawBody');
 }
 
 /**

@@ -2,10 +2,10 @@
  * The prelude reductions a Less at-rule adds to CSS: bytes with each `@{…}` in them
  * resolved, and nothing else (ledger P2) but the variable in a `(name: value)` (ledger P7).
  */
-import { any, interpolation, keyword, list, semanticGapText, withValueLayout } from '@jesscss/core/ast';
+import { any, interpolation, isInterpolation, isQuoted, keyword, list, semanticGapText, withValueLayout } from '@jesscss/core/ast';
 import type { FieldMap, Span } from 'parseman';
 import type { Any, Interpolation, ValueNode } from '@jesscss/core/ast';
-import { appendInterpolationLiteral, isAny, isInterp, isInterpolationFact, isQuoted, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, separatorsFromFields, staticText } from './grammar-helpers.js';
+import { has, appendInterpolationLiteral, isAny, isInterpolationFact, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, separatorsFromFields, staticText } from './grammar-helpers.js';
 
 /** What a byte-prelude group, string or `url(…)` read: its tokens, and the `@{…}`s between them. */
 interface PreludePieces {
@@ -17,7 +17,7 @@ export function preludePiecesFrom(children: readonly unknown[]): PreludePieces {
 }
 
 function isPreludePieces(value: unknown): value is PreludePieces {
-  return typeof value === 'object' && value !== null && 'preludePieces' in value;
+  return has(value, 'preludePieces');
 }
 
 /** A `@{…}` or a variable read in prelude bytes: where the one `@` that stands for it is, and what it reads. */
@@ -143,7 +143,7 @@ export function gluedTerm(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   for (const child of children) {
     const item = isPreludePieces(child) ? preludeFromPieces([child], new Set()) : child;
-    if (isInterp(item)) {
+    if (isInterpolation(item)) {
       parts.push(...item.parts);
     } else if (!isValueNode(item)) {
       appendInterpolationLiteral(parts, requireToken(item).value);

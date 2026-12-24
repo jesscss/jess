@@ -161,6 +161,10 @@ describe('Less @expose variables (A4)', () => {
     ['a guard on a rest parameter', '@expose w;\n@w: 8px;\n.m(@rest...) when (@rest > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a guard on @arguments', '@expose w;\n@w: 8px;\n.m(@a) when (@arguments > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a type guard on a rest parameter', '@expose brand;\n@brand: #c00;\n.m(@rest...) when (iscolor(@rest)) { v: yes; }\n.a { .m(@brand); }'],
+    ['an if() condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { v: @less.if((@w > 2px), 1px, 2px); }'],
+    ['an if() statement condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { @less.if((@w > 2px), { v: yes; }); }'],
+    ['a boolean() condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { v: @less.boolean(@w > 2px); }'],
+    ['an each() list', '@use "#less";\n@expose w;\n@w: 8px;\n@less.each(@w, { .a { v: @value; } });'],
     ['a computed function of a rest parameter among others', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.length(@rest); }\n.a { .m(@brand; 2); }']
   ])('rejects a read in %s', async (_where, source) => {
     await expect(render(source)).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
@@ -184,6 +188,9 @@ describe('Less @expose variables (A4)', () => {
     ['nested CSS forms', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: @less.lighten(@less.darken(@brand, 10%), 5%); }', 'v: hsl(from hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100)) h s clamp(0, l + 5, 100));'],
     ['a CSS form as a mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@c) { v: @c; }\n.a { .m(@less.darken(@brand, 10%)); }', 'v: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));'],
     ['a CSS form of a mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@c) { v: @less.darken(@c, 10%); }\n.a { .m(@brand); }', 'v: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));'],
+    ['an if() arm', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { v: @less.if((true), @brand, blue); }', 'v: var(--brand, #c00);'],
+    ['an if() statement arm', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a { @less.if((true), { v: @brand; }); }', 'v: var(--brand, #c00);'],
+    ['an each() body', '@use "#less";\n@expose brand;\n@brand: #c00;\n@less.each(1 2, { .a-@{value} { v: @brand; } });', '.a-2 {\n  v: var(--brand, #c00);'],
     ['a unit, which picks no form', '@use "#less";\n@expose u;\n@u: em;\n.b { v: @less.unit(5px, @u); }', 'v: var(--u-unit, 5em);'],
     ['a method, which picks no form', '@use "#less";\n@expose m;\n@m: relative;\n.b { v: @less.darken(#c00, 10%, @m); }', 'v: var(--m-darken, #b80000);']
   ])('follows the exposed variable through %s', async (_what, source, expected) => {

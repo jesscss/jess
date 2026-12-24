@@ -24,8 +24,8 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, ForBinding, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, any, block, isInterpolation, isMixinCall, isNodeType, isQuoted, isReference, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
 import { functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
@@ -38,7 +38,13 @@ type InterpolationFact = { readonly ref: ValueNode; readonly src: string };
 /** A `[@name]` key is the variable member `name` itself, so it carries the name, never a read of `@name`. */
 type InterpolationAccessorFact = { readonly key: ValueNode | number | string; readonly keyKind: 'var' | 'prop' | 'index'; readonly src: string };
 /** A typed continuation of a left-associated public Reference chain. */
-type ReferenceTailFact = { readonly step: Reference['steps'][number]; readonly src: string };
+type ReferenceTailFact = {
+  readonly step: Reference['steps'][number];
+  readonly src: string;
+
+  /** The member a `.if(…)` tail calls: the lookup step before its call, read with it. */
+  readonly member?: string;
+};
 type ComplexTailFact = { readonly fact: 'complexTail'; readonly combinator: ' ' | '>' | '+' | '~' | '|' | '||'; readonly term: SelectorTerm };
 type MixinPathSegmentFact = { readonly combinator: ' ' | '>'; readonly selector: string };
 /*
@@ -46,13 +52,6 @@ type MixinPathSegmentFact = { readonly combinator: ' ' | '>'; readonly selector:
  * values, as a node's `type` is written only by its constructor (V8 invariant 12). So
  * the tag is the check: a reducer reads a fact by its tag, never by re-walking it.
  */
-type LessEachCallback = {
-  readonly fact: 'eachCallback';
-  readonly binding: ForBinding;
-  readonly rules: Statement[];
-  readonly extensions: readonly ExtendInstruction[];
-  readonly bodySpan: SourceSpan | undefined;
-};
 type MixinGuard = NonNullable<MixinDefinition['guard']>;
 type MixinCallArgument = MixinCall['args'][number];
 
@@ -152,6 +151,21 @@ type FunctionConditionFact = {
   readonly css?: ValueSlot;
   readonly cssKeywords?: readonly unknown[];
 };
+/** A reducer's child the grammar cannot have produced: a defect here, never the author's. */
+function lost(message: string): never {
+  throw new TypeError(message);
+}
+
+/**
+ * Whether a reducer's child is the record `key` tells apart from every other
+ * child. A fact is written only by its own reducer, so its key is the check.
+ */
+function has<K extends string>(value: unknown, key: K): value is Readonly<Record<K, unknown>> {
+  return typeof value === 'object' && value !== null && key in value;
+}
+
+const factOf = (value: unknown): unknown => has(value, 'fact') ? value.fact : undefined;
+
 function requireToken(value: unknown): Token {
   if (typeof value !== 'object' || value === null || !('value' in value) || typeof value.value !== 'string') {
     throw new TypeError('Less grammar produced a non-token child.');
@@ -214,6 +228,10 @@ function requireSupportedVariableName(value: unknown, start: number, end: number
   return requireTerminalText(value);
 }
 
+/** The name after the `@` a node starts with. */
+const variableNameAfterAt = (children: readonly unknown[], span: SourceSpan): string =>
+  requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
+
 function requireString(value: unknown): string {
   if (typeof value !== 'string') {
     throw new TypeError('Less grammar produced a non-string child.');
@@ -236,8 +254,7 @@ function isLessTerminalText(value: unknown, text: string): boolean {
    * excluding anything with a `type` field keeps a quoted `"/"`/`"-"`/`"%"` from
    * being mistaken for the bare slash/sign/percent operator terminal.
    */
-  return (typeof value === 'string' && value === text)
-    || (typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && value.value === text);
+  return lessTerminalText(value) === text;
 }
 
 /** The text of a raw grammar terminal ({@link isLessTerminalText}), or `null` for anything else. */
@@ -324,102 +341,37 @@ function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown
   return semanticGapText(text);
 }
 
-function isQuoted(value: unknown): value is Quoted {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Quoted'
-    && 'src' in value
-    && typeof value.src === 'string'
-    && 'value' in value
-    && typeof value.value === 'string'
-    && 'quote' in value
-    && typeof value.quote === 'string'
-    && 'escaped' in value
-    && typeof value.escaped === 'boolean';
-}
-
-function isInterp(value: unknown): value is Interpolation {
-  return typeof value === 'object' && value !== null && 'type' in value
-    && value.type === 'Interpolation' && 'parts' in value && Array.isArray(value.parts);
-}
-
 function isUrl(value: unknown): value is Url {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Url'
-    && 'value' in value;
+  return isNodeType(value, 'Url');
 }
 
 function isAny(value: unknown): value is Any {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Any'
-    && 'src' in value
-    && typeof value.src === 'string';
+  return isNodeType(value, 'Any');
 }
 
 function isVarDeclaration(value: unknown): value is VariableDeclaration {
   // The discriminant is the check: only the constructor writes this `type` (see `isStatement`).
-  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'VariableDeclaration';
+  return isNodeType(value, 'VariableDeclaration');
 }
 
 function isVarRef(value: unknown): value is VarRef {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Lookup'
-    && 'kind' in value
-    && value.kind === 'var'
-    && 'name' in value
-    && typeof value.name === 'string';
+  return isValueNode(value) && value.type === 'Lookup' && value.kind === 'var' && typeof value.name === 'string';
 }
 
 function isVarIndirect(value: unknown): value is IndirectRef {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Lookup'
-    && 'kind' in value
-    && value.kind === 'var'
-    && 'name' in value
-    && isValueNode(value.name);
+  return isValueNode(value) && value.type === 'Lookup' && value.kind === 'var' && typeof value.name !== 'string';
 }
 
 function isPropRef(value: unknown): value is VarRef {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Lookup'
-    && 'kind' in value
-    && value.kind === 'prop'
-    && 'name' in value
-    && typeof value.name === 'string'
-    && 'raw' in value
-    && typeof value.raw === 'string';
-}
-
-function isReference(value: unknown): value is Reference {
-  return typeof value === 'object' && value !== null
-    && 'type' in value && value.type === 'Reference'
-    && 'base' in value && isValueNode(value.base)
-    && 'steps' in value && Array.isArray(value.steps);
+  return isValueNode(value) && value.type === 'Lookup' && value.kind === 'prop' && typeof value.name === 'string';
 }
 
 function isInterpolationAccessorFact(value: unknown): value is InterpolationAccessorFact {
-  return typeof value === 'object' && value !== null
-    && 'key' in value && (typeof value.key === 'number' || typeof value.key === 'string' || isValueNode(value.key))
-    && 'keyKind' in value && (value.keyKind === 'var' || value.keyKind === 'prop' || value.keyKind === 'index')
-    && 'src' in value && typeof value.src === 'string';
+  return has(value, 'keyKind');
 }
 
 function requireInterpolationAccessorFact(value: unknown): InterpolationAccessorFact {
-  if (!isInterpolationAccessorFact(value)) {
-    throw new TypeError('Less grammar produced an invalid accessor fact.');
-  }
-  return value;
+  return isInterpolationAccessorFact(value) ? value : lost('Less grammar produced an invalid accessor fact.');
 }
 
 function referenceWithBracketLookups(base: ValueNode, raw: string, accessors: readonly unknown[]): ValueNode {
@@ -463,19 +415,22 @@ function referenceWithTails(base: ValueNode | MixinCall, baseRaw: string, tails:
   const steps: ReferenceStep[] = [];
   let raw = baseRaw;
   for (const child of tails) {
-    if (typeof child !== 'object' || child === null || !('step' in child) || !('src' in child)) {
-      throw new TypeError('Less grammar produced an invalid reference-tail fact.');
-    }
     const tail = requireReferenceTailFact(child);
     raw += tail.src;
+    if (tail.member !== undefined) {
+      steps.push(lookupStep('member', tail.member));
+    }
     steps.push(tail.step);
   }
   return reference(base, steps, raw);
 }
 
+/** `@name` with the lookups and calls glued to it. */
+const variableChain = (name: string, tails: readonly unknown[], span: SourceSpan): Reference =>
+  withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, tails), span);
+
 function isMixinInteriorItem(value: unknown): value is MixinInteriorItem {
-  return typeof value === 'object' && value !== null && 'kind' in value
-    && (value.kind === 'binding' || value.kind === 'anonymous-rest' || value.kind === 'positional');
+  return has(value, 'kind');
 }
 
 function isMixinInteriorCaptures(captures: readonly FieldCapture[]): captures is readonly MixinInteriorCapture[] {
@@ -547,29 +502,19 @@ function mixinListSeparatorLayout(
 }
 
 function isReferenceTailFact(value: unknown): value is ReferenceTailFact {
-  return typeof value === 'object' && value !== null
-    && 'step' in value && typeof value.step === 'object' && value.step !== null
-    && 'src' in value && typeof value.src === 'string';
+  return has(value, 'step');
 }
 
 function requireReferenceTailFact(value: unknown): ReferenceTailFact {
-  if (!isReferenceTailFact(value)) {
-    throw new TypeError('Less grammar produced an invalid reference-tail fact.');
-  }
-  return value;
+  return isReferenceTailFact(value) ? value : lost('Less grammar produced an invalid reference-tail fact.');
 }
 
 function isMixinReferenceBaseFact(value: unknown): value is MixinReferenceBaseFact {
-  return typeof value === 'object' && value !== null
-    && 'call' in value && isMixinCall(value.call)
-    && 'raw' in value && typeof value.raw === 'string';
+  return has(value, 'call');
 }
 
 function requireMixinReferenceBaseFact(value: unknown): MixinReferenceBaseFact {
-  if (!isMixinReferenceBaseFact(value)) {
-    throw new TypeError('Less grammar produced an invalid mixin-reference base fact.');
-  }
-  return value;
+  return isMixinReferenceBaseFact(value) ? value : lost('Less grammar produced an invalid mixin-reference base fact.');
 }
 
 function interpolationFactFromChildren(children: readonly unknown[], _fields: unknown, span: SourceSpan): InterpolationFact {
@@ -648,10 +593,7 @@ function enclosedInterpolationFromChildren(children: readonly unknown[]): Interp
     }
     if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote: true });
-    } else if (typeof child === 'object' && child !== null && 'type' in child && child.type === 'Interpolation') {
-      if (!isValueNode(child) || child.type !== 'Interpolation') {
-        throw new TypeError('Less general-enclosed grammar produced a non-interpolation child.');
-      }
+    } else if (isInterpolation(child)) {
       for (const part of child.parts) {
         if ('lit' in part) {
           appendEnclosedLiteral(parts, part.lit);
@@ -676,16 +618,11 @@ function enclosedInterpolationFromChildren(children: readonly unknown[]): Interp
 }
 
 function isInterpolationFact(value: unknown): value is InterpolationFact {
-  return typeof value === 'object' && value !== null
-    && 'ref' in value && isValueNode(value.ref)
-    && 'src' in value && typeof value.src === 'string';
+  return has(value, 'ref');
 }
 
 function requireInterpolationFact(value: unknown): InterpolationFact {
-  if (!isInterpolationFact(value)) {
-    throw new TypeError('Less grammar produced an invalid interpolation fact.');
-  }
-  return value;
+  return isInterpolationFact(value) ? value : lost('Less grammar produced an invalid interpolation fact.');
 }
 
 /** Fold grammar-owned interpolation facts, bare variable references, and literal
@@ -867,7 +804,7 @@ function layoutFromTriviaBoundaries(
 }
 
 function isComplexTailFact(value: unknown): value is ComplexTailFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'complexTail';
+  return factOf(value) === 'complexTail';
 }
 
 /** A selector tail, `optional(combinator) term`: the term is last, after its combinator when one is written. */
@@ -878,18 +815,12 @@ function combinatorTailReducer(children: readonly unknown[]): ComplexTailFact {
 
 /** The selector term the production puts at this child. */
 function requireSelectorTerm(value: unknown): SelectorTerm {
-  if (!isSelectorTerm(value)) {
-    throw new TypeError('Less grammar produced a non-selector child.');
-  }
-  return value;
+  return isSelectorTerm(value) ? value : lost('Less grammar produced a non-selector child.');
 }
 
 /** The selector branch the production puts at this child. */
 function requireSelectorBranch(value: unknown): SelectorBranch {
-  if (!isSelectorBranch(value)) {
-    throw new TypeError('Less grammar produced a non-selector-branch child.');
-  }
-  return value;
+  return isSelectorBranch(value) ? value : lost('Less grammar produced a non-selector-branch child.');
 }
 
 /**
@@ -1054,10 +985,7 @@ function customPartsFromChildren(children: readonly unknown[]): CustomValuePart[
 }
 
 function isValueNode(value: unknown): value is ValueNode {
-  // Dispatch once on the discriminant rather than re-running the object guard
-  // through each `isX` prefix. Type-only arms return true directly (matching
-  // the original union); the four structurally-validated node kinds delegate to
-  // their deep guards, preserving identical acceptance.
+  // The discriminant is the check: only a constructor writes `type`.
   if (typeof value !== 'object' || value === null || !('type' in value)) {
     return false;
   }
@@ -1082,11 +1010,9 @@ function isValueNode(value: unknown): value is ValueNode {
     case 'AnonymousMixin':
     case 'Collection':
     case 'IfValue':
-      return true;
     case 'Quoted':
-      return isQuoted(value);
     case 'Any':
-      return isAny(value);
+      return true;
     default:
       return false;
   }
@@ -1187,15 +1113,17 @@ function lessConditionGuard(arg: ValueSlot): MixinGuard {
  *
  * The lowered `if()` / `boolean()` keeps the call it came from (ledger P36): a
  * document whose built-ins are not ambient (Less modern mode) evaluates that
- * call like any other unimported call instead of the lowering.
+ * call like any other unimported call instead of the lowering. A form called as
+ * a module's member (`@less.if(…)`) keeps `member`, that reference, instead,
+ * `not` / `and` / `or` too.
  */
-function lowerLogicalCall(call: FunctionCall): ValueNode {
+function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): ValueNode {
   const args = call.args;
   const first = args[0]?.value;
   if (first === undefined) {
     return call;
   }
-  const boundaryCondition = (guard: MixinGuard, asCall: FunctionCall | null = null): Expression =>
+  const boundaryCondition = (guard: MixinGuard, asCall: FunctionCall | Reference | null = member): Expression =>
     expression(condition(guard, functionConditionSource(call)), asCall, true);
 
   /* `and`/`or` are n-ary in Less and fold LEFT, so `and(a, b, c)` is
@@ -1207,7 +1135,7 @@ function lowerLogicalCall(call: FunctionCall): ValueNode {
     );
   switch (call.name.toLowerCase()) {
     case 'boolean':
-      return args.length === 1 ? boundaryCondition(lessConditionGuard(first), call) : call;
+      return args.length === 1 ? boundaryCondition(lessConditionGuard(first), member ?? call) : call;
     case 'not':
       return args.length === 1 ? boundaryCondition(guardNot(lessConditionGuard(first), call.name, NO_SPAN, 0)) : call;
     case 'and':
@@ -1221,7 +1149,7 @@ function lowerLogicalCall(call: FunctionCall): ValueNode {
       const guard = lessConditionGuard(first);
       const taken: IfValueBranch = { guard, value: args[1]!.value };
       const otherwise = args[2]?.value;
-      return ifValue(otherwise === undefined ? [taken] : [taken, { guard: null, value: otherwise }], call);
+      return ifValue(otherwise === undefined ? [taken] : [taken, { guard: null, value: otherwise }], member ?? call);
     }
     default:
       return call;
@@ -1238,7 +1166,7 @@ function lowerLogicalCall(call: FunctionCall): ValueNode {
  * valid here"); it stays an ordinary call statement rather than being forced
  * into a shape it does not have.
  */
-function lowerLogicalCallStatement(call: FunctionCall): FunctionCall | If {
+function lowerLogicalCallStatement(call: FunctionCall, asCall: FunctionCall | Reference = call): FunctionCall | If {
   const args = call.args;
   const first = args[0]?.value;
   if (call.name.toLowerCase() !== 'if' || first === undefined || args.length < 2 || args.length > 3) {
@@ -1252,7 +1180,7 @@ function lowerLogicalCallStatement(call: FunctionCall): FunctionCall | If {
   const otherwise = arms[1];
   return ifNode(
     otherwise === undefined ? [taken] : [taken, { guard: null, rules: otherwise.rules }],
-    call
+    asCall
   );
 }
 
@@ -1314,32 +1242,20 @@ function requireValueSlot(value: unknown): ValueSlot {
 }
 
 function requireValueNode(value: unknown): ValueNode {
-  if (!isValueNode(value)) {
-    throw new TypeError('Less grammar produced a non-value child.');
-  }
-  return value;
+  return isValueNode(value) ? value : lost('Less grammar produced a non-value child.');
 }
 
 function requireMixinCallArgumentValue(value: unknown): MixinCallArgument['value'] {
-  if (!isLessValueSlotValue(value) && !isMixinCall(value)) {
-    throw new TypeError('Less grammar produced an invalid mixin-call argument.');
-  }
-  return value;
+  return isLessValueSlotValue(value) || isMixinCall(value) ? value : lost('Less grammar produced an invalid mixin-call argument.');
 }
 
 /** The declaration a declaration item's production puts first. */
 function requireDeclaration(value: unknown): Declaration {
-  if (!isDeclaration(value)) {
-    throw new TypeError('Less declaration item lost its declaration.');
-  }
-  return value;
+  return isDeclaration(value) ? value : lost('Less declaration item lost its declaration.');
 }
 
 function requireSelectorList(value: unknown): SelectorList {
-  if (!isSelectorList(value)) {
-    throw new TypeError('Less grammar produced a non-selector child.');
-  }
-  return value;
+  return isSelectorList(value) ? value : lost('Less grammar produced a non-selector child.');
 }
 
 const selectorBranchesFrom = (children: readonly unknown[]): SelectorBranch[] =>
@@ -1451,42 +1367,26 @@ function staticNonSelectorPseudoFrom(head: string, arg: string | null): SimpleSe
     : simpleSelector(`${head}(${arg})`);
 }
 
-function isMixinCall(value: unknown): value is MixinCall {
-  // The discriminant is the check: only the constructor writes this `type` (see `isStatement`).
-  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'MixinCall';
-}
-
 /** A statement call `@name…(…);`: a variable's lookup/call chain ending in a call. */
 function isReferenceCall(value: unknown): value is Reference {
-  return typeof value === 'object' && value !== null && 'type' in value
-    && value.type === 'Reference' && 'base' in value && isVarRef(value.base)
-    && 'steps' in value && Array.isArray(value.steps)
-    && value.steps.length > 0 && value.steps[value.steps.length - 1]?.type === 'Call';
-}
-
-function isParam(value: unknown): value is Param {
-  return typeof value === 'object' && value !== null && !('type' in value)
-    && ('name' in value || 'pattern' in value || 'rest' in value);
+  return isReference(value) && isVarRef(value.base) && value.steps.at(-1)?.type === 'Call';
 }
 
 function isExtendTargetListFact(value: unknown): value is ExtendTargetListFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'extendTarget';
+  return factOf(value) === 'extendTarget';
 }
 
 function isExtendTargetsFact(value: unknown): value is ExtendTargetsFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'extendTargets';
+  return factOf(value) === 'extendTargets';
 }
 
 /** The `:extend(…)` targets the production puts at this child. */
 function requireExtendTargetsFact(value: unknown): ExtendTargetsFact {
-  if (!isExtendTargetsFact(value)) {
-    throw new TypeError('Less extend reduction lost its targets.');
-  }
-  return value;
+  return isExtendTargetsFact(value) ? value : lost('Less extend reduction lost its targets.');
 }
 
 function isBodyExtendFact(value: unknown): value is BodyExtendFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'bodyExtend';
+  return factOf(value) === 'bodyExtend';
 }
 
 /** The shared empty extension list: a selector or body without an extend allocates nothing. */
@@ -1560,15 +1460,12 @@ function rulesetExtensions(selector: readonly ExtendInstruction[], body: readonl
 }
 
 function isSelectorBranchFact(value: unknown): value is SelectorBranchFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'selectorBranch';
+  return factOf(value) === 'selectorBranch';
 }
 
 /** The selector branch, with its extends, the production puts at this child. */
 function requireSelectorBranchFact(value: unknown): SelectorBranchFact {
-  if (!isSelectorBranchFact(value)) {
-    throw new TypeError('Less selector list lost its selector branch.');
-  }
-  return value;
+  return isSelectorBranchFact(value) ? value : lost('Less selector list lost its selector branch.');
 }
 
 /**
@@ -1588,70 +1485,46 @@ function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | u
 }
 
 function isSelectorListWithExtendsFact(value: unknown): value is SelectorListWithExtendsFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'selectorListWithExtends';
+  return factOf(value) === 'selectorListWithExtends';
 }
 
 function requireSelectorListWithExtendsFact(value: unknown): SelectorListWithExtendsFact {
-  if (!isSelectorListWithExtendsFact(value)) {
-    throw new TypeError('Less grammar produced a ruleset selector without selector facts.');
-  }
-  return value;
+  return isSelectorListWithExtendsFact(value) ? value : lost('Less grammar produced a ruleset selector without selector facts.');
 }
 
 /** What a mixin statement's `)` continues into: a definition body or a call's end. */
 function isMixinStatementFact(value: unknown): value is MixinStatementFact {
-  return typeof value === 'object' && value !== null && 'fact' in value
-    && (value.fact === 'mixinDefinition' || value.fact === 'mixinCall');
+  const fact = factOf(value);
+  return fact === 'mixinDefinition' || fact === 'mixinCall';
 }
 
 function isMixinInteriorFact(value: unknown): value is MixinInteriorFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'mixinInterior';
+  return factOf(value) === 'mixinInterior';
 }
 
 function requireMixinInteriorFact(value: unknown): MixinInteriorFact {
-  if (!isMixinInteriorFact(value)) {
-    throw new TypeError('Less mixin statement lost its parenthesized interior.');
-  }
-  return value;
+  return isMixinInteriorFact(value) ? value : lost('Less mixin statement lost its parenthesized interior.');
 }
 
 function requireMixinStatementFact(value: unknown): MixinStatementFact {
-  if (!isMixinStatementFact(value)) {
-    throw new TypeError('Less mixin statement lost its continuation.');
-  }
-  return value;
+  return isMixinStatementFact(value) ? value : lost('Less mixin statement lost its continuation.');
 }
 
 function isClassIdTailFact(value: unknown): value is ClassIdTailFact {
-  return typeof value === 'object' && value !== null && 'fact' in value
-    && (value.fact === 'mixinDefinition' || value.fact === 'mixinCall' || value.fact === 'bareMixinCall' || value.fact === 'rulesetTail');
+  const fact = factOf(value);
+  return fact === 'mixinDefinition' || fact === 'mixinCall' || fact === 'bareMixinCall' || fact === 'rulesetTail';
 }
 
 function requireClassIdTailFact(value: unknown): ClassIdTailFact {
-  if (!isClassIdTailFact(value)) {
-    throw new TypeError('Less class/id statement lost its continuation.');
-  }
-  return value;
+  return isClassIdTailFact(value) ? value : lost('Less class/id statement lost its continuation.');
 }
 
 function isMixinPathTail(value: unknown): value is MixinPathSegmentFact {
-  return typeof value === 'object' && value !== null && 'combinator' in value
-    && (value.combinator === ' ' || value.combinator === '>') && 'selector' in value && typeof value.selector === 'string';
+  return has(value, 'selector');
 }
 
 function isMixinArgumentsFact(value: unknown): value is MixinArgumentsFact {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'mixinArguments';
-}
-
-function isLessEachCallback(value: unknown): value is LessEachCallback {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'eachCallback';
-}
-
-function requireLessEachCallback(value: unknown): LessEachCallback {
-  if (!isLessEachCallback(value)) {
-    throw new TypeError('Less each() reduction produced an invalid callback.');
-  }
-  return value;
+  return factOf(value) === 'mixinArguments';
 }
 
 /** A call's arguments: its `MixinArguments` child's, or none when the parentheses are empty. */
@@ -1854,20 +1727,15 @@ function lessGuardTruth(value: ValueSlot): MixinGuard {
 }
 
 function isMixinGuard(value: unknown): value is MixinGuard {
-  return typeof value === 'object' && value !== null && 'g' in value
-    && (value.g === 'cmp' || value.g === 'match' || value.g === 'and' || value.g === 'or' || value.g === 'not'
-      || value.g === 'truth' || value.g === 'call' || value.g === 'default');
+  return has(value, 'g');
 }
 
 function isDefaultGuardCall(value: FunctionCall): boolean {
-  return value.type === 'FunctionCall' && value.name === 'default' && value.args.length === 0;
+  return value.name === 'default' && value.args.length === 0;
 }
 
 function isFunctionConditionFact(value: unknown): value is FunctionConditionFact {
-  return typeof value === 'object' && value !== null && 'guard' in value && 'src' in value
-    && typeof value.src === 'string' && isMixinGuard(value.guard)
-    && 'grouped' in value && typeof value.grouped === 'boolean'
-    && 'hasComparison' in value && typeof value.hasComparison === 'boolean';
+  return has(value, 'grouped');
 }
 
 function guardOperatorText(value: unknown): string | null {
@@ -1915,7 +1783,7 @@ interface LessGuardOperand {
 }
 
 function isLessGuardOperand(value: unknown): value is LessGuardOperand {
-  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'less-guard-operand';
+  return has(value, 'kind') && value.kind === 'less-guard-operand';
 }
 
 /** A bare operand read as a condition: `default()`, a guard call, or its truth. */
@@ -1933,10 +1801,7 @@ function requireGuardTerm(value: unknown, state: unknown): MixinGuard {
   if (isLessGuardOperand(value)) {
     return value.guard ?? bareOperandGuard(lessMathInValue(value.run, state));
   }
-  if (isMixinGuard(value)) {
-    return value;
-  }
-  throw new TypeError('Less grammar produced a guard term without a guard.');
+  return isMixinGuard(value) ? value : lost('Less grammar produced a guard term without a guard.');
 }
 
 /**
@@ -2039,10 +1904,7 @@ function mixinGuardTermFrom(
 
 /** One `MathSum` reduction, at the child the production puts it: an operand, or an unfolded run. */
 function requireMathOperand(value: unknown): ValueNode | LessMathRun {
-  if (isValueNode(value) || isLessMathRun(value)) {
-    return value;
-  }
-  throw new TypeError('Less math production lost its operand.');
+  return isMathOperand(value) ? value : lost('Less math production lost its operand.');
 }
 
 /**
@@ -2314,7 +2176,7 @@ interface LessParenLogical {
 }
 
 function isLessParenLogical(value: unknown): value is LessParenLogical {
-  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'less-paren-logical';
+  return has(value, 'kind') && value.kind === 'less-paren-logical';
 }
 
 /** `ParenConditionAnd` / `ParenConditionOr`'s reduction: which keyword, and its spelling. */
@@ -2509,7 +2371,7 @@ function isStatement(value: unknown): value is Statement {
 }
 
 function isFunctionCall(value: unknown): value is FunctionCall {
-  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'FunctionCall';
+  return isNodeType(value, 'FunctionCall');
 }
 
 /**
@@ -2548,7 +2410,7 @@ interface LessMathRun {
 }
 
 function isLessMathRun(value: unknown): value is LessMathRun {
-  return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'less-math-run';
+  return has(value, 'kind') && value.kind === 'less-math-run';
 }
 
 /** `MathSum`'s reduction: its only operand, or the unfolded run. */
@@ -2757,10 +2619,7 @@ function isArithmetic(node: ValueNode): node is Operation {
 }
 
 function requireMathGroupValue(node: Block): ValueNode {
-  if (!isValueNode(node.value)) {
-    throw new TypeError('Less math group lost its operation.');
-  }
-  return node.value;
+  return isValueNode(node.value) ? node.value : lost('Less math group lost its operation.');
 }
 
 export {
@@ -2813,20 +2672,15 @@ export {
   isFunctionCall,
   isFunctionConditionFact,
   isAdjacentComponentBoundary,
-  isInterp,
   isInterpolationAccessorFact,
   isInterpolationFact,
   isLessCallArg,
   enclosedFrom,
-  isMixinCall,
   isMixinGuard,
   isMixinInteriorItem,
   isMixinPathTail,
   isMixinReferenceBaseFact,
-  isParam,
   isPropRef,
-  isQuoted,
-  isReference,
   isReferenceCall,
   isReferenceTailFact,
   isSelectorBranchFact,
@@ -2840,6 +2694,10 @@ export {
   isLessValueSlotValue,
   isVarDeclaration,
   isVarIndirect,
+  has,
+  lost,
+  variableChain,
+  variableNameAfterAt,
   isVarRef,
   keywordOrValue,
   layoutFromTriviaBoundaries,
@@ -2880,7 +2738,6 @@ export {
   requireReferenceTailFact,
   requireSelectorList,
   requireClassIdTailFact,
-  requireLessEachCallback,
   requireMixinInteriorFact,
   requireMixinStatementFact,
   readBody,
@@ -2926,7 +2783,6 @@ export type {
   InterpolationAccessorFact,
   InterpolationFact,
   LessCallArg,
-  LessEachCallback,
   MixinCallArgument,
   MixinCallFact,
   MixinDefinitionFact,

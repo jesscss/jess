@@ -483,11 +483,13 @@ export type BlockDelimiter = 'paren' | 'square' | 'curly';
  * parses (a later `@use` decides it), so the lowered node keeps the call it was
  * built from, carrying its document's function scope. Where that scope is
  * closed the evaluator evaluates this call instead of the lowered form, as an
- * ordinary call with no ambient built-ins. `null` for every node no dialect
- * lowered from a call.
+ * ordinary call with no ambient built-ins. A form called as a module's member
+ * (Less `@less.if(…)`) keeps that `Reference` instead: the lowering stands where
+ * its head names a module that declares the form, and the reference is read as
+ * written anywhere else. `null` for every node no dialect lowered from a call.
  */
 export interface AuthoredCallSlot {
-  readonly _asCall: FunctionCall | null;
+  readonly _asCall: FunctionCall | Reference | null;
 }
 
 export interface Expression extends SpanSlots, AuthoredCallSlot {
@@ -1828,10 +1830,10 @@ export const forNode = (
   iterable: ValueSlot | MixinCall,
   rules: Statement[],
   binding: ForBinding,
-  asCall: FunctionCall | null = null,
+  asCall: FunctionCall | Reference | null = null,
   extendInstructions?: readonly ExtendInstruction[]
 ): For => (new ForNode(iterable, rules, binding, extendInstructions !== undefined && extendInstructions.length > 0 ? [...extendInstructions] : undefined, asCall, NO_SPAN, NO_SPAN));
-export const ifNode = (branches: readonly [IfBranch, ...IfBranch[]], asCall: FunctionCall | null = null): If =>
+export const ifNode = (branches: readonly [IfBranch, ...IfBranch[]], asCall: FunctionCall | Reference | null = null): If =>
   (new IfNode(branches, asCall));
 export const whileNode = (guard: GuardNode, rules: Statement[]): While => (new WhileNode(guard, rules));
 export const range = (
@@ -2133,10 +2135,10 @@ export const block = (value: ValueSlot, delimiter: Block['delimiter'] = 'paren',
 export const branch = (condition: ValueSlot, value: ValueSlot): Branch => (new BranchNode(condition, value));
 
 /** The `$( … )` computation boundary — see {@link Expression}. */
-export const expression = (value: ValueSlot, asCall: FunctionCall | null = null, callArgument = false): Expression =>
+export const expression = (value: ValueSlot, asCall: FunctionCall | Reference | null = null, callArgument = false): Expression =>
   (new ExpressionNode(value, NO_SPAN, NO_SPAN, asCall, callArgument));
 export const condition = (guard: GuardNode, src: string): Condition => (new ConditionNode(guard, src, NO_SPAN, NO_SPAN));
-export const ifValue = (branches: readonly [IfValueBranch, ...IfValueBranch[]], asCall: FunctionCall | null = null, trailingSemicolon = false, name = 'if'): IfValue =>
+export const ifValue = (branches: readonly [IfValueBranch, ...IfValueBranch[]], asCall: FunctionCall | Reference | null = null, trailingSemicolon = false, name = 'if'): IfValue =>
   (new IfValueNode(branches, asCall, trailingSemicolon, name));
 export const variableDeclaration = (
   name: string,

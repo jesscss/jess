@@ -231,13 +231,13 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleReferenceCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, stepMissed, type StepMiss } from './namespace-member.js';
+import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from './exclusion.js';
 import { isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
-import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
+import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleForm, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
 import { evalGuard, guardUsesDefault, hasCssTest, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
@@ -1686,7 +1686,7 @@ function bindModuleNamespace(
   const binding = bindModuleValue(frame, namespace, values, e);
   if (!isValueSlotArray(binding)) {
     (e.s.moduleReferenceValues ??= new Map()).set(binding, null);
-    recordNamespace(e.s, binding, node);
+    recordNamespace(e.s, binding, node, module);
   }
 }
 
@@ -4467,7 +4467,7 @@ interface EvalSession extends BindingOrderState {
   moduleReferenceValues: Map<object, string | null> | undefined;
 
   /** Each module namespace binding (`@use … as ns`, `@-compose … as ns`) → the import that bound it. */
-  namespaceImports: WeakMap<object, object> | undefined;
+  namespaceImports: WeakMap<object, NamespaceImport> | undefined;
 
   /** The last lookup step that read nothing, for its error (`stepMissed`). */
   missedStep: StepMiss | undefined;
@@ -5368,9 +5368,9 @@ function evalTyped(
     case 'Condition':
       return mapMaybe(withUnitErrors(node, e, () => evalGuard(node.guard, guardDeps(frame, e))), makeBool);
     case 'IfValue': {
-      const unlowered = unloweredCall(node);
+      const unlowered = unloweredCall(node, frame, e);
       if (unlowered !== null) {
-        return mapMaybe(evalCall(unlowered, frame, e, true), v => force(v));
+        return unlowered.type === 'Reference' ? evalTyped(unlowered, frame, e, projectMixinValues, argument) : mapMaybe(evalCall(unlowered, frame, e, true), v => force(v));
       }
 
       /* The taken arm is consumed TYPED — `if(@c, 1px, 2px) * 2` operates on the
@@ -5394,9 +5394,9 @@ function evalTyped(
        * the parser typed it — `$(#fff)` is a colour, `$("a")` a string — the same
        * frame `evalValue` opens, without folding the value to bytes first.
        */
-      const unlowered = unloweredCall(node);
+      const unlowered = unloweredCall(node, frame, e);
       if (unlowered !== null) {
-        return mapMaybe(evalCall(unlowered, frame, e, true), v => force(v));
+        return unlowered.type === 'Reference' ? evalTyped(unlowered, frame, e, projectMixinValues, argument) : mapMaybe(evalCall(unlowered, frame, e, true), v => force(v));
       }
       if (!e.ev) {
         return mapMaybe(evalValue(node, frame, e), v => force(v));
@@ -6207,9 +6207,9 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       });
     }
     case 'Expression': {
-      const unlowered = unloweredCall(node);
+      const unlowered = unloweredCall(node, frame, e);
       if (unlowered !== null) {
-        return evalCall(unlowered, frame, e, false);
+        return evalValue(unlowered, frame, e);
       }
 
       /*
@@ -6397,9 +6397,9 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
     case 'FunctionCall':
       return e.ev?.sassOperands === true ? mapMaybe(evalCall(node, frame, e, false), value => writtenResult(value, node, e.s)) : evalCall(node, frame, e, false);
     case 'IfValue': {
-      const unlowered = unloweredCall(node);
+      const unlowered = unloweredCall(node, frame, e);
       if (unlowered !== null) {
-        return evalCall(unlowered, frame, e, false);
+        return evalValue(unlowered, frame, e);
       }
 
       /* An unmatched Less `if(@c, a)` is empty bytes, exactly what an absent
@@ -7794,7 +7794,7 @@ function moduleReferenceCall(
   node: Reference,
   frame: Frame | null,
   e: Lane
-): { name: string; call: ReferenceCall; fn: Fn } | undefined {
+): ModuleMemberCall | undefined {
   const moduleValues = e.s.moduleReferenceValues;
   if (moduleValues === undefined || isValueSlotArray(node.base) || node.base.type !== 'Lookup') {
     return undefined;
@@ -7831,14 +7831,11 @@ function moduleReferenceCall(
       return undefined;
     }
     const fn = lookupModuleFunction(frame, importedPath);
-    return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn };
+    return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn, form: undefined };
   }
 
-  if (node.steps.length - stepIndex < 2) {
-    return undefined;
-  }
-  const call = node.steps[node.steps.length - 1]!;
-  if (call.type !== 'Call') {
+  const call = node.steps.at(-1);
+  if (node.steps.length - stepIndex < 2 || call?.type !== 'Call') {
     return undefined;
   }
   for (; stepIndex < node.steps.length - 1; stepIndex++) {
@@ -7848,9 +7845,13 @@ function moduleReferenceCall(
     }
     name += `.${step.name}`;
   }
-  const lowerName = name.toLowerCase();
-  const fn = lookupModuleFunction(frame, lowerName);
-  return fn === undefined ? undefined : { name, call, fn };
+  const fn = lookupModuleFunction(frame, name.toLowerCase());
+
+  /* `@ns.if(…)`: a form is Less's, so only its reference reads one, which names one member of `ns`. */
+  const form = fn === undefined && node.base.kind === 'var' && node.steps.length === 2
+    ? moduleForm(e.s.namespaceImports?.get(resolved.value)?.module, name.slice(name.indexOf('.') + 1).toLowerCase())
+    : undefined;
+  return fn === undefined && form === undefined ? undefined : { name, call, fn, form };
 }
 
 function evalModuleReferenceCall(
@@ -7862,18 +7863,13 @@ function evalModuleReferenceCall(
   if (selected === undefined) {
     return undefined;
   }
-  const args: CallArg<ValueSlot>[] = [];
-  for (const arg of selected.call.args) {
-    if (isMixinCallValue(arg.value)) {
-      throw new TypeError(`Module function "${selected.name}" cannot receive a mixin call argument.`);
-    }
-    args.push(callArg(arg.value, arg.name, arg.spread, arg.sigil));
-  }
+  const call = moduleCallNode(node, selected, e.s);
   if (!e.ev) {
     return literal(node.raw);
   }
-
-  return dispatchCall(moduleReferenceCallNode(node, selected.name, args), frame, deriveLane(e, 'call'), e.ev, selected.fn, 'imported');
+  return selected.fn === undefined
+    ? evalIntrospection(call, frame, e) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
+    : dispatchCall(call, frame, deriveLane(e, 'call'), e.ev, selected.fn, 'imported');
 }
 
 /**
@@ -8065,11 +8061,13 @@ function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePr
  * Less lowers `if()`/`boolean()`/`each()` into structure only in legacy mode;
  * a later `@use` decides that, so the decision is read here, at evaluation.
  * The call returned is evaluated like any other: `evalCall`, which finds no
- * ambient built-in and takes the unknown-call path.
+ * ambient built-in and takes the unknown-call path. A form called as a member
+ * (`@less.if(…)`) stands where its head names a module that declares the form;
+ * any other reference is read as written.
  */
-function unloweredCall(node: AuthoredCallSlot): FunctionCall | null {
+function unloweredCall(node: AuthoredCallSlot, frame: Frame | null, e: Lane): FunctionCall | Reference | null {
   const call = node._asCall;
-  return call !== null && !hasAmbientFunctions(call) ? call : null;
+  return call === null || (call.type === 'Reference' ? moduleReferenceCall(call, frame, e)?.form !== undefined : hasAmbientFunctions(call)) ? null : call;
 }
 
 /** Guard-eval deps sourced from an evaluation context (a value-position condition,
@@ -15128,7 +15126,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
   }
   let ctx: Lane | undefined;
   for (const statement of statements) {
-    if (statement.type !== 'If' || unloweredCall(statement) !== null) {
+    if (statement.type !== 'If' || unloweredCall(statement, frame, e) !== null) {
       continue;
     }
     if (ifReadsInOrder(statement)) {
@@ -15161,7 +15159,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
  */
 function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
-  const unlowered = unloweredCall(node);
+  const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
     return [unlowered];
   }
@@ -18027,8 +18025,9 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
     return resolved === null ? undefined : followingReached(resolved, frame, e, resolveValueBlock);
   }
   if (node.type === 'IfValue') {
-    if (unloweredCall(node) !== null) {
-      return undefined;
+    const unlowered = unloweredCall(node, frame, e);
+    if (unlowered !== null) {
+      return unlowered.type === 'Reference' ? resolveValueBlock(unlowered, frame, e) : undefined;
     }
     const taken = pickIfBranch(node, frame, e);
     return taken === undefined ? undefined : resolveValueBlock(taken, frame, e);
@@ -18089,6 +18088,14 @@ function expandReferenceCall(
   const step = call.steps.at(-1);
   if (step?.type !== 'Call') {
     return;
+  }
+
+  /* `@less.e('…');`: an imported function's call is the statement its ambient call is (ledger P37). */
+  const imported = moduleReferenceCall(call, frame, e);
+  if (imported !== undefined) {
+    return imported.form === undefined
+      ? walkBody([moduleCallNode(call, imported, e.s)], frame, splicePlacement(at, inline, undefined), e)
+      : rejectModuleCall(call, imported, `expected \`${imported.form}\``, e.s);
   }
   const resolved = resolveReferenceResult(call, frame, e, true);
   if (!resolved) {
@@ -18298,7 +18305,9 @@ function resolveForRuleset(
     }
     return null;
   }
-  if (node.type === 'Reference') {
+
+  /* An imported function's call (`@less.range(3)`) is its result, as an ambient call's is. */
+  if (node.type === 'Reference' && moduleReferenceCall(node, frame, e) === undefined) {
     const resolved = resolveReferenceResult(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
       ? null
@@ -18631,7 +18640,7 @@ function bindingValuesForItem<T>(
  */
 function expandFor(node: For, frame: Frame, at: Placement, e: Emit, inline?: NestedLeafBuffer): MaybePromise<void> {
   /* [P36] Not lowered where built-ins are not ambient: evaluate the ordinary call statement, once. */
-  const unlowered = unloweredCall(node);
+  const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
     return walkBody([unlowered], frame, splicePlacement(at, inline, undefined), e);
   }
@@ -21574,7 +21583,13 @@ const STATEMENT_RESULT_POSITIONS: Readonly<Record<Value['type'], readonly [root:
  */
 function evalStatementCall(node: FunctionCall, frame: Frame, e: Emit): MaybePromise<ValueGroup> {
   const position = e.depth === 0 ? 0 : 1; // read now: an async result settles after the walk has moved on
-  return mapMaybe(evalTyped(node, frame, e), (value) => {
+
+  /* A namespaced name is an imported function's, which is in no scope a bare name is looked up in. */
+  const imported = isNamespaceCall(node.name) ? lookupModuleFunction(frame, node.name.toLowerCase()) : undefined;
+  const result = imported && e.ev
+    ? mapMaybe(dispatchCall(node, frame, deriveLane(e, 'call'), e.ev, imported, 'imported'), value => force(value))
+    : evalTyped(node, frame, e);
+  return mapMaybe(result, (value) => {
     const legal = !isValueGroupArray(value) && STATEMENT_RESULT_POSITIONS[value.type][position];
     if (!legal) {
       throw ERR.invalidStatement({

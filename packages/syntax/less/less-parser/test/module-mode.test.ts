@@ -67,3 +67,34 @@ describe('Less module mode (P36)', () => {
     expect(call && hasAmbientFunctions(call)).toBe(true);
   });
 });
+
+/** A special form called as a module's member keeps the reference it was written as; evaluation decides which it is. */
+describe('a special form called as a member', () => {
+  const first = (source: string) => {
+    const rule = parse(source).rules[0];
+    return rule?.type === 'Ruleset' ? rule.rules[0] : rule;
+  };
+
+  it.each([
+    ['@less.each(1 2, { a: b });', 'For'],
+    ['a { @less.each(1 2, #(@v, @k) { a: b }); }', 'For'],
+    ['a { @less.if((true), { a: b }, { c: d }); }', 'If']
+  ])('%s is a %s', (source, type) => {
+    expect(first(source)).toMatchObject({ type, _asCall: { type: 'Reference', base: { name: 'less' } } });
+  });
+
+  it.each([
+    ['@less.if((true), 1, 2)', 'IfValue'],
+    ['@less.boolean(2 > 1)', 'Expression'],
+    ['@other.not(true)', 'Expression']
+  ])('%s is an %s', (call, type) => {
+    expect(first(`a { b: ${call}; }`)).toMatchObject({ type: 'Declaration', value: { type, _asCall: { type: 'Reference' } } });
+  });
+
+  it.each(['@less.if()', '@less.if(1, 2, 3, 4)', '@less.darken(red, 1%)', '@less.if((true), 1, 2)()', '@less[if]', '@less.iffy(1)'])(
+    '%s stays the reference it is',
+    (call) => {
+      expect(first(`a { b: ${call}; }`)).toMatchObject({ type: 'Declaration', value: { type: 'Reference' } });
+    }
+  );
+});

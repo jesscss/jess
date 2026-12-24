@@ -1777,7 +1777,6 @@
       "ValueBlock",
       "CallArgumentValue",
       "EachCallback",
-      "EachFunctionStatement",
       "EnclosedQuoted",
       "EnclosedContent",
       "SelectorEnclosedContent",

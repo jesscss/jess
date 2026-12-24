@@ -121,3 +121,20 @@ export { default as dataUri } from './data-uri.js';
 export { imageSize } from './image-size.js';
 export { imageWidth } from './image-width.js';
 export { imageHeight } from './image-height.js';
+
+/**
+ * The special forms above, by name, each with its spelling: not functions, so
+ * none is registered. The module binder reads this table (`@jesscss/core`
+ * `FORM_TABLE`) to let a namespace call one as its member (`@less.if(…)`, ledger
+ * P36), and the error for any other shape shows the spelling.
+ */
+export const $forms = {
+  if: 'if(condition, value, value)` or `if(condition, { … }, { … });',
+  boolean: 'boolean(condition)',
+  not: 'not(condition)',
+  and: 'and(condition, condition)',
+  or: 'or(condition, condition)',
+  each: 'each(list, { … });',
+  isdefined: 'isdefined(@name)',
+  isruleset: 'isruleset(@name)'
+} as const;
