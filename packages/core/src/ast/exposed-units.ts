@@ -1,7 +1,7 @@
 import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isDimension, knownUnit } from './css-math.js';
-import type { ExposedLane } from './exposed.js';
+import type { ExposedLane, Made } from './exposed.js';
 import type { ExportRuntime } from './exposed-declare.js';
 import { isValueGroupArray, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
 import { makeDimension } from './value-factory.js';
@@ -45,7 +45,8 @@ export function noteRatio(runtime: ExportRuntime, name: string): void {
  * two such units being `eval/expose-unit-conflict`. A `%` export is its ratio's
  * ({@link noteRatio}) (docs/architecture/core/spec/R8-browser-runtime.md).
  */
-export function recordUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, form: EvalValue, node: object, called: string, e: ExposedLane<unknown>): void {
+export function recordUnits(e: ExposedLane<unknown>, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, { node, called }: Pick<Made, 'node' | 'called'>, form: EvalValue): void {
+  const runtime = e.s.exports.runtime!;
   noteUnits(runtime, reads);
   formUnits(runtime, form, undefined, false, (name, unit) => {
     const had = runtime.units.get(name);

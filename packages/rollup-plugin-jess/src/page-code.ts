@@ -30,7 +30,35 @@ export interface PageCode {
  * computed by its own recipe, once a `set()`, while it is not given.
  */
 export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local: Local): PageCode {
-  const use = (name: string): string => local(RUNTIME, name);
+  const writer = new Writer(runtime, readerOf(runtime, colorNames), local);
+  const several: string[][] = [];
+  const derived = Object.entries(runtime.derived).map(([property, recipe]) => {
+    const { reads, named } = readsOf(recipe, runtime);
+    if (reads.length + named.length > 1) {
+      several.push([...reads, ...named]);
+    }
+    return `${JSON.stringify(property)}: [(a, v) => ${writer.css(recipe)}, ${JSON.stringify(reads)}${named.length === 0 ? '' : `, ${JSON.stringify(named)}`}]`;
+  });
+  return { own: writer.own, derived, several, spec: writer.spec() };
+}
+
+/** How a page reads a value from text. */
+interface Reader {
+  readonly hexOnly: boolean;
+
+  /** Whether it reads an `rgb()` or `hsl()`. */
+  readonly calls: boolean;
+
+  /** Whether `set()` takes a colour variable as a hex only. */
+  readonly keyed: boolean;
+
+  /** The runtime's function that reads a value a call takes, and one a condition does. */
+  readonly value: string;
+  readonly condition: string;
+}
+
+/** The least reader the page needs. */
+function readerOf(runtime: ExportRuntimeData, colorNames: boolean): Reader {
   const recipes = [...Object.values(runtime.derived), ...Object.values(runtime.own)];
 
   /* What the page's reader reads: what calls take, and what a variable read as a value is built from; a variable, or text, a recipe's own argument, which only a text reader reads. */
@@ -38,64 +66,79 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
   for (const arg of new Set([...taken, ...recipes.flatMap(operandsIn)].flatMap(arg => typeof arg !== 'string' && 'export' in arg ? ownReads(arg.export, runtime) : []))) {
     taken.push(...pickedFrom(runtime.own[arg]!));
   }
-  const text = taken.some(arg => typeof arg === 'string');
   const read = Object.entries(runtime.defaults).filter(([name]) => taken.some(arg => typeof arg !== 'string' && 'export' in arg && arg.export === name));
 
   /* Names are read when asked for, or when the stylesheet itself writes one the page reads: a colour variable's value, or a recipe's own argument. */
   const names = colorNames || runtime.names;
 
   /*
-   * The reader is the least the page needs: hex only when no recipe holds text
-   * and every variable a recipe reads goes straight to a colour parameter, so it
-   * is one colour, and its compile-time CSS, which the reader also reads, is a
-   * hex, or an `rgb()` or `hsl()`, which the page then takes too. A variable
-   * passed through another function may be a list (`luma(extract(@list, 1))`).
+   * Hex only when no recipe holds text and every variable a recipe reads goes
+   * straight to a colour parameter, so it is one colour, and its compile-time
+   * CSS, which the reader also reads, is a hex, or an `rgb()` or `hsl()`, which
+   * the page then takes too. A variable passed through another function may be a
+   * list (`luma(extract(@list, 1))`).
    */
-  const hexOnly = !names && !text && runtime.direct && taken.length > 0 && read.every(([, css]) => /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([^()]*\))$/i.test(css));
+  const hexOnly = !names && runtime.direct && taken.length > 0 && !taken.some(arg => typeof arg === 'string')
+    && read.every(([, css]) => /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([^()]*\))$/i.test(css));
 
-  /* Whether the stylesheet itself writes a value the page reads as an `rgb()` or `hsl()`, so the page takes one too (as it does a colour name, R8-13). */
+  /* Where the stylesheet itself writes a value the page reads as an `rgb()` or `hsl()`, the page takes one too (as it does a colour name, R8-13). */
   const calls = [...Object.values(runtime.defaults), ...taken, ...recipes.flatMap(operandsIn)].some(css => typeof css === 'string' && /(?:^|[\s,])(?:rgb|hsl)a?\(/i.test(css));
 
   /* The hex check stays the ruling's: off only when asked, or when a colour variable's own value is a name. */
   const keyed = !colorNames && !runtime.ownNames && runtime.colors.length > 0;
   const orCall = calls ? 'OrCall' : '';
-  const condition = `readGiven${orCall}`;
-  const reader = `${hexOnly ? 'readHex' : names ? 'readNamed' : keyed ? 'readUnnamed' : 'readGiven'}${orCall}`;
+  return { hexOnly, calls, keyed, value: `${hexOnly ? 'readHex' : names ? 'readNamed' : keyed ? 'readUnnamed' : 'readGiven'}${orCall}`, condition: `readGiven${orCall}` };
+}
 
-  let reads = false;
-  const own: string[] = [];
-  const owned = new Map<string, string>();
+/** Writes recipes ({@link pageCode}), and keeps the functions they share. */
+class Writer {
+  readonly own: string[] = [];
+  private readonly owned = new Map<string, string>();
+  private reads = false;
+
+  constructor(private readonly runtime: ExportRuntimeData, private readonly reader: Reader, private readonly local: Local) {}
+
+  private readonly use = (name: string): string => this.local(RUNTIME, name);
+
+  spec(): string {
+    const { runtime, reader, reads } = this;
+    const hex = reader.keyed && reads ? `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}` : '';
+    return `${hex}${reads ? `, read: ${this.use(reader.value)}` : ''}`;
+  }
 
   /** The module's function for a variable built from others, its value or its text. */
-  const ownOf = (name: string, write: (recipe: ExportRecipe | ExportColor) => string, kind: 'value' | 'text' | 'content'): string | undefined => {
-    const recipe = Object.hasOwn(runtime.own, name) ? runtime.own[name] : undefined;
+  private readonly ownOf = (name: string, write: (recipe: ExportRecipe | ExportColor) => string, kind: 'value' | 'text' | 'content'): string | undefined => {
+    const recipe = Object.hasOwn(this.runtime.own, name) ? this.runtime.own[name] : undefined;
     if (recipe === undefined) {
       return undefined;
     }
     const key = `${kind} ${name}`;
-    let id = owned.get(key);
+    let id = this.owned.get(key);
     if (id === undefined) {
-      id = `o${owned.size}`;
-      owned.set(key, id);
+      id = `o${this.owned.size}`;
+      this.owned.set(key, id);
 
       /* One a function computes is computed once a `set()`, however it is read. */
-      own.push(`const ${id} = (a, v) => ${kind !== 'value' && 'fn' in recipe ? `${use(kind === 'text' ? 'emitValue' : 'content')}(${valueOf(name)})` : write(recipe)};`);
+      this.own.push(`const ${id} = (a, v) => ${kind !== 'value' && 'fn' in recipe ? `${this.use(kind === 'text' ? 'emitValue' : 'content')}(${this.valueOf(name)})` : write(recipe)};`);
     }
     return id;
   };
 
-  const member = (name: string): string => /^[a-z_$][\w$]*$/i.test(name) ? `a.${name}` : `a[${JSON.stringify(name)}]`;
-  const textOf = (name: string): string => {
-    const id = ownOf(name, css, 'text');
-    return id === undefined ? member(name) : `(${member(name)} ?? ${id}(a, v))`;
+  private readonly member = (name: string): string => /^[a-z_$][\w$]*$/i.test(name) ? `a.${name}` : `a[${JSON.stringify(name)}]`;
+
+  private readonly textOf = (name: string): string => {
+    const id = this.ownOf(name, this.css, 'text');
+    return id === undefined ? this.member(name) : `(${this.member(name)} ?? ${id}(a, v))`;
   };
-  const valueOf = (name: string): string => {
-    const id = ownOf(name, value, 'value');
+
+  private readonly valueOf = (name: string): string => {
+    const id = this.ownOf(name, this.value, 'value');
     return `v(${JSON.stringify(name)}${id === undefined ? '' : `, ${id}`})`;
   };
-  const readOf = (name: string): string => {
-    reads = true;
-    return valueOf(name);
+
+  private readonly readOf = (name: string): string => {
+    this.reads = true;
+    return this.valueOf(name);
   };
 
   /*
@@ -106,73 +149,76 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
    * function whose parameters take any value, on any page. Any other call runs
    * the defined function, which checks its arguments.
    */
-  const bodyOf = (recipe: ExportCall) => hexOnly || recipe.body?.any === true ? recipe.body : undefined;
+  private readonly bodyOf = (recipe: ExportCall) => this.reader.hexOnly || recipe.body?.any === true ? recipe.body : undefined;
 
   /** Whether a call gives one node, whose text is its `bytes`, so a page whose values all are bundles no value writer. */
-  const bytes = (recipe: ExportCall): boolean => bodyOf(recipe)?.bytes === true;
-  const call = (recipe: ExportCall): string => {
-    const body = bodyOf(recipe);
-    const args = recipe.args.map(value).join(', ');
-    return body === undefined ? `${use('call')}(${local(recipe.fn.module, recipe.fn.name)}, [${args}])` : `${local(body.module, body.name)}(${args})`;
+  private readonly bytes = (recipe: ExportCall): boolean => this.bodyOf(recipe)?.bytes === true;
+
+  private readonly call = (recipe: ExportCall): string => {
+    const body = this.bodyOf(recipe);
+    const args = recipe.args.map(this.value).join(', ');
+    return body === undefined ? `${this.use('call')}(${this.local(recipe.fn.module, recipe.fn.name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
   };
-  const color = ({ color, rgb, alpha, format }: ExportColor): string => `${use(format === undefined ? 'color' : 'computedColor')}(${JSON.stringify(color)}, ${JSON.stringify(rgb)}, ${alpha}${format === undefined ? '' : `, ${format}`})`;
-  const literal = (text: string): string => `${use(reader)}(${text})`;
+
+  private readonly color = ({ color, rgb, alpha, format }: ExportColor): string => `${this.use(format === undefined ? 'color' : 'computedColor')}(${JSON.stringify(color)}, ${JSON.stringify(rgb)}, ${alpha}${format === undefined ? '' : `, ${format}`})`;
+
+  private readonly literal = (text: string): string => `${this.use(this.reader.value)}(${text})`;
 
   /** A recipe as the text a property holds. */
-  const css = (recipe: ExportArg): string =>
+  readonly css = (recipe: ExportArg): string =>
     typeof recipe === 'string'
       ? JSON.stringify(recipe)
       : 'export' in recipe
-        ? `${textOf(recipe.export)}.trim()`
+        ? `${this.textOf(recipe.export)}.trim()`
         : 'join' in recipe
-          ? joined(recipe)
+          ? this.joined(recipe)
           : 'if' in recipe
-            ? branches(recipe, css)
+            ? this.branches(recipe, this.css)
             : 'color' in recipe
               ? JSON.stringify(recipe.color)
-              : bytes(recipe) ? `${call(recipe)}.bytes` : `${use('emitValue')}(${value(recipe)})`;
+              : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
 
   /** A recipe as text built from it writes it: a string's content. */
-  const content = (recipe: ExportArg): string => {
+  private readonly content = (recipe: ExportArg): string => {
     if (typeof recipe === 'string') {
       return JSON.stringify(unquoted(recipe));
     }
     if ('export' in recipe) {
-      const text = member(recipe.export);
-      const id = ownOf(recipe.export, content, 'content');
-      return id === undefined ? `${use('unquoted')}(${text})` : `(${text} === undefined ? ${id}(a, v) : ${use('unquoted')}(${text}))`;
+      const text = this.member(recipe.export);
+      const id = this.ownOf(recipe.export, this.content, 'content');
+      return id === undefined ? `${this.use('unquoted')}(${text})` : `(${text} === undefined ? ${id}(a, v) : ${this.use('unquoted')}(${text}))`;
     }
     return 'join' in recipe
-      ? recipe.quote === undefined ? joined(recipe) : `${use('unquoted')}(${joined(recipe)})`
+      ? recipe.quote === undefined ? this.joined(recipe) : `${this.use('unquoted')}(${this.joined(recipe)})`
       : 'if' in recipe
-        ? branches(recipe, content)
-        : 'fn' in recipe && !bytes(recipe) ? `${use('content')}(${call(recipe)})` : css(recipe);
+        ? this.branches(recipe, this.content)
+        : 'fn' in recipe && !this.bytes(recipe) ? `${this.use('content')}(${this.call(recipe)})` : this.css(recipe);
   };
 
   /** Text put together from its parts. */
-  const joined = ({ join, quote }: ExportText): string => {
-    const text = join.map(part => typeof part !== 'string' && 'unquote' in part ? content(part.unquote) : css(part)).join(' + ');
-    return quote === undefined ? `(${text})` : `${use('quotedBytes')}(${text}, ${JSON.stringify(quote)})`;
+  private readonly joined = ({ join, quote }: ExportText): string => {
+    const text = join.map(part => typeof part !== 'string' && 'unquote' in part ? this.content(part.unquote) : this.css(part)).join(' + ');
+    return quote === undefined ? `(${text})` : `${this.use('quotedBytes')}(${text}, ${JSON.stringify(quote)})`;
   };
 
-  const branches = <T extends TestArg>(recipe: { readonly if: ReadonlyArray<readonly [ExportTest | null, T]> }, write: (arg: T) => string): string =>
-    `(${recipe.if.map(([test, arg]) => test === null ? write(arg) : `${decided(test)} ? ${write(arg)} : `).join('')})`;
+  private readonly branches = <T extends TestArg>(recipe: { readonly if: ReadonlyArray<readonly [ExportTest | null, T]> }, write: (arg: T) => string): string =>
+    `(${recipe.if.map(([test, arg]) => test === null ? write(arg) : `${this.decided(test)} ? ${write(arg)} : `).join('')})`;
 
   /** Text as a value: a string, or unquoted text, which is no literal it may spell. */
-  const textValue = ({ join, quote }: ExportText): string =>
-    quote === undefined ? `({ type: 'Any', bytes: ${joined({ join })}, escapedQuote: '', groups: 0 })` : `${use('quotedText')}(${joined({ join })}, ${JSON.stringify(quote)})`;
+  private readonly textValue = ({ join, quote }: ExportText): string =>
+    quote === undefined ? `({ type: 'Any', bytes: ${this.joined({ join })}, escapedQuote: '', groups: 0 })` : `${this.use('quotedText')}(${this.joined({ join })}, ${JSON.stringify(quote)})`;
 
   /** A value a call takes. */
-  const value = (arg: ExportArg): string =>
+  private readonly value = (arg: ExportArg): string =>
     typeof arg === 'string'
-      ? literal(JSON.stringify(arg))
+      ? this.literal(JSON.stringify(arg))
       : 'join' in arg
-        ? textValue(arg)
-        : 'export' in arg ? readOf(arg.export) : 'color' in arg ? color(arg) : 'if' in arg ? branches(arg, value) : call(arg);
+        ? this.textValue(arg)
+        : 'export' in arg ? this.readOf(arg.export) : 'color' in arg ? this.color(arg) : 'if' in arg ? this.branches(arg, this.value) : this.call(arg);
 
   /** A value a condition reads. */
-  const operand = (arg: TestArg): string => {
-    const given = (text: string): string => `${use(condition)}(${text})`;
+  private readonly operand = (arg: TestArg): string => {
+    const given = (text: string): string => `${this.use(this.reader.condition)}(${text})`;
     if (typeof arg === 'string') {
       return given(JSON.stringify(arg));
     }
@@ -180,53 +226,42 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
       return JSON.stringify({ type: 'Any', bytes: arg.text, escapedQuote: '', groups: 0 });
     }
     return 'export' in arg
-      ? Object.hasOwn(runtime.own, arg.export) ? `(${member(arg.export)} === undefined ? ${valueOf(arg.export)} : ${given(member(arg.export))})` : given(member(arg.export))
-      : 'join' in arg ? textValue(arg) : 'if' in arg ? branches(arg, operand) : value(arg);
+      ? Object.hasOwn(this.runtime.own, arg.export) ? `(${this.member(arg.export)} === undefined ? ${this.valueOf(arg.export)} : ${given(this.member(arg.export))})` : given(this.member(arg.export))
+      : 'join' in arg ? this.textValue(arg) : 'if' in arg ? this.branches(arg, this.operand) : this.value(arg);
   };
 
-  const decided = (test: ExportTest): string => {
+  private readonly decided = (test: ExportTest): string => {
     switch (test.g) {
-      case 'and': return `(${decided(test.left)} && ${decided(test.right)})`;
-      case 'or': return `(${decided(test.left)} || ${decided(test.right)})`;
-      case 'not': return `!${decided(test.inner)}`;
+      case 'and': return `(${this.decided(test.left)} && ${this.decided(test.right)})`;
+      case 'or': return `(${this.decided(test.left)} || ${this.decided(test.right)})`;
+      case 'not': return `!${this.decided(test.inner)}`;
       case 'text': {
-        const text = textOf(test.value.export);
+        const text = this.textOf(test.value.export);
         const tests = [isOneOf(`${text}.trim()`, test.in)];
         if (test.color !== undefined) {
           const { names, rgb, alpha } = test.color;
-          tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${use(calls || Object.hasOwn(runtime.own, test.value.export) ? 'isColorOf' : 'isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
+          tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${this.use(this.reader.calls || Object.hasOwn(this.runtime.own, test.value.export) ? 'isColorOf' : 'isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
         }
         return `(${tests.filter(each => each !== '').join(' || ')})`;
       }
-      case 'node': return `${JSON.stringify(test.in)}.includes(((v) => \`\${v.type} \${v.bytes}\`)(${operand(test.value)}))`;
+      case 'node': return `${JSON.stringify(test.in)}.includes(((v) => \`\${v.type} \${v.bytes}\`)(${this.operand(test.value)}))`;
       case 'number': {
         const than = JSON.stringify({ type: 'Dimension', number: test.number, unit: test.unit, bytes: test.bytes });
-        const measure = test.unit === '' ? '' : `, ${use('numericGround')}`;
-        const compare = (value: string): string => test.op === '==' ? `${use('equalNumber')}(${value}, ${than}${measure})` : `${use('compareNumber')}(${JSON.stringify(test.op)}, ${value}, ${than}${measure})`;
-        const value = operand(test.value);
+        const measure = test.unit === '' ? '' : `, ${this.use('numericGround')}`;
+        const compare = (value: string): string => test.op === '==' ? `${this.use('equalNumber')}(${value}, ${than}${measure})` : `${this.use('compareNumber')}(${JSON.stringify(test.op)}, ${value}, ${than}${measure})`;
+        const value = this.operand(test.value);
 
         /* Only what a function computes can be math kept for its units, which no comparison is true of. */
-        return typeof test.value === 'string' || !('fn' in test.value) || bytes(test.value) ? compare(value) : `((v) => !${use('holdsKeptOperation')}(v) && ${compare('v')})(${value})`;
+        return typeof test.value === 'string' || !('fn' in test.value) || this.bytes(test.value) ? compare(value) : `((v) => !${this.use('holdsKeptOperation')}(v) && ${compare('v')})(${value})`;
       }
-      case 'bool': return typeof test.value !== 'string' && 'fn' in test.value ? `(${css(test.value)} === 'true')` : '';
-      case 'is': return `${use('typeIs')}(${operand(test.value)}, ${use(test.type)}${test.unit === undefined ? '' : `, ${JSON.stringify(test.unit)}`})`;
+      case 'bool': return typeof test.value !== 'string' && 'fn' in test.value ? `(${this.css(test.value)} === 'true')` : '';
+      case 'is': return `${this.use('typeIs')}(${this.operand(test.value)}, ${this.use(test.type)}${test.unit === undefined ? '' : `, ${JSON.stringify(test.unit)}`})`;
       case 'cmp':
-      case 'match': return `${use(test.g === 'cmp' ? 'holds' : 'matches')}(${JSON.stringify(test.op)}, ${operand(test.left)}, ${operand(test.right)})`;
-      case 'truth': return `${use('isTruthy')}(${operand(test.value)})`;
-      case 'call': return `${use('typeOf')}(${JSON.stringify(test.name)}, [${test.args.map(operand).join(', ')}])`;
+      case 'match': return `${this.use(test.g === 'cmp' ? 'holds' : 'matches')}(${JSON.stringify(test.op)}, ${this.operand(test.left)}, ${this.operand(test.right)})`;
+      case 'truth': return `${this.use('isTruthy')}(${this.operand(test.value)})`;
+      case 'call': return `${this.use('typeOf')}(${JSON.stringify(test.name)}, [${test.args.map(this.operand).join(', ')}])`;
     }
   };
-
-  const several: string[][] = [];
-  const derived = Object.entries(runtime.derived).map(([property, recipe]) => {
-    const { reads, named } = readsOf(recipe, runtime);
-    if (reads.length + named.length > 1) {
-      several.push([...reads, ...named]);
-    }
-    return `${JSON.stringify(property)}: [(a, v) => ${css(recipe)}, ${JSON.stringify(reads)}${named.length === 0 ? '' : `, ${JSON.stringify(named)}`}]`;
-  });
-  const hex = keyed && reads ? `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}` : '';
-  return { own, derived, several, spec: `${hex}${reads ? `, read: ${use(reader)}` : ''}` };
 }
 
 const isOneOf = (text: string, words: readonly string[]): string =>

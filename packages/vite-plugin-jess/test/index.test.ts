@@ -396,7 +396,7 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('rgb(from var(--x) r g b / .5)');
-      expect(js).not.toContain('createRuntime');
+      expect(js).not.toContain('createVars');
       expect(js).not.toContain('rgb(from');
     });
   });

@@ -215,9 +215,10 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, lone, read, rejectRead, respell, structural, TEXT, unread, written, type ExposedState } from './exposed.js';
+import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinalDefaults, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
+import { cssImportKey, sameModuleConfig } from './import-identity.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -4710,6 +4711,63 @@ const followedLane = (e: Lane): Lane =>
 const evaluatingLane = (e: Lane): Lane =>
   e.writtenFrom === undefined ? e : Object.assign(deriveLane(e.writtenFrom, 'unchecked'), { checks: e.checks });
 
+/** {@link evalTyped} of raw text, the bytes a mixin argument was bound as among it. */
+function typedAny(node: Any, frame: Frame | null, e: Lane, projectMixinValues: boolean, argument: ArgumentMode): ValueGroup {
+  /*
+   * Eager mixin binding stores evaluated bytes in the canonical Any
+   * snapshot, with a scalar's typed value beside it (`snapshotValues`), so
+   * the argument keeps the type it was evaluated to. URL-bearing activations
+   * keep the typed value beside that exact identity for OPEN V15. Other
+   * retained grouping is exposed only by the function/plugin argument
+   * projections, so guards and declarations retain their established
+   * eager-byte semantics.
+   */
+  if (projectMixinValues) {
+    const carried = snapshotOf(node, frame, e, 'value') ?? e.s.compressedBindings?.get(node);
+    if (carried !== undefined) {
+      return carried;
+    }
+  }
+  const snapshot = e.s.snapshotValues?.get(node);
+  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
+    ?? snapshotOf(node, frame, e, 'url')
+    ?? materializeNode(node, e);
+}
+
+/** {@link evalValue} of raw text, as {@link typedAny}. */
+function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
+  /*
+   * [compress] A mixin argument binds as its evaluated bytes, spelled as
+   * written. When the binding kept the typed value beside them, that value
+   * folds by its type, as the same value reaching the declaration directly
+   * does. A splice evaluates with compress off, so it writes the bytes as
+   * written.
+   */
+  if (e.compress === true) {
+    const carried = snapshotOf(node, frame, e, 'value') ?? e.s.compressedBindings?.get(node);
+    if (carried !== undefined) {
+      return carried;
+    }
+  }
+
+  /*
+   * Inside `calc()` an operand is read as it is evaluated: kept math a mixin
+   * argument bound to is its arithmetic there, never a nested `calc()`
+   * (`.m(@v) { w: calc(@v * 2); }` with `.m(1px + 1em)` is
+   * `calc((1px + 1em) * 2)`), as the same math through a variable is. Text
+   * in the groups written around it is that text wherever it is read, as
+   * through a variable: written in its groups (`calc(2 * @t)` with
+   * `.m((e("1px + 2px")))` is `calc(2 * (1px + 2px))`), spliced without
+   * them (ledger J16).
+   */
+  const bound = e.s.snapshotValues?.get(node);
+  if (bound !== undefined && !isValueGroupArray(bound)
+    && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
+    return bound;
+  }
+  return literal(node.src);
+}
+
 /** Where a legacy plugin's function reads a value: the page cannot run it. */
 const UNRUNNABLE = 'as the input of a function the runtime cannot run';
 
@@ -5154,32 +5212,8 @@ function evalTyped(
     case 'Dimension':
     case 'Comment':
       return materializeNode(node, e);
-    case 'Any': {
-      const dependent = e.s.exports.runtime === undefined ? undefined : dependentRead(e, e.s.snapshotValues?.get(node));
-      if (dependent !== undefined) {
-        return dependent;
-      }
-
-      /*
-       * Eager mixin binding stores evaluated bytes in the canonical Any
-       * snapshot, with a scalar's typed value beside it (`snapshotValues`), so
-       * the argument keeps the type it was evaluated to. URL-bearing activations
-       * keep the typed value beside that exact identity for OPEN V15. Other
-       * retained grouping is exposed only by the function/plugin argument
-       * projections, so guards and declarations retain their established
-       * eager-byte semantics.
-       */
-      if (projectMixinValues) {
-        const carried = snapshotOf(node, frame, e, 'value') ?? e.s.compressedBindings?.get(node);
-        if (carried !== undefined) {
-          return carried;
-        }
-      }
-      const snapshot = e.s.snapshotValues?.get(node);
-      return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
-        ?? snapshotOf(node, frame, e, 'url')
-        ?? materializeNode(node, e);
-    }
+    case 'Any':
+      return dependentRead(e, e.s.snapshotValues?.get(node)) ?? typedAny(node, frame, e, projectMixinValues, argument);
     case 'Quoted':
       /*
        * `~'…'` / `~"…"` are Less escaped strings: typed arithmetic must see
@@ -5253,7 +5287,7 @@ function evalTyped(
        * Falling through `evalValue` turns a typed `Keyword('true')` into an
        * untagged computed string before the value evaluator compares it.
        */
-      const resolved = reachReference(node, frame, e);
+      const resolved = resolveReferenceResult(node, frame, e);
       if (resolved === null) {
         return force(unresolvedReference(node, frame, e));
       }
@@ -5549,7 +5583,7 @@ function slotComputation(slot: ValueSlot, frame: Frame | null, e: Lane, referenc
         if (inner.steps[inner.steps.length - 1]?.type === 'Call') {
           return inner;
         }
-        named = resolveReferenceResult(inner, scope, e);
+        named = referenceBinding(inner, scope, e);
         break;
       case 'Expression':
         return slotComputation(inner.value, scope, e.exprBoundary ? e : deriveLane(e, 'boundary'), references, typed) === null ? reference : inner;
@@ -5733,7 +5767,7 @@ const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: Value
   (e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right);
 
 /** An operation over its operands: two known numbers are the operation's, anything else may be CSS's math ({@link operatedOn}). */
-const operated = (node: Operation, left: Value, right: Value, ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
+const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
   (left.type === 'Dimension' && right.type === 'Dimension') || (ev.sassCalculations === true && keeps)
     ? ev.operate(node.operator, left, right, e.modes)
     : slashOperated(node, ...inOneUnit(e, node.operator, left, right, keeps), e, keeps);
@@ -5978,45 +6012,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
     case 'Color':
       return literal(e.compress ? shortestColorFromHex(node.src) : node.src);
 
-    case 'Any': {
-      const dependent = e.s.exports.runtime === undefined ? undefined : dependentRead(e, e.s.snapshotValues?.get(node));
-      if (dependent !== undefined) {
-        return dependent;
-      }
-
-      /*
-       * [compress] A mixin argument binds as its evaluated bytes, spelled as
-       * written. When the binding kept the typed value beside them, that value
-       * folds by its type, as the same value reaching the declaration directly
-       * does. A splice evaluates with compress off, so it writes the bytes as
-       * written.
-       */
-      if (e.compress === true) {
-        const carried = snapshotOf(node, frame, e, 'value') ?? e.s.compressedBindings?.get(node);
-        if (carried !== undefined) {
-          return carried;
-        }
-      }
-
-      {
-        /*
-         * Inside `calc()` an operand is read as it is evaluated: kept math a mixin
-         * argument bound to is its arithmetic there, never a nested `calc()`
-         * (`.m(@v) { w: calc(@v * 2); }` with `.m(1px + 1em)` is
-         * `calc((1px + 1em) * 2)`), as the same math through a variable is. Text
-         * in the groups written around it is that text wherever it is read, as
-         * through a variable: written in its groups (`calc(2 * @t)` with
-         * `.m((e("1px + 2px")))` is `calc(2 * (1px + 2px))`), spliced without
-         * them (ledger J16).
-         */
-        const carried = e.s.snapshotValues?.get(node);
-        if (carried !== undefined && !isValueGroupArray(carried)
-          && ((carried.type === 'Any' && carried.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(carried) !== undefined))) {
-          return carried;
-        }
-      }
-      return literal(node.src);
-    }
+    case 'Any':
+      return dependentRead(e, e.s.snapshotValues?.get(node)) ?? writtenAny(node, frame, e);
     case 'Keyword':
     case 'Comment':
 
@@ -6076,7 +6073,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           const target = e.s.context?.transformUrl(content, true) ?? content;
           return literal(`url(${body.quote}${target}${body.quote})`);
         };
-        return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT, 'url');
+        return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT_URL);
       }
       if (body.type === 'Any') {
         const target = e.s.context?.transformUrl(body.src, false) ?? body.src;
@@ -6105,7 +6102,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         const raw = emitValue(value);
         const target = e.s.context?.transformUrl(raw, false) ?? raw;
         return literal(`url(${target})`);
-      }, TEXT, 'url');
+      }, TEXT_URL);
     }
     case 'Lookup': {
       /*
@@ -6430,8 +6427,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             ?? (e.channels !== undefined && !channelMath(node.operator, values[0]!, values[1]!) ? rejectChannelMath(node.operator) : undefined)
             ?? rememberUnitOwner(operated(
               node,
-              spelledOperand(node.left, mathOperand(values[0]!, node.operator, ev, e), frame, e),
-              spelledOperand(node.right, mathOperand(values[1]!, node.operator, ev, e), frame, e),
+              [spelledOperand(node.left, mathOperand(values[0]!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(values[1]!, node.operator, ev, e), frame, e)],
               ev,
               e,
               keeps
@@ -6439,7 +6435,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         } catch (error) {
           throwUnitArithmetic(error, node, e);
         }
-      }, node.operator, 'math');
+      }, node.operator);
     }
 
     /* An empty list a call or a reference yields in `.scss` and `.jess` writes no CSS value (ledger P51). */
@@ -6649,7 +6645,7 @@ function evalCollection(
  * text. `how` is `TEXT` where a `var()` cannot stand for a ref: in one of those,
  * or beside other pieces.
  */
-function evalInterp(node: Interpolation, frame: Frame | null, e: Lane, finish: (content: EvalValue) => EvalValue = content => content, how: typeof TEXT | undefined = node.parts.length === 1 ? undefined : TEXT, called = 'text'): MaybePromise<EvalValue> {
+function evalInterp(node: Interpolation, frame: Frame | null, e: Lane, finish: (content: EvalValue) => EvalValue = content => content, how: typeof TEXT | typeof TEXT_URL | undefined = node.parts.length === 1 ? undefined : TEXT): MaybePromise<EvalValue> {
   const lone = node.parts.length === 1 ? node.parts[0]! : undefined;
   const ei = lone !== undefined && 'ref' in lone && lone.ref.type === 'Expression'
     ? e
@@ -6706,7 +6702,7 @@ function evalInterp(node: Interpolation, frame: Frame | null, e: Lane, finish: (
       ? NULL
       : quotedFromLead(node.leadQuoting === true ? values[0] : undefined, literal(resolveEmergentInterp(bytes, frame, ei)));
   };
-  return combine(e, node, pieces, values => finish(spliced(values)), how, called);
+  return combine(e, node, pieces, values => finish(spliced(values)), how);
 }
 
 /**
@@ -6793,7 +6789,7 @@ function resolveEmergentInterp(input: string, frame: Frame | null, e: Lane): str
  */
 function unquotedRef(ref: ValueNode, frame: Frame | null, e: Lane, argument: typeof ARG_SPLICE | typeof ARG_SELECTOR = ARG_SPLICE): MaybePromise<EvalValue> {
   return respell(e, ref, evalTyped(ref, frame, e, false, argument), (value): EvalValue =>
-    !isValueGroupArray(value) && value.type === 'Quoted' ? literal(value.value) : value, TEXT, 'text');
+    !isValueGroupArray(value) && value.type === 'Quoted' ? literal(value.value) : value, TEXT);
 }
 
 /** A spliced value's bytes: the declaration's, the authored layout between its items included ({@link ARG_SPLICE}). */
@@ -7169,7 +7165,7 @@ function expandingDeclMap(node: Reference, reached: Pick<ReachedValue, 'value' |
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
   if (base.type === 'Reference') {
-    const resolved = resolveReferenceResult(base, frame, e);
+    const resolved = referenceBinding(base, frame, e);
     return resolved === null
       ? null
       : resolved.call === null
@@ -7446,14 +7442,14 @@ export const evalFormChannel = (slot: ValueSlot, frame: Frame, e: Lane): MaybePr
 /** A form's `result:` over the values its cells hold. */
 export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<ValueGroup> => evalTypedSlot(form.result, form.frame, e);
 
-/** {@link reachReference} for a reader that takes what the reference is bound to, as {@link resolveVarRef} is. */
-function resolveReferenceResult(node: Reference, frame: Frame | null, e: Lane, statementCall = false): ReferenceResult | null {
-  const reached = reachReference(node, frame, e, statementCall);
+/** {@link resolveReferenceResult} for a reader that takes what the reference is bound to, as {@link resolveVarRef} is. */
+function referenceBinding(node: Reference, frame: Frame | null, e: Lane, statementCall = false): ReferenceResult | null {
+  const reached = resolveReferenceResult(node, frame, e, statementCall);
   return reached === null ? null : structuralHit(reached, node.raw, e, node);
 }
 
 /** `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}). */
-function reachReference(
+function resolveReferenceResult(
   node: Reference,
   frame: Frame | null,
   e: Lane,
@@ -7830,7 +7826,7 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): Re
   try {
     /* The alias is read where the binding that holds it was made. */
     const next = inBindingOrder(e.s, from.at, () => alias.type === 'Reference'
-      ? resolveReferenceResult(alias, frame, e)
+      ? referenceBinding(alias, frame, e)
       : resolveVarRef(frame, literalName(alias), alias.scope, e));
     if (!next) {
       return from;
@@ -7913,9 +7909,9 @@ function moduleReferenceCall(
   return fn === undefined ? undefined : { name, call, fn, form: undefined };
 }
 
-/** {@link resolveReferenceResult}, or `null` for a module function's call: it reaches no binding, its value is what it returns. */
+/** {@link referenceBinding}, or `null` for a module function's call: it reaches no binding, its value is what it returns. */
 const resolveUncalled = (node: Reference, frame: Frame | null, e: Lane): ReferenceResult | null =>
-  moduleReferenceCall(node, frame, e) === undefined ? resolveReferenceResult(node, frame, e) : null;
+  moduleReferenceCall(node, frame, e) === undefined ? referenceBinding(node, frame, e) : null;
 
 function evalModuleReferenceCall(
   node: Reference,
@@ -7966,7 +7962,7 @@ function evalReference(node: Reference, frame: Frame | null, e: Lane): MaybeProm
   if (moduleCall !== undefined) {
     return moduleCall;
   }
-  const resolved = reachReference(node, frame, e);
+  const resolved = resolveReferenceResult(node, frame, e);
   if (resolved === null) {
     return unresolvedReference(node, frame, e);
   }
@@ -9417,7 +9413,7 @@ function dispatchCall(
         }
         warnConsumedKept(given, result, node, e);
         return result;
-      }, fn, node.name);
+      }, fn);
     } catch (error) {
       return invalidFunctionCall(node, error, e);
     }
@@ -18158,7 +18154,7 @@ function expandReferenceCall(
       ? walkBody([moduleCallNode(call, imported, e.s)], frame, splicePlacement(at, inline, undefined), e)
       : rejectModuleCall(call, imported, `expected \`${imported.form}\``, e.s);
   }
-  const resolved = resolveReferenceResult(call, frame, e, true);
+  const resolved = referenceBinding(call, frame, e, true);
   if (!resolved) {
     /*
      * [content] `@content` / `$content()` with no block bound to THIS mixin's own
@@ -18568,13 +18564,8 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
    * (a `@plugin` result, a module-provided list). It resolves in place when it is
    * already settled, so the ordinary `each()` never becomes awaitable.
    */
-  return mapMaybe(isMixinReference(base) ? readMixinReference(e, node, base) : evalTypedSlot(base, baseFrame, followedLane(e), true), (v) => {
-    structural(e, v);
-    if (isCollection(v)) {
-      return v;
-    }
-    return { evaluatedItems: groupItems(v) };
-  });
+  return mapMaybe(isMixinReference(base) ? readMixinReference(e, node, base) : evalTypedSlot(base, baseFrame, followedLane(e), true), v =>
+    isCollection(v) ? structural(e, v) : { evaluatedItems: groupItems(structural(e, v)) });
 }
 
 function forRangeItems(node: Range, frame: Frame | null, e: Emit): ForItem[] {
@@ -20256,55 +20247,6 @@ function hoistCharsets(rules: readonly Statement[], frame: Frame, e: Emit, file:
 }
 
 /**
- * Fallback for a document whose import planner was not admitted: emit its direct
- * CSS terminals before ordinary rules and retain only the first identical
- * occurrence. When compile-time imports exist, the planner carries the same rule
- * across their loaded documents without changing lexical Less execution.
- */
-function cssImportKey(node: AtRuleStatement, target: Quoted | Url): string | null {
-  /*
-   * Only a dialect that TYPES its CSS-terminal import prelude participates. A
-   * grammar that flattens the whole prelude to opaque bytes (plain CSS, jess)
-   * keeps its authored statement order, and nothing here re-derives a target
-   * from those bytes.
-   */
-  const prelude = node.prelude!;
-  let tail = '';
-  if (prelude.type === 'Sequence') {
-    for (let index = 1; index < prelude.parts.length; index++) {
-      if (prelude.parts[index]!.type !== 'Any') {
-        return null;
-      }
-    }
-    for (let index = 1; index < prelude.parts.length; index++) {
-      /* The complete preceding pass proves every tail member is `Any`. */
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
-      const part = prelude.parts[index]! as Any;
-      if (index > 1) {
-        tail += ' ';
-      }
-      tail += part.src;
-    }
-  }
-
-  /*
-   * A media/layer tail is NOT what makes an import CSS terminal — only the
-   * parser-owned `AtRuleStatement` classification is. A compile-time import
-   * never reaches this statement node, so re-reading the target suffix here
-   * would duplicate and weaken that grammar decision.
-   */
-  let emittedTarget: string;
-  if (target.type === 'Quoted') {
-    emittedTarget = target.src;
-  } else if (isStaticQuoted(target.value) || target.value.type === 'Any') {
-    emittedTarget = `url(${target.value.src})`;
-  } else {
-    return null;
-  }
-  return `${node.name}\u0000${emittedTarget}\u0000${tail}`;
-}
-
-/**
  * Reserve the output prelude's document-root CSS imports in document order:
  * one chunk per import, the planner's when it carried them, else the root's
  * own, a duplicate reserving none ({@link Emit.hoistedCssImports}). The render
@@ -20678,50 +20620,6 @@ function moduleConfigRejected(node: StyleImport, message: string, name: string, 
     reason: message,
     meta: { reason: message, name }
   });
-}
-
-/**
- * Structural equality that ignores span slots (`_s`/`_e` and other `_`-prefixed
- * provenance), so two textually-identical config blocks authored at different
- * source positions compare equal. Used to tell an idempotent re-`set` from a
- * CONFLICTING reconfiguration (spec R6 Part E §E.4/E-d).
- */
-function structurallyEqualIgnoringSpans(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) {
-    return false;
-  }
-  const aArray = Array.isArray(a);
-  const bArray = Array.isArray(b);
-  if (aArray || bArray) {
-    if (!aArray || !bArray || a.length !== b.length) {
-      return false;
-    }
-    for (let i = 0; i < a.length; i++) {
-      if (!structurallyEqualIgnoringSpans(a[i], b[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-  const aEntries = Object.entries(a).filter(([key]) => !key.startsWith('_'));
-  const bEntries = Object.entries(b).filter(([key]) => !key.startsWith('_'));
-  if (aEntries.length !== bEntries.length) {
-    return false;
-  }
-  const bByKey = new Map(bEntries);
-  return aEntries.every(([key, value]) => bByKey.has(key) && structurallyEqualIgnoringSpans(value, bByKey.get(key)));
-}
-
-/**
- * Two configurations conflict unless they set the same names to the same values;
- * the `with`/`set` spelling is not part of that identity (a `with` that merely
- * restates a recorded `set` is not a reconfiguration).
- */
-function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): boolean {
-  return structurallyEqualIgnoringSpans(a.bindings, b.bindings);
 }
 
 /**

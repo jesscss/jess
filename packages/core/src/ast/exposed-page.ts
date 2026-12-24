@@ -3,7 +3,7 @@ import { hashKey } from '../hash-key.js';
 import { HEX, RGB } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
-import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT, type Choice, type ExposedLane, type Made } from './exposed.js';
+import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type Made } from './exposed.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
 import type { BodyOrigin, Fn, ParamSpec } from './functions/types.js';
 import type { FnOrigin } from './module-values.js';
@@ -181,7 +181,7 @@ export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefine
     ? undefined
     : value.type === 'Any'
       ? { join: [value.bytes] }
-      : value.type === 'Color' && value.src === undefined && (isColorCall(value.bytes) || !value.rgb.every(Number.isInteger)) ? computedColor(value) : undefined;
+      : value.type === 'Color' && value.src === undefined && (isColorCall(value.bytes) || !value.rgb.every(channel => channel === Math.min(255, Math.max(0, Math.round(channel))))) ? computedColor(value) : undefined;
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */
@@ -209,7 +209,7 @@ function recipeOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: 
   if (made.same && how === undefined && typeof parts[0] === 'object') {
     return recipeOf(e, parts[0], where, notes);
   }
-  return (how === undefined || how === TEXT ? undefined : mathOf(e, value, how, parts, where, notes)) ?? textOf(e, value, made, notes) ?? refuse(e, v, where);
+  return mathOf(e, value, made, where, notes) ?? textOf(e, value, made, notes) ?? refuse(e, v, where);
 }
 
 function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made, fn: Fn, notes: Notes): ExportRecipe {
@@ -313,9 +313,9 @@ const MATH: ReadonlyMap<string, ReadonlyArray<readonly [string, PageMath]>> = ne
 ]);
 
 /** Math the page computes, where its own function gives the compile's value of the two operands. */
-function mathOf(e: ExposedLane<unknown>, v: ValueGroup, op: string, parts: readonly EvalValue[], where: string, notes: Notes): ExportRecipe | undefined {
+function mathOf(e: ExposedLane<unknown>, v: ValueGroup, { how, parts }: Made, where: string, notes: Notes): ExportRecipe | undefined {
   const [left, right] = parts.map(part => lone(grouped(part)));
-  const found = left === undefined || right === undefined ? undefined : MATH.get(op)?.find(([, run]) => isRunBy(run, left, right, v));
+  const found = typeof how !== 'string' || left === undefined || right === undefined ? undefined : MATH.get(how)?.find(([, run]) => isRunBy(run, left, right, v));
   if (found === undefined) {
     return undefined;
   }
@@ -353,7 +353,7 @@ const PLACE = new RegExp(`([${UNQUOTED}${WHOLE}])(\\d+)${END}`);
  * The step runs again over a mark in place of each, and what is around the
  * marks is the text the page puts them in.
  */
-function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how, called }: Made, notes: Notes): ExportRecipe | undefined {
+function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how }: Made, notes: Notes): ExportRecipe | undefined {
   if (again === undefined || isValueGroupArray(v) || (v.type !== 'Quoted' && v.type !== 'Any' && v.type !== 'Keyword' && v.type !== 'Url')) {
     return undefined;
   }
@@ -389,8 +389,8 @@ function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how, cal
       text += unquote && !isValueGroupArray(single) && single.type === 'Quoted' ? single.value : emitValue(part);
     }
   }
-  if (text !== (v.type === 'Quoted' && quoted !== undefined ? v.value : emitValue(v)) || (called === 'url' && rewrites(e))) {
-    refuse(e, parts.find(part => depends(x, part)) ?? v, called === 'url' ? REWRITTEN : how === undefined ? IN_LARGER_ARGUMENT : UNFOLLOWED);
+  if (text !== (v.type === 'Quoted' && quoted !== undefined ? v.value : emitValue(v)) || (how === TEXT_URL && rewrites(e))) {
+    refuse(e, parts.find(part => depends(x, part)) ?? v, how === TEXT_URL ? REWRITTEN : how === undefined ? IN_LARGER_ARGUMENT : UNFOLLOWED);
   }
   const [only] = join;
   return quoted !== undefined

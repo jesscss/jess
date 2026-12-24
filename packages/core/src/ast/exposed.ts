@@ -68,8 +68,10 @@ export interface Made {
  */
 export type How = undefined | string | Fn | Read | Choice;
 
-/** Text a page puts together: a string, a `url()`, a template with more than its one value. No CSS value is made so. */
+/** Text a page puts together: a string, a template with more than its one value, and a `url()`. No CSS value is made so. */
 export const TEXT = 'text';
+export const TEXT_URL = 'url';
+const isText = (how: How): boolean => how === TEXT || how === TEXT_URL;
 
 interface Read {
   readonly name: string;
@@ -148,7 +150,7 @@ export const madeFrom = (x: ExposedState<unknown>, v: EvalValue): readonly EvalV
  * for `node`. With nothing exposed it is that and one check. When a part depends on an
  * exposed variable, how the value was made is kept beside it.
  */
-export function combine<F, P extends EvalValue, V extends EvalValue>(e: ExposedLane<F>, node: object, parts: Array<MaybePromise<P>>, make: (parts: P[]) => MaybePromise<V>, how?: Exclude<How, Read | Choice>, called = ''): MaybePromise<V | ValueGroup> {
+export function combine<F, P extends EvalValue, V extends EvalValue>(e: ExposedLane<F>, node: object, parts: Array<MaybePromise<P>>, make: (parts: P[]) => MaybePromise<V>, how?: Exclude<How, Read | Choice>): MaybePromise<V | ValueGroup> {
   const x = e.s.exports;
   if (x.runtime === undefined) {
     return combineAll(parts, make);
@@ -163,14 +165,18 @@ export function combine<F, P extends EvalValue, V extends EvalValue>(e: ExposedL
     const again = (rewrite: Rewrite): MaybePromise<V> => make(known.map(part => typeof part === 'string' ? part : rewrite(part) as P));
     return mapMaybe(made, (value) => {
       const same = Object.is(known[0], value);
-      return (how === TEXT && same) || isMember(x, known, value) ? value : keep(x, value, { how, parts: known, again, node, called, pending: isThenable(made), same });
+      return (isText(how) && same) || isMember(x, known, value) ? value : keep(x, value, { how, parts: known, again, node, called: calledOf(node, how), pending: isThenable(made), same });
     });
   });
 }
 
 /** {@link combine} of one part: the same value spelled another way, a group around it say. */
-export const respell = <F, P extends EvalValue, V extends EvalValue>(e: ExposedLane<F>, node: object, part: MaybePromise<P>, make: (part: P) => MaybePromise<V>, how?: Exclude<How, Read | Choice>, called = ''): MaybePromise<V | ValueGroup> =>
-  e.s.exports.runtime === undefined ? mapMaybe(part, make) : combine(e, node, [part], ([known]) => make(known!), how, called);
+export const respell = <F, P extends EvalValue, V extends EvalValue>(e: ExposedLane<F>, node: object, part: MaybePromise<P>, make: (part: P) => MaybePromise<V>, how?: Exclude<How, Read | Choice>): MaybePromise<V | ValueGroup> =>
+  e.s.exports.runtime === undefined ? mapMaybe(part, make) : combine(e, node, [part], ([known]) => make(known!), how);
+
+/** What a step's generated property is named for: a call's function, text, or math. */
+const calledOf = (node: object, how: How): string =>
+  typeof how === 'string' ? isText(how) ? how : 'math' : 'name' in node && typeof node.name === 'string' ? node.name : '';
 
 /** Whether a function only handed back a value of a map, which holds its own {@link Made}, by a key that depends on nothing exposed. */
 const isMember = (x: ExposedState<unknown>, parts: readonly EvalValue[], value: EvalValue): boolean =>
@@ -352,7 +358,7 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
     const taken = takenOf(e, known, made);
     return taken === undefined ? undefined : css(e, grouped(taken));
   }
-  if (again === undefined || how === TEXT || (isFn(how) && !mayForm(e, how, known, made))) {
+  if (again === undefined || isText(how) || (isFn(how) && !mayForm(e, how, known, made))) {
     return undefined;
   }
   try {
@@ -501,7 +507,7 @@ function record(e: ExposedLane<unknown>, v: EvalValue): void {
   const parts = taken === undefined ? madeFrom(x, v) : [taken];
   parts.forEach(part => record(e, part));
   if (made?.css !== undefined && isFn(how)) {
-    recordUnits(runtime, parts.flatMap(part => readsWritten(x, part)), made.css, made.node, made.called, e);
+    recordUnits(e, parts.flatMap(part => readsWritten(x, part)), made, made.css);
   } else if (how === '+' || how === '-' || how === '%') {
     const [left, right] = parts.map(part => typeof part === 'string' ? undefined : knownUnit(lone(css(e, part))));
     if (left !== right && left !== undefined && right !== undefined) {
