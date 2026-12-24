@@ -1,3 +1,4 @@
+import { unquoted } from '@jesscss/fns/runtime';
 import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, ExportText, TestArg } from './recipe.js';
 
 const RUNTIME = '@jesscss/fns/runtime';
@@ -32,12 +33,12 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
   const use = (name: string): string => local(RUNTIME, name);
   const recipes = [...Object.values(runtime.derived), ...Object.values(runtime.own)];
 
-  /* What the page's reader reads: what calls take, and what a variable read as a value is built from; a variable, or text, a recipe's own argument or a string put together, which only a text reader reads. */
+  /* What the page's reader reads: what calls take, and what a variable read as a value is built from; a variable, or text, a recipe's own argument, which only a text reader reads. */
   const taken = recipes.flatMap(callsIn).flatMap(call => call.args).flatMap(pickedFrom);
   for (const arg of new Set([...taken, ...recipes.flatMap(operandsIn)].flatMap(arg => typeof arg !== 'string' && 'export' in arg ? ownReads(arg.export, runtime) : []))) {
     taken.push(...pickedFrom(runtime.own[arg]!));
   }
-  const text = taken.some(arg => typeof arg === 'string' || ('join' in arg && arg.quote !== undefined));
+  const text = taken.some(arg => typeof arg === 'string');
   const read = Object.entries(runtime.defaults).filter(([name]) => taken.some(arg => typeof arg !== 'string' && 'export' in arg && arg.export === name));
 
   /* Names are read when asked for, or when the stylesheet itself writes one the page reads: a colour variable's value, or a recipe's own argument. */
@@ -53,7 +54,7 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
   const hexOnly = !names && !text && runtime.direct && taken.length > 0 && read.every(([, css]) => /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([^()]*\))$/i.test(css));
 
   /* Whether the stylesheet itself writes a value the page reads as an `rgb()` or `hsl()`, so the page takes one too (as it does a colour name, R8-13). */
-  const calls = [...Object.values(runtime.defaults), ...taken].some(css => typeof css === 'string' && /(?:^|[\s,])(?:rgb|hsl)a?\(/i.test(css));
+  const calls = [...Object.values(runtime.defaults), ...taken, ...recipes.flatMap(operandsIn)].some(css => typeof css === 'string' && /(?:^|[\s,])(?:rgb|hsl)a?\(/i.test(css));
 
   /* The hex check stays the ruling's: off only when asked, or when a colour variable's own value is a name. */
   const keyed = !colorNames && !runtime.ownNames && runtime.colors.length > 0;
@@ -66,7 +67,7 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
   const owned = new Map<string, string>();
 
   /** The module's function for a variable built from others, its value or its text. */
-  const ownOf = (name: string, write: (recipe: ExportRecipe) => string, kind: 'value' | 'text'): string | undefined => {
+  const ownOf = (name: string, write: (recipe: ExportRecipe | ExportColor) => string, kind: 'value' | 'text' | 'content'): string | undefined => {
     const recipe = Object.hasOwn(runtime.own, name) ? runtime.own[name] : undefined;
     if (recipe === undefined) {
       return undefined;
@@ -76,7 +77,9 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
     if (id === undefined) {
       id = `o${owned.size}`;
       owned.set(key, id);
-      own.push(`const ${id} = (a, v) => ${write(recipe)};`);
+
+      /* One a function computes is computed once a `set()`, however it is read. */
+      own.push(`const ${id} = (a, v) => ${kind !== 'value' && 'fn' in recipe ? `${use(kind === 'text' ? 'emitValue' : 'content')}(${valueOf(name)})` : write(recipe)};`);
     }
     return id;
   };
@@ -112,7 +115,7 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
     const args = recipe.args.map(value).join(', ');
     return body === undefined ? `${use('call')}(${local(recipe.fn.module, recipe.fn.name)}, [${args}])` : `${local(body.module, body.name)}(${args})`;
   };
-  const color = (recipe: ExportColor): string => `${use('color')}(${JSON.stringify(recipe.color)}, ${JSON.stringify(recipe.rgb)}, ${recipe.alpha})`;
+  const color = ({ color, rgb, alpha, format }: ExportColor): string => `${use(format === undefined ? 'color' : 'computedColor')}(${JSON.stringify(color)}, ${JSON.stringify(rgb)}, ${alpha}${format === undefined ? '' : `, ${format}`})`;
   const literal = (text: string): string => `${use(reader)}(${text})`;
 
   /** A recipe as the text a property holds. */
@@ -129,9 +132,26 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
               ? JSON.stringify(recipe.color)
               : bytes(recipe) ? `${call(recipe)}.bytes` : `${use('emitValue')}(${value(recipe)})`;
 
+  /** A recipe as text built from it writes it: a string's content. */
+  const content = (recipe: ExportArg): string => {
+    if (typeof recipe === 'string') {
+      return JSON.stringify(unquoted(recipe));
+    }
+    if ('export' in recipe) {
+      const text = member(recipe.export);
+      const id = ownOf(recipe.export, content, 'content');
+      return id === undefined ? `${use('unquoted')}(${text})` : `(${text} === undefined ? ${id}(a, v) : ${use('unquoted')}(${text}))`;
+    }
+    return 'join' in recipe
+      ? recipe.quote === undefined ? joined(recipe) : `${use('unquoted')}(${joined(recipe)})`
+      : 'if' in recipe
+        ? branches(recipe, content)
+        : 'fn' in recipe && !bytes(recipe) ? `${use('content')}(${call(recipe)})` : css(recipe);
+  };
+
   /** Text put together from its parts. */
   const joined = ({ join, quote }: ExportText): string => {
-    const text = join.map(part => typeof part !== 'string' && 'unquote' in part ? `${use('unquoted')}(${css(part.unquote)})` : css(part)).join(' + ');
+    const text = join.map(part => typeof part !== 'string' && 'unquote' in part ? content(part.unquote) : css(part)).join(' + ');
     return quote === undefined ? `(${text})` : `${use('quotedBytes')}(${text}, ${JSON.stringify(quote)})`;
   };
 
@@ -139,15 +159,15 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
     `(${recipe.if.map(([test, arg]) => test === null ? write(arg) : `${decided(test)} ? ${write(arg)} : `).join('')})`;
 
   /** Text as a value: a string, or unquoted text, which is no literal it may spell. */
-  const textValue = (arg: ExportText, read: (text: string) => string): string =>
-    arg.quote === undefined ? `{ type: 'Any', bytes: ${joined(arg)}, escapedQuote: '', groups: 0 }` : read(joined(arg));
+  const textValue = ({ join, quote }: ExportText): string =>
+    quote === undefined ? `({ type: 'Any', bytes: ${joined({ join })}, escapedQuote: '', groups: 0 })` : `${use('quotedText')}(${joined({ join })}, ${JSON.stringify(quote)})`;
 
   /** A value a call takes. */
   const value = (arg: ExportArg): string =>
     typeof arg === 'string'
       ? literal(JSON.stringify(arg))
       : 'join' in arg
-        ? textValue(arg, literal)
+        ? textValue(arg)
         : 'export' in arg ? readOf(arg.export) : 'color' in arg ? color(arg) : 'if' in arg ? branches(arg, value) : call(arg);
 
   /** A value a condition reads. */
@@ -161,7 +181,7 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
     }
     return 'export' in arg
       ? Object.hasOwn(runtime.own, arg.export) ? `(${member(arg.export)} === undefined ? ${valueOf(arg.export)} : ${given(member(arg.export))})` : given(member(arg.export))
-      : 'join' in arg ? textValue(arg, given) : 'if' in arg ? branches(arg, operand) : value(arg);
+      : 'join' in arg ? textValue(arg) : 'if' in arg ? branches(arg, operand) : value(arg);
   };
 
   const decided = (test: ExportTest): string => {
@@ -174,7 +194,7 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
         const tests = [isOneOf(`${text}.trim()`, test.in)];
         if (test.color !== undefined) {
           const { names, rgb, alpha } = test.color;
-          tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${use(calls ? 'isColorOf' : 'isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
+          tests.push(isOneOf(`${text}.trim().toLowerCase()`, names), `${use(calls || Object.hasOwn(runtime.own, test.value.export) ? 'isColorOf' : 'isHexOf')}(${text}, ${JSON.stringify(rgb)}, ${alpha})`);
         }
         return `(${tests.filter(each => each !== '').join(' || ')})`;
       }

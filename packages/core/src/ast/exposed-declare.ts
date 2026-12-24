@@ -7,7 +7,7 @@ import { isColorCall } from './color-call.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import { exclude, release, type Exclusion } from './exclusion.js';
 import { recordValue, rejectRead, structural, type ExposedLane, type ExposedState } from './exposed.js';
-import type { ExportRecipe } from './exposed-page.js';
+import type { ExportColor, ExportRecipe } from './exposed-page.js';
 import { noteRatio } from './exposed-units.js';
 import type { CallValue, Statement, VariableDeclaration, VariableExpose } from './nodes.js';
 import { scopedWrite } from './path-heads.js';
@@ -49,7 +49,7 @@ export interface ExportRuntime {
   readonly written: Set<string>;
 
   /** How the page computes each exposed variable that a recipe reads and that is built from others, by its name. */
-  readonly own: Map<string, ExportRecipe>;
+  readonly own: Map<string, ExportRecipe | ExportColor>;
 
   /** Each generated custom property, by its name, with how the runtime computes it. */
   readonly derived: Map<string, ExportRecipe>;
@@ -96,7 +96,7 @@ export interface ExportRuntimeData {
   readonly derived: Readonly<Record<string, ExportRecipe>>;
 
   /** How each exposed variable a recipe reads that is built from others is computed from them, which it is while it is not set itself. */
-  readonly own: Readonly<Record<string, ExportRecipe>>;
+  readonly own: Readonly<Record<string, ExportRecipe | ExportColor>>;
 
   /** Each export a recipe passes to a parameter checked as a colour. */
   readonly colors: readonly string[];

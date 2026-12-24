@@ -52,7 +52,7 @@ export function recordUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name:
     if (had === undefined) {
       runtime.units.set(name, unit);
       runtime.slots.set(name, called);
-    } else if (had !== unit) {
+    } else if (had !== unit && runtime.slots.has(name)) {
       throw ERR.exposeUnitConflict({ node, ...callSiteLocation(node, e.s), meta: { name, fn: called, unit: unitWord(unit), other: runtime.slots.get(name) ?? 'another function', otherUnit: unitWord(had) } });
     }
   });

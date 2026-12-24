@@ -8,9 +8,9 @@ import { expect, vi } from 'vitest';
 import jess from '../src/index.js';
 
 export type Values = Readonly<Record<string, string>>;
-type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void };
+export type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void };
 
-const isRuntime = (module: unknown): module is Runtime =>
+export const isRuntime = (module: unknown): module is Runtime =>
   typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function' && 'set' in module && typeof module.set === 'function';
 
 export const compiled = async (source: string, language: string): Promise<string> => {
@@ -50,8 +50,16 @@ export const exposing = (values: Values, body: string): string => `@expose ${Obj
 
 /** `css` as the browser resolves it on an element holding `properties`. */
 export function resolved(css: string, properties: Values): string {
-  const next = css.replace(/var\((--[\w-]+), ((?:[^()]|\([^()]*\))*)\)/g, (_match, name: string, fallback: string) => properties[name] ?? fallback);
-  return next === css ? css : resolved(next, properties);
+  const start = css.search(/var\(--[\w-]+, /);
+  if (start < 0) {
+    return css;
+  }
+  const comma = css.indexOf(', ', start);
+  let end = comma;
+  for (let depth = 1; depth > 0; end++) {
+    depth += css[end] === '(' ? 1 : css[end] === ')' ? -1 : 0;
+  }
+  return css.slice(0, start) + resolved(`${properties[css.slice(start + 4, comma)] ?? css.slice(comma + 2, end - 1)}${css.slice(end)}`, properties);
 }
 
 /** An element of a page as `set()` sees one: its inline style, and what it inherits. */

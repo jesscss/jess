@@ -98,6 +98,9 @@ export function spelledColor(src: string, rgb: readonly [number, number, number]
   return c;
 }
 
+/** A colour a computation gave, `bytes` as it is written, for a browser page that bundles no colour writer. */
+export const computedColor = (bytes: string, rgb: readonly [number, number, number], alpha: number, format: number): Color => new ColorValueNode(rgb, alpha, format, bytes);
+
 /**
  * Coerce a named-color `Keyword` VALUE to its `Color` at a POINT OF USE
  * (arithmetic operand, a `Color`-typed function parameter, a color type

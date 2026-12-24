@@ -1,5 +1,6 @@
 import { isThenable, observed } from '@jesscss/awaitable-pipe';
 import { hashKey } from '../hash-key.js';
+import { HEX, RGB } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
 import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT, type Choice, type ExposedLane, type Made } from './exposed.js';
@@ -9,7 +10,7 @@ import type { FnOrigin } from './module-values.js';
 import type { ValueSlot } from './nodes.js';
 import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
 import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
-import { emitValue, isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
+import { emitValue, isValueGroupArray, type Color, type EvalValue, type ValueGroup } from './value-eval.js';
 import { makeQuoted, withFields } from './value-factory.js';
 
 /**
@@ -51,16 +52,21 @@ export interface ExportIf {
  * A colour name a recipe's own argument writes for a parameter checked as a
  * colour (`gray` in `lightness(multiply(@brand, gray))`), read as that colour
  * at compile time, as the compile's binder reads it, so the runtime needs no
- * name table for it: the name as written, and its channels.
+ * name table for it: the name as written, and its channels. Or a colour the
+ * compile computed, in its `format`.
  */
 export interface ExportColor {
   readonly color: string;
   readonly rgb: readonly [number, number, number];
   readonly alpha: number;
+  readonly format?: number;
 }
 
 /** What the exposed variables and the colours a recipe reads ask of the page that runs it. */
 export interface Notes {
+  /** What the page computes, for an error in a part of it that reads nothing. */
+  readonly of: ValueGroup;
+
   /** Each exposed variable whose value holds a colour and reaches a parameter checked as one. */
   readonly colors: Set<string>;
 
@@ -77,7 +83,7 @@ export interface Notes {
   readonly css: Set<EvalValue>;
 }
 
-const newNotes = (): Notes => ({ colors: new Set(), ownNames: false, indirect: false, literalNames: false, css: new Set() });
+const newNotes = (of: ValueGroup): Notes => ({ of, colors: new Set(), ownNames: false, indirect: false, literalNames: false, css: new Set() });
 
 const RUNTIME = '@jesscss/fns/runtime';
 const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes, which the runtime cannot follow';
@@ -87,7 +93,7 @@ const REWRITTEN = 'in an address `rootpath`, `rewriteUrls` or `urlArgs` changes,
 
 /** What the page runs for `v`: as a value a function takes, or, for a property, with the CSS of the branches it picks between. */
 export function pageOf(e: ExposedLane<unknown>, v: ValueGroup, css: boolean): { readonly recipe: ExportRecipe; readonly notes: Notes } {
-  const notes = newNotes();
+  const notes = newNotes(v);
   const made = e.s.exports.made.get(v);
   const how = made?.how;
   return {
@@ -104,11 +110,11 @@ export function pageOf(e: ExposedLane<unknown>, v: ValueGroup, css: boolean): { 
 }
 
 /** The branch a choice always takes, whatever the exposed variables are, or undefined. */
-export function takenOf(e: ExposedLane<unknown>, { how, parts }: Made): EvalValue | undefined {
+export function takenOf(e: ExposedLane<unknown>, v: ValueGroup, { how, parts }: Made): EvalValue | undefined {
   if (!isChoice(how)) {
     return undefined;
   }
-  const arms = testsOf(e, parts, how, newNotes());
+  const arms = testsOf(e, parts, how, newNotes(v));
   return arms[0]?.[0] === null ? parts[how.slots.length + arms[0][1]] : undefined;
 }
 
@@ -143,7 +149,7 @@ function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: Value
   if (!isValueGroupArray(v) && v.type === 'Any') {
     return { text: v.bytes };
   }
-  const arg = literal(v, false, notes);
+  const arg = literal(e, v, false, IN_LARGER_OPERAND, notes);
   if (typeof arg === 'string' && !isColorCall(arg) && arg.replace(/"[^"]*"|'[^']*'/g, '').includes('(')) {
     refuse(e, parts.find(part => depends(e.s.exports, part)) ?? v, `in a comparison with \`${arg}\`, a function the runtime cannot read`);
   }
@@ -151,22 +157,36 @@ function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: Value
 }
 
 /** A value the stylesheet writes, as its text; as its channels, a colour name where a colour is taken (`color`), and a colour its text rounds. */
-function literal(v: ValueGroup, color: boolean, notes: Notes): ExportColor | string {
+function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: string, notes: Notes): ExportArg {
   const value = lone(v);
+  if (!isLiteral(value)) {
+    return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes] } : listOf(e, value, where, notes);
+  }
   const text = emitValue(value);
   const named = color ? namedColor(text) : undefined;
   if (named !== undefined) {
     return { color: text, rgb: named.rgb, alpha: named.alpha };
   }
   notes.literalNames ||= color && spellsColorName(value);
-  return !isValueGroupArray(value) && value.type === 'Color' && value.src === undefined && !value.rgb.every(Number.isInteger)
-    ? { color: text, rgb: value.rgb, alpha: value.alpha }
-    : text;
+  return !isValueGroupArray(value) && value.type === 'Color' && value.src === undefined ? computedColor(value) : text;
+}
+
+/** A colour the compile computed, whose text may round its channels, and whose format a function's result may take. */
+const computedColor = ({ bytes, rgb, alpha, format }: Color): ExportColor => ({ color: bytes, rgb, alpha, format: format === HEX ? HEX : RGB });
+
+/** An exposed variable's compiled value where the page does not read the same one back from its text ({@link literal}). */
+export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
+  const value = lone(v);
+  return isValueGroupArray(value)
+    ? undefined
+    : value.type === 'Any'
+      ? { join: [value.bytes] }
+      : value.type === 'Color' && value.src === undefined && (isColorCall(value.bytes) || !value.rgb.every(Number.isInteger)) ? computedColor(value) : undefined;
 }
 
 /** An argument the page passes: what computes it, or what the stylesheet writes. */
 const argOf = (e: ExposedLane<unknown>, v: EvalValue, color: boolean, where: string, notes: Notes): ExportArg =>
-  typeof v === 'string' ? v : depends(e.s.exports, v) ? recipeOf(e, v, where, notes) : literal(v, color, notes);
+  typeof v === 'string' ? v : depends(e.s.exports, v) ? recipeOf(e, v, where, notes) : literal(e, v, color, where, notes);
 
 /** How the page computes `v`, which depends on an exposed variable; `where` it is, for the error when the page cannot. */
 function recipeOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: Notes): ExportRecipe {
@@ -257,31 +277,29 @@ const passesExport = (arg: ExportArg): boolean =>
 /** The runtime's function that makes a list of its items, by separator. */
 const LISTS: ReadonlyMap<string, string> = new Map([[' ', 'spaced'], [',', 'commas']]);
 
-/** A list one of whose items depends on an exposed variable, which the page makes again of its items. */
+/** A list the page makes again of its items: one depends on an exposed variable, or is text no reader reads back. */
 function listOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: Notes): ExportRecipe {
   const name = LISTS.get(isValueGroupArray(v) ? ' ' : v.type === 'List' ? v.sep : '');
-  const args = name === undefined
-    ? []
-    : madeFrom(e.s.exports, v).map((item): ExportArg => {
-        if (typeof item !== 'string' && !depends(e.s.exports, item) && !isLiteral(item)) {
-          refuse(e, v, where);
-        }
-        notes.literalNames ||= typeof item !== 'string' && !depends(e.s.exports, item) && spellsColorName(item);
-        return typeof item === 'string' || depends(e.s.exports, item) ? argOf(e, item, false, where, notes) : emitValue(item);
-      });
   if (name === undefined) {
-    refuse(e, v, where);
+    refuse(e, depends(e.s.exports, v) ? v : notes.of, where);
   }
+  const args = madeFrom(e.s.exports, v).map((item) => {
+    if (typeof item !== 'string' && !isValueGroupArray(item) && (item.type === 'FunctionCall' || item.type === 'Arithmetic') && !depends(e.s.exports, item)) {
+      refuse(e, notes.of, where);
+    }
+    notes.literalNames ||= typeof item !== 'string' && !depends(e.s.exports, item) && spellsColorName(item);
+    return argOf(e, item, false, where, notes);
+  });
   notes.indirect = true;
   const fn = { module: RUNTIME, name };
   return { fn, args, body: { ...fn, any: true } };
 }
 
-/** Whether the runtime reads `v` back from its CSS: a literal, or a list of them. */
+/** Whether the page's reader reads `v` back from its CSS: a literal, or a list of them. */
 const isLiteral = (v: ValueGroup): boolean =>
   isValueGroupArray(v)
     ? v.every(isLiteral)
-    : v.type === 'List' ? LISTS.has(v.sep) && v.value.every(isLiteral) : v.type === 'Quoted' || ((v.type === 'Dimension' || v.type === 'Color' || v.type === 'Keyword') && !v.bytes.includes('('));
+    : v.type === 'List' ? LISTS.has(v.sep) && v.value.every(isLiteral) : v.type !== 'Any';
 
 type PageMath = (left: ValueGroup, right: ValueGroup) => ValueGroup;
 

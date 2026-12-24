@@ -64,9 +64,12 @@ export type { ExportValues, StyleTarget };
 export { emitValue } from '@jesscss/core/value';
 
 /** A colour name the stylesheet writes for a colour parameter, as the value the compile reads it as. */
-export { spelledColor as color } from '@jesscss/core/value';
+export { spelledColor as color, computedColor } from '@jesscss/core/value';
 
-const CTX = { modes: DEFAULT_MODES, stringify: (value: ValueGroup): string => !isValueGroupArray(value) && value.type === 'Quoted' ? value.value : emitValue(value) };
+/** What text built from a value writes of it: a string's content, else its CSS. */
+export const content = (value: ValueGroup): string => !isValueGroupArray(value) && value.type === 'Quoted' ? value.value : emitValue(value);
+
+const CTX = { modes: DEFAULT_MODES, stringify: content };
 
 /** `fn` of `args`, checked and bound as the compile binds them, so a page whose calls all go to a function's body bundles none of it. */
 export function call(fn: Fn, args: ValueGroup[]): ValueGroup {
@@ -224,11 +227,11 @@ function split(text: string, separator: ',' | ' '): string[] {
  */
 export { compareNumber, equalNumber, hasUnit, holdsKeptOperation, isColor, isKeyword, isNumber, isString, isTruthy, numericGround } from '@jesscss/core/value';
 
-/** What text built from an exposed variable writes of a string: `quotedBytes` puts it in quotes, {@link unquoted} takes it out of them, as `@{x}` does. */
-export { quotedBytes } from '@jesscss/core/value';
+/** What text built from an exposed variable writes of a string: `quotedBytes` puts it in quotes, {@link unquoted} takes what a page is given out of them, as `@{x}` does. */
+export { quotedBytes, quotedText } from '@jesscss/core/value';
 
 /** Math on an exposed variable that a function, a condition or text reads. */
-export { minus, modulo, over, plus, times } from '@jesscss/core/value';
+export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from '@jesscss/core/value';
 
 export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 

@@ -77,7 +77,7 @@ export {
 export { CollectionOverlay, isCollection, collectionEntries, collectionEntryIndex, collectionKeyIndex } from './ast/value-collection.js';
 
 // --- a page's math ---
-export { minus, modulo, over, plus, times } from './ast/page-math.js';
+export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './ast/page-math.js';
 
 // --- a page's colour function reader ---
 export { isColorCall, readColorCall } from './ast/color-call.js';
@@ -93,14 +93,14 @@ export { colorCompare, compare, compareMatch, compareNumber, compareOrder, equal
 export { isTruthy } from './ast/value-truth.js';
 
 // --- the binary operators (`+ - * /`) every dialect computes with ---
-export { holdsKeptOperation, operate, quotedBytes, ratioOf } from './ast/value-operate.js';
+export { holdsKeptOperation, operate, quotedBytes, quotedText, ratioOf } from './ast/value-operate.js';
 export { operated as operatedOnUnknown } from './ast/math-operand.js';
 
 // --- unit table / conversion ---
 export { convertValue, foldUnit, groupOf, isCssUnit, unify, unitFactor } from './ast/value-units.js';
 
 // --- literal materialize / sniff ---
-export { parseHex, sniffLiteral, sniffUnnamed, spelledColor, coerceNamedColorKeyword } from './ast/literal-tag.js';
+export { parseHex, sniffLiteral, sniffUnnamed, spelledColor, computedColor, coerceNamedColorKeyword } from './ast/literal-tag.js';
 
 // --- selector values (`&`, `selector.parse()`) ---
 export { selectorValue } from './ast/selector-text.js';

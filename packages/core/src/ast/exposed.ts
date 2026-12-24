@@ -5,7 +5,7 @@ import { callSiteLocation } from './call-site-location.js';
 import { isDimension, knownUnit } from './css-math.js';
 import { writeCall } from './evaluator.js';
 import { defaultText, withWarningsMuted, type ExposedDeclarations } from './exposed-declare.js';
-import { derivedName, pageOf, takenOf, type ExportRecipe, type Notes } from './exposed-page.js';
+import { derivedName, exactValue, pageOf, takenOf, type ExportRecipe, type Notes } from './exposed-page.js';
 import type { Deciding } from './exposed-test.js';
 import { noteRatio, noteUnits, ratioOfHeld, recordUnits } from './exposed-units.js';
 import type { Fn, ParamSpec } from './functions/types.js';
@@ -337,7 +337,7 @@ function readCss(e: ExposedLane<unknown>, { how, parts: [own] }: Made): ValueGro
 function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGroup | undefined {
   const { how, again } = made;
   if (isRead(how) || isChoice(how)) {
-    const taken = takenOf(e, made);
+    const taken = takenOf(e, known, made);
     return taken === undefined ? undefined : css(e, grouped(taken));
   }
   if (again === undefined || how === TEXT || (isFn(how) && !mayForm(e, how, known, made))) {
@@ -356,7 +356,10 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
     /* A group around one value is that value, as it is around the known one; around math it is what holds the math together. */
     const [only] = made.parts;
     const inner = made.same && how === undefined && typeof only === 'object' ? css(e, only) : undefined;
-    return inner !== undefined && isVariable(inner) ? inner : isFn(how) && isUnwritten(out) ? undefined : grouped(out);
+    if (inner !== undefined && isVariable(inner)) {
+      return inner;
+    }
+    return isFn(how) ? isUnwritten(out) ? undefined : ownForm(grouped(out)) : grouped(out);
   } catch (error) {
     /* The page computes what the compile does, so what has no form is its step ({@link generated}). */
     if (how !== undefined) {
@@ -365,6 +368,10 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
     throw error;
   }
 }
+
+/** A function's form, whose calls it wrote, so math on it knows its unit ({@link knownUnit}). */
+const ownForm = (v: ValueGroup): ValueGroup =>
+  isValueGroupArray(v) || v.type !== 'FunctionCall' || v.computed ? v : withFields(v, { computed: true });
 
 const isVariable = (v: ValueGroup): v is FunctionCall => {
   const call = lone(v);
@@ -478,7 +485,7 @@ function record(e: ExposedLane<unknown>, v: EvalValue): void {
     page.notes.css.forEach(part => record(e, part));
     return;
   }
-  const taken = made === undefined ? undefined : takenOf(e, made);
+  const taken = made === undefined ? undefined : takenOf(e, v, made);
   const parts = taken === undefined ? madeFrom(x, v) : [taken];
   parts.forEach(part => record(e, part));
   if (made?.css !== undefined && isFn(how)) {
@@ -534,8 +541,13 @@ export function recordValue(e: ExposedLane<unknown>, name: string, value: ValueG
     const { recipe, notes } = pageOf(e, value, false);
     runtime.own.set(name, recipe);
     recordNotes(e, notes);
-  } else {
+    return;
+  }
+  const exact = exactValue(value);
+  if (exact === undefined) {
     runtime.defaults.set(name, defaultText(value));
+  } else {
+    runtime.own.set(name, exact);
   }
 }
 
@@ -671,13 +683,13 @@ export const customChecks = (x: ExposedState<unknown>, name: string | object = {
 /**
  * Whether math a call written out keeps as written is the compile's own
  * (`translate(@a * 2, 0)`), so it is a `calc()` there as it is at the top level,
- * `translate(calc(var(--a, 2px) * 2), 0)`, when the other operand is a number or a
- * function, which a `calc()` can hold. Math on an authored `var()`, or beside a
+ * `translate(calc(var(--a, 2px) * 2), 0)`, when the other operand is a number, a
+ * colour or a function, which math computes. Math on an authored `var()`, or beside a
  * keyword or a string (`foo(@a + bar)`), stays as written.
  */
 export function computesOver(e: ExposedLane<unknown>, left: ValueGroup, right: ValueGroup): boolean {
   const { runtime, forms } = e.s.exports;
-  const operand = (v: ValueGroup): boolean => !isValueGroupArray(v) && (v.type === 'Dimension' || v.type === 'FunctionCall');
+  const operand = (v: ValueGroup): boolean => !isValueGroupArray(v) && (v.type === 'Dimension' || v.type === 'Color' || v.type === 'FunctionCall');
   return runtime !== undefined && ((forms.has(left) && operand(right)) || (forms.has(right) && operand(left)));
 }
 

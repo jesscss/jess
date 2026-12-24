@@ -867,13 +867,13 @@ export function overPercent(left: Value, right: Value): Value | undefined {
   return right.type === 'Dimension' && right.unit === '%' && right.number !== 0 ? cancelPercent(left, right.number) : undefined;
 }
 
-/** Whether `v` holds an export's ratio read ({@link isRatioProduct}). */
+/** Whether `v` holds an exposed variable's `var()` of a number ({@link isRatioProduct}). */
 export function readsRatio(v: EvalValue): boolean {
   if (typeof v === 'string') {
     return false;
   }
-  if (isValueGroupArray(v)) {
-    return v.some(readsRatio);
+  if (isValueGroupArray(v) || v.type === 'List') {
+    return (isValueGroupArray(v) ? v : v.value).some(readsRatio);
   }
   return v.type === 'FunctionCall' ? (v.name === 'var' && v.result === 'numeric') || readsRatio(v.args) : v.type === 'Arithmetic' && (readsRatio(v.left) || readsRatio(v.right));
 }
