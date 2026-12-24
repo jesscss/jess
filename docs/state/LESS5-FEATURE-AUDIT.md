@@ -104,16 +104,22 @@ Wrong CSS with no error comes first.
 - [ ] `@x * 2 / 3` prints `4px * 2 / 3`, as ruled, with nothing to say it is invalid CSS
 - [ ] `@expose` or `@use` in a file turns off ambient functions, so `darken(@brand, 10%)` is written into the CSS and `when (lightness(@c) > 50%)` never matches
 
+### Decided 2026-12-24
+
+The owner approved these for the beta
+([notes](../architecture/core/DESIGN-DECISIONS-NOTES.md#less-5-beta-scope-a10-a12-n13)).
+
+- [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
+- [ ] `@import "x.less" layer(x)` and `supports(…)`
+- [ ] **R** Colours and sizes from a JSON file work in functions and maths
+- [ ] Variables and mixins of `@import "lib" screen` are visible outside the media query
+- [ ] `@import` inside a page's `<style>` in the development browser build
+- [ ] Vue `<style lang="less">` through the Vite plugin
+
 ## Needs an owner decision
 
 | Question | Proposed answer |
 |---|---|
-| **R** Vite's built-in Less support and webpack `less-loader` fail: both need `less.FileManager`, which the ledger (A12) made a non-goal | Bring back the part they use |
-| `@import "x.less" layer(x)` / `supports(…)`: deferral accepted in September | Build it: it is documented CSS syntax on a feature people use |
-| **R** Colours and sizes from a JSON file are text, so `darken(@tokens.brand, 10%)` is an error | Read them as the colour or size they spell |
-| Variables and mixins of `@import "lib" screen` are not visible outside | Make them visible; only the rules are conditional |
-| `@import` inside a page's `<style>` in the development browser build | Support it: it is a development tool |
-| Vue `<style lang="less">` | Support it with the Vite plugin |
 | **R** `alpha(opacity=50)` prints `alpha(false)`; the ledger reads it as an ordinary call (V11, P47) | Error: the value can only be wrong |
 | Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
 | `(reference)` on `@compose`: no way to load a library without its CSS | Support it |
