@@ -36,6 +36,9 @@ describe.each([true, false])('allowLeakyScope (R9, R16), collapseNesting: %s', (
 
   const leaks = [
     ['a mixin\'s variable', VARIABLE],
+    ['a mixin\'s variable, through a second mixin', '.i() { @z: 1; }\n.m() { .i(); }\n.y { .m(); v: @z; }\n'],
+    ['a mixin\'s variable, through a third mixin', '.h(@p) { @z: @p; }\n.i() { .h(1); }\n.m() { .i(); }\n.y { .m(); v: @z; }\n'],
+    ['a mixin\'s detached ruleset, through a second mixin', '#s { .i() { @d: { v: @z; }; } }\n.m() { @z: 1; #s > .i(); }\n.y { .m(); @d(); }\n'],
     ['a mixin\'s mixin', MIXIN],
     ['a mixin inside a rule the mixin writes', NAMESPACE],
     ['a detached ruleset\'s mixin', DETACHED]
@@ -51,6 +54,13 @@ describe.each([true, false])('allowLeakyScope (R9, R16), collapseNesting: %s', (
     await expect(render(source, { compile: { allowLeakyScope: false } })).rejects.toMatchObject(notFound);
     await expect(render(source, { language: { less: { leakyScope: false } } })).rejects.toMatchObject(notFound);
     await expect(render(source, { compile: { strict: true } })).rejects.toMatchObject(notFound);
+  });
+
+  it('a variable passed on through a second mixin is as low as any leaked one', async () => {
+    const chain = '.i() { @z: 1; }\n.m() { .i(); }\n';
+    await expect(render(`@z: 0;\n${chain}.y { .m(); v: @z; }\n`)).resolves.toBe('.y {\n  v: 0;\n}\n');
+    await expect(render(`${chain}.y { @z: 0; .m(); v: @z; }\n`)).resolves.toBe('.y {\n  v: 0;\n}\n');
+    await expect(render('.i() { @z: 1; }\n.m() { @z: 2; .i(); }\n.y { .m(); v: @z; }\n')).resolves.toBe('.y {\n  v: 2;\n}\n');
   });
 
   it('false: a body still uses its own variables and mixins, and a lookup still reads them', async () => {

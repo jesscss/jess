@@ -1152,7 +1152,7 @@ export interface Frame {
 export interface FrameActivation {
   /*
    * [scope-leak] variables UNLOCKED into this frame by a mixin call in its body
-   * (`leakBodyVars`). v5 "outer-binding-wins": the mixin-injected variable is NOT
+   * (`leakVar`). v5 "outer-binding-wins": the mixin-injected variable is NOT
    * hoisted into the ordinary `vars` scope — it is consulted ONLY after the whole
    * lexical chain (`vars` up every `parent`, plus `fallback`) misses. So a name
    * that ANY enclosing scope already binds resolves to that lexical binding
@@ -17858,33 +17858,34 @@ function finishDefaultMixinValues(
 }
 
 /**
- * [scope-leak] Less mixin-call variable unlocking: a `@x:` declared in a called
- * mixin body becomes visible in the CALLER scope, so `.heightIsSet { height:
- * @height }` after `.setHeight(...)` sees the `@height` the mixin defined. The
- * declaration is pushed onto the caller frame's LEAKED per-name stack with the
- * CALLEE frame (params bound), a scope of LOWER priority than the ordinary
- * lexical chain: v5 "outer-binding-wins", so a name an outer scope already
- * declares keeps that lexical binding (see `resolveVarRef`, DESIGN-DECISIONS R2).
- * Like every variable, a leaked one is inert until read (R1): it is evaluated in
- * the callee frame by the read that reaches it. A detached ruleset or typed
- * literal keeps the caller frame, its closure bound by `bindDetached`.
- */
-/**
  * What an expanded mixin body gives its caller's frame, when its document lets
- * it ({@link leaksToCaller}). [scope-leak] Its own `@x:`
- * declarations unlock into the caller scope (visible to later siblings; R9). This
- * runs outside Context's source scope: only the shared source body owns that
- * scope; the lexical caller owns its published facts. [ruleset-unlock] A ruleset
- * (or nested mixin def) declared inside the body ALSO unlocks, so a later sibling
- * can call it as a mixin (less@4 splices the body's evaluated rules as siblings of
- * the call, and `Ruleset.find` then resolves against them). `.importRuleset()`
- * defining `.imported` makes `.imported()` callable afterward (`scope` fixture).
- * It reuses the callee frame's already-synthesized def+ruleMixin map (explicit
- * MixinDefs and paren-less rulesets, interleaved) rather than re-scanning the body.
+ * it ({@link leaksToCaller}). [scope-leak] Its own `@x:` declarations, and the
+ * variables its body's own calls left it, unlock into the caller scope (visible
+ * to later siblings; {@link leakVar}). This runs outside Context's source scope:
+ * only the shared source body owns that scope; the lexical caller owns its
+ * published facts. [ruleset-unlock] A ruleset (or nested mixin def) declared
+ * inside the body ALSO unlocks, so a later sibling can call it as a mixin (less@4
+ * splices the body's evaluated rules as siblings of the call, and `Ruleset.find`
+ * then resolves against them). `.importRuleset()` defining `.imported` makes
+ * `.imported()` callable afterward (`scope` fixture). It reuses the callee frame's
+ * already-synthesized def+ruleMixin map (explicit MixinDefs and paren-less
+ * rulesets, interleaved) rather than re-scanning the body.
  */
 function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
   if (leaksToCaller(callFrame.sourceOwner, e)) {
-    leakBodyVars(frame, def.rules, callFrame);
+    /* What a call left the body, first, so the body's own `@x:` goes above it; of each name only the last is read. */
+    for (const [name, stack] of callFrame.activation?.leaked ?? []) {
+      leakVar(frame, name, stack[stack.length - 1]!);
+    }
+    for (const s of def.rules) {
+      /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
+      if (s.type === 'VariableDeclaration' && !isMixinCallValue(s.value)) {
+        leakVar(frame, s.name, {
+          value: s.value,
+          frame: !isValueSlotArray(s.value) && (isValueBlock(s.value) || isTypedLiteral(s.value)) ? frame : callFrame
+        });
+      }
+    }
     publishOrderedMixins(frame, frameOrderedMixins(callFrame, e), callFrame);
     if (def.ruleMixin !== true) {
       publishExplicitRulesets(frame, def.rules, callFrame, e);
@@ -17892,24 +17893,26 @@ function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, 
   }
 }
 
-function leakBodyVars(callerFrame: Frame, rules: Statement[], callFrame: Frame): void {
-  for (const s of rules) {
-    /* A mixin-CALL-bound var (`@p: .m()`) resolves at its own call site. */
-    if (s.type !== 'VariableDeclaration' || isMixinCallValue(s.value)) {
-      continue;
-    }
-    const leak: LeakedBinding = {
-      value: s.value,
-      frame: !isValueSlotArray(s.value) && (isValueBlock(s.value) || isTypedLiteral(s.value)) ? callerFrame : callFrame
-    };
-    const map = (activationOf(callerFrame).leaked ??= new Map());
-    leakedWrite();
-    const stack = map.get(s.name);
-    if (stack) {
-      stack.push(leak);
-    } else {
-      map.set(s.name, [leak]);
-    }
+/**
+ * [scope-leak] Less mixin-call variable unlocking: a `@x:` declared in a called
+ * mixin body becomes visible in the CALLER scope, so `.heightIsSet { height:
+ * @height }` after `.setHeight(...)` sees the `@height` the mixin defined. The
+ * declaration is pushed onto the caller frame's LEAKED per-name stack with the
+ * CALLEE frame (params bound), a scope of LOWER priority than the ordinary
+ * lexical chain: v5 "outer-binding-wins", so a name an outer scope already
+ * declares keeps that lexical binding (see `resolveVarRef`, DESIGN-DECISIONS R2, R9).
+ * Like every variable, a leaked one is inert until read (R1): it is evaluated in
+ * the callee frame by the read that reaches it. A detached ruleset or typed
+ * literal keeps the caller frame, its closure bound by `bindDetached`.
+ */
+function leakVar(frame: Frame, name: string, leak: LeakedBinding): void {
+  const map = (activationOf(frame).leaked ??= new Map());
+  leakedWrite();
+  const stack = map.get(name);
+  if (stack) {
+    stack.push(leak);
+  } else {
+    map.set(name, [leak]);
   }
 }
 
