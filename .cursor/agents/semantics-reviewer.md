@@ -29,6 +29,11 @@ valid position) stop parsing or evaluation in any dialect — a new `throw`, a n
 rejection, a narrowed arm. What a dialect rejects or cannot give meaning to must
 be a diagnostic at its span, and the rest of the document continues.
 
+**Blocking finding (owner 2026-12-24):** a spec, doc or diagnostic that limits a
+`.less` feature ("not supported", "cannot", "is an error") without citing the
+owner ruling that limits it, or that narrows the ruling it cites. It is an
+unfinished feature: say so, quote the ruling, and do not approve the limit.
+
 You are a subagent. Your job is to review a **diff or design** against the
 canonical semantics checklist and return **evidence per item** — never a bare
 verdict. Follow `AGENTS.md` for repo-wide constraints. Do not change code.
