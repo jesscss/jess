@@ -1,0 +1,106 @@
+---
+title: "@compose"
+slug: "/features/compose"
+audiences:
+  - less
+origin: less
+---
+`@compose` adds another stylesheet's CSS to yours, and gives you its variables and mixins under a name. Unlike `@import`, it keeps the two files' names apart.
+
+```less title="theme.less"
+@primary: #3366ff;
+@spacing: {
+  compact: 4px;
+  normal: 8px;
+}
+.pad(@size) { padding: @size; }
+
+.theme-base { color: @primary; }
+```
+
+```less title="app.less"
+@compose "./theme.less";
+
+.button {
+  color: @theme.primary;
+  margin: @theme.spacing.normal;
+  @theme.pad(3px);
+}
+```
+
+```css
+.theme-base {
+  color: #3366ff;
+}
+.button {
+  color: #3366ff;
+  margin: 8px;
+  padding: 3px;
+}
+```
+
+`@-compose` is another spelling of the same thing. A file with `@compose` is in [modern mode](./modern-mode), but the file it loads keeps its own mode.
+
+## Choosing the name
+
+The name comes from the file name. Pick your own with `as`:
+
+```less
+@compose "./theme.less" as brand;
+.button { color: @brand.primary; }
+```
+
+`as *` drops the name, so the members are used directly:
+
+```less
+@compose "./layout.less" as *;
+.card { gap: @card-gap; }
+```
+
+Prefer a name. With `as *`, it is hard to see where a variable came from.
+
+## What each file can see
+
+- **You see the members the file declares itself.** If `theme.less` loads `colors.less`, you cannot reach the members of `colors.less` through `@theme`. Load it yourself if you need them.
+- **The file cannot see yours.** It never reads a variable from the stylesheet that loads it. Pass values in with `with` or `set`.
+- **`:extend` does cross files.** Your stylesheet can extend a selector from the loaded one.
+
+## Changing its variables
+
+Every top-level variable in a stylesheet is a default you can replace.
+
+`with` changes them for this one use:
+
+```less
+@compose "./theme.less" with {
+  @primary: rebeccapurple;
+}
+```
+
+```css
+.theme-base {
+  color: rebeccapurple;
+}
+```
+
+`set` changes them for the whole compilation, so every other plain `@compose` of the same file gets the same values:
+
+```less
+@compose "./theme.less" set { @primary: red; }
+@compose "./theme.less" as theme2;     // @theme2.primary is red too
+```
+
+A name comes before either one: `@compose "./theme.less" as brand with { … }`.
+
+The file's CSS is written once, however many times it is composed. The exception is `with`: each `with` writes its own copy, because its values can differ.
+
+## Rules and limits
+
+- **Write it at the top level** of a stylesheet. Inside a rule, a mixin or an at-rule block, it is an error.
+- **`set` can be used once per file.** A second `set` with different values is an error.
+- **A name in `with` or `set` that the file does not declare is ignored**, without a message. Check the spelling if a value has no effect.
+- **It is not for functions or data.** Use [`@use`](./use) for those.
+
+## `@compose` or `@import`?
+
+Use `@compose` for new code. [`@import`](./imports) still works, but everything it loads shares one set of names, and those names carry on through every further import.

@@ -45,8 +45,9 @@ baseline only and never as a performance acceptance claim.
   belongs to `pnpm run release:alpha:check` before publishing.
 - Alpha closure: `scripts/release/alpha-allowlist.json` contains **22
   allowlisted runtime packages**, including `@jesscss/compiler`.
-  `rollup-plugin-jess` is intentionally excluded because it depends on `jess`
-  and is not part of the runtime closure. Current `dev` validates this publish
+  `rollup-plugin-jess` and `vite-plugin-jess` joined it on 2026-12-24 (25 in
+  the list): they build the official browser output, a stylesheet's CSS and its
+  `@expose` runtime. Current `dev` validates this publish
   set with `node scripts/release/validate-alpha-publish-set.mjs`, and the
   topological order publishes `@jesscss/compiler` before `@jesscss/plugin-less`
   and `jess`.

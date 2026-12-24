@@ -111,4 +111,4 @@ import cssText from './component.jess';
 console.log(cssText);
 ```
 
-Today this is not a CSS Modules-style named export API. If you need that shape, layer it in at the bundler/runtime boundary.
+Under Vite, use `vite-plugin-jess`, where a `.module.jess` stylesheet also gets Vite's CSS Modules. To change a stylesheet's variables from JavaScript, see [Exporting](./08-exports.md).

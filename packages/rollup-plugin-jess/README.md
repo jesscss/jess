@@ -67,8 +67,8 @@ custom property, and its module exports `vars` and `set`:
 @expose brand;
 @brand: #c00;
 
-.button { border-color: @less.darken(@brand, 10%); }
-// .button { border-color: var(--brand-darken, #990000); }
+.button { color: @brand; opacity: @less.lightness(@brand); }
+// .button { color: var(--brand, #c00); opacity: var(--brand-lightness, 40%); }
 ```
 
 ```js
@@ -76,7 +76,7 @@ import { vars, set } from './theme.less';
 
 set({ brand: '#08f' });            // on :root
 set({ brand: '#08f' }, element);   // on one element
-vars({ brand: '#08f' });           // { '--brand': '#08f', '--brand-darken': '#006dcc' }, e.g. as a React style
+vars({ brand: '#08f' });           // { '--brand': '#08f', '--brand-lightness': '50%' }, e.g. as a React style
 ```
 
 A `.jess` stylesheet exposes its variables with `@-expose`, naming them without
@@ -88,7 +88,7 @@ their `$`, and its module has the same exports:
 @-expose brand;
 $brand: #c00;
 
-.button { border-color: $less.darken($brand, 10%); }
+.button { color: $brand; opacity: $less.lightness($brand); }
 ```
 
 ```js

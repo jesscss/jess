@@ -10,15 +10,28 @@ This guide focuses on practical migration from Less 4.x to the 5.x track.
 
 ## Browser usage status
 
-:::warning
-Less 5.x builds on Node, but supports dynamic style attachment in the browser (in development). Browser usage guidance is still evolving and may change before final release. If browser-side compilation is part of your product, validate behavior against your own fixtures before rollout.
-:::
+Less 5 does not compile in the browser in production. Compile at build time, and use [`@expose`](./using-less-in-the-browser) for the values the page changes while it runs. It replaces `less.modifyVars()`:
+
+```js
+// Less 4: loads the compiler, and recompiles every stylesheet
+less.modifyVars({ '@brand': '#08f' });
+
+// Less 5: sets custom properties
+import { set } from './theme.less';
+set({ brand: '#08f' });
+```
+
+A [development build](./using-less-in-the-browser#development-build) that compiles in the page is still included.
 
 ## Changes in 5.x
 
 ### New Jess engine
 
 Less 5.x in this docs track runs on the Jess engine, which is designed to match CSS behavior more accurately while keeping Less semantics where expected.
+
+### Legacy and modern mode
+
+Existing files compile as they always have. A file that uses one of Less 5's module at-rules ([`@use`](../features/use), [`@compose`](../features/compose) or [`@expose`](../features/expose)) switches to modern mode, where Less functions are imported and called as `@less.darken()`. See [Legacy and Modern Mode](../features/modern-mode).
 
 ### CSS nesting support
 
@@ -618,13 +631,13 @@ lessc --rewrite-urls=all --source-map src/styles.less dist/styles.css
 
 In 4.x docs, Less.js documents a browser-runtime option block for in-page behavior (for example async/file loading, polling/cache behavior, and runtime browser diagnostics).
 
-In the 5.x track, this legacy browser runtime option block should not be carried over as-is. Less no longer runs directly "in" the browser as a full compiler runtime; instead it uses an update-script model for browser environments.
+Those options do not apply to Less 5, which compiles at build time.
 
 Migration guidance:
 
 - Do not carry over 4.x browser runtime option blocks into 5.x config.
 - Move compilation behavior to Node/tooling configuration.
-- Keep browser usage focused on update-script integration and fixture validation.
+- Replace `less.modifyVars()` with [`@expose`](./using-less-in-the-browser).
 
 ## Migration checklist
 

@@ -5,14 +5,151 @@ audiences:
   - less
 origin: less
 ---
-:::info
-For Less 5.x, browser usage is a development-oriented update-script workflow. The legacy in-page compiler runtime documentation from Less 4.x does not apply to this versioned track.
-:::
+Less 5 compiles at build time. Nothing is parsed or compiled in the browser: the
+page gets plain CSS, and if you want to change values while it runs, a very small
+script that does only that.
 
-Use these pages instead:
+To make a variable changeable, name it in `@expose`:
 
-- [Migrating to v5](./migrating-to-v5) for behavior and compatibility changes
-- [Server-side Usage](./using-less) for primary compile workflows
-- [Tooling](./tooling) for integration paths
+```less title="theme.less"
+@use "#less";
+@expose brand, gap-size;
 
-If you need the legacy in-page runtime docs (option blocks like `async`, `fileAsync`, `poll`, etc.), switch to the 4.x docs version from the version dropdown.
+@brand: #c00;
+@gap-size: 10px;
+
+.button {
+  color: @brand;
+  border-color: @less.darken(@brand, 10%);
+  padding: (@gap-size * 2);
+  opacity: @less.lightness(@brand);
+}
+```
+
+The compiled CSS reads each exposed variable as a custom property, with the
+value from your stylesheet as the fallback:
+
+```css
+.button {
+  color: var(--brand, #c00);
+  border-color: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));
+  padding: calc(var(--gap-size, 10px) * 2);
+  opacity: var(--brand-lightness, 40%);
+}
+```
+
+So the page looks right before any script runs, and without one.
+
+`@use "#less"` imports the Less functions, which are then called as `@less.name()`.
+A file with `@expose` needs it to use them: see [Legacy and Modern Mode](../features/modern-mode).
+
+## Set it up
+
+With Vite:
+
+```bash
+npm install --save-dev vite-plugin-jess
+```
+
+```js title="vite.config.js"
+import jess from 'vite-plugin-jess';
+
+export default {
+  plugins: [jess()]
+};
+```
+
+Then import the stylesheet from JavaScript. The import adds its CSS to the page
+and gives you `set` and `vars`:
+
+```js
+import { set } from './theme.less';
+
+document.querySelector('input[type=color]').addEventListener('input', (event) => {
+  set({ brand: event.target.value });
+});
+```
+
+With Rollup, use `rollup-plugin-jess` the same way, together with
+`@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
+which you link from the page yourself. There is no webpack plugin yet.
+
+## `set(values, element?)`
+
+`set()` changes exposed variables on the page. It writes custom properties on an
+element's inline style, and the browser updates everything that reads them.
+Nothing is recompiled.
+
+```js
+set({ brand: '#08f' });          // the whole page (<html>)
+set({ brand: '#08f' }, card);    // only `card` and what is inside it
+```
+
+The first call leaves this on `<html>`:
+
+```html
+<html style="--brand: #08f; --brand-lightness: 50%;">
+```
+
+- **Names.** Leave out the sigil. A dash becomes camelCase: `gap-size` is
+  `gapSize`. A name the stylesheet does not expose throws a `TypeError`.
+- **Only what you pass changes.** `set({ gapSize: '4px' })` leaves `brand` alone.
+- **Calculated values follow.** Most calculations are written as CSS, so the
+  browser does them. One that CSS cannot express, like `lightness()` above, is
+  recalculated by `set()` with the same function the compiler used.
+- **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
+  `set()` has to calculate with must be a hex color, which is what
+  `<input type="color">` gives you. A color name throws unless you pass
+  `colorNames: true` to the plugin, which adds the list of names to your bundle.
+- **To go back**, remove the property: `element.style.removeProperty('--brand')`,
+  and the same for a calculated one such as `--brand-lightness`.
+
+## `vars(values)`
+
+`vars()` returns what `set()` would write and touches nothing. Use it where a
+framework owns the element, or on a server:
+
+```jsx
+import { vars } from './theme.less';
+
+<div style={vars({ brand: '#08f' })}>…</div>
+// { '--brand': '#08f', '--brand-lightness': '50%' }
+```
+
+## What can be exposed
+
+Any variable that is only used in property values. [`@expose`](../features/expose#limits) lists the limits.
+
+## What reaches the browser
+
+Your CSS, and a script made for that stylesheet. In a Vite production build, a
+stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
+one that recalculates `lightness()` adds about 3 KB. No parser or compiler is
+included.
+
+## Without a bundler
+
+`lessc` and `less.render()` write the same CSS, but no script. You can set the
+custom property yourself:
+
+```js
+document.documentElement.style.setProperty('--brand', '#08f');
+```
+
+Everything written as CSS follows it. A calculated property such as
+`--brand-lightness` does not, so use the plugin when a stylesheet has one.
+
+## Development build
+
+`dist/less-browser-dev.js` compiles Less in the page, for demos, playgrounds and
+quick experiments. **It contains the whole compiler and is not meant for
+production.**
+
+```html
+<link rel="stylesheet/less" href="styles.less">
+<script src="https://unpkg.com/less@beta"></script>
+```
+
+It provides `window.less` with `render()`, `refresh()` and `modifyVars()`, a
+subset of the Less 4 browser API. In production, replace `modifyVars()` with
+`@expose` and `set()`.

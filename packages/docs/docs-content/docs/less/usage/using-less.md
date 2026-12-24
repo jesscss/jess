@@ -6,7 +6,7 @@ audiences:
 origin: less
 ---
 :::info
-In the 5.x track, Less is a Node.js build workflow first. Browser integration is handled through an update-script model (in development), not a full in-page compiler runtime.
+Less 5 compiles at build time, in Node.js. To change values while the page runs, use `@expose`: see [Browser Usage](./using-less-in-the-browser).
 :::
 
 ## Installation
@@ -47,14 +47,9 @@ $ lessc --clean-css styles.less styles.min.css
 
 To see all command-line options, run `lessc` without parameters or see [Less.js Options](./less-options).
 
-## Browser update-script integration (development)
+## Changing values in the browser
 
-In 5.x, browser usage is modeled as a build output integration:
-
-1. Build Less in Node.js.
-2. Include the generated update script in browser environments where dynamic style attachment is needed.
-
-This workflow is still evolving. Track caveats in [Migrating to v5](./migrating-to-v5) and [Browser Usage](./using-less-in-the-browser).
+Name a variable in `@expose`, and the page can change it at runtime with a small generated `set()` function. No compiler is loaded. See [Browser Usage](./using-less-in-the-browser).
 
 ## Usage in Code
 

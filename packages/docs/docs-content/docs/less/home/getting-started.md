@@ -7,7 +7,7 @@ origin: less
 ---
 Less is a CSS pre-processor that makes stylesheet work faster and cleaner: variables for consistency, mixins for reuse, and functions for repeatable design logic.
 
-Less builds on Node and also supports dynamic style attachment in the browser during development. You can plug it into most existing toolchains quickly, and the fastest way to try it is the [online editor](http://lesscss.org/less-preview/).
+Less compiles at build time, and [`@expose`](../usage/using-less-in-the-browser) lets the page change variables while it runs. You can plug it into most existing toolchains quickly, and the fastest way to try it is the [online editor](http://lesscss.org/less-preview/).
 
 If you are coming from Less 4.x, this workflow still feels familiar. When you are ready to evaluate modern compiler behavior, you can test the same codebase against the Less 5.x track incrementally.
 
