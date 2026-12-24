@@ -389,9 +389,9 @@ export abstract class AbstractPlugin implements PluginInterface {
     return out;
   }
 
-  /** Default source getter */
+  /** Default source getter. `TextDecoder` drops a UTF-8 byte order mark, which is no part of the stylesheet. */
   async getSource(absoluteFilePath: string): Promise<string> {
-    return readFile(absoluteFilePath, 'utf8');
+    return new TextDecoder().decode(await readFile(absoluteFilePath));
   }
 
   /** Gets the first match from the filesystem that exists. A URL is not a file, so it is left to the plugin that claims it. */

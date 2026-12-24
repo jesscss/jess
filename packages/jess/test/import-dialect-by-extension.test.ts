@@ -72,6 +72,17 @@ describe('an imported stylesheet is parsed by its own extension', () => {
     await expect(render(entryExt, `${name} "./theme.css";\n`, 'css', THEME.css!)).resolves.toBe(BUTTON_CSS);
   });
 
+  /* css-syntax-3 §3.2: decoding a stylesheet drops its byte order mark. */
+  it.each([
+    ['.less', '@import "./theme.less";\n', 'less', BUTTON],
+    ['(inline)', '@import (inline) "./theme.less";\n', 'less', `${THEME.less!}\n`],
+    ['.jess', '@import "./theme.jess";\n', 'jess', BUTTON],
+    ['.css', '@compose "./theme.css";\n', 'css', BUTTON_CSS]
+  ])('drops the byte order mark of the entry and of an imported %s file', async (_label, entry, themeExt, css) => {
+    await expect(render('less', `\uFEFF.first { a: b; }\n${entry}`, themeExt, `\uFEFF${THEME[themeExt]!}`))
+      .resolves.toBe(`.first {\n  a: b;\n}\n${css}`);
+  });
+
   it('reads an imported .jess binding from the importing .jess file', async () => {
     await expect(render(
       'jess',

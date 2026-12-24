@@ -2131,6 +2131,19 @@ describe('lintFiles', () => {
     expect(result.results.map(file => path.basename(file.filePath ?? ''))).toEqual(['included.css']);
     expect(result.warningCount).toBeGreaterThan(0);
   });
+
+  it('reads a file that starts with a byte order mark as the same file without it', async () => {
+    const cwd = await mkdtemp(path.join(tmpdir(), 'jess-lint-bom-'));
+    const text = '.a { colr: red; }';
+    await writeFile(path.join(cwd, 'a.css'), text);
+    await writeFile(path.join(cwd, 'b.css'), `\uFEFF${text}`);
+
+    const { results } = await lintFiles(['*.css'], { cwd, includeLegacyDiagnostics: true, stylesConfig: {} });
+
+    const [plain, marked] = results.map(file => file.warnings.map(({ code, line, column }) => ({ code, line, column })));
+    expect(plain).not.toEqual([]);
+    expect(marked).toEqual(plain);
+  });
 });
 
 describe('formatStyledLintResult', () => {

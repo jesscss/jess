@@ -545,7 +545,7 @@ export async function lintFiles(patterns: string | readonly string[], options: L
   const results: LintResult[] = [];
   const metadata = metadataForLintConfig(options.metadata, lintConfig);
   for (const filePath of files) {
-    const source = await readFile(filePath, 'utf8');
+    const source = new TextDecoder().decode(await readFile(filePath));
     const language = languageFromPath(filePath, options.language);
     const collected = collectTolerantDiagnostics({
       source,
