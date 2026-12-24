@@ -97,4 +97,43 @@ describe('a special form called as a member', () => {
       expect(first(`a { b: ${call}; }`)).toMatchObject({ type: 'Declaration', value: { type: 'Reference' } });
     }
   );
+
+  it('reads a form name as any member after a lookup, a space or a call', () => {
+    for (const source of ['@r[k].if(1);', '@r.if (1);', '@r.n(1).if(2);', '@r ();', '@theme.pad(3px);']) {
+      expect(first(source), source).toMatchObject({ type: 'Reference' });
+    }
+    expect(first('@a .pad(1);')).toMatchObject({ type: 'AtRuleStatement', name: '@a' });
+    expect(first('a { b: @map.or (1); }')).toMatchObject({ value: [{ type: 'Reference' }, { type: 'Block' }] });
+  });
+
+  it('takes the arguments any member call takes', () => {
+    expect(first('a { b: @map.if(@list...); }')).toMatchObject({ value: { type: 'Reference', steps: [{ name: 'if' }, { args: [{ spread: true }] }] } });
+    expect(first('a { b: @map.not(if((1=1),1,2)); }')).toMatchObject({ value: { type: 'Expression' } });
+  });
+
+  it.each([
+    ['a { b: ', '@m.if(', '!', ')', '; }'],
+    ['', '@m.each(1, { ', 'a { b: ! }', ' });', '']
+  ])('reads nested arguments once: %s%s…', (before, open, inner, close, after) => {
+    const nested = (depth: number) => before + open.repeat(depth) + inner + close.repeat(depth) + after;
+    const read = (source: string) => {
+      const start = performance.now();
+      try {
+        parse(source);
+      } catch (error) {
+        expect(error).toBeInstanceOf(Error);
+      }
+      return performance.now() - start;
+    };
+    read(nested(4));
+
+    /* Reading an argument twice doubles the time per level: 2^24 reads take minutes. */
+    expect(read(nested(24))).toBeLessThan(1000);
+  });
+});
+
+describe('a mixin call with an argument no source text is built for', () => {
+  it.each(['@r: .m({a:b});', '@r: .m(@a: {a:b});', '@r: #ns.m(.n({a:b}));', 'each(#ns.m({a:b}), {a:b});', '@r: .m(@{x});'])('%s parses', (source) => {
+    expect(parse(source).rules).toHaveLength(1);
+  });
 });

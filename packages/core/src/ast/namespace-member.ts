@@ -16,6 +16,8 @@ import { isQuote, stringEnd } from './css-syntax.js';
 import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
 import type { CallArg, CallValue, FunctionCall, Reference, ReferenceCall, ValueNode, ValueSlot } from './nodes.js';
+import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
+import { moduleForm } from './module-values.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf, withSourceSpan } from './provenance.js';
 import type { Frame } from './serialize.js';
 import type { Fn } from './functions/types.js';
@@ -283,6 +285,33 @@ export interface ModuleMemberCall {
 /** A module member's call that no value or statement can come of is an error where it is written, never CSS (ledger J1). */
 export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, reason: string, s: NamespaceSession): never {
   throw ERR.invalidFunction({ node, ...callSiteLocation(node, s), meta: { name, reason } });
+}
+
+/**
+ * `@less.each(…)` that the grammar could not read as a call, by its arguments or
+ * by what follows them, is an at-rule named `@less`. Where that name is a
+ * module's it can only be that call, so it is an error, never CSS (ledger J1).
+ */
+export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
+  const { prelude } = node;
+  if (e.s.namespaceImports === undefined || prelude === null) {
+    return;
+  }
+  const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
+  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.src : first !== undefined && 'lit' in first ? first.lit : '';
+  const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
+  const name = node.name.slice(1);
+  const bound = member === undefined ? undefined : lookup(frame, name, 'scoped', e);
+  const imported = bound === undefined ? undefined : e.s.namespaceImports.get(bound.value);
+  if (member === undefined || imported === undefined) {
+    return;
+  }
+  const form = moduleForm(imported.module, member.toLowerCase());
+  throw ERR.invalidFunction({
+    node,
+    ...callSiteLocation(node, e.s),
+    meta: { name: `${name}.${member}`, reason: `expected ${form === undefined ? `a call that ends with \`;\`` : `\`${form}\``}` }
+  });
 }
 
 /** The call a reference to a module's member makes, its arguments the reference's. */

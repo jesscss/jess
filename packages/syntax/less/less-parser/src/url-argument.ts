@@ -1,7 +1,7 @@
 import type { FieldMap } from 'parseman';
-import { any, isInterpolation, isQuoted } from '@jesscss/core/ast';
+import { any } from '@jesscss/core/ast';
 import type { ValueNode } from '@jesscss/core/ast';
-import { requireTerminalText } from './grammar-helpers.js';
+import { isInterp, isQuoted, requireTerminalText } from './grammar-helpers.js';
 
 /**
  * The address a `url(` argument read (`plainUrlArgument` in `grammar.ts`): its
@@ -17,5 +17,5 @@ export function plainUrlBodyFrom(fields: FieldMap | undefined): ValueNode | unde
   if (body === undefined) {
     return undefined;
   }
-  return isQuoted(body) || isInterpolation(body) ? body : any(requireTerminalText(body));
+  return isQuoted(body) || isInterp(body) ? body : any(requireTerminalText(body));
 }

@@ -277,7 +277,7 @@ describe('Less modern mode (P36)', () => {
     it('computes in a var() or env() fallback, beside text and nested', async () => {
       await expect(less('@use "#less";\na { b: var(--b, @less.if((true), 1, 2)); c: var(--b, var(--c, @less.unit(5, px) 2px)); d: env(x, @less.darken(red, 10%)); }'))
         .resolves.toBe('a {\n  b: var(--b, 1);\n  c: var(--b, var(--c, 5px 2px));\n  d: env(x, #cc0000);\n}\n');
-      await expect(less('@m: { y: 2 }; a { b: var(--b, @m[y]); c: var(--b, @media (x)); }'))
+      await expect(less('@use "#less";\n@m: 2; a { b: var(--b, @m); c: var(--b, @media (x)); }'))
         .resolves.toBe('a {\n  b: var(--b, 2);\n  c: var(--b, @media (x));\n}\n');
     });
 
@@ -297,11 +297,43 @@ describe('Less modern mode (P36)', () => {
     });
 
     it.each([
-      '@less.each(1 2, #() { b: c });',
-      'a { @less.each(1 2, #(@v...) { b: c }); }',
-      '@less.if((true) { b: c });'
-    ])('%s, arguments no call reads, is a syntax error, not an at-rule (J1)', async (source) => {
-      await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
+      ['@less.each(1 2, #() { b: c });', 'less.each', 'expected `each(list, { … });`'],
+      ['@less.if((true) { b: c });', 'less.if', 'expected `if(condition, value, value)` or `if(condition, { … }, { … });`'],
+      ['@less.pad(1 !important);', 'less.pad', 'expected a call that ends with `;`'],
+      ['@less.%("%d", 1);', 'less.%', 'expected a call that ends with `;`'],
+      ['a { @less.e("a: b") c: d; }', 'less.e', 'expected a call that ends with `;`'],
+      ['@less.e("a: b") .q { c: d; }', 'less.e', 'expected a call that ends with `;`'],
+      ['@media (x) { @less.boolean(2 > 1); }', 'less.boolean', 'expected `boolean(condition)`']
+    ])('%s, no call the grammar reads, is an evaluation error, not an at-rule (J1)', async (source, name, reason) => {
+      await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject({
+        code: 'eval/invalid-function', line: 2, reason: `"${name}" could not be evaluated: ${reason}`
+      });
+    });
+
+    it('is an at-rule, as before, where the name is no module', async () => {
+      await expect(less('@use "#less";\nx { @foo.each(a) { b: c } }\n@foo.if(a > b) { x { y: z } }\n@foo.each(a) b { x: y }'))
+        .resolves.toBe('x {\n  @foo .each(a) {\n    b: c;\n  }\n}\n@foo .if(a > b) {\n  x {\n    y: z;\n  }\n}\n@foo .each(a) b {\n  x: y;\n}\n');
+    });
+
+    it.each([
+      ['$each(1 2, { .a-@{value} { b: c } })\n.q { r: s }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n.q {\n  r: s;\n}\n'],
+      ['$each(1 2, #(@v) { .a-@{v} { b: c } }) @media print { .q { r: s } }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n@media print {\n  .q {\n    r: s;\n  }\n}\n'],
+      ['a { $each(1, { b: c }) d: e }', 'a {\n  b: c;\n  d: e;\n}\n'],
+      ['a { $if((true), { b: c }) }', 'a {\n  b: c;\n}\n']
+    ])('%s ends at its `)` without a `;`, as the ambient statement does', async (source, expected) => {
+      await expect(less(legacy(source))).resolves.toBe(expected);
+      await expect(less(`@use "#less";\n${modern(source)}`)).resolves.toBe(expected);
+    });
+
+    it.each(['$if((true), { b: c }) .q { r: s }', 'a { $if((true), { b: c }) d: e }'])('%s needs its `;`, as the ambient statement does', async (source) => {
+      await expect(less(legacy(source))).rejects.toMatchObject({ code: 'parse/syntax-error' });
+      await expect(less(`@use "#less";\n${modern(source)}`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
+    });
+
+    it('loops in @keyframes', async () => {
+      await expect(less('@use "#less";\n@keyframes k { @less.each(0% 100%, { @{value} { top: 0 } }) }'))
+        .resolves.toBe('@keyframes k {\n  0% {\n    top: 0;\n  }\n  100% {\n    top: 0;\n  }\n}\n');
+      await expect(less('@use "#less";\n@keyframes k { @less.each(1 2, #() { b: c }); }')).rejects.toMatchObject({ code: 'parse/syntax-error' });
     });
 
     it.each([

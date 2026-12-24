@@ -231,7 +231,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from './exclusion.js';
@@ -7834,8 +7834,11 @@ function moduleReferenceCall(
     return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn, form: undefined };
   }
 
-  const call = node.steps.at(-1);
-  if (node.steps.length - stepIndex < 2 || call?.type !== 'Call') {
+  if (node.steps.length - stepIndex < 2) {
+    return undefined;
+  }
+  const call = node.steps[node.steps.length - 1]!;
+  if (call.type !== 'Call') {
     return undefined;
   }
   for (; stepIndex < node.steps.length - 1; stepIndex++) {
@@ -18027,10 +18030,7 @@ function resolveValueBlock(node: Binding, frame: Frame | null, e: Lane): ValueBl
   }
   if (node.type === 'IfValue') {
     const unlowered = unloweredCall(node, frame, e);
-    if (unlowered !== null) {
-      return unlowered.type === 'Reference' ? resolveValueBlock(unlowered, frame, e) : undefined;
-    }
-    const taken = pickIfBranch(node, frame, e);
+    const taken = unlowered === null ? pickIfBranch(node, frame, e) : unlowered.type === 'Reference' ? unlowered : undefined;
     return taken === undefined ? undefined : resolveValueBlock(taken, frame, e);
   }
   return undefined;
@@ -18306,7 +18306,6 @@ function resolveForRuleset(
     }
     return null;
   }
-
   if (node.type === 'Reference') {
     const resolved = resolveUncalled(node, frame, e);
     return resolved === null || isMixinCallValue(resolved.value)
@@ -20413,6 +20412,7 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
   if (isCharset(node)) {
     return;
   }
+  rejectUnreadCall(node, frame, resolveVarRef, e);
   const target = e.s.context === undefined ? null : checkedImportTarget(node, cssImportTarget(node), e.s);
   const start = e.chunks.length;
   emitAtRuleStatementRaw(node, frame, e, target);
@@ -21480,6 +21480,7 @@ function emitModuleImport(node: ModuleImport, frame: Frame, e: Emit): void {
 
 /** Write a grammar-owned opaque at-rule body without evaluating or walking it. */
 function emitUnknownAtRuleBlock(node: UnknownAtRuleBlock, frame: Frame | null, e: Emit): void {
+  rejectUnreadCall(node, frame, resolveVarRef, e);
   const start = e.chunks.length;
   if (blockIndent(e)) {
     put(e, blockIndent(e));
@@ -21586,10 +21587,9 @@ function evalStatementCall(node: FunctionCall, frame: Frame, e: Emit): MaybeProm
 
   /* A namespaced name is an imported function's, which is in no scope a bare name is looked up in. */
   const imported = isNamespaceCall(node.name) ? lookupModuleFunction(frame, node.name.toLowerCase()) : undefined;
-  const result = imported && e.ev
+  return mapMaybe(imported && e.ev
     ? mapMaybe(dispatchCall(node, frame, deriveLane(e, 'call'), e.ev, imported, 'imported'), value => force(value))
-    : evalTyped(node, frame, e);
-  return mapMaybe(result, (value) => {
+    : evalTyped(node, frame, e), (value) => {
     const legal = !isValueGroupArray(value) && STATEMENT_RESULT_POSITIONS[value.type][position];
     if (!legal) {
       throw ERR.invalidStatement({
@@ -22247,7 +22247,7 @@ function normalizeQueryPlainRun(s: string, compress = false): string {
  * when nothing in the prelude needs awaiting.
  */
 function atRulePreludeBytes(node: AtRuleBlock, frame: Frame, e: Emit): MaybePromise<string> {
-  const lname = checkedAtRuleName(node, e.s);
+  const lname = checkedAtRuleName(node, frame, resolveVarRef, e);
   if (node.prelude === null) {
     return '';
   }

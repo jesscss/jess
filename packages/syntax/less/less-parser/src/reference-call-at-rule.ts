@@ -5,7 +5,7 @@
 import type { FieldMap, Span } from 'parseman';
 import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
 import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { has, isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
+import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
 import { rejectBareVariable, reportRecovered } from './parse-state.js';
 
@@ -28,11 +28,11 @@ export function unknownAtRuleBlockTailFrom(children: readonly unknown[]): Opaque
 }
 
 function isBlockTail(value: unknown): value is BlockTail {
-  return has(value, 'bodySpan');
+  return typeof value === 'object' && value !== null && 'bodySpan' in value;
 }
 
 function isOpaqueTail(value: unknown): value is OpaqueTail {
-  return has(value, 'rawBody');
+  return typeof value === 'object' && value !== null && 'rawBody' in value;
 }
 
 /**
@@ -137,7 +137,9 @@ function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, 
     return unknownAtRuleBlock(name, prelude !== null && isAny(prelude) ? prelude.src : prelude, body.rawBody);
   }
   if (!isBlockTail(body)) {
-    return atRuleStatement(name, prelude);
+    /* `@name .member…`, which is an error where `@name` is a module, says where it is. */
+    const statement = atRuleStatement(name, prelude);
+    return prelude !== null && isAny(prelude) && prelude.src.startsWith('.') ? withSourceSpan(statement, span) : statement;
   }
   const atRule = atRuleBlock(name, prelude, body.rules, body.extensions);
   return withSourceSpan(body.bodySpan === undefined ? atRule : withBodySpan(atRule, body.bodySpan), span);
