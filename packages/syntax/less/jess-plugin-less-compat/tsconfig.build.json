@@ -3,10 +3,7 @@
   "compilerOptions": {
     "outDir": "./lib",
     "rootDir": "./src",
-    "noEmit": false,
-    "paths": {
-      "@jesscss/plugin-node-modules": ["./node_modules/@jesscss/plugin-node-modules/lib/index.d.ts"]
-    }
+    "noEmit": false
   },
   "include": ["src/**/*.ts", "../core/src/globals.d.ts"]
 }

@@ -2,7 +2,7 @@
   "reviewVersion": 2,
   "id": "jess-function-bindings",
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
-  "contractDigest": "2a8591203d02aef0f64011a7556b819a53a66310cd36bdbd527fe0c6b8ff4813",
+  "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
     "owner": "6fd372074ca7db1e496308796faafefe71a65a2870d9f2d77d8757290479413f",
     "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "an if() or condition over an exposed variable is a value the page decides; how functions are bound and called is unchanged"
+  "rationale": "merged if() over an exposed variable with the shared Less plugin tree; how .jess functions are bound and called is unchanged"
 }
