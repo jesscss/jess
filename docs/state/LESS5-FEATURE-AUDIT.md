@@ -61,7 +61,8 @@ Wrong CSS with no error comes first.
 - [ ] **R** A plain class (`@t.btn()`), `#ns` mixins, and `@t.lift() !important` through a named `@compose`
 - [ ] **R** `@compose … as *` where a mixin uses its own `@less.` functions
 - [ ] **R** `@import url(@u)`
-- [ ] **R** `@import (inline, optional)` of a missing file; other extensions read as Less; `@compose "x.css"`
+- [x] **R** `@import (inline, optional)` of a missing file
+- [ ] **R** Other extensions read as Less; `@compose "x.css"`
 - [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
@@ -88,15 +89,16 @@ Wrong CSS with no error comes first.
 - [ ] A missing semicolon is reported at the start of the outermost rule
 - [ ] Documented `lessc` flags are rejected: `-m=`, `-rp=`, `-ru=`, `-sm=on`, `--strict-math`, `--line-numbers`, `--lint`, `--allow-remote-imports`, `--plugin`, `-M`
 - [ ] Relative `--include-path` resolves from the source file, not the working directory
-- [ ] Source maps written to another folder name the wrong source; a relative base path leaks full paths
+- [ ] Source maps written to another folder name the wrong source
+- [x] A source outside the source map base folder, or a relative base path, leaks full paths
 - [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
-- [ ] **R** `allowLeakyScope: false` does nothing
+- [x] **R** `allowLeakyScope: false` does nothing
 - [ ] No TypeScript types for `less`
 - [x] No TypeScript types for `import { set } from './theme.less'` (jesscss/jess#758)
 - [ ] Vite and Rollup plugins: editing an imported file does nothing
 - [x] Vite and Rollup plugins: editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist (jesscss/jess#758)
-- [ ] Plugins: a function passed through `render({ plugins })` has no `this.context` or `less.logger`, which `@plugin` gives it; neither way has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored
+- [ ] Plugins: neither `@plugin` nor `render({ plugins })` has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored
 - [ ] `dumpLineNumbers`, `ieCompat`, `insecure` and `strictImports` are dropped with no warning
 - [ ] `lessc`: an output file with another extension is ignored; no input exits 0; `NO_COLOR` is ignored
 - [ ] Development browser build: `@use "#less"` fails, and so does an inline source map

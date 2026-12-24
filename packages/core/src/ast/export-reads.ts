@@ -1,4 +1,4 @@
-import { combineAll, isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
+import { combineAll, isThenable, mapMaybe, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { hashKey } from '../hash-key.js';
 import { ERR } from '../error/diagnostics.js';
@@ -1015,7 +1015,7 @@ function namingExport<F>(e: ExportLane<F>, node: FunctionCall, written: string) 
 function recovering(run: () => MaybePromise<EvalValue>, recover: (error: unknown) => EvalValue): MaybePromise<EvalValue> {
   try {
     const result = run();
-    return isThenable(result) ? result.catch(recover) : result;
+    return isThenable(result) ? observed(result.catch(recover)) : result;
   } catch (error) {
     return recover(error);
   }

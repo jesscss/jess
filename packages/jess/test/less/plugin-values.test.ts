@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
@@ -100,6 +100,28 @@ fs.writeFileSync(pluginFile, `module.exports = { install(less, manager, function
   functions.add('fn-built-in', function (name, arg) {
     return this.context.pluginManager.less.functions.functionRegistry.get(name.value)(arg);
   });
+  const variable = (context, name) => {
+    const found = context.frames[0].variable(name.value);
+    return found === null ? new tree.Keyword('none') : found.value;
+  };
+  functions.add('fn-variable', function (name) { return variable(this.context, name); });
+  functions.add('fn-variable-eval', function (name) { return new tree.Variable(name.value).eval(this.context); });
+  functions.add('fn-important', function () {
+    this.context.importantScope[this.context.importantScope.length - 1].important = '!important';
+    return new tree.Keyword('b');
+  });
+  functions.add('fn-file', function () { return new tree.Anonymous(this.currentFileInfo.filename.split(/[\\\\/]/).pop()); });
+  functions.add('fn-late-plugin', function () { this.context.pluginManager.addPlugin({}); });
+  functions.add('fn-late-function', function () { this.context.pluginManager.less.functions.functionRegistry.add('x', () => 1); });
+  const log = () => {
+    less.logger.info('said info');
+    less.logger.warn('said warn');
+    return new tree.Keyword('b');
+  };
+  functions.add('fn-log', log);
+  functions.add('fn-log-later', () => new Promise(resolve => setTimeout(resolve, 1)).then(log));
+  functions.add('fn-reject', async () => { throw new Error('rejected'); });
+  functions.add('fn-reject-later', () => new Promise(resolve => setTimeout(resolve, 1)).then(() => { throw new Error('rejected'); }));
   functions.add('fn-nan-item', () => less.expression([1, NaN]));
   functions.add('fn-nodes', () => Object.keys(tree).sort().join(' '));
   functions.add('fn-factories', () => Object.keys(less).filter(name => typeof less[name] === 'function').sort().join(' '));
@@ -130,10 +152,10 @@ afterAll(() => {
 
 describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, compiler }) => {
   let entries = 0;
-  const renderBody = (body: string) => {
+  const renderBody = (body: string, breakOnError = false) => {
     const entry = path.join(dir, `${label}-${entries++}.less`);
     fs.writeFileSync(entry, `${statement}\n@commas: a, b 2; @spaces: 1px 2px; @map: { k: red; g: 2px; e: ~"x y"; };\n${body}\n`);
-    return compiler.renderToResult(entry, { suppressWarnings: true, breakOnError: false });
+    return compiler.renderToResult(entry, { suppressWarnings: true, breakOnError });
   };
   const render = (call: string) => renderBody(`.a { v: ${call}; }`);
 
@@ -192,14 +214,92 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
     ]);
   }, 30000);
 
-  /* `this.context` is the script sandbox's: a plugin passed as an object has none. */
-  if (statement !== '') {
-    it('passes a map on to a built-in function', async () => {
-      const { css, errors } = await renderBody('.a { l: fn-built-in(length, @map); m: fn-built-in(isruleset, @map); n: fn-built-in(isruleset, 1px); }');
-      expect(errors).toEqual([]);
-      expect(css).toBe('.a {\n  l: 1;\n  m: true;\n  n: false;\n}\n');
-    }, 30000);
-  }
+  /* `breakOnError: false` collects (ledger P45): the rest of the sheet is still checked. */
+  it('goes on after a refused result, and reports each call once', async () => {
+    const { errors, warnings } = await renderBody('.m() { a: fn-object(); }\n.a { .m(); .m(); b: fn-at-rule(); }\n.b { fn-ruleset(); c: fn-nan-item(); }');
+    expect(errors.map(({ code, line }) => ({ code, line })).sort((a, b) => a.line - b.line)).toEqual([
+      { code: 'plugin/invalid-result', line: 3 },
+      { code: 'plugin/unsupported-feature', line: 4 },
+      { code: 'plugin/invalid-result', line: 5 }
+    ]);
+    expect(warnings.map(({ code, line }) => ({ code, line }))).toContainEqual({ code: 'plugin/function-threw', line: 5 });
+  }, 30000);
+
+  it('stops at a refused result with breakOnError', async () => {
+    const { css, errors } = await renderBody('.a { a: fn-object(); }', true);
+    expect(css).toBe('');
+    expect(errors.map(({ code, line }) => ({ code, line }))).toEqual([{ code: 'plugin/invalid-result', line: 3 }]);
+  }, 30000);
+
+  /*
+   * A value still pending when another one fails has no reader. Its rejection
+   * must not end the process: the script sandbox's for `@plugin`, the host's
+   * for a plugin passed as an object.
+   */
+  it.each([
+    ['another declaration', '.a { v: CALL; w: @nope; }'],
+    ['its own list', '.a { v: CALL @nope; }'],
+    ['its own call', '.a { v: mix(CALL, @nope) foo(CALL, @nope); }'],
+    ['an operation', '.a { v: (CALL + @nope); }'],
+    ['a guard', '.a when (CALL = @nope) { v: w; }'],
+    ['an each() body', 'each(1 2, { .x-@{value} { v: CALL; w: @nope; } });'],
+    ['a selector', '@s: CALL; .a-@{s}, .b-@{nope} { v: w; }'],
+    ['a media query', '@media (min-width: CALL) and (max-width: @nope) { .a { v: w; } }']
+  ])('compiles on after a call left pending by an error in %s', async (_where, body) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      for (const name of ['fn-reject', 'fn-reject-later']) {
+        const { errors } = await renderBody(body.replaceAll('CALL', `${name}()`), true);
+        expect(errors.map(({ code, reason }) => ({ code, reason }))).toEqual([{ code: 'resolve/name-not-found', reason: expect.stringContaining('nope') }]);
+        expect(await render('fn-expression()')).toMatchObject({ css: '.a {\n  v: 1px 2px;\n}\n', errors: [] });
+        await new Promise(resolve => setTimeout(resolve, 5));
+        expect(errors).toHaveLength(1);
+      }
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
+  }, 30000);
+
+  it('passes a map on to a built-in function', async () => {
+    const { css, errors } = await renderBody('.a { l: fn-built-in(length, @map); m: fn-built-in(isruleset, @map); n: fn-built-in(isruleset, 1px); }');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  l: 1;\n  m: true;\n  n: false;\n}\n');
+  }, 30000);
+
+  it('reads the variables where it is called, through this.context', async () => {
+    const { css, errors } = await renderBody('@x: 1px; .m(@x) { v: fn-variable("@x"); w: fn-variable-eval("@x"); }\n.a { v: fn-variable("@x"); .m(2px); .b { @x: 3px; v: fn-variable("@x"); } u: fn-variable("@nope"); }');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  v: 1px;\n  v: 2px;\n  w: 2px;\n  .b {\n    v: 3px;\n  }\n  u: none;\n}\n');
+  }, 30000);
+
+  it('makes its declaration important through this.context.importantScope', async () => {
+    const { css, errors } = await render('fn-important()');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  v: b !important;\n}\n');
+  }, 30000);
+
+  it('says which file it is called from', async () => {
+    const { css } = await render('fn-file()');
+    expect(css).toMatch(/v: [\w.[\]-]+-\d+\.less;/);
+  }, 30000);
+
+  it('refuses plugins and functions added while a function runs, through this.context', async () => {
+    const { warnings } = await renderBody('.a { a: fn-late-plugin(); b: fn-late-function(); }');
+    expect(warnings.filter(w => w.code === 'plugin/function-threw').map(w => w.reason)).toEqual([
+      expect.stringContaining('can only be added while the plugin loads'),
+      expect.stringContaining('can only be added while the plugin loads')
+    ]);
+  }, 30000);
+
+  it.each(['fn-log', 'fn-log-later'])('reports what %s says through less.logger at the call', async (name) => {
+    const { css, warnings } = await render(`${name}()`);
+    expect(css).toBe('.a {\n  v: b;\n}\n');
+    expect(warnings.filter(w => w.code === 'plugin/log').map(({ line, reason }) => ({ line, reason }))).toEqual([
+      { line: 3, reason: expect.stringContaining('said warn') }
+    ]);
+  }, 30000);
 
   it('reports a list item that is no CSS number at the call', async () => {
     const { warnings } = await render('fn-nan-item()');
@@ -214,4 +314,20 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
       expect(css).toMatch(new RegExp(`\\b${node.toLowerCase()}\\b`));
     }
   }, 30000);
+});
+
+it('reports each different error at one place, and the same one once', async () => {
+  const thrower: NativeLessPlugin = {
+    install(_less, _manager, functions) {
+      functions.add('fail', (value: { value: number }) => {
+        throw new Error(`no ${value.value}`);
+      });
+    }
+  };
+  const compiler = new Compiler({ compile: { plugins: [lessPlugin(), lessCompatPlugin({ plugins: [thrower] })] } });
+  const { errors } = await compiler.renderToResult(
+    { filePath: path.join(dir, 'fail.less'), source: 'each(1 2 2, { .x-@{index} { v: fail(@value); } });', language: 'less' },
+    { suppressWarnings: true, compile: { breakOnError: false, functionMode: 'error' } }
+  );
+  expect(errors.map(({ reason }) => /no \d/.exec(reason)?.[0])).toEqual(['no 1', 'no 2']);
 });
