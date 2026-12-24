@@ -1,6 +1,6 @@
 /*
- * Less's special forms where they are more than a call: `each()`'s callback and
- * loop, and a form called as a module's member (`@less.if(…)`, `@less.each(…)`).
+ * Less's special forms called as a module's member (`@less.if(…)`,
+ * `@less.each(…)`), read from the ordinary reference chain they are written as.
  *
  * The forms are syntax, not functions, so `@jesscss/fns/less` exports no
  * callable by their names. A member call lowers through the one lowering its
@@ -8,59 +8,116 @@
  * (ledger P36): evaluation takes the lowered node where the head is a module
  * that declares the form, and reads the reference as written anywhere else.
  */
-import type { FieldMap, Span } from 'parseman';
-import type { AnonymousMixin, AtRuleBlock, AtRuleStatement, For, FunctionCall, If, Reference, SpannedToken, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { anonymousMixin, authoredSource, bodySpanOf, forNode, funcCall, isAnonymousMixin, isMixinCall, isReference, isSpannedToken, list, referenceCall, variableReference, withBodySpan, withSourceSpan } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, For, FunctionCall, If, MixinCall, Reference, Statement, ValueNode, ValueSlot } from '@jesscss/core/ast';
+import { NO_SPAN, anonymousMixin, any, block, bodySpanFromRaw, bodySpanOf, callArg, condition, forNode, funcCall, isAnonymousMixin, isValueSlotArray, list, withBodySpan } from '@jesscss/core/ast';
 import {
-  isLessCallArg, isLessEachCallback, isLessTerminalText, isLessValueSlotValue, isReferenceTailFact, isVarRef, lowerLogicalCall, lowerLogicalCallStatement,
-  mixinCallArgsFromInterior, mixinInteriorFromFields, referenceWithTails, requireMixinCallArgumentValue, requireSupportedVariableName, requireToken, variableNameText
+  functionConditionSource, isLessTerminalText, isLessValueSlotValue, isMixinCall, isValueNode, lessConditionGuard, lessParenFrom, lowerLogicalCall, lowerLogicalCallStatement,
+  isLessParenLogical, parenLogicalFrom, readBody
 } from './grammar-helpers.js';
-import type { LessCallArg, LessEachCallback, MixinCallArgument, MixinInteriorItem, ReferenceTailFact } from './grammar-helpers.js';
-import { LessParseError } from './parse-error.js';
-import { atRuleAfterReferenceCall } from './reference-call-at-rule.js';
+import type { LessCallArg, MixinCallArgument } from './grammar-helpers.js';
+import { flattenRuns, isComparisonOperator, runOperand } from './delim-runs.js';
 
-// What `ReferenceCallOrAtRule` read.
-type ReferenceCallRead = {
-  readonly children: readonly unknown[];
-  readonly fields: FieldMap | undefined;
-  readonly rawChildren: readonly unknown[];
-  readonly triviaLog: readonly number[];
-  readonly state: unknown;
-};
-
-// `@name` with the lookups and calls glued to it.
-export function memberChain(variable: ValueNode, tails: readonly unknown[], span: Span): Reference {
-  return withSourceSpan(referenceWithTails(variable, isVarRef(variable) ? `@${variable.name}` : '', tails), span);
-}
-
-// A callback, or a `{…}` body, as the block it is where a call takes it as an argument.
-function callbackBlock({ binding, rules, extensions, bodySpan }: LessEachCallback): AnonymousMixin {
-  const names = binding.kind === 'single' ? [binding.name] : binding.names;
-  const params = names[0] === 'value' && names[1] === 'key' && names[2] === 'index' ? undefined : names.flatMap(name => name === undefined ? [] : [{ name }]);
-  const callback = anonymousMixin(rules, params, extensions);
+// An `each()` callback: the names before its `{`, then the body.
+export function callbackFrom(children: readonly unknown[], rawChildren: readonly unknown[]): AnonymousMixin {
+  const rules: Statement[] = [];
+  const open = children.findIndex(child => isLessTerminalText(child, '{'));
+  const params = children.slice(0, open).flatMap(name => typeof name === 'string' ? [{ name }] : []);
+  const extensions = readBody(children, open + 1, rules, true);
+  const callback = anonymousMixin(rules, params.length === 0 ? undefined : params, extensions);
+  const bodySpan = bodySpanFromRaw(rawChildren);
   return bodySpan === undefined ? callback : withBodySpan(callback, bodySpan);
 }
 
-// One argument of a form's call, as the mixin argument it is where the head is no module.
-export function formArgumentFrom(children: readonly unknown[]): MixinInteriorItem {
-  const read = children[0];
-  const spread = children.length > 1;
-  if (isLessEachCallback(read)) {
-    return { kind: 'positional', value: callbackBlock(read), spread };
-  }
-  const name = isLessCallArg(read) && read.name !== undefined ? variableReference(read.name, 'scoped') : undefined;
-  if (isLessCallArg(read) && isVarRef(name)) {
-    return { kind: 'binding', reference: name, default: read.value, rest: spread };
-  }
-
-  // `.m()`, which a function argument holds as a reference to the call, is the call a mixin argument is.
-  const called = isReference(read) && read.steps.length === 0 && isMixinCall(read.base);
-  return { kind: 'positional', value: requireMixinCallArgumentValue(called ? read.base : read), spread };
+// The loop `each(iterable, callback)` is, lowered from `asCall`.
+export function eachLoop(iterable: ValueSlot | MixinCall, callback: AnonymousMixin, asCall: FunctionCall | Reference): For {
+  const [value = 'value', key, index] = callback.params?.map(param => param.name) ?? ['value', 'key', 'index'];
+  const loop = forNode(iterable, callback.rules, key === undefined ? { kind: 'single', name: value } : { kind: 'comma', names: [value, key, index] }, asCall, callback.extendInstructions);
+  const bodySpan = bodySpanOf(callback);
+  return bodySpan === undefined ? loop : withBodySpan(loop, bodySpan);
 }
 
-// `.if(…)`: the member and its call, read together. `opener` is its `.if(`.
-export const formTail = (opener: unknown, args: readonly MixinCallArgument[], span: Span, state: unknown): ReferenceTailFact =>
-  ({ member: requireToken(opener).value.slice(1, -1), step: referenceCall(args), src: authoredSource(span, state, 'A member call') });
+// The run a member's argument was written as: a mixin argument takes one
+// comparison out of its run, and `@a > 1 and @b` is five parts, not a comparison
+// with `1 and @b`.
+function writtenRun(value: ValueSlot): readonly ValueNode[] {
+  if (isValueSlotArray(value)) {
+    return value.flatMap(writtenRun);
+  }
+  const guard = value.type === 'Condition' ? value.guard : undefined;
+  return value.type === 'Sequence' ? value.parts : guard?.g === 'cmp' ? [...writtenRun(guard.left), any(guard.op), ...writtenRun(guard.right)] : [value];
+}
+
+// The word `and`, `or` or `not` a part of a run is, in lowercase, or ''.
+function wordOf(part: ValueNode): string {
+  const word = part.type === 'Keyword' ? part.src.toLowerCase() : '';
+  return word === 'and' || word === 'or' || word === 'not' ? word : '';
+}
+
+function isComparison(part: ValueNode | undefined): part is Any {
+  return part?.type === 'Any' && isComparisonOperator(part.src);
+}
+
+// `and(@b)` or `or(@b)`, which after an operand is the word and its group.
+function joinedCall(part: ValueNode): 'and' | 'or' | undefined {
+  const { src } = part.type === 'Expression' && !isValueSlotArray(part.value) && part.value.type === 'Condition' ? part.value : { src: '' };
+  return src.startsWith('and(') ? 'and' : src.startsWith('or(') ? 'or' : undefined;
+}
+
+// An argument of a form: the condition a paren group reads its `and`, `or` and
+// `not` as, any other value itself, or `undefined` where the bare form's is an
+// error: a word in another case, a word or comparison with no operand, or
+// `not 1 > 2`, which does not say what `not` negates.
+function formArgument(value: ValueSlot): ValueSlot | undefined {
+  const run = writtenRun(value);
+  if (!run.some((part, at) => wordOf(part) !== '' || isComparison(part) || (at > 0 && joinedCall(part) !== undefined))) {
+    return value;
+  }
+  const children: unknown[] = [];
+  let worded = false;
+  // After a `not` whose operand is no group.
+  let vague = false;
+  for (const [at, part] of run.entries()) {
+    const last = children.at(-1);
+    const word = wordOf(part);
+    const joined = word === 'and' || word === 'or' ? word : isValueNode(last) ? joinedCall(part) : undefined;
+    if (word !== '' && part.type === 'Keyword' && word !== part.src) {
+      return undefined;
+    }
+    if (joined !== undefined) {
+      if (!isValueNode(last)) {
+        return undefined;
+      }
+      children.push(parenLogicalFrom(joined, [joined], { start: NO_SPAN, end: NO_SPAN }));
+      worded = true;
+      vague = false;
+      if (part.type === 'Expression') {
+        children.push(block(part.value));
+      }
+    } else if (word === 'not') {
+      if (last !== undefined && !isLessParenLogical(last)) {
+        return undefined;
+      }
+      children.push({ value: word });
+      worded = vague = true;
+    } else if (isComparison(part)) {
+      if (vague || !isValueNode(last)) {
+        return undefined;
+      }
+      children.push({ value: part.src });
+    } else if (isValueNode(last)) {
+      children.splice(-1, 1, runOperand(flattenRuns([last, part])));
+    } else if (part.type === 'Block' && part.delimiter === 'paren' && part.escaped !== true) {
+      vague = false;
+      // A group alone is a condition; one a comparison compares is a value.
+      children.push(isComparison(run[at - 1]) || isComparison(run[at + 1])
+        ? part
+        : block(condition(lessConditionGuard(runOperand(part.value)), functionConditionSource(part.value))));
+    } else {
+      children.push(part);
+    }
+  }
+  return !isValueNode(children.at(-1)) ? undefined : worded ? lessParenFrom(children, [], undefined, false) : value;
+}
 
 // The form a chain calls by its one member step (`@less.if(…)`), and the arguments.
 function formOf({ steps }: Reference): { readonly form?: string; readonly args: readonly MixinCallArgument[] } {
@@ -70,27 +127,24 @@ function formOf({ steps }: Reference): { readonly form?: string; readonly args: 
     : { args: [] };
 }
 
-// The call a form is, or `undefined` where an argument is a mixin call, which no condition or arm is.
+// The forms that take a condition.
+const CONDITION_FORMS: readonly string[] = ['if', 'boolean', 'not', 'and', 'or'];
+
+// The call a condition form is, or `undefined` where an argument is none it takes.
 function formCall(chain: Reference): FunctionCall | undefined {
   const { form, args } = formOf(chain);
-  return form !== undefined && args.every((arg): arg is LessCallArg => !isMixinCall(arg.value)) ? funcCall(form, args) : undefined;
-}
-
-// `@less.each(…)`: the loop, everything before the callback its iterable
-// (`@less.each(a, b, {…})` iterates a comma list), or `undefined` where no loop
-// is written.
-function loopFrom(chain: Reference): For | undefined {
-  const { form, args } = formOf(chain);
-  const callback = args.at(-1)?.value;
-  const items = args.slice(0, -1).map(arg => arg.value);
-  const iterable = items.length > 1 && items.every(isLessValueSlotValue) ? list(items, ',') : items.length === 1 ? items[0] : undefined;
-  if (form !== 'each' || !isAnonymousMixin(callback) || iterable === undefined || args.some(arg => arg.name !== undefined) || (isMixinCall(iterable) && iterable.important)) {
+  if (form === undefined || !CONDITION_FORMS.includes(form)) {
     return undefined;
   }
-  const [value = 'value', key, index] = callback.params?.map(param => param.name) ?? ['value', 'key', 'index'];
-  const loop = forNode(iterable, callback.rules, key === undefined ? { kind: 'single', name: value } : { kind: 'comma', names: [value, key, index] }, chain, callback.extendInstructions);
-  const bodySpan = bodySpanOf(callback);
-  return bodySpan === undefined ? loop : withBodySpan(loop, bodySpan);
+  const read: LessCallArg[] = [];
+  for (const { value, name, spread, sigil } of args) {
+    const argument = spread || isMixinCall(value) ? undefined : formArgument(value);
+    if (argument === undefined) {
+      return undefined;
+    }
+    read.push(callArg(argument, name, false, sigil));
+  }
+  return funcCall(form, read);
 }
 
 // A chain in a value: `@less.if(c, a, b)` as the conditional it is, any other chain itself.
@@ -100,39 +154,18 @@ export function valueFormFrom(chain: Reference): ValueNode {
   return lowered === call ? chain : lowered;
 }
 
-// A chain as a statement: `@less.each(…)` as the loop and `@less.if(…)` as the choice they are, any other call itself.
+// A chain as a statement: `@less.if(…)` as the choice and `@less.each(…)` as the
+// loop they are, any other call itself. Everything before the callback is what the
+// loop reads: `@less.each(a, b, {…})` loops over a comma list.
 export function statementFormFrom(chain: Reference): Reference | For | If {
-  const call = formCall(chain);
-  const lowered = call === undefined ? chain : lowerLogicalCallStatement(call, chain);
-  return loopFrom(chain) ?? (lowered.type === 'If' ? lowered : chain);
-}
-
-// `ReferenceCallOrAtRule`: the call, or the at-rule whose prelude it opened. A
-// form's arguments are that node's own children after its `.if(`; any other step
-// is a tail. An `if(…)` needs its `;` unless it is last, as the bare one does.
-export function referenceCallFrom(read: ReferenceCallRead, span: Span): Reference | For | If | AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
-  const { fields, state } = read;
-  let { children, rawChildren } = read;
-  const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
-  const form = !isReferenceTailFact(children[2]);
-  if (form) {
-    const args = mixinCallArgsFromInterior(mixinInteriorFromFields(fields, rawChildren, read.triviaLog, state));
-    const close = children.findIndex(child => isLessTerminalText(child, ')'));
-    const closed = rawChildren[close];
-    const at = { start: span.start + name.length + 1, end: isSpannedToken(closed) ? closed.span.end : span.end };
-    const tail = formTail(children[2], args, at, state);
-    const source: SpannedToken = { value: tail.src, span: at };
-    children = [children[0], children[1], tail, ...children.slice(close + 1)];
-    rawChildren = [rawChildren[0], rawChildren[1], source, ...rawChildren.slice(close + 1)];
+  const { form, args } = formOf(chain);
+  if (form !== 'each') {
+    const call = formCall(chain);
+    const lowered = call === undefined ? chain : lowerLogicalCallStatement(call, chain);
+    return lowered.type === 'If' ? lowered : chain;
   }
-  const atRule = atRuleAfterReferenceCall(children, rawChildren, span, state);
-  if (atRule !== null) {
-    return atRule;
-  }
-  const statement = statementFormFrom(memberChain(variableReference(name, 'scoped'), children.filter(isReferenceTailFact), span));
-  if (form && statement.type === 'If' && fields?.end === undefined) {
-    // NOT-WELL-FORMED: nothing separates this statement from the next one, so an at-keyword would take both as its prelude (CSS Syntax 3, 5.5.2).
-    throw new LessParseError(span.end, ['\";\"']);
-  }
-  return statement;
+  const callback = args.at(-1)?.value;
+  const items = args.slice(0, -1).map(arg => arg.value);
+  const iterable = items.length > 1 && items.every(isLessValueSlotValue) ? list(items, ',') : items[0];
+  return isAnonymousMixin(callback) && iterable !== undefined && args.every(arg => arg.name === undefined) ? eachLoop(iterable, callback, chain) : chain;
 }

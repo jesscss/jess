@@ -24,8 +24,8 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, ForBinding, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, any, isAnonymousMixin, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
 import { functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
@@ -38,27 +38,9 @@ type InterpolationFact = { readonly ref: ValueNode; readonly src: string };
 /** A `[@name]` key is the variable member `name` itself, so it carries the name, never a read of `@name`. */
 type InterpolationAccessorFact = { readonly key: ValueNode | number | string; readonly keyKind: 'var' | 'prop' | 'index'; readonly src: string };
 /** A typed continuation of a left-associated public Reference chain. */
-type ReferenceTailFact = {
-  readonly step: Reference['steps'][number];
-  readonly src: string;
-
-  /** The member a `.if(…)` tail calls: the lookup step before its call, read with it. */
-  readonly member?: string;
-};
+type ReferenceTailFact = { readonly step: Reference['steps'][number]; readonly src: string };
 type ComplexTailFact = { readonly fact: 'complexTail'; readonly combinator: ' ' | '>' | '+' | '~' | '|' | '||'; readonly term: SelectorTerm };
 type MixinPathSegmentFact = { readonly combinator: ' ' | '>'; readonly selector: string };
-/*
- * A fact's `fact` tag is written only by the reducer that builds that fact, from typed
- * values, as a node's `type` is written only by its constructor (V8 invariant 12). So
- * the tag is the check: a reducer reads a fact by its tag, never by re-walking it.
- */
-type LessEachCallback = {
-  readonly fact: 'eachCallback';
-  readonly binding: ForBinding;
-  readonly rules: Statement[];
-  readonly extensions: readonly ExtendInstruction[];
-  readonly bodySpan: SourceSpan | undefined;
-};
 type MixinGuard = NonNullable<MixinDefinition['guard']>;
 type MixinCallArgument = MixinCall['args'][number];
 
@@ -72,6 +54,11 @@ type MixinInteriorItem =
   | { readonly kind: 'anonymous-rest' }
   | { readonly kind: 'positional'; readonly value: CallValue; readonly spread: boolean };
 type MixinInteriorCapture = FieldCapture<MixinInteriorItem>;
+/*
+ * A fact's `fact` tag is written only by the reducer that builds that fact, from typed
+ * values, as a node's `type` is written only by its constructor (V8 invariant 12). So
+ * the tag is the check: a reducer reads a fact by its tag, never by re-walking it.
+ */
 type MixinInteriorFact = {
   readonly fact: 'mixinInterior';
   readonly items: readonly MixinInteriorCapture[];
@@ -474,7 +461,7 @@ function referenceWithTails(base: ValueNode | MixinCall, baseRaw: string, tails:
     }
     const tail = requireReferenceTailFact(child);
     raw += tail.src;
-    steps.push(...(tail.member === undefined ? [] : [lookupStep('member', tail.member)]), tail.step);
+    steps.push(tail.step);
   }
   return reference(base, steps, raw);
 }
@@ -1193,11 +1180,10 @@ function lessConditionGuard(arg: ValueSlot): MixinGuard {
  *
  * The lowered `if()` / `boolean()` keeps the call it came from (ledger P36): a
  * document whose built-ins are not ambient (Less modern mode) evaluates that
- * call like any other unimported call instead of the lowering. A form called as
- * a module's member (`@less.if(…)`) keeps `member`, that reference, instead,
- * `not` / `and` / `or` too.
+ * call like any other unimported call instead of the lowering.
  */
 function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): ValueNode {
+  // A form called as a module's member (`@less.if(…)`) keeps `member`, that reference, instead, `not` / `and` / `or` too.
   const args = call.args;
   const first = args[0]?.value;
   if (first === undefined) {
@@ -1651,13 +1637,9 @@ function isMixinArgumentsFact(value: unknown): value is MixinArgumentsFact {
   return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'mixinArguments';
 }
 
-function isLessEachCallback(value: unknown): value is LessEachCallback {
-  return typeof value === 'object' && value !== null && 'fact' in value && value.fact === 'eachCallback';
-}
-
-function requireLessEachCallback(value: unknown): LessEachCallback {
-  if (!isLessEachCallback(value)) {
-    throw new TypeError('Less each() reduction produced an invalid callback.');
+function requireAnonymousMixin(value: unknown): AnonymousMixin {
+  if (!isAnonymousMixin(value)) {
+    throw new TypeError('Less grammar produced an invalid each() callback.');
   }
   return value;
 }
@@ -1926,8 +1908,9 @@ function isLessGuardOperand(value: unknown): value is LessGuardOperand {
   return typeof value === 'object' && value !== null && 'kind' in value && value.kind === 'less-guard-operand';
 }
 
-/** A bare operand read as a condition: `default()`, a guard call, or its truth. `isdefined()` and `isruleset()` ask about a binding, not a value, so a guard reads their result, as `if()` does. */
+/** A bare operand read as a condition: `default()`, a guard call, or its truth. */
 function bareOperandGuard(value: ValueNode): MixinGuard {
+  // `isdefined()` and `isruleset()` ask about a binding, not a value, so a guard reads their result, as `if()` does.
   if (isFunctionCall(value) && value.name !== 'isdefined' && value.name !== 'isruleset') {
     return isDefaultGuardCall(value)
       ? guardDefault(0)
@@ -2797,6 +2780,7 @@ export {
   reportConditionKeywordCase,
   functionConditionOperandFrom,
   functionConditionParenFrom,
+  functionConditionSource,
   functionConditionTermFrom,
   isLessGuardOperand,
   mixinGuardTermFrom,
@@ -2805,6 +2789,7 @@ export {
   lessMathInGroup,
   lessMathInValue,
   lessParenFrom,
+  isLessParenLogical,
   parenLogicalFrom,
   lessMathRun,
   requireMathOperand,
@@ -2825,7 +2810,6 @@ export {
   isInterpolationAccessorFact,
   isInterpolationFact,
   isLessCallArg,
-  isLessEachCallback,
   enclosedFrom,
   isMixinCall,
   isMixinGuard,
@@ -2889,7 +2873,7 @@ export {
   requireReferenceTailFact,
   requireSelectorList,
   requireClassIdTailFact,
-  requireLessEachCallback,
+  requireAnonymousMixin,
   requireMixinInteriorFact,
   requireMixinStatementFact,
   readBody,
@@ -2935,7 +2919,6 @@ export type {
   InterpolationAccessorFact,
   InterpolationFact,
   LessCallArg,
-  LessEachCallback,
   MixinCallArgument,
   MixinCallFact,
   MixinDefinitionFact,

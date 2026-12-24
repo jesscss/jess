@@ -1236,15 +1236,14 @@ function recipeExport(recipe: ExportRecipe): string {
   return '';
 }
 
-/** The generated custom property a recipe writes: one name per recipe, `--<export>-<fn>` with the function as `called` names it, Less `%` by its other name `string-format`, numbered when another recipe or an export has it. */
+/** The generated custom property a recipe writes: one name per recipe, `--<export>-<fn>` with the function as `called` names it, numbered when another recipe or an export has it. */
 function derivedName(runtime: ExportRuntime, recipe: ExportRecipe, called: string): string {
   const key = JSON.stringify(recipe);
   const known = runtime.named.get(key);
   if (known !== undefined) {
     return known;
   }
-  const member = called.slice(called.lastIndexOf('.') + 1);
-  const base = `--${recipeExport(recipe)}-${member === '%' ? 'string-format' : member}`;
+  const base = `--${recipeExport(recipe)}-${called.slice(called.lastIndexOf('.') + 1)}`;
   for (let n = 1; ; n++) {
     const name = n === 1 ? base : `${base}-${n}`;
     if (!runtime.exports.has(name.slice(2)) && !runtime.derived.has(name)) {

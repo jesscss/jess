@@ -111,29 +111,39 @@ describe('a special form called as a member', () => {
     expect(first('a { b: @map.not(if((1=1),1,2)); }')).toMatchObject({ value: { type: 'Expression' } });
   });
 
+  /** A guard as it reads: no source positions, no spelling. */
+  const guardOf = (call: string) => {
+    const declaration = first(`a { b: ${call}; }`);
+    const value = declaration?.type === 'Declaration' && !Array.isArray(declaration.value) ? declaration.value : undefined;
+    return value !== undefined && 'type' in value && value.type === 'IfValue'
+      ? JSON.parse(JSON.stringify(value.branches[0].guard, (key, part: unknown) => key.startsWith('_') ? undefined : part)) as unknown
+      : `${call} is no if()`;
+  };
+
   it.each([
-    ['a { b: ', '@m.if(', '!', ')', '; }'],
-    ['', '@m.each(1, { ', 'a { b: ! }', ' });', '']
-  ])('reads nested arguments once: %s%s…', (before, open, inner, close, after) => {
-    const nested = (depth: number) => before + open.repeat(depth) + inner + close.repeat(depth) + after;
-    const read = (source: string) => {
-      const start = performance.now();
-      try {
-        parse(source);
-      } catch (error) {
-        expect(error).toBeInstanceOf(Error);
-      }
-      return performance.now() - start;
-    };
-    read(nested(4));
+    '(@a > 1)', '@a > 1', '(@a = 2) and (@b = 1)', '(@a) or (@b)', 'not (@a = 2)', 'not @a', '(iscolor(@a))', 'true', '@a and @b',
+    '((@a) and (@b))', '(@a = 1) and not (@b)', '@a > 1 and @b < 2', '@a or @b and @c', 'not (@a) > 2', '(@a) = 2 and (@b)', '1 2 and @b', '@l = 1 2 and @b',
+    '(@a = 1) and(@b = 2)', '@a /* c */ and @b', '@a + 1 > 2 and @b', '@a < 1 < 2 and @b'
+  ])('reads the condition %s as the bare if() does', (written) => {
+    expect(guardOf(`@less.if(${written}, 1, 2)`)).toEqual(guardOf(`if(${written}, 1, 2)`));
+  });
+
+  it.each(['not @a > 1', '@a AND @b', '@a and', '@a = = 1'])('stays a reference with the condition %s, which the bare form rejects', (written) => {
+    expect(first(`a { b: @less.if(${written}, 1, 2); }`)).toMatchObject({ value: { type: 'Reference' } });
+    expect(() => parse(`a { b: if(${written}, 1, 2); }`)).toThrow();
+  });
+
+  it('reads a nested statement once', () => {
+    const start = performance.now();
+    parse(`${'@m.each(1, { '.repeat(24)}a { b: c }${' });'.repeat(24)}`);
 
     /* Reading an argument twice doubles the time per level: 2^24 reads take minutes. */
-    expect(read(nested(24))).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
 describe('a mixin call with an argument no source text is built for', () => {
-  it.each(['@r: .m({a:b});', '@r: .m(@a: {a:b});', '@r: #ns.m(.n({a:b}));', 'each(#ns.m({a:b}), {a:b});', '@r: .m(@{x});'])('%s parses', (source) => {
+  it.each(['@m.pad({a:b});', 'a { b: @m.pad(1, {a:b})[k]; }', '@r: .m(#(@v) {a:b});', '@r: .m({a:b});', '@r: .m(@a: {a:b});', '@r: #ns.m(.n({a:b}));', 'each(#ns.m({a:b}), {a:b});', '@r: .m(@{x});'])('%s parses', (source) => {
     expect(parse(source).rules).toHaveLength(1);
   });
 });

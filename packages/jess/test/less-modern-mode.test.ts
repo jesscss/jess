@@ -255,6 +255,7 @@ describe('Less modern mode (P36)', () => {
       ['if() inside a condition', '@w: 5px; a { b: $if((@w > $if((true), 1px, 2px)), y, n); c: $if(not $if(true, true, false), y, n); d: $boolean($if((true), 2, 3) > 1); }', 'a {\n  b: y;\n  c: n;\n  d: true;\n}\n'],
       ['a call as a query feature', '@bp: $unit(5, px); @media (min-width: $unit(5, px)) and (width > $unit(6, px)) { a { b: c; } } @container (min-width: @bp) { a { b: c; } }', '@media (min-width: 5px) and (width > 6px) {\n  a {\n    b: c;\n  }\n}\n@container (min-width: 5px) {\n  a {\n    b: c;\n  }\n}\n'],
       ['a query in a called ruleset', '@d: { @media (min-width: $unit(5, px)) { b: c; } } a { @d(); }', 'a {\n  @media (min-width: 5px) {\n    b: c;\n  }\n}\n'],
+      ['words in a condition', '@a: 2; @t: true; a { b: $if((@a > 1) and (@t), y, n); c: $if(not (@a = 2), y, n); d: $if(@a > 1 and @a < 2, y, n); e: $if((@a = 1) or (@t) and not (@a = 3), y, n); f: $boolean(@t and @a = 2); g: $if((@t) and(@a = 3), y, n); h: $if(not(@a = 3) and (@t), y, n); }', 'a {\n  b: y;\n  c: n;\n  d: n;\n  e: y;\n  f: true;\n  g: n;\n  h: y;\n}\n'],
       ['nested calls', 'a { b: $darken($if($boolean(2 > 1), red, blue), 10%); }', 'a {\n  b: #cc0000;\n}\n'],
       ['a call as an operand', 'a { b: ($if((true), 2px, 3px) * 2); }', 'a {\n  b: 4px;\n}\n'],
       ['each() at the root', '$each(1 2, { .a-@{value} { v: @value @key @index; } });', '.a-1 {\n  v: 1 1 1;\n}\n.a-2 {\n  v: 2 2 2;\n}\n'],
@@ -265,7 +266,6 @@ describe('Less modern mode (P36)', () => {
       ['each() over a call', '$each($range(2), { .a-@{value} { v: 1; } });', '.a-1 {\n  v: 1;\n}\n.a-2 {\n  v: 1;\n}\n'],
       ['an extended each() body', 'a { &:extend(.b-1); } $each(1, { .b-@{value} { v: 1; } });', '.b-1,\na {\n  v: 1;\n}\n'],
       ['an if() statement', 'a { $if((1 > 2), { x: 1; }, { x: 2; }); $if((true), { y: 1; }); }', 'a {\n  x: 2;\n  y: 1;\n}\n'],
-      ['the %() format function', 'a { b: $%("%d/%d", 1, 2); }', 'a {\n  b: "1/2";\n}\n'],
       ['a dashed name', 'a { b: $get-unit(5px); }', 'a {\n  b: px;\n}\n'],
       ['an e() statement', 'a { $e("b: c;"); }', 'a {\n  b: c;\n}\n']
     ])('%s writes what the ambient call does', async (_what, source, expected) => {
@@ -300,9 +300,10 @@ describe('Less modern mode (P36)', () => {
       ['@less.each(1 2, #() { b: c });', 'less.each', 'expected `each(list, { … });`'],
       ['@less.if((true) { b: c });', 'less.if', 'expected `if(condition, value, value)` or `if(condition, { … }, { … });`'],
       ['@less.pad(1 !important);', 'less.pad', 'expected a call that ends with `;`'],
-      ['@less.%("%d", 1);', 'less.%', 'expected a call that ends with `;`'],
       ['a { @less.e("a: b") c: d; }', 'less.e', 'expected a call that ends with `;`'],
       ['@less.e("a: b") .q { c: d; }', 'less.e', 'expected a call that ends with `;`'],
+      ['@less.each(1 2, { b: c }) .q { r: s }', 'less.each', 'expected `each(list, { … });`'],
+      ['a { @less.if((true), { b: c }) d: e }', 'less.if', 'expected `if(condition, value, value)` or `if(condition, { … }, { … });`'],
       ['@media (x) { @less.boolean(2 > 1); }', 'less.boolean', 'expected `boolean(condition)`']
     ])('%s, no call the grammar reads, is an evaluation error, not an at-rule (J1)', async (source, name, reason) => {
       await expect(less(`@use "#less";\n${source}`)).rejects.toMatchObject({
@@ -316,18 +317,18 @@ describe('Less modern mode (P36)', () => {
     });
 
     it.each([
-      ['$each(1 2, { .a-@{value} { b: c } })\n.q { r: s }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n.q {\n  r: s;\n}\n'],
       ['$each(1 2, #(@v) { .a-@{v} { b: c } }) @media print { .q { r: s } }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n@media print {\n  .q {\n    r: s;\n  }\n}\n'],
-      ['a { $each(1, { b: c }) d: e }', 'a {\n  b: c;\n  d: e;\n}\n'],
+      ['a { $each(1, { b: c }) }', 'a {\n  b: c;\n}\n'],
       ['a { $if((true), { b: c }) }', 'a {\n  b: c;\n}\n']
     ])('%s ends at its `)` without a `;`, as the ambient statement does', async (source, expected) => {
       await expect(less(legacy(source))).resolves.toBe(expected);
       await expect(less(`@use "#less";\n${modern(source)}`)).resolves.toBe(expected);
     });
 
-    it.each(['$if((true), { b: c }) .q { r: s }', 'a { $if((true), { b: c }) d: e }'])('%s needs its `;`, as the ambient statement does', async (source) => {
-      await expect(less(legacy(source))).rejects.toMatchObject({ code: 'parse/syntax-error' });
-      await expect(less(`@use "#less";\n${modern(source)}`)).rejects.toMatchObject({ code: 'parse/syntax-error' });
+    it('reaches the %() format function as string-format()', async () => {
+      const expected = 'a {\n  b: "1/2";\n}\n';
+      await expect(less('a { b: %("%d/%d", 1, 2); }')).resolves.toBe(expected);
+      await expect(less('@use "#less";\na { b: @less.string-format("%d/%d", 1, 2); }')).resolves.toBe(expected);
     });
 
     it('loops in @keyframes', async () => {
