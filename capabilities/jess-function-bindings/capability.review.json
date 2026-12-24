@@ -8,9 +8,9 @@
     "compiler-convert": "ea0ecf8cdd10040e1d9fe71c99530d3e4e38e37589ad81f9858fc23a3f3f2d01",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
-    "jess-expose-round-trip": "ea8fe0ea3c3b24c157a3bc9aa9b31662bdb7e8fe9f86679f44127b141bc0964f",
+    "jess-expose-round-trip": "24c30a51e6f8c161e954e5683621897c13bf4a7c325cbf41f3cb367954ced024",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "package.json: release:alpha:preflight also runs the vite-plugin-jess tests, because that package is now published. No function binding, plugin jessFunctions() table or check input changed."
+  "rationale": "jess-expose-variables.test.ts: generated custom property names now carry the stylesheet's and recipe's keys, so its expectations compare them without the keys. How it reads the plugin's jessFunctions() table is unchanged."
 }

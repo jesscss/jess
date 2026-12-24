@@ -18,6 +18,9 @@ function isRuntime(module: unknown): module is Runtime {
   return typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function';
 }
 
+/** Generated names in a text or a runtime's properties without their stylesheet's and recipe's keys (`--brand-lightness-ngjp5-13wg`). */
+const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
+
 describe('vite-plugin-jess', () => {
   it('bundles the CSS and the runtime of a stylesheet that exposes variables', async () => {
     const result = await build({
@@ -30,7 +33,7 @@ describe('vite-plugin-jess', () => {
     const first = [result].flat()[0];
     const output = first !== undefined && 'output' in first ? first.output : [];
     const css = output.find(item => item.type === 'asset' && item.fileName.endsWith('.css'));
-    expect(css?.type === 'asset' ? String(css.source) : '').toContain('var(--brand-lightness,');
+    expect(unkeyed(css?.type === 'asset' ? String(css.source) : '')).toContain('var(--brand-lightness,');
 
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vite-plugin-jess-'));
     try {
@@ -41,7 +44,7 @@ describe('vite-plugin-jess', () => {
       if (isRuntime(module)) {
         expect(module.css).toContain('var(--brand,');
         // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-        expect(module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+        expect(unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
       }
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -83,13 +86,13 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('color:var(--brand, #c00)');
-      expect(css).toContain('var(--brand-lightness,');
+      expect(unkeyed(css)).toContain('var(--brand-lightness,');
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       expect(module).toHaveProperty('set');
       // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
     });
   });
 
@@ -101,13 +104,13 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('color:var(--brand, #c00)');
-      expect(css).toContain('opacity:var(--brand-lightness, 40%)');
+      expect(unkeyed(css)).toContain('opacity:var(--brand-lightness, 40%)');
       expect(css).toContain('color:var(--brand, #f80)');
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))).toEqual({ '--brand': '#08f', '--brand-lightness': '50%' });
     });
   });
 
@@ -120,7 +123,50 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
+    });
+  });
+
+  /* Ledger A4 (owner 2026-12-24): the runtime sets the generated property of an `if()`, and two stylesheets on one page share none. */
+  it('sets each property of two stylesheets on one element to what a compile of the new values writes', async () => {
+    const sheet = (theme: string, dark: string, light: string, item: number, sizes: string): string =>
+      `@use "#less";\n@theme: ${theme};\n@sizes: ${sizes};\n.a { color: @less.if((@theme = dark), ${dark}, ${light}); width: @less.extract(@sizes, ${item}); }\n`;
+    await inProject([
+      ['main.js', `export { set as setA } from './a.less';\nexport { set as setB } from './b.less';\n`],
+      ['a.less', `@expose theme, sizes;\n${sheet('light', 'tan', 'teal', 1, '1px 2px')}`],
+      ['b.less', `@expose theme, sizes;\n${sheet('light', 'red', 'navy', 2, '1px 2px')}`],
+      ['a-dark.less', sheet('dark', 'tan', 'teal', 1, '3px 4px')],
+      ['b-dark.less', sheet('dark', 'red', 'navy', 2, '3px 4px')],
+      ['dark.js', `import './a-dark.less';\nimport './b-dark.less';\n`]
+    ], async (root) => {
+      const { css, js } = await built(root);
+      const file = path.join(root, 'main.mjs');
+      fs.writeFileSync(file, js);
+      const module: Record<string, (values: Record<string, string>, target: unknown) => void> = await import(file);
+      const element = new Map<string, string>();
+      const target = { style: { setProperty: (name: string, value: string) => element.set(name, value), getPropertyValue: (name: string) => element.get(name) ?? '' } };
+      module.setA!({ theme: 'dark', sizes: '3px 4px' }, target);
+      module.setB!({ theme: 'dark', sizes: '3px 4px' }, target);
+      expect(element.size).toBe(6);
+      fs.writeFileSync(path.join(root, 'main.js'), fs.readFileSync(path.join(root, 'dark.js')));
+      expect(css.replace(/var\((--[\w-]+), [^)]*\)/g, (_match, name: string) => element.get(name) ?? '')).toBe((await built(root)).css);
+    });
+  });
+
+  it('bundles an if() with the condition evaluator and no more', async () => {
+    await inProject([
+      ['main.js', `export { vars } from './theme.less';\n`],
+      ['theme.less', `@use "#less";\n@expose theme;\n@theme: light;\n.a { color: @less.if((@theme = dark), white, black); }\n`]
+    ], async (root) => {
+      const { js } = await built(root);
+
+      /* 24,771 B measured; the ceiling is that plus about 5%, as above. The compiler's own comparisons, which read colour names and units, are most of it. */
+      expect(js.length).toBeLessThan(26_000);
+      const file = path.join(root, 'main.mjs');
+      fs.writeFileSync(file, js);
+      const module: unknown = await import(file);
+      // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
+      expect(isRuntime(module) && unkeyed(module.vars({ theme: 'dark' }))).toEqual({ '--theme': 'dark', '--theme-if': 'white' });
     });
   });
 
@@ -131,7 +177,7 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { js } = await built(root);
 
-      /* ponytail: a size ceiling is the cheap check that no form reached it; with the evaluator it is over 500 KB. Each ceiling is its measured size plus about 5% and is only ever lowered (docs/perf/BENCHMARKS.md §10). 3,932 B measured (1,741 B gzip), with the body's result written as its bytes, so no value writer; 4,447 B with the writer; 4,841 B with the context; 6,956 B with the defined function; 7,124 B with the legacy hex port; 7,652 B with the full hsl conversion, one binder loop over per-parameter checks and its definition-time check that a flag has its wrapper (7,445 B without it); 8,387 B with a spelled colour built without the colour writer; 11,115 B with the hex-only reader; 14,571 B with the value text reader; 14,514 B measured (5,281 B gzip), with patch-css minified; 14,737 B before; 15,717 B with the unit check and unit tables; 19,126 B with the binder's general check, and no colour-name table (R8-13); 22,359 B when it came with every value reader and the binder, 31,736 B before functions had one calling convention, 43,976 B when every node constructor and the color-name object came with it. */
+      /* ponytail: a size ceiling is the cheap check that no form reached it; with the evaluator it is over 500 KB. Each ceiling is its measured size plus about 5% and is only ever lowered (docs/perf/BENCHMARKS.md §10). 3,943 B measured (1,741 B gzip before the 11 B of a generated name's keys), with the body's result written as its bytes, so no value writer; 4,447 B with the writer; 4,841 B with the context; 6,956 B with the defined function; 7,124 B with the legacy hex port; 7,652 B with the full hsl conversion, one binder loop over per-parameter checks and its definition-time check that a flag has its wrapper (7,445 B without it); 8,387 B with a spelled colour built without the colour writer; 11,115 B with the hex-only reader; 14,571 B with the value text reader; 14,514 B measured (5,281 B gzip), with patch-css minified; 14,737 B before; 15,717 B with the unit check and unit tables; 19,126 B with the binder's general check, and no colour-name table (R8-13); 22,359 B when it came with every value reader and the binder, 31,736 B before functions had one calling convention, 43,976 B when every node constructor and the color-name object came with it. */
       expect(js.length).toBeLessThan(4_130);
       expect(js).not.toContain('a flag needs its wrapper');
       expect(js).not.toContain('missing required argument');
@@ -174,8 +220,8 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
-      const named = (): unknown => isRuntime(module) && module.vars({ brand: 'blue' })['--brand-lightness'];
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
+      const named = (): unknown => isRuntime(module) && unkeyed(module.vars({ brand: 'blue' }))['--brand-lightness'];
       if (names) {
         expect(named()).toBe('50%');
       } else {
@@ -198,7 +244,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ brand: '#08f' })['--brand-lightness']).toBe('25.098039216%');
+      expect(isRuntime(module) && unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('25.098039216%');
     });
   });
 
@@ -215,7 +261,7 @@ describe('vite-plugin-jess', () => {
       const module: unknown = await import(file);
       expect(() => isRuntime(module) && module.vars({ brand: 'blue' })).toThrow('`brand` received `blue`, which is not a hex colour');
       expect(() => isRuntime(module) && module.vars({ l: 'red #00f' })).toThrow('`l` received `red #00f`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.');
-      expect(isRuntime(module) && module.vars({ l: '#000 #00f' })['--l-luma']).toBe('0%');
+      expect(isRuntime(module) && unkeyed(module.vars({ l: '#000 #00f' }))['--l-luma']).toBe('0%');
     });
   });
 
@@ -229,8 +275,8 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ list: '#f00 #00f' })['--list-luma']).toBe('7.22%');
-      expect(isRuntime(module) && module.vars({ list: '#f00, #00f' })['--list-luma']).toBe('7.22%');
+      expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00 #00f' }))['--list-luma']).toBe('7.22%');
+      expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00, #00f' }))['--list-luma']).toBe('7.22%');
       expect(() => isRuntime(module) && module.vars({ list: '#f00 blue' })).toThrow('`list` received `#f00 blue`, which is not a hex colour');
     });
   });
@@ -244,7 +290,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(isRuntime(module) && module.vars({ a: '"#f00"' })['--a-lightness']).toBe('50%');
+      expect(isRuntime(module) && unkeyed(module.vars({ a: '"#f00"' }))['--a-lightness']).toBe('50%');
     });
   });
 
@@ -260,7 +306,7 @@ describe('vite-plugin-jess', () => {
       for (const given of ['#00f red', '#00f, red', 'blue,#00f']) {
         expect(() => isRuntime(module) && module.vars({ b: given })).toThrow(`\`b\` received \`${given}\`, which is not a hex colour`);
       }
-      expect(isRuntime(module) && module.vars({ b: '#fff #000' })['--b-luma']).toBe('0%');
+      expect(isRuntime(module) && unkeyed(module.vars({ b: '#fff #000' }))['--b-luma']).toBe('0%');
     });
   });
 
@@ -273,7 +319,7 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      const vars = isRuntime(module) ? module.vars({ a: '20%' }) : {};
+      const vars = isRuntime(module) ? unkeyed(module.vars({ a: '20%' })) : {};
       expect(vars['--a']).toBe('0.2');
       expect(vars['--a-ispercentage']).toBe('true');
       expect(() => isRuntime(module) && module.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
@@ -415,8 +461,8 @@ describe('vite-plugin-jess', () => {
         expect(module.card).toBe(module.classes.card);
         expect(module.classes.card).not.toBe('card');
         expect(text).toContain(`.${module.classes.card}{color:var(--brand, #c00)}`);
-        expect(text).toContain(`.${module.classes.card__title}{opacity:var(--brand-lightness, 40%)}`);
-        expect(module.vars({ brand: '#08f' })['--brand-lightness']).toBe('50%');
+        expect(unkeyed(text)).toContain(`.${module.classes.card__title}{opacity:var(--brand-lightness, 40%)}`);
+        expect(unkeyed(module.vars({ brand: '#08f' }))['--brand-lightness']).toBe('50%');
       }
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

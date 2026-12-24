@@ -8,6 +8,7 @@ import type { PluginHost, ValueEvaluator } from './ast/value-eval.js';
 import { FunctionMode, MathMode, UnitMode, UnresolvedBuiltinsMode } from './types/modes.js';
 import { attachDocumentFacts, DocumentContext, documentTriviaOf } from './document-context.js';
 import * as path from 'node:path';
+import { hashKey } from './hash-key.js';
 import { readFile } from 'node:fs/promises';
 import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, ERR } from './jess-error.js';
 import { NO_SPAN, recordNodeOwner, sourceStartOf, triviaMapOf } from './ast/provenance.js';
@@ -402,21 +403,20 @@ function isAsyncDocumentWork<T>(value: T | Promise<T>): value is Promise<T> {
   return value instanceof Promise;
 }
 
-const idChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('');
-
 /**
- * @todo - Redo:
- *   1. Create a hash of the file path; that way hashes
- *      are unique per file, but also repeatable / predictable.
- *   2. Append file (module) hash after class name
+ * A stylesheet's key: five characters hashed from its path relative to the
+ * working directory, with `/` separators, so it is the same on every machine
+ * and in every compile, and an edit to the file does not change it (owner
+ * 2026-12-24). A file outside the working directory is keyed by its `../` path,
+ * one on another Windows drive, which has no relative path, by its name, and a
+ * source with no path by a fixed key. Among 300 stylesheets the odds that any
+ * two share a key are about 1 in 1,300 (36^5 keys).
+ *
+ * @todo - Append file (module) hash after class name
  */
-export const generateId = (length = 8) => {
-  let str = '';
-  let idCharsLength = idChars.length;
-  for (let i = 0; i < length; i++) {
-    str += idChars[Math.floor(Math.random() * idCharsLength)]!;
-  }
-  return str;
+export const generateId = (filePath = ''): string => {
+  const relative = filePath && path.relative(process.cwd(), filePath);
+  return hashKey((path.isAbsolute(relative) ? path.basename(relative) : relative).replaceAll(path.sep, '/'), 5);
 };
 
 /**
@@ -917,13 +917,12 @@ export class Context {
    */
   private readonly documentBodyContexts = new WeakMap<object, DocumentContext>();
 
-  /**
-   * The file (eval) context should have the same ID at compile-time
-   * as run-time, so this ID will be set in `toModule()` output
-   *
-   * @todo - Make the id a hash of the (project-relative) path + contents
-   */
-  id = generateId();
+  private _id: string | undefined;
+
+  /** The compiled stylesheet's key ({@link generateId}), the same at compile time as at run time. */
+  get id(): string {
+    return (this._id ??= generateId(this.entryFilePath));
+  }
 
   private _classMap: Map<string, string> | undefined;
   get classMap() {

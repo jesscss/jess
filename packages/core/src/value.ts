@@ -83,7 +83,10 @@ export { decimalStep, round } from './ast/round.js';
 export { addExact, modExact, mulExact, percentToFraction, subExact } from './ast/decimal.js';
 
 // --- shared value COMPARISON primitive (§5.1) ---
-export { compareOrder } from './ast/value-guards.js';
+export { compareOrder, guardChecks } from './ast/value-guards.js';
+
+// --- the condition evaluator, which the browser runtime decides an `if()` with ---
+export { evalGuard, type Decision } from './ast/guard.js';
 
 // --- the binary operators (`+ - * /`) every dialect computes with ---
 export { operate, ratioOf } from './ast/value-operate.js';

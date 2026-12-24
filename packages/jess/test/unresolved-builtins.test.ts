@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
+import { unkeyed } from './unkeyed.js';
 
 const CODE = 'eval/unresolved-builtin';
 type Mode = 'off' | 'warn' | 'error';
@@ -83,7 +84,7 @@ describe('unresolvedBuiltins: a namespaced built-in that did not compute', () =>
     ])('an exposed variable, keeping %s', async (_name, call, value, printed) => {
       const { result, reports } = await less(`.x { v: ${call}; }\n@expose a;\n@a: ${value};`, 'error');
       expect(reports).toEqual([]);
-      expect(result.css).toContain(`v: ${printed};`);
+      expect(unkeyed(result.css)).toContain(`v: ${printed};`);
     });
 
     it('a call that already fails, which keeps its own error', async () => {

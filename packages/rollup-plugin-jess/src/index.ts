@@ -7,7 +7,7 @@ import type { Plugin, PluginContext, RollupLog } from 'rollup';
 type RenderResult = Awaited<ReturnType<Compiler['renderToResult']>>;
 type ExportRuntimeData = NonNullable<RenderResult['runtime']>;
 type ExportRecipe = ExportRuntimeData['derived'][string];
-type ExportColor = Extract<Extract<ExportRecipe, { args: unknown }>['args'][number], { color: string }>;
+type ExportArg = Extract<ExportRecipe, { args: unknown }>['args'][number];
 type Diagnostic = RenderResult['errors'][number] | RenderResult['warnings'][number];
 
 export type JessRollupPluginOptions = {
@@ -216,8 +216,8 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
     };
 
     /* A recipe's own argument as text, which only a text reader reads. */
-    const holdsText = (recipe: ExportRecipe | ExportColor | string): boolean =>
-      typeof recipe === 'string' || ('fn' in recipe && recipe.args.some(holdsText));
+    const holdsText = (recipe: ExportArg): boolean =>
+      typeof recipe === 'string' || ('args' in recipe && recipe.args.some(holdsText));
     const text = Object.values(runtime.derived).some(holdsText);
 
     /* Names are read when asked for, or when the stylesheet itself writes one the runtime reads: a colour export's value, or a recipe's own argument. */
@@ -242,21 +242,25 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
      * a page whose properties all are bundles no value writer.
      */
     const bodyOf = (recipe: ExportRecipe) => hexOnly && 'fn' in recipe ? recipe.body : undefined;
-    const asText = (recipe: ExportRecipe): boolean => bodyOf(recipe)?.bytes === true;
+    const asText = (recipe: ExportRecipe): boolean => 'if' in recipe || bodyOf(recipe)?.bytes === true;
     const call = (recipe: Extract<ExportRecipe, { fn: unknown }>, top: boolean): string => {
       const body = bodyOf(recipe);
       return body === undefined
         ? `${local('@jesscss/fns/runtime', 'call')}(${local(recipe.fn.module, recipe.fn.name)})`
         : `(a) => ${local(body.module, body.name)}(...a)${top && body.bytes === true ? '.bytes' : ''}`;
     };
-    const write = (recipe: ExportRecipe | ExportColor | string, top = false): string =>
+    const readBy = (recipe: ExportArg): string[] =>
+      typeof recipe === 'string' || 'color' in recipe ? [] : 'export' in recipe ? [recipe.export] : recipe.args.flatMap(readBy);
+    const write = (recipe: ExportArg, top = false): string =>
       typeof recipe === 'string'
         ? JSON.stringify(recipe)
         : 'export' in recipe
           ? JSON.stringify(recipe)
           : 'color' in recipe
             ? `[${local('@jesscss/fns/runtime', 'color')}(${JSON.stringify(recipe.color)}, ${JSON.stringify(recipe.rgb)}, ${recipe.alpha}), []]`
-            : `[${call(recipe, top)}, [${recipe.args.map(arg => write(arg)).join(', ')}]]`;
+            : 'if' in recipe
+              ? `${local('@jesscss/fns/runtime', 'pick')}(${JSON.stringify([...new Set(readBy(recipe))])}, ${JSON.stringify(recipe.if)}, [${recipe.args.map(arg => write(arg)).join(', ')}], read)`
+              : `[${call(recipe, top)}, [${recipe.args.map(arg => write(arg)).join(', ')}]]`;
     const derived = Object.entries(runtime.derived).map(([name, recipe]) => `${JSON.stringify(name)}: ${write(recipe, true)}`);
     const emit = Object.values(runtime.derived).every(asText) ? '' : `, emit: ${local('@jesscss/fns/runtime', 'emitValue')}`;
 

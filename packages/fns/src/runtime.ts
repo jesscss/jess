@@ -1,8 +1,8 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
 import { exposedVars, writeVars, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
-import type { Fn, ValueGroup } from '@jesscss/core/value';
+import type { Decision, Fn, ValueGroup } from '@jesscss/core/value';
 import type { Value } from '@jesscss/core/value';
-import { DEFAULT_MODES, emitValue, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor } from '@jesscss/core/value';
+import { DEFAULT_MODES, emitValue, evalGuard, guardChecks, isValueGroupArray, makeList, parseHex, sniffLiteral, sniffUnnamed, spelledColor } from '@jesscss/core/value';
 
 /**
  * The browser runtime for a stylesheet's exported variables (ledger A4,
@@ -54,6 +54,27 @@ export function call(fn: Fn): Compute {
     }
     return result;
   };
+}
+
+/** A branch of an `if()`: its condition over places in the `if()`'s recipes, none for `else`, and the text it writes or the place of its value. */
+type Branch<V> = readonly [Decision<number> | null, V];
+
+/**
+ * An `if()` of the exports `names`: the first branch whose condition holds, as
+ * the compiler's own condition evaluator and comparisons decide it. `recipes`
+ * are what its conditions compare and, for the argument of a computation, its
+ * branches' values; each runs only when it is needed, as in the compile. The
+ * last branch has no condition. `text` reads a recipe's own argument.
+ */
+export function pick(names: readonly string[], branches: ReadonlyArray<Branch<string>>, recipes: readonly RuntimeRecipe[], text: Reader): Call<string>;
+export function pick(names: readonly string[], branches: ReadonlyArray<Branch<number>>, recipes: readonly RuntimeRecipe[], text: Reader): Call<ValueGroup>;
+export function pick(names: readonly string[], branches: ReadonlyArray<Branch<string | number>>, recipes: readonly RuntimeRecipe[], text: Reader): Call<string | ValueGroup> {
+  return [(args) => {
+    const at = (place: number): ValueGroup => run(recipes[place]!, name => args[names.indexOf(name)]!, text);
+    const deps = { resolveTyped: at, ev: guardChecks, modes: DEFAULT_MODES, isDefault: () => false, whenGuard: false };
+    const value = branches.find(([guard]) => guard === null || evalGuard(guard, deps) === true)![1];
+    return typeof value === 'string' ? value : at(value);
+  }, names.map(name => ({ export: name }))];
 }
 
 /** What a compiled stylesheet's module hands {@link createRuntime}. */

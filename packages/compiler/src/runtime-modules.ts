@@ -1,4 +1,4 @@
-import type { ExportRecipe, ExportRuntimeData, PluginInterface } from '@jesscss/core';
+import type { ExportArg, ExportRecipe, ExportRuntimeData, PluginInterface } from '@jesscss/core';
 
 /**
  * `runtime` with each function's module as the browser runtime module imports
@@ -21,6 +21,10 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   if ('export' in recipe) {
     return recipe;
   }
+  const packageArg = (arg: ExportArg): ExportArg => typeof arg === 'string' || 'color' in arg ? arg : packageRecipe(arg, plugins);
+  if ('if' in recipe) {
+    return { ...recipe, args: recipe.args.map(packageArg) };
+  }
   const { module, name } = recipe.fn;
   const provided = plugins.reduce<string | undefined>((found, plugin) => found ?? plugin.packageModule?.(module), undefined);
   if (provided === undefined && (module.startsWith('.') || module.startsWith('/'))) {
@@ -32,6 +36,6 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   return {
     ...recipe,
     fn: { module: provided ?? module, name },
-    args: recipe.args.map(arg => typeof arg === 'string' || 'color' in arg ? arg : packageRecipe(arg, plugins))
+    args: recipe.args.map(packageArg)
   };
 }

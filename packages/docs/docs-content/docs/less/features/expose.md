@@ -60,10 +60,41 @@ List the names without their `@`, separated by commas. Declare the variables as 
 | The variable itself: `@brand` | `var(--brand, #c00)` |
 | Math: `(@gap * 2)` | `calc(var(--gap, 10px) * 2)` |
 | A function CSS can express: `@less.darken(@brand, 10%)` | the CSS for it, such as `hsl(from var(--brand, #c00) …)` |
-| A function CSS cannot express: `@less.lightness(@brand)` | `var(--brand-lightness, 40%)`, recalculated by `set()` |
+| A function CSS cannot express: `@less.lightness(@brand)` | `var(--brand-lightness-gg8qx-13wg, 40%)`, recalculated by `set()` |
+| A choice by an exposed variable: `@less.if((@theme = dark), white, black)` | `var(--theme-if-gg8qx-ssoy, black)`, decided again by `set()` |
 | Anything not based on an exposed variable | its calculated value, as always |
 
 The value from your stylesheet is always there as the fallback, so the page looks right before any script runs.
+
+A generated name such as `--theme-if-gg8qx-ssoy` holds a short key for the stylesheet's path and one for the calculation, so two stylesheets on a page never share one, and the name stays the same from build to build.
+
+## Switching between values
+
+An `if()` that chooses a value can read an exposed variable, so one variable can switch a whole theme:
+
+```less
+@use "#less";
+@expose theme;
+@theme: light;
+
+.card {
+  color: @less.if((@theme = dark), white, black);
+}
+```
+
+```css
+.card {
+  color: var(--theme-if-gg8qx-ssoy, black);
+}
+```
+
+```js
+import { set } from './theme.less';
+
+set({ theme: 'dark' });   // the card's text is white
+```
+
+The condition can compare with `=`, `<`, `>`, `=<` and `>=`, join comparisons with `and`, `or` and `not`, and call functions such as `@less.lightness(@brand)`. Every branch is calculated when you compile, so an error in either one is a compile error. With no third argument, the property has no value when the condition is false, and the browser uses its inherited or initial value.
 
 It works through other variables, mixin arguments and nested function calls too:
 
@@ -95,7 +126,8 @@ It works through other variables, mixin arguments and nested function calls too:
 |---|---|
 | A selector or property name | `.btn-@{size} { … }` |
 | A media query | `@media (min-width: @bp) { … }` |
-| A guard, or the condition of an `if()` | `.a when (@theme = dark) { … }` |
+| A guard, or an `if()` that chooses between `{ … }` blocks | `.a when (@theme = dark) { … }` |
+| Math inside the condition of an `if()` | `@less.if((@n * 2 > 10), a, b)`; write `(@n > 5)` instead |
 | Inside a string or `url()` | `content: "@{icon}"` |
 | Text joined to it | `width: @{n}px`; write `(@n * 1px)` instead |
 | Interpolation in a custom property | `--accent: @{brand}`; use `var(--brand)` in your CSS instead |

@@ -10,9 +10,11 @@ import {
   incompatibleUnits,
   isValueGroupArray,
   type Dimension,
+  type ValueEvaluator,
   type ValueGroup,
   type Value
 } from './value-eval.js';
+import { groupItems } from './value-list.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { unify, unitMultisetKey } from './value-units.js';
 import { namedColor } from './color-names.js';
@@ -838,3 +840,24 @@ export function typeCheck(name: string, args: readonly Value[]): boolean {
     default: return false;
   }
 }
+
+/**
+ * What decides a condition's leaves (guard.ts `evalGuard`), in the compiler's
+ * evaluator and in the browser runtime (`@jesscss/fns/runtime`) alike.
+ * `unitMode` reaches comparison, not just arithmetic: `strictUnits` used to make
+ * `1px + 3em` a hard error while `2px > 1em` stayed a silent `false`.
+ */
+export const guardChecks: Pick<ValueEvaluator, 'compare' | 'compareMatch' | 'typeCheck'> = {
+  compare: (op, left, right, modes) => compare(op, left, right, modes.unitMode),
+  compareMatch: (op, left, right, modes) => compareMatch(op, left, right, modes.unitMode),
+  typeCheck: (name, args) => {
+    const values: Value[] = [];
+    for (const value of groupItems(args)) {
+      if (isValueGroupArray(value)) {
+        return false;
+      }
+      values.push(value);
+    }
+    return typeCheck(name, values);
+  }
+};

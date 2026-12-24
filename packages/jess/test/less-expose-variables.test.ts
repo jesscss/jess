@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
+import { unkeyed, unkeyedNames } from './unkeyed.js';
 
 /**
  * Ledger A4 (owner 2026-11-01): a variable named by `@expose` publishes a
@@ -12,7 +13,7 @@ import { Compiler } from '../src/index.js';
  */
 async function render(source: string, compress = false): Promise<string> {
   const compiler = new Compiler(compress ? { output: { compress: true } } : {});
-  return String(await compiler.renderString(source, { filePath: 'entry.less', extension: '.less', suppressWarnings: true }));
+  return unkeyed(String(await compiler.renderString(source, { filePath: 'entry.less', extension: '.less', suppressWarnings: true })));
 }
 
 async function result(source: string) {
@@ -20,7 +21,7 @@ async function result(source: string) {
 }
 
 async function runtime(source: string): Promise<unknown> {
-  return (await new Compiler({}).renderToResult({ filePath: 'entry.less', source, language: 'less' })).runtime;
+  return unkeyedNames((await new Compiler({}).renderToResult({ filePath: 'entry.less', source, language: 'less' })).runtime);
 }
 
 describe('Less @expose variables (A4)', () => {
@@ -161,9 +162,7 @@ describe('Less @expose variables (A4)', () => {
     ['a guard on a rest parameter', '@expose w;\n@w: 8px;\n.m(@rest...) when (@rest > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a guard on @arguments', '@expose w;\n@w: 8px;\n.m(@a) when (@arguments > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a type guard on a rest parameter', '@expose brand;\n@brand: #c00;\n.m(@rest...) when (iscolor(@rest)) { v: yes; }\n.a { .m(@brand); }'],
-    ['an if() condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { v: @less.if((@w > 2px), 1px, 2px); }'],
     ['an if() statement condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { @less.if((@w > 2px), { v: yes; }); }'],
-    ['a boolean() condition', '@use "#less";\n@expose w;\n@w: 8px;\n.a { v: @less.boolean(@w > 2px); }'],
     ['an each() list', '@use "#less";\n@expose w;\n@w: 8px;\n@less.each(@w, { .a { v: @value; } });'],
     ['a computed function of a rest parameter among others', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.length(@rest); }\n.a { .m(@brand; 2); }']
   ])('rejects a read in %s', async (_where, source) => {
@@ -320,10 +319,12 @@ describe('Less @expose variables (A4)', () => {
   });
 
   it('names one generated property per computation', async () => {
-    const css = await render('@use "#less";\n@expose brand;\n@brand: #c00;\n@l: @less.lightness(@brand);\n.a { v: @l; w: @less.lightness(@brand); x: @less.lightness(@less.multiply(@brand, #888)); }');
-    expect(css).toContain('v: var(--brand-lightness, 40%);');
-    expect(css).toContain('w: var(--brand-lightness, 40%);');
-    expect(css).toContain('x: var(--brand-lightness-2, ');
+    const { css } = await result('@use "#less";\n@expose brand;\n@brand: #c00;\n@l: @less.lightness(@brand);\n.a { v: @l; w: @less.lightness(@brand); x: @less.lightness(@less.multiply(@brand, #888)); }');
+    const [v, w, x] = [...css.matchAll(/var\((--brand-lightness-\w{5}-\w{4}), /g)].map(match => match[1]);
+    expect(v).toBeDefined();
+    expect(w).toBe(v);
+    expect(x).toBeDefined();
+    expect(x).not.toBe(v);
   });
 
   it('names a generated property by the function as written', async () => {
@@ -341,8 +342,8 @@ describe('Less @expose variables (A4)', () => {
   });
 
   it('names a generated property apart from every exposed variable', async () => {
-    const css = await render('@use "#less";\n@expose brand;\n@brand: #c00;\n@expose brand-lightness;\n@brand-lightness: 99%;\n.a { v: @less.lightness(@brand); w: @brand-lightness; }');
-    expect(css).toContain('v: var(--brand-lightness-2, 40%);');
+    const { css } = await result('@use "#less";\n@expose brand;\n@brand: #c00;\n@expose brand-lightness;\n@brand-lightness: 99%;\n.a { v: @less.lightness(@brand); w: @brand-lightness; }');
+    expect(css).toMatch(/v: var\(--brand-lightness-\w{5}-\w{4}, 40%\);/);
     expect(css).toContain('w: calc(var(--brand-lightness, 0.99) * 100%);');
   });
 
