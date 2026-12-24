@@ -215,8 +215,8 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { argumentStatementKind, declareExpose, exposedWritten, inAtRuleBody, inOneUnit, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
-import { consuming, decidedByPage, exportIf } from './export-if.js';
+import { argumentStatementKind, customChecks, declareExpose, exposedWritten, inAtRuleBody, inOneUnit, readsExport, exportArgumentBound, exportArgumentEnd, exportArgumentStart, exportCall, exportChecked, exporting, exportInput, exportInputRead, exportState, exposedRead, forEachExpose, READS_EXPORT, runtimeData, type ExportArgument, type ExportRuntimeData, type ExportState } from './export-reads.js';
+import { consuming, decidedByPage, exportIf, exportText } from './export-if.js';
 import { compileHoldingMixed, excluding, exportFinalDefaults, holdExports, writeCell, writeReassign, type ExportHold } from './exposed-assignments.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
@@ -5169,9 +5169,9 @@ function evalTyped(
        * keyword.
        */
       if (node.interp !== null) {
-        return mapMaybe(evalInterp(node.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), content => !isLiteral(content)
+        return mapMaybe(exportText(e, node, node.interp, { quote: node.escaped ? undefined : node.quote }, interp => mapMaybe(evalInterp(interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), content => !isLiteral(content)
           ? keptInString(content, node)
-          : node.escaped ? makeAny(content, node.quote) : quotedText(content, node.quote));
+          : node.escaped ? makeAny(content, node.quote) : quotedText(content, node.quote))), force);
       }
       return node.escaped ? makeAny(node.value, node.quote) : materializeNode(node, e);
     case 'Url':
@@ -5180,7 +5180,7 @@ function evalTyped(
        * Ordinary URL emission stays in evalValue's bare-string lane; function
        * predicates receive the parser-owned Url fact without inspecting bytes.
        */
-      return mapMaybe(evalValue(node, frame, e), v => makeUrlValue(emitValue(v)));
+      return mapMaybe(evalValue(node, frame, e), v => isLiteral(v) || e.s.exports.runtime === undefined ? makeUrlValue(emitValue(v)) : v);
     case 'Lookup':
       /*
        * A `$name` property accessor is the declaration's own value, typed as the
@@ -5429,7 +5429,7 @@ function evalTyped(
         return mapMaybe(evalTyped(first.ref, frame, e), value =>
           first.unquote && !isValueGroupArray(value) && value.type === 'Quoted' ? makeAny(value.value) : value);
       }
-      return mapMaybe(evalInterp(node, frame, e), bytes => !isLiteral(bytes)
+      return mapMaybe(exportText(e, node, node, { lone: node.parts.length === 1 }, text => evalInterp(text, frame, e)), bytes => !isLiteral(bytes)
         ? bytes
         : first !== undefined && 'lit' in first ? keepAsWritten(makeAny(bytes)) : makeAny(bytes));
     }
@@ -6001,9 +6001,9 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         : literal(e.compress === true ? compressDimensionBytes(node.src) : node.src);
     case 'Quoted':
       if (node.interp !== null) {
-        return mapMaybe(evalInterp(node.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), content => isLiteral(content)
+        return exportText(e, node, node.interp, { quote: node.escaped ? undefined : node.quote }, interp => mapMaybe(evalInterp(interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), content => isLiteral(content)
           ? node.escaped ? content : literal(quotedBytes(content, node.quote))
-          : keptInString(content, node));
+          : keptInString(content, node)));
       }
       return literal(node.escaped ? node.value : node.src);
     case 'Url': {
@@ -6013,7 +6013,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        */
       const body = node.value;
       if (body.type === 'Quoted') {
-        return mapMaybe(body.interp === null ? body.value : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), (content) => {
+        return exportText(e, node, body.interp, { quote: body.escaped ? undefined : body.quote, url: true }, interp => mapMaybe(interp === null ? body.value : evalInterp(interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), (content) => {
           if (!isLiteral(content)) {
             return content;
           }
@@ -6033,7 +6033,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           }
           const target = e.s.context?.transformUrl(content, true) ?? content;
           return literal(`url(${body.quote}${target}${body.quote})`);
-        });
+        }));
       }
       if (body.type === 'Any') {
         const target = e.s.context?.transformUrl(body.src, false) ?? body.src;
@@ -6041,7 +6041,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       }
 
       /* [P47/P48] A url's content is not checked as a value. */
-      return mapMaybe(evalTyped(body, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), (value) => {
+      return exportText(e, node, body, { url: true }, address => mapMaybe(evalTyped(address, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked')), (value) => {
         /*
          * Dynamic URL content — `url(@var)` / any non-literal — gets the same URL
          * transform (rootpath/rewriteUrls/urlArgs) an authored `url("…")` gets. A
@@ -6062,7 +6062,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         const raw = emitValue(value);
         const target = e.s.context?.transformUrl(raw, false) ?? raw;
         return literal(`url(${target})`);
-      });
+      }));
     }
     case 'Lookup': {
       /*
@@ -6413,7 +6413,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         : evalValueSlot(taken, frame, ae), literal);
     }
     case 'Interpolation':
-      return evalInterp(node, frame, e);
+      return exportText(e, node, node, { lone: node.parts.length === 1 }, text => evalInterp(text, frame, e));
     case 'Reference':
       return e.ev?.sassOperands === true ? mapMaybe(evalReference(node, frame, e), value => writtenResult(value, node, e.s)) : evalReference(node, frame, e);
     case 'Range': {
@@ -6597,10 +6597,10 @@ function evalCollection(
  * A template WITH literal pieces is authored bytes around a splice (`"v${x}"`),
  * so it stays a literal: §4.3 measures `b: "v#{$x}"` as `b: "v"`, not a drop.
  * A ref spliced beside other pieces (`@{n}px`) is text, read as a string's
- * splice is [P47/P48]: it is not checked as a CSS value, and an exported
- * variable cannot be read there (ledger A4).
+ * splice is [P47/P48]: it is not checked as a CSS value, and what it read is
+ * given to `spliced`, which follows an exported variable there (ledger A4).
  */
-function evalInterp(node: Interpolation, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
+function evalInterp(node: Interpolation, frame: Frame | null, e: Lane, spliced = e.s.exports.spliced): MaybePromise<EvalValue> {
   const lone = node.parts.length === 1 ? node.parts[0]! : undefined;
   const ei = lone !== undefined && 'ref' in lone && lone.ref.type === 'Expression'
     ? e
@@ -6655,7 +6655,7 @@ function evalInterp(node: Interpolation, frame: Frame | null, e: Lane): MaybePro
     }
     return elided && values.length > 0
       ? NULL
-      : quotedFromLead(node.leadQuoting === true ? values[0] : undefined, literal(resolveEmergentInterp(bytes, frame, ei)));
+      : quotedFromLead(node.leadQuoting === true ? values[0] : undefined, literal(spliced(resolveEmergentInterp(bytes, frame, ei), node.parts, values, emitSplice)));
   });
 }
 
@@ -19968,7 +19968,7 @@ function putDeclarationValue(
   if (customValue === null) {
     const prevElide = e.elideSink, prevChecks = e.checks;
     e.elideSink = mark.sink; // [null] this declaration's elision, not an enclosing one
-    e.checks = isCustom ? undefined : node; // [P47/P48] a value a reference reaches is this declaration's
+    e.checks = isCustom ? customChecks(e.s.exports, node.name) : node; // [P47/P48] a value a reference reaches is this declaration's
     const deferred = putValue(e, node.value, frame, isValueSlotArray(node.value) ? undefined : node.value, continuationIndent, important, onNewLine) === null; // [whitespace] continuation indent
     e.elideSink = prevElide;
     e.checks = prevChecks;

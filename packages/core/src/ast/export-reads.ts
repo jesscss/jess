@@ -12,7 +12,7 @@ import type { FnOrigin } from './module-values.js';
 import type { BodyOrigin } from './functions/types.js';
 import { namedColor } from './color-names.js';
 import { testArguments, type ExportTest } from './export-test.js';
-import { type CallValue, type Declaration, type FunctionCall, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
+import { type CallValue, type Declaration, type FunctionCall, type Interpolation, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
 import { calcOperand } from './math-operand.js';
 import { isBrowserColor, takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
 import { emitValue, isValueGroupArray, type CallResult, type EvalModes, type EvalValue, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
@@ -44,12 +44,25 @@ export { inOneUnit } from './export-units.js';
  * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
  * It is `any` when each parameter takes any value, so any page may.
  */
-export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf;
+export type ExportRecipe = { readonly export: string } | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf | ExportText;
 
 type ExportBody = BodyOrigin & { readonly any?: true };
 
 /** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
 export type ExportArg = ExportRecipe | ExportColor | string;
+
+/** Text built from exports, its parts in order, in `quote` when it is a string: a recipe's own text, or, for `unquote`, the content of what may be a string. */
+export interface ExportText {
+  readonly join: readonly TextPart[];
+  readonly quote?: string;
+}
+
+/** Told the text a template made, its parts, the value of each and how a value is spliced; gives the text. */
+export type Spliced = (text: string, parts: Interpolation['parts'], values: readonly EvalValue[], splice: (value: EvalValue) => string) => string;
+
+export const asSpliced: Spliced = text => text;
+
+export type TextPart = string | ExportRecipe | { readonly unquote: ExportRecipe };
 
 /**
  * An `if()` whose condition reads an export: its branches in order, the last one
@@ -266,6 +279,12 @@ export interface ExportState<F> {
   /** Exports read as their compile-time values, for what fills a slot ({@link knownArguments}). */
   knownReads: boolean;
 
+  /** An export read as its compile-time value since `exportText` last looked, so one no recipe holds is an error. */
+  followed: string | undefined;
+
+  /** What a template tells what it spliced ({@link Spliced}): `exportText`, while it reads one. */
+  spliced: Spliced;
+
   /** An export the arguments of the computed call being evaluated read inside a call written out, which names it if that call fails. */
   writtenRead: string | undefined;
 
@@ -352,8 +371,8 @@ function siteOf(at: ReturnType<typeof callSiteLocation>): string {
 export interface ExportLane<F> {
   readonly ev?: SlotEvaluator | null;
 
-  /** The declaration whose value is being written, `'argument'` while a mixin argument is bound, else undefined. */
-  checks: Declaration | 'argument' | undefined;
+  /** The declaration whose value is being written, `'argument'` while a mixin argument is bound, a custom property's name ({@link customChecks}), else undefined. */
+  checks: ValueCheckLane['checks'];
   readonly modes: EvalModes;
   readonly s: { readonly context: Context | undefined; readonly exports: ExportState<F>; readonly importantMarks: number };
 
@@ -371,7 +390,7 @@ type SlotEvaluator = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalc
 
 const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes, which the runtime cannot follow';
 export const IN_LARGER_OPERAND = 'inside math, a list or a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
-export const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules, a string, a url or text spliced around it)';
+export const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules)';
 
 /**
  * At-rules whose descriptors take no `var()`: a substitution function is valid
@@ -399,12 +418,16 @@ export function inAtRuleBody<F, T>(x: ExportState<F>, name: string, write: () =>
 
 const inDescriptors = (atRule: string): string => `in a descriptor of ${atRule}, where CSS allows no var() and a browser ignores one`;
 
+/** What a custom property's value is checked as: its name, where a stylesheet exports a variable, as its `@{x}` is then a `var()`; what it holds is any text (P47). */
+export const customChecks = (x: ExportState<unknown>, name: string | object): `--${string}` | undefined =>
+  x.runtime === undefined ? undefined : typeof name === 'string' ? `--${name.slice(2)}` : '--';
+
 /** The `reader` of a variable read that handles an exported binding itself. */
 export const READS_EXPORT = {};
 
 /** A render's export state, holding nothing until an `@expose` activates ({@link declareExpose}). */
 export function exportState<F>(asWritten: ReadonlySet<string> = NONE): ExportState<F> {
-  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, callReads: undefined, knownReads: false, writtenRead: undefined, descriptorsOf: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
+  return { asWritten, refs: new Map(), behind: new Map(), inputs: undefined, callReads: undefined, knownReads: false, followed: undefined, spliced: asSpliced, writtenRead: undefined, descriptorsOf: undefined, argument: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), writes: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -558,11 +581,15 @@ export function exportChecked<F, H extends { value: CallValue; frame: F; evaluat
     exportNotWritten(reader, lookup === 'live' ? `$${name}` : `@${name}`, name, e, inDescriptors(x.descriptorsOf));
   }
   if (x.knownReads) {
+    x.followed = name;
     return ref.source ?? hit;
+  }
+  if (e.checks === `--${name}`) {
+    exportNotWritten(reader, `@${name}`, name, e, `in \`--${name}\` itself, which it already publishes: a custom property that reads itself has no value`);
   }
   if (e.checks === 'argument') {
     markArgument(x.argument);
-  } else if (typeof e.checks !== 'object') {
+  } else if (e.checks === undefined) {
     exportNotWritten(reader, lookup === 'live' ? `$${name}` : `@${name}`, name, e, x.inputs !== undefined && e.readAt === ASKED ? IN_LARGER_OPERAND : OUTSIDE_VALUE);
   }
   x.writtenRead = name;
@@ -838,12 +865,12 @@ export function exportCall<F>(
             return result;
           }
           recordDefaults(x.runtime, reads);
-          if (typeof checks !== 'object' && checks !== 'argument') {
+          if (checks === undefined) {
             exportNotWritten(node, `@${recipeExport(recipe)}`, recipeExport(recipe), e, OUTSIDE_VALUE);
           }
           return writeCall('var', makeList([makeKeyword(derivedName(x.runtime, recipe, node.name, e)), result], ','), e.modes);
         };
-        if (outer === undefined && (typeof checks === 'object' || checks === 'argument') && isFormResult(computed, vals) && !inputs.some(input => input.mixedUnits) && takesForm(fn, knownSlots ?? vals.map(val => slotValue(val, e.ev)), vals, inputs, e.ev)) {
+        if (outer === undefined && checks !== undefined && isFormResult(computed, vals) && !inputs.some(input => input.mixedUnits) && takesForm(fn, knownSlots ?? vals.map(val => slotValue(val, e.ev)), vals, inputs, e.ev)) {
           /* After an await the lane holds no argument, so the reads below cannot mark this one. */
           markArgument(argument);
           return mapMaybe(
@@ -1191,7 +1218,7 @@ function recipeExport(recipe: ExportRecipe): string {
   if ('export' in recipe) {
     return recipe.export;
   }
-  const args = 'if' in recipe ? recipe.if.flatMap(([test, value]) => [...test === null ? [] : testArguments(test), value]) : recipe.args;
+  const args = 'if' in recipe ? recipe.if.flatMap(([test, value]) => [...test === null ? [] : testArguments(test), value]) : 'join' in recipe ? recipe.join.map(part => typeof part !== 'string' && 'unquote' in part ? part.unquote : part) : recipe.args;
   for (const arg of args) {
     if (typeof arg !== 'string' && !('color' in arg) && !('text' in arg)) {
       return recipeExport(arg);

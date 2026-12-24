@@ -146,18 +146,13 @@ describe('Less @expose variables (A4)', () => {
     ['a selector', '@expose size;\n@size: lg;\n.btn-@{size} { padding: 0; }'],
     ['a media query', '@expose bp;\n@bp: 640px;\n@media (min-width: @bp) { .a { b: c; } }'],
     ['a guard', '@expose theme;\n@theme: dark;\n.a when (@theme = dark) { b: c; }'],
-    ['a string', '@expose icon;\n@icon: star;\n.a { content: "@{icon}"; }'],
-    ['a url', '@expose icon;\n@icon: star;\n.a { background: url("@{icon}.svg"); }'],
     ['a guard on a mixin argument', '@expose brand;\n@brand: #c00;\n.tint(@c) when (iscolor(@c)) { color: @c; }\n.btn { .tint(@brand); }'],
     ['a guard, computed', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a when (@less.lightness(@brand) > 10%) { b: c; }'],
-    ['text spliced around it', '@expose n;\n@n: 2;\n.a { width: @{n}px; }'],
     ['a larger argument of a computed function', '@use "#less";\n@expose w;\n@w: 8px;\n@a: @w 2;\n.a { v: @less.length(@a); }'],
     ['a larger mixin argument a computed function reads', '@use "#less";\n@expose w;\n@w: 8px;\n.m(@a) { v: @less.length(@a); }\n.a { .m(@w 2); }'],
     ['a guard on a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) when (@l > 10%) { v: yes; }\n.a { .m(@less.lightness(@brand)); }'],
     ['a selector from a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) { .x-@{l} { v: 1; } }\n.a { .m(@less.lightness(@brand)); }'],
-    ['a string from a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) { content: "@{l}"; }\n.a { .m(@less.lightness(@brand)); }'],
     ['a selector from a rest parameter', '@expose size;\n@size: lg;\n.m(@rest...) { .x-@{rest} { v: 1; } }\n.a { .m(@size); }'],
-    ['a string from a rest parameter', '@expose icon;\n@icon: star;\n.m(@rest...) { content: "@{rest}"; }\n.a { .m(@icon); }'],
     ['a selector from @arguments', '@expose size;\n@size: lg;\n.m(@a) { .x-@{arguments} { v: 1; } }\n.a { .m(@size); }'],
     ['a guard on a rest parameter', '@expose w;\n@w: 8px;\n.m(@rest...) when (@rest > 10%) { v: yes; }\n.a { .m(@w); }'],
     ['a guard on @arguments', '@expose w;\n@w: 8px;\n.m(@a) when (@arguments > 10%) { v: yes; }\n.a { .m(@w); }'],
@@ -167,6 +162,27 @@ describe('Less @expose variables (A4)', () => {
     ['a computed function of a rest parameter among others', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@rest...) { v: @less.length(@rest); }\n.a { .m(@brand; 2); }']
   ])('rejects a read in %s', async (_where, source) => {
     await expect(render(source)).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
+  });
+
+  /* CSS reads no var() in a string, a url() or part of a word, so the text is one value the page puts together (values.test.ts of rollup-plugin-jess). */
+  it.each([
+    ['a string', '@expose icon;\n@icon: star;\n.a { v: "a @{icon}"; }', 'icon-text', '"a star"'],
+    ['a url', '@expose icon;\n@icon: star;\n.a { v: url("@{icon}.svg"); }', 'icon-url', 'url("star.svg")'],
+    ['a url of a variable', '@expose icon;\n@icon: "a.svg";\n.a { v: url(@icon); }', 'icon-url', 'url("a.svg")'],
+    ['text spliced around it', '@expose n;\n@n: 2;\n.a { v: @{n}px; }', 'n-text', '2px'],
+    ['a string from a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) { v: "@{l}"; }\n.a { .m(@less.lightness(@brand)); }', 'brand-text', '"40%"'],
+    ['a string from a rest parameter', '@expose icon;\n@icon: star;\n.m(@rest...) { v: "@{rest}"; }\n.a { .m(@icon); }', 'icon-text', '"star"']
+  ])('writes a read in %s as one generated property', async (_where, source, name, text) => {
+    const css = await render(source);
+    expect(css.replace(/(-text|-url)-\w{5}-\w{4},/, '$1,')).toBe(`.a {\n  v: var(--${name}, ${text});\n}\n`);
+  });
+
+  it.each([
+    ['a custom property that would read itself', '@expose brand;\n@brand: #c00;\n:root { --brand: @{brand}; }', 'in `--brand` itself'],
+    ['an address `rootpath` changes', '@expose img;\n@img: "a.png";\n.a { b: url("@{img}"); }', 'which the runtime cannot do']
+  ])('rejects %s', async (_where, source, reason) => {
+    await expect(new Compiler({ language: { less: { rootpath: 'https://x.test/' } } }).renderString(source, { filePath: '/entry.less', extension: '.less' }))
+      .rejects.toMatchObject({ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason) });
   });
 
   /* css-values-5 "Resolving in Properties": var() is valid in a property's value and in no other context. */
@@ -317,7 +333,6 @@ describe('Less @expose variables (A4)', () => {
 
     it.each([
       ['a selector', '.m(@l) { .x-@{l} { v: 1; } }'],
-      ['a string', '.m(@l) { content: "@{l}"; }'],
       ['a guard', '.m(@l) when (@l > 1px) { v: yes; }']
     ])('rejects an exposed variable it computes with in a mixin argument read in %s', async (_where, mixin) => {
       await expect(renderBesideImage(`@use "#less";\n@expose w;\n@w: 8px;\n${mixin}\n.a { .m(@less.max(@w, @less.image-width("a.png"))); }`))

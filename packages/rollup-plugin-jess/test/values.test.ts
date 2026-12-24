@@ -15,9 +15,9 @@ async function follows(body: string, values: Values, given: readonly Values[], r
   const other = await page(exposing(values, `.other { v: "x"; }\n${body}`));
   const fresh = (now: Values, of = body): Promise<string> => compiled(plain({ ...values, ...now }, of), 'less');
   expect(css).toContain('var(--');
-  await expect(read(resolved(css, {}))).resolves.toBe(await fresh({}));
+  expect(await read(resolved(css, {}))).toBe(await fresh({}));
   for (const now of given) {
-    await expect(read(resolved(css, vars(now))), JSON.stringify(now)).resolves.toBe(await fresh(now));
+    expect(await read(resolved(css, vars(now))), JSON.stringify(now)).toBe(await fresh(now));
   }
   pageElements();
   const target = element();
@@ -26,7 +26,7 @@ async function follows(body: string, values: Values, given: readonly Values[], r
     now = { ...now, ...each };
     set(each, target);
     other.set(each, target);
-    await expect(read(resolved(css, computed(target))), `${JSON.stringify(each)} in turn`).resolves.toBe(await fresh(now));
+    expect(await read(resolved(css, computed(target))), `${JSON.stringify(each)} in turn`).toBe(await fresh(now));
   }
 }
 
@@ -57,5 +57,48 @@ describe('math on an exposed variable and a number', () => {
     const { vars } = await page(exposing({ gap: '4px', n: '1' }, '.a { v: (@gap + @n); }'));
     expect(() => vars({ gap: '2em' })).toThrow('gap is read by a CSS form in px');
     expect(() => vars({ n: '2px' })).toThrow('n is read by a CSS form in a number');
+  });
+});
+
+/** Text a stylesheet builds from an exposed variable is put together again, as `var()` is not read in a string, a `url()` or part of a word. */
+describe('text built from an exposed variable', () => {
+  const words: readonly Values[] = [{ name: 'zed' }, { name: '"two words"' }, { name: '\'it\\\'s\'' }];
+  it.each<[string, Values, readonly Values[]]>([
+    ['content: "text @{name}"', { name: 'home' }, words],
+    ['content: "text @{name}"', { name: '"a b"' }, words],
+    ['content: \'@{name}: @{n}\'', { name: '"a b"', n: '4' }, [...words, { n: '7' }, { name: '\'say "hi"\'' }]],
+    ['content: "@{name}" attr(data-x) "@{n}"', { name: 'home', n: '4' }, [...words, { n: '7' }]],
+    ['background: url("@{img}")', { img: '"a.png"' }, [{ img: '"b/c.png"' }, { img: '\'d.png\'' }]],
+    ['background: url("i/@{img}.png") no-repeat', { img: 'a' }, [{ img: 'b' }]],
+    ['background: url(@img)', { img: '"a.png"' }, [{ img: '"b/c.png"' }]],
+    ['background: url("@{dir}/@{img}")', { img: '"a.png"', dir: '"../i"' }, [{ img: '"c.png"' }, { dir: '"x"' }]],
+    ['width: @{n}px', { n: '4' }, [{ n: '7' }, { n: '-2.5' }]],
+    ['width: ~"@{n}px"', { n: '4' }, [{ n: '7' }]],
+    ['width: ~"calc(100% - @{gap})"', { gap: '4px' }, [{ gap: '7em' }]],
+    ['--x: @{n}px @{name}', { n: '4', name: '"a"' }, [{ n: '7' }, { name: '"b"' }]],
+    ['--x: @{name}', { name: '"a b"' }, words],
+    ['--x: a, @{list}', { list: '1px, 2px' }, [{ list: '3px, 4px' }]],
+    ['content: %("%d and %a", @n, @name)', { n: '4', name: 'home' }, [{ n: '7' }, { name: 'zed' }]]
+  ])('%s with %o', async (declaration, values, given) => {
+    await follows(`.a { ${declaration}; }`, values, given);
+  });
+
+  it.each<[string, string, Values, readonly Values[]]>([
+    ['another variable', '@label: "to @{name}"; .a { content: @label; b: "@{label}!"; }', { name: 'home' }, [{ name: '"a b"' }]],
+    ['a list', '@all: @n @name; .a { content: "@{all}"; }', { n: '1px', name: 'home' }, [{ n: '7px' }, { name: 'zed' }]],
+    ['a function\'s result', '.a { content: "@{l}"; } @l: @less.lightness(@c);', { c: '#c00' }, [{ c: '#0c0' }, { c: '#123456' }]],
+    ['a function\'s argument', '.a { b: @less.replace("x @{name}", "x", "y"); c: @less.e("x @{name}"); }', { name: 'home' }, [{ name: '"a b"' }]],
+    ['a mixin argument', '.m(@t) { content: @t; } .a { .m("x @{name}"); }', { name: 'home' }, [{ name: '"a b"' }]],
+    ['an if() branch', '.a { content: @less.if((@on = yes), "on @{name}", "off"); }', { name: 'home', on: 'yes' }, [{ name: '"a b"' }, { on: 'no' }]],
+    ['an if() condition', '.a { b: @less.if(("@{name}" = "zed"), 1, 2); }', { name: 'home' }, [{ name: 'zed' }, { name: 'x' }]],
+    ['an if() in a string', '.a { content: "is @{w}"; } @w: @less.if((@n > 5), big, "sm all");', { n: '4' }, [{ n: '7' }, { n: '2' }]]
+  ])('through %s', async (_, body, values, given) => {
+    await follows(body, values, given);
+  });
+
+  it('is the variable itself when it is a custom property\'s whole value', async () => {
+    await expect(compiled(exposing({ brand: '#c00' }, '.a { --x: @{brand}; --y: 1px solid @brand; }'), 'less'))
+      .resolves.toBe('.a {\n  --x: var(--brand, #c00);\n  --y: 1px solid @brand;\n}\n');
+    await follows('.a { --x: @{brand}; }', { brand: '#c00' }, [{ brand: 'rgb(1 2 3)' }, { brand: 'blue' }]);
   });
 });

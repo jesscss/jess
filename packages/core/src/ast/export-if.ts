@@ -11,6 +11,8 @@ import { writeCall } from './evaluator.js';
 import { makeKeyword, makeList, withFields } from './value-factory.js';
 import { exposedOperand } from './value-operate.js';
 
+export { exportText } from './export-text.js';
+
 /** An `if()`, or a condition that is a value itself, as {@link exportIf} reads one. */
 export interface Choice<V, T extends EvalValue> {
   /** What an error with no better place points at. */

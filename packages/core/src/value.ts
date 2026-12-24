@@ -87,7 +87,7 @@ export { colorCompare, compare, compareMatch, compareNumber, compareOrder, equal
 export { isTruthy } from './ast/value-truth.js';
 
 // --- the binary operators (`+ - * /`) every dialect computes with ---
-export { holdsKeptOperation, operate, ratioOf } from './ast/value-operate.js';
+export { holdsKeptOperation, operate, quotedBytes, ratioOf } from './ast/value-operate.js';
 export { operated as operatedOnUnknown } from './ast/math-operand.js';
 
 // --- unit table / conversion ---

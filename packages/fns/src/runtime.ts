@@ -300,6 +300,11 @@ function split(text: string, separator: ',' | ' '): string[] {
  */
 export { compareNumber, equalNumber, hasUnit, holdsKeptOperation, isColor, isKeyword, isNumber, isString, isTruthy, numericGround } from '@jesscss/core/value';
 
+/** What text built from an exposed variable writes of a string: `quotedBytes` puts it in quotes, {@link unquoted} takes it out of them, as `@{x}` does. */
+export { quotedBytes } from '@jesscss/core/value';
+
+export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
+
 /** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */
 export function readGiven(text: string): ValueGroup {
   const items = split(text, ',').map((item) => {

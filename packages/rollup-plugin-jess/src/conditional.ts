@@ -1,6 +1,6 @@
-import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, TestArg } from './recipe.js';
+import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, ExportText, TestArg } from './recipe.js';
 
-/** How a page's module writes what a recipe with an `if()` is made of. */
+/** How a page's module writes what a recipe with an `if()` or text in it is made of. */
 export interface ConditionalWriter {
   /** The local name of an import. */
   readonly local: (module: string, name: string) => string;
@@ -11,7 +11,7 @@ export interface ConditionalWriter {
   /** An export's value, as an argument of a call. */
   readonly read: (name: string) => string;
 
-  /** A text the stylesheet writes, as an argument of a call. */
+  /** What `text`, JavaScript that gives a string, spells, as an argument of a call. */
   readonly literal: (text: string) => string;
 
   /** A colour name the stylesheet writes, as its value. */
@@ -28,7 +28,7 @@ const RUNTIME = '@jesscss/fns/runtime';
 
 /**
  * A derived property's recipe as JavaScript over the exports' texts, on a page
- * with an `if()`: `and`, `or`, `not` and the branches are JavaScript's own, a
+ * with an `if()` or text built from one: `and`, `or`, `not` and the branches are JavaScript's own, a
  * word's equality is a text comparison, and each other condition names the one
  * function of `@jesscss/fns/runtime` it needs, so a page bundles no more. An
  * operand is read where the condition gets to it, as in the compile.
@@ -37,7 +37,17 @@ export function conditional(recipe: ExportRecipe, w: ConditionalWriter): string 
   if ('fn' in recipe && !w.bytes(recipe)) {
     return `${w.local(RUNTIME, 'emitValue')}(${argument(recipe, w)})`;
   }
-  return 'if' in recipe ? branches(recipe, w, value => typeof value === 'string' ? JSON.stringify(value) : argument(value, w)) : 'fn' in recipe ? call(recipe, w, true) : w.text(recipe.export);
+  return 'join' in recipe
+    ? joined(recipe, w)
+    : 'if' in recipe
+      ? branches(recipe, w, value => typeof value === 'string' ? JSON.stringify(value) : 'color' in value ? argument(value, w) : conditional(value, w))
+      : 'fn' in recipe ? call(recipe, w, true) : `${w.text(recipe.export)}.trim()`;
+}
+
+/** Text put together from its parts. */
+function joined({ join, quote }: ExportText, w: ConditionalWriter): string {
+  const text = join.map(part => typeof part === 'string' ? JSON.stringify(part) : 'unquote' in part ? `${w.local(RUNTIME, 'unquoted')}(${conditional(part.unquote, w)})` : conditional(part, w)).join(' + ');
+  return quote === undefined ? `(${text})` : `${w.local(RUNTIME, 'quotedBytes')}(${text}, ${JSON.stringify(quote)})`;
 }
 
 const branches = (recipe: Extract<ExportRecipe, { if: unknown }>, w: ConditionalWriter, write: (value: ExportArg) => string): string =>
@@ -48,7 +58,11 @@ const call = (recipe: ExportCall, w: ConditionalWriter, top: boolean): string =>
 
 /** A value a call takes. */
 const argument = (arg: ExportArg, w: ConditionalWriter): string =>
-  typeof arg === 'string' ? w.literal(arg) : 'export' in arg ? w.read(arg.export) : 'color' in arg ? w.color(arg) : 'if' in arg ? branches(arg, w, value => argument(value, w)) : call(arg, w, false);
+  typeof arg === 'string' ? w.literal(JSON.stringify(arg)) : 'join' in arg ? textValue(arg, w, w.literal) : 'export' in arg ? w.read(arg.export) : 'color' in arg ? w.color(arg) : 'if' in arg ? branches(arg, w, value => argument(value, w)) : call(arg, w, false);
+
+/** Text as a value: a string, or unquoted text, which is no literal it may spell. */
+const textValue = (arg: ExportText, w: ConditionalWriter, read: (text: string) => string): string =>
+  arg.quote === undefined ? `{ type: 'Any', bytes: ${joined(arg, w)}, escapedQuote: '', groups: 0 }` : read(joined(arg, w));
 
 /** A value a condition reads. */
 function operand(arg: TestArg, w: ConditionalWriter): string {
@@ -59,7 +73,7 @@ function operand(arg: TestArg, w: ConditionalWriter): string {
   if ('text' in arg) {
     return JSON.stringify({ type: 'Any', bytes: arg.text, escapedQuote: '', groups: 0 });
   }
-  return 'export' in arg ? given(w.text(arg.export)) : 'if' in arg ? branches(arg, w, value => operand(value, w)) : argument(arg, w);
+  return 'export' in arg ? given(w.text(arg.export)) : 'join' in arg ? textValue(arg, w, given) : 'if' in arg ? branches(arg, w, value => operand(value, w)) : argument(arg, w);
 }
 
 function condition(test: ExportTest, w: ConditionalWriter): string {
@@ -118,7 +132,11 @@ export const callsIn = (arg: TestArg): readonly ExportCall[] =>
     ? []
     : 'if' in arg
       ? arg.if.flatMap(([test, value]) => [...test === null ? [] : operands(test), value]).flatMap(callsIn)
-      : [arg, ...arg.args.flatMap(callsIn)];
+      : 'join' in arg ? partsOf(arg).flatMap(callsIn) : [arg, ...arg.args.flatMap(callsIn)];
+
+/** What text is put together from, but its own. */
+const partsOf = ({ join }: ExportText): readonly ExportRecipe[] =>
+  join.flatMap(part => typeof part === 'string' ? [] : 'unquote' in part ? [part.unquote] : [part]);
 
 /** The exports a recipe reads, and those the CSS text of its branches does, through the generated properties that text names. */
 const exportsIn = (arg: TestArg, runtime: ExportRuntimeData): readonly string[] =>
@@ -131,7 +149,7 @@ const exportsIn = (arg: TestArg, runtime: ExportRuntimeData): readonly string[] 
       ? [arg.export]
       : 'if' in arg
         ? arg.if.flatMap(([test, value]) => [...test === null ? [] : operands(test), value]).flatMap(each => exportsIn(each, runtime))
-        : 'fn' in arg ? arg.args.flatMap(each => exportsIn(each, runtime)) : [];
+        : 'fn' in arg || 'join' in arg ? ('fn' in arg ? arg.args : partsOf(arg)).flatMap(each => exportsIn(each, runtime)) : [];
 
 /** By generated property computed from several exports, their keys: what `set()` reads from the page (`currentVars`). */
 export const severalReads = (runtime: ExportRuntimeData): Readonly<Record<string, readonly string[]>> =>
@@ -144,6 +162,6 @@ export const severalReads = (runtime: ExportRuntimeData): Readonly<Record<string
 export const pickedFrom = (arg: ExportArg): readonly ExportArg[] =>
   typeof arg !== 'string' && 'if' in arg ? arg.if.flatMap(([, value]) => pickedFrom(value)) : [arg];
 
-/** Whether a recipe has an `if()` in it. */
-export const hasIf = (arg: ExportArg): boolean =>
-  typeof arg !== 'string' && ('if' in arg || ('fn' in arg && arg.args.some(hasIf)));
+/** Whether a recipe has an `if()` or text in it, so it is written as JavaScript. */
+export const isWritten = (arg: ExportArg): boolean =>
+  typeof arg !== 'string' && ('if' in arg || 'join' in arg || ('fn' in arg && arg.args.some(isWritten)));

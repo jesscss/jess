@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { ConfigOptions } from 'jess';
 import type { Plugin } from 'rollup';
 import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
-import { callsIn, conditional, hasIf, pickedFrom, severalReads } from './conditional.js';
+import { callsIn, conditional, isWritten, pickedFrom, severalReads } from './conditional.js';
 import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, RenderResult } from './recipe.js';
 import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
 import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
@@ -150,7 +150,7 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
 /**
  * The derived properties' recipes as the module writes them, and what they need
  * of `createVars`: the reader (one `@jesscss/fns/runtime` exports, or a function
- * of its own on a page with an `if()`), the hex check's keys and the value writer.
+ * of its own on a page with an `if()` or text), the hex check's keys and the value writer.
  */
 function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (module: string, name: string) => string): { derived: string[]; reader: string; hex: string; emit: string } {
   /* What the calls take, which the page's reader reads: each export, and a recipe's own argument as text, which only a text reader reads. */
@@ -200,15 +200,15 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
           ? `[${color(recipe)}, []]`
           : 'fn' in recipe
             ? `[${call(recipe, top)}, [${recipe.args.map(arg => write(arg)).join(', ')}]]`
-            : ''; // an `if()`: `conditional` writes the page's recipes
+            : ''; // an `if()` or text: `conditional` writes the page's recipes
 
   /* The hex check stays the ruling's: off only when asked, or when a colour export's own value is a name. */
   const hex = colorNames || runtime.ownNames || runtime.colors.length === 0
     ? ''
     : `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}`;
 
-  /* With an `if()` each recipe is JavaScript over the exports' texts, read where a call takes one, for the hex check with the key a given value came by. */
-  const conditions = recipes.some(hasIf);
+  /* With an `if()` or text each recipe is JavaScript over the exports' texts, read where a call takes one, for the hex check with the key a given value came by. */
+  const conditions = recipes.some(isWritten);
   const keyed = hex !== '' && read.length > 0;
   const reader = hexOnly ? 'readHex' : names ? 'readNamed' : conditions && !keyed ? 'readGiven' : 'readUnnamed';
   const derived = Object.entries(runtime.derived).map(([name, recipe]) => {
@@ -222,7 +222,7 @@ function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (mod
       local,
       text: name => `${given(name)}${keyed ? '.text' : ''}`,
       read: name => `${local('@jesscss/fns/runtime', reader)}(${keyed ? `${given(name)}.text, ${given(name)}.key` : given(name)})`,
-      literal: text => `${local('@jesscss/fns/runtime', reader)}(${JSON.stringify(text)})`,
+      literal: text => `${local('@jesscss/fns/runtime', reader)}(${text})`,
       color: recipe => `${color(recipe)}()`,
       call: (recipe, args, top) => {
         const body = bodyOf(recipe);

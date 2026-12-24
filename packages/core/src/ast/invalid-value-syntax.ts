@@ -243,10 +243,10 @@ const ARGUMENT = 'argument';
 export interface ValueCheckLane {
   /**
    * The declaration whose value is being written, `'argument'` while a mixin
-   * argument is bound, or `undefined` where a value is not written as a CSS
+   * argument is bound, a custom property's name, whose value is any text, or `undefined` where a value is not written as a CSS
    * value.
    */
-  checks: Declaration | typeof ARGUMENT | undefined;
+  checks: Declaration | typeof ARGUMENT | `--${string}` | undefined;
   readonly s: {
     readonly context: Context | undefined;
 
@@ -281,7 +281,7 @@ export interface ValueCheckLane {
  */
 export function reportReached(e: ValueCheckLane, found: InvalidValueSyntax | undefined): void {
   const at = e.checks;
-  if (found === undefined || at === undefined) {
+  if (found === undefined || at === undefined || (typeof at === 'string' && at !== ARGUMENT)) {
     return;
   }
   if (at === ARGUMENT) {
