@@ -175,14 +175,14 @@ export interface RenderedStylesheet {
 /**
  * Assemble the source map + CSS annotation from the render's position stream.
  *
- * Sources are relative to the input file's directory unless `sourceMapBasepath`
- * is given; the map's `file` is the output CSS name (`<input>.css` when none is
+ * Sources are paths from the input file's directory, or from `sourceMapBasepath`
+ * when that is given; the map's `file` is the output CSS name (`<input>.css` when none is
  * known); the annotation URL is `sourceMapURL`, else `sourceMapFilename`, else
  * that output name + `.map`, appended with no trailing newline;
  * `sourceMapFileInline` embeds the map as a base64 `data:` URI;
  * `disableSourcemapAnnotation` writes nothing; and empty output gets neither a
- * map nor an annotation. Like Less 4.x (`source-map-builder.js`), the basepath
- * is stripped from the annotation URL as from every source. The corpus
+ * map nor an annotation. The basepath is stripped from the front of the
+ * annotation URL too. The corpus
  * `sourcemaps*` fixtures (goldens and expected maps) pin these. The external
  * `.map` string is returned for callers that write it to disk — this compiler
  * has no file-writing CLI. Source-map generation is its own core entry, loaded

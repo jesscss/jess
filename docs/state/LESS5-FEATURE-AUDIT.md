@@ -89,7 +89,8 @@ Wrong CSS with no error comes first.
 - [ ] A missing semicolon is reported at the start of the outermost rule
 - [ ] Documented `lessc` flags are rejected: `-m=`, `-rp=`, `-ru=`, `-sm=on`, `--strict-math`, `--line-numbers`, `--lint`, `--allow-remote-imports`, `--plugin`, `-M`
 - [ ] Relative `--include-path` resolves from the source file, not the working directory
-- [ ] Source maps written to another folder name the wrong source; a relative base path leaks full paths
+- [ ] Source maps written to another folder name the wrong source
+- [x] A source outside the source map base folder, or a relative base path, leaks full paths
 - [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
 - [x] **R** `allowLeakyScope: false` does nothing

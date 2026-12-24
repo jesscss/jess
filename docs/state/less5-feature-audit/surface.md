@@ -79,7 +79,7 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | **Source maps** | | | | |
 | Mapping positions; inline, URL, rootpath, include-source, API forms | `usage/sourcemaps.md`, DD:237 | trace-mapping on nested, compressed, imported, mixin, banner | WORKS | |
 | `lessc --source-map` into another folder | LO:432 "path from the sourcemap output file to the base directory" | `lessc --source-map src/main.less dist/main.css` | WRONG | `sources` is `main.less`, should be `../src/main.less`; dev tools cannot find the file |
-| `--source-map-basepath=` relative | LO:446 `less-files/` | `--source-map-basepath=src` | WRONG | Nothing stripped; full machine paths are written |
+| `--source-map-basepath=` relative | LO:446 `less-files/` | `--source-map-basepath=src` | WORKS | Read from the working directory; a source outside it is a `../` path (`packages/jess/test/sourcemap.test.ts`) |
 | `sourceMap.outputFilename` | LO:418 | API | PARTIAL | Ignored; the real key is `sourceMapFilename` |
 | **Plugins** | | | | |
 | `@plugin` function plugins | DD:449 owner | Deno, scope, npm names, options, modern mode | WORKS | |
