@@ -47,6 +47,8 @@ const RESULTS: ReadonlyArray<readonly [name: string, body: string, css: string]>
   ['color', 'less.color("fc0")', '#ffcc00'],
   ['empty-quoted', 'less.quoted("\'")', '\'\''],
   ['keyword', 'less.keyword("auto")', 'auto'],
+  ['keyword-true', 'tree.Keyword.True', 'true'],
+  ['keyword-false', 'tree.Keyword.False', 'false'],
   ['anonymous', 'less.anonymous(5)', '5'],
 
   /* Objects shaped like the compiler's own values, with fields it could not compute with: only their text is read. */

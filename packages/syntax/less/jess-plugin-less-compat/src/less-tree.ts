@@ -289,6 +289,8 @@ export class Anonymous extends Node {
 }
 
 export class Keyword extends Anonymous {
+  static readonly True = new Keyword('true');
+  static readonly False = new Keyword('false');
   override readonly type: string = 'Keyword';
 }
 
