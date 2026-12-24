@@ -16,6 +16,8 @@ export default defineConfig({
     value: './src/value.ts',
     form: './src/form.ts',
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the published subpath
+    'known-form': './src/known-form.ts',
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the published subpath
     'call-named': './src/call-named.ts',
     ast: './src/ast.ts',
     sourcemap: './src/sourcemap.ts'

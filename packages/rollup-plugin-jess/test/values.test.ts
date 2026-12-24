@@ -1,3 +1,7 @@
+import * as compileBuild from '../../fns/lib/less/index.js';
+import * as pageBuild from '../../fns/lib/less/runtime.js';
+import { call, readNamed } from '@jesscss/fns/runtime';
+import { emitValue, type Fn } from '@jesscss/core/value';
 import { afterEach, vi } from 'vitest';
 import { compiled, computed, element, exposing, page, pageElements, plain, resolved, type Values } from './page.js';
 
@@ -100,5 +104,60 @@ describe('text built from an exposed variable', () => {
     await expect(compiled(exposing({ brand: '#c00' }, '.a { --x: @{brand}; --y: 1px solid @brand; }'), 'less'))
       .resolves.toBe('.a {\n  --x: var(--brand, #c00);\n  --y: 1px solid @brand;\n}\n');
     await follows('.a { --x: @{brand}; }', { brand: '#c00' }, [{ brand: 'rgb(1 2 3)' }, { brand: 'blue' }]);
+  });
+});
+
+/** A built-in Less writes as a CSS form is computed on the page over the value given, without the evaluator that prints the form. */
+describe('a function over a function a CSS form defines', () => {
+  const colors: readonly Values[] = [{ c: '#0c0' }, { c: '#123456' }, { c: '#fff' }, { c: '#11223380' }];
+  it.each<[string, Values, readonly Values[]]>([
+    ['@less.lightness(@less.darken(@c, 10%))', { c: '#c00' }, colors],
+    ['@less.multiply(@less.darken(@less.multiply(@c, #ccc), 10%), #ddd)', { c: '#c00' }, colors],
+    ['@less.lightness(@less.mix(@c, #fff, 30%))', { c: '#c00' }, colors],
+    ['@less.alpha(@less.fade(@c, 50%))', { c: '#c00' }, colors],
+    ['@less.multiply(@less.spin(@c, 40), #ccc)', { c: '#c00' }, colors],
+    ['@less.luma(@less.tint(@c, 20%))', { c: '#c00' }, colors],
+    ['@less.lightness(@less.rgb(@r, 0, 0))', { r: '200' }, [{ r: '20' }, { r: '255' }]],
+    ['@less.lightness(@less.darken(#c00, @less.percentage(@n)))', { n: '0.1' }, [{ n: '0.25' }, { n: '-0.2' }]]
+  ])('%s', async (expression, values, given) => {
+    const body = `.a { v: ${expression}; }`;
+    const { modules } = await page(exposing(values, body));
+    expect(modules.filter(id => /\/ast\/(?:serialize|evaluator|nodes|css-form)\.js$/.test(id))).toEqual([]);
+    await follows(body, values, given);
+  });
+
+  const isFn = (value: unknown): value is Fn => typeof value === 'function';
+  const written = (functions: object, name: string, args: readonly string[]): string => {
+    const fn: unknown = Reflect.get(functions, name);
+    return isFn(fn) ? emitValue(call(fn)(args.map(arg => readNamed(arg)))) : 'no function';
+  };
+  const inputs = ['#c00', '#123456', '#fff', '#808080', '#11223380', '#1234', 'red'];
+  const amounts = ['0%', '10%', '33.3%', '100%', '250%', '-20%'];
+  const over = (names: readonly string[], first: readonly string[], ...rest: ReadonlyArray<readonly string[]>): ReadonlyArray<readonly [string, ...string[]]> =>
+    names.flatMap(name => rest.reduce<ReadonlyArray<readonly string[]>>((all, next) => all.flatMap(args => next.map(arg => [...args, arg])), first.map(arg => [arg])).map((args): [string, ...string[]] => [name, ...args]));
+
+  it('computes what the compile does', () => {
+    const calls = [
+      ...over(['darken', 'lighten', 'saturate', 'desaturate', 'fade', 'fadein', 'fadeout', 'tint', 'shade'], inputs, amounts),
+      ...over(['darken', 'lighten', 'saturate', 'desaturate', 'fadein', 'fadeout'], inputs, amounts, ['relative']),
+      ...over(['spin'], inputs, ['0', '40', '-400', '180deg']),
+      ...over(['greyscale', 'tint', 'shade'], inputs),
+      ...over(['mix', 'average', 'contrast'], inputs, inputs),
+      ...over(['mix'], inputs, inputs, amounts),
+      ...over(['contrast'], inputs, ['#000', '#ddd'], ['#fff', '#333'], ['20%', '70%']),
+      ...over(['hsv'], ['0', '200', '-30'], ['0%', '40%', '100%'], ['0%', '55.5%', '100%']),
+      ...over(['hsva'], ['0', '200', '-30'], ['0%', '40%', '100%'], ['0%', '55.5%', '100%'], ['0.5', '1']),
+      ...over(['ceil', 'floor', 'round', 'percentage', 'unit'], ['0', '4.5', '-2.5', '1.005', '0.1']),
+      ...over(['ceil', 'floor', 'round', 'unit'], ['4.5px', '-2.51em', '33.3%']),
+      ...over(['round'], ['4.556', '-2.555px', '1.005'], ['0', '1', '2', '8']),
+      ...over(['unit'], ['4.5px', '3'], ['em', 'px']),
+      ...over(['convert'], ['4.5in', '30px'], ['cm', 'pt', 'px', 's']),
+      ...over(['mod'], ['11', '-7.5', '11cm'], ['6', '2.5', '3px'])
+    ];
+    const differ = calls.flatMap(([name, ...args]) => {
+      const [compiled, computed] = [compileBuild, pageBuild].map(functions => written(functions, name, args));
+      return compiled === computed ? [] : [`${name}(${args.join(', ')}): ${computed}, not ${compiled}`];
+    });
+    expect(differ).toEqual([]);
   });
 });

@@ -21,8 +21,8 @@ export const compiled = async (source: string, language: string): Promise<string
   return css;
 };
 
-/** The bundled page module of a stylesheet, its CSS and its code. */
-export async function page(source: string, language = 'less'): Promise<Runtime & { css: string; code: string }> {
+/** The bundled page module of a stylesheet, its CSS, its code and the modules bundled in it. */
+export async function page(source: string, language = 'less'): Promise<Runtime & { css: string; code: string; modules: readonly string[] }> {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
   try {
     const input = path.join(directory, `theme.${language}`);
@@ -36,7 +36,7 @@ export async function page(source: string, language = 'less'): Promise<Runtime &
     if (css?.type !== 'asset' || !isRuntime(module)) {
       throw new Error('no runtime');
     }
-    return { vars: module.vars, set: module.set, css: String(css.source), code: output[0].code };
+    return { vars: module.vars, set: module.set, css: String(css.source), code: output[0].code, modules: Object.entries(output[0].modules).flatMap(([id, { renderedLength }]) => renderedLength > 0 ? [id] : []) };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

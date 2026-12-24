@@ -108,7 +108,8 @@ function checkModeOptions(
  * whatever the importing project installs. The plugin loads and trusts it (no
  * script runtime); the package spelling reaching the same file is the same module.
  */
-const providedModules = new ProvidedModules([[LESS_MODULE, '@jesscss/fns/less']], createRequire(import.meta.url));
+const LESS_PACKAGE = '@jesscss/fns/less';
+const providedModules = new ProvidedModules([[LESS_MODULE, LESS_PACKAGE]], createRequire(import.meta.url));
 type LessPluginInput = LessPluginOptions & { plugins?: readonly unknown[] };
 type LessPluginCacheKey = string;
 
@@ -702,8 +703,9 @@ export class LessPlugin extends AbstractPlugin {
     return providedModules.owns(absoluteFilePath);
   }
 
+  /** The built-ins as a page imports them, without the evaluator that prints a CSS form. */
   packageModule(specifier: string): string | undefined {
-    return providedModules.packageOf(specifier);
+    return specifier === LESS_MODULE || specifier === LESS_PACKAGE ? `${LESS_PACKAGE}/runtime` : undefined;
   }
 
   import(absoluteFilePath: string): Promise<Record<string, unknown>> {

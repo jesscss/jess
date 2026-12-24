@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExportColor, ExportRecipe, Fn } from '@jesscss/core';
 import { define, makeDimension } from '@jesscss/core/value';
-import * as less from '@jesscss/fns/less';
+import * as less from '@jesscss/fns/less/runtime';
 import { holdRatio } from '@jesscss/patch-css';
 import { call, color, createRuntime, emitValue, readNamed, readUnnamed, type RuntimeRecipe } from '@jesscss/fns/runtime';
 import { describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ import { unkeyed, unkeyedNames } from './unkeyed.js';
  * an export with the functions the compile ran: given a new value, it writes
  * what a compile of that value writes.
  */
-const modules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { '@jesscss/fns/less': less };
+const modules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { '@jesscss/fns/less/runtime': less };
 
 function toRuntime(recipe: ExportRecipe | ExportColor | string): RuntimeRecipe {
   if (typeof recipe === 'string' || 'export' in recipe) {

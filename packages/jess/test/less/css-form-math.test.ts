@@ -524,7 +524,7 @@ describe('an export inside a larger argument, by what the slot holds at compile 
 
   it('a recipe keeps a plain `var()` as its fixed argument', async () => {
     const result = await new Compiler({}).renderToResult({ ...options, source: '@use "#less"; @expose b; @b: #c00; .x { v: @less.contrast(var(--x), @b); }' });
-    expect(Object.values(result.runtime?.derived ?? {})).toEqual([{ fn: { module: '@jesscss/fns/less', name: 'contrast' }, args: ['var(--x)', { export: 'b' }] }]);
+    expect(Object.values(result.runtime?.derived ?? {})).toEqual([{ fn: { module: '@jesscss/fns/less/runtime', name: 'contrast' }, args: ['var(--x)', { export: 'b' }] }]);
   });
 
   it.each([

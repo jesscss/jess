@@ -393,8 +393,8 @@ describe('Less @expose variables (A4)', () => {
       derived: {
         // eslint-disable-next-line @typescript-eslint/naming-convention -- a custom property name
         '--brand-lightness': {
-          fn: { module: '@jesscss/fns/less', name: 'lightness' },
-          args: [{ fn: { module: '@jesscss/fns/less', name: 'multiply' }, args: [{ export: 'brand' }, '#888'] }]
+          fn: { module: '@jesscss/fns/less/runtime', name: 'lightness' },
+          args: [{ fn: { module: '@jesscss/fns/less/runtime', name: 'multiply' }, args: [{ export: 'brand' }, '#888'] }]
         }
       },
       colors: ['brand'],
