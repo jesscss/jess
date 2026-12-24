@@ -140,8 +140,11 @@ The first call leaves this on `<html>`:
   decided as the compiler decides it.
 - **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
   `set()` has to calculate with must be a hex color, which is what
-  `<input type="color">` gives you. A color name throws unless you pass
+  `<input type="color">` gives you. If your stylesheet writes one of its exposed
+  colors as `rgb()` or `hsl()`, such as `@brand: rgb(200 0 0);`, `set()` takes
+  those too, which adds about 1 KB. A color name throws unless you pass
   `colorNames: true` to the plugin, which adds the list of names to your bundle.
+  Other color functions, such as `hwb()` and `oklch()`, throw.
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
   and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
 
@@ -167,9 +170,11 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. One whose `if()` tests for a
+one that recalculates `lightness()` adds about 3 KB. One that puts text together
+adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such as
+`@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a
 word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
-numbers adds about 5 KB. No parser or compiler is included.
+numbers adds about 5 KB, or 6.5 KB with math in the condition. No parser or compiler is included.
 
 ## Without a bundler
 

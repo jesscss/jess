@@ -49,8 +49,10 @@ defined below). The generated module passes that list
 to `createVars` as `hex` unless names are on, and `vars()` throws on a given
 value there with a bare word in any item, which needs no name table. That
 covers `none` and `currentcolor` too, which the runtime cannot tell from a name
-without the table; function text (`rgb(…)`, `var(…)`) falls through to the
-reader's own error. The message:
+without the table; function text (`oklch(…)`, `var(…)`) falls through to the
+reader's own error. An `rgb()` or `hsl()` is one too, except on a page whose
+stylesheet itself gives an exposed variable it reads as one: there the module
+picks the reader's `…OrCall` form, which reads both (0.9 KB more). The message:
 `` `brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names. ``
 Pinned in `packages/vite-plugin-jess/test/index.test.ts`.
 
@@ -246,7 +248,11 @@ or needs JS) to decide what ships in the bundle.
   a computed function reading it recomputes through the argument as written
   (`.m(@less.darken(@brand, 10%))` then `@less.iscolor(@c)` records both calls). The recipe is recorded (`exportCall`): an exposed variable, an argument's
   compile-time CSS, or `{ fn: { module, name }, args }` naming the module the
-  stylesheet imports and the exposed variable it calls. The
+  stylesheet imports and the exposed variable it calls. Text built from an
+  exposed variable is `{ join, quote? }`, its parts in order (`export-text.ts`).
+  Math on one inside a condition, a branch or text, and a list that holds one,
+  are calls of `@jesscss/fns/runtime`'s own small functions (`plus`, `spaced`, …;
+  `export-math.ts`, `export-list.ts`). The
   generated `var()` keeps working in `calc()` and in a call written as-is.
 - **Generated names** (owner 2026-12-24: *"each stylesheet gets a random key
   that's a hash of its relative file path... this is so its stable across
@@ -494,7 +500,7 @@ or needs JS) to decide what ships in the bundle.
   (`packages/jess/test/export-runtime.test.ts`).
 - **Modules.** The compiler writes each recipe's module as the runtime module
   imports it: a plugin's private path through its new `packageModule` hook
-  (`#less` → `@jesscss/fns/less`, `ProvidedModules.packageOf`); a package
+  (`#less` → `@jesscss/fns/less/runtime`, `ProvidedModules.packageOf`); a package
   spelling as written. A script's own function (`@use "./fns.js"` or a package's
   that `define` did not make) over an exposed variable is an error at the call
   (`module-values.ts` `bindModuleFunction`): it takes the values the compile's
@@ -592,7 +598,14 @@ or needs JS) to decide what ships in the bundle.
   A page with no derived value is 300 B minified, 234 B gzip (1.7 KB before), as
   the module passes `exposedVars` only the check its exports need. A recipe that
   runs a form is unchanged, `lightness(spin(@brand, 30))` at 385 KB minified,
-  124.6 KB gzip, as a form runs on the evaluator. The size goals are in
+  124.6 KB gzip, as a form runs on the evaluator.
+  Since 2026-12-24 no form runs on the evaluator on a page: a page knows every
+  value it computes with, so a recipe's functions come from
+  `@jesscss/fns/less/runtime`, the same functions with each form as plain
+  JavaScript, generated from the same source (`known-css-forms.mjs`,
+  `@jesscss/core/known-form`). `lightness(darken(@brand, 10%))` is 16.2 KB
+  minified, 6.7 KB gzip, from 426 KB and 138 KB. `@jesscss/fns/sass` still runs
+  its forms on the evaluator. The size goals are in
   `docs/perf/BENCHMARKS.md` §10.
 - ponytail: imports of a stylesheet are not watched (`loadedUrls` is empty);
   only the stylesheet itself is. Watch the render's loaded files when the
