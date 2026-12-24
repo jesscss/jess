@@ -419,6 +419,10 @@ export const generateId = (filePath = ''): string => {
   return hashKey((path.isAbsolute(relative) ? path.basename(relative) : relative).replaceAll(path.sep, '/'), 5);
 };
 
+function samePlace(seen: ErrorDiagnostic, error: JessError): boolean {
+  return seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath;
+}
+
 /**
  * This is the context object used for evaluation.
  *
@@ -581,17 +585,17 @@ export class Context {
   /**
    * Record an evaluation error and go on, for a compile that collects them
    * (`breakOnError: false`, ledger P45). A body evaluated more than once
-   * reports each place once.
+   * reports the same error once.
    */
   recordError(error: JessError): void {
-    if (!this.hasErrorAt(error)) {
+    if (!this.errors.some(seen => samePlace(seen, error) && seen.code === error.code && seen.reason === error.reason)) {
       this.errors.push(toDiagnostic(error));
     }
   }
 
   /** Whether an error is already recorded at the place `error` points at. */
   hasErrorAt(error: JessError): boolean {
-    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath);
+    return this.errors.some(seen => samePlace(seen, error));
   }
 
   /*

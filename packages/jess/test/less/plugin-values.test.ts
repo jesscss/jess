@@ -315,3 +315,19 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
     }
   }, 30000);
 });
+
+it('reports each different error at one place, and the same one once', async () => {
+  const thrower: NativeLessPlugin = {
+    install(_less, _manager, functions) {
+      functions.add('fail', (value: { value: number }) => {
+        throw new Error(`no ${value.value}`);
+      });
+    }
+  };
+  const compiler = new Compiler({ compile: { plugins: [lessPlugin(), lessCompatPlugin({ plugins: [thrower] })] } });
+  const { errors } = await compiler.renderToResult(
+    { filePath: path.join(dir, 'fail.less'), source: 'each(1 2 2, { .x-@{index} { v: fail(@value); } });', language: 'less' },
+    { suppressWarnings: true, compile: { breakOnError: false, functionMode: 'error' } }
+  );
+  expect(errors.map(({ reason }) => /no \d/.exec(reason)?.[0])).toEqual(['no 1', 'no 2']);
+});
