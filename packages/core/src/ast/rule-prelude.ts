@@ -24,6 +24,48 @@ export class RulePreludeRest {
   }
 }
 
+/** What a parse keeps on `state.document` to say where a run failed. */
+export type StatementStop = {
+  /** The furthest text in a block that no declaration or rule read, or -1. */
+  statementStop: number;
+};
+
+function keepsStatementStop(document: unknown): document is StatementStop {
+  return typeof document === 'object' && document !== null && 'statementStop' in document && typeof document.statementStop === 'number';
+}
+
+function statementStopIn(state: unknown): StatementStop | undefined {
+  return typeof state === 'object' && state !== null && 'document' in state && keepsStatementStop(state.document)
+    ? state.document
+    : undefined;
+}
+
+/** {@link StatementStop} of a run, or -1. */
+export function statementStopOf(state: unknown): number {
+  return statementStopIn(state)?.statementStop ?? -1;
+}
+
+/** Entering the body of an at-rule of an unknown name as text: what no declaration read in it is no error. */
+export function dropStatementStop<S>(state: S): S {
+  const stop = statementStopIn(state);
+  if (stop !== undefined) {
+    stop.statementStop = -1;
+  }
+  return state;
+}
+
+/**
+ * The rest of a prelude. It starts at the first text no declaration or selector
+ * reads, which is where the parse stops when no `{` follows ({@link StatementStop}).
+ */
+export function ruleRest(start: number, end: number, state: unknown): RulePreludeRest {
+  const stop = statementStopIn(state);
+  if (stop !== undefined) {
+    stop.statementStop = Math.max(stop.statementStop, start);
+  }
+  return new RulePreludeRest(start, end, state);
+}
+
 /** The error kept on the run's `state.diagnostics`, the sink the CSS, SCSS and `.jess` parses give their reducers; a raw-grammar run keeps none. */
 function keepOnStateDiagnostics(error: InvalidRulePreludeError, state: unknown): void {
   const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;

@@ -1551,7 +1551,7 @@ export function createEngine(): JessLanguageServiceEngine {
 
     let text: string;
     try {
-      text = fs.readFileSync(filePath, 'utf-8');
+      text = new TextDecoder().decode(fs.readFileSync(filePath));
     } catch {
       return null;
     }

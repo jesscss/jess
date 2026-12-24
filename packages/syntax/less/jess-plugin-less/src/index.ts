@@ -64,7 +64,8 @@ const MODE_OPTION_VALUES = {
   mathMode: MATH_MODES,
   math: [0, 1, 2, 3, ...MATH_MODES, 'strict-legacy'],
   unitMode: UNIT_MODES,
-  moduleMode: MODULE_MODES
+  moduleMode: MODULE_MODES,
+  rewriteUrls: ['all', 'local', 'off', true, false]
 } as const;
 
 function formatOptionValue(value: unknown): string {
@@ -315,17 +316,38 @@ export class LessPluginResolver {
   }
 }
 
-/** Match Less's URL normalization without treating URL text as an import path. */
+/**
+ * Where the segments of a URL's path start: after the `/` that is its root, in
+ * `https://host/x`, `//host/x` and `/x`, and at 0 in a relative URL.
+ */
+function urlPathStart(url: string): number {
+  const slash = url.indexOf('/');
+  if (url[slash + 1] === '/' && (slash === 0 || url[slash - 1] === ':')) {
+    const root = url.indexOf('/', slash + 2);
+    return root < 0 ? url.length : root + 1;
+  }
+  return slash === 0 ? 1 : 0;
+}
+
+/**
+ * Match Less's URL normalization without treating URL text as an import path.
+ * A `..` stops at the root of a URL that has one (WHATWG URL, "shorten a path"),
+ * and the path at its query or fragment.
+ */
 function normalizeUrlPath(url: string): string {
-  const segments = url.split('/');
+  const start = urlPathStart(url);
   const normalized: string[] = [];
-  for (const segment of segments) {
+  const end = url.slice(start).search(/[?#]/);
+  const pathEnd = end < 0 ? url.length : start + end;
+  for (const segment of url.slice(start, pathEnd).split('/')) {
     if (segment === '.') {
       continue;
     }
     if (segment === '..') {
       if (normalized.length === 0 || normalized[normalized.length - 1] === '..') {
-        normalized.push(segment);
+        if (start === 0) {
+          normalized.push(segment);
+        }
       } else {
         normalized.pop();
       }
@@ -333,7 +355,7 @@ function normalizeUrlPath(url: string): string {
     }
     normalized.push(segment);
   }
-  return normalized.join('/');
+  return url.slice(0, start) + normalized.join('/') + url.slice(pathEnd);
 }
 
 function isUrlRelative(url: string): boolean {
@@ -631,9 +653,10 @@ export class LessPlugin extends AbstractPlugin {
     return this.#addsUrlArgs(value, kind) ? 'urlArgs' : undefined;
   }
 
-  /** Whether `urlArgs` goes on a `url()` target: never on an import path or a `data:` URI. */
+  /** Whether `urlArgs` goes on a `url()` target: never on an import path, a `data:` URI or a fragment of this document. */
   #addsUrlArgs(value: string, kind: UrlTransformRequest['kind']): boolean {
-    return Boolean(this.opts.urlArgs) && kind !== 'import' && !value.trimStart().toLowerCase().startsWith('data:');
+    const target = value.trimStart();
+    return Boolean(this.opts.urlArgs) && kind !== 'import' && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
   }
 
   expandImport(importPath: string, currentDir: string) {

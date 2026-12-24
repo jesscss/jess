@@ -32,7 +32,7 @@ export function colorsByDefault(stream: { isTTY?: boolean }): boolean {
 
 /**
  * A diagnostic with no usable location falls out of the display ladder and is
- * rendered as a bare message one-liner (`block`), regardless of the configured
+ * rendered as a one-liner (`block`), regardless of the configured
  * tier.
  */
 type RenderTier = DiagnosticDisplay | 'block';
@@ -50,6 +50,8 @@ const ERROR_ICON = 'error';
  * - `line`    one line per site with an OSC-8 clickable `file:line:col` link;
  * - `frame`   a full linecraft code frame (plus any include/call stack the
  *             diagnostic already carries via `note`).
+ *
+ * `line` and `frame` say what is wrong, why, and how to fix it.
  *
  * Tiers resolve per diagnostic in this precedence: category override → severity
  * default → dedup first-vs-repeat (a repeated frame-tier code drops to `line`)
@@ -134,16 +136,16 @@ function renderTiered(diagnostics: AnyDiagnostic[], ctx: TierContext): void {
          * A per-diagnostic `summary` collapses to the same shape as a group of
          * one; render it as a bare one-liner.
          */
-        renderBlock(diagnostic, ctx.icon, ctx.stream);
+        renderBlock(diagnostic, diagnostic.message, ctx.icon, ctx.stream);
         break;
       case 'block':
-        renderBlock(diagnostic, ctx.icon, ctx.stream);
+        renderBlock(diagnostic, explained(diagnostic).join('  '), ctx.icon, ctx.stream);
         break;
       case 'line':
         renderLine(diagnostic, ctx.icon, ctx.stream, ctx.colors);
         break;
       case 'frame':
-        outputDiagnostic(diagnostic, ctx.type, ctx.stream, ctx.verbose, ctx.colors);
+        outputDiagnostic(diagnostic, ctx.type, ctx.stream, ctx.colors);
         break;
     }
   }
@@ -222,28 +224,40 @@ function renderSummary(
   }
 }
 
-/** `line` tier: icon + code + message + OSC-8 link to `file:line:col`. */
+/** The message, then the reason and the fix, less whatever the text before each already says. */
+function explained({ message, reason, fix }: AnyDiagnostic): string[] {
+  const parts = [message];
+  for (const [label, text] of [['', reason], ['Fix: ', fix]] as const) {
+    if (text && !parts.some(part => part.includes(text.replace(/\.$/, '')))) {
+      parts.push(`${label}${text}`);
+    }
+  }
+  return parts;
+}
+
+/** `line` tier: icon + code + message, reason and fix + OSC-8 link to `file:line:col`. */
 function renderLine(
   diagnostic: AnyDiagnostic,
   icon: string,
   stream: NodeJS.WriteStream,
   colors: boolean
 ): void {
-  const { code, message, filePath, line, column } = diagnostic;
+  const { code, filePath, line, column } = diagnostic;
   const abs = filePath ? resolve(filePath) : '';
   const shortPath = filePath ? relative(process.cwd(), filePath) : '(unknown)';
   const label = `${shortPath}:${line}:${column}`;
   const link = colors && abs ? oscLink(`vscode://file/${abs}:${line}:${column}`, label) : label;
-  stream.write(`${icon} ${code}  ${message}  ·  ${link}\n`);
+  stream.write(`${icon} ${code}  ${explained(diagnostic).join('  ')}  ·  ${link}\n`);
 }
 
-/** `block` fallback: a bare message one-liner with no link and no frame. */
+/** `block` fallback: a one-liner with no link and no frame. */
 function renderBlock(
   diagnostic: AnyDiagnostic,
+  text: string,
   icon: string,
   stream: NodeJS.WriteStream
 ): void {
-  stream.write(`${icon} ${diagnostic.code}  ${diagnostic.message}\n`);
+  stream.write(`${icon} ${diagnostic.code}  ${text}\n`);
 }
 
 function diagnosticWidth(stream: NodeJS.WriteStream): number {
@@ -271,10 +285,9 @@ function outputDiagnostic(
   diagnostic: AnyDiagnostic,
   type: 'error' | 'warning',
   stream: NodeJS.WriteStream = process.stdout,
-  verbose = false,
   colors = true
 ): void {
-  const { code, phase, message, reason, fix, filePath, line, column, lines, note } = diagnostic;
+  const { code, phase, filePath, line, column, lines, note } = diagnostic;
   const endLine = 'endLine' in diagnostic ? diagnostic.endLine : undefined;
   const endColumn = 'endColumn' in diagnostic ? diagnostic.endColumn : undefined;
 
@@ -296,15 +309,8 @@ function outputDiagnostic(
   // Build message - send raw strings to CodeDebug
   const messageLines = [
     `${code} [${phase}]`,
-    message
+    ...explained(diagnostic)
   ];
-
-  // Only include reason and fix if verbose mode is enabled
-  if (verbose) {
-    messageLines.push('');
-    messageLines.push(`Reason: ${reason}`);
-    messageLines.push(`Fix: ${fix}`);
-  }
 
   // Append the include/call stack the diagnostic already carries, if any.
   if (note) {

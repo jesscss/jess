@@ -64,7 +64,7 @@ export class Stylesheets {
 
   /** A stylesheet's render from its current source, which its module and its CSS share. */
   async #rendered(file: string, flat: boolean): Promise<{ current: Rendered; result: RenderResult }> {
-    const source = await readFile(file, 'utf8');
+    const source = new TextDecoder().decode(await readFile(file)); // drops a byte order mark
     let current = this.#renders.get(file);
     if (current?.source !== source) {
       current = { source, reported: false };
