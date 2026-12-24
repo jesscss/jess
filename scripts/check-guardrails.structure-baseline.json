@@ -236,10 +236,10 @@
     "statements": 61
   },
   "packages/core/src/ast/serialize.ts#emitAtRuleBody": {
-    "statements": 59
+    "statements": 53
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody": {
-    "statements": 80
+    "statements": 78
   },
   "packages/core/src/ast/serialize.ts#openBlock": {
     "params": 12
