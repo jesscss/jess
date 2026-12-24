@@ -63,6 +63,10 @@ describe('other argument kinds a mixin lookup call re-spells', () => {
     await expect(render(`@b: 2;\n.m(@a) { @r: @a; }\n.x { v: .m(${argument})[@r]; }\n`, 'parens-division'))
       .resolves.toBe(`.x {\n  v: ${value};\n}\n`);
   });
+
+  it('.m({ a: b })[@r] evaluates', async () => {
+    await expect(render('.m(@a) { @r: 1; }\n.x { v: .m({ a: b })[@r]; }\n', 'parens-division')).resolves.toBe('.x {\n  v: 1;\n}\n');
+  });
 });
 
 /*
@@ -90,10 +94,10 @@ describe('the text of a mixin lookup call keeps grouped arguments', () => {
 
 /*
  * P45: still stopped by the same fallback-text spelling, which has no spelling
- * for a detached ruleset or an interpolation. Each turns red when fixed.
+ * for an interpolation. Each turns red when fixed.
  */
 describe('argument kinds the fallback text still cannot spell', () => {
-  it.fails.each(['{ a: b }', '@{b}x', 'url(@{b}.png)'])('.m(%s)[@r] evaluates', async (argument) => {
+  it.fails.each(['@{b}x', 'url(@{b}.png)'])('.m(%s)[@r] evaluates', async (argument) => {
     await expect(render(`@b: 2;\n.m(@a) { @r: 1; }\n.x { v: .m(${argument})[@r]; }\n`, 'parens-division'))
       .resolves.toBe('.x {\n  v: 1;\n}\n');
   });

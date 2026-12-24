@@ -216,9 +216,8 @@ or needs JS) to decide what ships in the bundle.
   sits in `resolveVarRef`, which every variable read goes through, so a new
   read path is rejected by default; a probe that reads no value opts out with
   `READS_EXPORT`.
-  `isdefined()` in a value is not a read. In a guard, `isdefined()` evaluates
-  its argument (so `isdefined(@missing)` there already raises "Name not
-  found"), which makes it a read and an error for an exposed variable.
+  `isdefined()` is not a read, in a value or in a guard: it asks whether the
+  name is bound and never evaluates it.
 - **Error location.** A read reached with no reader node, and a ref inside an
   interpolation (which the parser gives no span), reports line 1 column 1.
 - **Cost.** A document with no exposed variable pays one check (an `undefined`

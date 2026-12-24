@@ -24,7 +24,6 @@
     "throw new SyntaxError('Less mixin definitions require one class or id name.');"
   ],
   "packages/syntax/less/less-parser/src/grammar.ts": [
-    "throw new LessBareVariableInterpolationError(span.start, span.end, name);",
     "throw new LessUnsupportedVariableNameError(span.start, span.end, '-');",
     "throw new LessSourceImportSyntaxError(span.start, span.end);",
     "throw new LessImportPostludeError(span.start, span.end);",
