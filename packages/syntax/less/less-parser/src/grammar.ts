@@ -2711,7 +2711,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * anywhere else it is a comparison.
    */
   const valuePiece = choice(g.MathValue, g.terminalValuePiece);
-  const nestedAtRuleValueStart = regex(/@[^;{}()'"]*\{/);
   /**
    * A `*` or `+` with no operand after it (`x: a *`): the delim it is in a CSS
    * value (css-syntax-3 §4.3.1). Reached only from a piece after whitespace,
@@ -2729,14 +2728,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => tokenAny(children)
   );
   /**
-   * What ends a value run at the gap before its next piece: a nested at-rule
-   * header, or the run's stop (`LessParseState.valueStop`) — a comparison
+   * What ends a value run at the gap before its next piece: an `@{…}`, which is
+   * no value, or the run's stop (`LessParseState.valueStop`) — a comparison
    * operator, and in a function argument `and` or `or` too. The arms dispatch
    * on the next character, so a run with no stop pays a gate only where an
    * operator, `and` or `or` could start.
    */
   const valueRunEndAhead = choice(
-    nestedAtRuleValueStart,
+    literal('@{'),
     {
       gate: state => valueStopOf(state) !== undefined,
       combinator: sequence(not(syntaxTypeOpen), functionConditionOperator)

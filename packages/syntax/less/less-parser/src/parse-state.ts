@@ -159,6 +159,14 @@ export function dropBareVariables(start: number, state: unknown): void {
   }
 }
 
+// A bare variable still held when a run ends is its error, and the first: over any the run raised after it.
+export function rejectHeldBareVariable(state: unknown): void {
+  const held = documentOf(state)?.bareVariables?.[0];
+  if (held !== undefined) {
+    rejectBareVariable(...held);
+  }
+}
+
 // Whether `name` is a module an `@use` before here imports.
 export function isImportedModule(name: string, state: unknown): boolean {
   return documentOf(state)?.modules?.includes(name) === true;

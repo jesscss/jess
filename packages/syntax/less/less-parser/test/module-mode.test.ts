@@ -128,6 +128,12 @@ describe('a special form called as a member', () => {
     expect(guardOf(`@less.if(${written}, 1, 2)`)).toEqual(guardOf(`if(${written}, 1, 2)`));
   });
 
+  it.each(['@a and @b', 'not @a', '@a > 0 and @b', '1 @a'])('reads a condition that ends in a variable, %s, before a block', (written) => {
+    expect(first(`a { @less.if(${written}, { b: c }, { d: e }); }`)).toMatchObject({ type: 'If' });
+    expect(first(`a { @less.each(${written}, { b: c }); }`)).toMatchObject({ type: 'For' });
+    expect(first(`a { .m(${written}, { b: c }); }`)).toMatchObject({ type: 'MixinCall' });
+  });
+
   it.each(['not @a > 1', '@a AND @b', '@a and', '@a = = 1'])('stays a reference with the condition %s, which the bare form rejects', (written) => {
     expect(first(`a { b: @less.if(${written}, 1, 2); }`)).toMatchObject({ value: { type: 'Reference' } });
     expect(() => parse(`a { b: if(${written}, 1, 2); }`)).toThrow();

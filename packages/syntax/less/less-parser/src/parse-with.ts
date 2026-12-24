@@ -9,7 +9,7 @@
 import { buildLineIndex, offsetToLineCol, run, type RunResult } from 'parseman/run';
 import type { Span } from 'parseman';
 import type { ISafeParseResult, MathMode, ModuleMode, TriviaMap } from '@jesscss/core';
-import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, type LessDocumentFacts, type LessParseState } from './parse-state.js';
+import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBareVariable, type LessDocumentFacts, type LessParseState } from './parse-state.js';
 /*
  * `parserDiagnostic` comes from the narrow `./diagnostics` entry, not the root:
  * the root entry pulls the evaluator, functions, and legacy tree runtime onto
@@ -90,7 +90,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & Required<Pick<LessDocumentFacts, 'bareVariables' | 'forgivenSelectorItems'>>;
+  readonly document: LessDocumentFacts & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
 }
 
 /*
@@ -133,8 +133,12 @@ export function createLessParseState(input: string, options: LessParseOptions = 
  * stopped short (a failure, input left unconsumed, or a parseman recovery error)
  * the list is empty, so an empty list does not mean the run succeeded: check
  * `result.ok`, `result.unconsumedFrom` and `result.errors` first.
+ *
+ * Throws the bare-variable error `parse()` throws for this input, where the run
+ * could only tell at the statement's end that it was one.
  */
 export function recoveredProblemsOf(state: LessRunState, result: RunResult): readonly LessRecoveredError[] {
+  rejectHeldBareVariable(state);
   return runFailure(result, sourceFromState(state) ?? '') === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
 }
 
@@ -314,7 +318,7 @@ function parseRecovering(
       'Less AST grammar is missing its public document entry.'
     );
   }
-  const { diagnostics, bareVariables, forgivenSelectorItems } = state.document;
+  const { diagnostics, forgivenSelectorItems } = state.document;
   let result: ReturnType<typeof run>;
   try {
     result = run(entry, input, {
@@ -323,10 +327,7 @@ function parseRecovering(
       rootTrivia: { select: commentTriviaLabels }
     });
   } finally {
-    /* A bare variable still held is the error, and the first: over any the run raised after it. */
-    if (bareVariables[0] !== undefined) {
-      rejectBareVariable(...bareVariables[0]);
-    }
+    rejectHeldBareVariable(state);
   }
   const failure = runFailure(result, input);
   if (failure !== null) {

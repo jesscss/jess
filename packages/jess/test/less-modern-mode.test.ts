@@ -265,6 +265,7 @@ describe('Less modern mode (P36)', () => {
       ['each() with a . callback', '$each(1 2, .(@v) { .a-@{v} { v: @v; } });', '.a-1 {\n  v: 1;\n}\n.a-2 {\n  v: 2;\n}\n'],
       ['each() over a call', '$each($range(2), { .a-@{value} { v: 1; } });', '.a-1 {\n  v: 1;\n}\n.a-2 {\n  v: 1;\n}\n'],
       ['an extended each() body', 'a { &:extend(.b-1); } $each(1, { .b-@{value} { v: 1; } });', '.b-1,\na {\n  v: 1;\n}\n'],
+      ['an if() statement whose condition ends in a variable', '@t: true; @f: false; a { $if(@t and @f, { x: 1; }, { x: 2; }); $if(not @f, { y: 1; }); }', 'a {\n  x: 2;\n  y: 1;\n}\n'],
       ['an if() statement', 'a { $if((1 > 2), { x: 1; }, { x: 2; }); $if((true), { y: 1; }); }', 'a {\n  x: 2;\n  y: 1;\n}\n'],
       ['a dashed name', 'a { b: $get-unit(5px); }', 'a {\n  b: px;\n}\n'],
       ['an e() statement', 'a { $e("b: c;"); }', 'a {\n  b: c;\n}\n']
