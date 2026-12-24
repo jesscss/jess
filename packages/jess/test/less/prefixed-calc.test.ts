@@ -36,4 +36,9 @@ describe('a prefixed calc()', () => {
     const { css } = await render('$g: 10px; .a { w: -webkit-calc(100% - $g); }', 'scss');
     expect(css).toBe('.a { w: -webkit-calc(100% - 10px); }');
   });
+
+  it('is a number to a built-in where calc() is', async () => {
+    const { css } = await render('.a { a: percentage(-webkit-calc(1 + 1)); b: ceil(-moz-calc(1.2px + 1px)); c: ceil(-webkit-calc(100% - 10px)); }');
+    expect(css).toBe('.a { a: 200%; b: 3px; c: ceil(-webkit-calc(100% - 10px)); }');
+  });
 });

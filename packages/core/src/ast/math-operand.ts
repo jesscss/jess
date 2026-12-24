@@ -136,6 +136,10 @@ function calcValue(value: EvalValue, ev: Divider): Dimension | undefined {
       return value.name === 'calc' || isPrefixedCalc(value.name)
         ? calcValue(value.args, ev)
         : value.result === 'numeric' ? ev.knownMath?.(value, argument => calcValue(argument, ev)) : undefined;
+
+    /* The argument of a prefixed `calc()`, which is dispatched as a call: a list of one. */
+    case 'List':
+      return value.value.length === 1 ? calcValue(value.value[0]!, ev) : undefined;
     case 'Arithmetic': {
       if (value.op === '') {
         return calcValue(arithmeticOperand(value, 'left'), ev);
