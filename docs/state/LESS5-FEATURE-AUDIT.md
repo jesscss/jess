@@ -34,7 +34,7 @@ Wrong CSS with no error comes first.
 - [ ] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
 - [ ] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
 - [ ] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
-- [x] **R** `$prop` gives a different value in nested and flattened output
+- [ ] **R** `$prop` gives a different value in nested and flattened output: still in an at-rule that holds an `if()`, and in a rule written before an `@import` in the same rule
 - [x] **R** `-webkit-calc()` gets a second `calc()` inside it
 - [x] **R** `isdefined(@map[nope])` is true
 - [ ] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
