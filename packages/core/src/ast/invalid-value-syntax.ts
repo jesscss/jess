@@ -6,16 +6,20 @@ import { isValueSlotArray } from './css-grammar-helpers.js';
 
 export { checkedSupportsPrelude, checkedImportTarget } from './supports-condition.js';
 import { isScssAtRoot, type AtRuleBlock } from './at-rule.js';
+import { rejectUnreadCall, type NamespaceLane, type VarLookup } from './namespace-member.js';
 import type { Any, CallValue, Declaration, ValueSlot } from './nodes.js';
+import type { Frame } from './serialize.js';
 
 /**
  * An at-rule's name in lower case, after failing the compile on SCSS's `@at-root`,
- * which parses and has no output carrier (ledger P10, P45).
+ * which parses and has no output carrier (ledger P10, P45), and on a module's
+ * call the grammar read as an at-rule ({@link rejectUnreadCall}).
  */
-export function checkedAtRuleName(node: AtRuleBlock, s: { readonly context: Context | undefined }): string {
+export function checkedAtRuleName<L extends NamespaceLane>(node: AtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): string {
   if (isScssAtRoot(node)) {
-    throw ERR.atRootPlacement({ node, ...callSiteLocation(node, s) });
+    throw ERR.atRootPlacement({ node, ...callSiteLocation(node, e.s) });
   }
+  rejectUnreadCall(node, frame, lookup, e);
   return node.name.toLowerCase();
 }
 

@@ -9,7 +9,7 @@
 import { buildLineIndex, offsetToLineCol, run, type RunResult } from 'parseman/run';
 import type { Span } from 'parseman';
 import type { ISafeParseResult, MathMode, ModuleMode, TriviaMap } from '@jesscss/core';
-import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, type LessDocumentFacts, type LessParseState } from './parse-state.js';
+import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBareVariable, type LessDocumentFacts, type LessParseState } from './parse-state.js';
 /*
  * `parserDiagnostic` comes from the narrow `./diagnostics` entry, not the root:
  * the root entry pulls the evaluator, functions, and legacy tree runtime onto
@@ -102,7 +102,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], forgivenSelectorItems: [] },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [] },
     rejectBareVariable
   };
 }
@@ -133,8 +133,12 @@ export function createLessParseState(input: string, options: LessParseOptions = 
  * stopped short (a failure, input left unconsumed, or a parseman recovery error)
  * the list is empty, so an empty list does not mean the run succeeded: check
  * `result.ok`, `result.unconsumedFrom` and `result.errors` first.
+ *
+ * Throws the bare-variable error `parse()` throws for this input, where the run
+ * could only tell at the statement's end that it was one.
  */
 export function recoveredProblemsOf(state: LessRunState, result: RunResult): readonly LessRecoveredError[] {
+  rejectHeldBareVariable(state);
   return runFailure(result, sourceFromState(state) ?? '') === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
 }
 
@@ -315,12 +319,16 @@ function parseRecovering(
     );
   }
   const { diagnostics, forgivenSelectorItems } = state.document;
-  const result = run(entry, input, {
-    trivia,
-    state,
-    rootTrivia: { select: commentTriviaLabels }
-  });
-
+  let result: ReturnType<typeof run>;
+  try {
+    result = run(entry, input, {
+      trivia,
+      state,
+      rootTrivia: { select: commentTriviaLabels }
+    });
+  } finally {
+    rejectHeldBareVariable(state);
+  }
   const failure = runFailure(result, input);
   if (failure !== null) {
     throw failure;

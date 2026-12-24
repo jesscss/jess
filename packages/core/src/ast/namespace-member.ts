@@ -13,16 +13,25 @@ import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
-import { isValueSlotArray } from './css-grammar-helpers.js';
-import { declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
-import type { CallArg, CallValue, FunctionCall, Reference, ValueNode, ValueSlot } from './nodes.js';
+import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
+import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
+import type { CallArg, CallValue, FunctionCall, Reference, ReferenceCall, ValueNode, ValueSlot } from './nodes.js';
+import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
+import { moduleForm } from './module-values.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf, withSourceSpan } from './provenance.js';
 import type { Frame } from './serialize.js';
+import type { Fn } from './functions/types.js';
+
+/** The import statement that bound a namespace, and the script module it loaded, if it loaded one. */
+export interface NamespaceImport {
+  readonly site: object;
+  readonly module: Readonly<Record<string, unknown>> | undefined;
+}
 
 /** What these decisions read from the render session. */
 export interface NamespaceSession {
   /** Each module namespace binding (`@use … as ns`, `@-compose … as ns`) → the import that bound it. */
-  namespaceImports: WeakMap<object, object> | undefined;
+  namespaceImports: WeakMap<object, NamespaceImport> | undefined;
   readonly context: Context | undefined;
 
   /** The last lookup step that read nothing, noted where the resolver returns no value (see {@link stepMissed}). */
@@ -52,9 +61,9 @@ export interface MemberRead<L> {
   readonly optional: boolean;
 }
 
-/** Record `binding` as the namespace `site` (the import) bound. */
-export function recordNamespace(s: NamespaceSession, binding: object, site: object): void {
-  (s.namespaceImports ??= new WeakMap()).set(binding, site);
+/** Record `binding` as the namespace `site` (the import) bound to `module`. */
+export function recordNamespace(s: NamespaceSession, binding: object, site: object, module?: Readonly<Record<string, unknown>>): void {
+  (s.namespaceImports ??= new WeakMap()).set(binding, { site, module });
 }
 
 /**
@@ -99,7 +108,7 @@ export function hiddenNamespace<L extends NamespaceLane>(read: MemberRead<L>, st
   const outer = local === undefined || imports.has(local.value) || !local.frame.parent
     ? undefined
     : read.lookup(local.frame.parent, head.name, 'scoped', e);
-  const site = outer === undefined ? undefined : imports.get(outer.value);
+  const site = outer === undefined ? undefined : imports.get(outer.value)?.site;
   if (site === undefined) {
     return null;
   }
@@ -254,12 +263,86 @@ export function isNamespaceCall(name: string): boolean {
  * head's, where only the head has one), so a failure is named where the call was
  * written.
  */
-export function moduleReferenceCallNode(node: Reference, name: string, args: CallArg<ValueSlot>[]): FunctionCall {
+function moduleReferenceCallNode(node: Reference, name: string, args: CallArg<ValueSlot>[]): FunctionCall {
   const call = funcCall(name, args);
   const written = sourceStartOf(node) === NO_SPAN && !isValueSlotArray(node.base) ? node.base : node;
   call._s = sourceStartOf(written);
   call._e = sourceEndOf(written);
   return call;
+}
+
+/**
+ * The module member a reference calls: a function, or a special form the
+ * module declares ({@link moduleForm}), whose spelling `form` is.
+ */
+export interface ModuleMemberCall {
+  readonly name: string;
+  readonly call: ReferenceCall;
+  readonly fn: Fn | undefined;
+  readonly form: string | undefined;
+}
+
+/**
+ * The special form `@name.if(…)` calls, where `binding`, what `name` is bound to,
+ * is a module that declares it. A `.q(…)` read on after the call is the next
+ * statement, where the `;` between them is missing.
+ */
+export function moduleFormCall(name: string, [member, call, next]: Reference['steps'], binding: CallValue, s: NamespaceSession): ModuleMemberCall | undefined {
+  if (member?.type !== 'LookupStep' || member.kind !== 'member' || typeof member.name !== 'string' || call?.type !== 'Call'
+    || (next !== undefined && (next.type !== 'LookupStep' || next.kind !== 'member'))) {
+    return undefined;
+  }
+  const form = moduleForm(s.namespaceImports?.get(binding)?.module, member.name.toLowerCase());
+  return form === undefined ? undefined : { name: `${name}.${member.name}`, call, fn: undefined, form };
+}
+
+/** A module member's call that no value or statement can come of is an error where it is written, never CSS (ledger J1). */
+export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, reason: string, s: NamespaceSession): never {
+  throw ERR.invalidFunction({ node, ...callSiteLocation(node, s), meta: { name, reason } });
+}
+
+/**
+ * `@less.each(…)` that the grammar could not read as a call, by its arguments or
+ * by what follows them, is an at-rule named `@less`. Where that name is a
+ * module's it can only be that call, so it is an error, never CSS (ledger J1).
+ */
+export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
+  const { prelude } = node;
+  if (e.s.namespaceImports === undefined || prelude === null) {
+    return;
+  }
+  const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
+  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.src : first !== undefined && 'lit' in first ? first.lit : '';
+  const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
+  const name = node.name.slice(1);
+  let imported: NamespaceImport | undefined;
+
+  /* Out to the root, which holds the module where a variable hides it: such a call would be CSS otherwise. */
+  for (let at = member === undefined ? null : frame; at && imported === undefined; at = at.parent) {
+    const bound = lookup(at, name, 'scoped', e);
+    imported = bound === undefined ? undefined : e.s.namespaceImports.get(bound.value);
+  }
+  if (member === undefined || imported === undefined) {
+    return;
+  }
+  const form = moduleForm(imported.module, member.toLowerCase());
+  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
+  throw ERR.invalidFunction({
+    node: site,
+    ...callSiteLocation(site, e.s),
+    meta: { name: `${name}.${member}`, reason: `expected ${form === undefined ? `a call that ends with \`;\`` : `\`${form}\``}` }
+  });
+}
+
+/** The call a reference to a module's member makes, its arguments the reference's. */
+export function moduleCallNode(node: Reference, selected: ModuleMemberCall, s: NamespaceSession): FunctionCall {
+  const { name, call, form } = selected;
+  return moduleReferenceCallNode(node, form === undefined ? name : name.slice(name.indexOf('.') + 1), call.args.map((arg) => {
+    if (isMixinCall(arg.value)) {
+      return rejectModuleCall(node, selected, 'a mixin call is not an argument it takes', s);
+    }
+    return callArg(arg.value, arg.name, arg.spread, arg.sigil);
+  }));
 }
 
 /**
