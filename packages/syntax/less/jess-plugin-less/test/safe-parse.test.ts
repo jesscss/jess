@@ -255,6 +255,20 @@ describe("@jesscss/plugin-less", () => {
     expect(plugin.escapedUrlSkips?.({ value: '#clip', quoted: false, kind: 'url' })).toBeUndefined();
   });
 
+  it.each([
+    ['https://cdn.example/x/', '../up.png', 'https://cdn.example/up.png'],
+    ['https://cdn.example/x/', '../../../up.png', 'https://cdn.example/up.png'],
+    ['//cdn.example/x/', '../../up.png', '//cdn.example/up.png'],
+    ['/x/', '../up.png', '/up.png'],
+    ['/x/', '../../up.png', '/up.png'],
+    ['x/', '../../up.png', '../up.png'],
+    ['', 'https://cdn.example/x/../../up.png', 'https://cdn.example/up.png'],
+    ['', 'https://cdn.example', 'https://cdn.example'],
+    ['', 'a/../b.png?from=http://x', 'b.png?from=http://x']
+  ])('resolves dot segments of rootpath %j and %j within the origin', (rootpath, value, expected) => {
+    expect(lessPlugin({ rootpath }).transformUrl?.({ value, quoted: false, kind: 'url' })).toBe(expected);
+  });
+
   it('prepares only Less root source with Less variable override options', () => {
     expect(prepareLessRootSource('.a { color: @tone; }', {
       language: 'less',

@@ -314,17 +314,35 @@ export class LessPluginResolver {
   }
 }
 
-/** Match Less's URL normalization without treating URL text as an import path. */
+/**
+ * Where the segments of a URL's path start: after the `/` that is its root, in
+ * `https://host/x`, `//host/x` and `/x`, and at 0 in a relative URL.
+ */
+function urlPathStart(url: string): number {
+  const slash = url.indexOf('/');
+  if (url[slash + 1] === '/' && (slash === 0 || url[slash - 1] === ':')) {
+    const root = url.indexOf('/', slash + 2);
+    return root < 0 ? url.length : root + 1;
+  }
+  return slash === 0 ? 1 : 0;
+}
+
+/**
+ * Match Less's URL normalization without treating URL text as an import path.
+ * A `..` stops at the root of a URL that has one (WHATWG URL, "shorten a path").
+ */
 function normalizeUrlPath(url: string): string {
-  const segments = url.split('/');
+  const start = urlPathStart(url);
   const normalized: string[] = [];
-  for (const segment of segments) {
+  for (const segment of url.slice(start).split('/')) {
     if (segment === '.') {
       continue;
     }
     if (segment === '..') {
       if (normalized.length === 0 || normalized[normalized.length - 1] === '..') {
-        normalized.push(segment);
+        if (start === 0) {
+          normalized.push(segment);
+        }
       } else {
         normalized.pop();
       }
@@ -332,7 +350,7 @@ function normalizeUrlPath(url: string): string {
     }
     normalized.push(segment);
   }
-  return normalized.join('/');
+  return url.slice(0, start) + normalized.join('/');
 }
 
 function isUrlRelative(url: string): boolean {
