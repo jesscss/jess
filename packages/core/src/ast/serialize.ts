@@ -210,7 +210,7 @@ import {
 } from './value-eval.js';
 import type { Fn, FnCtx, FnIo } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
 import { defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
-import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, serialForEach } from '@jesscss/awaitable-pipe';
+import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
@@ -304,10 +304,6 @@ import type { Trivia, TriviaMap } from '../types/index.js';
 const { rulesetMixin, syntheticCall, withArgs, withSpan } = serializerNodes;
 
 /* ---------------------------------------------------- MaybePromise glue */
-
-function observeRejectedThenable(value: Promise<unknown>): void {
-  void value.then(undefined, () => undefined);
-}
 
 /**
  * Narrow the recursive readonly-array arm shared by authored values and mixin
@@ -2329,7 +2325,7 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   }
   const built = orderedMixinsForStatements(st, f, e);
   if (isThenable(built)) {
-    observeRejectedThenable(built);
+    observed(built);
     throw ERR.asyncInSyncPosition({
       node: f.statements?.[0] ?? {},
       meta: { where: 'mixin-index build (an interpolated selector used as a mixin key)' }
@@ -4957,7 +4953,7 @@ function withUnitErrors<T>(node: object, e: Lane, run: () => MaybePromise<T>): M
   try {
     const result = run();
     return isThenable(result)
-      ? result.then(value => value, error => throwUnitArithmetic(error, node, e))
+      ? observed(result.then(undefined, error => throwUnitArithmetic(error, node, e)))
       : result;
   } catch (error) {
     throwUnitArithmetic(error, node, e);
@@ -5582,7 +5578,7 @@ function lookupBinding(node: Lookup, frame: Frame | null, e: Lane): { value: Bin
   if (node.kind === 'var') {
     const name = lookupName(node, frame, e);
     if (isThenable(name)) {
-      observeRejectedThenable(name);
+      observed(name);
       return undefined;
     }
     return resolveVarRef(frame, name, node.scope, e, READS_EXPORT);
@@ -6494,7 +6490,7 @@ function evalCollectionEntries(
         if (!isValueSlotArray(item.value) && item.value.type === 'Collection') {
           const spreadEntries = evalCollectionEntries(item.value, frame, e, projectMixinValues);
           if (isThenable(spreadEntries)) {
-            return spreadEntries.then((resolved) => {
+            return mapMaybe(spreadEntries, (resolved) => {
               for (const entry of resolved.items) {
                 entries.set(entry.key, entry);
               }
@@ -6508,7 +6504,7 @@ function evalCollectionEntries(
         }
         const spread = evalTypedSlot(item.value, frame, e, projectMixinValues);
         if (isThenable(spread)) {
-          return spread.then((resolved) => {
+          return mapMaybe(spread, (resolved) => {
             addSpread(resolved);
             return run(index + 1);
           });
@@ -6541,7 +6537,7 @@ function evalCollectionEntries(
         key = makeKeyword(item.name);
       }
       if (isThenable(key)) {
-        return key.then((resolvedKey) => {
+        return mapMaybe(key, (resolvedKey) => {
           const value = isMixinCallValue(valueSlot)
             ? force(literal(''))
             : projectMixinValues && node.type === 'AnonymousMixin'
@@ -6561,7 +6557,7 @@ function evalCollectionEntries(
           ? evalCollection(valueSlot, frame, e, true)
           : evalArgument(valueSlot, frame, e, ARG_NONE, projectMixinValues);
       if (isThenable(value)) {
-        return value.then((resolvedValue) => {
+        return mapMaybe(value, (resolvedValue) => {
           addEntry(important, key, resolvedValue);
           return run(index + 1);
         });
@@ -7134,7 +7130,7 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
     return memoPureDeclMap(base, frame, e, () => {
       const resolved = evalCollection(base, frame, e, true);
       if (isThenable(resolved)) {
-        observeRejectedThenable(resolved);
+        observed(resolved);
         throw ERR.asyncInSyncPosition({
           node: base,
           ...callSiteLocation(base, e.s),
@@ -7642,7 +7638,7 @@ function resolveReferenceResult(
         /* A computed key is read where the lookup is written, as `[@@k]`'s name is: `.jess` `[$k]` is a variable key, like JS (owner 2026-11-27). */
         const evaluatedKey = evalTypedSlot(step.name, frame ?? valueFrame, e, true);
         if (isThenable(evaluatedKey)) {
-          observeRejectedThenable(evaluatedKey);
+          observed(evaluatedKey);
           throw ERR.asyncInSyncPosition({
             node: step.name,
             ...callSiteLocation(step.name, e.s),
@@ -9005,7 +9001,7 @@ function pluginVariableHit(name: string, frame: Frame | null, e: Lane): PluginVa
     return null;
   }
   if (isThenable(resolved)) {
-    observeRejectedThenable(resolved);
+    observed(resolved);
     return null;
   }
   return { value: resolved, important: false };
@@ -9036,7 +9032,7 @@ function pluginFnContext(
       }
       const result = e.ev.call(name, makeList([...args], ','), e.modes, null, e.s.io);
       if (isThenable(result)) {
-        observeRejectedThenable(result);
+        observed(result);
         return undefined;
       }
       return result;
@@ -9226,9 +9222,6 @@ function evalCall(
               ? dispatchCall(node, frame, e, ev, undefined, 'local')
               : withSourceOwner(e, sourceOwner, () => pluginCallFailure(node, error, frame, e))))
           : result;
-        if (isThenable(settled)) {
-          observeRejectedThenable(settled);
-        }
         return mapMaybe(settled, value => value === undefined
           ? evalCall(node, frame, deriveLane(e, 'noPluginHost'), demanded)
           : value);
@@ -9346,10 +9339,10 @@ function dispatchCall(
         ? { args: ordered === vals ? args : (node.modern ? vals : makeList(vals, ',')), keywords }
         : undefined, keywords);
       if (isThenable(result)) {
-        return result.then((value) => {
+        return observed(result.then((value) => {
           warnConsumedKept(vals, value, node, e);
           return value;
-        }, error => invalidFunctionCall(node, error, e));
+        }, error => invalidFunctionCall(node, error, e)));
       }
       warnConsumedKept(vals, result, node, e);
       return result;
@@ -9805,7 +9798,7 @@ const selectorBranches = (items: readonly ValueGroup[], unquote: boolean): strin
  */
 function interpSelectorPart(part: InterpRef, frame: Frame | null, e: Lane, place: SelectorPlace): MaybePromise<string[] | string> {
   const value = interpRefValue(part, frame, e, ARG_SELECTOR);
-  return isThenable(value) ? value.then(v => selectorPart(v, part.unquote, place)) : selectorPart(value, part.unquote, place);
+  return isThenable(value) ? observed(value.then(v => selectorPart(v, part.unquote, place))) : selectorPart(value, part.unquote, place);
 }
 
 /** [selector-capture] What a value spliced at `place` is: a comma list, or one selector of a selector value ({@link isSelectorItem}), placed as {@link placeSelectorList} says, any other value its bytes. */
@@ -9902,7 +9895,7 @@ function resolveSimpleTexts(sim: SimpleToken, frame: Frame | null, e: Lane, befo
       }
       const piece = interpSelectorPart(part, entryFrame, e, selectorPlace(interp.parts, i, before, next !== undefined, continuesAfter(interp.parts[i + 1], next)));
       if (isThenable(piece)) {
-        return piece.then(value => step(i + 1, splice(out, value)));
+        return mapMaybe(piece, value => step(i + 1, splice(out, value)));
       }
       out = splice(out, piece);
     }
@@ -9972,7 +9965,7 @@ function interpTokenSpelling(token: SimpleToken): string {
 /** `value`, read where a selector interpolation cannot be awaited: an awaitable one is {@link AsyncSelectorInterp} at `sim`. */
 function settledSelectorSync<T>(value: MaybePromise<T>, sim: SimpleToken): T {
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    observed(value);
     throw new AsyncSelectorInterp(sim);
   }
   return value;
@@ -10025,7 +10018,7 @@ function resolveSelectorBranch(c: SelectorBranch, frame: Frame | null, e: Lane, 
 function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: Lane): string {
   const value = mapMaybe(resolveSelectorBranch(c, frame, e), oneText);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    observed(value);
     throw ERR.asyncInSyncPosition({
       node: c,
       ...callSiteLocation(c, e.s),
@@ -10706,7 +10699,7 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
   }
   const text = mapMaybe(resolveSimpleTexts(sim, frame, e), oneText);
   if (isThenable(text)) {
-    observeRejectedThenable(text);
+    observed(text);
     return PSEUDO_LAST;
   }
   return isPseudoElementName(text) ? PSEUDO_LAST : PSEUDO_NONE;
@@ -10722,7 +10715,7 @@ function tokenPseudoElementFlag(sim: SimpleToken, frame: Frame | null, e: Lane):
  */
 function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: Lane): number {
   const text = namesText(parts, (ref: InterpRef) => interpRefValue(ref, frame, e, ARG_SELECTOR), (value, ref) => isThenable(value)
-    ? (observeRejectedThenable(value), null)
+    ? (observed(value), null)
     : parts.length === 1 && (isSelectorListValue(value) || isSelectorItem(value)) ? undefined : interpRefBytes(value, ref.unquote));
   return text === undefined ? PSEUDO_CAPTURE : text === null ? PSEUDO_TEXT : pseudoElementStart(text, 0) < text.length ? PSEUDO_LAST : PSEUDO_NONE;
 }
@@ -10730,7 +10723,7 @@ function interpOpenedFlag(parts: readonly InterpPart[], frame: Frame | null, e: 
 function composeSync(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = compose(parents, child, frame, e);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    observed(value);
     throw ERR.asyncInSyncPosition({
       node: child,
       ...callSiteLocation(child, e.s),
@@ -10851,7 +10844,7 @@ function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybeProm
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {
   const value = ownStrings(list, frame, e);
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    observed(value);
     throw ERR.asyncInSyncPosition({
       node: list,
       ...callSiteLocation(list, e.s),
@@ -11335,7 +11328,7 @@ function put(e: Emit, s: string): void {
  * the reserved chunk therefore maps the settled bytes like any written chunk.
  */
 function putPending(e: Emit, bytes: MaybePromise<string>): void {
-  e.pending.push({ i: e.chunks.length, p: Promise.resolve(bytes) });
+  e.pending.push({ i: e.chunks.length, p: observed(Promise.resolve(bytes)) });
   e.chunks.push('');
 }
 
@@ -14960,7 +14953,7 @@ function emitDocumentStatements(
  */
 function settled<T>(value: MaybePromise<T>, where: string, node: object, e: Lane): T {
   if (isThenable(value)) {
-    observeRejectedThenable(value);
+    observed(value);
     throw ERR.asyncInSyncPosition({ node, ...callSiteLocation(node, e.s), meta: { where } });
   }
   return value;
@@ -18521,15 +18514,7 @@ function forRangeItems(node: Range, frame: Frame | null, e: Emit): ForItem[] {
   const end = evalTyped(node.end, frame, e);
   const step = node.step === null ? null : evalTyped(node.step, frame, e);
   if (isThenable(start) || isThenable(end) || isThenable(step)) {
-    if (isThenable(start)) {
-      observeRejectedThenable(start);
-    }
-    if (isThenable(end)) {
-      observeRejectedThenable(end);
-    }
-    if (isThenable(step)) {
-      observeRejectedThenable(step);
-    }
+    void combineAll<unknown, void>([start, end, step], () => undefined);
     throw ERR.asyncInSyncPosition({
       node,
       ...callSiteLocation(node, e.s),
@@ -21961,7 +21946,7 @@ function concatPreludeParts(parts: Array<MaybePromise<SupportsPreludePart[]>>): 
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index]!;
     if (isThenable(part)) {
-      return Promise.all(parts.slice(index)).then(rest => [...out, ...rest.flat()]);
+      return combineAll(parts.slice(index), rest => [...out, ...rest.flat()]);
     }
     out.push(...part);
   }

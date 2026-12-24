@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
@@ -120,6 +120,8 @@ fs.writeFileSync(pluginFile, `module.exports = { install(less, manager, function
   };
   functions.add('fn-log', log);
   functions.add('fn-log-later', () => new Promise(resolve => setTimeout(resolve, 1)).then(log));
+  functions.add('fn-reject', async () => { throw new Error('rejected'); });
+  functions.add('fn-reject-later', () => new Promise(resolve => setTimeout(resolve, 1)).then(() => { throw new Error('rejected'); }));
   functions.add('fn-nan-item', () => less.expression([1, NaN]));
   functions.add('fn-nodes', () => Object.keys(tree).sort().join(' '));
   functions.add('fn-factories', () => Object.keys(less).filter(name => typeof less[name] === 'function').sort().join(' '));
@@ -227,6 +229,37 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
     const { css, errors } = await renderBody('.a { a: fn-object(); }', true);
     expect(css).toBe('');
     expect(errors.map(({ code, line }) => ({ code, line }))).toEqual([{ code: 'plugin/invalid-result', line: 3 }]);
+  }, 30000);
+
+  /*
+   * A value still pending when another one fails has no reader. Its rejection
+   * must not end the process: the script sandbox's for `@plugin`, the host's
+   * for a plugin passed as an object.
+   */
+  it.each([
+    ['another declaration', '.a { v: CALL; w: @nope; }'],
+    ['its own list', '.a { v: CALL @nope; }'],
+    ['its own call', '.a { v: mix(CALL, @nope) foo(CALL, @nope); }'],
+    ['an operation', '.a { v: (CALL + @nope); }'],
+    ['a guard', '.a when (CALL = @nope) { v: w; }'],
+    ['an each() body', 'each(1 2, { .x-@{value} { v: CALL; w: @nope; } });'],
+    ['a selector', '@s: CALL; .a-@{s}, .b-@{nope} { v: w; }'],
+    ['a media query', '@media (min-width: CALL) and (max-width: @nope) { .a { v: w; } }']
+  ])('compiles on after a call left pending by an error in %s', async (_where, body) => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      for (const name of ['fn-reject', 'fn-reject-later']) {
+        const { errors } = await renderBody(body.replaceAll('CALL', `${name}()`), true);
+        expect(errors.map(({ code, reason }) => ({ code, reason }))).toEqual([{ code: 'resolve/name-not-found', reason: expect.stringContaining('nope') }]);
+        expect(await render('fn-expression()')).toMatchObject({ css: '.a {\n  v: 1px 2px;\n}\n', errors: [] });
+        await new Promise(resolve => setTimeout(resolve, 5));
+        expect(errors).toHaveLength(1);
+      }
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
   }, 30000);
 
   it('passes a map on to a built-in function', async () => {

@@ -12,7 +12,7 @@
  * provenance side table only to read the authored layout of a call it writes
  * out as-is.
  */
-import { type MaybePromise, isThenable } from '@jesscss/awaitable-pipe';
+import { type MaybePromise, isThenable, observed } from '@jesscss/awaitable-pipe';
 import { EmptyListValueError, emitValue, isEmptyList, isValueGroupArray, itemBoundary, joinGroup, readText, writtenArgument, type ArgumentKeyword, type EvalModes, type FnScope, type ValueEvaluator, type ValueGroup, type Value, type WrittenArguments } from './value-eval.js';
 import { valueLayoutOf } from './provenance.js';
 import type { Fn, FnIo, ParamSpec, SelectorParse } from './functions/types.js';
@@ -144,7 +144,7 @@ function recoverAsyncCall(
   if (!isThenable(result)) {
     return result;
   }
-  return result.catch(error => recoverCallFailure(error, name, args, modes, call));
+  return observed(result.catch(error => recoverCallFailure(error, name, args, modes, call)));
 }
 
 /**

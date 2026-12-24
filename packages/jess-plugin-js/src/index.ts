@@ -517,13 +517,17 @@ export class JsPlugin extends AbstractPlugin {
     );
     this.worker = child;
     child.unref();
-    unrefStream(child.stdin);
-    unrefStream(child.stdout);
-    unrefStream(child.stderr);
+    [child.stdin, child.stdout, child.stderr].forEach(unrefStream);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', chunk => this.onWorkerStdout(chunk));
     child.on('exit', () => this.onWorkerExit(child));
+
+    /*
+     * A process that died is written to until Node reports its exit, and the
+     * pipe's `error` event (EPIPE) would end the host if nothing listened.
+     */
+    child.stdin.on('error', () => this.onWorkerExit(child));
     return new Promise<void>((resolve, reject) => {
       let stderrText = '';
       const timer = setTimeout(() => {
@@ -590,6 +594,10 @@ export class JsPlugin extends AbstractPlugin {
     if (child !== this.worker) {
       return;
     }
+
+    /* One that only cannot be written to is still running: end it, and drop what it still says. */
+    child.stdout.destroy();
+    child.kill('SIGKILL');
     this.worker = undefined;
     const err = new Error('Deno worker exited unexpectedly.');
     this.rejectAllPending(err);

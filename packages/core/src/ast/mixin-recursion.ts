@@ -1,4 +1,4 @@
-import { type MaybePromise, isThenable, mapMaybe } from '@jesscss/awaitable-pipe';
+import { type MaybePromise, isThenable, mapMaybe, observed } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
@@ -88,9 +88,9 @@ export function rejectedAt<T>(call: RecursiveCall, s: Session, result: MaybeProm
   if (!isThenable(result)) {
     return result;
   }
-  return result.then(undefined, (error: unknown) => {
+  return observed(result.then(undefined, (error: unknown) => {
     throw runawayMixinError(error, call, s);
-  });
+  }));
 }
 
 function isUnplacedRunaway(error: unknown): boolean {
