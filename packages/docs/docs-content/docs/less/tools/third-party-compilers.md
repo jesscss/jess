@@ -16,6 +16,7 @@ origin: less
 ## Build Pipeline Integrations
 
 * **[webpack less-loader](https://webpack.js.org/loaders/less-loader/)**: First-party webpack integration for Less files.
+* **[vite-plugin-jess](https://www.npmjs.com/package/vite-plugin-jess)** and **[rollup-plugin-jess](https://www.npmjs.com/package/rollup-plugin-jess)**: Compile `.less` imports with the Less 5 engine, and add `set()` for [exposed variables](../usage/using-less-in-the-browser).
 * **[Vite CSS preprocessor options](https://vite.dev/config/shared-options.html#css-preprocessoroptions)**: Configure Less through Vite.
 * **[Angular component styling](https://angular.dev/guide/components/styling)**: Angular supports Less component and global styles.
 

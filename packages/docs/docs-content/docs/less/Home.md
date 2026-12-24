@@ -31,6 +31,6 @@ It is CSS with superpowers: familiar syntax, better reuse, and smarter organizat
 ## Build with confidence
 
 - [Node.js Build Workflows](./usage/using-less) - compile in Node and integrate outputs in your pipeline
-- [Browser Usage](./usage/using-less-in-the-browser) - update-script model notes for browser environments (development)
+- [Browser Usage](./usage/using-less-in-the-browser) - change variables while the page runs, with `@expose`
 - [Tooling](./usage/tooling) - editor, build, and plugin ecosystem
 - [Advanced Reference](./usage/advanced-reference) - deeper options and implementation details

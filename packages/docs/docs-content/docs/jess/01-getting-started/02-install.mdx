@@ -44,7 +44,7 @@ writing CSS.
 
 ### Bundlers
 
-- `rollup-plugin-jess` is available and compiles `.jess` files through the current Jess compiler.
+- `vite-plugin-jess` and `rollup-plugin-jess` compile `.jess` and `.less` imports. They also give a stylesheet that [exposes variables](../03-Features/08-exports.md) its `set()` function.
 - Webpack-specific integration is still evolving.
 
 That split is intentional: stable core path first, then framework/bundler ergonomics on top.

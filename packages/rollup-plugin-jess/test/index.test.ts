@@ -97,6 +97,18 @@ describe('rollup-plugin-jess', () => {
     }
   });
 
+  /* An app imports a stylesheet from its JavaScript; the tests above make the stylesheet the entry. */
+  it.each([
+    ['before', () => [nodeResolve(), jess()]],
+    ['after', () => [jess(), nodeResolve()]]
+  ])('bundles a stylesheet a script imports, with node-resolve %s it', async (_order, plugins) => {
+    const bundle = await rollup.rollup({ input: path.resolve(__dirname, './app.js'), plugins: plugins() });
+    const { output } = await bundle.generate({ format: 'es' });
+    expect(output.some(item => item.type === 'asset' && item.fileName === 'printed.css')).toBe(true);
+    expect(output[0].imports).toEqual([]);
+    expect(output[0].code).toContain('"brand":"brand"');
+  });
+
   it('renders a `.jess` module with Jess syntax through the public compiler integration', async () => {
     const result = await buildFile('./direct.jess');
     const css = result.find(item => item.type === 'asset' && item.fileName === 'direct.css');
