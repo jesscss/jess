@@ -57,7 +57,9 @@ export function bindModuleFunction(value: ModuleCallable | Fn, name: string, ori
         body: (args, context) => value(args, context)
       })
     : moduleCallable(value, name);
-  return Object.assign(fn, { origin, bodyExport: defined ? value.bodyExport : undefined });
+
+  /* A script's own function takes values the compile's sandbox makes for it, which a page has none of, so the browser runtime cannot call it (R8 spec, Modules). */
+  return defined ? Object.assign(fn, { origin, bodyExport: value.bodyExport }) : fn;
 }
 
 function moduleCallable(value: ModuleCallable, name: string): Fn {

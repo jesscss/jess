@@ -96,6 +96,21 @@ describe('Less @use script and data modules', () => {
     expect(errors[0]).toContain('kaboom');
   });
 
+  /* The page has no values of the kind a script's function takes, so its property would hold `NaNpx`. */
+  it.each(['./fns.js', 'my-fns'])('reports an exposed variable given to a function of %s, which a page cannot call', async (module) => {
+    const directory = project([['fns.js', 'export const twice = size => `${size.value * 2}px`;\n'], ['entry.less', `@use "${module}";\n@expose gap;\n@gap: 4px;\n.a { v: @${module.replace(/[./]|js$/g, '')}.twice(@gap); }`]]);
+    fs.mkdirSync(path.join(directory, 'node_modules/my-fns'), { recursive: true });
+    fs.copyFileSync(path.join(directory, 'fns.js'), path.join(directory, 'node_modules/my-fns/index.js'));
+    fs.writeFileSync(path.join(directory, 'node_modules/my-fns/package.json'), '{ "name": "my-fns", "type": "module", "exports": "./index.js" }');
+    const compiler = new Compiler();
+    try {
+      const { errors } = await compiler.renderToResult(path.join(directory, 'entry.less'));
+      expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining('a function the runtime cannot run') }]);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /*
    * NaN has no CSS spelling. Unchecked, it reached the compiler as `null`,
    * which silently dropped the declaration.

@@ -495,9 +495,10 @@ or needs JS) to decide what ships in the bundle.
 - **Modules.** The compiler writes each recipe's module as the runtime module
   imports it: a plugin's private path through its new `packageModule` hook
   (`#less` → `@jesscss/fns/less`, `ProvidedModules.packageOf`); a package
-  spelling as written. A relative module is refused with a message, since a
-  `@use` in an imported file resolves against that file, which the recipe does
-  not record (`packages/compiler/src/runtime-modules.ts`).
+  spelling as written. A script's own function (`@use "./fns.js"` or a package's
+  that `define` did not make) over an exposed variable is an error at the call
+  (`module-values.ts` `bindModuleFunction`): it takes the values the compile's
+  sandbox makes for it, whose classes no page has.
 
 ## Slice 4 contract (as built)
 
