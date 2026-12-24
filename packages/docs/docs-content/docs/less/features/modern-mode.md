@@ -18,7 +18,8 @@ You don't choose the mode with a setting. **A file is in modern mode if it conta
 |---|---|---|
 | Turned on by | nothing, it is the default | `@use`, `@compose` or `@expose` in the file |
 | Less functions | `darken(red, 10%)` | `@less.darken(red, 10%)`, after `@use "#less";` |
-| `if()`, `boolean()`, `each()` | `each(@list, { … })` | `@less.each(@list, { … })`, after `@use "#less";` |
+| `if()`, `boolean()`, `each()` | `each(@list, { … })` | `@less.each(@list, { … });`, after `@use "#less";` |
+| String formatting | `%("%d px", 3)` | `@less.string-format("%d px", 3)`, after `@use "#less";` |
 | A plain `min()`, `max()`, `round()` … | calculated by Less | left for the browser, as CSS |
 | Mixins read variables from where they are called | yes, if their own scope has none | no |
 
@@ -46,6 +47,8 @@ Import them once per file with `@use "#less";`, and put `@less.` in front of eac
 ```
 
 `@less.darken()` is the Less function. `min()` has no `@less.`, so it is CSS's `min()`, and the browser works it out.
+
+End `@less.each(@list, { … });` with a semicolon, like any other call. Less needs it when another rule follows.
 
 :::warning Adding `@expose` or `@use` to an existing file
 The file switches to modern mode, so add `@use "#less";` and prefix its Less function calls in the same edit. A Less function you forget is written to the CSS as is, like any function Less does not know:
