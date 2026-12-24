@@ -41,7 +41,7 @@ type InProcessRuntime = {
       call(name: string, args: unknown[]): unknown;
       fileInfo: { filename: string; entryPath: string } | null;
     }
-  ): Promise<{ value?: unknown; logs: PluginLogRecord[]; important?: boolean }>;
+  ): Promise<{ value?: unknown; logs: readonly PluginLogRecord[]; important?: boolean }>;
 };
 
 const loadInProcessRuntime = async (): Promise<InProcessRuntime> => {

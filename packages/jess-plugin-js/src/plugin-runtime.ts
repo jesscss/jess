@@ -3,13 +3,16 @@ import * as fs from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  callBuiltIn,
+  callLessFunction,
   checkedResult,
   fromExportResult,
+  lessLogger,
   lessTreeApi,
   refuseLessPluginApi,
   toNativeLessValue,
-  toResultData
+  toResultData,
+  type LessCallFacts,
+  type LessCallOutcome
 } from '@jesscss/plugin-less-compat';
 import { renderInEngine, warmEngine } from './engine-runtime.js';
 
@@ -29,22 +32,8 @@ const lessPluginRuntimeCache = new Map();
  */
 const compileScript = (params, source) => new Function(...params, source);
 
-/**
- * `less.logger` is captured by a plugin at LOAD time but must reach the host
- * diagnostics of whichever CALL is in flight, so the facade's logger forwards to
- * a per-invocation sink installed around each plugin function call.
- */
-let activeLogSink = null;
-
-const facadeLogger = {
-  warn: message => activeLogSink?.push({ level: 'warn', message: String(message) }),
-  error: message => activeLogSink?.push({ level: 'error', message: String(message) }),
-  info: message => activeLogSink?.push({ level: 'info', message: String(message) }),
-  debug: message => activeLogSink?.push({ level: 'debug', message: String(message) })
-};
-
-/** The Less 4 `tree` and its factories are `@jesscss/plugin-less-compat`'s, the ones a plugin passed as an object gets. */
-const lessFacade = { ...lessTreeApi(), logger: facadeLogger };
+/** The Less 4 `tree`, its factories and the logger are `@jesscss/plugin-less-compat`'s, the ones a plugin passed as an object gets. */
+const lessFacade = { ...lessTreeApi(), logger: lessLogger };
 
 /**
  * The per-call `less` worker also exposes the facade as a global, as it always
@@ -320,93 +309,7 @@ export const loadLessPlugin = async (modulePath: string, options: string | null 
   return Array.from(runtime.localFunctions.keys());
 };
 
-/*
- * The host learns a plugin's function names when the plugin loads, so a
- * function or plugin added from inside a function body would never be callable.
- */
-const refuseRegistrationInBody = () => {
-  throw new Error('Less @plugin: functions and plugins can only be added while the plugin loads, not from inside a function body.');
-};
-
-/** A variable the live call site resolved, as a plugin body reads it from `frame.variable()`. */
-const liveVariable = entry => (entry === null || entry === undefined
-  ? null
-  : { value: toNativeLessValue(entry.value), important: entry.important ? '!important' : '' });
-
-const liveCall = (fnName, answer) => {
-  if (answer === null || answer === undefined) {
-    throw new Error(`Less @plugin: built-in function "${fnName}" could not be evaluated with these arguments.`);
-  }
-  return toNativeLessValue(answer);
-};
-
-/*
- * A plugin manager's per-call part: the function registry its `less` serves
- * built-ins from, and that `less`, built on first read (it copies the whole
- * facade, and most plugin bodies use the `less` they were installed with).
- */
-const callManagers = new WeakMap();
-
-/**
- * The prototype of every call's `pluginManager`: the manager the plugin was
- * installed with, refusing registration from a body, its `less` reading the
- * call's own registry. Built once per plugin, since `Object.create` with
- * property descriptors is the costly part of a call's `this`.
- */
-const callManagerFor = runtime => (runtime.callManager ??= Object.create(runtime.manager, {
-  less: {
-    get() {
-      const call = callManagers.get(this);
-      return call === undefined ? undefined : (call.less ??= createPluginLess(call.functionRegistry));
-    }
-  },
-  addPlugin: { value: refuseRegistrationInBody },
-  addPlugins: { value: refuseRegistrationInBody }
-}));
-
-/**
- * The `this` a Less 4 plugin function body expects: `this.context` with
- * `frames` / `importantScope` / `pluginManager`, plus `this.currentFileInfo`.
- * Without it the body's `this` is the sandbox global and every `this.context`
- * read is `undefined`. Each call gets its own, answered by its own call site.
- */
-const createCallContext = (runtime, facts) => {
-  /* The live call site answers: the script and the compiler share the engine's realm. */
-  const frame = {
-    variable(name) {
-      return liveVariable(facts.variable(String(name)));
-    },
-    property() {
-      return null;
-    },
-    functionRegistry: null
-  };
-  const functionRegistry = {
-    get(name) {
-      const fnName = String(name);
-      return (...callArgs) => liveCall(fnName, callBuiltIn(fnName, callArgs, facts.call));
-    },
-    add: refuseRegistrationInBody
-  };
-  const pluginManager = Object.create(callManagerFor(runtime));
-  callManagers.set(pluginManager, { functionRegistry, less: undefined });
-  const importantScope = [{ important: '' }];
-  return {
-    context: {
-      frames: [frame],
-      importantScope,
-      pluginManager,
-      compress: false,
-      numPrecision: 8
-    },
-    currentFileInfo: facts.fileInfo ?? { filename: '', entryPath: '' },
-    index: 0,
-    importantScope,
-    pluginManager
-  };
-};
-
-export const invokeLessPluginFunction = async (modulePath: string, functionName: string, args: readonly unknown[], options: string | null, facts: object) => {
+export const invokeLessPluginFunction = async (modulePath: string, functionName: string, args: readonly unknown[], options: string | null, facts: LessCallFacts): Promise<Omit<LessCallOutcome, 'raw'> & { value?: unknown }> => {
   const cacheKey = lessPluginCacheKey(modulePath, options);
   if (!lessPluginRuntimeCache.has(cacheKey)) {
     await loadLessPlugin(modulePath, options);
@@ -416,21 +319,8 @@ export const invokeLessPluginFunction = async (modulePath: string, functionName:
   if (typeof fn !== 'function') {
     throw new Error(`Less @plugin function "${functionName}" is not registered.`);
   }
-  const logs = [];
-  const callContext = createCallContext(runtime, facts);
-  const previousSink = activeLogSink;
-  activeLogSink = logs;
-  let raw;
-  try {
-    raw = await fn.apply(callContext, args.map(arg => toNativeLessValue(arg)));
-  } finally {
-    activeLogSink = previousSink;
-  }
-  return {
-    value: checkedResult(`Less @plugin function "${functionName}"`, () => toResultData(raw)),
-    logs,
-    important: callContext.importantScope.some(entry => Boolean(entry?.important))
-  };
+  const { raw, logs, important } = await callLessFunction(runtime.manager, fn, args, facts);
+  return { value: checkedResult(`Less @plugin function "${functionName}"`, () => toResultData(raw)), logs, important };
 };
 
 export const invokeExport = async (modulePath, exportName, args) => {

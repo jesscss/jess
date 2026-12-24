@@ -100,6 +100,26 @@ fs.writeFileSync(pluginFile, `module.exports = { install(less, manager, function
   functions.add('fn-built-in', function (name, arg) {
     return this.context.pluginManager.less.functions.functionRegistry.get(name.value)(arg);
   });
+  const variable = (context, name) => {
+    const found = context.frames[0].variable(name.value);
+    return found === null ? new tree.Keyword('none') : found.value;
+  };
+  functions.add('fn-variable', function (name) { return variable(this.context, name); });
+  functions.add('fn-variable-eval', function (name) { return new tree.Variable(name.value).eval(this.context); });
+  functions.add('fn-important', function () {
+    this.context.importantScope[this.context.importantScope.length - 1].important = '!important';
+    return new tree.Keyword('b');
+  });
+  functions.add('fn-file', function () { return new tree.Anonymous(this.currentFileInfo.filename.split(/[\\\\/]/).pop()); });
+  functions.add('fn-late-plugin', function () { this.context.pluginManager.addPlugin({}); });
+  functions.add('fn-late-function', function () { this.context.pluginManager.less.functions.functionRegistry.add('x', () => 1); });
+  const log = () => {
+    less.logger.info('said info');
+    less.logger.warn('said warn');
+    return new tree.Keyword('b');
+  };
+  functions.add('fn-log', log);
+  functions.add('fn-log-later', () => new Promise(resolve => setTimeout(resolve, 1)).then(log));
   functions.add('fn-nan-item', () => less.expression([1, NaN]));
   functions.add('fn-nodes', () => Object.keys(tree).sort().join(' '));
   functions.add('fn-factories', () => Object.keys(less).filter(name => typeof less[name] === 'function').sort().join(' '));
@@ -209,14 +229,44 @@ describe.each(LOADED)('a function plugin loaded by $way', ({ statement, label, c
     expect(errors.map(({ code, line }) => ({ code, line }))).toEqual([{ code: 'plugin/invalid-result', line: 3 }]);
   }, 30000);
 
-  /* `this.context` is the script sandbox's: a plugin passed as an object has none. */
-  if (statement !== '') {
-    it('passes a map on to a built-in function', async () => {
-      const { css, errors } = await renderBody('.a { l: fn-built-in(length, @map); m: fn-built-in(isruleset, @map); n: fn-built-in(isruleset, 1px); }');
-      expect(errors).toEqual([]);
-      expect(css).toBe('.a {\n  l: 1;\n  m: true;\n  n: false;\n}\n');
-    }, 30000);
-  }
+  it('passes a map on to a built-in function', async () => {
+    const { css, errors } = await renderBody('.a { l: fn-built-in(length, @map); m: fn-built-in(isruleset, @map); n: fn-built-in(isruleset, 1px); }');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  l: 1;\n  m: true;\n  n: false;\n}\n');
+  }, 30000);
+
+  it('reads the variables where it is called, through this.context', async () => {
+    const { css, errors } = await renderBody('@x: 1px; .m(@x) { v: fn-variable("@x"); w: fn-variable-eval("@x"); }\n.a { v: fn-variable("@x"); .m(2px); .b { @x: 3px; v: fn-variable("@x"); } u: fn-variable("@nope"); }');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  v: 1px;\n  v: 2px;\n  w: 2px;\n  .b {\n    v: 3px;\n  }\n  u: none;\n}\n');
+  }, 30000);
+
+  it('makes its declaration important through this.context.importantScope', async () => {
+    const { css, errors } = await render('fn-important()');
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  v: b !important;\n}\n');
+  }, 30000);
+
+  it('says which file it is called from', async () => {
+    const { css } = await render('fn-file()');
+    expect(css).toMatch(/v: [\w.[\]-]+-\d+\.less;/);
+  }, 30000);
+
+  it('refuses plugins and functions added while a function runs, through this.context', async () => {
+    const { warnings } = await renderBody('.a { a: fn-late-plugin(); b: fn-late-function(); }');
+    expect(warnings.filter(w => w.code === 'plugin/function-threw').map(w => w.reason)).toEqual([
+      expect.stringContaining('can only be added while the plugin loads'),
+      expect.stringContaining('can only be added while the plugin loads')
+    ]);
+  }, 30000);
+
+  it.each(['fn-log', 'fn-log-later'])('reports what %s says through less.logger at the call', async (name) => {
+    const { css, warnings } = await render(`${name}()`);
+    expect(css).toBe('.a {\n  v: b;\n}\n');
+    expect(warnings.filter(w => w.code === 'plugin/log').map(({ line, reason }) => ({ line, reason }))).toEqual([
+      { line: 3, reason: expect.stringContaining('said warn') }
+    ]);
+  }, 30000);
 
   it('reports a list item that is no CSS number at the call', async () => {
     const { warnings } = await render('fn-nan-item()');
