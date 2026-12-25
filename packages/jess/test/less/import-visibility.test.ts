@@ -123,4 +123,24 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     writeFileSync(join(dir, 'other.scss'), '$b: 0; @if true { $b: 1; }');
     await expect(render(`${statement} if((iscolor(red)), { .q { a: b; } }, { .r { a: b; } });`)).resolves.toBe('.q { a: b; }');
   });
+
+  it.each([
+    ['in an at-rule', '@media print { if((iscolor(red)), { .q { a: b; } }, { .r { a: b; } }); }', '@media print { .q { a: b; } }'],
+    ['in a loop', 'each(1, { if((iscolor(red)), { .q { a: b; } }, { .r { a: b; } }); });', '.q { a: b; }']
+  ])('an if() of a Less sheet that a Sass sheet imports calls Less functions: %s', async (_case, sheet, css) => {
+    writeFileSync(join(dir, 'language.less'), sheet);
+    writeFileSync(join(dir, 'imports-less.scss'), '@import "language.less";');
+    await expect(render('@import "imports-less.scss";')).resolves.toBe(css);
+  });
+
+  it('a rule under an interpolated selector places its import once in each block its sheet is placed in', async () => {
+    writeFileSync(join(dir, 't.less'), '.t { a: b; }');
+    writeFileSync(join(dir, 'rule.less'), '@n: q; .@{n} { @import "t"; }');
+    expect((await render('@import "rule" screen; @import "rule" print; @import "rule";')).split('a: b;')).toHaveLength(4);
+  });
+
+  it('a $prop in a sheet imported with a media query inside a rule reads that sheet\'s own declarations', async () => {
+    writeFileSync(join(dir, 'box.less'), 'width: 10px; height: $width;');
+    await expect(render('.r { width: 5px; @import "box" screen; }')).resolves.toContain('height: 10px;');
+  });
 });

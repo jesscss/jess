@@ -1082,7 +1082,7 @@ export interface Frame {
 
   outputPrelude: string | undefined;
 
-  importContext: object | string | undefined;
+  importContext: string | undefined;
 
   /** Evaluated declaration visibility for Less `$property` accessors. */
   propertyTimeline: PropertyDeclarationFact[] | null | undefined;
@@ -2394,7 +2394,8 @@ function controlFlowOf(frame: Frame): readonly RankedControlFlow[] {
 }
 
 /** Publish one definition only when execution reaches it through an active `$if` arm. */
-function publishSelectedMixinDefinition(frame: Frame, definition: MixinDefinition): void {
+function publishSelectedMixinDefinition(within: Frame, definition: MixinDefinition): void {
+  const frame = importingFrame(within);
   const selected = frame.activation?.selectedIfBodies; // no selected arm: skip building the meta index
   if (!selected) {
     return;
@@ -3670,7 +3671,9 @@ function liveCellOwnerFrame(frame: Frame | null, name: string, e: Lane): Frame |
   return fb ? liveCellOwnerFrame(fb, name, e) : null;
 }
 
-function activateVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Lane, own?: readonly Statement[]): void {
+function activateVariableDeclaration(node: VariableDeclaration | VariableExpose, within: Frame, e: Lane, own?: readonly Statement[]): void {
+  const frame = importingFrame(within);
+
   /*
    * [A20] An `@expose` binds each name to what a read beside it resolves to. A
    * document's top level is a frame with no parent: the rendered root, which a
@@ -15086,7 +15089,7 @@ function selectControlFlow(frame: Frame, e: Lane | undefined): void {
   if (activation?.preselectedIfs !== undefined) {
     selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
   } else if (e !== undefined) {
-    withSourceOwner(e, frameOwner(frame, e), () => preselectControlFlow(frame, e));
+    withSourceOwner(e, frame.sourceOwner, () => preselectControlFlow(frame, e));
   }
 }
 
@@ -15177,9 +15180,11 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
  * with the selected arm published into this activation's scoped index.
  */
-function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
+function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
+  const frame = importingFrame(within);
+
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
-  const unlowered = unloweredCall(node, frame, e);
+  const unlowered = unloweredCall(node, within, e);
   if (unlowered !== null) {
     return [unlowered];
   }
@@ -15190,7 +15195,7 @@ function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   if (decided !== undefined) {
     return decided;
   }
-  const body = selectedIfBody(node, frame, e);
+  const body = selectedIfBody(node, within, e);
   if (!body) {
     return null;
   }
@@ -15935,9 +15940,6 @@ function activateRuleFrame(rule: Ruleset, frame: Frame, e: Lane, sourceOwner?: o
   let childFrame: Frame;
   if (priorPlacement?.parent === frame) {
     childFrame = priorPlacement;
-
-    /* The sheet that holds the rule may now be placed in another block. */
-    childFrame.importContext = undefined;
   } else {
     childFrame = makeFrame(frame, rule.rules, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
     childFrame.sourceOwner = sourceOwner === undefined ? sourceOwnerForBody(rule.rules, frame, e) : sourceOwner;
@@ -17842,8 +17844,10 @@ function finishDefaultMixinValues(
  * already-synthesized def+ruleMixin map (explicit MixinDefs and paren-less
  * rulesets, interleaved) rather than re-scanning the body.
  */
-function publishMixinBody(frame: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
+function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
   if (leaksToCaller(callFrame.sourceOwner, e)) {
+    const frame = importingFrame(caller);
+
     /* What the body's calls left it, the direct ones last, as they are read first; of each name only the last is read. */
     for (const kind of ['passedOn', 'leaked'] as const) {
       for (const [name, stack] of callFrame.activation?.[kind] ?? []) {
@@ -18684,7 +18688,7 @@ function forIterations(
           evaluatedItem
         );
         const loopFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules, bindings, cells), cells);
-        loopFrame.sourceOwner = frame.sourceOwner ?? null;
+        loopFrame.sourceOwner = sourceOwnerForBody(node.rules, frame, e);
         loopFrame.extendPlacement = e.dynamicExtend === null ? undefined : {};
         loopFrame.importScope = importScopeOf(frame);
         if (bindingValueFrames !== undefined) {
@@ -21023,7 +21027,10 @@ function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane
   );
 }
 
-/** The frame an import in `frame` declares into: a block the grammar wrapped it in ({@link wrappedImport}) is no scope. */
+/**
+ * The frame a sheet imported in `frame` declares into, for all it declares, before and
+ * while it runs: a block the grammar wrapped the import in ({@link wrappedImport}) is no scope.
+ */
 function importingFrame(frame: Frame): Frame {
   return frame.outputOf?.type === 'AtRuleBlock' && wrappedImport(frame.outputOf) !== null ? importingFrame(frame.parent!) : frame;
 }
@@ -21112,8 +21119,7 @@ function expandStyleImport(
           configured = activation.config === null ? undefined : snapshotModuleConfig(activation, e);
           bindComposedLiveMembers(node, frame, activation.frame);
         }
-        const into = importingFrame(frame);
-        const bodyFrame = activation?.frame ?? into;
+        const bodyFrame = activation?.frame ?? frame;
         const emitOnceKey = !importsOnce(request.options) || e.multipleImportDepth !== 0
           ? undefined
           : activation === undefined ? loaded.key : activation.emitOnceKey;
@@ -21156,6 +21162,7 @@ function expandStyleImport(
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }
+        const into = importingFrame(frame);
         const publishChildren = mapMaybe(configured, () => isCompose || e.prepublishedImportFacts?.has(node) === true
           || e.prepublishedModuleImports?.get(into)?.has(node) === true
           ? undefined
@@ -21238,7 +21245,7 @@ function expandStyleImport(
            */
           const emitWithPlugins = (): MaybePromise<void> =>
             withTrivia(e, triviaMapOf(loaded.document!) ?? e.s.trivia, () =>
-              mapMaybe(activateBodyDependencies(loaded.document!.rules, bodyFrame, e), () => {
+              mapMaybe(activateBodyDependencies(loaded.document!.rules, activation?.frame ?? into, e), () => {
                 /*
                  * Splice the imported document's own leading block comment (e.g. a
                  * `/*!` license banner) at the import site. This must run for a
@@ -21257,13 +21264,7 @@ function expandStyleImport(
           const reference = e.referenceImportDepth > 0 || importHasOption(request.options, 'reference');
           e.multipleImportDepth += Number(multiple);
           e.referenceImportDepth += Number(reference);
-
-          /* The sheet runs in the importing frame, but its output lands in a block that wraps the import. */
-          const scope = importScopeOf(into);
-          const context = scope.importContext;
-          scope.importContext = into === frame ? context : importContextKey(frame);
           return afterSettled(() => inDocument(e, loaded.withinDocument, emitWithPlugins), () => {
-            scope.importContext = context;
             e.multipleImportDepth -= Number(multiple);
             e.referenceImportDepth -= Number(reference);
           });
