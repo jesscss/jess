@@ -99,6 +99,7 @@ Wrong CSS with no error comes first.
 - [ ] No TypeScript types for `less`
 - [x] No TypeScript types for `import { set } from './theme.less'` (jesscss/jess#758)
 - [x] Vite and Rollup plugins: editing an imported file does nothing
+- [ ] Vite plugin: editing a file that a `@use`d JavaScript module itself imports needs a restart of the dev server
 - [x] Vite and Rollup plugins: editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist (jesscss/jess#758)
 - [ ] Plugins: neither `@plugin` nor `render({ plugins })` has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored
 - [ ] `dumpLineNumbers`, `ieCompat`, `insecure` and `strictImports` are dropped with no warning
