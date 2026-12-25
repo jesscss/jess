@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PluginContext, ResolvedId, RollupLog } from 'rollup';
-import { LANGUAGES, log, report, type Diagnostic, type SourceMap, type Stylesheets } from './stylesheets.js';
+import { LANGUAGES, log, report, watchImports, type Diagnostic, type SourceMap, type Stylesheets } from './stylesheets.js';
 
 /**
  * A `<style>` of a Vue component as `@vitejs/plugin-vue` requests it, and the
@@ -58,6 +58,7 @@ export class VueStyles {
       return null;
     }
     const result = await this.#styles.compile(file, code, language, REWRITTEN.test(id));
+    watchImports(context, result);
     if (result.errors.length > 0 || result.warnings.length > 0) {
       const text = await readFile(file, 'utf8');
       report(context, file, result, diagnostic => inComponent(diagnostic, file, text, code));

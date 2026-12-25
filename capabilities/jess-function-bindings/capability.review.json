@@ -4,13 +4,13 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "d28fd4be67701291851c3bd4bdeb34058e3399c7133f9af0a2ae1e0511f1142e",
   "implementations": {
-    "owner": "61905cfc9e5f772fe5d0b3106f278a0cf915f0023e97cbf75b36eb99ab149967",
-    "compiler-convert": "80bb1c67f3f193d1689d22297be7c95e918a765b6cdd2603c175889481c12470",
+    "owner": "a851189575338f94676a5942e089926733a875f51507b2cdff3645684ed47ac4",
+    "compiler-convert": "e6570bd6c98ffa45710fd1e48050b0dda34bfcf3bee969c3c126555421416dbb",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "90aef9ceaf6d87e6ee66431664616d2357cc19e0771b18addf874176d6366f93",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "dev merged; composed members and map arguments change no function binding"
+  "rationale": "dev merged; no function binding changed"
 }
