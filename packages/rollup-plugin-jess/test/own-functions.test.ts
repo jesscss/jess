@@ -9,6 +9,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A stylesheet with a script compiles in Deno, on the built packages: CI runs these after its full build. */
+const built = fs.existsSync(new URL('../../jess/lib/index.js', import.meta.url));
+
 /**
  * An author's own JavaScript function is part of the bundle, so a `set()` passes
  * through it again just like during compile (owner 2026-12-24; ledger A4): the
@@ -16,7 +19,7 @@ afterEach(() => {
  */
 const own = (body: string): string => `@use "./own.js";\n${body}`;
 
-describe('an author function over an exposed variable', () => {
+describe.skipIf(!built)('an author function over an exposed variable', () => {
   it.each<[string, Values, readonly Values[]]>([
     ['@own.double(@gap)', { gap: '4px' }, [{ gap: '9px' }, { gap: '1.5rem' }, { gap: '10%' }]],
     ['@own.scale(@gap, @by)', { gap: '4px', by: '3' }, [{ gap: '9px' }, { by: '0.5' }]],
@@ -105,7 +108,7 @@ describe('an author function over an exposed variable', () => {
   });
 });
 
-describe('an author function that returns nothing', () => {
+describe.skipIf(!built)('an author function that returns nothing', () => {
   it.each(['""', 'null', 'undefined'])('leaves no compiled value on the page: %s', async (nothing) => {
     const { css, set } = await page('@use "./f.js";\n@expose t;\n@t: dark;\n.a { v: @f.f(@t); }', 'less', [['f.js', `export const f = t => t.value === 'off' ? ${nothing} : 'on';\n`]]);
     const { root } = pageElements();
@@ -114,7 +117,7 @@ describe('an author function that returns nothing', () => {
   });
 });
 
-describe('an author function a page cannot run', () => {
+describe.skipIf(!built)('an author function a page cannot run', () => {
   const sheet = (use: string): string => `@use "./${use}.js";\n@expose gap;\n@gap: 4px;\n.a { v: @${use}.f(@gap); }`;
 
   it('is a located error when it is async', async () => {
