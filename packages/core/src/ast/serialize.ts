@@ -300,7 +300,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withSourceSpan, withValueLayout, type AstSourceSpan } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -4098,6 +4098,12 @@ function lookupName(node: Lookup, frame: Frame | null, e: Lane): MaybePromise<st
   const nameNode = node.name;
   if (typeof nameNode === 'string') {
     return nameNode;
+  }
+
+  /* The parser places `@@x`, not the `@x` in it, which an error in reading it points at. */
+  const span = sourceSpanOf(nameNode) === undefined ? sourceSpanOf(node) : undefined;
+  if (span !== undefined) {
+    withSourceSpan(nameNode, span);
   }
 
   /* A string names by its content, read from the typed string, never by stripping quotes. */

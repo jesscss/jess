@@ -1,3 +1,5 @@
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -141,6 +143,17 @@ describe('an if() whose condition reads an exposed variable', () => {
   ])('rejects a read in %s', async (_where, body, reason) => {
     const { errors } = await compile(exposing({ theme: 'light' }, body));
     expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason) }]);
+  });
+});
+
+describe('an error of an exposed variable', () => {
+  it.each([
+    ['the name in `@@x`', '.a {\n  v: @@theme; }', 'outside a CSS value', 5, 6],
+    ['a string a selector reads', '@s: "x @{theme}";\n.a-@{s} { a: b; }', 'outside a CSS value', 4, 8],
+    ['the file data-uri() reads', '.a { v: @less.data-uri("./@{theme}.test.ts"); }', 'as the name of a file to read, which a page cannot do', 4, 27]
+  ])('points at the read in %s', async (_where, body, reason, line, column) => {
+    const { errors } = await compile(exposing({ theme: 'less-expose-if' }, body), 'less', path.join(path.dirname(fileURLToPath(import.meta.url)), 'theme.less'));
+    expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason), line, column }]);
   });
 });
 

@@ -175,8 +175,8 @@ describe('a colour function given for an exposed variable', () => {
 
   it('is refused when the page cannot read it', async () => {
     const { vars } = await page(exposing({ c: 'rgb(200, 0, 0)' }, '.a { v: @less.lightness(@c); }'));
-    for (const c of ['hwb(210 20% 30%)', 'oklch(60% 0.2 30)', 'rgb(none 0 0)', 'rgb(from red r g b)', 'hsl(.5turn 50% 40%)', 'rgb(1 2)', 'rgb(1 2 3', 'calc(1px)', 'red']) {
-      expect(() => vars({ c }), c).toThrow(TypeError);
+    for (const c of ['hwb(210 20% 30%)', 'oklch(60% 0.2 30)', 'rgb(none 0 0)', 'rgb(from red r g b)', 'hsl(.5turn 50% 40%)', 'rgb(1 2 3 4)', 'rgb(1, 2 3)', 'rgb(1/2/3)', 'rgb(1deg 2 3)', 'rgb(1 2)', 'rgb(1 2 3', 'calc(1px)', 'red']) {
+      expect(() => vars({ c }), c).toThrow(`\`c\` received \`${c}\``);
     }
   });
 });

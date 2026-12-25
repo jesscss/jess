@@ -10,13 +10,17 @@ import type { Color } from './value-eval.js';
 
 type Mutable<T> = { -readonly [P in keyof T]: T[P] };
 
+const NUMBER = '[-+]?\\d*\\.?\\d+';
+const CHANNEL = `\\s*${NUMBER}%?\\s*`;
+const NEXT = `\\s+${NUMBER}%?`;
+
 /**
- * An `rgb()` or `hsl()`, or its `a` spelling, of three or four plain numbers,
- * percentages or a hue in `deg`. ponytail: no `none`, `from`, math or other
- * angle unit, and commas and a `/` count as spaces; each is more script on the
- * page.
+ * An `rgb()` or `hsl()`, or its `a` spelling, of plain numbers and percentages, or
+ * a hue in `deg`: all commas, or spaces with a `/` before the alpha (CSS Color 4
+ * §5.1, §7). ponytail: no `none`, `from`, math or other angle unit; each is more
+ * script on the page.
  */
-const CALL = /^(?:rgb|hsl)a?\((?:\s*[-+]?[\d.]+(?:%|deg)?\s*(?:[,/\s]|\)$)){3,4}$/i;
+const CALL = new RegExp(`^(?:rgba?\\(\\s*${NUMBER}%?|hsla?\\(\\s*${NUMBER}(?:deg)?)(?:${NEXT}${NEXT}(?:\\s*/${CHANNEL})?|(?:\\s*,${CHANNEL}){2,3})\\s*\\)$`, 'i');
 
 /** Whether a page reads the colour `text` calls. */
 export const isColorCall = (text: string): boolean => CALL.test(text);

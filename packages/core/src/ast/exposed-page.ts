@@ -232,7 +232,8 @@ function recipeOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: 
 function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made, fn: Fn, notes: Notes): ExportRecipe {
   const { origin, bodyExport: body } = fn;
   if (pending) {
-    refuse(e, v, 'as the input of an async function, which a page cannot wait for');
+    /* Of Less's own functions, only those that read a file wait. */
+    refuse(e, v, origin?.caller === undefined ? 'as the name of a file to read, which a page cannot do' : 'as the input of an async function, which a page cannot wait for');
   }
   if (origin === undefined) {
     refuse(e, v, 'as the input of a function the runtime cannot run');

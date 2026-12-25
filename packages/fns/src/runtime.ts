@@ -146,10 +146,10 @@ export function readHex(text: string, hexKey?: string): Value {
 }
 
 /** A value with colour names read as colours. */
-export const readNamed: Reader = (text, hexKey) => parseValue(text, gated(sniffLiteral, text, hexKey));
+export const readNamed: Reader = (text, hexKey) => parseValue(text, gated(literalOf(sniffLiteral), text, hexKey));
 
 /** A value with a colour name read as the keyword it spells. */
-export const readUnnamed: Reader = (text, hexKey) => parseValue(text, gated(sniffUnnamed, text, hexKey));
+export const readUnnamed: Reader = (text, hexKey) => parseValue(text, gated(literalOf(sniffUnnamed), text, hexKey));
 
 type Literal = (word: string) => Value;
 
@@ -158,18 +158,20 @@ type Literal = (word: string) => Value;
  * which a page has when its stylesheet itself gives an exposed variable as one,
  * so no other page bundles it.
  */
-const orCall = (word: string, literal: Literal): Value => isColorCall(word) ? readColorCall(word) : readWord(word, literal);
+const orCall = (literal: Literal): Literal => word => isColorCall(word) ? readColorCall(word) : literal(word);
+
+const literalOf = (literal: Literal): Literal => word => readWord(word, literal);
 
 export const readHexOrCall: Reader = (text, hexKey) => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text, hexKey);
-export const readNamedOrCall: Reader = (text, hexKey) => parseValue(text, gated(sniffLiteral, text, hexKey), orCall);
-export const readUnnamedOrCall: Reader = (text, hexKey) => parseValue(text, gated(sniffUnnamed, text, hexKey), orCall);
+export const readNamedOrCall: Reader = (text, hexKey) => parseValue(text, orCall(gated(literalOf(sniffLiteral), text, hexKey)));
+export const readUnnamedOrCall: Reader = (text, hexKey) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), text, hexKey)));
 
-/** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name anywhere in a list is refused, and a function word fails in the reader first. */
+/** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name, or a function, anywhere in a list is refused. */
 const gated = (literal: Literal, given: string, hexKey: string | undefined) => hexKey === undefined
   ? literal
   : (word: string): Value => {
       if (/^[a-z]/i.test(word)) {
-        throw notHex(hexKey, given, true);
+        throw notHex(hexKey, given, !word.includes('('));
       }
       return literal(word);
     };
@@ -179,9 +181,9 @@ const gated = (literal: Literal, given: string, hexKey: string | undefined) => h
  * literals. ponytail: no `calc(…)`, nor any function but `rgb()` and
  * `hsl()` on a page that takes them ({@link orCall}).
  */
-function parseValue(text: string, literal: Literal, read = readWord<Value>): ValueGroup {
+function parseValue(text: string, read: Literal): ValueGroup {
   const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(word => read(word, literal));
+    const words = split(item, ' ').map(read);
     return words.length === 1 ? words[0]! : words;
   });
   return items.length === 1 ? items[0]! : makeList(items, ',');
@@ -236,9 +238,9 @@ export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColo
 export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
 /** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */
-export function readGiven(text: string, read = readWord<Value>): ValueGroup {
+export function readGiven(text: string, read = literalOf(sniffUnnamed)): ValueGroup {
   const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(word => read(word, sniffUnnamed));
+    const words = split(item, ' ').map(read);
     return words.length === 1 ? words[0]! : words;
   });
   return items.length === 1 ? items[0]! : { type: 'List', value: items, sep: ',', selector: false, bytes: items.map(bytesOf).join(', ') };
@@ -248,7 +250,7 @@ export function readGiven(text: string, read = readWord<Value>): ValueGroup {
 export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
 export const commas = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, ',');
 
-export const readGivenOrCall = (text: string): ValueGroup => readGiven(text, orCall);
+export const readGivenOrCall = (text: string): ValueGroup => readGiven(text, orCall(literalOf(sniffUnnamed)));
 
 const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
 
