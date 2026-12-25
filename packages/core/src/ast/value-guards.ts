@@ -817,12 +817,9 @@ export function compareMatch(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  return answer(
-    op,
-    compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL),
-    left,
-    right
-  );
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b);
 }
 
 /** {@link compareNumber} for `==`, which declines a coercion ({@link sameType}). */

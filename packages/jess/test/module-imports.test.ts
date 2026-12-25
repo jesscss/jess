@@ -250,6 +250,39 @@ describe('public module imports', () => {
     }
   });
 
+  it('gives JSON text that is a number the CSS of that number, in a guard, a loop and an exposed variable', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "text": "500", "number": 500, "keys": { "500": 1, "600": 2 } }');
+    const compiler = new Compiler();
+    const css = (source: string) => compiler.render(write(directory, 'entry.less', `@use "#less";\n@use "./j.json";\n${source}`));
+
+    for (const source of [
+      '.m(@x) when (@x = 500) { a: b; } .y { .m(@W); }',
+      '.x when (@W > 400) { a: b; }',
+      '.loop(@i) when (@i > 499) { .x-@{i} { a: b; } .loop((@i - 1)); } .loop(@W);',
+      '@expose w; @w: @W; .a { v: (@w + 1); }',
+      '@expose w; @w: @W; .a { v: -@w; }',
+      '@expose w; @w: @W; @b: @w; .a { v: (@b * 2px); }',
+      '@expose g, w; @g: 4px; @w: @W; .a { v: (@g + @w); }',
+      '@expose l; @l: @W 2; .a { v: (@less.extract(@l, 1) + 1); }',
+      '@expose w; @w: @W; .a { v: @less.if(((@w + 1) > 3), y, n); }'
+    ]) {
+      const text = await css(source.replaceAll('@W', '@j.text'));
+      expect(text).toContain('{');
+      expect(text).toBe(await css(source.replaceAll('@W', '@j.number')));
+    }
+    await expect(css('@less.each(@j.keys, { .k-@{key} when (@key > 500) { a: @value; } })')).resolves.toBe('.k-600 {\n  a: 2;\n}\n');
+  });
+
+  it('writes a list() of text, numbers and arrays, returned or in a template', async () => {
+    const directory = tempProject();
+    write(directory, 'l.js', 'import { list } from "@jesscss/core";\nexport const flat = () => list(["4px", 8]);\nexport const nested = () => list([["4px", "8px"], "a"]);\nexport const text = () => `${list(["4px", 8], " ")}`;');
+    const compiler = new Compiler();
+
+    await expect(compiler.render(write(directory, 'entry.less', '@use "./l.js";\n.a { a: @l.flat(); b: @l.nested(); c: @l.text(); d: (@l.flat()[1] + 1px); }')))
+      .resolves.toBe('.a {\n  a: 4px, 8;\n  b: 4px, 8px, a;\n  c: 4px 8;\n  d: 5px;\n}\n');
+  });
+
   it('keeps such text a name everywhere else, and never reads a string a stylesheet made as a number', async () => {
     const directory = tempProject();
     write(directory, 'j.json', '{ "weight": "500", "list": ["500", "600"], "nums": [500, 600], "one": "1" }');

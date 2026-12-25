@@ -214,7 +214,7 @@ import {
 import type { Fn, FnCtx, FnIo, FnOrigin } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
 import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
-import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
+import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
@@ -241,7 +241,7 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVari
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, readNumberWords, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
@@ -5750,8 +5750,8 @@ const textGroup = (v: TextValue | KeywordValue | ValueFunctionCall): Value => gr
  * Whether math on an operand a rule rejects is kept as written instead: it is CSS's, or not reached as math (V36, J16, V31).
  * Math on an exposed variable's `var()` in a call written out is the compile's, as at the top level ({@link computesOver}).
  */
-const keepsOperation = (node: Operation, e: Lane, [left, right]: readonly ValueGroup[]): boolean =>
-  (e.keepsMath && !computesOver(e, left!, right!)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right);
+const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: ValueGroup): boolean =>
+  (e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right);
 
 /** An operation over its operands: two known numbers are the operation's, anything else may be CSS's math ({@link operatedOn}). */
 const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
@@ -6401,8 +6401,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * that do not convert still raise here, and under `preserve` the kept
        * `calc(…)` still reaches the boundary that warns about it (ledger F8).
        */
-      return combine(e, node, [evalTyped(node.left, frame, e, false, ARG_OPERAND), evalTyped(node.right, frame, e, false, ARG_OPERAND)], (values) => {
-        const keeps = keepsOperation(node, e, readNumberWords(values));
+      return combine(e, node, [mapMaybe(evalTyped(node.left, frame, e, false, ARG_OPERAND), coerceNumberWord), mapMaybe(evalTyped(node.right, frame, e, false, ARG_OPERAND), coerceNumberWord)], (values) => {
+        const keeps = keepsOperation(node, e, values[0]!, values[1]!);
         try {
           /*
            * The operand rule (ledger V36) reads the values, never their written

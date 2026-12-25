@@ -25,7 +25,7 @@ import { DivisionByZeroError, InvalidOperandError, emitValue, isValueGroupArray,
 import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWrittenMath, withFields } from './value-factory.js';
 import { convertible } from './value-units.js';
 import { colourOnDeferred } from './colour-math.js';
-import { coerceNamedColorKeyword, coerceNumberWord } from './literal-tag.js';
+import { coerceNamedColorKeyword } from './literal-tag.js';
 import { MINUS_ONE, carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDeferred, isNegatable, keptMathOf, mathOnDeferred, negated, negatedMath, operandRule, operate, overPercent, remOn, spelledCompressed, validateFinalUnits, writtenCalcInner } from './value-operate.js';
 
 type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>;
@@ -80,20 +80,6 @@ export function mathOperand(value: ValueGroup, op: string, ev: Divider, e: Opera
     throw new InvalidOperandError(`\`${op}\` is not defined on a list (\`${emitValue(value)}\`).`);
   }
   return slashQuotient(value, ev, e.modes, !(e.keepsMath || e.calcDepth > 0));
-}
-
-/**
- * `operands`, those of an operation that computes, read in place before anything
- * looks at them: text from JSON or a script that is a number is that number.
- */
-export function readNumberWords(operands: ValueGroup[]): ValueGroup[] {
-  for (let index = 0; index < operands.length; index++) {
-    const operand = operands[index]!;
-    if (!isValueGroupArray(operand) && operand.type === 'Keyword') {
-      operands[index] = coerceNumberWord(operand);
-    }
-  }
-  return operands;
 }
 
 /** Whether `value` is a number, or a slash list of numbers. */

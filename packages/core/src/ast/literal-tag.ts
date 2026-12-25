@@ -19,7 +19,7 @@
  * `LiteralTag` enum / `LitFields` / packed-tag contract are gone — the node type
  * IS the classification.
  */
-import type { Color, Value } from './value-eval.js';
+import { isValueGroupArray, type Color, type Keyword, type Value, type ValueGroup } from './value-eval.js';
 import { HEX } from './color.js';
 import { makeBool, makeKeyword } from './value-factory.js';
 import { ColorValueNode, DimensionValueNode, HslColorValueNode, QuotedValueNode } from './node-ctors.js';
@@ -119,8 +119,8 @@ export function coerceNamedColorKeyword(value: Value): Value {
 }
 
 /** A word as that word, or, where it is a script's text for a number ({@link Keyword.number}), as that number: an operand, a number parameter, a comparison with a number. */
-export function coerceNumberWord(value: Value): Value {
-  return value.type === 'Keyword' && value.number !== undefined ? dimensionFromFields(value.number, '', value.raw) : value;
+export function coerceNumberWord<T extends ValueGroup>(value: T | Keyword): T | Value {
+  return !isValueGroupArray(value) && value.type === 'Keyword' && value.number !== undefined ? dimensionFromFields(value.number, '', value.raw) : value;
 }
 
 /**

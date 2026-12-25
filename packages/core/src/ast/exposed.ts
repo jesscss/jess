@@ -15,6 +15,7 @@ import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { calcOperand } from './math-operand.js';
 import type { Operation, ValueSlot } from './nodes.js';
+import { coerceNumberWord } from './literal-tag.js';
 import { emitValue, isValueGroupArray, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { copyValueLayout } from './provenance.js';
 import { isBrowserColor } from './value-dispatch.js';
@@ -202,6 +203,12 @@ function keep(x: ExposedState<unknown>, value: EvalValue, made: Omit<Made, 'css'
   return own;
 }
 
+/** An exposed variable's value as a page reads one it is given: text from JSON or a script that is a number is that number, in a list too. */
+function asGiven(x: ExposedState<unknown>, v: ValueGroup): ValueGroup {
+  const item = (each: ValueGroup): ValueGroup => asGiven(x, each);
+  return x.made.has(v) ? v : isValueGroupArray(v) || v.type === 'List' ? itemsOf(v).some(each => item(each) !== each) ? rebuilt(v, item) : v : coerceNumberWord(v);
+}
+
 /**
  * A variable's `value` as read by `node`: of exposed variable `name`, a value of
  * its own that is that read. Where a `var()` cannot stand, a value that depends
@@ -211,7 +218,8 @@ export function read<F, V extends EvalValue>(e: ExposedLane<F>, name: string | u
   const { checks, s: { exports: x } } = e;
   return x.runtime === undefined
     ? value
-    : mapMaybe(value, (known): V | ValueGroup => {
+    : mapMaybe(value, (given): V | ValueGroup => {
+        const known = name === undefined || typeof given === 'string' ? given : asGiven(x, given);
         const own = name === undefined ? known : keep(x, known, { how: { name, symbol: `${sigil}${name}` }, parts: [known], again: undefined, node, called: name, pending: false, same: false });
         if (checks === undefined && depends(x, own)) {
           refuse(e, own, OUTSIDE_VALUE);

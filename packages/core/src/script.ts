@@ -6,6 +6,7 @@
  * values module itself, so a page that runs only them bundles no check.
  */
 import * as V from './value.js';
+import { ListValueNode } from './ast/node-ctors.js';
 import type { UnitMode } from './types/modes.js';
 
 export * from './value.js';
@@ -58,9 +59,22 @@ export function any(...args: Parameters<typeof V.any>): V.Any {
   return V.any(...args);
 }
 
-export function list(items: readonly (V.ValueGroup | string | number)[], separator?: V.List['sep'] | null): V.List {
+/** One of a list's items: a node, text, a number, or an array of these, which is a comma-separated list. */
+export type ListItem = V.ValueGroup | string | number | readonly ListItem[];
+
+/**
+ * Text and numbers among the items stay as given: they are typed once, with
+ * the rest of what the function returns, so a page's `list()` bundles no reader.
+ */
+export function list(items: readonly ListItem[], separator?: V.List['sep'] | null): V.List {
   need(Array.isArray(items) && /^[, /;]$/.test(separator ?? ','), 'list() takes an array and a separator, one of `,` ` ` `/` `;`: list([a, b], \' \').');
-  return V.list(items.map(item => read(item)), separator ?? ',');
+  const sep = separator ?? ',';
+  const given = items.map((item) => {
+    need(item !== null && item !== undefined, 'A value is missing: give a node, text or a number.');
+    return Array.isArray(item) ? list(item) : item;
+  });
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- `scriptResult` types the text among them
+  return new ListValueNode(given as V.ValueGroup[], sep, false, given.map(item => typeof item === 'object' && 'raw' in item ? item.raw : String(item)).join(V.sepGlue(sep)));
 }
 
 export function collection(...args: Parameters<typeof V.collection>): V.Collection {
