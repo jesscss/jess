@@ -102,6 +102,9 @@ export interface ExposedState<F> extends ExposedDeclarations<F> {
   /** By value, how it was made, for each that depends on an exposed variable. */
   readonly made: Map<object, Made>;
 
+  /** By list, the list as a page reads it ({@link asGiven}). */
+  readonly given: Map<object, ValueGroup>;
+
   /** The operation each value of a unit CSS cannot express came from (serialize.ts `rememberUnitOwner`), kept here for {@link keep}'s copy. */
   readonly unitOwners: Map<object, Operation>;
 
@@ -203,10 +206,22 @@ function keep(x: ExposedState<unknown>, value: EvalValue, made: Omit<Made, 'css'
   return own;
 }
 
-/** An exposed variable's value as a page reads one it is given: text from JSON or a script that is a number is that number, in a list too. */
+/** An exposed variable's value as a page reads one it is given: text from JSON or a script that is a number is that number, in a list too, which is read once. */
 function asGiven(x: ExposedState<unknown>, v: ValueGroup): ValueGroup {
-  const item = (each: ValueGroup): ValueGroup => asGiven(x, each);
-  return x.made.has(v) ? v : isValueGroupArray(v) || v.type === 'List' ? itemsOf(v).some(each => item(each) !== each) ? rebuilt(v, item) : v : coerceNumberWord(v);
+  if (x.made.has(v)) {
+    return v;
+  }
+  if (!isValueGroupArray(v) && v.type !== 'List') {
+    return coerceNumberWord(v);
+  }
+  let given = x.given.get(v);
+  if (given === undefined) {
+    const items = itemsOf(v);
+    const read = items.map(item => asGiven(x, item));
+    given = read.every((item, index) => item === items[index]) ? v : copyValueLayout(v, isValueGroupArray(v) ? read : makeList(read, v.sep));
+    x.given.set(v, given);
+  }
+  return given;
 }
 
 /**

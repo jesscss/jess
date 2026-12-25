@@ -276,11 +276,11 @@ describe('public module imports', () => {
 
   it('writes a list() of text, numbers and arrays, returned or in a template', async () => {
     const directory = tempProject();
-    write(directory, 'l.js', 'import { list } from "@jesscss/core";\nexport const flat = () => list(["4px", 8]);\nexport const nested = () => list([["4px", "8px"], "a"]);\nexport const text = () => `${list(["4px", 8], " ")}`;');
+    write(directory, 'l.js', 'import { list } from "@jesscss/core";\nexport const flat = () => list(["4px", 8]);\nexport const nested = () => list([["4px", "8px"], "a"]);\nexport const text = () => `${list(["4px", 8], " ")}`;\nexport const spread = size => list([{ ...size, number: 8 }, size]);\nexport const written = () => list([{ type: "Dimension", number: 4, unit: "px" }]);');
     const compiler = new Compiler();
 
-    await expect(compiler.render(write(directory, 'entry.less', '@use "./l.js";\n.a { a: @l.flat(); b: @l.nested(); c: @l.text(); d: (@l.flat()[1] + 1px); }')))
-      .resolves.toBe('.a {\n  a: 4px, 8;\n  b: 4px, 8px, a;\n  c: 4px 8;\n  d: 5px;\n}\n');
+    await expect(compiler.render(write(directory, 'entry.less', '@use "./l.js";\n.a { a: @l.flat(); b: @l.nested(); c: @l.text(); d: (@l.flat()[1] + 1px); e: @l.spread(4px); f: @l.written(); }')))
+      .resolves.toBe('.a {\n  a: 4px, 8;\n  b: 4px, 8px, a;\n  c: 4px 8;\n  d: 5px;\n  e: 8px, 4px;\n  f: 4px;\n}\n');
   });
 
   it('keeps such text a name everywhere else, and never reads a string a stylesheet made as a number', async () => {
