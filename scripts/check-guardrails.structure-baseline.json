@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8769
+    "statements": 8754
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -154,10 +154,10 @@
     "statements": 55
   },
   "packages/core/src/ast/serialize.ts#emitDocumentStatements": {
-    "statements": 186
+    "statements": 180
   },
   "packages/core/src/ast/serialize.ts#emitDocumentStatements.emit~2": {
-    "statements": 89
+    "statements": 78
   },
   "packages/core/src/ast/extend/dynamic.ts#openDynamicPath": {
     "params": 6
@@ -173,10 +173,10 @@
     "params": 7
   },
   "packages/core/src/ast/serialize.ts#walkBody": {
-    "statements": 230
+    "statements": 222
   },
-  "packages/core/src/ast/serialize.ts#walkBody.run": {
-    "statements": 164
+  "packages/core/src/ast/serialize.ts#walkBody.walk": {
+    "statements": 148
   },
   "packages/core/src/ast/serialize.ts#expandCall": {
     "statements": 49,
@@ -236,10 +236,10 @@
     "statements": 61
   },
   "packages/core/src/ast/serialize.ts#emitAtRuleBody": {
-    "statements": 53
+    "statements": 49
   },
   "packages/core/src/ast/serialize.ts#emitBubbleBody": {
-    "statements": 78
+    "statements": 76
   },
   "packages/core/src/ast/serialize.ts#openBlock": {
     "params": 12

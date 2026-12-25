@@ -70,6 +70,22 @@ const cases: ReadonlyArray<readonly [string, string, string, string?]> = [
   ['a .scss sheet in @media', '@media print { @import "loop.scss"; }', '@media print { .w-0 { v: 0; } .w-1 { v: 1; } }'],
   ['a .jess mixin in @media', '@import (reference) "two.jess"; @media print { .two(); }', '@media print { .b { w: 1; } .c { w: 2; } }'],
 
+  /* The branch an `if()` takes is part of the body it is in: its declarations join the ones around it. */
+  ['an if() after a declaration in a rule\'s @media', '.a { @media print { margin: a; if((true), { margin: b; }); padding: $margin; } }', '.a { @media print { margin: a; margin: b; padding: b; } }', '@media print { .a { margin: a; margin: b; padding: b; } }'],
+  ['an if() with a rule in it, in a rule\'s @media', '.a { @media print { margin: a; if((true), { margin: b; .x { y: z; } }); margin: c; } }', '.a { @media print { margin: a; margin: b; .x { y: z; } margin: c; } }', '@media print { .a { margin: a; margin: b; } .a .x { y: z; } .a { margin: c; } }'],
+  ['an if() in a top-level @media', '@media print { margin: a; /* 1 */ if((true), { /* 2 */ margin: b; }); /* 3 */ margin: c; }', '@media print { margin: a; /* 1 */ /* 2 */ margin: b; /* 3 */ margin: c; }'],
+  ['an if() in an at-rule that does not bubble', '@font-face { font-family: a; if((true), { font-family: b; }); src: c; }', '@font-face { font-family: a; font-family: b; src: c; }'],
+  ['a merge across an if() that is not taken', '.a { transition+: color 1s; if((false), { transition+: top 1s; }); transition+: width 1s; }', '.a { transition: color 1s, width 1s; }'],
+  ['a merge across and in an if()', '.a { box-shadow+: a; if((true), { color: red; box-shadow+: b; }); box-shadow+: c; }', '.a { color: red; box-shadow: a, b, c; }'],
+  ['a space merge across and in an if() in @media', '.a { @media print { transform+_: a; if((true), { transform+_: b; }); transform+_: c; } }', '.a { @media print { transform: a b c; } }', '@media print { .a { transform: a b c; } }'],
+  ['a merge across a mixin that holds an if()', '.m() { if((true), { m+: b; }); } .a { m+: a; .m(); m+: c; }', '.a { m: a, b, c; }'],
+  ['a merge across an if() in @font-face', '@font-face { src+: a; if((true), { src+: b; }); src+: c; }', '@font-face { src: a, b, c; }'],
+  ['a $prop read before an if() reads the body\'s last value', '.a { @media print { p: 1; q: $p; if((true), { z: z; }); p: 2; } }', '.a { @media print { p: 1; q: 2; z: z; p: 2; } }', '@media print { .a { p: 1; q: 2; z: z; p: 2; } }'],
+
+  ['comments in a top-level if()', 'if((true), { /* 1 */ .a { c: d; } /* 2 */ .b { e: f; } /* 3 */ });', '/* 1 */ .a { c: d; } /* 2 */ .b { e: f; } /* 3 */'],
+  ['comments around a top-level if()', '.a { b: c; } /* 1 */ if((true), { /* 2 */ .d { e: f; } /* 3 */ }); /* 4 */ .g { h: i; } /* 5 */', '.a { b: c; } /* 1 */ /* 2 */ .d { e: f; } /* 3 */ /* 4 */ .g { h: i; } /* 5 */'],
+  ['comments in the else arm of a top-level if()', 'if((false), { .a { b: c; } }, { /* 1 */ @media print { .d { e: f; } } });', '/* 1 */ @media print { .d { e: f; } }'],
+
   /* An import in a body. */
   ['a library imported again after its use', '.a { @import (reference) "lib.less"; .b { .lib(); } @import (reference) "lib.less"; }', '.a { .b { .in { a: b; } } }', '.a .b .in { a: b; }'],
   ['an extender a mixin writes before an import in @media', '.m() { .x:extend(.base) { } } @media print { .m(); @import "base.less"; }', '@media print { .base, .x { color: red; } }'],
