@@ -387,6 +387,16 @@ export function deriveModuleNamespace(specifier: string): string | null {
   return MODULE_NAMESPACE_IDENT.test(base) ? base : null;
 }
 
+/** Whether `name` is a variable a composed module gives its importer: not one of its own namespaces, or one it has from an `as *` compose of its own. */
+export function hasVariableMember({ declIndex, activation }: Frame, name: string, s: NamespaceSession): boolean {
+  return declIndex?.byName.get(name)?.some(({ value }) => activation?.bindingValueFrames?.has(value) !== true && s.namespaceImports?.has(value) !== true) === true;
+}
+
+/** Each {@link hasVariableMember} name, at its first declaration. */
+export function composedVariableMembers(module: Frame, s: NamespaceSession): string[] {
+  return [...module.declIndex?.byName.keys() ?? []].filter(name => hasVariableMember(module, name, s));
+}
+
 /** Whether a rule or mixin found in a module's frame is the module's, not one it has from an `as *` compose of its own. */
 export function isOwnMember(module: Frame, member: MixinDefinition | Ruleset): boolean {
   let home = module.activation?.mixinHomes?.get(member) ?? module;
