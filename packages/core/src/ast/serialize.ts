@@ -7109,7 +7109,9 @@ function excludesOnly(e: Lane, base: Binding, frame: Frame | null): boolean {
   return e.excluded.size === 0 || (e.excluded.size === 1 && e.excluded.get(base) === frame);
 }
 
-const isAuthoredList = (value: Binding): value is readonly ValueSlot[] | List | Sequence => isValueSlotArray(value) || value.type === 'List' || value.type === 'Sequence';
+/** A list as written, the one `;` ends as an argument or a default (`.m(1px, 2px;)`) included. */
+const isAuthoredList = (value: Binding): value is readonly ValueSlot[] | List | Sequence | Block =>
+  isValueSlotArray(value) || value.type === 'List' || value.type === 'Sequence' || (value.type === 'Block' && value.escaped === true);
 
 function resolveBaseDeclMap(
   base: Binding,
@@ -7155,6 +7157,10 @@ function expandingDeclMap(node: Reference, reached: Pick<ReachedValue, 'value' |
 
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
+  /* A part of an exposed variable's value is not followed, through an alias of it or a member that holds it either. */
+  const held = base.type === 'Lookup' && base.kind === 'var'
+    ? resolveVarRef(frame, literalName(base), base.scope, e, base)
+    : undefined;
   if (base.type === 'Reference') {
     if (moduleReferenceCall(base, frame, e) !== undefined) {
       /* A script's function is called once for a binding (ledger R1). */
@@ -7244,8 +7250,8 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
    * as the map (the same reconstruction the `each(.mixin(), …)` iterable uses —
    * `forItemsFromMixinCall`).
    */
-  const held = base.type === 'Lookup' && base.kind === 'var' ? lookupVarIn(frame, literalName(base), e) : undefined;
-  return held !== undefined && (held.evaluated !== null || isMixinCallValue(held.value) || isCalleeAlias(held.value) || isAuthoredList(held.value))
+  return held !== undefined && (held.evaluated !== null || isMixinCallValue(held.value) || isCalleeAlias(held.value) || isAuthoredList(held.value)
+    || (held.value.type === 'Any' && carriedValue(held.value, held.frame, e) !== undefined))
     ? resolveBaseDeclMap(held.value, held.frame, e, held.evaluated, held.at)
     : null;
 }
@@ -7693,7 +7699,7 @@ function resolveReferenceResult(
             meta: { where: 'collection member key' }
           });
         }
-        looseValueKey = evaluatedKey;
+        looseValueKey = unread(e, evaluatedKey);
         looseKind = step.kind === 'member' ? 'member' : step.kind === 'prop' ? 'prop' : 'var';
         let key: string | undefined;
         if (!isValueGroupArray(evaluatedKey) && evaluatedKey.type === 'Dimension') {

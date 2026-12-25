@@ -94,13 +94,15 @@ describe('public module imports', () => {
       '@next: @f.next();',
       '.second(@list) { v: @list[2]; }',
       '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; e: @f.holed()[2]; }',
-      '.passed { .second(@f.steps()); .second(@alias); .second(url(a.png), url(b.png);); }',
+      '.default(@list: 1px, 2px; @z: 1) { v: @list[2]; }',
+      '.renamed(@list) { @own: @list; v: @own[2]; }',
+      '.passed { .second(@f.steps()); .second(@alias); .second(url(a.png), url(b.png);); .second(@list: 1px, 2px;); .default(); .renamed(@commas); }',
       '.once { a: @next[a]; b: @next[b]; c: @next[a]; }'
     ].join('\n'));
 
     await expect(new Compiler().render(entry)).resolves.toBe([
       '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '  e: 3px;', '}',
-      '.passed {', '  v: 8px;', '  v: 2px;', '  v: url(b.png);', '}',
+      '.passed {', '  v: 8px;', '  v: 2px;', '  v: url(b.png);', '  v: 2px;', '  v: 2px;', '  v: 2px;', '}',
       '.once {', '  a: 1;', '  b: 2;', '  c: 1;', '}', ''
     ].join('\n'));
   });
