@@ -53,6 +53,21 @@ describe('Compiler.convertToJess', () => {
     }
   });
 
+  /* `.jess` reads the commas of a `var()` fallback as part of it, as CSS does. */
+  it.each(['var(--f, "A", sans-serif)', 'var(--x, [a])', 'var(--x, [1px 2px])', 'var(--x, (a; b))'])('writes %s so that it reads back the same', async (value) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 'a.less'), `.a { w: ${value}; }\n`);
+    const compiler = new Compiler();
+    try {
+      const { files: [file] } = await compiler.convertToJess(path.join(dir, 'a.less'));
+      expect(file).toHaveProperty('jess');
+      fs.writeFileSync(file!.jessPath, 'jess' in file! ? file.jess : '');
+      expect(await compiler.render(path.join(dir, 'a.jess'))).toBe(`.a {\n  w: ${value};\n}\n`);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /* An import the render left a CSS `@import` is written as authored, `url()` and all, not as a `.jess` import. */
   it('writes an import that stays CSS as authored', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));

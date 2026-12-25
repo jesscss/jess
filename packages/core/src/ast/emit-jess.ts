@@ -996,12 +996,14 @@ class JessPrinter {
     }
     const outer = this.#cssCall;
     this.#cssCall = !name.startsWith('$');
-    const args = node.args.map((arg) => {
+    const args = node.args.map((arg, index) => {
       if (arg.spread || arg.name !== undefined) {
         return gap('FunctionCall', 'keyword or spread argument: `CallArgument` is positional');
       }
       const value = arg.value;
-      if (!isSlotArray(value) && value.type === 'List' && value.sep === ',') {
+
+      /* The commas after the first are part of a `var()` fallback, in `.jess` too. */
+      if (!isSlotArray(value) && value.type === 'List' && value.sep === ',' && !(lower === 'var' && index === 1)) {
         return gap('FunctionCall', 'comma-list argument: `.jess` would read it as separate arguments');
       }
       return this.value(value, inner);
@@ -1111,12 +1113,13 @@ class JessPrinter {
         continue;
       }
       const ref = part.ref;
+      const plain = !part.unquote && (ref.type === 'Keyword' || ref.type === 'Any' || ref.type === 'Dimension');
 
-      /* A string splices an expression as `$( … )`, SCSS `#{&}` and `#{ns.$name}` included. */
-      if (where === 'string' && (ref.type === 'Expression' || ref.type === 'Reference' || (ref.type === 'Lookup' && ref.kind === 'parent'))) {
+      /* A string holds plain text as it is and splices an expression as `$( … )`, SCSS `#{&}` and `#{ns.$name}` included. */
+      if (where === 'string' && (plain || ref.type === 'Expression' || ref.type === 'Reference' || (ref.type === 'Lookup' && ref.kind === 'parent'))) {
         out += ref.type === 'Expression'
           ? this.expression(ref, At.Value)
-          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : '$(&)';
+          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : plain ? this.node(ref, At.Value, '') : '$(&)';
         continue;
       }
       if (ref.type !== 'Lookup' || ref.kind !== 'var' || typeof ref.name !== 'string') {
