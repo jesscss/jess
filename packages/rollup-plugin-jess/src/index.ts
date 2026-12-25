@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { ConfigOptions } from 'jess';
-import type { Plugin } from 'rollup';
+import type { Plugin, PluginContext } from 'rollup';
 import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
 import { pageCode } from './page-code.js';
 import { PageScripts } from './page-scripts.js';
@@ -54,6 +54,13 @@ const INLINE = '?inline';
  */
 const ALONE = 'jessAlone';
 
+/** The answer, from the keys `load` gave each stylesheet's module; `null` leaves any other property to its reader. */
+function answerAlone(this: PluginContext, property: string | null, { moduleId }: { readonly moduleId: string }): string | null {
+  const keysOf = (id: string): readonly string[] => this.getModuleInfo(id)?.meta[ALONE] ?? [];
+  const keys = keysOf(moduleId);
+  return property === ALONE ? String(![...this.getModuleIds()].some(id => id !== moduleId && keysOf(id).some(key => keys.includes(key)))) : null;
+}
+
 /**
  * `rollup-plugin-jess`: compiles `.jess` and `.less` imports with the `jess`
  * compiler. The module's default export is the CSS; the CSS is also emitted as
@@ -70,9 +77,6 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
 
   /** Each stylesheet's module under Vite as last served, without its CSS. */
   const served = new Map<string, string>();
-
-  /** By module, the variables' keys of each stylesheet that exposes one. */
-  const exposed = new Map<string, readonly string[]>();
   const moduleOf = (file: string, result: RenderResult): string => moduleCode(withoutMapComment(result), result.runtime, styles.viteRoot === undefined ? undefined : cssId(file), options.colorNames === true);
 
   return {
@@ -133,16 +137,10 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         styles.serveCss(file);
         served.set(file, moduleOf(file, { ...result, css: '' }));
       }
-      exposed.set(id, Object.keys(result.runtime?.keys ?? {}));
-      return { code: moduleOf(file, result), map: { mappings: '' } };
+      return { code: moduleOf(file, result), map: { mappings: '' }, meta: { [ALONE]: Object.keys(result.runtime?.keys ?? {}) } };
     },
 
-    resolveImportMeta(property, { moduleId }) {
-      const keys = exposed.get(moduleId);
-      return property !== ALONE || keys === undefined
-        ? null
-        : String(![...this.getModuleIds()].some(id => id !== moduleId && exposed.get(id)?.some(key => keys.includes(key)) === true));
-    },
+    resolveImportMeta: answerAlone,
 
     transform(code, id) {
       return vue.transform(this, code, id);

@@ -43,6 +43,7 @@ export interface RuntimeSpec extends ExposedSpec {
   /** What the page holds of each variable read beside one that is given: {@link heldOn}, where a value is computed from several. */
   readonly held?: (spec: RuntimeSpec, reads: readonly string[], given: ExportValues, target: StyleTarget) => Texts;
 }
+
 /**
  * A reader of a value's text, the generated module's pick: {@link readHex} when
  * every variable is a hex colour and nothing else is read, {@link readNamed}

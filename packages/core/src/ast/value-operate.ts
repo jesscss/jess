@@ -16,7 +16,6 @@ import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
 import { isMathFunctionName } from './math-functions.js';
-import type { Operation } from './nodes.js';
 import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
@@ -407,8 +406,8 @@ export const writtenCalcInner = (v: Value): string | null =>
  * no unit facts, so the consuming boundary asks this map instead; it is what
  * keeps the additive rung of the §4.7 ladder from being silent
  * ({@link isUnexpressible}), and the chain's start lets the boundary report one
- * kept operation once however many values it reaches. Identity-keyed like
- * `unitOwners` in serialize.ts; the value object travels unchanged to the
+ * kept operation once however many values it reaches. Identity-keyed: the
+ * value object travels unchanged to the
  * boundary.
  */
 export const preservedUnitClashes = new WeakMap<Value, Value>();
@@ -565,24 +564,18 @@ export function keepAsWritten<T extends Value>(v: T): T {
   return v;
 }
 
-/** The operation each value of a unit CSS cannot express came from, by the value (serialize.ts `rememberUnitOwner`). */
-export const unitOwners = new WeakMap<Value, Operation>();
-
 /** `v` as an object of its own, with what is kept beside it. */
 export function copyValue(v: ValueGroup): ValueGroup {
   if (isValueGroupArray(v)) {
     return copyValueLayout(v, [...v]);
   }
   const copy = copyValueLayout(v, copyNode(v));
-  const written = keptAsWritten.get(v), clash = preservedUnitClashes.get(v), owner = unitOwners.get(v);
+  const written = keptAsWritten.get(v), clash = preservedUnitClashes.get(v);
   if (written !== undefined) {
     keptAsWritten.set(copy, written);
   }
   if (clash !== undefined) {
     preservedUnitClashes.set(copy, clash);
-  }
-  if (owner !== undefined) {
-    unitOwners.set(copy, owner);
   }
   return copy;
 }

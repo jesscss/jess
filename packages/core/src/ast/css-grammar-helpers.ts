@@ -993,13 +993,11 @@ export function queryComparisonOperators(children: readonly unknown[]): string[]
  * name, a string, after the comparison, so an `Interpolation` head followed
  * by one is the bound, not the name.
  */
-function isInterpolatedName(head: ValueNode, children: readonly unknown[]): boolean {
-  const next = children[1];
-  return head.type === 'Interpolation'
-    && isTerminalText(next)
-    && (tokenText(next) === ':' || queryComparisonOperators([next]).length === 1)
-    && typeof children[2] !== 'string';
-}
+const isInterpolatedName = (head: ValueNode, [, next, name]: readonly unknown[]): boolean =>
+  head.type === 'Interpolation'
+  && isTerminalText(next)
+  && (tokenText(next) === ':' || queryComparisonOperators([next]).length === 1)
+  && typeof name !== 'string';
 
 export function chainedQueryComparison(left: ValueNode, children: readonly unknown[]): ValueNode {
   const operators = queryComparisonOperators(children);

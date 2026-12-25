@@ -220,7 +220,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** A render's exposed variables, none until an `@expose` activates ({@link declareExpose}). */
 export function exposedState<F>(asWritten: ReadonlySet<string> = NONE): ExposedState<F> {
-  return { asWritten, made: new Map(), forms: new Set(), descriptorsOf: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), bindings: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
+  return { asWritten, made: new Map(), unitOwners: new Map(), forms: new Set(), descriptorsOf: undefined, runtime: undefined, bound: new Map(), keys: new Map(), declared: [], pending: [], pendingNames: new Set(), owners: new Map(), homes: new Map(), bindings: new Map(), assigned: new Map(), assignedIn: new Map(), last: new Map(), within: new Map() };
 }
 
 /**

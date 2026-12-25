@@ -465,7 +465,10 @@ function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how }: M
 
 /** Whether a URL option changes an address, a relative one say, which a page cannot know of the one it is given. */
 const rewrites = (e: ExposedLane<unknown>): boolean =>
-  ['a', './a'].some(address => [true, false].some(quoted => (e.s.context?.transformUrl(address, quoted) ?? address) !== address));
+  rewritesOne(e, 'a', true) || rewritesOne(e, 'a', false) || rewritesOne(e, './a', true) || rewritesOne(e, './a', false);
+
+const rewritesOne = ({ s: { context } }: ExposedLane<unknown>, address: string, quoted: boolean): boolean =>
+  (context?.transformUrl(address, quoted) ?? address) !== address;
 
 /** The first exposed variable a recipe reads. */
 const firstOf = (e: ExposedLane<unknown>, v: EvalValue): string => readsIn(e.s.exports, v, true)[0]?.name ?? '';

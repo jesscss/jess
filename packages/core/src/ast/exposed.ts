@@ -14,7 +14,7 @@ import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { calcOperand } from './math-operand.js';
-import type { ValueSlot } from './nodes.js';
+import type { Operation, ValueSlot } from './nodes.js';
 import { emitValue, isValueGroupArray, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { copyValueLayout } from './provenance.js';
 import { isBrowserColor } from './value-dispatch.js';
@@ -100,6 +100,9 @@ type Rewrite = (part: ValueGroup) => ValueGroup;
 export interface ExposedState<F> extends ExposedDeclarations<F> {
   /** By value, how it was made, for each that depends on an exposed variable. */
   readonly made: Map<object, Made>;
+
+  /** The operation each value of a unit CSS cannot express came from (serialize.ts `rememberUnitOwner`), kept here for {@link keep}'s copy. */
+  readonly unitOwners: Map<object, Operation>;
 
   /** The `var()`s and forms {@link css} wrote, which math reads as what the compile knows. */
   readonly forms: Set<object>;
@@ -192,6 +195,10 @@ const isMember = (x: ExposedState<unknown>, parts: readonly EvalValue[], value: 
 function keep(x: ExposedState<unknown>, value: EvalValue, made: Omit<Made, 'css' | 'page' | 'recorded'>): ValueGroup {
   const own = typeof value === 'string' ? grouped(value) : copyValue(value);
   x.made.set(own, { ...made, css: undefined, page: undefined, recorded: false });
+  const owner = x.unitOwners.get(typeof value === 'string' ? own : value);
+  if (owner !== undefined) {
+    x.unitOwners.set(own, owner);
+  }
   return own;
 }
 
@@ -411,7 +418,7 @@ function isClamped(e: ExposedLane<unknown>, v: ValueGroup, held = false): boolea
   const { how, parts, page } = made;
   return isMath(how)
     ? held || page !== undefined
-    : (isRead(how) || isChoice(how) || made.same) && parts.slice(isChoice(how) ? how.slots.length : 0).some(part => typeof part === 'object' && isClamped(e, part, held || !made.same));
+    : (isRead(how) || isChoice(how) || made.same) && parts.some((part, i) => typeof part === 'object' && !(isChoice(how) && i < how.slots.length) && isClamped(e, part, held || !made.same));
 }
 
 /**

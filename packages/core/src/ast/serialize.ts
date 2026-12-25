@@ -210,7 +210,7 @@ import {
   type List as EvalList
 } from './value-eval.js';
 import type { Fn, FnCtx, FnIo, FnOrigin } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
-import { defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
+import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
@@ -229,7 +229,7 @@ import { collectNestedProperty, isNestedPropertyValue } from './nested-property.
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { unitOwners, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -4903,7 +4903,7 @@ function replayedLayoutOf(node: object): readonly string[] | undefined {
  * answer the same question at the same boundary — `strict` throws, `loose` and
  * `preserve` warn — so they need the same location.
  */
-function rememberUnitOwner(value: Value, node: Operation): Value {
+function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation): Value {
   if (isUnexpressible(value)) {
     unitOwners.set(value, node);
   }
@@ -5005,7 +5005,7 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
     return;
   }
   warnedUnitValues.add(kept);
-  const site = unitOwners.get(value) ?? unitOwners.get(kept) ?? owner;
+  const { unitOwners } = e.s.exports, site = unitOwners.get(value) ?? unitOwners.get(kept) ?? owner;
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
@@ -5072,7 +5072,7 @@ function validateValueGroupUnits(
   try {
     validateFinalUnits(value, modes);
   } catch (error) {
-    throwUnitArithmetic(error, unitOwners.get(value) ?? owner, e);
+    throwUnitArithmetic(error, e.s.exports.unitOwners.get(value) ?? owner, e);
   }
 
   /*
@@ -6437,7 +6437,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
            */
           return checkedOperation(node.operator, values[0]!, values[1]!, ev, keeps || (node.operator === '/' && node.mathOutsideParens))
             ?? (e.channels !== undefined && !channelMath(node.operator, values[0]!, values[1]!) ? rejectChannelMath(node.operator) : undefined)
-            ?? rememberUnitOwner(operated(
+            ?? rememberUnitOwner(e.s.exports, operated(
               node,
               [spelledOperand(node.left, mathOperand(values[0]!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(values[1]!, node.operator, ev, e), frame, e)],
               ev,
@@ -9425,7 +9425,7 @@ function dispatchCall(
          * comments and line breaks a written-out call keeps (F11); nothing is
          * looked up unless the call is written out.
          */
-        const authored = ordered === vals ? given : vals.map(value => given[ordered.indexOf(value)]!);
+        const authored = ordered === vals ? given : asAuthored(vals, ordered, given);
         const result = ev.call(node.name, args, modes, null, e.s.io, reach !== 'imported' && given.length === 1 && mayBeFilter(node, given[0], e, selected, ev) ? cssFilterCall : selected, reach === 'ambient', named
           ? { args: authored === given ? args : (node.modern ? authored : makeList(authored, ',')), keywords }
           : undefined, keywords);
