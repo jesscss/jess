@@ -100,7 +100,7 @@ values you need instead.
 <AudienceGate include={['jess']}>
 
 A map is a `Collection`. Its `entries` is an array of objects with a `key` and a `value`, which
-are nodes. The keys are `Keyword` nodes.
+are nodes. A key written as a plain word is a `Keyword`.
 
 </AudienceGate>
 
@@ -182,12 +182,13 @@ changing it is an error.
 ## Math and comparisons
 
 `operate()` does math as a stylesheet does it, units included, and `compare()` compares two
-values:
+values. Both take nodes, numbers or text such as `'4px'`:
 
 ```js
 import { compare, operate } from '@jesscss/core';
 
 export const add = (a, b) => operate('+', a, b);               // 1in and 96px give 2in
+export const pad = a => operate('+', a, '4px');                // 1px gives 5px
 export const larger = (a, b) => (compare('>', a, b) ? a : b);
 ```
 

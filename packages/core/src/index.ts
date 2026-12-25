@@ -94,22 +94,18 @@ export type {
   ParamValue,
   FnRegistry
 } from './value.js';
+
+/* The constructors and the math a script uses, checked. */
+export { any, collection, color, compare, dimension, keyword, list, operate, quoted } from './script.js';
 export {
   emitValue,
   isValueGroup,
   isValueGroupArray,
-  dimension,
-  color,
   hslColor,
-  quoted,
-  keyword,
-  any,
   bool,
   NULL,
   NULL_LITERAL,
-  list,
   block,
-  collection,
   numOf,
   colorHsl,
   colorHslClamped,
@@ -132,9 +128,7 @@ export {
   hslToRgb,
   serializeValue,
   round,
-  compare,
   compareOrder,
-  operate,
   foldUnit,
   groupOf,
   unify,

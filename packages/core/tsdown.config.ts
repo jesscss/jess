@@ -2,7 +2,8 @@ import { defineConfig } from 'tsdown';
 
 /*
  * Public entries include the root, the cold-path diagnostic surface
- * (`./diagnostics`), the narrow value substrate (`./value`), the
+ * (`./diagnostics`), the narrow value substrate (`./value`), what a
+ * script takes from the root where a page runs it (`./script`), the
  * evaluator a CSS-form built-in runs on (`./form`), a function called with
  * named arguments (`./call-named`), the dependency-free AST-v2 construction
  * surface (`./ast`), and source-map generation (`./sourcemap`), which the root
@@ -14,6 +15,7 @@ export default defineConfig({
     index: './src/index.ts',
     diagnostics: './src/diagnostics.ts',
     value: './src/value.ts',
+    script: './src/script.ts',
     form: './src/form.ts',
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the published subpath
     'known-form': './src/known-form.ts',

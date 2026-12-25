@@ -16,6 +16,7 @@ import {
 import { DimensionValueNode } from './node-ctors.js';
 import { unify, unitMultisetKey } from './value-units.js';
 import { namedColor } from './color-names.js';
+import { coerceNumberWord } from './literal-tag.js';
 import type { UnitMode } from '../types/modes.js';
 
 /**
@@ -752,7 +753,14 @@ export function compare(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  return answer(op, grounded(op, compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL), left, right), left, right);
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, grounded(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b), a, b);
+}
+
+/** `v` compared with `other`: text from JSON or a script that spells a number is that number beside one. A type-equal comparison, `==`, never reads it so, nor is a list's item read. */
+function besideNumber(op: string, v: ValueGroup, other: ValueGroup): ValueGroup {
+  return op !== '==' && op !== SASS_EQUAL && !isValueGroupArray(v) && !isValueGroupArray(other) && v.type === 'Keyword' && other.type === 'Dimension' ? coerceNumberWord(v) : v;
 }
 
 /**
@@ -809,12 +817,9 @@ export function compareMatch(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  return answer(
-    op,
-    compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL),
-    left,
-    right
-  );
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b);
 }
 
 /** {@link compareNumber} for `==`, which declines a coercion ({@link sameType}). */

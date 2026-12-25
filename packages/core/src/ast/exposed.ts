@@ -15,6 +15,7 @@ import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { calcOperand } from './math-operand.js';
 import type { Operation, ValueSlot } from './nodes.js';
+import { coerceNumberWord } from './literal-tag.js';
 import { emitValue, isValueGroupArray, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { copyValueLayout } from './provenance.js';
 import { isBrowserColor } from './value-dispatch.js';
@@ -100,6 +101,9 @@ type Rewrite = (part: ValueGroup) => ValueGroup;
 export interface ExposedState<F> extends ExposedDeclarations<F> {
   /** By value, how it was made, for each that depends on an exposed variable. */
   readonly made: Map<object, Made>;
+
+  /** By list, the list as a page reads it ({@link asGiven}). */
+  readonly given: Map<object, ValueGroup>;
 
   /** The operation each value of a unit CSS cannot express came from (serialize.ts `rememberUnitOwner`), kept here for {@link keep}'s copy. */
   readonly unitOwners: Map<object, Operation>;
@@ -202,6 +206,24 @@ function keep(x: ExposedState<unknown>, value: EvalValue, made: Omit<Made, 'css'
   return own;
 }
 
+/** An exposed variable's value as a page reads one it is given: text from JSON or a script that is a number is that number, in a list too, which is read once. */
+function asGiven(x: ExposedState<unknown>, v: ValueGroup): ValueGroup {
+  if (x.made.has(v)) {
+    return v;
+  }
+  if (!isValueGroupArray(v) && v.type !== 'List') {
+    return coerceNumberWord(v);
+  }
+  let given = x.given.get(v);
+  if (given === undefined) {
+    const items = itemsOf(v);
+    const read = items.map(item => asGiven(x, item));
+    given = read.every((item, index) => item === items[index]) ? v : copyValueLayout(v, isValueGroupArray(v) ? read : makeList(read, v.sep));
+    x.given.set(v, given);
+  }
+  return given;
+}
+
 /**
  * A variable's `value` as read by `node`: of exposed variable `name`, a value of
  * its own that is that read. Where a `var()` cannot stand, a value that depends
@@ -211,7 +233,8 @@ export function read<F, V extends EvalValue>(e: ExposedLane<F>, name: string | u
   const { checks, s: { exports: x } } = e;
   return x.runtime === undefined
     ? value
-    : mapMaybe(value, (known): V | ValueGroup => {
+    : mapMaybe(value, (given): V | ValueGroup => {
+        const known = name === undefined || typeof given === 'string' ? given : asGiven(x, given);
         const own = name === undefined ? known : keep(x, known, { how: { name, symbol: `${sigil}${name}` }, parts: [known], again: undefined, node, called: name, pending: false, same: false });
         if (checks === undefined && depends(x, own)) {
           refuse(e, own, OUTSIDE_VALUE);

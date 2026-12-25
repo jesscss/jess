@@ -1,4 +1,8 @@
-/** The reducer of `.jess`'s `@-expose` (ledger A20), imported so the grammar's reducer carries it. */
+/**
+ * The reduction of `.jess`'s `@-expose` statement (ledger A20). Like
+ * `grammar-helpers.ts`, an importable module, so the grammar's reducer carries
+ * it by import.
+ */
 import type { FieldMap, Span } from 'parseman';
 import { ExposeDeclarationError, MalformedExposeError, type ExposeSpelling } from '@jesscss/core/diagnostics';
 import { exposedName, variableExpose, withSourceSpan, type VariableDeclaration, type VariableExpose } from '@jesscss/core/ast';
@@ -6,7 +10,12 @@ import { isVarDeclaration, reportRecovered, requireFields, requireString } from 
 
 const JESS_EXPOSE: ExposeSpelling = { keyword: '@-expose', sigil: '$' };
 
-/** Its located names; a declaration (kept) or text after them is reported at the statement (P45). */
+/**
+ * `@-expose brand, gap;`: the names it publishes, each located. The declaration
+ * form (`@-expose $brand: red;`) keeps its declaration, so the rest of the
+ * document evaluates; it and any other shape are reported at the statement
+ * (P45).
+ */
 export function exposeFrom(fields: FieldMap | undefined, span: Span, state: unknown): VariableExpose | VariableDeclaration {
   const declaration: unknown = fields?.declaration && requireFields(fields, 'declaration')[0]?.value;
   if (isVarDeclaration(declaration)) {
