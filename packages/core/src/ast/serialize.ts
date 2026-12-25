@@ -9260,7 +9260,7 @@ function evalCall(
   const lname = node.name.toLowerCase();
 
   /*
-   * CSS-shaped color constructors are optional CSS value calls in a bare value
+   * `var()` and the CSS-shaped color constructors are optional CSS value calls in a bare value
    * slot: written as any CSS function is, its arguments evaluated and its
    * numbers as spelled, until a typed consumer (operation/function argument)
    * explicitly demands a value. An installed native Less function would
@@ -9268,7 +9268,7 @@ function evalCall(
    * those overloads, and malformed forms must reach the call-level
    * functionMode policy instead of leaking authored invalid output.
    */
-  if (!demanded && isCssColorCall(node) && isLessDocument(e)) {
+  if (!demanded && (lname === 'var' || isCssColorCall(node)) && isLessDocument(e)) {
     return dispatchCall(node, frame, deriveLane(e, 'spelled'), e.ev, undefined, 'local');
   }
   const ev = e.ev;
