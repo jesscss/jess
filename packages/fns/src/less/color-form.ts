@@ -101,6 +101,27 @@ export function declineSlots(items: readonly ValueGroup[], slot: (value: ValueGr
   throw new FunctionDeclined(written, written.some((value, index) => value !== items[index]));
 }
 
+/**
+ * The channels and alpha of a color written with spaces, the call's one argument:
+ * `rgb(1 2 3 / 50%)`. Undefined for any other call. What only the browser can read
+ * there (`from red r g b`, `none`, `var(--c)`) makes the call CSS as written.
+ */
+export function spacedSlots(items: readonly ValueGroup[]): readonly ValueGroup[] | undefined {
+  const only = items[0];
+  if (items.length !== 1 || only === undefined || !(isValueGroupArray(only) || only.type === 'List' || isDeferredSlot(only))) {
+    return undefined;
+  }
+
+  /* `1 2 3 / 50%` is `1`, `2` and the pair `3 / 50%`. */
+  const slots = isValueGroupArray(only)
+    ? only.flatMap(part => !isValueGroupArray(part) && part.type === 'List' && part.sep === '/' ? part.value : [part])
+    : [];
+  if (!isValueGroupArray(only) || only.length !== 3 || slots.length > 4 || !slots.every(isDimension)) {
+    throw new FunctionDeclined(items);
+  }
+  return slots;
+}
+
 /** A value on 0–1: a percentage of 1, or a number as written. */
 export const fractionOf = (value: Dimension): number =>
   value.unit === '%' ? percentToFraction(value.number) : value.number;

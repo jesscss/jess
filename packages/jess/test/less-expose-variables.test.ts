@@ -63,6 +63,27 @@ describe('Less @expose variables (A4)', () => {
   });
 
   it.each([
+    ['@less.rgb(1 2 3)', 'rgb(1 2 3)'],
+    ['@less.rgba(10% 20% 30% / 50%)', 'rgb(10% 20% 30% / 50%)'],
+    ['@less.rgb(@c)', 'rgb(1 2 3)'],
+    ['@less.rgb((1 + 1) 2 3)', 'rgb(2 2 3)'],
+    ['@less.hsl(120 50% 50%)', 'hsl(120deg 50% 50%)'],
+    ['@less.hsla(.5turn 50 50 / .5)', 'hsl(0.5turn 50% 50% / 0.5)'],
+    ['@less.rgb(from red r g b)', 'rgb(from red r g b)'],
+    ['@less.hsl(none 50% 50%)', 'hsl(none 50% 50%)'],
+    ['@less.rgb(var(--c))', 'rgb(var(--c))'],
+    ['@less.hsl(120 var(--s) 50%)', 'hsl(120 var(--s) 50%)'],
+    ['@less.lightness(@less.hsl(120 50 30))', '30%'],
+    ['@less.darken(@less.rgb(100 0 0), 10%)', 'rgb(49, 0, 0)']
+  ])('takes a color written with spaces: %s', async (call, printed) => {
+    await expect(render(`@use "#less";\n@c: 1 2 3;\n.x { v: ${call}; }`)).resolves.toContain(`v: ${printed};`);
+  });
+
+  it.each(['@less.rgb(5)', '@less.rgb(foo)', '@less.hsl(red)'])('refuses what is no color: %s', async (call) => {
+    await expect(render(`@use "#less";\n.x { v: ${call}; }`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+  });
+
+  it.each([
     ['@less.rgb(var(--r), 10%, 0)', 'rgb(var(--r), 25.5, 0)'],
     ['@less.rgb(10%, 0, var(--b))', 'rgb(25.5, 0, var(--b))'],
     ['@less.rgb(var(--r), 10%, 0%)', 'rgb(var(--r), 10%, 0%)'],
