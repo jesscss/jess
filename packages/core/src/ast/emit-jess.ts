@@ -249,8 +249,7 @@ class JessPrinter {
   body(rules: readonly Statement[], where: Body, indent: string, start: number, end: number): string {
     let out = '';
     let cursor = start;
-    let prologue = where === 'root';
-    this.#prologue = prologue;
+    let prologue = this.#prologue = where === 'root';
     const prelude = where === 'root'
       ? preludeImports(rules, this.#preludeImport, rule => this.statement(rule, indent), error => this.record(error))
       : NO_PRELUDE;

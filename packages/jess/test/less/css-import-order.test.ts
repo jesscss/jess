@@ -19,6 +19,7 @@ beforeAll(() => {
   writeFileSync(join(dir, 'rule.less'), '.r { k: 1; }\n');
   writeFileSync(join(dir, 'fonts.less'), `.w { k: 1; }\n${FONT};\n${FONT} tv;\n`);
   writeFileSync(join(dir, 'layers.less'), '@layer one, two;\n@import "o.css" layer(one);\n');
+  writeFileSync(join(dir, 'media.less'), '@media print { .p { k: 1; } }\n@import "rule" tv;\n');
   writeFileSync(join(dir, 'late.less'), '@f: "fonts";\n@import "https://l.com/1";\n');
 });
 
@@ -51,9 +52,11 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     ['between imports', '@layer a; @import "x.css"; @layer b; @import "y.css";', '@layer a; @import "x.css"; @layer b; @import "y.css";'],
     ['in an imported sheet', '@import "layers"; @import "x.css";', '@layer one, two; @import "o.css" layer(one); @import "x.css";'],
     ['with rules before the import', '@layer a; @import "rule"; @import "x.css";', '@layer a; @import "x.css"; .r { k: 1; }'],
+    ['after a sheet that prints nothing', '@import (reference) "media"; @layer a; @import "x.css";', '@layer a; @import "x.css";'],
     ['with no import', '@layer a; .z { a: b; }', '@layer a; .z { a: b; }'],
     ['after a rule it stays there', '@layer a { .q { r: s; } } @layer b, a; @import "x.css";', '@import "x.css"; @layer a { .q { r: s; } } @layer b, a;'],
-    ['after inlined CSS it stays there', '@import (inline) "rule.less"; @layer b; @import "x.css";', '@import "x.css"; .r { k: 1; } @layer b;']
+    ['after inlined CSS it stays there', '@import (inline) "rule.less"; @layer b; @import "x.css";', '@import "x.css"; .r { k: 1; } @layer b;'],
+    ['after inlined CSS in a query', '@import (inline) "rule.less" tv; @layer b; @import "x.css";', '@import "x.css"; @media tv { .r { k: 1; } } @layer b;']
   ])('keeps @layer ahead of the imports it orders: %s', async (_what, source, expected) => {
     await expect(render(source)).resolves.toBe(expected);
   });

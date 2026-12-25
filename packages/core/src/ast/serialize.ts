@@ -14149,11 +14149,8 @@ function planImportedFacts(
         await visit(st.rules, scope, null, withinDocument, multipleImportDepth, plansExtend ? [...atRules, st] : atRules,
           ...wrapped === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
           boundary, hidden, placement, context);
-        const request = wrapped === null || cssPlan === null ? undefined : e.plannedImportDocuments?.get(wrapped);
-        if (request !== undefined && request.loaded === undefined) {
-          order.take(wrapped!, cssPlan);
-        } else {
-          order.printed();
+        if (wrapped !== null && cssPlan !== null) {
+          order.takeWrapped(wrapped, cssPlan, e.plannedImportDocuments?.get(wrapped));
         }
       }
     }

@@ -3,7 +3,7 @@
 import type { CssImport } from '../import-targets.js';
 import { isCharset, type AtRuleStatement } from './at-rule.js';
 import { cssImportKey } from './import-identity.js';
-import { importOptionWords, isStaticQuoted, type Quoted, type Statement, type Url } from './nodes.js';
+import { importOptionWords, isStaticQuoted, type Quoted, type Statement, type StyleImport, type Url } from './nodes.js';
 import { wrappedImport } from './provenance.js';
 
 /**
@@ -47,11 +47,6 @@ export class CssImportOrder {
   readonly #layers: AtRuleStatement[] = [];
   #leads = true;
 
-  /** Something that is not a CSS import prints here. */
-  printed(): void {
-    this.#leads = false;
-  }
-
   /** Reads the next statement of a sheet; `keys` holds the imports that sheet has had. */
   read(st: Statement, plan: CssImportPlan, keys: string[]): void {
     if (st.type === 'AtRuleStatement') {
@@ -68,10 +63,19 @@ export class CssImportOrder {
           this.#layers.push(st);
         }
       } else if (!isCharset(st)) {
-        this.printed();
+        this.#leads = false;
       }
     } else if (st.type === 'StyleImport' ? importOptionWords(st.options).some(word => word.toLowerCase() === 'inline') : !KEEPS_LEAD.has(st.type) && wrappedImport(st) === null) {
-      this.printed();
+      this.#leads = false;
+    }
+  }
+
+  /** An import the Less grammar wrapped in its query: one whose request loaded nothing stays a CSS import. */
+  takeWrapped(node: StyleImport, plan: CssImportPlan, request: { readonly loaded: unknown } | undefined): void {
+    if (request !== undefined && request.loaded === undefined) {
+      this.take(node, plan);
+    } else {
+      this.#leads = false;
     }
   }
 
