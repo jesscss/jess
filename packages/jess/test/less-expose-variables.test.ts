@@ -69,6 +69,7 @@ describe('Less @expose variables (A4)', () => {
     ['@less.rgb((1 + 1) 2 3)', 'rgb(2 2 3)'],
     ['@less.hsl(120 50% 50%)', 'hsl(120deg 50% 50%)'],
     ['@less.hsla(.5turn 50 50 / .5)', 'hsl(0.5turn 50% 50% / 0.5)'],
+    ['@less.hsl(120 150% 50%)', 'hsl(120 150% 50%)'],
     ['@less.rgb(from red r g b)', 'rgb(from red r g b)'],
     ['@less.hsl(none 50% 50%)', 'hsl(none 50% 50%)'],
     ['@less.rgb(var(--c))', 'rgb(var(--c))'],
