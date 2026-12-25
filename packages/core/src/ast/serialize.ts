@@ -15028,11 +15028,15 @@ const MAX_WHILE_ITERATIONS = 10_000;
 const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
 
 /**
- * Walk what an `if()`/`$if` or a `$while` writes through the caller's own emitter:
- * the arm an `if()` takes ({@link selectIfBody}), or each turn of a `$while`.
+ * Walk the arm an `if()`/`$if` takes ({@link selectIfBody}), or each turn of a
+ * `$while`, through the caller's own emitter.
  *
- * Drive a `$while`: re-evaluate the condition in the CONTAINING frame before
- * every iteration, and walk the body through the caller's own emitter.
+ * `flush` writes the caller's pending declarations. A Less `if()` does not need it:
+ * its arm's declarations join them, so a `+:` merges across it. A control block's are
+ * written apart, since a `$` variable is read when the group is written and the block
+ * may have changed it.
+ *
+ * A `$while` re-evaluates its condition in the CONTAINING frame before every iteration.
  *
  * The frame is the caller's on purpose — a control block is not a scope, so the
  * body's declarations publish into the containing frame, and that is precisely
@@ -15050,8 +15054,13 @@ function runBranches(
   node: If | While,
   frame: Frame,
   e: Emit,
-  emitBody: (rules: Statement[]) => MaybePromise<void>
+  emitBody: (rules: Statement[]) => MaybePromise<void>,
+  flush?: () => MaybePromise<void>
 ): MaybePromise<void> {
+  if (flush !== undefined && (node.type === 'While' || node._asCall === null)) {
+    const walk = emitBody;
+    emitBody = rules => mapMaybe(flush(), () => mapMaybe(walk(rules), flush));
+  }
   if (node.type === 'If') {
     const body = selectIfBody(node, frame, e);
     return body ? emitBody(body) : undefined;
@@ -17072,24 +17081,10 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           break;
         }
-        case 'If': {
-          /*
-           * The selected branch is part of this body: it writes where this body writes
-           * (nested, into a leaf buffer of its own: {@link splicePlacement}).
-           */
-          flushBuf();
-          const body = selectIfBody(node, frame, e);
-          if (body) {
-            const emitted = walkBody(body, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e);
-            if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
-            }
-          }
-          break;
-        }
+        case 'If':
         case 'While': {
-          flushBuf();
-          const emitted = runBranches(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e));
+          /* What it writes is part of this body: it writes where this body writes. */
+          const emitted = runBranches(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, inlineLeaves, bodyTrivia) : at, e), flushBuf);
           if (isThenable(emitted)) {
             return emitted.then(() => run(index + 1));
           }
@@ -22457,23 +22452,21 @@ function writeDirect(leaves: Leaf[], comments: readonly string[], e: Emit): void
 /**
  * Emit an at-rule body. Consecutive declarations/comments group as DIRECT block
  * children (no selector wrapper). A nested ruleset / at-rule descends one level.
- * The body's comments are replayed by this walk when it owns the body (`owner`,
- * whose at-rule `outer` places), or by the replay of the body it is inlined into
- * (`outer`'s own).
+ * `owner` is the at-rule, which `outer` places.
  */
 function emitAtRuleBody(
   statements: Statement[],
   frame: Frame,
   outer: Placement,
   e: Emit,
-  owner?: AtRuleBlock
+  owner: AtRuleBlock
 ): MaybePromise<void> {
   const group: Leaf[] = [];
-  const bodyTrivia = owner === undefined ? outer.bodyTrivia : bodyTriviaReplay(owner, e);
+  const bodyTrivia = bodyTriviaReplay(owner, e);
   const flushDirect = (): void => writeDirect(group, takePendingLeafBlockComments(e, group), e);
   const at = makePlacement(null, group, flushDirect, frame, outer.ownUnread);
   at.bodyTrivia = bodyTrivia;
-  at.important = outer.important && (owner === undefined || takesImportant(owner.name));
+  at.important = outer.important && takesImportant(owner.name);
 
   /** Emit one nested child one level in. */
   const nested = (run: () => MaybePromise<void>): MaybePromise<void> => {
@@ -22526,8 +22519,7 @@ function emitAtRuleBody(
           : expandNestedReferenceAncestorFor(node, frame, at, e);
       case 'If':
       case 'While':
-        flushDirect(); // the branch writes a group of its own, after the declarations before it
-        return runBranches(node, frame, e, rules => emitAtRuleBody(rules, frame, at, e));
+        return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
 
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
@@ -22547,25 +22539,22 @@ function emitAtRuleBody(
    * Source order is load-bearing: statement k+1 never starts before k finishes,
    * and the walk stays fully synchronous until a statement actually suspends.
    */
-  const run = (index: number): MaybePromise<void> => {
-    for (; index < statements.length; index++) {
-      const node = statements[index]!;
+  const walk = (list: Statement[], index: number): MaybePromise<void> => {
+    for (; index < list.length; index++) {
+      const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
       const stepped = one(node);
       if (isThenable(stepped)) {
         const at = index;
-        return stepped.then(() => run(at + 1));
+        return stepped.then(() => walk(list, at + 1));
       }
     }
-    if (owner !== undefined) {
-      queueBodyTriviaTail(bodyTrivia, group, null, e);
-    }
-    flushDirect();
-    if (owner !== undefined) {
-      e.emittedBlockTrivia.closeCopy(bodyTrivia);
-    }
   };
-  return run(0);
+  return mapMaybe(walk(statements, 0), () => {
+    queueBodyTriviaTail(bodyTrivia, group, null, e);
+    flushDirect();
+    e.emittedBlockTrivia.closeCopy(bodyTrivia);
+  });
 }
 
 /** [import:reference] The statements that write a rule's own declarations, or place what they hold, in an at-rule of it: skipped where {@link writesOwn} is false. */
@@ -22749,8 +22738,8 @@ function emitBubbleBody(
           ? atDepth(e, 1, () => expandFor(node, frame, at, e))
           : expandNestedReferenceAncestorFor(node, frame, at, e);
       case 'If':
-      case 'While': // as in emitAtRuleBody
-        return mapMaybe(flushDirect(), () => runBranches(node, frame, e, rules => emitBubbleBody(rules, frame, at, e)));
+      case 'While':
+        return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
         markSilentStatementBlockCommentTrivia(node, e);
@@ -22767,18 +22756,20 @@ function emitBubbleBody(
    * particular, an async import resumes this exact group/body placement rather
    * than closing over a per-statement callback or re-walking a sliced tail.
    */
-  const run = (start: number): MaybePromise<void> => {
-    for (let index = start; index < statements.length; index++) {
-      const node = statements[index]!;
+  const walk = (list: Statement[], start: number): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
       if (!own && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
       if (isThenable(stepped)) {
-        return stepped.then(() => run(index + 1));
+        return stepped.then(() => walk(list, index + 1));
       }
     }
+  };
+  return mapMaybe(walk(statements, 0), () => {
     if (owner !== undefined) {
       closeBodyTrivia(bodyTrivia, group, null, e);
     }
@@ -22787,8 +22778,7 @@ function emitBubbleBody(
       : mapMaybe(mapMaybe(flushDirect(), () => runTrailing(staged, 0, e.s)), () => {
           frame.propertyTimeline = reads.propertyTimeline;
         });
-  };
-  return run(0);
+  });
 }
 
 /* ------------------------------------------------------ [nested/R0] emit */
