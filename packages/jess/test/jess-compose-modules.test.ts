@@ -59,6 +59,14 @@ describe('.jess @-compose namespace members', () => {
     }
   });
 
+  /* The sheet's CSS is written once; a loop's next turn and a mixin called again still read its names. */
+  it('gives the names of an @-import to each scope that repeats it', async () => {
+    const module = '$c: red;\n.m() { q: 1; }\n.t { c: $c; }\n';
+    await expect(render('$c: blue;\n$for ($v of 1, 2) { @-import "./m.jess"; .f-${v} { b: $c; $ > .m(); } }\n', module))
+      .resolves.toBe('.t {\n  c: red;\n}\n.f-1 {\n  b: red;\n  q: 1;\n}\n.f-2 {\n  b: red;\n  q: 1;\n}\n');
+    await expect(render('.k() { @-import "./m.jess"; b: $c; }\n.y { $ > .k(); }\n.y { $ > .k(); $ > .k(); }\n', module)).resolves.toContain('b: red;');
+  });
+
   it('a $for over a namespace iterates each member once, as the activation binds it', async () => {
     await expect(render(`@-compose "./m.jess" with { $a: 9; }\n${LOOP}`, MODULE)).resolves.toBe(
       '.k-a {\n  v: 9;\n}\n.k-b {\n  v: 3;\n}\n.k-c {\n  v: 5;\n}\n'

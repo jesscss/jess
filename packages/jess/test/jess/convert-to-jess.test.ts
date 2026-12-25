@@ -57,11 +57,12 @@ describe('Compiler.convertToJess', () => {
   it('writes an import in a block, or with a media query, as an @-import in the block', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
     fs.writeFileSync(path.join(dir, 'lib.less'), '@c: red;\n.lib { a: @c; }\n');
+    fs.writeFileSync(path.join(dir, 'print.less'), '.lib { a: b; }\n');
     const nested = '  @-import "./lib.jess";\n';
     const compiler = new Compiler();
     try {
       for (const [less, jess] of [
-        ['@import "lib" screen;', `@media screen {\n${nested}}\n`],
+        ['@import "print" screen;', '@media screen {\n  @-import "./print.jess";\n}\n'],
         ['@media print { @import "lib"; }', `@media print {\n${nested}}\n`],
         ['@supports (display: grid) { @import "lib"; }', `@supports (display: grid) {\n${nested}}\n`],
         ['@layer base { @import "lib"; }', `@layer base {\n${nested}}\n`],
@@ -79,6 +80,15 @@ describe('Compiler.convertToJess', () => {
         const css = await compiler.render(path.join(dir, 'a.jess'));
         expect(css, less).toContain('.lib');
         expect(css, less).toBe(await compiler.render(path.join(dir, 'a.less')));
+      }
+
+      /* Less gives `@c` to the importing file, which a `.jess` block would not (ledger N13). */
+      fs.writeFileSync(path.join(dir, 'names.less'), '@import "lib";\n');
+      for (const sheet of ['lib', 'names']) {
+        fs.writeFileSync(path.join(dir, 'a.less'), `@import "${sheet}" screen;\n.a { b: @c; }\n`);
+        const { files } = await compiler.convertToJess(path.join(dir, 'a.less'), undefined, { overwrite: true });
+        expect(files.find(file => file.source.endsWith('a.less')), sheet)
+          .toMatchObject({ gaps: [{ nodeType: 'StyleImport', reason: expect.stringContaining('declares variables or mixins') }] });
       }
     } finally {
       compiler.dispose();

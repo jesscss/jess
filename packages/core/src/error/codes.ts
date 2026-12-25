@@ -378,8 +378,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'compose/not-top-level',
     {
       summary: '${keyword} is only allowed at the top level of a stylesheet',
-      reason: 'It is written inside a ruleset, at-rule, mixin, guard or loop body; a module is composed by the stylesheet, at its top level.',
-      fix: 'Move it to the top level of the stylesheet, or use ${importKeyword} to bring the sheet into this block.'
+      reason: 'It is written inside a ruleset, at-rule, mixin, guard or loop body, or in a file imported into one; a module is composed by the stylesheet, at its top level.',
+      fix: 'Move it to the top level of the stylesheet, or use ${importKeyword} to bring the sheet into this block. If its file is imported into a block, import that file at the top level.'
     }
   ],
   [

@@ -36,7 +36,8 @@ export {
   withFunctionScope,
   withGeneralEnclosedSource,
   withGeneralEnclosedTemplate,
-  withValueLayout
+  withValueLayout,
+  wrappedImport
 } from './ast/provenance.js';
 export type { AstSourceSpan, FunctionScope, AstTriviaRange, ParserRootTriviaGap, ParserRootTriviaIndex, ParserTriviaEntriesView, ValueBoundaryTrivia, ValueLayout } from './ast/provenance.js';
 export {

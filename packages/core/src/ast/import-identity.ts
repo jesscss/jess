@@ -95,3 +95,16 @@ function structurallyEqualIgnoringSpans(a: unknown, b: unknown): boolean {
 export function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): boolean {
   return structurallyEqualIgnoringSpans(a.bindings, b.bindings);
 }
+
+/** Records that `frame` has the names of the sheet `key`; false when it, or a frame it reads through, had them. */
+export function holdsNames<F extends { readonly parent: F | null }>(sheets: Map<string, Set<F>>, key: string, frame: F): boolean {
+  const holders = sheets.get(key) ?? new Set();
+  sheets.set(key, holders);
+  for (let at: F | null = frame; at !== null; at = at.parent) {
+    if (holders.has(at)) {
+      return false;
+    }
+  }
+  holders.add(frame);
+  return true;
+}

@@ -221,7 +221,7 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
-import { sameModuleConfig } from './import-identity.js';
+import { holdsNames, sameModuleConfig } from './import-identity.js';
 import { CssImportOrder, cssImportTarget, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
@@ -237,7 +237,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, refuseComposeIn, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -11153,6 +11153,9 @@ interface Emit extends Lane {
    */
   prepublishedModuleImports: Map<Frame, Set<Statement>> | null;
 
+  /** The frames that have the names of each sheet the walk imported ({@link holdsNames}). */
+  sheetHolders: Map<string, Set<Frame>> | null;
+
   /**
    * [module config] Per module IDENTITY (`loaded.key`) `set` configuration, so a
    * later plain `@compose`/`@use` of the same module inherits it and a conflicting
@@ -11306,6 +11309,7 @@ function scratchEmit(e: Lane): Emit {
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
+    sheetHolders: null,
     moduleConfigs: null,
     multipleImportDepth: 0,
     referenceImportDepth: 0,
@@ -14332,6 +14336,7 @@ function createRenderSession(
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
+    sheetHolders: null,
     moduleConfigs: null,
     multipleImportDepth: 0,
     referenceImportDepth: 0,
@@ -15052,13 +15057,9 @@ function runBranches(
   }
   if (node.type === 'If') {
     const body = selectIfBody(node, frame, e);
-    if (!body) {
-      return undefined;
-    }
-    refuseComposeIn(body, e.s);
-    return emitBody(body);
+    return body ? emitBody(withoutCompose(body, e.s)) : undefined;
   }
-  refuseComposeIn(node.rules, e.s);
+  withoutCompose(node.rules, e.s);
 
   /*
    * The body's declarations are in this frame's index BEFORE the first
@@ -20863,6 +20864,39 @@ interface ImportSite {
 }
 
 /**
+ * An import that places no CSS, since its output context has the sheet
+ * ({@link importIsNoOp}), still gives `frame` the sheet's names, and those of the sheets
+ * it imports, when `frame` reads through none that has them: a second `.a { @import "t"; }`,
+ * a loop's next iteration, a mixin called again.
+ */
+function publishRepeatedSheet(
+  loaded: ImportDocumentTree,
+  frame: Frame,
+  site: SourceRank | null,
+  e: Emit,
+  importDocument: NonNullable<SerializeOptions['importDocument']>
+): MaybePromise<void> {
+  if (loaded.key === undefined || loaded.document === null || !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame)) {
+    return;
+  }
+  const { rules } = loaded.document;
+  return mapMaybe(publishImportedDocumentFacts(rules, frame, e, false, site), () =>
+    inDocument(e, loaded.withinDocument, () => serialForEach(rules, (rule, index) => {
+      if (rule.type === 'VariableDeclaration') {
+        activateVariableDeclaration(rule, frame, e, rules);
+      }
+      const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+      if (node === null || node.mode === 'compose') {
+        return;
+      }
+      const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
+      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested
+        ? undefined
+        : publishRepeatedSheet(nested, frame, importedFactRank(site, index), e, importDocument));
+    })));
+}
+
+/**
  * Emit a typed import. With a driver-supplied document capability, a loaded
  * canonical document executes at this exact source-order point in `frame`.
  * Core deliberately knows neither paths nor parser plugins; a declined request
@@ -20918,6 +20952,8 @@ function expandStyleImport(
          */
         const children = loaded.document?.rules ?? [];
         const isCompose = node.mode === 'compose';
+        const into = importingFrame(frame);
+        const published = e.prepublishedImportFacts?.has(node) === true || e.prepublishedModuleImports?.get(into)?.has(node) === true;
         let activation: ComposeActivation | undefined;
         let configured: MaybePromise<void> = undefined;
         if (isCompose) {
@@ -20967,17 +21003,18 @@ function expandStyleImport(
 
           /* A sheet composed as a module is not also folded in by `@import`. */
           const composed = emitOnceKey !== undefined ? e.loadedImports?.get(loaded.key) : undefined;
-          if ((composed !== undefined && composed !== null)
-            || importIsNoOp(e.importScopes ??= new Map(), e.importsExpanding ??= new Set(), importContextKey(importScopeOf(frame)), loaded.key, node, request.options, e.multipleImportDepth !== 0)) {
+          if (composed !== undefined && composed !== null) {
             return;
           }
+          if (importIsNoOp(e.importScopes ??= new Map(), e.importsExpanding ??= new Set(), importContextKey(importScopeOf(frame)), loaded.key, node, request.options, e.multipleImportDepth !== 0)) {
+            return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
+          }
+          holdsNames(e.sheetHolders ??= new Map(), loaded.key, into);
           if (emitOnceKey !== undefined && composed === undefined) {
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }
-        const into = importingFrame(frame);
-        const publishChildren = mapMaybe(configured, () => isCompose || e.prepublishedImportFacts?.has(node) === true
-          || e.prepublishedModuleImports?.get(into)?.has(node) === true
+        const publishChildren = mapMaybe(configured, () => isCompose || published
           ? undefined
           : publishImportedDocumentFacts(children, into, e, false, importSiteRank(into, node)));
 

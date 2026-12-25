@@ -53,7 +53,7 @@ import { WHITESPACE, runSeparator } from './emit-jess-run.js';
 import { MEMBER_CALL, moduleImportText, selectorParseCall, unquoteLiteral } from './emit-jess-module.js';
 import type { CssImport } from '../import-targets.js';
 import { NO_PRELUDE, preludeImports, styleImportText, type ImportSpeller } from './emit-jess-import.js';
-import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf, wrappedImport } from './provenance.js';
 import type { Trivia } from '../types/index.js';
 
 export interface EmitJessOptions {
@@ -65,9 +65,10 @@ export interface EmitJessOptions {
    * wrote), not the printer's. Called with the path as authored and the import;
    * `null` keeps it a CSS `@import` written as authored. Absent, a Less import's
    * bare path gains `./`. Throwing {@link NoJessSpelling} records a gap for the
-   * import.
+   * import. `conditioned` is set for one a Less condition (`@import "x" screen;`)
+   * puts in a block.
    */
-  readonly importPath?: (path: string, node: StyleImport) => string | null;
+  readonly importPath?: (path: string, node: StyleImport, conditioned: boolean) => string | null;
 
   /**
    * Where the render wrote a root CSS `@import`: `'first'` in the output
@@ -215,9 +216,12 @@ class JessPrinter {
   /** Whether the statement being printed is in the `Stylesheet` prologue, where a CSS `@import` may stand. */
   #prologue = false;
 
+  /** The import the at-rule block being printed was written for, by its Less condition ({@link wrappedImport}). */
+  #conditioned: StyleImport | null = null;
+
   /** What an import's spelling reads from this printer ({@link styleImportText}). */
   readonly #importSpeller: ImportSpeller = {
-    importPath: (path, node) => (this.#importPath === undefined ? undefined : this.#importPath(path, node)),
+    importPath: (path, node) => (this.#importPath === undefined ? undefined : this.#importPath(path, node, node === this.#conditioned)),
     prologue: () => this.#prologue,
     value: node => this.value(node, At.Value),
     binding: node => this.variableDeclaration(node, ''),
@@ -648,6 +652,7 @@ class JessPrinter {
     if (node.extendInstructions !== undefined) {
       gap('ExtendInstruction', 'a body-form extend in an at-rule block (ledger X19) has no `.jess` spelling yet');
     }
+    this.#conditioned = wrappedImport(node);
     const prelude = node.prelude === null ? '' : ` ${this.value(node.prelude, At.Prelude)}`;
     return `${node.name}${prelude} ${this.block(node.rules, 'at', node, indent)}`;
   }

@@ -451,14 +451,15 @@ export function composeNotTopLevel(node: StyleImport, s: NamespaceSession): Jess
 
 /**
  * A control block's body runs in its container's frame, so no frame tells a `@compose`
- * in it from one at the top level: the body is asked instead.
+ * in it from one at the top level: the body is asked instead, and returned.
  */
-export function refuseComposeIn(rules: readonly Statement[], s: NamespaceSession): void {
+export function withoutCompose(rules: Statement[], s: NamespaceSession): Statement[] {
   for (const rule of rules) {
     if (rule.type === 'StyleImport' && rule.mode === 'compose') {
       throw composeNotTopLevel(rule, s);
     }
   }
+  return rules;
 }
 
 /** A configuration (`with`, `set`) a composed module cannot take. */

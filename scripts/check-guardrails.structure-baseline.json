@@ -2,6 +2,9 @@
   "packages/core/src/ast/css-grammar-helpers.ts": {
     "statements": 735
   },
+  "packages/core/src/ast/emit-jess.ts": {
+    "statements": 531
+  },
   "packages/core/src/ast/emit-jess.ts#JessPrinter.node": {
     "statements": 49
   },
@@ -52,7 +55,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8617
+    "statements": 8634
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -227,7 +230,7 @@
     "params": 8
   },
   "packages/core/src/ast/serialize.ts#expandStyleImport": {
-    "statements": 85
+    "statements": 89
   },
   "packages/core/src/ast/serialize.ts#evalQueryPreludeParts": {
     "statements": 61
