@@ -332,8 +332,8 @@ class JessPrinter {
     switch (node.type) {
       case 'StyleImport':
       case 'ModuleImport':
-        if (where !== 'root') {
-          gap(node.type, 'an import inside a block: `.jess` imports are `Stylesheet`-level statements');
+        if (where !== 'root' && (node.type === 'ModuleImport' || node.mode !== 'import')) {
+          gap(node.type, 'a module import inside a block: `.jess` reads only `@-import` there');
         }
         return;
       case 'Declaration':

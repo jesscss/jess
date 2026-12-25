@@ -53,6 +53,38 @@ describe('Compiler.convertToJess', () => {
     }
   });
 
+  /* `@-import` may sit in a block, where a Less import's conditions put it; `@-compose` may not (owner 2026-12-25). */
+  it('writes an import in a block, or with a media query, as an @-import in the block', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 'lib.less'), '@c: red;\n.lib { a: @c; }\n');
+    const nested = '  @-import "./lib.jess";\n';
+    const compiler = new Compiler();
+    try {
+      for (const [less, jess] of [
+        ['@import "lib" screen;', `@media screen {\n${nested}}\n`],
+        ['@media print { @import "lib"; }', `@media print {\n${nested}}\n`],
+        ['@supports (display: grid) { @import "lib"; }', `@supports (display: grid) {\n${nested}}\n`],
+        ['@layer base { @import "lib"; }', `@layer base {\n${nested}}\n`],
+        ['.a { @import "lib"; b: @c; }', `.a {\n${nested}  b: $^c;\n}\n`],
+        ['.m() { @import "lib"; }\n.a { .m(); }', `.m() {\n${nested}}\n.a {\n  $ > .m();\n}\n`]
+      ] as const) {
+        fs.writeFileSync(path.join(dir, 'a.less'), less);
+        const { files, errors } = await compiler.convertToJess(path.join(dir, 'a.less'), undefined, { overwrite: true });
+        expect(errors, less).toEqual([]);
+        for (const file of files) {
+          expect('gaps' in file ? file.gaps : [], less).toEqual([]);
+          fs.writeFileSync(file.jessPath, 'jess' in file ? file.jess : '');
+        }
+        expect(fs.readFileSync(path.join(dir, 'a.jess'), 'utf8'), less).toBe(jess);
+        const css = await compiler.render(path.join(dir, 'a.jess'));
+        expect(css, less).toContain('.lib');
+        expect(css, less).toBe(await compiler.render(path.join(dir, 'a.less')));
+      }
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /* An import the render left a CSS `@import` is written as authored, `url()` and all, not as a `.jess` import. */
   it('writes an import that stays CSS as authored', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));

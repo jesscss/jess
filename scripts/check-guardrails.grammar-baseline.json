@@ -482,7 +482,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2034,
+      "line": 2026,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -492,7 +492,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2037,
+      "line": 2029,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -502,7 +502,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2111,
+      "line": 2103,
       "const": "interpolatedSimpleAhead",
       "construct": "peek(regex(/[.#]?[-_a-zA-Z0-9\\u0080-\\uffff]*\\$\\{/))",
       "resolved": "7dbce3bc9a30a129",
@@ -512,7 +512,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2242,
+      "line": 2234,
       "const": "NthChildArgument",
       "construct": "not(noTrivia(nthOf))",
       "resolved": "7088def9ac4b30e1",
@@ -523,7 +523,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2295,
+      "line": 2287,
       "const": "NthTypeArgument",
       "construct": "not(parser({ trivia: whitespace }, nthOf))",
       "resolved": "79a67b8c001c3fb4",
@@ -534,7 +534,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2622,
+      "line": 2614,
       "const": "SelectorCapture",
       "construct": "InvalidSelectorCaptureArgument",
       "resolved": "6e3da445df5252e2",
@@ -545,7 +545,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3408,
+      "line": 3400,
       "const": "InterpolatedValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -555,7 +555,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3929,
+      "line": 3921,
       "const": "DollarBraceValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -565,7 +565,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4336,
+      "line": 4328,
       "const": "containerName",
       "construct": "not(g.QueryFunctionOpen)",
       "resolved": "57ea0e5a73219aab",
@@ -576,7 +576,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4753,
+      "line": 4745,
       "const": "combinator",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -586,7 +586,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4764,
+      "line": 4756,
       "const": "SupportsCondition",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -596,7 +596,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5097,
+      "line": 5091,
       "const": "assignHead",
       "construct": "not(reservedVarHead)",
       "resolved": "0b31ec94f4afd027",
@@ -607,7 +607,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5188,
+      "line": 5182,
       "const": "interpolatedPropertyAhead",
       "construct": "peek(regex(/[^{};:]*\\$\\{/))",
       "resolved": "7e63569506d5836e",
@@ -617,7 +617,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 6009,
+      "line": 6003,
       "const": "IfGuard",
       "construct": "attempt(g.IfGuardCompare)",
       "resolved": "dea95e65c8e837f0",
@@ -1511,7 +1511,6 @@
       "Quoted",
       "LiteralQuoted",
       "StyleImportConfig",
-      "StyleImport",
       "ModuleSpecifier",
       "ModuleImport",
       "ExpressionQuoted",

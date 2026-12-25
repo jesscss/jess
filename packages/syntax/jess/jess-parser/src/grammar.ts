@@ -1804,6 +1804,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const styleImportDirective = keywords(['@-compose', '@-export', '@-import'], {
     boundary: IDENT_BOUNDARY
   });
+
+  /**
+   * `@-compose`, `@-export` and `@-import`. A block reads all three, so that a
+   * module directive in one is the evaluator's `compose/not-top-level`, at its
+   * name: only `@-import` belongs there (owner 2026-12-25).
+   */
   const StyleImport = node<StyleImport>(
     'StyleImport',
     dispatch(
@@ -1818,14 +1824,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           optionalSemicolon
         )
       ),
-      when(
-        '@-export',
-        routedQuotedStatement
-      ),
-      when(
-        '@-import',
-        routedQuotedStatement
-      )
+      otherwise(routedQuotedStatement)
     ),
     (children, _fields, span) => {
       const source = requireToken(children[0]).value;
@@ -1843,13 +1842,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           config
         }), span);
       }
-      if (source === '@-export') {
-        return withSourceSpan(styleImport('@-export', path, { mode: 'compose', forward: true }), span);
-      }
-      if (source === '@-import') {
-        return withSourceSpan(styleImport('@-import', path, { mode: 'import' }), span);
-      }
-      throw new TypeError('Jess grammar produced an unknown style import form.');
+      return withSourceSpan(styleImport(source, path, source === '@-export' ? { mode: 'compose', forward: true } : { mode: 'import' }), span);
     }
   );
 
@@ -4885,6 +4878,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.If,
     g.While,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.Keyframes,
     g.ExposeStatement,
@@ -4913,6 +4907,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.ReferenceCall,
     g.Apply,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.Keyframes,
     g.ExposeStatement,
@@ -6018,20 +6013,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     ifGuardGroup,
     children => requireGuardNode(children[1])
   );
+
+  /*
+   * Selected branches publish declarations and definitions into their
+   * containing frame in source order. Existing statement evaluators already
+   * execute calls, loops and imports here; placement-sensitive extends remain
+   * held until their model is available.
+   */
   const IfBody = node<Statement[]>(
     'IfBody',
-    sequence(
-      openBrace,
-
-      /*
-       * Selected branches publish declarations and definitions into their
-       * containing frame in source order. Existing statement evaluators already
-       * execute calls and loops here; imports and placement-sensitive extends
-       * remain held until their respective models are available.
-       */
-      many(nestedBodyStatement),
-      closeBrace
-    ),
+    nestedBody,
     children => collectBodyStatements(
       children,
       1
@@ -6218,6 +6209,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.Apply,
     g.Extend,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.ExposeStatement,
     g.UnknownAtRuleBlock,

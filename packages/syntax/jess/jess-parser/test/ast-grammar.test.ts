@@ -339,14 +339,12 @@ describe('Jess AST grammar facts', () => {
     expect(serialize(parse(source), { evaluator: buildEvaluator(makeLessRegistry()) }).css).toBe('');
   });
 
-  it('keeps imports held inside direct $if bodies', () => {
-    for (const source of [
-      '$if (true) { @-compose "./theme.jess"; }',
-      '$if (true) { @-use "sass:math"; }'
-    ]) {
-      const direct = run(jessGrammar.Stylesheet, source, { trivia: jessGrammar.whitespace });
-      expect(direct.ok && direct.unconsumedFrom === null, source).toBe(false);
-      expect(() => parse(source), source).toThrow(SyntaxError);
+  it('reads @-import and @-compose in a block, and @-use only at the top level', () => {
+    for (const block of ['$if (true)', '@media print', '@supports (a: b)', '@layer base', '.a', '.m()']) {
+      for (const name of ['@-import', '@-compose']) {
+        expect(parse(`${block} { ${name} "./theme.jess"; }`), block).toMatchObject({ type: 'Stylesheet' });
+      }
+      expect(() => parse(`${block} { @-use "sass:math"; }`), block).toThrow(SyntaxError);
     }
   });
 

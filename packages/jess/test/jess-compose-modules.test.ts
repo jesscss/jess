@@ -41,6 +41,24 @@ describe('.jess @-compose namespace members', () => {
       .resolves.toBe('.a {\n  box-shadow: 0 1px red;\n}\n');
   });
 
+  /* Owner 2026-12-25: "@-compose needs to be root level, but not @-import". */
+  it('takes @-import in a block, and refuses @-compose there', async () => {
+    const module = '$c: red;\n.t { c: $c; }\n';
+    for (const [open, close] of [
+      ['@media print {', '}'],
+      ['@supports (a: b) {', '}'],
+      ['@layer base {', '}'],
+      ['.a {', '}'],
+      ['$if (1 == 1) {', '}'],
+      ['$for ($v of 1, 2) {', '}'],
+      ['.m() {', '}\n.a { $ > .m(); }']
+    ] as const) {
+      await expect(render(`${open} @-import "./m.jess"; ${close}`, module), open).resolves.toContain('c: red;');
+      await expect(render(`${open} @-compose "./m.jess"; ${close}`, module), open)
+        .rejects.toMatchObject({ code: 'compose/not-top-level', message: '@-compose is only allowed at the top level of a stylesheet' });
+    }
+  });
+
   it('a $for over a namespace iterates each member once, as the activation binds it', async () => {
     await expect(render(`@-compose "./m.jess" with { $a: 9; }\n${LOOP}`, MODULE)).resolves.toBe(
       '.k-a {\n  v: 9;\n}\n.k-b {\n  v: 3;\n}\n.k-c {\n  v: 5;\n}\n'
