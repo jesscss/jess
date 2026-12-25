@@ -41,6 +41,7 @@ export class ScssPlugin extends AbstractPlugin {
   name = 'scss';
   supportedExtensions = ['.scss'];
   readonly valueEvaluator: ValueEvaluator = sassValueEvaluator;
+  readonly sassModuleMembers = true;
   readonly jessFunctions = jessFunctions;
   readonly #dialectDefaults: ScssDialectDefaults;
 
