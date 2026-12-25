@@ -82,6 +82,10 @@ const cases: ReadonlyArray<readonly [string, string, string, string?]> = [
   ['a merge across an if() in @font-face', '@font-face { src+: a; if((true), { src+: b; }); src+: c; }', '@font-face { src: a, b, c; }'],
   ['a $prop read before an if() reads the body\'s last value', '.a { @media print { p: 1; q: $p; if((true), { z: z; }); p: 2; } }', '.a { @media print { p: 1; q: 2; z: z; p: 2; } }', '@media print { .a { p: 1; q: 2; z: z; p: 2; } }'],
 
+  ['comments in a top-level if()', 'if((true), { /* 1 */ .a { c: d; } /* 2 */ .b { e: f; } /* 3 */ });', '/* 1 */ .a { c: d; } /* 2 */ .b { e: f; } /* 3 */'],
+  ['comments around a top-level if()', '.a { b: c; } /* 1 */ if((true), { /* 2 */ .d { e: f; } /* 3 */ }); /* 4 */ .g { h: i; } /* 5 */', '.a { b: c; } /* 1 */ /* 2 */ .d { e: f; } /* 3 */ /* 4 */ .g { h: i; } /* 5 */'],
+  ['comments in the else arm of a top-level if()', 'if((false), { .a { b: c; } }, { /* 1 */ @media print { .d { e: f; } } });', '/* 1 */ @media print { .d { e: f; } }'],
+
   /* An import in a body. */
   ['a library imported again after its use', '.a { @import (reference) "lib.less"; .b { .lib(); } @import (reference) "lib.less"; }', '.a { .b { .in { a: b; } } }', '.a .b .in { a: b; }'],
   ['an extender a mixin writes before an import in @media', '.m() { .x:extend(.base) { } } @media print { .m(); @import "base.less"; }', '@media print { .base, .x { color: red; } }'],

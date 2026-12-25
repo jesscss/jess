@@ -14710,6 +14710,16 @@ function emitDocumentStatements(
   };
   let pending: Promise<void> | undefined;
   const documentAt = makePlacement(null, MOOT_LEAVES, MOOT_FLUSH, frame); // where a root rule composes
+
+  /** The arm an `if()` takes, or a turn of a `$while`: statements of this document. */
+  const emitAll = (list: Statement[], start = 0): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const emitted = emit(list[index]!);
+      if (isThenable(emitted)) {
+        return emitted.then(() => emitAll(list, index + 1));
+      }
+    }
+  };
   const emit = (child: Statement): MaybePromise<void> => {
     switch (child.type) {
       case 'Ruleset':
@@ -14784,27 +14794,12 @@ function emitDocumentStatements(
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandFor(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
-      case 'If': {
+      case 'If':
+      case 'While':
         if (e.referenceImportDepth !== 0) {
           break;
         }
-        const body = selectIfBody(child, frame, e);
-        if (!body) {
-          break;
-        }
-        const group: Leaf[] = [];
-        const flush = (): MaybePromise<void> => flushDocumentGroup(group);
-        return mapMaybe(walkBody(body, frame, makePlacement(null, group, flush, frame), e), flush);
-      }
-      case 'While': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
-        const group: Leaf[] = [];
-        const flush = (): MaybePromise<void> => flushDocumentGroup(group);
-        const at = makePlacement(null, group, flush, frame);
-        return mapMaybe(runBranches(child, frame, e, rules => walkBody(rules, frame, at, e)), flush);
-      }
+        return runBranches(child, frame, e, emitAll);
       case 'Declaration':
       case 'Comment':
         if (e.referenceImportDepth === 0) {
@@ -16944,9 +16939,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       addLeaf(group, partition, leaf, e);
     };
   }
-  const run = (start: number): MaybePromise<void> => {
-    for (let index = start; index < statements.length; index++) {
-      const node = statements[index]!;
+
+  /* The arm an `if()` takes, and each turn of a `$while`, is walked as part of this body. */
+  const walk = (list: Statement[], start: number): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const node = list[index]!;
       if (node.type !== 'Declaration' && node.type !== 'Comment') {
         queueBodyTriviaBefore(bodyTrivia, node, nested ? buf : group, e);
         if (ownsItsComments(node, nested)) {
@@ -17000,7 +16997,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              */
             const emitted = placeStatement(node, () => expandRule(node, frame, at, e));
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17036,7 +17033,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             const passes = ruleGuardPasses(rule, frame, e);
             const emitted = mapMaybe(passes, emitSelf);
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17049,44 +17046,43 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           skipBodyTrivia(bodyTrivia, rule, e);
           const placed = placeStatement(rule, () => expandRule(rule, frame, at, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'MixinCall': {
           const expanded = expandCall(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'Apply': {
           const expanded = expandApply(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'Reference': {
           const expanded = expandReferenceCall(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'For': {
           const expanded = expandFor(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'If':
         case 'While': {
-          /* What it writes is part of this body: it writes where this body writes. */
-          const emitted = runBranches(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, inlineLeaves, bodyTrivia) : at, e), flushBuf);
+          const emitted = runBranches(node, frame, e, rules => walk(rules, 0), flushBuf);
           if (isThenable(emitted)) {
-            return emitted.then(() => run(index + 1));
+            return emitted.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17105,7 +17101,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             /* One in a reserved rule is part of that rule's block, which the fold keeps, empties or drops. */
             const emitted = placeStatement(node, () => endRevealContainer(e.reservedRules > 0 ? -1 : revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17148,7 +17144,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             atDepth(e, targetDepth - e.depth, () => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
           const placed = placeStatement(node, emitAt);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17189,7 +17185,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const placed = placeStatement(node, emitStatement);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17232,7 +17228,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             if (isThenable(imported)) {
               return imported.then(() => {
                 markAfterRootStatement(node);
-                return run(index + 1);
+                return walk(list, index + 1);
               });
             }
             markAfterRootStatement(node);
@@ -17292,7 +17288,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             const flushed = composed === null || hidden ? flush() : undefined;
             const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined }));
             if (isThenable(imported)) {
-              return imported.then(() => run(index + 1));
+              return imported.then(() => walk(list, index + 1));
             }
           } else if (partition !== null && composed !== null) {
             addLeaf(group, partition, evaluatedLeaf(node, frame), e);
@@ -17304,7 +17300,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              */
             const imported = mapMaybe(flush(), () => expandStyleImport(node, frame, e, e.importDocument));
             if (isThenable(imported)) {
-              return imported.then(() => run(index + 1));
+              return imported.then(() => walk(list, index + 1));
             }
           }
           break;
@@ -17312,14 +17308,14 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         case 'ModuleImport': {
           const placed = placeStatement(node, () => emitModuleImport(node, frame, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'UnknownAtRuleBlock': {
           const placed = placeStatement(node, () => emitUnknownAtRuleBlock(node, frame, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17332,7 +17328,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
-                return run(index + 1);
+                return walk(list, index + 1);
               });
             }
             markAfterRootStatement(node);
@@ -17340,7 +17336,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const placed = placeStatementCall(node, frame, e, placeLeaf);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17351,6 +17347,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           break;
       }
     }
+  };
+  return mapMaybe(walk(statements, 0), () => {
     if (nested) {
       if (ownsReplay) {
         queueBodyTriviaTail(bodyTrivia, buf, null, e);
@@ -17363,8 +17361,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         return mapMaybe(writeHeld(later, e), () => e.emittedBlockTrivia.closeCopy(bodyTrivia));
       }
     }
-  };
-  return run(0);
+  });
 }
 
 /**
