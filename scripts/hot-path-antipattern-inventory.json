@@ -5,9 +5,9 @@
     {
       "file": "packages/core/src/ast/compress.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "3f7af11d61f76fb3",
+      "fingerprint": "46c2f3e54a2a4a36",
       "ordinal": 0,
-      "snippet": "v.src.charCodeAt(0)"
+      "snippet": "v.raw.charCodeAt(0)"
     },
     {
       "file": "packages/core/src/ast/css-grammar-helpers.ts",

@@ -16,7 +16,7 @@ Jess, one at a time, using the canonical value-domain `defineFunction` pattern.
 All functions should follow this pattern:
 
 ```typescript
-import { defineFunction, makeDimension, type Color, type Dimension, type Fn } from '@jesscss/core';
+import { defineFunction, dimension, type Color, type Dimension, type Fn } from '@jesscss/core';
 
 const functionName: Fn = defineFunction(
   'function-name',
@@ -29,7 +29,7 @@ const functionName: Fn = defineFunction(
       // Implementation based on dart-sass source.
       // Functions receive semantic values: Color has rgb/alpha/format metadata,
       // Dimension has number/unit, and constructors produce canonical values.
-      return makeDimension(color.alpha * (amount?.number ?? 1));
+      return dimension(color.alpha * (amount?.number ?? 1));
     }
   }
 );
@@ -185,12 +185,12 @@ Example test structure:
 
 ```typescript
 import { describe, it, expect } from 'vitest';
-import { makeColorHsl, serializeValue, HSL } from '@jesscss/core';
+import { hslColor, serializeValue, HSL } from '@jesscss/core';
 import hue from '../src/sass/hue.js';
 
 describe('hue()', () => {
   it('should extract hue from HSL color', () => {
-    const color = makeColorHsl([180, 0.5, 0.5], 1, HSL);
+    const color = hslColor([180, 0.5, 0.5], 1, HSL);
     const result = hue(color);
     expect(serializeValue(result)).toBe('180deg');
   });

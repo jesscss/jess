@@ -554,7 +554,7 @@ function resolveEagerDefault(
 
 function valueBytes(v: CallValue): string {
   // After eager resolution every arg is a literal leaf carrying its bytes in `src`.
-  return 'type' in v && v.type !== 'MixinCall' && isLiteralNode(v) ? v.src : '';
+  return 'type' in v && v.type !== 'MixinCall' && isLiteralNode(v) ? v.raw : '';
 }
 
 export function isValueSlot(value: CallValue): value is ValueSlot {

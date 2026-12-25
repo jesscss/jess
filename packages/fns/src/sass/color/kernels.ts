@@ -14,7 +14,7 @@
  * HARD MODULE BOUNDARY: value domain only (no `../../tree`, no legacy node).
  */
 import type { Color, Dimension, ValueGroup, Value } from '@jesscss/core/value';
-import { HEX, HSL, RGB, colorHsl, colorRawRgb, colorRgbRounded, isValueGroupArray, makeColorHsl, makeColorRgb } from '@jesscss/core/value';
+import { HEX, HSL, RGB, colorHsl, colorRawRgb, colorRgbRounded, isValueGroupArray, hslColor, color } from '@jesscss/core/value';
 import { clamp01, percentOf } from '../../shared/color/kernels.js';
 
 export function requireColor(value: Value): Color {
@@ -62,7 +62,7 @@ export function percentAmount(value: Value, max = 100): number {
    * read as 10%, emitting a `function-units` deprecation rather than an error.
    */
   if (d.number < 0 || d.number > max) {
-    throw new RangeError(`$amount: Expected ${d.bytes} to be within 0% and ${max}%.`);
+    throw new RangeError(`$amount: Expected ${d.raw} to be within 0% and ${max}%.`);
   }
   return d.number / 100;
 }
@@ -76,7 +76,7 @@ export function percentAmount(value: Value, max = 100): number {
 export function weightAmount(value: Value): number {
   const d = requireDimension(value);
   if (d.number < 0 || d.number > 100) {
-    throw new RangeError(`$weight: Expected ${d.bytes} to be within 0% and 100%.`);
+    throw new RangeError(`$weight: Expected ${d.raw} to be within 0% and 100%.`);
   }
   return d.number / 100;
 }
@@ -90,13 +90,13 @@ export function weightAmount(value: Value): number {
 export function fractionAmount(value: Value): number {
   const d = requireDimension(value);
   if (d.unit !== '' || d.number < 0 || d.number > 1) {
-    throw new RangeError(`$amount: Expected ${d.bytes} to be within 0 and 1.`);
+    throw new RangeError(`$amount: Expected ${d.raw} to be within 0 and 1.`);
   }
   return d.number;
 }
 
 /**
- * Rebuild `color` at `newAlpha`, preserving the source format EXCEPT that a hex
+ * Rebuild `given` at `newAlpha`, preserving the source format EXCEPT that a hex
  * literal turning translucent becomes rgb — dart-sass: `transparentize(#ff0, .5)`
  * → `rgba(255, 255, 0, 0.5)` and `opacify(#ff000080, .1)` →
  * `rgba(255, 0, 0, 0.6019607843)` (so an 8-digit hex is NOT preserved the way
@@ -104,12 +104,12 @@ export function fractionAmount(value: Value): number {
  * → `hsla(120, 50%, 50%, 0.5)` keeps hsl. No 8-decimal rounding: the emit policy
  * (`formatNumber` + 1e-10 tolerance trim) owns numeric presentation.
  */
-export function withAlpha(color: Color, newAlpha: number): Color {
+export function withAlpha(given: Color, newAlpha: number): Color {
   const alpha = clamp01(newAlpha);
-  const format = color.format === HEX && alpha < 1 ? RGB : color.format;
-  return color.hsl
-    ? makeColorHsl(colorHsl(color), alpha, format)
-    : makeColorRgb(colorRawRgb(color), alpha, format);
+  const format = given.format === HEX && alpha < 1 ? RGB : given.format;
+  return given.hsl
+    ? hslColor(colorHsl(given), alpha, format)
+    : color(colorRawRgb(given), alpha, format);
 }
 
 /* ------------------------------------------------ constructor kernels */
@@ -154,7 +154,7 @@ export function requireValue(v: ValueGroup | undefined): Value {
 export function alphaOf(v: ValueGroup | undefined): number {
   const d = requireDimension(requireValue(v));
   if (d.unit !== '' && d.unit !== '%') {
-    throw new TypeError(`$alpha: Expected ${d.bytes} to have no units.`);
+    throw new TypeError(`$alpha: Expected ${d.raw} to have no units.`);
   }
   return clamp01(percentOf(d, 1));
 }
@@ -220,7 +220,7 @@ function requireArity(items: readonly unknown[], allowed: readonly number[], nam
  * The two-argument COLOUR form re-alphas rather than reformats: `rgb(#123, 1)` →
  * `#112233` keeps the hex, `rgb(#123, 0.5)` → `rgba(17, 34, 51, 0.5)` does not.
  */
-export function makeRgb(args: readonly (ValueGroup | undefined)[], modernSyntax: boolean): Color {
+export function rgbFrom(args: readonly (ValueGroup | undefined)[], modernSyntax: boolean): Color {
   const items = channelSlots(args);
   const first = items[0];
   if (isColor(first)) {
@@ -232,7 +232,7 @@ export function makeRgb(args: readonly (ValueGroup | undefined)[], modernSyntax:
     Math.max(0, Math.min(255, percentOf(requireDimension(requireValue(v)), 255)));
   const rgb: [number, number, number] = [channel(items[0]), channel(items[1]), channel(items[2])];
   const alpha = items[3] !== undefined ? alphaOf(items[3]) : 1;
-  return makeColorRgb(rgb, alpha, RGB, { modernSyntax });
+  return color(rgb, alpha, RGB, { modernSyntax });
 }
 
 /**
@@ -246,7 +246,7 @@ export function makeRgb(args: readonly (ValueGroup | undefined)[], modernSyntax:
  * Unlike `rgb`, there is NO colour + alpha form: `hsl(#123, 0.5)` is
  * `Missing argument $lightness`.
  */
-export function makeHsl(args: readonly (ValueGroup | undefined)[], modernSyntax: boolean): Color {
+export function hslFrom(args: readonly (ValueGroup | undefined)[], modernSyntax: boolean): Color {
   const items = channelSlots(args);
   requireArity(items, [3, 4], 'hsl');
   const h = normalizeHue(requireDimension(requireValue(items[0])));
@@ -258,7 +258,7 @@ export function makeHsl(args: readonly (ValueGroup | undefined)[], modernSyntax:
   const s = Math.max(0, requireDimension(requireValue(items[1])).number / 100);
   const l = Math.max(0, requireDimension(requireValue(items[2])).number / 100);
   const alpha = items[3] !== undefined ? alphaOf(items[3]) : 1;
-  return makeColorHsl([h, s, l], alpha, HSL, modernSyntax);
+  return hslColor([h, s, l], alpha, HSL, { modernSyntax });
 }
 
 /** `#AARRGGBB` in UPPER case — the byte that separates `ie-hex-str` from Less's `argb`. */

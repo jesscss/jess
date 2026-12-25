@@ -44,7 +44,7 @@ describe('blocker 5 — @return nested inside @if/@else', () => {
 
     expect(whenTrue.rules).toEqual(topLevel.rules[0].value.rules);
     expect(whenFalse.rules).toEqual([
-      { type: 'Declaration', name: 'result', value: { type: 'Dimension', number: 2, unit: '', src: '2' }, merge: null, important: false }
+      { type: 'Declaration', name: 'result', value: { type: 'Dimension', number: 2, unit: '', raw: '2' }, merge: null, important: false }
     ]);
   });
 
@@ -80,10 +80,10 @@ describe('blocker 2 — @include with a trailing content block', () => {
     const tree = shape(parse('.a { @include m(1px) { color: red; } }')) as { rules: [{ rules: [Record<string, unknown>] }] };
     const call = tree.rules[0].rules[0];
     expect(call.type).toBe('MixinCall');
-    expect(call.args).toEqual([{ value: { type: 'Dimension', number: 1, unit: 'px', src: '1px' }, spread: false }]);
+    expect(call.args).toEqual([{ value: { type: 'Dimension', number: 1, unit: 'px', raw: '1px' }, spread: false }]);
     expect(call.content).toEqual({
       type: 'AnonymousMixin',
-      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' }, merge: null, important: false }]
+      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' }, merge: null, important: false }]
     });
   });
 

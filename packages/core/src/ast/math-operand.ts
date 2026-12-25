@@ -252,7 +252,7 @@ export function writtenCallValue(v: ValueGroup, emit: (v: ValueGroup) => string)
   if (v.type === 'List' && v.sep === '/') {
     return joinGroup(v.value, ' / ', item => writtenCallValue(item, emit));
   }
-  return v.type === 'Arithmetic' && v.op === '' ? `calc${v.bytes}` : emit(v);
+  return v.type === 'Arithmetic' && v.op === '' ? `calc${v.raw}` : emit(v);
 }
 
 /** An operand of math kept for the browser: what a glued minus means, unless a feature query tests it (`tested`), its numbers compressed under `compress` (§3.5). */

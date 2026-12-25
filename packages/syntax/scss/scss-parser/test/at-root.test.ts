@@ -14,7 +14,7 @@ describe('SCSS @at-root', () => {
       rules: [{ rules: [{
         type: 'AtRuleBlock',
         name: '@at-root',
-        prelude: { type: 'Any', src: '.#{$maincontent-class} .off-canvas.position-#{$position}' },
+        prelude: { type: 'Any', value: '.#{$maincontent-class} .off-canvas.position-#{$position}', raw: '.#{$maincontent-class} .off-canvas.position-#{$position}' },
         rules: [{ type: 'Declaration', name: 'transform' }]
       }] }]
     });
@@ -22,8 +22,8 @@ describe('SCSS @at-root', () => {
 
   it.each([
     ['a bare block', '.a { @at-root { b: c; } }', null],
-    ['a filter', '.a { @at-root (with: media) { b: c; } }', { type: 'Any', src: '(with: media)' }],
-    ['a selector list', '.a { @at-root .x, .y { b: c; } }', { type: 'Any', src: '.x, .y' }]
+    ['a filter', '.a { @at-root (with: media) { b: c; } }', { type: 'Any', value: '(with: media)', raw: '(with: media)' }],
+    ['a selector list', '.a { @at-root .x, .y { b: c; } }', { type: 'Any', value: '.x, .y', raw: '.x, .y' }]
   ])('reads %s', (_label, source, prelude) => {
     expect(parse(source)).toMatchObject({
       rules: [{ rules: [{ type: 'AtRuleBlock', name: '@at-root', prelude, rules: [{ type: 'Declaration', name: 'b' }] }] }]
@@ -40,7 +40,7 @@ describe('SCSS @at-root', () => {
     ['a comment after', '.x /* c */']
   ])('keeps a prelude that holds %s, as written', (_label, prelude) => {
     expect(parse(`.a { @at-root ${prelude} { b: c; } }`)).toMatchObject({
-      rules: [{ rules: [{ type: 'AtRuleBlock', name: '@at-root', prelude: { type: 'Any', src: prelude } }] }]
+      rules: [{ rules: [{ type: 'AtRuleBlock', name: '@at-root', prelude: { type: 'Any', value: prelude, raw: prelude } }] }]
     });
   });
 

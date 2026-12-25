@@ -5,7 +5,7 @@ import {
   recordPluginModule
 } from '@jesscss/core';
 import { isThenable } from '@jesscss/awaitable-pipe';
-import { lessPluginRefusal, SCRIPT_CALLER } from '@jesscss/plugin-less-compat';
+import { lessPluginRefusal } from '@jesscss/plugin-less-compat';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -872,7 +872,7 @@ export class JsPlugin extends AbstractPlugin {
       };
 
       /* A page imports the file the compile loaded, and calls it as the compile does. */
-      moduleObject[name] = kind === 'function' ? Object.assign(call, { origin: { module: modulePath, name, caller: SCRIPT_CALLER } }) : value;
+      moduleObject[name] = kind === 'function' ? Object.assign(call, { origin: { module: modulePath, name, script: true } }) : value;
     }
     return moduleObject;
   }

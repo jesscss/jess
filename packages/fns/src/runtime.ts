@@ -1,7 +1,7 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
 import { exposedVars, formatNumber, ratioOf, type ExportValues, type ExposedSpec, type Hold, type StyleTarget, type Vars } from '@jesscss/patch-css';
 import type { Fn, Value, ValueGroup } from '@jesscss/core/value';
-import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, makeList, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
+import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, list, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck, scriptArgument, scriptResult, any } from '@jesscss/core/value';
 
 /**
  * The browser runtime for a stylesheet's exposed variables (ledger A4,
@@ -79,6 +79,29 @@ export function call(fn: Fn, args: ValueGroup[]): ValueGroup {
   return result;
 }
 
+/** An author's own function, `name` as the stylesheet calls it: a minifier renames the function itself. */
+type ScriptFunction = (...args: ValueGroup[]) => unknown;
+
+/** {@link ScriptFunction} of `args` as the compile calls it: over the same nodes, its result read by the same code. `words`: whether the page reads a colour's name. */
+function called(name: string, fn: ScriptFunction, args: readonly ValueGroup[], words: boolean, read: (text: string) => Value): ValueGroup {
+  const result = fn(...args.map(arg => scriptArgument(arg, (value) => {
+    if (value.type === 'Keyword' && !words) {
+      throw new TypeError(`${name}() takes no word here, which could be a colour name; set \`colorNames: true\` in the Jess plugin options to accept words.`);
+    }
+    return value;
+  })));
+  if (isThenable(result)) {
+    throw new TypeError(`${name}() is async, and a page cannot wait for it.`);
+  }
+  return scriptResult(result, name, read);
+}
+
+/** The call's value, for a function, a condition or text to read. */
+export const scriptValue = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], words = false): ValueGroup => called(name, fn, args, words, sniffLiteral);
+
+/** The call's CSS, whose text needs no type. */
+export const scriptText = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], words = false): string => emitValue(called(name, fn, args, words, text => any(text.trim())));
+
 /** The page's, in a browser. */
 declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
 
@@ -95,14 +118,13 @@ const textOf = ({ stands }: RuntimeSpec, key: string, held: string): string => s
  * or Vue `style` object.
  */
 export const createVars = (spec: RuntimeSpec): Vars => (given, target) => {
-  const { asHeld, defaults, derived, hold, held, values } = spec;
-  const out = exposedVars(spec, given, hold);
-  const texts: Record<string, string> = { ...defaults, ...given, ...asHeld?.(spec, given, out) };
-  const run = values?.(texts, defaults, given) ?? (compute => compute(texts, undefined!));
-  for (const [property, [compute, reads, named = []]] of Object.entries(derived)) {
+  const out = exposedVars(spec, given, spec.hold);
+  const texts: Record<string, string> = { ...spec.defaults, ...given, ...spec.asHeld?.(spec, given, out) };
+  const run = spec.values?.(texts, spec.defaults, given) ?? (compute => compute(texts, undefined!));
+  for (const [property, [compute, reads, named = []]] of Object.entries(spec.derived)) {
     if ((target ? [...reads, ...named] : reads).some(key => key in given)) {
       if (target) {
-        Object.assign(texts, held?.(spec, reads, given, target));
+        Object.assign(texts, spec.held?.(spec, reads, given, target));
       }
 
       /* A custom property set to nothing is removed, and the fallback, what the compile wrote, is back: a space makes a declaration that reads it invalid. */
@@ -128,8 +150,8 @@ export const valuesBy = (read?: Reader, hex: readonly string[] = []): NonNullabl
       return compute(texts, value);
     } catch (error) {
       const from = reads.flatMap(key => key in given ? `\`${key}\` received \`${given[key]!}\`` : []).join(', ');
-      const message = error instanceof Error ? error.message : String(error);
-      throw new TypeError(`${from}${message[0] === ',' ? '' : ': '}${message}`);
+      const { message = `${error}` }: { message?: string } = Object(error);
+      throw new TypeError(`${from}: ${message}`);
     }
   };
 };
@@ -155,23 +177,23 @@ export const percentHeld = (ratios: readonly string[]) => (key: string, text: st
 
 /** The hex check's error, which {@link valuesBy} puts the value given before; `named` when what was given reads as a colour name, so the option that takes names would help. */
 const notHex = (named: boolean): TypeError =>
-  new TypeError(`, which is not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
+  new TypeError(`not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
 
 /** A hex colour, `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, and nothing else: the reader of a page whose recipes read only colour exports. */
 export function readHex(text: string): Value {
   const src = text.trim();
-  if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(src)) {
+  if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(src)) {
     const { rgb, alpha } = parseHex(src);
     return spelledColor(src, rgb, alpha);
   }
-  throw notHex(/^\s*[a-z]+(?:[\s,]|$)/i.test(text));
+  throw notHex(/^[a-z]+(?:[\s,]|$)/i.test(src));
 }
 
 /** A value with colour names read as colours. */
-export const readNamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffLiteral), hex), makeList);
+export const readNamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffLiteral), hex), list);
 
 /** A value with a colour name read as the keyword it spells. */
-export const readUnnamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffUnnamed), hex), makeList);
+export const readUnnamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffUnnamed), hex), list);
 
 type Literal = (word: string) => Value;
 
@@ -185,8 +207,8 @@ const orCall = (literal: Literal): Literal => word => isColorCall(word) ? readCo
 const literalOf = (literal: Literal): Literal => word => readWord(word, literal);
 
 export const readHexOrCall: Reader = text => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text);
-export const readNamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffLiteral), hex)), makeList);
-export const readUnnamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), hex)), makeList);
+export const readNamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffLiteral), hex)), list);
+export const readUnnamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), hex)), list);
 
 /** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name, or a function, anywhere in a list is refused. */
 const gated = (literal: Literal, hex = false): Literal => hex
@@ -258,18 +280,18 @@ export const readGiven = (text: string): ValueGroup => givenBy(literalOf(sniffUn
 export const readGivenOrCall = (text: string): ValueGroup => givenBy(orCall(literalOf(sniffUnnamed)), text);
 
 const givenBy = (read: Literal, text: string): ValueGroup =>
-  parseValue(text, read, (value, sep) => ({ type: 'List', value, sep, selector: false, bytes: value.map(bytesOf).join(sep === ',' ? ', ' : ' / ') }));
+  parseValue(text, read, (value, sep) => ({ type: 'List', value, sep, selector: false, raw: value.map(bytesOf).join(sep === ',' ? ', ' : ' / ') }));
 
 /** A list an exposed variable is an item of, made of its items: what a function over that list takes. */
 export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
-export const commas = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, ',');
-export const slashes = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, '/');
+export const commas = (...items: readonly ValueGroup[]): ValueGroup => list(items);
+export const slashes = (...items: readonly ValueGroup[]): ValueGroup => list(items, '/');
 
-const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
+const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.raw;
 
 /** Whether `text` is a hex of the colour. A function is refused, as one could be that colour. */
 export const isHexOf = (text: string, rgb: readonly number[], alpha: number): boolean =>
-  readWord(text.trim(), word => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
+  readWord(text.trim(), word => /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
 
 /** {@link isHexOf}, of an `rgb()` or `hsl()` too. */
 export const isColorOf = (text: string, rgb: readonly number[], alpha: number): boolean =>

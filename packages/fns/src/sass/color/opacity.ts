@@ -1,5 +1,5 @@
 import type { Fn } from '@jesscss/core/value';
-import { makeDimension, define, checkColor, checkAny, optional } from '@jesscss/core/value';
+import { dimension, define, checkColor, checkAny, optional } from '@jesscss/core/value';
 import { clamp01, noExcess, requireColor } from './kernels.js';
 
 /**
@@ -16,7 +16,7 @@ export const opacity: Fn = define('opacity', {
   params: [{ name: 'color', type: 'Color', check: checkColor }, /* @__PURE__ */ optional({ name: 'excess', type: 'any', check: checkAny })],
   body: (c, excess) => {
     noExcess(excess, 1);
-    return makeDimension(clamp01(requireColor(c).alpha));
+    return dimension(clamp01(requireColor(c).alpha));
   }
 });
 

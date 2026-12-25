@@ -79,8 +79,8 @@ describe('CSS construct space — SCSS grammar', () => {
       type: 'FunctionCall',
       name: 'var',
       args: [
-        { value: { type: 'Keyword', src: '--x' } },
-        { value: { type: 'Any', src: '' } }
+        { value: { type: 'Keyword', value: '--x', raw: '--x' } },
+        { value: { type: 'Any', value: '', raw: '' } }
       ]
     });
   });

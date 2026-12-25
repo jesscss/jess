@@ -1,5 +1,4 @@
-import { FunctionDeclined, makeAny, makeBool, makeDimension, sniffLiteral, UNSUPPORTED_LESS_TREE_NODES, type PluginDetachedRuleset, type ScriptCaller, type Value, type ValueGroup } from '@jesscss/core';
-import { moduleFunctionResult } from '@jesscss/core/value';
+import { FunctionDeclined, any, bool, dimension, sniffLiteral, UNSUPPORTED_LESS_TREE_NODES, type PluginDetachedRuleset, type Value, type ValueGroup } from '@jesscss/core';
 import { anyKind, colorKind, dimensionKind, finite, groupKind, isRecord, lazily, listKind, nodeOf, plainData, quotedKind, textKind, valueOfItem, wordKind, type NodeKinds, type Reading } from './convert.js';
 import * as tree from './less-tree.js';
 import { Anonymous, Node } from './value-nodes.js';
@@ -14,7 +13,7 @@ export { checkedResult } from './convert.js';
  */
 
 const isCompilerValue = (value: unknown): value is Value =>
-  isRecord(value) && typeof value.type === 'string' && typeof value.bytes === 'string';
+  isRecord(value) && typeof value.type === 'string' && typeof value.raw === 'string';
 
 /**
  * Whether what a plugin returned as a compiler value has the fields the compiler
@@ -24,7 +23,7 @@ const isWellFormed = (value: unknown): boolean => {
   if (Array.isArray(value)) {
     return Array.from<unknown>(value).every(isWellFormed);
   }
-  if (!isRecord(value) || typeof value.bytes !== 'string') {
+  if (!isRecord(value) || typeof value.raw !== 'string') {
     return false;
   }
   switch (value.type) {
@@ -52,9 +51,6 @@ const declarationsOf = (value: unknown): readonly unknown[] | undefined => {
 /** A map declaration's `Anonymous` reading aid → the plugin value it stands for. */
 const carriedValues = new WeakMap<object, unknown>();
 
-/** A map a script export returned → its declarations, so one passed to a plugin is read as a map again. */
-const exportedMaps = new WeakMap<object, PluginDetachedRuleset['rules']>();
-
 /**
  * A map as a Less 4 plugin reads it: a Mixin of declarations. Legacy map
  * helpers read a declaration's `.value.value` as raw CSS text (e.g. "576px")
@@ -81,10 +77,6 @@ export function toNativeLessValue(value: unknown): unknown {
   if (isDetached(value)) {
     return pluginMap(value.rules);
   }
-  const exported = isRecord(value) ? exportedMaps.get(value) : undefined;
-  if (exported !== undefined) {
-    return pluginMap(exported);
-  }
   return Array.isArray(value) || isCompilerValue(value) ? nodeOf(value, KINDS, toNativeLessValue) : value;
 }
 
@@ -110,7 +102,7 @@ const readingWith = (refuse: Reading['refuse']): Reading => {
     refuse,
     standsFor(node) {
       if (isCompilerValue(node)) {
-        return node.type === 'Dimension' && !Number.isFinite(node.number) ? makeDimension(finite(node.number)) : isWellFormed(node) ? node : sniffLiteral(node.bytes);
+        return node.type === 'Dimension' && !Number.isFinite(node.number) ? dimension(finite(node.number)) : isWellFormed(node) ? node : sniffLiteral(node.raw);
       }
       const { type, value, rgb } = node;
       const carried = carriedValues.get(node);
@@ -123,7 +115,7 @@ const readingWith = (refuse: Reading['refuse']): Reading => {
 
         /* Two shapes only a plugin's plain object has. */
         : type === 'Num' && typeof value === 'number'
-          ? makeDimension(finite(value))
+          ? dimension(finite(value))
           : type === 'Color' && typeof rgb === 'string' ? sniffLiteral(rgb.startsWith('#') ? rgb : `#${rgb}`) : undefined;
     }
   };
@@ -134,10 +126,10 @@ const readingWith = (refuse: Reading['refuse']): Reading => {
 const ARGUMENT = readingWith((node, what) => {
   const rules = declarationsOf(node);
   if (rules !== undefined) {
-    return makeAny(['{', ...rules.map(rule => `${String(rule)};`), '}'].join(' '));
+    return any(['{', ...rules.map(rule => `${String(rule)};`), '}'].join(' '));
   }
   if (node instanceof tree.Declaration) {
-    return makeAny(node.toCSS());
+    return any(node.toCSS());
   }
   throw new Error(`${what} is not a value a built-in function can be passed.`);
 });
@@ -160,7 +152,7 @@ export const fromConvertedValue = (value: unknown): ValueGroup =>
  */
 export const callBuiltIn = (name: string, args: readonly unknown[], call: (name: string, args: ValueGroup[]) => unknown): unknown =>
   name.toLowerCase() === 'isruleset'
-    ? makeBool(declarationsOf(args[0]) !== undefined)
+    ? bool(declarationsOf(args[0]) !== undefined)
     : call(name, args.map(arg => valueOfItem(arg, ARGUMENT)));
 
 /** Whether a function's result is raw text, which Less 4.x writes as it is, also as a statement. */
@@ -205,59 +197,10 @@ export function fromNativeLessResult(result: unknown, convert: (value: unknown) 
 
   /* NaN is falsy, but it is a fault in the plugin, not a "null function". */
   if (result === true || (!result && !Number.isNaN(result))) {
-    return makeAny('');
+    return any('');
   }
   if (typeof result === 'string') {
-    return makeAny(result);
+    return any(result);
   }
-  return isAnonymous(result) ? makeAny(String(result.value)) : convert(result);
+  return isAnonymous(result) ? any(String(result.value)) : convert(result);
 }
-
-/** A plugin's map (or ruleset) as the Less 4 map shape a script export hands back. */
-function exportedMap(rules: readonly unknown[]): object {
-  const nil = { type: 'Nil', value: '' };
-  const declarations = rules.flatMap(rule => (rule instanceof tree.Declaration && typeof rule.name === 'string'
-    ? [{
-        type: 'Declaration',
-        name: rule.name,
-        value: fromNativeLessValue(rule.value),
-        eval() {
-          return this;
-        }
-      }]
-    : []));
-  const map = {
-    type: 'Mixin',
-    name: nil,
-    args: nil,
-    ruleset: { rules: declarations },
-    eval() {
-      return this;
-    }
-  };
-  exportedMaps.set(map, declarations);
-  return map;
-}
-
-/** What a script module's export returned: a tree node, a list or an object as the compiler's value, any other script value as it is. */
-export function fromExportResult(result: unknown): unknown {
-  const rules = result instanceof Node ? declarationsOf(result) : undefined;
-  if (rules !== undefined) {
-    return exportedMap(rules);
-  }
-  if (result instanceof Node) {
-    return fromNativeLessValue(result);
-  }
-  plainData(result);
-  return typeof result === 'object' && result !== null
-    ? moduleFunctionResult(result, 'export', sniffLiteral, value => value instanceof Node ? fromNativeLessValue(value) : undefined)
-    : result;
-}
-
-/** How a page calls a script module's function (`page.ts`). */
-export const SCRIPT_CALLER: ScriptCaller = {
-  module: '@jesscss/plugin-less-compat/page',
-  value: 'scriptValue',
-  text: 'scriptText',
-  kinds: { Dimension: 'dimensionKind', Color: 'colorKind', Quoted: 'quotedKind', Any: 'anyKind', Keyword: 'wordKind', List: 'listKind', Group: 'groupKind', Text: 'textKind' }
-};

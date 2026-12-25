@@ -1,5 +1,5 @@
 import type { Fn } from '@jesscss/core/value';
-import { colorRgbRounded, makeColorRgb, HEX, parseHex, namedColor, define, checkKinds } from '@jesscss/core/value';
+import { color as hexColor, colorRgbRounded, parseHex, namedColor, define, checkKinds } from '@jesscss/core/value';
 
 const HEX_RE = /^#([A-Fa-f0-9]{8}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{3,4})$/;
 
@@ -21,9 +21,9 @@ export const color: Fn = /* @__PURE__ */ define('color', {
   body: (arg) => {
     if (arg.type === 'Color') {
       const c = arg;
-      const named = typeof c.src === 'string' ? namedColor(c.src) : undefined;
+      const named = c.authored ? namedColor(c.raw) : undefined;
       if (named) {
-        return makeColorRgb(colorRgbRounded(c), c.alpha, HEX);
+        return hexColor(colorRgbRounded(c), c.alpha);
       }
       return c;
     }
@@ -33,11 +33,11 @@ export const color: Fn = /* @__PURE__ */ define('color', {
     const value = arg.value;
     const named = namedColor(value);
     if (named) {
-      return makeColorRgb(named.rgb, named.alpha, HEX);
+      return hexColor(named.rgb, named.alpha);
     }
     if (HEX_RE.test(value)) {
       const { rgb, alpha } = parseHex(value);
-      return makeColorRgb(rgb, alpha, HEX, { src: value });
+      return hexColor(rgb, alpha, undefined, { raw: value });
     }
     throw new Error('argument must be a color keyword or 3|4|6|8 digit hex e.g. #FFF');
   }

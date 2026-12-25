@@ -88,7 +88,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: 'space', value: [{ type: 'Keyword', src: 'red' }, { type: 'Keyword', src: 'blue' }] },
+        { type: 'Declaration', name: 'space', value: [{ type: 'Keyword', value: 'red', raw: 'red' }, { type: 'Keyword', value: 'blue', raw: 'blue' }] },
         { type: 'Declaration', name: 'comma', value: { type: 'List', sep: ',' } },
 
         /*
@@ -97,7 +97,7 @@ describe('CSS canonical-AST grammar', () => {
          * argues against, `[Dimension, Any '/', Dimension]`, with the separator
          * smuggled in as a value atom. P33.
          */
-        { type: 'Declaration', name: 'ratio', value: { type: 'List', sep: '/', value: [{ type: 'Dimension', src: '1' }, { type: 'Dimension', src: '2' }] } }
+        { type: 'Declaration', name: 'ratio', value: { type: 'List', sep: '/', value: [{ type: 'Dimension', raw: '1' }, { type: 'Dimension', raw: '2' }] } }
       ]
     });
     expectExplicitListSeparators(document);
@@ -118,7 +118,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: 'x', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', src: 'foo' } } },
+        { type: 'Declaration', name: 'x', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', value: 'foo', raw: 'foo' } } },
         { type: 'Declaration', name: 'ratio' },
         { type: 'Declaration', name: 'filter', value: { type: 'FunctionCall', name: 'alpha' } },
         { type: 'Declaration', name: 'flag' },
@@ -192,7 +192,7 @@ describe('CSS canonical-AST grammar', () => {
       type: 'Ruleset',
       selector: { selectors: [{ value: [
         { text: '.card' },
-        { type: 'PseudoSelector', text: null, name: ':nth-child', args: null, arg: { type: 'AnPlusB', src: '2' } }
+        { type: 'PseudoSelector', text: null, name: ':nth-child', args: null, arg: { type: 'AnPlusB', raw: '2' } }
       ] }] }
     });
   });
@@ -211,21 +211,21 @@ describe('CSS canonical-AST grammar', () => {
       }
       return rule.selector.selectors[0];
     };
-    expect(pseudo(':nth-child(odd)')).toMatchObject({ arg: { type: 'AnPlusB', src: 'odd' }, args: null });
+    expect(pseudo(':nth-child(odd)')).toMatchObject({ arg: { type: 'AnPlusB', raw: 'odd' }, args: null });
     expect(pseudo(':nth-last-child(-n + 3 of .a, .b)')).toMatchObject({
       name: ':nth-last-child',
-      arg: { type: 'AnPlusB', src: '-n+3' },
+      arg: { type: 'AnPlusB', raw: '-n+3' },
       args: { type: 'SelectorList', selectors: [{ text: '.a' }, { text: '.b' }] }
     });
-    expect(pseudo(':nth-of-type(+5)')).toMatchObject({ arg: { type: 'AnPlusB', src: '+5' } });
+    expect(pseudo(':nth-of-type(+5)')).toMatchObject({ arg: { type: 'AnPlusB', raw: '+5' } });
     expect(pseudo(':lang(en, "fr-*")')).toMatchObject({
       name: ':lang',
       args: null,
-      arg: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'en' }, { type: 'Quoted', src: '"fr-*"' }] }
+      arg: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'en', raw: 'en' }, { type: 'Quoted', raw: '"fr-*"' }] }
     });
-    expect(pseudo(':dir(rtl)')).toMatchObject({ name: ':dir', args: null, arg: { type: 'Keyword', src: 'rtl' } });
-    expect(pseudo(':nth-col(2n + 1)')).toMatchObject({ name: ':nth-col', args: null, arg: { type: 'AnPlusB', src: '2n+1' } });
-    expect(pseudo(':nth-last-col( 3 )')).toMatchObject({ name: ':nth-last-col', arg: { type: 'AnPlusB', src: '3' } });
+    expect(pseudo(':dir(rtl)')).toMatchObject({ name: ':dir', args: null, arg: { type: 'Keyword', value: 'rtl', raw: 'rtl' } });
+    expect(pseudo(':nth-col(2n + 1)')).toMatchObject({ name: ':nth-col', args: null, arg: { type: 'AnPlusB', raw: '2n+1' } });
+    expect(pseudo(':nth-last-col( 3 )')).toMatchObject({ name: ':nth-last-col', arg: { type: 'AnPlusB', raw: '3' } });
     for (const [source, name] of [[':host(.a)', ':host'], [':host-context(.a .b)', ':host-context'], ['::slotted(.a)', '::slotted']]) {
       expect(pseudo(source), source).toMatchObject({ type: 'PseudoSelector', name, text: null, crossable: false, args: { type: 'SelectorList' } });
     }
@@ -610,7 +610,7 @@ describe('CSS canonical-AST grammar', () => {
             }]
           },
           rules: [
-            { type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }
+            { type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }
           ]
         }
       ]
@@ -629,7 +629,7 @@ describe('CSS canonical-AST grammar', () => {
       rules: [{
         type: 'Ruleset',
         selector: { selectors: [{ type: 'SimpleSelector', text: 'a' }] },
-        rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }]
+        rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }]
       }]
     });
 
@@ -656,8 +656,8 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration',
         name: 'width',
         value: [
-          { type: 'Dimension', number: 10, unit: '', src: '10' },
-          { type: 'Keyword', src: 'px' }
+          { type: 'Dimension', number: 10, unit: '', raw: '10' },
+          { type: 'Keyword', value: 'px', raw: 'px' }
         ]
       }]
     });
@@ -796,7 +796,7 @@ describe('CSS canonical-AST grammar', () => {
           name: 'loose',
           value: [
             { type: 'Dimension', number: 1, unit: '' },
-            { type: 'Keyword', src: 'px' }
+            { type: 'Keyword', value: 'px', raw: 'px' }
           ]
         }
       ]
@@ -833,9 +833,9 @@ describe('CSS canonical-AST grammar', () => {
             ]
           },
           rules: [
-            { type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' }, merge: null, important: false },
-            { type: 'Declaration', name: 'margin', value: [{ type: 'Dimension', number: 12, unit: 'px', src: '12px' }, { type: 'Dimension', number: 0, unit: '', src: '0' }] },
-            { type: 'Declaration', name: 'font-family', value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'system-ui' }, { type: 'Keyword', src: 'sans-serif' }] }, important: true }
+            { type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' }, merge: null, important: false },
+            { type: 'Declaration', name: 'margin', value: [{ type: 'Dimension', number: 12, unit: 'px', raw: '12px' }, { type: 'Dimension', number: 0, unit: '', raw: '0' }] },
+            { type: 'Declaration', name: 'font-family', value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'system-ui', raw: 'system-ui' }, { type: 'Keyword', value: 'sans-serif', raw: 'sans-serif' }] }, important: true }
           ]
         }
       ]
@@ -852,7 +852,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'AtRuleBlock',
       name: '@media',
-      prelude: { type: 'Keyword', src: 'screen' }
+      prelude: { type: 'Keyword', value: 'screen', raw: 'screen' }
     });
     expect(serialize(document)).toEqual({
       css: '@media screen {\n  .card {\n    color: #abc;\n  }\n  .card .title {\n    width: 100%;\n  }\n}\n'
@@ -885,7 +885,7 @@ describe('CSS canonical-AST grammar', () => {
       return rule?.type === 'AtRuleBlock' ? rule.prelude : rule;
     };
     const paren = (value: unknown) => ({ type: 'Block', delimiter: 'paren', value });
-    const kw = (src: string) => ({ type: 'Keyword', src });
+    const kw = (src: string) => ({ type: 'Keyword', value: src, raw: src });
     for (const source of [
       '@media (a) and { b { c: d } }',
       '@media screen and { b { c: d } }',
@@ -920,10 +920,10 @@ describe('CSS canonical-AST grammar', () => {
     };
     const fn = (name: string) => ({ type: 'FunctionCall', name });
     expect(preludeOf('@media screen and(color) { a { b: c } }')).toMatchObject({
-      type: 'Sequence', parts: [{ type: 'Keyword', src: 'screen' }, fn('and')]
+      type: 'Sequence', parts: [{ type: 'Keyword', value: 'screen', raw: 'screen' }, fn('and')]
     });
     expect(preludeOf('@media screen or(color) { a { b: c } }')).toMatchObject({
-      type: 'Sequence', parts: [{ type: 'Keyword', src: 'screen' }, fn('or')]
+      type: 'Sequence', parts: [{ type: 'Keyword', value: 'screen', raw: 'screen' }, fn('or')]
     });
     expect(preludeOf('@media and(max-width: 1280px) { a { b: c } }')).toMatchObject(fn('and'));
 
@@ -932,7 +932,7 @@ describe('CSS canonical-AST grammar', () => {
      * `<general-enclosed>` term, kept as written (owner 2026-10-09, ledger N17).
      */
     expect(preludeOf('@media only screen and(color) { a { b: c } }')).toMatchObject({
-      type: 'Sequence', parts: [{ type: 'Keyword', src: 'only' }, { type: 'Keyword', src: 'screen' }, fn('and')]
+      type: 'Sequence', parts: [{ type: 'Keyword', value: 'only', raw: 'only' }, { type: 'Keyword', value: 'screen', raw: 'screen' }, fn('and')]
     });
   });
 
@@ -965,13 +965,13 @@ describe('CSS canonical-AST grammar', () => {
       prelude: {
         type: 'Sequence',
         parts: [
-          { type: 'Keyword', src: 'not' },
+          { type: 'Keyword', value: 'not', raw: 'not' },
           { type: 'Block', delimiter: 'paren', value: { type: 'Sequence' } }
         ]
       }
     });
     expect(parseAst('@SUPPORTS NOT (display: grid) { .grid { display: grid; } }').rules[0]).toMatchObject({
-      name: '@SUPPORTS', prelude: { type: 'Sequence', parts: [{ type: 'Keyword', src: 'NOT' }, { type: 'Block', delimiter: 'paren' }] }
+      name: '@SUPPORTS', prelude: { type: 'Sequence', parts: [{ type: 'Keyword', value: 'NOT', raw: 'NOT' }, { type: 'Block', delimiter: 'paren' }] }
     });
 
     expect(cstIssueCount('@supports { .grid { display: grid; } }')).toBeGreaterThan(0);
@@ -979,7 +979,7 @@ describe('CSS canonical-AST grammar', () => {
 
     /* A bare identifier is no condition; it parses (ledger P45) and the compile reports it (owner 2026-10-22). */
     expect(cstIssueCount('@supports color { .grid { display: grid; } }')).toBe(0);
-    expect(parseAst('@supports color { .grid { display: grid; } }').rules[0]).toMatchObject({ prelude: { type: 'Keyword', src: 'color' } });
+    expect(parseAst('@supports color { .grid { display: grid; } }').rules[0]).toMatchObject({ prelude: { type: 'Keyword', value: 'color', raw: 'color' } });
 
     /*
      * General-enclosed forms are an explicitly typed, syntax-preserving payload;
@@ -1046,7 +1046,7 @@ describe('CSS canonical-AST grammar', () => {
     };
     const paren = (value: unknown) => ({ type: 'Block', delimiter: 'paren', value });
     const call = (name: string, arg: unknown) => ({ type: 'FunctionCall', name, args: [{ value: arg }] });
-    const kw = (src: string) => ({ type: 'Keyword', src });
+    const kw = (src: string) => ({ type: 'Keyword', value: src, raw: src });
 
     /*
      * A function or unicode-range first bound that is not a range is
@@ -1058,9 +1058,9 @@ describe('CSS canonical-AST grammar', () => {
         paren({ type: 'Sequence', parts: [call('foo', kw('x')), kw('bar')] })
       );
     }
-    expect(preludeOf('@supports (U+0-7F) { a { b: c } }')).toMatchObject(paren({ type: 'Any', src: 'U+0-7F' }));
+    expect(preludeOf('@supports (U+0-7F) { a { b: c } }')).toMatchObject(paren({ type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' }));
     expect(preludeOf('@supports (foo(x) < 5px) { a { b: c } }')).toMatchObject(
-      paren({ type: 'Sequence', parts: [call('foo', kw('x')), { type: 'Any', src: '<' }, { type: 'Dimension', src: '5px' }] })
+      paren({ type: 'Sequence', parts: [call('foo', kw('x')), { type: 'Any', value: '<', raw: '<' }, { type: 'Dimension', raw: '5px' }] })
     );
 
     /* Contents the value grammar does not read stay the raw general-enclosed text. */
@@ -1070,13 +1070,13 @@ describe('CSS canonical-AST grammar', () => {
 
     expect(preludeOf('@media (U+0-7F < width) { a { b: c } }')).toMatchObject({
       type: 'Block', delimiter: 'paren',
-      value: { type: 'Operation', operator: '<', left: { type: 'Any', src: 'U+0-7F' }, right: { type: 'Keyword', src: 'width' } }
+      value: { type: 'Operation', operator: '<', left: { type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' }, right: { type: 'Keyword', value: 'width', raw: 'width' } }
     });
 
     /* An escaped `\(` ends a name, not a function opener. */
     expect(preludeOf('@media (a\\(: 1) { a { b: c } }')).toMatchObject({
       type: 'Block', delimiter: 'paren',
-      value: { type: 'Operation', operator: ':', left: { type: 'Keyword', src: 'a\\(' }, right: { type: 'Dimension', src: '1' } }
+      value: { type: 'Operation', operator: ':', left: { type: 'Keyword', value: 'a\\(', raw: 'a\\(' }, right: { type: 'Dimension', raw: '1' } }
     });
   });
 
@@ -1090,8 +1090,8 @@ describe('CSS canonical-AST grammar', () => {
       return rule?.type === 'AtRuleBlock' ? rule.prelude : rule;
     };
     const paren = (value: unknown) => ({ type: 'Block', delimiter: 'paren', value });
-    const kw = (src: string) => ({ type: 'Keyword', src });
-    const feature = (name: string, src: string) => paren({ type: 'Operation', operator: ':', left: kw(name), right: { type: 'Dimension', src } });
+    const kw = (src: string) => ({ type: 'Keyword', value: src, raw: src });
+    const feature = (name: string, src: string) => paren({ type: 'Operation', operator: ':', left: kw(name), right: { type: 'Dimension', raw: src } });
 
     expect(preludeOf('@media ((min-width: 1px) and (max-width: 2px)) { a { b: c } }')).toMatchObject(
       paren({ type: 'Sequence', parts: [feature('min-width', '1px'), kw('and'), feature('max-width', '2px')] })
@@ -1119,7 +1119,7 @@ describe('CSS canonical-AST grammar', () => {
     const styleQuery = paren({
       type: 'FunctionCall',
       name: 'style',
-      args: [{ value: { type: 'Operation', operator: ':', left: kw('--x'), right: { type: 'Any', src: '1' } } }]
+      args: [{ value: { type: 'Operation', operator: ':', left: kw('--x'), right: { type: 'Any', value: '1', raw: '1' } } }]
     });
     expect(preludeOf('@container (width > 1px) and (not (style(--x: 1))) { a { b: c } }')).toMatchObject({
       type: 'Sequence',
@@ -1160,7 +1160,7 @@ describe('CSS canonical-AST grammar', () => {
     ] as const) {
       expect(cstIssueCount(source), source).toBe(0);
       expect(parse(source).rules[0], source).toMatchObject({
-        prelude: { type: 'Sequence', parts: [{ type: 'Keyword', src: name }, { type: 'Block', delimiter: 'paren' }] }
+        prelude: { type: 'Sequence', parts: [{ type: 'Keyword', value: name, raw: name }, { type: 'Block', delimiter: 'paren' }] }
       });
     }
   });
@@ -1180,10 +1180,10 @@ describe('CSS canonical-AST grammar', () => {
     const document = parseAst(source);
     expect(document.rules).toMatchObject([
       { type: 'AtRuleBlock', name: '@SUPPORTS', prelude: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: ':' } }, rules: [{ type: 'Ruleset' }] },
-      { type: 'AtRuleBlock', name: '@container', prelude: { type: 'Sequence', parts: [{ type: 'Keyword', src: 'sidebar' }, { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: '>' } }] }, rules: [{ type: 'Ruleset' }] },
+      { type: 'AtRuleBlock', name: '@container', prelude: { type: 'Sequence', parts: [{ type: 'Keyword', value: 'sidebar', raw: 'sidebar' }, { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: '>' } }] }, rules: [{ type: 'Ruleset' }] },
       { type: 'AtRuleBlock', name: '@FONT-FACE', prelude: null, rules: [{ type: 'Declaration', name: 'font-family' }, { type: 'Declaration', name: 'src' }] },
-      { type: 'AtRuleBlock', name: '@property', prelude: { type: 'Any', src: '--angle' }, rules: [{ type: 'Declaration', name: 'syntax' }, { type: 'Declaration', name: 'inherits' }, { type: 'Declaration', name: 'initial-value' }] },
-      { type: 'AtRuleBlock', name: '@scope', prelude: { type: 'Any', src: '(.card) to (.edge)' }, rules: [{ type: 'Declaration', name: 'color' }, { type: 'Ruleset' }] }
+      { type: 'AtRuleBlock', name: '@property', prelude: { type: 'Any', value: '--angle', raw: '--angle' }, rules: [{ type: 'Declaration', name: 'syntax' }, { type: 'Declaration', name: 'inherits' }, { type: 'Declaration', name: 'initial-value' }] },
+      { type: 'AtRuleBlock', name: '@scope', prelude: { type: 'Any', value: '(.card) to (.edge)', raw: '(.card) to (.edge)' }, rules: [{ type: 'Declaration', name: 'color' }, { type: 'Ruleset' }] }
     ]);
   });
 
@@ -1212,10 +1212,10 @@ describe('CSS canonical-AST grammar', () => {
           left: {
             type: 'Operation',
             operator: '<',
-            left: { type: 'Dimension', src: '100em' },
-            right: { type: 'Keyword', src: 'width' }
+            left: { type: 'Dimension', raw: '100em' },
+            right: { type: 'Keyword', value: 'width', raw: 'width' }
           },
-          right: { type: 'Dimension', src: '200em' }
+          right: { type: 'Dimension', raw: '200em' }
         }
       }
     });
@@ -1225,8 +1225,8 @@ describe('CSS canonical-AST grammar', () => {
     const ratio = {
       type: 'Operation',
       operator: '/',
-      left: { type: 'Dimension', src: '16' },
-      right: { type: 'Dimension', src: '9' }
+      left: { type: 'Dimension', raw: '16' },
+      right: { type: 'Dimension', raw: '9' }
     };
 
     for (const source of [
@@ -1251,8 +1251,8 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Block', delimiter: 'paren',
         value: {
           type: 'Operation', operator: '<',
-          left: { type: 'Operation', operator: '<', left: ratio, right: { type: 'Keyword', src: 'aspect-ratio' } },
-          right: { type: 'Operation', operator: '/', left: { type: 'Dimension', src: '2' }, right: { type: 'Dimension', src: '1' } }
+          left: { type: 'Operation', operator: '<', left: ratio, right: { type: 'Keyword', value: 'aspect-ratio', raw: 'aspect-ratio' } },
+          right: { type: 'Operation', operator: '/', left: { type: 'Dimension', raw: '2' }, right: { type: 'Dimension', raw: '1' } }
         }
       }
     });
@@ -1262,8 +1262,8 @@ describe('CSS canonical-AST grammar', () => {
      * keeps its plain component value: the slash tail is optional, not implied.
      */
     for (const [source, inner] of [
-      ['@media (aspect-ratio: 1) { .card { color: red; } }', { type: 'Dimension', src: '1' }],
-      ['@media (min-width: 100px) { .card { color: red; } }', { type: 'Dimension', src: '100px' }]
+      ['@media (aspect-ratio: 1) { .card { color: red; } }', { type: 'Dimension', raw: '1' }],
+      ['@media (min-width: 100px) { .card { color: red; } }', { type: 'Dimension', raw: '100px' }]
     ] as const) {
       expect(parseAst(source).rules[0], source).toMatchObject({
         prelude: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: ':', right: inner } }
@@ -1306,14 +1306,14 @@ describe('CSS canonical-AST grammar', () => {
       prelude: {
         type: 'Sequence',
         parts: [
-          { type: 'Keyword', src: 'sidebar' },
+          { type: 'Keyword', value: 'sidebar', raw: 'sidebar' },
           {
             type: 'FunctionCall',
             name: 'style',
-            args: [{ value: { type: 'Operation', operator: ':', left: { type: 'Keyword', src: '--theme' }, right: { type: 'Any', src: 'dark' } } }]
+            args: [{ value: { type: 'Operation', operator: ':', left: { type: 'Keyword', value: '--theme', raw: '--theme' }, right: { type: 'Any', value: 'dark', raw: 'dark' } } }]
           },
-          { type: 'Keyword', src: 'and' },
-          { type: 'FunctionCall', name: 'scroll-state', args: [{ value: { type: 'Any', src: 'stuck: block-start' } }] }
+          { type: 'Keyword', value: 'and', raw: 'and' },
+          { type: 'FunctionCall', name: 'scroll-state', args: [{ value: { type: 'Any', value: 'stuck: block-start', raw: 'stuck: block-start' } }] }
         ]
       },
       rules: [{ type: 'Ruleset' }]
@@ -1348,7 +1348,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'AtRuleBlock',
       name: '@PAGE',
-      prelude: { type: 'Any', src: 'report:left' },
+      prelude: { type: 'Any', value: 'report:left', raw: 'report:left' },
       rules: [
         { type: 'Declaration', name: 'size' },
         { type: 'Declaration', name: 'margin' },
@@ -1453,7 +1453,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(parseAst(source).rules[0]).toMatchObject({
       type: 'AtRuleBlock',
       name: '@FONT-FEATURE-VALUES',
-      prelude: { type: 'Any', src: '"Fira Code", Demo' },
+      prelude: { type: 'Any', value: '"Fira Code", Demo', raw: '"Fira Code", Demo' },
       rules: [
         { type: 'AtRuleBlock', name: '@STYLISTIC', prelude: null, rules: [{ type: 'Declaration', name: 'salt' }] },
         { type: 'AtRuleBlock', name: '@styleset', prelude: null, rules: [{ type: 'Declaration', name: 'nice' }] },
@@ -1500,7 +1500,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(parseAst(source).rules[0]).toMatchObject({
       type: 'AtRuleBlock',
       name: '@font-feature-values',
-      prelude: { type: 'Any', src: 'Demo' },
+      prelude: { type: 'Any', value: 'Demo', raw: 'Demo' },
       rules: [{ type: 'AtRuleBlock', name: '@styleset', prelude: null, rules: [{ type: 'Declaration', name: 'nice' }] }]
     });
   });
@@ -1512,9 +1512,9 @@ describe('CSS canonical-AST grammar', () => {
       {
         type: 'AtRuleStatement',
         name: '@namespace',
-        prelude: { type: 'Any', src: 'svg url("https://example.test/ns")' }
+        prelude: { type: 'Any', value: 'svg url("https://example.test/ns")', raw: 'svg url("https://example.test/ns")' }
       },
-      { type: 'AtRuleStatement', name: '@layer', prelude: { type: 'Any', src: 'utilities' } },
+      { type: 'AtRuleStatement', name: '@layer', prelude: { type: 'Any', value: 'utilities', raw: 'utilities' } },
       { type: 'AtRuleStatement', name: '@layer', prelude: null },
       { type: 'Ruleset' }
     ]);
@@ -1530,7 +1530,7 @@ describe('CSS canonical-AST grammar', () => {
       {
         type: 'AtRuleBlock',
         name: '@LAYER',
-        prelude: { type: 'Any', src: 'utilities.components' },
+        prelude: { type: 'Any', value: 'utilities.components', raw: 'utilities.components' },
         rules: [{ type: 'Ruleset', selector: { type: 'SelectorList' } }]
       },
       {
@@ -1552,7 +1552,7 @@ describe('CSS canonical-AST grammar', () => {
       {
         type: 'AtRuleBlock',
         name: '@KEYFRAMES',
-        prelude: { type: 'Any', src: 'fade' },
+        prelude: { type: 'Any', value: 'fade', raw: 'fade' },
         rules: [
           {
             type: 'Ruleset',
@@ -1574,7 +1574,7 @@ describe('CSS canonical-AST grammar', () => {
       {
         type: 'AtRuleBlock',
         name: '@-MOZ-KEYFRAMES',
-        prelude: { type: 'Any', src: 'zoom' },
+        prelude: { type: 'Any', value: 'zoom', raw: 'zoom' },
         rules: [{ type: 'Ruleset', selector: { type: 'SelectorList' } }]
       }
     ]);
@@ -1682,7 +1682,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(cst.errors).toHaveLength(0);
     expect(cst.unconsumedFrom).toBeNull();
     expect(parseAst(source).rules[0]).toMatchObject({
-      type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', src: 'utilities, components' }, rules: [{ type: 'Ruleset' }]
+      type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', value: 'utilities, components', raw: 'utilities, components' }, rules: [{ type: 'Ruleset' }]
     });
   });
 
@@ -1699,11 +1699,11 @@ describe('CSS canonical-AST grammar', () => {
     expect(cst.unconsumedFrom).toBeNull();
 
     expect(parseAst(source).rules).toMatchObject([
-      { type: 'AtRuleBlock', name: '@STARTING-STYLE', prelude: { type: 'Any', src: 'legacy header' }, rules: [{ type: 'Ruleset' }] },
+      { type: 'AtRuleBlock', name: '@STARTING-STYLE', prelude: { type: 'Any', value: 'legacy header', raw: 'legacy header' }, rules: [{ type: 'Ruleset' }] },
       { type: 'AtRuleBlock', name: '@SCOPE', prelude: null, rules: [{ type: 'Declaration' }, { type: 'Ruleset' }] },
-      { type: 'AtRuleBlock', name: '@KEYFRAMES', prelude: { type: 'Any', src: 'fade alternate' }, rules: [{ type: 'Ruleset' }] },
-      { type: 'AtRuleStatement', name: '@CHARSET', prelude: { type: 'Any', src: '"custom-encoding"' } },
-      { type: 'AtRuleStatement', name: '@namespace', prelude: { type: 'Any', src: 'svg url("https://example.test/ns")' } }
+      { type: 'AtRuleBlock', name: '@KEYFRAMES', prelude: { type: 'Any', value: 'fade alternate', raw: 'fade alternate' }, rules: [{ type: 'Ruleset' }] },
+      { type: 'AtRuleStatement', name: '@CHARSET', prelude: { type: 'Any', value: '"custom-encoding"', raw: '"custom-encoding"' } },
+      { type: 'AtRuleStatement', name: '@namespace', prelude: { type: 'Any', value: 'svg url("https://example.test/ns")', raw: 'svg url("https://example.test/ns")' } }
     ]);
   });
 
@@ -1729,7 +1729,7 @@ describe('CSS canonical-AST grammar', () => {
 
   it('keeps @charset in the public generic statement and unknown-block families', () => {
     for (const [source, expected] of [
-      ['@charseté custom;', { type: 'AtRuleStatement', name: '@charseté', prelude: { type: 'Any', src: 'custom' } }],
+      ['@charseté custom;', { type: 'AtRuleStatement', name: '@charseté', prelude: { type: 'Any', value: 'custom', raw: 'custom' } }],
       ['@charset { rules: raw; }', { type: 'UnknownAtRuleBlock', name: '@charset', prelude: null, rawBody: ' rules: raw; ' }]
     ] as const) {
       const cst = parseCssCst(source);
@@ -1817,7 +1817,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules).toMatchObject([{
       type: 'AtRuleBlock',
       name: '@-MOZ-DOCUMENT',
-      prelude: { type: 'Any', src: 'url-prefix("https://example.test/"), domain("example.test")' },
+      prelude: { type: 'Any', value: 'url-prefix("https://example.test/"), domain("example.test")', raw: 'url-prefix("https://example.test/"), domain("example.test")' },
       rules: [
         { type: 'AtRuleBlock', name: '@font-face' },
         { type: 'Ruleset' }
@@ -1867,7 +1867,7 @@ describe('CSS canonical-AST grammar', () => {
       expect(cst.errors, source).toHaveLength(0);
       expect(cst.unconsumedFrom, source).toBeNull();
       expect(parseAst(source).rules[0], source).toMatchObject({
-        prelude: { type: 'Keyword', src }
+        prelude: { type: 'Keyword', value: src, raw: src }
       });
     }
   });
@@ -1879,20 +1879,20 @@ describe('CSS canonical-AST grammar', () => {
       {
         type: 'AtRuleStatement',
         name: '@IMPORT',
-        prelude: { type: 'Any', src: '"theme.css" layer(theme) supports(display: grid) screen and (min-width: 40rem)' }
+        prelude: { type: 'Any', value: '"theme.css" layer(theme) supports(display: grid) screen and (min-width: 40rem)', raw: '"theme.css" layer(theme) supports(display: grid) screen and (min-width: 40rem)' }
       },
       {
         type: 'AtRuleStatement',
         name: '@import',
-        prelude: { type: 'Any', src: 'url(icons.css) print' }
+        prelude: { type: 'Any', value: 'url(icons.css) print', raw: 'url(icons.css) print' }
       },
       {
         type: 'AtRuleStatement',
-        prelude: { type: 'Any', src: 'url("quoted.css")' }
+        prelude: { type: 'Any', value: 'url("quoted.css")', raw: 'url("quoted.css")' }
       },
       {
         type: 'AtRuleStatement',
-        prelude: { type: 'Any', src: 'url()' }
+        prelude: { type: 'Any', value: 'url()', raw: 'url()' }
       }
     ]);
     expect(serialize(document)).toEqual({
@@ -1931,10 +1931,10 @@ describe('CSS canonical-AST grammar', () => {
     expect(cst.unconsumedFrom).toBeNull();
     expect(bare(parse(source))).toEqual(bare(parseAst(source)));
     expect(parse(source).rules).toMatchObject([
-      { type: 'AtRuleStatement', prelude: { type: 'Any', src: '"theme.css"' } },
-      { type: 'AtRuleStatement', prelude: { type: 'Any', src: 'url(icons.css)' } },
-      { type: 'AtRuleStatement', prelude: { type: 'Any', src: 'url()' } },
-      { type: 'AtRuleStatement', prelude: { type: 'Any', src: '"tail.css" screen' } }
+      { type: 'AtRuleStatement', prelude: { type: 'Any', value: '"theme.css"', raw: '"theme.css"' } },
+      { type: 'AtRuleStatement', prelude: { type: 'Any', value: 'url(icons.css)', raw: 'url(icons.css)' } },
+      { type: 'AtRuleStatement', prelude: { type: 'Any', value: 'url()', raw: 'url()' } },
+      { type: 'AtRuleStatement', prelude: { type: 'Any', value: '"tail.css" screen', raw: '"tail.css" screen' } }
     ]);
   });
 
@@ -1966,7 +1966,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'AtRuleStatement',
       name: '@namespace',
-      prelude: { type: 'Any', src: 'svg url("https://example.test/ns")' }
+      prelude: { type: 'Any', value: 'svg url("https://example.test/ns")', raw: 'svg url("https://example.test/ns")' }
     });
     expect(serialize(document)).toEqual({
       css: '@namespace svg/* comment */url("https://example.test/ns");\n'
@@ -1999,7 +1999,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'AtRuleStatement',
       name: '@unknown',
-      prelude: { type: 'Any', src: 'a b c d' }
+      prelude: { type: 'Any', value: 'a b c d', raw: 'a b c d' }
     });
   });
 
@@ -2023,7 +2023,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: 'content', value: { type: 'Quoted', src: '"hello\\\"world"', value: 'hello\\\"world', quote: '"', escaped: false } },
+        { type: 'Declaration', name: 'content', value: { type: 'Quoted', raw: '"hello\\\"world"', value: 'hello\\\"world', quote: '"', escaped: false } },
         { type: 'Declaration', name: 'background', value: { type: 'Url', value: { type: 'Quoted', value: 'icons\\\"logo.svg' } } },
         { type: 'Declaration', name: 'color', value: { type: 'FunctionCall', name: 'rgb', args: [{ value: { type: 'Dimension', number: 255 } }, { value: { type: 'Dimension', number: 0 } }, { value: { type: 'Dimension', number: 128 } }] } }
       ]
@@ -2042,10 +2042,10 @@ describe('CSS canonical-AST grammar', () => {
         {
           type: 'Declaration',
           name: '--palette',
-          value: { type: 'Any', src: '{ primary: rgb(1; 2); nested: ["}"; /* ; } */]; }' },
+          value: { type: 'Any', value: '{ primary: rgb(1; 2); nested: ["}"; /* ; } */]; }', raw: '{ primary: rgb(1; 2); nested: ["}"; /* ; } */]; }' },
           important: false
         },
-        { type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }
+        { type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }
       ]
     });
     expect(serialize(document)).toEqual({
@@ -2065,13 +2065,13 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: '--a', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--b', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--c', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--d', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--e', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--f', value: { type: 'Any', src: 'red' }, important: true },
-        { type: 'Declaration', name: '--g', value: { type: 'Any', src: '' }, important: true }
+        { type: 'Declaration', name: '--a', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--b', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--c', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--d', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--e', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--f', value: { type: 'Any', value: 'red', raw: 'red' }, important: true },
+        { type: 'Declaration', name: '--g', value: { type: 'Any', value: '', raw: '' }, important: true }
       ]
     });
   });
@@ -2082,18 +2082,18 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: '--a', value: { type: 'Any', src: 'red !importantx' }, important: false },
-        { type: 'Declaration', name: '--b', value: { type: 'Any', src: 'a !important b' }, important: false },
-        { type: 'Declaration', name: '--c', value: { type: 'Any', src: '"a !important"' }, important: false },
-        { type: 'Declaration', name: '--d', value: { type: 'Any', src: 'f(a !important)' }, important: false },
-        { type: 'Declaration', name: '--e', value: { type: 'Any', src: '[a !important]' }, important: false },
-        { type: 'Declaration', name: '--f', value: { type: 'Any', src: 'red' }, important: false }
+        { type: 'Declaration', name: '--a', value: { type: 'Any', value: 'red !importantx', raw: 'red !importantx' }, important: false },
+        { type: 'Declaration', name: '--b', value: { type: 'Any', value: 'a !important b', raw: 'a !important b' }, important: false },
+        { type: 'Declaration', name: '--c', value: { type: 'Any', value: '"a !important"', raw: '"a !important"' }, important: false },
+        { type: 'Declaration', name: '--d', value: { type: 'Any', value: 'f(a !important)', raw: 'f(a !important)' }, important: false },
+        { type: 'Declaration', name: '--e', value: { type: 'Any', value: '[a !important]', raw: '[a !important]' }, important: false },
+        { type: 'Declaration', name: '--f', value: { type: 'Any', value: 'red', raw: 'red' }, important: false }
       ]
     });
 
     // Only the final marker is priority; the earlier one stays value text.
     expect(parseAst('.theme { --a: a !important !important; }').rules[0]).toMatchObject({
-      rules: [{ type: 'Declaration', name: '--a', value: { type: 'Any', src: 'a !important' }, important: true }]
+      rules: [{ type: 'Declaration', name: '--a', value: { type: 'Any', value: 'a !important', raw: 'a !important' }, important: true }]
     });
   });
 
@@ -2108,7 +2108,7 @@ describe('CSS canonical-AST grammar', () => {
   it('does not classify an ordinary declaration or a malformed custom-property boundary as a custom declaration', () => {
     expect(parseAst('.theme { color: red; }').rules[0]).toMatchObject({
       type: 'Ruleset',
-      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }]
     });
     expect(() => parseAst('.theme { --palette: { primary: red; }')).toThrow('CSS AST grammar did not consume the document');
     expect(() => parseAst('.theme { --: red; }')).toThrow('CSS AST grammar did not consume the document');
@@ -2120,9 +2120,9 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: '--escaped', value: { type: 'Any', src: 'before\\;after\\}still-value' } },
-        { type: 'Declaration', name: '--empty', value: { type: 'Any', src: '' } },
-        { type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }
+        { type: 'Declaration', name: '--escaped', value: { type: 'Any', value: 'before\\;after\\}still-value', raw: 'before\\;after\\}still-value' } },
+        { type: 'Declaration', name: '--empty', value: { type: 'Any', value: '', raw: '' } },
+        { type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }
       ]
     });
     expect(serialize(document)).toEqual({
@@ -2135,7 +2135,7 @@ describe('CSS canonical-AST grammar', () => {
 
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
-      rules: [{ type: 'Declaration', name: '--\\31 accent', value: { type: 'Any', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: '--\\31 accent', value: { type: 'Any', value: 'red', raw: 'red' } }]
     });
     expect(serialize(document)).toEqual({ css: '.theme {\n  --\\31 accent: red;\n}\n' });
   });
@@ -2145,15 +2145,15 @@ describe('CSS canonical-AST grammar', () => {
 
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toMatchObject({ expected: [')'] });
-    expect(result.value).toMatchObject({ type: 'Url', value: { type: 'Any', src: 'foo' } });
+    expect(result.value).toMatchObject({ type: 'Url', value: { type: 'Any', value: 'foo', raw: 'foo' } });
   });
 
   it('routes identifier-shaped value starts before the punctuation fallback', () => {
     for (const [source, expected] of [
-      ['-foo', { type: 'Keyword', src: '-foo' }],
-      ['--foo', { type: 'Keyword', src: '--foo' }],
-      ['\\\\foo', { type: 'Keyword', src: '\\\\foo' }],
-      ['-', { type: 'Any', src: '-' }]
+      ['-foo', { type: 'Keyword', value: '-foo', raw: '-foo' }],
+      ['--foo', { type: 'Keyword', value: '--foo', raw: '--foo' }],
+      ['\\\\foo', { type: 'Keyword', value: '\\\\foo', raw: '\\\\foo' }],
+      ['-', { type: 'Any', value: '-', raw: '-' }]
     ] as const) {
       const result = run(cssGrammar.Value, source, { trivia: cssGrammar.whitespace });
       expect(result.ok, source).toBe(true);
@@ -2167,7 +2167,7 @@ describe('CSS canonical-AST grammar', () => {
 
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
-      rules: [{ type: 'Declaration', name: 'background', value: { type: 'Url', value: { type: 'Any', src: 'icon.svg' } } }]
+      rules: [{ type: 'Declaration', name: 'background', value: { type: 'Url', value: { type: 'Any', value: 'icon.svg', raw: 'icon.svg' } } }]
     });
     expect(serialize(document)).toEqual({ css: '.asset {\n  background: url(icon.svg);\n}\n' });
   });
@@ -2178,8 +2178,8 @@ describe('CSS canonical-AST grammar', () => {
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'Declaration', name: 'background', value: { type: 'Url', value: { type: 'Any', src: 'icon\\41 svg' } } },
-        { type: 'Declaration', name: 'content', value: { type: 'Quoted', src: '\'it\\\\\\\'s\'', value: 'it\\\\\\\'s', quote: '\'' } }
+        { type: 'Declaration', name: 'background', value: { type: 'Url', value: { type: 'Any', value: 'icon\\41 svg', raw: 'icon\\41 svg' } } },
+        { type: 'Declaration', name: 'content', value: { type: 'Quoted', raw: '\'it\\\\\\\'s\'', value: 'it\\\\\\\'s', quote: '\'' } }
       ]
     });
     expect(serialize(document)).toEqual({ css: '.asset {\n  background: url(icon\\41 svg);\n  content: \'it\\\\\\\'s\';\n}\n' });
@@ -2261,14 +2261,14 @@ describe('CSS canonical-AST grammar', () => {
       type: 'Ruleset',
       rules: [
         /* The `/` component boundary is a separator, so it reserves a `List` (P33). */
-        { type: 'Declaration', name: 'a', value: { type: 'List', sep: '/', value: [{ type: 'Url' }, { type: 'Keyword', src: 'cover' }] } },
-        { type: 'Declaration', name: 'b', value: [{ type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }] }, { type: 'Keyword', src: 'solid' }] },
+        { type: 'Declaration', name: 'a', value: { type: 'List', sep: '/', value: [{ type: 'Url' }, { type: 'Keyword', value: 'cover', raw: 'cover' }] } },
+        { type: 'Declaration', name: 'b', value: [{ type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }] }, { type: 'Keyword', value: 'solid', raw: 'solid' }] },
         { type: 'Declaration', name: 'c', value: { type: 'List', sep: '/', value: [{ type: 'FunctionCall', name: 'rgb', args: [{ value: { type: 'Dimension', number: 1 } }, { value: { type: 'Dimension', number: 2 } }, { value: { type: 'Dimension', number: 3 } }] }, { type: 'Dimension', number: 0.5 }] } },
-        { type: 'Declaration', name: 'd', value: [{ type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Keyword', src: 'bar' } }] }, { type: 'Keyword', src: 'baz' }] },
-        { type: 'Declaration', name: 'e', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', right: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }] } } }] } },
-        { type: 'Declaration', name: 'f', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: [{ type: 'Dimension', number: 1, unit: 'px' }, { type: 'Any', src: '+' }, { type: 'Dimension', number: 2, unit: 'px' }] }] }, right: { type: 'Dimension', number: 2, unit: 'px' } } }] } },
-        { type: 'Declaration', name: 'g', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: [{ type: 'Keyword', src: 'red' }, { type: 'Keyword', src: 'blue' }] }] }, right: { type: 'Dimension', number: 2, unit: 'px' } } }] } },
-        { type: 'Declaration', name: 'h', value: [{ type: 'Dimension', number: 0, unit: '' }, { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '*', left: { type: 'Dimension', number: -1, unit: '' }, right: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }] } } }] }] }
+        { type: 'Declaration', name: 'd', value: [{ type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Keyword', value: 'bar', raw: 'bar' } }] }, { type: 'Keyword', value: 'baz', raw: 'baz' }] },
+        { type: 'Declaration', name: 'e', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', right: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }] } } }] } },
+        { type: 'Declaration', name: 'f', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: [{ type: 'Dimension', number: 1, unit: 'px' }, { type: 'Any', value: '+', raw: '+' }, { type: 'Dimension', number: 2, unit: 'px' }] }] }, right: { type: 'Dimension', number: 2, unit: 'px' } } }] } },
+        { type: 'Declaration', name: 'g', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '+', left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: [{ type: 'Keyword', value: 'red', raw: 'red' }, { type: 'Keyword', value: 'blue', raw: 'blue' }] }] }, right: { type: 'Dimension', number: 2, unit: 'px' } } }] } },
+        { type: 'Declaration', name: 'h', value: [{ type: 'Dimension', number: 0, unit: '' }, { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', operator: '*', left: { type: 'Dimension', number: -1, unit: '' }, right: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }] } } }] }] }
       ]
     });
 
@@ -2288,7 +2288,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'h', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: [{ type: 'Block', delimiter: 'paren', value: { type: 'Keyword', src: 'foo' } }, { type: 'Any', src: '[foo]' }] }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: [{ type: 'Block', delimiter: 'paren', value: { type: 'Keyword', value: 'foo', raw: 'foo' } }, { type: 'Any', value: '[foo]', raw: '[foo]' }] }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2296,7 +2296,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'i', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'foo' }, { type: 'Keyword', src: 'bar' }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'foo', raw: 'foo' }, { type: 'Keyword', value: 'bar', raw: 'bar' }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2304,7 +2304,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'j', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Any', src: '[bar]' } }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Any', value: '[bar]', raw: '[bar]' } }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2312,7 +2312,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'k', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'Any', src: '{foo}' } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Any', value: '{foo}', raw: '{foo}' } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2320,7 +2320,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'l', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--y' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'a' }, { type: 'Keyword', src: 'b' }] } }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--y', raw: '--y' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Keyword', value: 'b', raw: 'b' }] } }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2328,7 +2328,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'm', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'Any', src: '' } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Any', value: '', raw: '' } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2336,7 +2336,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'n', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'foo' }, { type: 'Any', src: '' }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'foo', raw: 'foo' }, { type: 'Any', value: '', raw: '' }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2344,7 +2344,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'o', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Keyword', src: 'a' } }, { value: { type: 'Any', src: '' } }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Keyword', value: 'a', raw: 'a' } }, { value: { type: 'Any', value: '', raw: '' } }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2352,7 +2352,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'p', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Any', src: '' } }, { value: { type: 'Keyword', src: 'a' } }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'FunctionCall', name: 'foo', args: [{ value: { type: 'Any', value: '', raw: '' } }, { value: { type: 'Keyword', value: 'a', raw: 'a' } }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2360,7 +2360,7 @@ describe('CSS canonical-AST grammar', () => {
         type: 'Declaration', name: 'q', value: {
           type: 'FunctionCall', name: 'calc', args: [{ value: {
             type: 'Operation', operator: '+',
-            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'a' }, { type: 'Any', src: '' }, { type: 'Keyword', src: 'b' }] } }] },
+            left: { type: 'FunctionCall', name: 'var', args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Any', value: '', raw: '' }, { type: 'Keyword', value: 'b', raw: 'b' }] } }] },
             right: { type: 'Dimension', number: 2, unit: 'px' }
           } }]
         }
@@ -2428,7 +2428,7 @@ describe('CSS canonical-AST grammar', () => {
 
     expect(document.rules[0]).toMatchObject({
       type: 'Ruleset',
-      rules: [{ type: 'Declaration', name: 'color', important: true, value: { type: 'Keyword', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: 'color', important: true, value: { type: 'Keyword', value: 'red', raw: 'red' } }]
     });
     expect(serialize(document)).toEqual({ css: '.a {\n  color: red !important;\n}\n' });
   });
@@ -2443,7 +2443,7 @@ describe('CSS canonical-AST grammar', () => {
         {
           type: 'Declaration',
           name: 'color',
-          value: [{ type: 'Keyword', src: 'a' }, { type: 'Keyword', src: 'b' }],
+          value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Keyword', value: 'b', raw: 'b' }],
           important: false
         },
         {
@@ -2451,11 +2451,11 @@ describe('CSS canonical-AST grammar', () => {
           name: 'background',
           value: {
             type: 'List', sep: ',',
-            value: [{ type: 'Keyword', src: 'foo' }, { type: 'Keyword', src: 'bar' }]
+            value: [{ type: 'Keyword', value: 'foo', raw: 'foo' }, { type: 'Keyword', value: 'bar', raw: 'bar' }]
           }
         },
-        { type: 'Declaration', name: 'padding', value: { type: 'Dimension', src: '1px' }, important: true },
-        { type: 'Declaration', name: 'width', value: { type: 'Dimension', src: '100px' }, important: true }
+        { type: 'Declaration', name: 'padding', value: { type: 'Dimension', raw: '1px' }, important: true },
+        { type: 'Declaration', name: 'width', value: { type: 'Dimension', raw: '100px' }, important: true }
       ]
     });
   });
@@ -2516,7 +2516,7 @@ describe('CSS canonical-AST grammar', () => {
     expect(parseAst(source).rules[0]).toMatchObject({
       type: 'Ruleset',
       rules: [
-        { type: 'AtRuleStatement', name: '@unknown', prelude: { type: 'Any', src: '"theme.css"' } },
+        { type: 'AtRuleStatement', name: '@unknown', prelude: { type: 'Any', value: '"theme.css"', raw: '"theme.css"' } },
         { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleStatement', name: '@custom-state' }, { type: 'Declaration', name: 'color' }] },
         { type: 'AtRuleBlock', name: '@layer', rules: [{ type: 'AtRuleStatement', name: '@vendor' }, { type: 'Declaration', name: 'width' }] },
         { type: 'AtRuleBlock', name: '@scope', rules: [{ type: 'AtRuleStatement', name: '@custom-state' }, { type: 'Declaration', name: 'height' }] },
@@ -2541,7 +2541,7 @@ describe('CSS canonical-AST grammar', () => {
   it('admits CSS imports only in the stylesheet document body', () => {
     expect(parse('@import "top.css";')).toMatchObject({
       type: 'Stylesheet',
-      rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Any', src: '"top.css"' } }]
+      rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Any', value: '"top.css"', raw: '"top.css"' } }]
     });
 
     for (const source of [

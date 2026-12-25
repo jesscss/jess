@@ -2,7 +2,7 @@ import { asNumber, channelForm, defineForm, formMath, formNumber, isDimension, k
 import { clamp01, fitsAny, inUnits, normalizeHue, percentOf } from './color-ctor-helper.js';
 import { hsvBlack, hsvWhite, hsvWhiteKnown } from './css-forms.generated.js';
 import { requireDimension } from '../shared/math/math-helper.js';
-import { FunctionDeclined, isValueGroupArray, makeDimension, mulExact, percentToFraction, subExact, textOf, checkKinds, type Dimension, type Fn, type FunctionCall as WrittenCall, type Keyword, type Quoted, type ValueGroup, optional } from '@jesscss/core/value';
+import { FunctionDeclined, isValueGroupArray, dimension, mulExact, percentToFraction, subExact, checkKinds, type Dimension, type Fn, type FunctionCall as WrittenCall, type Keyword, type Quoted, type ValueGroup, optional } from '@jesscss/core/value';
 
 /** A colour a form's relative colour reads as its origin, or what only the browser knows of one. */
 export const COLOR_ARG = { type: ['Color', 'FunctionCall'], check: checkKinds, fits: (value: ValueGroup): boolean => inUnits(value, []) } as const;
@@ -11,14 +11,14 @@ export const COLOR_ARG = { type: ['Color', 'FunctionCall'], check: checkKinds, f
 export const channelAmount = (amount: Dimension): Dimension => formNumber(amount.number);
 
 /** An amount of alpha, a number on 0–1 whatever its unit: `10%` and `10` alike are 0.1 (css-color-5 §4.1). */
-export const alphaAmount = (amount: Dimension): Dimension => makeDimension(percentToFraction(amount.number));
+export const alphaAmount = (amount: Dimension): Dimension => dimension(percentToFraction(amount.number));
 
 /** What only the browser knows of an amount of alpha or a weight, on 0–1. Of no known type it is taken to hold a percentage (Q2). */
 export function shareOf(amount: ValueGroup): ValueGroup {
   const unit = knownUnit(amount);
   return unit === undefined || unit === '%'
-    ? formMath('/', amount, makeDimension(100, '%'))
-    : formMath('/', asNumber(amount, unit), makeDimension(100));
+    ? formMath('/', amount, dimension(100, '%'))
+    : formMath('/', asNumber(amount, unit), dimension(100));
 }
 
 export const HUE_UNITS: readonly string[] = ['', 'deg', 'grad', 'rad', 'turn'];
@@ -41,12 +41,12 @@ export function channelSlot(value: ValueGroup): ValueGroup {
   const unit = knownUnit(value);
   return unit === undefined || CHANNEL_UNITS.includes(unit)
     ? value
-    : isDimension(value) ? makeDimension(value.number) : asNumber(value, unit);
+    : isDimension(value) ? dimension(value.number) : asNumber(value, unit);
 }
 
 /** A percentage channel as the number of 255 it is, as the compile reads it. */
 const channelOf255 = (value: ValueGroup): ValueGroup =>
-  isDimension(value) ? makeDimension(percentOf(value, 255)) : formMath('*', asNumber(value, '%'), makeDimension(2.55));
+  isDimension(value) ? dimension(percentOf(value, 255)) : formMath('*', asNumber(value, '%'), dimension(2.55));
 
 /**
  * A slot of `rgb()` as CSS holds it. The comma syntax takes three numbers or three
@@ -67,14 +67,14 @@ export function rgbSlot(items: readonly ValueGroup[], modern: boolean): (value: 
 
 /** An alpha on 0–1 while known; what only the browser knows goes in the slot as CSS holds it. */
 export const alphaOf = (alpha: Dimension | WrittenCall): ValueGroup =>
-  alpha.type === 'Dimension' ? makeDimension(clamp01(fractionOf(alpha))) : channelSlot(alpha);
+  alpha.type === 'Dimension' ? dimension(clamp01(fractionOf(alpha))) : channelSlot(alpha);
 
 /** S, V or L as CSS holds them: a percentage, which a number in any other unit is a fraction of 1 of, clamped to 0–1 as the compile reads it. */
 export function percentSlot(value: ValueGroup): ValueGroup {
   const unit = knownUnit(value);
   return unit === undefined || unit === '%'
     ? value
-    : isDimension(value) ? makeDimension(mulExact(clamp01(value.number), 100), '%') : formMath('*', asNumber(value, unit), makeDimension(100, '%'));
+    : isDimension(value) ? dimension(mulExact(clamp01(value.number), 100), '%') : formMath('*', asNumber(value, unit), dimension(100, '%'));
 }
 
 /** A hue, known or only the browser's; written as a call or in degrees. */
@@ -87,13 +87,13 @@ export function hueSlot(hue: ValueGroup): ValueGroup {
     return hue;
   }
   return isDimension(hue)
-    ? makeDimension(normalizeHue(hue))
-    : unit === '%' ? formMath('*', asNumber(hue, unit), makeDimension(3.6)) : asNumber(hue, unit);
+    ? dimension(normalizeHue(hue))
+    : unit === '%' ? formMath('*', asNumber(hue, unit), dimension(3.6)) : asNumber(hue, unit);
 }
 
 /** A hue in degrees, which a known unit converts to. What only the browser knows goes in the slot as CSS holds it. */
 export const hueOf = (hue: ValueGroup): ValueGroup =>
-  isDimension(hue) ? makeDimension(normalizeHue(hue)) : hueSlot(hue);
+  isDimension(hue) ? dimension(normalizeHue(hue)) : hueSlot(hue);
 
 /** `rgb()` or `hsl()` over what only the browser knows is CSS as written, each slot as CSS holds it. */
 export function declineSlots(items: readonly ValueGroup[], slot: (value: ValueGroup, index: number) => ValueGroup): never {
@@ -107,7 +107,7 @@ const slashPair = (value: ValueGroup | undefined): readonly ValueGroup[] =>
 
 /** What only the browser can read in a color written with spaces: `from red r g b`, `none`, `var(--c)`. */
 const forBrowser = (value: ValueGroup): boolean =>
-  isDeferredSlot(value) || (!isValueGroupArray(value) && value.type === 'Keyword' && /^(?:from|none)$/i.test(textOf(value)));
+  isDeferredSlot(value) || (!isValueGroupArray(value) && value.type === 'Keyword' && /^(?:from|none)$/i.test(value.value));
 
 /**
  * The channels and alpha of a color written with spaces, the call's one argument:
@@ -144,8 +144,8 @@ function knownWhiteBlack(s: Dimension, v: Dimension): readonly [white: Dimension
   const value = onHundred(v);
   const product = (100 - saturation) * value;
   return Number.isSafeInteger(saturation) && Number.isSafeInteger(value) && Number.isSafeInteger(product)
-    ? [makeDimension(product / 100, '%'), makeDimension(100 - value, '%')]
-    : [makeDimension(percentToFraction(mulExact(subExact(100, saturation), value)), '%'), makeDimension(subExact(100, value), '%')];
+    ? [dimension(product / 100, '%'), dimension(100 - value, '%')]
+    : [dimension(percentToFraction(mulExact(subExact(100, saturation), value)), '%'), dimension(subExact(100, value), '%')];
 }
 
 /** White and black as slots of `hwb()`, computed for what is known, and as `calc()` over a percentage only the browser knows (Q2). */
@@ -153,12 +153,12 @@ export function whiteBlack(s: Dimension | WrittenCall, v: Dimension | WrittenCal
   if (s.type === 'Dimension' && v.type === 'Dimension') {
     return knownWhiteBlack(s, v);
   }
-  const value = v.type === 'Dimension' ? makeDimension(onHundred(v), '%') : percentSlot(v);
+  const value = v.type === 'Dimension' ? dimension(onHundred(v), '%') : percentSlot(v);
   return [
     s.type === 'Dimension'
-      ? channelForm(hsvWhiteKnown, makeDimension(percentToFraction(subExact(100, onHundred(s)))), value)
+      ? channelForm(hsvWhiteKnown, dimension(percentToFraction(subExact(100, onHundred(s)))), value)
       : channelForm(hsvWhite, percentSlot(s), value),
-    v.type === 'Dimension' ? makeDimension(subExact(100, onHundred(v)), '%') : channelForm(hsvBlack, value)
+    v.type === 'Dimension' ? dimension(subExact(100, onHundred(v)), '%') : channelForm(hsvBlack, value)
   ];
 }
 
@@ -167,7 +167,7 @@ function relativeMethod(name: string, method: Keyword | Quoted | WrittenCall | u
   if (method?.type === 'FunctionCall') {
     throw new TypeError(`${name}: a method only the browser knows cannot pick a form`);
   }
-  return method !== undefined && textOf(method) === 'relative';
+  return method !== undefined && method.value === 'relative';
 }
 
 /** `name(color, amount, method?)` over its CSS form, and the form `method: relative` takes. An amount only the browser knows is its number, of no known type taken to hold a percentage (Q2). */

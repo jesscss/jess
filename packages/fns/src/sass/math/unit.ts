@@ -1,4 +1,4 @@
-import { makeQuoted, define, checkDimension } from '@jesscss/core/value';
+import { quoted, define, checkDimension } from '@jesscss/core/value';
 import { unitText } from './units.js';
 
 /**
@@ -23,7 +23,7 @@ import { unitText } from './units.js';
  */
 const unit = define('unit', {
   params: [{ name: 'number', type: 'Dimension', check: checkDimension }] as const,
-  body: number => makeQuoted(unitText(number), '"', false)
+  body: number => quoted(unitText(number))
 });
 
 export { unit };

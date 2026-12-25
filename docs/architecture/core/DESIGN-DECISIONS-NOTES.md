@@ -591,6 +591,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   `emitValue(result)` for each such body. Implementation note (agent): the body's
   `bodyExport` says `bytes: true`, which `define` accepts only when the body's
   declared result is `Exclude<Value, Any>` (`BodyExport`, `functions/types.ts`).
+  (Since 2026-12-25 the field and the flag are both `raw`, ledger A23.)
   The generated module passes `emitValue` as `createVars`'s `emit` only when a
   derived property's result is not written as text. Pinned in
   `packages/fns/src/__tests__/lightness-body.test.ts` and

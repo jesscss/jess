@@ -1,4 +1,4 @@
-import { emitValue, isValueGroupArray, makeAny, define, checkAny } from '@jesscss/core/value';
+import { emitValue, isValueGroupArray, any, define, checkAny } from '@jesscss/core/value';
 import type { Fn } from '@jesscss/core/value';
 
 /**
@@ -7,5 +7,5 @@ import type { Fn } from '@jesscss/core/value';
  */
 export const e: Fn = /* @__PURE__ */ define('e', {
   params: [{ type: 'any', check: checkAny }],
-  body: v => makeAny(!isValueGroupArray(v) && v.type === 'Quoted' ? v.value : emitValue(v), '"')
+  body: v => any(!isValueGroupArray(v) && v.type === 'Quoted' ? v.value : emitValue(v), '"')
 });

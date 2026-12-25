@@ -256,37 +256,25 @@ export type Fn = ((args: readonly ValueGroup[], ctx: FnCtx) => MaybePromise<Valu
 };
 
 /**
- * Where a built-in's body is exported. `bytes` when the body's declared result
- * is one node that is not `Any`, whose text is its `bytes` (what `emitValue`
+ * Where a built-in's body is exported. `raw` when the body's declared result
+ * is one node that is not `Any`, whose text is its `raw` (what `emitValue`
  * writes for it), so a generated runtime module writes that text without the
  * value writer (DESIGN-DECISIONS-NOTES.md, "Direct body calls"). `bool` when
  * that result is a boolean, so a condition reads it without a comparison.
  */
 export interface BodyOrigin extends FnOrigin {
-  readonly bytes?: true;
+  readonly raw?: true;
   readonly bool?: true;
 }
 
-/** A body's {@link BodyOrigin}, which may say `bytes` only when the body's declared result `R` is one node that is not `Any`, and `bool` only when it is a boolean. */
-export type BodyExport<R> = FnOrigin & { readonly bytes?: [R] extends [Exclude<Value, Any>] ? true : never; readonly bool?: [R] extends [Bool] ? true : never };
+/** A body's {@link BodyOrigin}, which may say `raw` only when the body's declared result `R` is one node that is not `Any`, and `bool` only when it is a boolean. */
+export type BodyExport<R> = FnOrigin & { readonly raw?: [R] extends [Exclude<Value, Any>] ? true : never; readonly bool?: [R] extends [Bool] ? true : never };
 
 /** Where an imported function comes from: the module as the stylesheet names it, and the export. */
 export interface FnOrigin {
   readonly module: string;
   readonly name: string;
 
-  /** How a page calls it, when it is not a defined function: a script's own (`@jesscss/plugin-js`). */
-  readonly caller?: ScriptCaller;
-}
-
-/** The exports of `module` that call a script's function in a page as the compile does. */
-export interface ScriptCaller {
-  readonly module: string;
-
-  /** Each `(fn, args, kinds)`: the call's value, and its CSS text. */
-  readonly value: string;
-  readonly text: string;
-
-  /** By kind of value, a value's type, `Group` for a space list or `Text` for any other, what makes an argument of it and reads it back. */
-  readonly kinds: Readonly<Record<string, string>>;
+  /** Whether it is a script's own function (`@jesscss/plugin-js`), not a defined one: a page calls it as the compile does (`script-values.ts`). */
+  readonly script?: true;
 }

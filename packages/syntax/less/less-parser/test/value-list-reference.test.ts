@@ -24,7 +24,7 @@ function declarationValue(source: string): unknown {
   return typeof value === 'object' && value !== null && 'value' in value ? value.value : undefined;
 }
 
-const keyword = (src: string) => ({ type: 'Keyword', src });
+const keyword = (src: string) => ({ type: 'Keyword', value: src, raw: src });
 const reference = { type: 'Reference' };
 
 describe('a reference in a Less value list', () => {

@@ -423,7 +423,7 @@ const colorsAsHex = (v: ValueGroup): ValueGroup =>
     ? v.map(colorsAsHex)
     : v.type === 'List'
       ? makeList(v.value.map(colorsAsHex), v.sep)
-      : v.type === 'Color' && v.bytes.includes('(') && !isColorCall(v.bytes) ? makeColorRgb(v.rgb, v.alpha, HEX) : v;
+      : v.type === 'Color' && v.raw.includes('(') && !isColorCall(v.raw) ? makeColorRgb(v.rgb, v.alpha, HEX) : v;
 
 /**
  * What each exposed variable holds once the stylesheet is compiled: what its

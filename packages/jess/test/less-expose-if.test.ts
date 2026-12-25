@@ -41,7 +41,7 @@ describe('an if() whose condition reads an exposed variable', () => {
   it.each([
     ['a word, by its spellings', '@x = dark', { g: 'text', value: { export: 'x' }, in: ['dark', '"dark"', '\'dark\''] }],
     ['a colour, by its names or a hex', '@x = #f00', { g: 'text', value: { export: 'x' }, in: ['"#f00"', '\'#f00\''], color: { rgb: [255, 0, 0], alpha: 1, names: ['red'] } }],
-    ['a number', '10px >= @x', { g: 'number', op: '<=', value: { export: 'x' }, number: 10, unit: 'px', bytes: '10px' }],
+    ['a number', '10px >= @x', { g: 'number', op: '<=', value: { export: 'x' }, number: 10, unit: 'px', raw: '10px' }],
     ['a flag', '@x', { g: 'text', value: { export: 'x' }, in: ['true'] }],
     ['a type', '@less.isnumber(@x)', { g: 'bool', value: { args: [{ export: 'x' }], body: { name: 'isNumberOf', any: true } } }],
     ['a word a function gives', '@less.e(@x) = dark', { g: 'node', value: { args: [{ export: 'x' }] }, in: ['Keyword dark', 'Any dark', 'Quoted ~"dark"', 'Quoted "dark"', 'Quoted \'dark\''] }],

@@ -6,7 +6,7 @@
  * @example
  * map.set((a: 1), b, 2) // (a: 1, b: 2)
  */
-import { makeCollection, define, checkCollection, checkAny } from '@jesscss/core/value';
+import { collection, define, checkCollection, checkAny } from '@jesscss/core/value';
 import { entryIndex } from './util.js';
 
 const set = define(
@@ -26,7 +26,7 @@ const set = define(
       } else {
         entries[index] = entry;
       }
-      return makeCollection(entries);
+      return collection(entries);
     }
   }
 );

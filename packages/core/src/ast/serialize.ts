@@ -3071,12 +3071,12 @@ function pushTokenAtoms(sim: SimpleToken, out: string[]): void {
 /** [mixin-match] [C2] A non-selector pseudo argument's atoms, from its parsed leaves. */
 function pushArgumentAtoms(arg: PseudoArgument, out: string[]): void {
   if (arg.type !== 'List') {
-    pushLeafAtoms(arg.src, out);
+    pushLeafAtoms(arg.raw, out);
     return;
   }
   for (const range of arg.value) {
     if (isLanguageRange(range)) {
-      pushLeafAtoms(range.src, out);
+      pushLeafAtoms(range.raw, out);
     }
   }
 }
@@ -4662,7 +4662,7 @@ export function force(v: EvalValue): ValueGroup {
  * behavior).
  */
 function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comment, e: Lane): Value {
-  const src = node.type === 'Comment' ? node.text : node.src;
+  const src = node.type === 'Comment' ? node.text : node.raw;
 
   /*
    * `true` / `false` are BOOLEANS, not identifiers that happen to spell one.
@@ -4679,16 +4679,16 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
 
   /* Likewise a string is a string, so an interpolation unquotes it by its content ({@link unquotedRef}). */
   if (node.type === 'Quoted') {
-    return quotedFromFields(node.value, node.quote, node.escaped, node.src);
+    return quotedFromFields(node.value, node.quote, node.escaped, node.raw);
   }
   if (!e.ev) {
     return makeKeyword(src);
   }
   switch (node.type) {
-    case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.src)) ?? makeKeyword(node.src);
-    case 'Color': return colorFromSrc(node.src);
-    case 'Dimension': return dimensionFromFields(node.number, node.unit, node.src);
-    case 'Any': return makeAny(node.src);
+    case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.raw)) ?? makeKeyword(node.raw);
+    case 'Color': return colorFromSrc(node.raw);
+    case 'Dimension': return dimensionFromFields(node.number, node.unit, node.raw);
+    case 'Any': return makeAny(node.raw);
     case 'Comment': return makeKeyword(node.text);
   }
 }
@@ -4755,7 +4755,7 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
     && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
     return bound;
   }
-  return literal(node.src);
+  return literal(node.raw);
 }
 
 /**
@@ -4902,7 +4902,7 @@ const operationSignGlued = (node: Operation): boolean => {
     if (start !== NO_SPAN && end !== NO_SPAN) {
       return end - start;
     }
-    return 'src' in n && typeof n.src === 'string' ? n.src.length : null;
+    return 'raw' in n && typeof n.raw === 'string' ? n.raw.length : null;
   };
   const opStart = sourceStartOf(node);
   const opEnd = sourceEndOf(node);
@@ -4984,7 +4984,7 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
-    meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.bytes }
+    meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.raw }
   }));
 }
 
@@ -5771,9 +5771,9 @@ const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: V
  */
 function spelledOperand(node: ValueNode, value: Value, frame: Frame | null, e: Lane): Value {
   const depth = writtenParens(node, frame, e);
-  return depth === 0 || (value.type === 'Keyword' && namedColor(value.bytes) !== undefined) || keptMathOf(value) !== undefined || isOpaqueText(value, e)
+  return depth === 0 || (value.type === 'Keyword' && namedColor(value.raw) !== undefined) || keptMathOf(value) !== undefined || isOpaqueText(value, e)
     ? value
-    : inParens(value, wrapParens(value.bytes, depth));
+    : inParens(value, wrapParens(value.raw, depth));
 }
 
 /**
@@ -5986,7 +5986,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       /*
      * Every value LITERAL is inert here: emit its verbatim `src` as a bare string,
      * except an escaped Less quote, whose value semantics intentionally unquote it.
-     * CORRECTION 5 — return `literal(node.src)` (a BARE STRING), never the node
+     * CORRECTION 5 — return `literal(node.raw)` (a BARE STRING), never the node
      * object: an AST literal node must not leak into the `EvalValue = ValueGroup | string`
      * lane (a downstream `v.type==='Color'` would misread it as a value object).
      */
@@ -5997,7 +5997,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
      * TYPE, never by sniffing bytes — a `Keyword` in this switch is left verbatim.
      */
     case 'Color':
-      return literal(e.compress ? shortestColorFromHex(node.src) : node.src);
+      return literal(e.compress ? shortestColorFromHex(node.raw) : node.raw);
 
     case 'Any':
       return dependentRead(e, e.s.snapshotValues?.get(node)) ?? writtenAny(node, frame, e);
@@ -6006,7 +6006,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
 
     /* A selector capture is the selector list `&` is (ledgers P49, P50). */
     case 'SelectorCapture':
-      return node.type === 'SelectorCapture' ? selectorValue(node.components) : literal(node.type === 'Comment' ? node.text : node.src);
+      return node.type === 'SelectorCapture' ? selectorValue(node.components) : literal(node.type === 'Comment' ? node.text : node.raw);
     case 'Dimension':
       /*
        * Typed materialization owns Less's numeric spelling canonicalization
@@ -6019,8 +6019,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * trims to `.1` off the node type, never by re-scanning the joined arg string.
        */
       return e.ev
-        ? dimensionFromFields(node.number, node.unit, node.src)
-        : literal(e.compress === true ? compressDimensionBytes(node.src) : node.src);
+        ? dimensionFromFields(node.number, node.unit, node.raw)
+        : literal(e.compress === true ? compressDimensionBytes(node.raw) : node.raw);
     case 'Quoted':
       if (node.interp !== null) {
         if (e.s.exports.runtime !== undefined) {
@@ -6031,7 +6031,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           ? node.escaped ? content : literal(quotedBytes(content, node.quote))
           : keptInString(content, node));
       }
-      return literal(node.escaped ? node.value : node.src);
+      return literal(node.escaped ? node.value : node.raw);
     case 'Url': {
       /*
        * Quoting is syntax, not a URL-path inference problem. Preserve it
@@ -6063,7 +6063,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
         return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT_URL);
       }
       if (body.type === 'Any') {
-        const target = e.s.context?.transformUrl(body.src, false) ?? body.src;
+        const target = e.s.context?.transformUrl(body.raw, false) ?? body.raw;
         return literal(`url(${target})`);
       }
 
@@ -6325,7 +6325,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       if ((node.operator === '-' || node.operator === '+')
         && e.ev?.sassOperands !== true
         && node.right.type === 'Keyword'
-        && namedColor(node.right.src) === undefined
+        && namedColor(node.right.raw) === undefined
         && operationSignGlued(node)) {
         const l = evalValue(node.left, frame, e);
         const r = evalValue(node.right, frame, e);
@@ -7040,7 +7040,7 @@ function valueCollectionToDeclMap(value: ValueCollection, parent: Frame | null):
   for (const entry of value.entries) {
     const name = isValueGroupArray(entry.key)
       ? ''
-      : entry.key.type === 'Quoted' ? entry.key.value : entry.key.bytes;
+      : entry.key.type === 'Quoted' ? entry.key.value : entry.key.raw;
     const mapped: DeclEntry = {
       name,
       value: EVALUATED_BINDING,
@@ -7209,7 +7209,7 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
    */
   if (base.type === 'Any' || base.type === 'Keyword') {
     return memoPureDeclMap(base, frame, e, () => {
-      const sel = base.src;
+      const sel = base.raw;
       for (let f = frame; f; f = f.parent) {
         const rules = f.activation?.rulesets !== undefined || f.statements ? frameRulesets(f)?.get(sel) : undefined;
         if (rules?.length) {
@@ -8081,7 +8081,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
   return respell(e, node, evalTypedSlot(arg, frame, ce), (v): EvalValue => {
     if (isParenGroup(arg)) {
       if (!isValueGroupArray(v) && v.type === 'Dimension') {
-        return authored === 0 && e.ev?.sassCalculations === true ? v : makeSpelledDimension(v, wrapParens(v.preserved ?? v.bytes, authored));
+        return authored === 0 && e.ev?.sassCalculations === true ? v : makeSpelledDimension(v, wrapParens(v.preserved ?? v.raw, authored));
       }
 
       /* Kept math carries the groups around it in its arithmetic already (`calc((@x))` is `calc((1px + 1em))`). */
@@ -8102,7 +8102,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
     if (isValueGroupArray(v) || v.type !== 'Dimension') {
       return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? emitValueC(v, e) : mathText(v, emitValueC(v, e))})`));
     }
-    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : makeSpelledDimension(v, v.preserved ?? v.bytes);
+    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : makeSpelledDimension(v, v.preserved ?? v.raw);
   });
 }
 
@@ -8444,7 +8444,7 @@ function snapshotPreparedMixinValue(
     (e.s.mixinValueBindings ??= new Map()).set(bound, value);
     retain?.(bound);
   }
-  carrySnapshot(bound, value, e, bound.src !== bytes);
+  carrySnapshot(bound, value, e, bound.raw !== bytes);
   return bound;
 }
 
@@ -8496,7 +8496,7 @@ function carrySnapshot(bound: Any, value: ValueGroup, e: Lane, spelled = false):
  * (EvalSession.compressedBindings).
  */
 function carryCompressed(bound: Any, value: ValueGroup, e: Lane): void {
-  if (emitCompressed(value) !== bound.src) {
+  if (emitCompressed(value) !== bound.raw) {
     e.s.compressedBindings!.set(bound, value);
   }
 }
@@ -8522,7 +8522,7 @@ function eagerSnapshot(source: ValueSlot, frame: Frame | null, e: Lane): MaybePr
     validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e);
     const bytes = emitValue(value);
     const bound = argumentSnapshot(bytes, source, frame, e, value);
-    carrySnapshot(bound, value, e, bound.src !== bytes);
+    carrySnapshot(bound, value, e, bound.raw !== bytes);
     return bound;
   });
 }
@@ -8576,7 +8576,7 @@ function emitAsWritten(value: ValueGroup): string {
   if (isValueGroupArray(value)) {
     return joinGroup(value, ' ', emitAsWritten, valueLayoutOf(value));
   }
-  return value.type === 'List' ? joinGroup(value.value, sepGlue(value.sep), emitAsWritten, valueLayoutOf(value)) : value.bytes;
+  return value.type === 'List' ? joinGroup(value.value, sepGlue(value.sep), emitAsWritten, valueLayoutOf(value)) : value.raw;
 }
 
 /** Snapshot one authored structural result while retaining its original eager bytes. */
@@ -8885,7 +8885,7 @@ function boundSourceTracker(
           spreadValues!.urlBindings?.has(spreadSnapshot!) === true
             ? MIXIN_GROUP_URL
             : MIXIN_GROUP_VALUE,
-          spreadSnapshot!.src,
+          spreadSnapshot!.raw,
           e,
           retain
         );
@@ -8945,7 +8945,7 @@ function boundSourceTracker(
                 : spreadSnapshot !== undefined
                   ? MIXIN_GROUP_VALUE
                   : preparedMode!(group),
-              spreadSnapshot?.src ?? preparedBytes!(group),
+              spreadSnapshot?.raw ?? preparedBytes!(group),
               e,
               retain
             )];
@@ -21498,7 +21498,7 @@ function preludeLeaf(node: ValueSlot, frame: Frame | null, e: Lane): MaybePromis
     if (carried === undefined) {
       return mapMaybe(evalBytes(node, frame, e), bytes => [{ bytes, protected: false }]);
     }
-    if (!depends(e.s.exports, carried) && !isValueGroupArray(carried) && carried.type === 'List' && emitAsWritten(carried) === node.src) {
+    if (!depends(e.s.exports, carried) && !isValueGroupArray(carried) && carried.type === 'List' && emitAsWritten(carried) === node.raw) {
       return typedPreludeParts(carried, e.compress === true);
     }
   }

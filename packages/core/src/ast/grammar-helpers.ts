@@ -52,8 +52,9 @@ export function isSpannedToken(value: unknown): value is SpannedToken {
     && typeof value.span.end === 'number';
 }
 
+/** Whether a reduced child is a token. A node whose content is text (`Keyword`, `Quoted`) has a `type` and is none. */
 export function isToken(value: unknown): value is Token {
-  return typeof value === 'object' && value !== null && 'value' in value && typeof value.value === 'string';
+  return typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && typeof value.value === 'string';
 }
 
 /**

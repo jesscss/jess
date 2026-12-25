@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatNumber } from '../format-number.js';
 import { makeDimension } from '../value-factory.js';
 
-const bytes = (n: number, unit = ''): string => makeDimension(n, unit).bytes;
+const bytes = (n: number, unit = ''): string => makeDimension(n, unit).raw;
 
 describe('formatNumber — the output number policy', () => {
   it('drops float-noise digits nobody authored', () => {

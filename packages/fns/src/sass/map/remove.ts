@@ -6,7 +6,7 @@
  * @example
  * map.remove((a: 1, b: 2), a) // (b: 2)
  */
-import { makeCollection, define, checkCollection, checkAny, rest } from '@jesscss/core/value';
+import { collection, define, checkCollection, checkAny, rest } from '@jesscss/core/value';
 import { entryIndex } from './util.js';
 
 const remove = define(
@@ -22,7 +22,7 @@ const remove = define(
       }
       const keyEntries = keys.map(key => ({ key, value: key }));
       const entries = map.entries.filter(entry => entryIndex(keyEntries, entry.key) < 0);
-      return entries.length === map.entries.length ? map : makeCollection(entries);
+      return entries.length === map.entries.length ? map : collection(entries);
     }
   }
 );

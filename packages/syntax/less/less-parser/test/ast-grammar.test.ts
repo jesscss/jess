@@ -164,8 +164,8 @@ describe('Less AST grammar facts', () => {
         type: 'VariableDeclaration',
         name: 'space',
         value: [
-          { type: 'Keyword', src: 'red' },
-          { type: 'Keyword', src: 'blue' }
+          { type: 'Keyword', value: 'red', raw: 'red' },
+          { type: 'Keyword', value: 'blue', raw: 'blue' }
         ]
       },
       {
@@ -194,7 +194,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'silver' }
+              value: { type: 'Keyword', value: 'silver', raw: 'silver' }
             }
           ]
         }
@@ -248,7 +248,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@document',
-          prelude: { type: 'Any', src: 'url-prefix()' },
+          prelude: { type: 'Any', value: 'url-prefix()', raw: 'url-prefix()' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -269,7 +269,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: { type: 'Any', src: '[data-x="}"] and (--flag: value)' },
+          prelude: { type: 'Any', value: '[data-x="}"] and (--flag: value)', raw: '[data-x="}"] and (--flag: value)' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -290,7 +290,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleStatement',
           name: '@unknown',
-          prelude: { type: 'Any', src: '(--flag: value)' }
+          prelude: { type: 'Any', value: '(--flag: value)', raw: '(--flag: value)' }
         }
       ]
     });
@@ -310,7 +310,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: { type: 'Any', src: 'foo 42 (bar)' },
+          prelude: { type: 'Any', value: 'foo 42 (bar)', raw: 'foo 42 (bar)' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -331,7 +331,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-moz-document',
-          prelude: { type: 'Any', src: 'regexp("(\\d{0,15})")' },
+          prelude: { type: 'Any', value: 'regexp("(\\d{0,15})")', raw: 'regexp("(\\d{0,15})")' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -352,7 +352,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: { type: 'Any', src: 'calc(1px + 2px)' },
+          prelude: { type: 'Any', value: 'calc(1px + 2px)', raw: 'calc(1px + 2px)' },
           rules: [{ type: 'Ruleset' }]
         }
       ]
@@ -372,7 +372,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-moz-document',
-          prelude: { type: 'Any', src: 'url("example.com/{")' },
+          prelude: { type: 'Any', value: 'url("example.com/{")', raw: 'url("example.com/{")' },
           rules: []
         }
       ]
@@ -390,7 +390,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleStatement',
           name: '@arbitrary',
-          prelude: { type: 'Any', src: 'value after []' }
+          prelude: { type: 'Any', value: 'value after []', raw: 'value after []' }
         }
       ]
     });
@@ -419,7 +419,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@-x-document',
-          prelude: { type: 'Any', src: 'url-prefix(""github.com"")' }
+          prelude: { type: 'Any', value: 'url-prefix(""github.com"")', raw: 'url-prefix(""github.com"")' }
         }
       ]
     });
@@ -437,7 +437,7 @@ describe('Less AST grammar facts', () => {
       type: 'Stylesheet',
       rules: [
         {
-          prelude: { type: 'Any', src: 'custom(""github.com"")' }
+          prelude: { type: 'Any', value: 'custom(""github.com"")', raw: 'custom(""github.com"")' }
         }
       ]
     });
@@ -475,8 +475,8 @@ describe('Less AST grammar facts', () => {
                 type: 'FunctionCall',
                 name: 'linear-gradient',
                 args: [
-                  { value: { type: 'Color', src: '#333' } },
-                  { value: { type: 'Color', src: '#111' } }
+                  { value: { type: 'Color', raw: '#333' } },
+                  { value: { type: 'Color', raw: '#111' } }
                 ]
               }
             }
@@ -789,7 +789,7 @@ describe('Less AST grammar facts', () => {
                 name: ':lang',
                 text: null,
                 interp: null,
-                arg: { type: 'List', value: [{ type: 'Keyword', src: 'en' }] }
+                arg: { type: 'List', value: [{ type: 'Keyword', value: 'en', raw: 'en' }] }
               }
             ]
           }
@@ -815,8 +815,8 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               value: [
-                { type: 'Color', src: '#000' },
-                { type: 'Keyword', src: '\\9' }
+                { type: 'Color', raw: '#000' },
+                { type: 'Keyword', value: '\\9', raw: '\\9' }
               ]
             }
           ]
@@ -840,7 +840,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@unknown',
-          prelude: { type: 'Any', src: 'foo 42 (bar)' }
+          prelude: { type: 'Any', value: 'foo 42 (bar)', raw: 'foo 42 (bar)' }
         }
       ]
     });
@@ -861,7 +861,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@page',
-          prelude: { type: 'Any', src: ':first' }
+          prelude: { type: 'Any', value: ':first', raw: ':first' }
         }
       ]
     });
@@ -893,7 +893,7 @@ describe('Less AST grammar facts', () => {
               '.card:not(.muted, .disabled):nth-child(-n+2)',
               '.tail:nth-child(2n+1)'
             ],
-            src: 'selector(.notice, .card:not(.muted, .disabled):nth-child(-n+2), .tail:nth-child(2n+1))'
+            raw: 'selector(.notice, .card:not(.muted, .disabled):nth-child(-n+2), .tail:nth-child(2n+1))'
           }
         }
       ]
@@ -908,7 +908,7 @@ describe('Less AST grammar facts', () => {
     };
 
     expect(capture('selector(apple, satsuma)')).toMatchObject({
-      value: { type: 'SelectorCapture', branches: ['apple', 'satsuma'], src: 'selector(apple, satsuma)' }
+      value: { type: 'SelectorCapture', branches: ['apple', 'satsuma'], raw: 'selector(apple, satsuma)' }
     });
     expect(capture('selector( .a > .b ~ .c + .d , input[type=text], a:hover::before, &.x, & + & )')).toMatchObject({
       value: {
@@ -1241,26 +1241,26 @@ describe('Less AST grammar facts', () => {
       type: 'List',
       sep: ';',
       value: [
-        { type: 'Branch', condition: { src: 'a' }, value: { src: 'b' } },
-        { type: 'Branch', condition: { src: 'c' }, value: { src: 'd' } }
+        { type: 'Branch', condition: { raw: 'a' }, value: { raw: 'b' } },
+        { type: 'Branch', condition: { raw: 'c' }, value: { raw: 'd' } }
       ]
     }
   };
   it.each([
-    ['.a { b: 1; darken(@color: red) }', '.a { b: 1; darken(@color: red); }', 'darken', [keyword('color', { src: 'red' })]],
-    ['.a { foo(@a: 1) }', '.a { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
-    ['foo(@a: 1)', 'foo(@a: 1);', 'foo', [keyword('a', { src: '1' })]],
-    ['@r: { foo(@a: 1) }', '@r: { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
-    ['.m({ foo(@a: 1) });', '.m({ foo(@a: 1); });', 'foo', [keyword('a', { src: '1' })]],
-    ['each(@l, { foo(@a: 1) });', 'each(@l, { foo(@a: 1); });', 'foo', [keyword('a', { src: '1' })]],
-    ['@media screen { foo(@a: 1) }', '@media screen { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
-    ['@supports (a: b) { foo(@a: 1) }', '@supports (a: b) { foo(@a: 1); }', 'foo', [keyword('a', { src: '1' })]],
-    ['.a { b: 1; foo(1, @a: 2) }', '.a { b: 1; foo(1, @a: 2); }', 'foo', [{ value: { src: '1' } }, keyword('a', { src: '2' })]],
+    ['.a { b: 1; darken(@color: red) }', '.a { b: 1; darken(@color: red); }', 'darken', [keyword('color', { raw: 'red' })]],
+    ['.a { foo(@a: 1) }', '.a { foo(@a: 1); }', 'foo', [keyword('a', { raw: '1' })]],
+    ['foo(@a: 1)', 'foo(@a: 1);', 'foo', [keyword('a', { raw: '1' })]],
+    ['@r: { foo(@a: 1) }', '@r: { foo(@a: 1); }', 'foo', [keyword('a', { raw: '1' })]],
+    ['.m({ foo(@a: 1) });', '.m({ foo(@a: 1); });', 'foo', [keyword('a', { raw: '1' })]],
+    ['each(@l, { foo(@a: 1) });', 'each(@l, { foo(@a: 1); });', 'foo', [keyword('a', { raw: '1' })]],
+    ['@media screen { foo(@a: 1) }', '@media screen { foo(@a: 1); }', 'foo', [keyword('a', { raw: '1' })]],
+    ['@supports (a: b) { foo(@a: 1) }', '@supports (a: b) { foo(@a: 1); }', 'foo', [keyword('a', { raw: '1' })]],
+    ['.a { b: 1; foo(1, @a: 2) }', '.a { b: 1; foo(1, @a: 2); }', 'foo', [{ value: { raw: '1' } }, keyword('a', { raw: '2' })]],
     ['.a { b: 1; foo(a: b; c: d) }', '.a { b: 1; foo(a: b; c: d); }', 'foo', [branches]],
     ['@r: { foo(a: b; c: d) }', '@r: { foo(a: b; c: d); }', 'foo', [branches]],
     ['foo(a: b; c: d)', 'foo(a: b; c: d);', 'foo', [branches]],
-    ['.a { b: 1; foo(""x"") }', '.a { b: 1; foo(""x""); }', 'foo', [{ value: { type: 'Any', src: '""x""' } }]],
-    ['.a { b: 1; foo(@a: 1) /* c */ }', '.a { b: 1; foo(@a: 1); /* c */ }', 'foo', [keyword('a', { src: '1' })]]
+    ['.a { b: 1; foo(""x"") }', '.a { b: 1; foo(""x""); }', 'foo', [{ value: { type: 'Any', value: '""x""', raw: '""x""' } }]],
+    ['.a { b: 1; foo(@a: 1) /* c */ }', '.a { b: 1; foo(@a: 1); /* c */ }', 'foo', [keyword('a', { raw: '1' })]]
   ])('reads a statement call\'s keyword, branch and quoted arguments, with or without its `;`: %s', (source, terminated, name, args) => {
     expect(bare(parse(source))).toEqual(bare(parse(terminated)));
     expect(statementCallNamed(parse(source), name)).toMatchObject({ type: 'FunctionCall', name, args });
@@ -1275,7 +1275,7 @@ describe('Less AST grammar facts', () => {
   it.each([
     ['foo(.m());', 'foo(.m())', [mixinArgument('.m')]],
     ['.a { foo(.m()); b: c }', undefined, [mixinArgument('.m')]],
-    ['.a { foo(1, .m()); }', '.a { foo(1, .m()) }', [{ value: { src: '1' } }, mixinArgument('.m')]],
+    ['.a { foo(1, .m()); }', '.a { foo(1, .m()) }', [{ value: { raw: '1' } }, mixinArgument('.m')]],
     ['.a { foo(.m()); }', '.a { foo(.m()) }', [mixinArgument('.m')]],
     ['.a { b: foo(.n()); }', undefined, [mixinArgument('.n')]]
   ])('keeps a mixin-call argument of a call: %s', (source, bareForm, args) => {
@@ -1468,8 +1468,8 @@ describe('Less AST grammar facts', () => {
             type: 'MixinCall',
             name: '.make-map',
             args: [
-              { value: { src: 'red' } },
-              { name: 'tone', value: { src: 'blue' } }
+              { value: { raw: 'red' } },
+              { name: 'tone', value: { raw: 'blue' } }
             ],
             path: [],
             important: false
@@ -1661,7 +1661,7 @@ describe('Less AST grammar facts', () => {
           name: 'theme',
           value: {
             type: 'Quoted',
-            src: '"dark"',
+            raw: '"dark"',
             value: 'dark',
             quote: '"',
             escaped: false,
@@ -1681,7 +1681,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' },
+              value: { type: 'Keyword', value: 'red', raw: 'red' },
               merge: null,
               important: false
             }
@@ -1693,7 +1693,7 @@ describe('Less AST grammar facts', () => {
           options: null,
           target: {
             type: 'Quoted',
-            src: '"theme.less"',
+            raw: '"theme.less"',
             value: 'theme.less',
             quote: '"',
             escaped: false,
@@ -1711,7 +1711,7 @@ describe('Less AST grammar facts', () => {
           options: null,
           target: {
             type: 'Quoted',
-            src: '\'tokens.less\'',
+            raw: '\'tokens.less\'',
             value: 'tokens.less',
             quote: '\'',
             escaped: false,
@@ -1791,12 +1791,12 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '+',
-                left: { type: 'Dimension', src: '1' },
+                left: { type: 'Dimension', raw: '1' },
                 right: {
                   type: 'Operation',
                   operator: '*',
-                  left: { type: 'Dimension', src: '2' },
-                  right: { type: 'Dimension', src: '3' }
+                  left: { type: 'Dimension', raw: '2' },
+                  right: { type: 'Dimension', raw: '3' }
                 }
               } }
             },
@@ -1811,7 +1811,7 @@ describe('Less AST grammar facts', () => {
                   delimiter: 'paren',
                   value: { type: 'Operation', operator: '+' }
                 },
-                right: { type: 'Dimension', src: '3' }
+                right: { type: 'Dimension', raw: '3' }
               } }
             },
             {
@@ -1820,7 +1820,7 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '*',
-                left: { type: 'Dimension', src: '-1' },
+                left: { type: 'Dimension', raw: '-1' },
                 right: {
                   type: 'Block',
                   delimiter: 'paren',
@@ -1834,8 +1834,8 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '+',
-                left: { type: 'Dimension', src: '-2px' },
-                right: { type: 'Dimension', src: '3px' }
+                left: { type: 'Dimension', raw: '-2px' },
+                right: { type: 'Dimension', raw: '3px' }
               } }
             },
             {
@@ -1845,8 +1845,8 @@ describe('Less AST grammar facts', () => {
                 type: 'List',
                 sep: '/',
                 value: [
-                  { type: 'Dimension', src: '12px' },
-                  { type: 'Dimension', src: '1.5' }
+                  { type: 'Dimension', raw: '12px' },
+                  { type: 'Dimension', raw: '1.5' }
                 ]
               }
             },
@@ -1854,16 +1854,16 @@ describe('Less AST grammar facts', () => {
               type: 'Declaration',
               name: 'compact',
               value: [
-                { type: 'Dimension', src: '1' },
-                { type: 'Dimension', src: '+2' }
+                { type: 'Dimension', raw: '1' },
+                { type: 'Dimension', raw: '+2' }
               ]
             },
             {
               type: 'Declaration',
               name: 'spacedMinus',
               value: [
-                { type: 'Dimension', src: '1' },
-                { type: 'Dimension', src: '-23' }
+                { type: 'Dimension', raw: '1' },
+                { type: 'Dimension', raw: '-23' }
               ]
             },
             {
@@ -1980,15 +1980,15 @@ describe('Less AST grammar facts', () => {
                 name: 'rgb',
                 args: [
                   { value: [
-                    { type: 'Keyword', src: 'from' },
-                    { type: 'Keyword', src: 'blue' },
+                    { type: 'Keyword', value: 'from', raw: 'from' },
+                    { type: 'Keyword', value: 'blue', raw: 'blue' },
                     {
                       type: 'FunctionCall',
                       name: 'calc',
                       args: [{ value: { type: 'Operation', operator: '+' } }]
                     },
-                    { type: 'Keyword', src: 'g' },
-                    { type: 'Keyword', src: 'b' }
+                    { type: 'Keyword', value: 'g', raw: 'g' },
+                    { type: 'Keyword', value: 'b', raw: 'b' }
                   ] }
                 ]
               }
@@ -2001,15 +2001,15 @@ describe('Less AST grammar facts', () => {
                 name: 'oklch',
                 args: [
                   { value: [
-                    { type: 'Keyword', src: 'from' },
-                    { type: 'Color', src: '#0000FF' },
+                    { type: 'Keyword', value: 'from', raw: 'from' },
+                    { type: 'Color', raw: '#0000FF' },
                     {
                       type: 'FunctionCall',
                       name: 'calc',
                       args: [{ value: { type: 'Operation', operator: '/' } }]
                     },
-                    { type: 'Keyword', src: 'c' },
-                    { type: 'Keyword', src: 'h' }
+                    { type: 'Keyword', value: 'c', raw: 'c' },
+                    { type: 'Keyword', value: 'h', raw: 'h' }
                   ] }
                 ]
               }
@@ -2039,8 +2039,8 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '*',
-                left: { type: 'Dimension', src: '2' },
-                right: { type: 'Dimension', src: '3' }
+                left: { type: 'Dimension', raw: '2' },
+                right: { type: 'Dimension', raw: '3' }
               } }
             },
             {
@@ -2049,8 +2049,8 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '%',
-                left: { type: 'Dimension', src: '7' },
-                right: { type: 'Dimension', src: '3' }
+                left: { type: 'Dimension', raw: '7' },
+                right: { type: 'Dimension', raw: '3' }
               } }
             }
           ]
@@ -2071,7 +2071,7 @@ describe('Less AST grammar facts', () => {
     );
     expect(dangling.ok && dangling.unconsumedFrom === null).toBe(true);
     expect(dangling.value).toMatchObject({
-      rules: [{ rules: [{ value: [{ type: 'Dimension', src: '2' }, { type: 'Any', src: '*' }] }] }]
+      rules: [{ rules: [{ value: [{ type: 'Dimension', raw: '2' }, { type: 'Any', value: '*', raw: '*' }] }] }]
     });
   });
 
@@ -2097,8 +2097,8 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '*',
-                left: { type: 'Dimension', src: '1' },
-                right: { type: 'Dimension', src: '2' }
+                left: { type: 'Dimension', raw: '1' },
+                right: { type: 'Dimension', raw: '2' }
               } }
             },
             {
@@ -2107,8 +2107,8 @@ describe('Less AST grammar facts', () => {
               value: { type: 'Expression', value: {
                 type: 'Operation',
                 operator: '%',
-                left: { type: 'Dimension', src: '7' },
-                right: { type: 'Dimension', src: '3' }
+                left: { type: 'Dimension', raw: '7' },
+                right: { type: 'Dimension', raw: '3' }
               } }
             }
           ]
@@ -2229,8 +2229,8 @@ describe('Less AST grammar facts', () => {
         type: 'List',
         sep: '/',
         value: [
-          { type: 'Dimension', src: '50vh' },
-          { type: 'Dimension', src: '2' }
+          { type: 'Dimension', raw: '50vh' },
+          { type: 'Dimension', raw: '2' }
         ]
       }
     });
@@ -2253,7 +2253,7 @@ describe('Less AST grammar facts', () => {
     const slashList = (...srcs: string[]) => ({
       type: 'List',
       sep: '/',
-      value: srcs.map(src => ({ type: 'Dimension', src }))
+      value: srcs.map(src => ({ type: 'Dimension', raw: src }))
     });
 
     expect(result.ok).toBe(true);
@@ -2265,7 +2265,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'Ruleset',
           rules: [
-            { type: 'Declaration', name: 'bare', value: { type: 'Dimension', src: '12px' } },
+            { type: 'Declaration', name: 'bare', value: { type: 'Dimension', raw: '12px' } },
             { type: 'Declaration', name: 'slash', value: slashList('12px', '1.5') },
             { type: 'Declaration', name: 'multi', value: slashList('12px', '1.5', '3') },
             {
@@ -2276,7 +2276,7 @@ describe('Less AST grammar facts', () => {
                 name: 'min',
                 args: [
                   { value: slashList('12px', '1.5', '3') },
-                  { value: { type: 'Dimension', src: '2px' } }
+                  { value: { type: 'Dimension', raw: '2px' } }
                 ]
               }
             }
@@ -2421,7 +2421,7 @@ describe('Less AST grammar facts', () => {
     const adjacent = runRaw(lessGrammar.Document, '.card { text: %foo; }');
     expect(adjacent.ok && adjacent.unconsumedFrom === null).toBe(true);
     expect(adjacent.value).toMatchObject({
-      rules: [{ rules: [{ value: [{ type: 'Keyword', src: '%' }, { type: 'Keyword', src: 'foo' }] }] }]
+      rules: [{ rules: [{ value: [{ type: 'Keyword', value: '%', raw: '%' }, { type: 'Keyword', value: 'foo', raw: 'foo' }] }] }]
     });
   });
 
@@ -2944,7 +2944,7 @@ describe('Less AST grammar facts', () => {
               {
                 type: 'VariableDeclaration',
                 name: 'accent',
-                value: { type: 'Keyword', src: 'blue' }
+                value: { type: 'Keyword', value: 'blue', raw: 'blue' }
               },
               {
                 type: 'Declaration',
@@ -2977,12 +2977,12 @@ describe('Less AST grammar facts', () => {
               {
                 type: 'Declaration',
                 name: '100',
-                value: { type: 'Color', src: '#f8f9fa' }
+                value: { type: 'Color', raw: '#f8f9fa' }
               },
               {
                 type: 'Declaration',
                 name: '900',
-                value: { type: 'Color', src: '#212529' }
+                value: { type: 'Color', raw: '#212529' }
               },
               { type: 'Declaration', name: '<' },
               { type: 'Declaration', name: '#' },
@@ -3162,7 +3162,7 @@ describe('Less AST grammar facts', () => {
           type: 'Reference',
           base: { type: 'Lookup', kind: 'var', name: 'theme', raw: '@theme', scope: 'scoped' },
           steps: [
-            { type: 'Call', args: [{ value: { type: 'Keyword', src: 'red' } }] }
+            { type: 'Call', args: [{ value: { type: 'Keyword', value: 'red', raw: 'red' } }] }
           ]
         }
       ]
@@ -3348,7 +3348,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: '--x',
-              value: { type: 'Any', src: 'red @media all {x:y}' }
+              value: { type: 'Any', value: 'red @media all {x:y}', raw: 'red @media all {x:y}' }
             }
           ]
         }
@@ -3412,7 +3412,7 @@ describe('Less AST grammar facts', () => {
               {
                 type: 'Declaration',
                 name: '<',
-                value: { type: 'Keyword', src: '%3c' }
+                value: { type: 'Keyword', value: '%3c', raw: '%3c' }
               }
             ]
           }
@@ -3459,12 +3459,12 @@ describe('Less AST grammar facts', () => {
           options: {
             type: 'List',
             value: [
-              { type: 'Any', src: 'less' },
-              { type: 'Any', src: 'multiple' }
+              { type: 'Any', value: 'less', raw: 'less' },
+              { type: 'Any', value: 'multiple', raw: 'multiple' }
             ],
             sep: ','
           },
-          target: { type: 'Url', value: { type: 'Any', src: 'theme.less' } },
+          target: { type: 'Url', value: { type: 'Any', value: 'theme.less', raw: 'theme.less' } },
           alias: null,
           mode: 'import',
           namespace: null,
@@ -3493,12 +3493,12 @@ describe('Less AST grammar facts', () => {
           prelude: {
             type: 'Sequence',
             parts: [
-              { type: 'Url', value: { type: 'Any', src: 'theme.css' } },
+              { type: 'Url', value: { type: 'Any', value: 'theme.css', raw: 'theme.css' } },
               {
                 type: 'Sequence',
                 parts: [
-                  { type: 'Keyword', src: 'screen' },
-                  { type: 'Keyword', src: 'and' },
+                  { type: 'Keyword', value: 'screen', raw: 'screen' },
+                  { type: 'Keyword', value: 'and', raw: 'and' },
                   { type: 'Block' },
                   { type: 'FunctionCall', name: 'supports' }
                 ]
@@ -3538,7 +3538,7 @@ describe('Less AST grammar facts', () => {
                 value: {
                   type: 'Operation',
                   operator: ':',
-                  left: { type: 'Keyword', src: 'min-width' },
+                  left: { type: 'Keyword', value: 'min-width', raw: 'min-width' },
                   right: {
                     type: 'Lookup', kind: 'var',
                     name: 'var',
@@ -3571,13 +3571,13 @@ describe('Less AST grammar facts', () => {
             type: 'List',
             sep: ',',
             value: [
-              { type: 'Any', src: 'less' },
-              { type: 'Any', src: 'multiple' }
+              { type: 'Any', value: 'less', raw: 'less' },
+              { type: 'Any', value: 'multiple', raw: 'multiple' }
             ]
           },
           target: {
             type: 'Quoted',
-            src: '"theme-@{name}.css"',
+            raw: '"theme-@{name}.css"',
             value: 'theme-@{name}.css',
             quote: '"',
             escaped: false,
@@ -3613,7 +3613,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@media',
-          prelude: { type: 'Keyword', src: 'screen' },
+          prelude: { type: 'Keyword', value: 'screen', raw: 'screen' },
           rules: [{ type: 'StyleImport', name: '@import', mode: 'import' }]
         }
       ]
@@ -3840,7 +3840,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'VariableDeclaration',
           name: 'base',
-          value: { type: 'Keyword', src: 'red' },
+          value: { type: 'Keyword', value: 'red', raw: 'red' },
           write: { mode: 'declare' }
         },
         {
@@ -3873,7 +3873,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'background',
-              value: { type: 'Keyword', src: 'red' },
+              value: { type: 'Keyword', value: 'red', raw: 'red' },
               merge: null,
               important: false
             }
@@ -3918,8 +3918,8 @@ describe('Less AST grammar facts', () => {
                 type: 'List',
                 sep: ',',
                 value: [
-                  { type: 'Keyword', src: 'apple' },
-                  { type: 'Keyword', src: 'banana' }
+                  { type: 'Keyword', value: 'apple', raw: 'apple' },
+                  { type: 'Keyword', value: 'banana', raw: 'banana' }
                 ]
               }
             }
@@ -3967,16 +3967,16 @@ describe('Less AST grammar facts', () => {
                   type: 'Dimension',
                   number: 150,
                   unit: 'rem',
-                  src: '+1.5e2rem'
+                  raw: '+1.5e2rem'
                 },
-                { type: 'Dimension', number: 0, unit: '', src: '0' },
-                { type: 'Dimension', number: -2, unit: '%', src: '-2%' }
+                { type: 'Dimension', number: 0, unit: '', raw: '0' },
+                { type: 'Dimension', number: -2, unit: '%', raw: '-2%' }
               ]
             },
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Color', src: '#ff00aa' },
+              value: { type: 'Color', raw: '#ff00aa' },
               merge: null,
               important: false
             },
@@ -3987,7 +3987,7 @@ describe('Less AST grammar facts', () => {
               important: false,
               value: {
                 type: 'Url',
-                value: { type: 'Any', src: 'icons/a.svg' }
+                value: { type: 'Any', value: 'icons/a.svg', raw: 'icons/a.svg' }
               }
             },
             {
@@ -3995,14 +3995,14 @@ describe('Less AST grammar facts', () => {
               name: 'empty',
               merge: null,
               important: false,
-              value: { type: 'Url', value: { type: 'Any', src: '' } }
+              value: { type: 'Url', value: { type: 'Any', value: '', raw: '' } }
             },
             {
               type: 'Declaration',
               name: 'escaped',
               merge: null,
               important: false,
-              value: { type: 'Url', value: { type: 'Any', src: 'foo\\ bar' } }
+              value: { type: 'Url', value: { type: 'Any', value: 'foo\\ bar', raw: 'foo\\ bar' } }
             },
             {
               type: 'Declaration',
@@ -4018,16 +4018,16 @@ describe('Less AST grammar facts', () => {
                     name: 'rgb',
                     modern: false,
                     args: [
-                      { name: undefined, spread: false, value: { type: 'Dimension', number: 255, unit: '', src: '255' } },
-                      { name: undefined, spread: false, value: { type: 'Dimension', number: 0, unit: '', src: '0' } },
-                      { name: undefined, spread: false, value: { type: 'Dimension', number: 128, unit: '', src: '128' } }
+                      { name: undefined, spread: false, value: { type: 'Dimension', number: 255, unit: '', raw: '255' } },
+                      { name: undefined, spread: false, value: { type: 'Dimension', number: 0, unit: '', raw: '0' } },
+                      { name: undefined, spread: false, value: { type: 'Dimension', number: 128, unit: '', raw: '128' } }
                     ]
                   },
                   [
-                    { type: 'Keyword', src: 'inset' },
-                    { type: 'Dimension', number: 0, unit: '', src: '0' },
-                    { type: 'Dimension', number: 1, unit: 'px', src: '1px' },
-                    { type: 'Color', src: '#000' }
+                    { type: 'Keyword', value: 'inset', raw: 'inset' },
+                    { type: 'Dimension', number: 0, unit: '', raw: '0' },
+                    { type: 'Dimension', number: 1, unit: 'px', raw: '1px' },
+                    { type: 'Color', raw: '#000' }
                   ]
                 ]
               }
@@ -4053,8 +4053,8 @@ describe('Less AST grammar facts', () => {
             type: 'FunctionCall',
             name: 'unit',
             args: [
-              { value: { type: 'Dimension', src: '100' } },
-              { value: { type: 'Keyword', src: '%' } }
+              { value: { type: 'Dimension', raw: '100' } },
+              { value: { type: 'Keyword', value: '%', raw: '%' } }
             ]
           }
         }
@@ -4131,7 +4131,7 @@ describe('Less AST grammar facts', () => {
         },
         {
           value: {
-            args: [{ value: [{ type: 'Keyword', src: 'red' }, { type: 'Keyword', src: 'blue' }] }]
+            args: [{ value: [{ type: 'Keyword', value: 'red', raw: 'red' }, { type: 'Keyword', value: 'blue', raw: 'blue' }] }]
           }
         }
       ]
@@ -4234,8 +4234,8 @@ describe('Less AST grammar facts', () => {
       delimiter: 'paren',
       value: {
         type: 'Condition',
-        guard: { g: 'cmp', op: '>', left: { type: 'Dimension', src: '1px' }, right: { type: 'Dimension', src: '2px' } },
-        src: '1px > 2px'
+        guard: { g: 'cmp', op: '>', left: { type: 'Dimension', raw: '1px' }, right: { type: 'Dimension', raw: '2px' } },
+        raw: '1px > 2px'
       }
     };
     expect(result.value).toMatchObject({
@@ -4245,7 +4245,7 @@ describe('Less AST grammar facts', () => {
         {
           value: {
             branches: [
-              { guard: { g: 'cmp', op: '=', left: { type: 'Lookup', name: 'a' }, right: { type: 'Keyword', src: 'rem' } } },
+              { guard: { g: 'cmp', op: '=', left: { type: 'Lookup', name: 'a' }, right: { type: 'Keyword', value: 'rem', raw: 'rem' } } },
               {}
             ]
           }
@@ -4261,7 +4261,7 @@ describe('Less AST grammar facts', () => {
     );
     expect(result.ok).toBe(true);
     expect(result.unconsumedFrom).toBeNull();
-    const cmp = (op: string, left: string, right: string) => ({ g: 'cmp', op, left: { src: left }, right: { src: right } });
+    const cmp = (op: string, left: string, right: string) => ({ g: 'cmp', op, left: { raw: left }, right: { raw: right } });
     const group = (guard: object) => ({ type: 'Block', delimiter: 'paren', value: { type: 'Condition', guard } });
     expect(result.value).toMatchObject({
       rules: [
@@ -4269,7 +4269,7 @@ describe('Less AST grammar facts', () => {
         { name: 'x', value: group({ g: 'and', left: cmp('>', '1px', '2px'), right: cmp('=', '1', '1') }) },
         { name: 'y', value: group({ g: 'not', inner: cmp('>', '1px', '2px') }) },
         { name: 'z', value: group({ g: 'or', left: cmp('<', '1', '0'), right: { g: 'and', left: cmp('>', '1', '0'), right: cmp('>', '2', '1') } }) },
-        { name: 'v', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', src: 'not' } } }
+        { name: 'v', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', value: 'not', raw: 'not' } } }
       ]
     });
   });
@@ -4281,8 +4281,8 @@ describe('Less AST grammar facts', () => {
      */
     expect(parse('a { x: foo(2 > 1 = 3 > 2); }').rules[0]).toMatchObject({
       rules: [{ value: { type: 'FunctionCall', args: [{ value: [
-        { type: 'Dimension', src: '2' }, { type: 'Any', src: '>' }, { type: 'Dimension', src: '1' },
-        { type: 'Any', src: '=' }, { type: 'Dimension', src: '3' }, { type: 'Any', src: '>' }, { type: 'Dimension', src: '2' }
+        { type: 'Dimension', raw: '2' }, { type: 'Any', value: '>', raw: '>' }, { type: 'Dimension', raw: '1' },
+        { type: 'Any', value: '=', raw: '=' }, { type: 'Dimension', raw: '3' }, { type: 'Any', value: '>', raw: '>' }, { type: 'Dimension', raw: '2' }
       ] }] } }]
     });
   });
@@ -4338,7 +4338,7 @@ describe('Less AST grammar facts', () => {
           value: {
             type: 'FunctionCall',
             name: 'round',
-            args: [{ value: { type: 'List', sep: '/', value: [{ src: '32' }, { src: '3' }] } }]
+            args: [{ value: { type: 'List', sep: '/', value: [{ raw: '32' }, { raw: '3' }] } }]
           }
         }
       ]
@@ -4355,9 +4355,9 @@ describe('Less AST grammar facts', () => {
         const source = `x: sample(32 / 3${suffix};`;
         const cst = parseLessCst(source);
         const result = runRaw(lessGrammar.Document, source);
-        const expectedArgs: unknown[] = [{ value: { type: 'List', sep: '/', value: [{ src: '32' }, { src: '3' }] } }];
+        const expectedArgs: unknown[] = [{ value: { type: 'List', sep: '/', value: [{ raw: '32' }, { raw: '3' }] } }];
         if (delimiter !== ')') {
-          expectedArgs.push({ value: { type: 'Keyword', src: 'blue' } });
+          expectedArgs.push({ value: { type: 'Keyword', value: 'blue', raw: 'blue' } });
         }
 
         expect(cstIssueCount(cst), source).toBe(0);
@@ -4405,9 +4405,9 @@ describe('Less AST grammar facts', () => {
             type: 'FunctionCall',
             name: 'mix',
             args: [
-              { value: { type: 'Keyword', src: 'blue' } },
-              { value: { type: 'Color', src: '#FFF' } },
-              { value: { type: 'Dimension', src: '50%' } }
+              { value: { type: 'Keyword', value: 'blue', raw: 'blue' } },
+              { value: { type: 'Color', raw: '#FFF' } },
+              { value: { type: 'Dimension', raw: '50%' } }
             ]
           }
         }
@@ -4429,10 +4429,10 @@ describe('Less AST grammar facts', () => {
             type: 'FunctionCall',
             name: 'repeat',
             args: [
-              { value: { type: 'Dimension', src: '14' } },
+              { value: { type: 'Dimension', raw: '14' } },
               { value: [
-                { type: 'Dimension', src: '10px' },
-                { type: 'Dimension', src: '60px' }
+                { type: 'Dimension', raw: '10px' },
+                { type: 'Dimension', raw: '60px' }
               ] }
             ]
           }
@@ -4453,7 +4453,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'VariableDeclaration',
           name: 'color',
-          value: { type: 'Color', src: '#FFF' }
+          value: { type: 'Color', raw: '#FFF' }
         },
         {
           type: 'Ruleset',
@@ -4463,14 +4463,14 @@ describe('Less AST grammar facts', () => {
                 type: 'FunctionCall',
                 name: 'mix',
                 args: [
-                  { value: { type: 'Keyword', src: 'blue' } },
+                  { value: { type: 'Keyword', value: 'blue', raw: 'blue' } },
                   { value: {
                     type: 'Lookup', kind: 'var',
                     name: 'color',
                     raw: '@color',
                     scope: 'scoped'
                   } },
-                  { value: { type: 'Dimension', src: '50%' } }
+                  { value: { type: 'Dimension', raw: '50%' } }
                 ]
               }
             }
@@ -4607,9 +4607,9 @@ describe('Less AST grammar facts', () => {
                   { value: {
                     type: 'FunctionCall',
                     name: 'var',
-                    args: [{ value: { type: 'Keyword', src: '--color-accent' } }]
+                    args: [{ value: { type: 'Keyword', value: '--color-accent', raw: '--color-accent' } }]
                   } },
-                  { value: { type: 'Dimension', src: '0.2' } }
+                  { value: { type: 'Dimension', raw: '0.2' } }
                 ]
               }
             }
@@ -4702,7 +4702,7 @@ describe('Less AST grammar facts', () => {
                 type: 'Url',
                 value: {
                   type: 'Quoted',
-                  src: '"@{base}/icon.svg"',
+                  raw: '"@{base}/icon.svg"',
                   quote: '"',
                   escaped: false,
                   interp: {
@@ -4741,21 +4741,21 @@ describe('Less AST grammar facts', () => {
               type: 'Declaration',
               name: 'color',
               merge: null,
-              value: { type: 'Keyword', src: 'grey' }
+              value: { type: 'Keyword', value: 'grey', raw: 'grey' }
             },
             {
               type: 'Declaration',
               name: 'margin',
               merge: ',',
-              value: { type: 'Dimension', src: '0' }
+              value: { type: 'Dimension', raw: '0' }
             },
             {
               type: 'Declaration',
               name: 'border',
               merge: null,
               value: [
-                { type: 'Keyword', src: 'solid' },
-                { type: 'Keyword', src: 'black' }
+                { type: 'Keyword', value: 'solid', raw: 'solid' },
+                { type: 'Keyword', value: 'black', raw: 'black' }
               ]
             }
           ]
@@ -4774,7 +4774,7 @@ describe('Less AST grammar facts', () => {
 
     expect(result.ok).toBe(true);
     expect(result.unconsumedFrom).toBeNull();
-    expect(result.value).toMatchObject({ type: 'Any', src: 'a b' });
+    expect(result.value).toMatchObject({ type: 'Any', value: 'a b', raw: 'a b' });
     expect(JSON.stringify(result.value)).not.toContain('/* note */');
   });
 
@@ -4794,7 +4794,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'VariableDeclaration',
           name: 'accent',
-          value: { type: 'Important', value: { type: 'Keyword', src: 'navy' } },
+          value: { type: 'Important', value: { type: 'Keyword', value: 'navy', raw: 'navy' } },
           write: { mode: 'declare' }
         },
         {
@@ -4821,14 +4821,14 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'box-shadow',
-              value: { type: 'Keyword', src: 'white' },
+              value: { type: 'Keyword', value: 'white', raw: 'white' },
               merge: ',',
               important: false
             },
             {
               type: 'Declaration',
               name: 'font',
-              value: { type: 'Keyword', src: 'serif' },
+              value: { type: 'Keyword', value: 'serif', raw: 'serif' },
               merge: ' ',
               important: true
             }
@@ -4859,7 +4859,7 @@ describe('Less AST grammar facts', () => {
               sep: ',',
               value: [
                 { type: 'Reference', raw: '@typography[family]' },
-                { type: 'Keyword', src: 'sans-serif' }
+                { type: 'Keyword', value: 'sans-serif', raw: 'sans-serif' }
               ]
             }
           }
@@ -4871,8 +4871,8 @@ describe('Less AST grammar facts', () => {
             type: 'Important',
             value: [
               { type: 'Reference', raw: '#theme .colors()[primary]' },
-              { type: 'Dimension', src: '1px' },
-              { type: 'Keyword', src: 'solid' }
+              { type: 'Dimension', raw: '1px' },
+              { type: 'Keyword', value: 'solid', raw: 'solid' }
             ]
           }
         }
@@ -4896,14 +4896,14 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleStatement',
           name: '@charset',
-          prelude: { type: 'Quoted', src: '"utf-8"', value: 'utf-8' }
+          prelude: { type: 'Quoted', raw: '"utf-8"', value: 'utf-8' }
         },
         {
           type: 'AtRuleStatement',
           name: '@namespace',
           prelude: {
             type: 'Url',
-            value: { type: 'Any', src: 'http://www.w3.org/1999/xhtml' }
+            value: { type: 'Any', value: 'http://www.w3.org/1999/xhtml', raw: 'http://www.w3.org/1999/xhtml' }
           }
         },
         {
@@ -4912,10 +4912,10 @@ describe('Less AST grammar facts', () => {
           prelude: {
             type: 'Sequence',
             parts: [
-              { type: 'Keyword', src: 'foo' },
+              { type: 'Keyword', value: 'foo', raw: 'foo' },
               {
                 type: 'Url',
-                value: { type: 'Any', src: 'http://www.example.com' }
+                value: { type: 'Any', value: 'http://www.example.com', raw: 'http://www.example.com' }
               }
             ]
           }
@@ -4928,19 +4928,19 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'font-family',
-              value: { type: 'Keyword', src: 'Inter' }
+              value: { type: 'Keyword', value: 'Inter', raw: 'Inter' }
             },
             {
               type: 'Declaration',
               name: 'src',
-              value: { type: 'Url', value: { type: 'Any', src: 'font.woff2' } }
+              value: { type: 'Url', value: { type: 'Any', value: 'font.woff2', raw: 'font.woff2' } }
             }
           ]
         },
         {
           type: 'AtRuleBlock',
           name: '@media',
-          prelude: { type: 'Keyword', src: 'screen' },
+          prelude: { type: 'Keyword', value: 'screen', raw: 'screen' },
           rules: [
             {
               type: 'Ruleset',
@@ -4949,7 +4949,7 @@ describe('Less AST grammar facts', () => {
                 {
                   type: 'Declaration',
                   name: 'color',
-                  value: { type: 'Keyword', src: 'red' }
+                  value: { type: 'Keyword', value: 'red', raw: 'red' }
                 }
               ]
             }
@@ -4961,12 +4961,12 @@ describe('Less AST grammar facts', () => {
             {
               type: 'AtRuleBlock',
               name: '@layer',
-              prelude: { type: 'Keyword', src: 'utilities' },
+              prelude: { type: 'Keyword', value: 'utilities', raw: 'utilities' },
               rules: [
                 {
                   type: 'Declaration',
                   name: 'color',
-                  value: { type: 'Keyword', src: 'blue' }
+                  value: { type: 'Keyword', value: 'blue', raw: 'blue' }
                 }
               ]
             }
@@ -5054,7 +5054,7 @@ describe('Less AST grammar facts', () => {
           name: '@charset',
           prelude: {
             type: 'Quoted',
-            src: '"UTF-8"',
+            raw: '"UTF-8"',
             value: 'UTF-8'
           }
         },
@@ -5081,7 +5081,7 @@ describe('Less AST grammar facts', () => {
               },
               {
                 type: 'Quoted',
-                src: '"http://lesscss.org"',
+                raw: '"http://lesscss.org"',
                 value: 'http://lesscss.org'
               }
             ]
@@ -5302,7 +5302,7 @@ describe('Less AST grammar facts', () => {
                 {
                   type: 'Declaration',
                   name: 'color',
-                  value: { type: 'Keyword', src: 'red' }
+                  value: { type: 'Keyword', value: 'red', raw: 'red' }
                 }
               ]
             }
@@ -5311,7 +5311,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@layer',
-          prelude: { type: 'Keyword', src: 'framework.buttons' },
+          prelude: { type: 'Keyword', value: 'framework.buttons', raw: 'framework.buttons' },
           rules: [
             {
               type: 'Ruleset',
@@ -5319,7 +5319,7 @@ describe('Less AST grammar facts', () => {
                 {
                   type: 'Declaration',
                   name: 'color',
-                  value: { type: 'Keyword', src: 'blue' }
+                  value: { type: 'Keyword', value: 'blue', raw: 'blue' }
                 }
               ]
             }
@@ -5332,8 +5332,8 @@ describe('Less AST grammar facts', () => {
             type: 'List',
             sep: ',',
             value: [
-              { type: 'Keyword', src: 'reset' },
-              { type: 'Keyword', src: 'base' }
+              { type: 'Keyword', value: 'reset', raw: 'reset' },
+              { type: 'Keyword', value: 'base', raw: 'base' }
             ]
           }
         }
@@ -5357,7 +5357,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'AtRuleBlock',
           name: '@keyframes',
-          prelude: { type: 'Keyword', src: 'fade' },
+          prelude: { type: 'Keyword', value: 'fade', raw: 'fade' },
           rules: [
             {
               type: 'Ruleset',
@@ -5395,7 +5395,7 @@ describe('Less AST grammar facts', () => {
           name: '@keyframes',
           prelude: {
             type: 'Quoted',
-            src: '~"spin"',
+            raw: '~"spin"',
             value: 'spin',
             escaped: true
           },
@@ -5535,7 +5535,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' },
+              value: { type: 'Keyword', value: 'red', raw: 'red' },
               merge: null,
               important: false
             }
@@ -5575,7 +5575,7 @@ describe('Less AST grammar facts', () => {
                       delimiter: 'paren',
                       value: { type: 'Operation', operator: ':' }
                     },
-                    { type: 'Keyword', src: 'or' },
+                    { type: 'Keyword', value: 'or', raw: 'or' },
                     {
                       type: 'Block',
                       delimiter: 'paren',
@@ -5584,11 +5584,11 @@ describe('Less AST grammar facts', () => {
                   ]
                 }
               },
-              { type: 'Keyword', src: 'and' },
+              { type: 'Keyword', value: 'and', raw: 'and' },
               {
                 type: 'Block',
                 delimiter: 'paren',
-                value: { type: 'Keyword', src: 'hover' }
+                value: { type: 'Keyword', value: 'hover', raw: 'hover' }
               }
             ]
           },
@@ -5642,7 +5642,7 @@ describe('Less AST grammar facts', () => {
               right: { type: 'Sequence' }
             }
           },
-          { type: 'Keyword', src: 'or' },
+          { type: 'Keyword', value: 'or', raw: 'or' },
           {
             type: 'Block',
             delimiter: 'paren',
@@ -5684,8 +5684,8 @@ describe('Less AST grammar facts', () => {
               {
                 type: 'Sequence',
                 parts: [
-                  { type: 'Keyword', src: 'screen' },
-                  { type: 'Keyword', src: 'and' },
+                  { type: 'Keyword', value: 'screen', raw: 'screen' },
+                  { type: 'Keyword', value: 'and', raw: 'and' },
                   {
                     type: 'Block',
                     delimiter: 'paren',
@@ -5697,7 +5697,7 @@ describe('Less AST grammar facts', () => {
                   }
                 ]
               },
-              { type: 'Keyword', src: 'print' }
+              { type: 'Keyword', value: 'print', raw: 'print' }
             ]
           },
           rules: [{ type: 'Ruleset' }]
@@ -5742,7 +5742,7 @@ describe('Less AST grammar facts', () => {
           prelude: {
             type: 'Block',
             delimiter: 'paren',
-            value: { type: 'Keyword', src: 'tv' }
+            value: { type: 'Keyword', value: 'tv', raw: 'tv' }
           },
           rules: [{ type: 'Ruleset' }]
         }
@@ -5762,7 +5762,7 @@ describe('Less AST grammar facts', () => {
     const ratio = {
       type: 'List',
       sep: '/',
-      value: [{ type: 'Dimension', src: '16' }, { type: 'Dimension', src: '9' }]
+      value: [{ type: 'Dimension', raw: '16' }, { type: 'Dimension', raw: '9' }]
     };
 
     for (const [source, operator] of [
@@ -5806,12 +5806,12 @@ describe('Less AST grammar facts', () => {
                 type: 'Operation',
                 operator: '<',
                 left: ratio,
-                right: { type: 'Keyword', src: 'aspect-ratio' }
+                right: { type: 'Keyword', value: 'aspect-ratio', raw: 'aspect-ratio' }
               },
               right: {
                 type: 'List',
                 sep: '/',
-                value: [{ type: 'Dimension', src: '2' }, { type: 'Dimension', src: '1' }]
+                value: [{ type: 'Dimension', raw: '2' }, { type: 'Dimension', raw: '1' }]
               }
             }
           }
@@ -5841,7 +5841,7 @@ describe('Less AST grammar facts', () => {
               { value: {
                 type: 'Operation',
                 operator: ':',
-                right: { type: 'Any', src: '16/9' }
+                right: { type: 'Any', value: '16/9', raw: '16/9' }
               } }
             ]
           }
@@ -5875,7 +5875,7 @@ describe('Less AST grammar facts', () => {
             value: {
               type: 'Operation',
               operator: ':',
-              left: { type: 'Keyword', src: 'min-width' },
+              left: { type: 'Keyword', value: 'min-width', raw: 'min-width' },
               right: { type: 'Lookup', kind: 'var', name: 'size', raw: '@size' }
             }
           }
@@ -5894,7 +5894,7 @@ describe('Less AST grammar facts', () => {
     );
     expect(spaceRun.ok && spaceRun.unconsumedFrom === null).toBe(true);
     expect(spaceRun.value).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Block', delimiter: 'paren', value: [{ type: 'Dimension', src: '12px' }, { type: 'Dimension', src: '13px' }] } }] }]
+      rules: [{ rules: [{ value: { type: 'Block', delimiter: 'paren', value: [{ type: 'Dimension', raw: '12px' }, { type: 'Dimension', raw: '13px' }] } }] }]
     });
   });
 
@@ -5980,7 +5980,7 @@ describe('Less AST grammar facts', () => {
           prelude: {
             type: 'Sequence',
             parts: [
-              { type: 'Keyword', src: 'not' },
+              { type: 'Keyword', value: 'not', raw: 'not' },
               {
                 type: 'Block',
                 delimiter: 'paren',
@@ -6018,14 +6018,14 @@ describe('Less AST grammar facts', () => {
                 delimiter: 'paren',
                 value: { type: 'Operation', operator: '>' }
               },
-              { type: 'Keyword', src: 'and' },
+              { type: 'Keyword', value: 'and', raw: 'and' },
               {
                 type: 'Block',
                 delimiter: 'paren',
                 value: {
                   type: 'Sequence',
                   parts: [
-                    { type: 'Keyword', src: 'not' },
+                    { type: 'Keyword', value: 'not', raw: 'not' },
                     {
                       type: 'Block',
                       delimiter: 'paren',
@@ -6068,8 +6068,8 @@ describe('Less AST grammar facts', () => {
                   { value: {
                     type: 'Operation',
                     operator: ':',
-                    left: { type: 'Keyword', src: '--responsive' },
-                    right: { type: 'Any', src: 'true' }
+                    left: { type: 'Keyword', value: '--responsive', raw: '--responsive' },
+                    right: { type: 'Any', value: 'true', raw: 'true' }
                   } }
                 ]
               }
@@ -6357,7 +6357,7 @@ describe('Less AST grammar facts', () => {
           name: '.space',
           params: [
             { name: 'amount' },
-            { name: 'color', default: { type: 'Keyword', src: 'blue' } }
+            { name: 'color', default: { type: 'Keyword', value: 'blue', raw: 'blue' } }
           ],
           rules: [
             {
@@ -6386,10 +6386,10 @@ describe('Less AST grammar facts', () => {
                     type: 'Dimension',
                     number: 2,
                     unit: 'px',
-                    src: '2px'
+                    raw: '2px'
                   }
                 },
-                { value: { type: 'Keyword', src: 'red' } }
+                { value: { type: 'Keyword', value: 'red', raw: 'red' } }
               ]
             }
           ]
@@ -6468,17 +6468,17 @@ describe('Less AST grammar facts', () => {
                 type: 'FunctionCall',
                 name: 'svg-gradient',
                 args: [
-                  { value: [{ type: 'Keyword', src: 'to' }, { type: 'Keyword', src: 'bottom' }] },
+                  { value: [{ type: 'Keyword', value: 'to', raw: 'to' }, { type: 'Keyword', value: 'bottom', raw: 'bottom' }] },
                   {
                     value: [
                       { type: 'FunctionCall', name: 'fade' },
-                      { type: 'Dimension', number: 0, unit: '%', src: '0%' }
+                      { type: 'Dimension', number: 0, unit: '%', raw: '0%' }
                     ]
                   },
                   {
                     value: [
                       { type: 'FunctionCall', name: 'fade' },
-                      { type: 'Dimension', number: 60, unit: '%', src: '60%' }
+                      { type: 'Dimension', number: 60, unit: '%', raw: '60%' }
                     ]
                   }
                 ]
@@ -6502,12 +6502,12 @@ describe('Less AST grammar facts', () => {
       expect(result.unconsumedFrom, source).toBeNull();
       return result.value;
     };
-    const escaped = { type: 'Block', escaped: true, value: [{ type: 'Keyword', src: 'a' }, { type: 'Any', src: '=' }, { type: 'Keyword', src: 'b' }] };
+    const escaped = { type: 'Block', escaped: true, value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Any', value: '=', raw: '=' }, { type: 'Keyword', value: 'b', raw: 'b' }] };
     expect(parsed('.a { x: foo(~(a=b) c, d); }')).toMatchObject({
-      rules: [{ rules: [{ type: 'Declaration', value: { type: 'FunctionCall', name: 'foo', args: [{ value: [escaped, { type: 'Keyword', src: 'c' }] }, { value: { type: 'Keyword', src: 'd' } }] } }] }]
+      rules: [{ rules: [{ type: 'Declaration', value: { type: 'FunctionCall', name: 'foo', args: [{ value: [escaped, { type: 'Keyword', value: 'c', raw: 'c' }] }, { value: { type: 'Keyword', value: 'd', raw: 'd' } }] } }] }]
     });
     expect(parsed('.a { .m(~(a=b) c); }')).toMatchObject({
-      rules: [{ rules: [{ type: 'MixinCall', name: '.m', args: [{ value: [escaped, { type: 'Keyword', src: 'c' }] }] }] }]
+      rules: [{ rules: [{ type: 'MixinCall', name: '.m', args: [{ value: [escaped, { type: 'Keyword', value: 'c', raw: 'c' }] }] }] }]
     });
   });
 
@@ -6518,7 +6518,7 @@ describe('Less AST grammar facts', () => {
       expect(result.unconsumedFrom, source).toBeNull();
       return result.value;
     };
-    const word = (src: string) => ({ type: 'Keyword', src });
+    const word = (src: string) => ({ type: 'Keyword', value: src, raw: src });
     expect(args('.a { .m(a and b); }')).toMatchObject({
       rules: [{ rules: [{ type: 'MixinCall', name: '.m', args: [{ value: [word('a'), word('and'), word('b')] }] }] }]
     });
@@ -6551,11 +6551,11 @@ describe('Less AST grammar facts', () => {
         const expectedArgs: unknown[] = [{
           value: [
             { type: 'FunctionCall', name: 'fade' },
-            { type: 'Dimension', number: 60, unit: '%', src: '60%' }
+            { type: 'Dimension', number: 60, unit: '%', raw: '60%' }
           ]
         }];
         if (delimiter !== ')') {
-          expectedArgs.push({ value: { type: 'Keyword', src: 'blue' } });
+          expectedArgs.push({ value: { type: 'Keyword', value: 'blue', raw: 'blue' } });
         }
 
         expect(cstIssueCount(cst), source).toBe(0);
@@ -6617,7 +6617,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'MixinCall',
               name: '.wrap',
-              args: [{ value: { type: 'Keyword', src: 'red' } }]
+              args: [{ value: { type: 'Keyword', value: 'red', raw: 'red' } }]
             }
           ]
         }
@@ -6688,7 +6688,7 @@ describe('Less AST grammar facts', () => {
                       {
                         type: 'Declaration',
                         name: '--foo',
-                        value: { type: 'Any', src: '@replace' },
+                        value: { type: 'Any', value: '@replace', raw: '@replace' },
                         important: true
                       }
                     ]
@@ -6701,7 +6701,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'VariableDeclaration',
           name: 'stop',
-          value: { type: 'Keyword', src: 'end' }
+          value: { type: 'Keyword', value: 'end', raw: 'end' }
         }
       ]
     });
@@ -6793,7 +6793,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'MixinCall',
               name: '.tone',
-              args: [{ value: { type: 'Keyword', src: 'red' } }]
+              args: [{ value: { type: 'Keyword', value: 'red', raw: 'red' } }]
             }
           ]
         }
@@ -6830,9 +6830,9 @@ describe('Less AST grammar facts', () => {
                       type: 'List',
                       sep: ',',
                       value: [
-                        { type: 'Keyword', src: 'a' },
-                        { type: 'Keyword', src: 'b' },
-                        { type: 'Keyword', src: 'c' }
+                        { type: 'Keyword', value: 'a', raw: 'a' },
+                        { type: 'Keyword', value: 'b', raw: 'b' },
+                        { type: 'Keyword', value: 'c', raw: 'c' }
                       ]
                     }
                   }
@@ -6846,9 +6846,9 @@ describe('Less AST grammar facts', () => {
                       type: 'List',
                       sep: ',',
                       value: [
-                        { type: 'Keyword', src: 'a' },
-                        { type: 'Keyword', src: 'b' },
-                        { type: 'Keyword', src: 'c' }
+                        { type: 'Keyword', value: 'a', raw: 'a' },
+                        { type: 'Keyword', value: 'b', raw: 'b' },
+                        { type: 'Keyword', value: 'c', raw: 'c' }
                       ]
                     }
                   }
@@ -6891,7 +6891,7 @@ describe('Less AST grammar facts', () => {
                   value: [
                     { type: 'Url' },
                     { type: 'List', sep: '/' },
-                    { type: 'Keyword', src: 'no-repeat' }
+                    { type: 'Keyword', value: 'no-repeat', raw: 'no-repeat' }
                   ]
                 }
               ]
@@ -6922,7 +6922,7 @@ describe('Less AST grammar facts', () => {
           type: 'MixinDefinition',
           name: '.badge',
           params: [
-            { pattern: { type: 'Keyword', src: 'red' } },
+            { pattern: { type: 'Keyword', value: 'red', raw: 'red' } },
             { name: 'gap' },
             { name: 'rest', rest: true }
           ]
@@ -6936,13 +6936,13 @@ describe('Less AST grammar facts', () => {
               path: [],
               important: false,
               args: [
-                { value: { type: 'Keyword', src: 'red' } },
+                { value: { type: 'Keyword', value: 'red', raw: 'red' } },
                 {
                   value: {
                     type: 'Dimension',
                     number: 2,
                     unit: 'px',
-                    src: '2px'
+                    raw: '2px'
                   }
                 },
                 {
@@ -6950,7 +6950,7 @@ describe('Less AST grammar facts', () => {
                     type: 'Dimension',
                     number: 4,
                     unit: 'px',
-                    src: '4px'
+                    raw: '4px'
                   }
                 }
               ]
@@ -7023,7 +7023,7 @@ describe('Less AST grammar facts', () => {
                 { combinator: ' ', selector: '.library' },
                 { combinator: '>', selector: '.colors' }
               ],
-              args: [{ value: { type: 'Keyword', src: 'red' } }]
+              args: [{ value: { type: 'Keyword', value: 'red', raw: 'red' } }]
             }
           ]
         }
@@ -7048,7 +7048,7 @@ describe('Less AST grammar facts', () => {
               value: {
                 type: 'MixinCall',
                 name: '.something',
-                args: [{ value: { type: 'Keyword', src: 'foo' } }]
+                args: [{ value: { type: 'Keyword', value: 'foo', raw: 'foo' } }]
               }
             }
           ]
@@ -7101,7 +7101,7 @@ describe('Less AST grammar facts', () => {
                 steps: [
                   {
                     type: 'LookupStep', kind: 'prop',
-                    name: { type: 'Keyword', src: 'foo' }
+                    name: { type: 'Keyword', value: 'foo', raw: 'foo' }
                   }
                 ],
                 raw: '#ns1[foo]'
@@ -7141,7 +7141,7 @@ describe('Less AST grammar facts', () => {
                 steps: [
                   {
                     type: 'LookupStep', kind: 'prop',
-                    name: { type: 'Keyword', src: 'primary' }
+                    name: { type: 'Keyword', value: 'primary', raw: 'primary' }
                   }
                 ],
                 raw: '#DEF .colors[primary]'
@@ -7156,7 +7156,7 @@ describe('Less AST grammar facts', () => {
                   type: 'MixinCall',
                   name: '.add-one',
                   path: [{ combinator: ' ', selector: '#library' }],
-                  args: [{ value: { type: 'Dimension', src: '1px' } }]
+                  args: [{ value: { type: 'Dimension', raw: '1px' } }]
                 },
                 steps: [
                   {
@@ -7210,11 +7210,11 @@ describe('Less AST grammar facts', () => {
                   },
                   {
                     type: 'Call',
-                    args: [{ value: { type: 'Dimension', src: '42' } }]
+                    args: [{ value: { type: 'Dimension', raw: '42' } }]
                   },
                   {
                     type: 'LookupStep', kind: 'prop',
-                    name: { type: 'Keyword', src: 'answer' }
+                    name: { type: 'Keyword', value: 'answer', raw: 'answer' }
                   }
                 ],
                 raw: '#library .seed()[@next](42)[answer]'
@@ -7234,12 +7234,12 @@ describe('Less AST grammar facts', () => {
                 steps: [
                   {
                     type: 'LookupStep', kind: 'prop',
-                    name: { type: 'Keyword', src: 'key' }
+                    name: { type: 'Keyword', value: 'key', raw: 'key' }
                   },
                   { type: 'LookupStep', kind: 'member', name: 'next' },
                   {
                     type: 'Call',
-                    args: [{ value: { type: 'Dimension', src: '1' } }]
+                    args: [{ value: { type: 'Dimension', raw: '1' } }]
                   }
                 ],
                 raw: '@theme[key].next(1)'
@@ -7377,7 +7377,7 @@ describe('Less AST grammar facts', () => {
                     steps: [
                       {
                         type: 'LookupStep', kind: 'prop',
-                        name: { type: 'Keyword', src: 'val1' }
+                        name: { type: 'Keyword', value: 'val1', raw: 'val1' }
                       }
                     ]
                   },
@@ -7396,12 +7396,12 @@ describe('Less AST grammar facts', () => {
                       },
                       {
                         type: 'LookupStep', kind: 'prop',
-                        name: { type: 'Keyword', src: 'val2' }
+                        name: { type: 'Keyword', value: 'val2', raw: 'val2' }
                       }
                     ]
                   }
                 },
-                right: { type: 'Dimension', src: '5px' }
+                right: { type: 'Dimension', raw: '5px' }
               } }
             }
           ]
@@ -7613,7 +7613,7 @@ describe('Less AST grammar facts', () => {
                     type: 'Dimension',
                     number: 2,
                     unit: 'px',
-                    src: '2px'
+                    raw: '2px'
                   }
                 }
               ]
@@ -7649,14 +7649,14 @@ describe('Less AST grammar facts', () => {
                 { combinator: '>', selector: '.colors' }
               ],
               args: [
-                { name: 'shade', value: { type: 'Keyword', src: 'red' } },
+                { name: 'shade', value: { type: 'Keyword', value: 'red', raw: 'red' } },
                 {
                   name: 'gap',
                   value: {
                     type: 'Dimension',
                     number: 2,
                     unit: 'px',
-                    src: '2px'
+                    raw: '2px'
                   }
                 }
               ]
@@ -7687,7 +7687,7 @@ describe('Less AST grammar facts', () => {
             g: 'match',
             op: '>=',
             left: { type: 'Lookup', kind: 'var', name: 'width', raw: '@width' },
-            right: { type: 'Dimension', number: 20, unit: 'px', src: '20px' }
+            right: { type: 'Dimension', number: 20, unit: 'px', raw: '20px' }
           }
         },
         {
@@ -7701,8 +7701,8 @@ describe('Less AST grammar facts', () => {
           guard: {
             g: 'match',
             op: '==',
-            left: { type: 'Keyword', src: 'true' },
-            right: { type: 'Keyword', src: 'true' }
+            left: { type: 'Keyword', value: 'true', raw: 'true' },
+            right: { type: 'Keyword', value: 'true', raw: 'true' }
           }
         }
       ]
@@ -7762,7 +7762,7 @@ describe('Less AST grammar facts', () => {
             steps: [
               {
                 type: 'LookupStep', kind: 'prop',
-                name: { type: 'Keyword', src: 'option' }
+                name: { type: 'Keyword', value: 'option', raw: 'option' }
               }
             ],
             raw: '#ns .options[option]'
@@ -7785,12 +7785,12 @@ describe('Less AST grammar facts', () => {
             steps: [
               {
                 type: 'LookupStep', kind: 'prop',
-                name: { type: 'Keyword', src: 'option' }
+                name: { type: 'Keyword', value: 'option', raw: 'option' }
               }
             ],
             raw: '#ns .options[option]'
           },
-          right: { type: 'Keyword', src: 'true' }
+          right: { type: 'Keyword', value: 'true', raw: 'true' }
         }
       },
       {
@@ -7813,12 +7813,12 @@ describe('Less AST grammar facts', () => {
               },
               {
                 type: 'LookupStep', kind: 'prop',
-                name: { type: 'Keyword', src: 'option' }
+                name: { type: 'Keyword', value: 'option', raw: 'option' }
               }
             ],
             raw: '@ns[@options][option]'
           },
-          right: { type: 'Keyword', src: 'false' }
+          right: { type: 'Keyword', value: 'false', raw: 'false' }
         }
       }
     ]);
@@ -7841,7 +7841,7 @@ describe('Less AST grammar facts', () => {
         left: { type: 'Lookup', kind: 'var', name: 'value', raw: '@value', scope: 'scoped' },
         right: {
           type: 'Quoted',
-          src: '"ok"',
+          raw: '"ok"',
           value: 'ok',
           quote: '"',
           escaped: false
@@ -7876,13 +7876,13 @@ describe('Less AST grammar facts', () => {
                   g: 'match',
                   op: '<',
                   left: { type: 'Lookup', kind: 'var', name: 'value', raw: '@value' },
-                  right: { type: 'Dimension', number: 2, unit: '', src: '2' }
+                  right: { type: 'Dimension', number: 2, unit: '', raw: '2' }
                 }
               },
               right: {
                 g: 'call',
                 name: 'iscolor',
-                args: [{ type: 'Keyword', src: 'red' }]
+                args: [{ type: 'Keyword', value: 'red', raw: 'red' }]
               }
             },
             right: { g: 'default' }
@@ -7970,7 +7970,7 @@ describe('Less AST grammar facts', () => {
                 type: 'Url',
                 value: {
                   type: 'Any',
-                  src: 'data:image/png;charset=utf-8;base64,\n  kiVBORw0K\n  k//+l2Z/dA=='
+                  value: 'data:image/png;charset=utf-8;base64,\n  kiVBORw0K\n  k//+l2Z/dA==', raw: 'data:image/png;charset=utf-8;base64,\n  kiVBORw0K\n  k//+l2Z/dA=='
                 }
               }
             },
@@ -7979,7 +7979,7 @@ describe('Less AST grammar facts', () => {
               name: 'escaped',
               value: {
                 type: 'Url',
-                value: { type: 'Any', src: 'http://example.test/a\\(b\\)' }
+                value: { type: 'Any', value: 'http://example.test/a\\(b\\)', raw: 'http://example.test/a\\(b\\)' }
               }
             },
             {
@@ -7987,7 +7987,7 @@ describe('Less AST grammar facts', () => {
               name: 'plain',
               value: {
                 type: 'Url',
-                value: { type: 'Any', src: 'icons/a.svg' }
+                value: { type: 'Any', value: 'icons/a.svg', raw: 'icons/a.svg' }
               }
             }
           ]
@@ -8027,18 +8027,18 @@ describe('Less AST grammar facts', () => {
               value: {
                 type: 'FunctionCall',
                 name: 'foo',
-                args: [{ value: { type: 'Dimension', src: '1' } }]
+                args: [{ value: { type: 'Dimension', raw: '1' } }]
               }
             },
             {
               type: 'Declaration',
               name: 'spaced',
               value: [
-                { type: 'Keyword', src: 'foo' },
+                { type: 'Keyword', value: 'foo', raw: 'foo' },
                 {
                   type: 'Block',
                   delimiter: 'paren',
-                  value: { type: 'Dimension', src: '1' }
+                  value: { type: 'Dimension', raw: '1' }
                 }
               ]
             },
@@ -8093,8 +8093,8 @@ describe('Less AST grammar facts', () => {
         type: 'List',
         sep: ',',
         value: [
-          { type: 'Dimension', number: 0, unit: '', src: '0' },
-          { type: 'Dimension', number: 1, unit: 'px', src: '1px' }
+          { type: 'Dimension', number: 0, unit: '', raw: '0' },
+          { type: 'Dimension', number: 1, unit: 'px', raw: '1px' }
         ]
       }
     });
@@ -8114,8 +8114,8 @@ describe('Less AST grammar facts', () => {
             value: {
               type: 'FunctionCall',
               args: [
-                { value: { type: 'Dimension', src: '1' } },
-                { value: { type: 'Dimension', src: '2' } }
+                { value: { type: 'Dimension', raw: '1' } },
+                { value: { type: 'Dimension', raw: '2' } }
               ]
             }
           }
@@ -8135,8 +8135,8 @@ describe('Less AST grammar facts', () => {
           value: {
             type: 'FunctionCall',
             args: [
-              { value: { type: 'Dimension', src: '1' } },
-              { value: { type: 'Dimension', src: '2' } }
+              { value: { type: 'Dimension', raw: '1' } },
+              { value: { type: 'Dimension', raw: '2' } }
             ]
           }
         }
@@ -8232,7 +8232,7 @@ describe('Less AST grammar facts', () => {
               name: 'content',
               value: {
                 type: 'Quoted',
-                src: '"pre-@{theme}-${tone}"',
+                raw: '"pre-@{theme}-${tone}"',
                 value: 'pre-@{theme}-${tone}',
                 quote: '"',
                 escaped: false,
@@ -8274,7 +8274,7 @@ describe('Less AST grammar facts', () => {
                       },
                       steps: [
                         {
-                          type: 'LookupStep', name: { type: 'Keyword', src: 'key' },
+                          type: 'LookupStep', name: { type: 'Keyword', value: 'key', raw: 'key' },
                           kind: 'prop'
                         }
                       ],
@@ -8333,7 +8333,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: { type: 'Interpolation' },
-              value: { type: 'Any', src: '"x"' }
+              value: { type: 'Any', value: '"x"', raw: '"x"' }
             }
           ]
         }
@@ -8388,12 +8388,12 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: '--literal',
-              value: { type: 'Any', src: '@name' }
+              value: { type: 'Any', value: '@name', raw: '@name' }
             },
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             }
           ]
         }
@@ -8424,43 +8424,43 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: '--a',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--b',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--c',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--d',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--e',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--f',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--g',
-              value: { type: 'Any', src: '' },
+              value: { type: 'Any', value: '', raw: '' },
               important: true
             },
             {
@@ -8486,7 +8486,7 @@ describe('Less AST grammar facts', () => {
                   { ref: { type: 'Lookup', kind: 'var', name: 'n', raw: '@n' } }
                 ]
               },
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: true
             }
           ]
@@ -8510,31 +8510,31 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: '--a',
-              value: { type: 'Any', src: 'red !importantx' },
+              value: { type: 'Any', value: 'red !importantx', raw: 'red !importantx' },
               important: false
             },
             {
               type: 'Declaration',
               name: '--b',
-              value: { type: 'Any', src: 'a !important b' },
+              value: { type: 'Any', value: 'a !important b', raw: 'a !important b' },
               important: false
             },
             {
               type: 'Declaration',
               name: '--c',
-              value: { type: 'Any', src: '"a !important"' },
+              value: { type: 'Any', value: '"a !important"', raw: '"a !important"' },
               important: false
             },
             {
               type: 'Declaration',
               name: '--d',
-              value: { type: 'Any', src: 'f(a !important)' },
+              value: { type: 'Any', value: 'f(a !important)', raw: 'f(a !important)' },
               important: false
             },
             {
               type: 'Declaration',
               name: '--e',
-              value: { type: 'Any', src: '[a !important]' },
+              value: { type: 'Any', value: '[a !important]', raw: '[a !important]' },
               important: false
             },
 
@@ -8542,13 +8542,13 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: '--f',
-              value: { type: 'Any', src: 'a !important' },
+              value: { type: 'Any', value: 'a !important', raw: 'a !important' },
               important: true
             },
             {
               type: 'Declaration',
               name: '--g',
-              value: { type: 'Any', src: 'red' },
+              value: { type: 'Any', value: 'red', raw: 'red' },
               important: false
             }
           ]
@@ -8620,7 +8620,7 @@ describe('Less AST grammar facts', () => {
               name: 'plain',
               value: {
                 type: 'Quoted',
-                src: '"a\\"b\\@{literal}-${tone}"',
+                raw: '"a\\"b\\@{literal}-${tone}"',
                 quote: '"',
                 escaped: false,
                 interp: {
@@ -8644,7 +8644,7 @@ describe('Less AST grammar facts', () => {
               name: 'interpolated',
               value: {
                 type: 'Quoted',
-                src: '"a\\"b\\@{literal}-@{theme}-${tone}"',
+                raw: '"a\\"b\\@{literal}-@{theme}-${tone}"',
                 quote: '"',
                 escaped: false,
                 interp: {
@@ -8695,7 +8695,7 @@ describe('Less AST grammar facts', () => {
               name: 'double',
               value: {
                 type: 'Quoted',
-                src: '~"a/b"',
+                raw: '~"a/b"',
                 value: 'a/b',
                 quote: '"',
                 escaped: true
@@ -8706,7 +8706,7 @@ describe('Less AST grammar facts', () => {
               name: 'single',
               value: {
                 type: 'Quoted',
-                src: '~\'c d\'',
+                raw: '~\'c d\'',
                 value: 'c d',
                 quote: '\'',
                 escaped: true
@@ -8717,7 +8717,7 @@ describe('Less AST grammar facts', () => {
               name: 'ordinary',
               value: {
                 type: 'Quoted',
-                src: '"e\\\\ f"',
+                raw: '"e\\\\ f"',
                 value: 'e\\\\ f',
                 escaped: false
               }
@@ -8753,7 +8753,7 @@ describe('Less AST grammar facts', () => {
               name: 'color',
               value: {
                 type: 'Quoted',
-                src: '~"pre-@{tone}"',
+                raw: '~"pre-@{tone}"',
                 value: 'pre-@{tone}',
                 quote: '"',
                 escaped: true,
@@ -8765,7 +8765,7 @@ describe('Less AST grammar facts', () => {
               name: 'b',
               value: {
                 type: 'Quoted',
-                src: '~\'@{tone}\'',
+                raw: '~\'@{tone}\'',
                 quote: '\'',
                 escaped: true,
                 interp: { type: 'Interpolation', parts: [{ ref: tone, unquote: true }] }
@@ -8776,7 +8776,7 @@ describe('Less AST grammar facts', () => {
               name: 'c',
               value: {
                 type: 'Quoted',
-                src: '"pre-@{tone}"',
+                raw: '"pre-@{tone}"',
                 value: 'pre-@{tone}',
                 quote: '"',
                 escaped: false,
@@ -8825,7 +8825,7 @@ describe('Less AST grammar facts', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' },
+              value: { type: 'Keyword', value: 'red', raw: 'red' },
               merge: null,
               important: false
             }
@@ -8898,7 +8898,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'Declaration',
           name: 'color',
-          value: { type: 'Keyword', src: 'red' },
+          value: { type: 'Keyword', value: 'red', raw: 'red' },
           merge: null,
           important: false
         }
@@ -8942,7 +8942,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'Declaration',
           name: 'color',
-          value: { type: 'Keyword', src: 'red' },
+          value: { type: 'Keyword', value: 'red', raw: 'red' },
           merge: null,
           important: false
         }
@@ -8979,7 +8979,7 @@ describe('Less AST grammar facts', () => {
         {
           type: 'Declaration',
           name: 'color',
-          value: { type: 'Keyword', src: 'red' },
+          value: { type: 'Keyword', value: 'red', raw: 'red' },
           merge: null,
           important: false
         }
@@ -9626,15 +9626,15 @@ describe('Less AST grammar facts', () => {
                 type: 'CompoundSelector',
                 value: [
                   { type: 'SimpleSelector', text: '.card' },
-                  { type: 'PseudoSelector', name: ':nth-child', text: null, args: null, arg: { type: 'AnPlusB', src: 'odd' } },
-                  { type: 'PseudoSelector', name: ':nth-last-child', text: null, args: null, arg: { type: 'AnPlusB', src: '2n+1' } }
+                  { type: 'PseudoSelector', name: ':nth-child', text: null, args: null, arg: { type: 'AnPlusB', raw: 'odd' } },
+                  { type: 'PseudoSelector', name: ':nth-last-child', text: null, args: null, arg: { type: 'AnPlusB', raw: '2n+1' } }
                 ]
               },
               {
                 type: 'CompoundSelector',
                 value: [
                   { type: 'SimpleSelector', text: '.note' },
-                  { type: 'PseudoSelector', name: ':nth-child', arg: { type: 'AnPlusB', src: 'even' } }
+                  { type: 'PseudoSelector', name: ':nth-child', arg: { type: 'AnPlusB', raw: 'even' } }
                 ]
               }
             ]
@@ -9910,7 +9910,7 @@ describe('Less AST grammar facts', () => {
                 type: 'CompoundSelector',
                 value: [
                   { type: 'SimpleSelector', text: '.card' },
-                  { type: 'PseudoSelector', name: ':lang', text: null, arg: { type: 'List', value: [{ type: 'Keyword', src: 'en-US' }] } },
+                  { type: 'PseudoSelector', name: ':lang', text: null, arg: { type: 'List', value: [{ type: 'Keyword', value: 'en-US', raw: 'en-US' }] } },
                   { type: 'SimpleSelector', text: '::part(icon)' },
                   { type: 'SimpleSelector', text: ':state(foo [bar])' }
                 ]
@@ -10014,7 +10014,7 @@ describe('Less AST grammar facts', () => {
       expect(serialize(parse(source)).css, source).toBe(`${css} {\n  x: y;\n}\n`);
     }
     expect(parse('a:nth-col(3n) { x: y; }').rules[0]).toMatchObject({
-      selector: { selectors: [{ value: [{ text: 'a' }, { type: 'PseudoSelector', name: ':nth-col', arg: { type: 'AnPlusB', src: '3n' } }] }] }
+      selector: { selectors: [{ value: [{ text: 'a' }, { type: 'PseudoSelector', name: ':nth-col', arg: { type: 'AnPlusB', raw: '3n' } }] }] }
     });
   });
 
@@ -10036,16 +10036,16 @@ describe('Less AST grammar facts', () => {
                 type: 'CompoundSelector',
                 value: [
                   { text: '.child' },
-                  { name: ':nth-child', arg: { type: 'AnPlusB', src: '-n+2' }, args: { selectors: [{ text: '.item' }] } },
-                  { name: ':nth-last-child', arg: { type: 'AnPlusB', src: '2n+1' }, args: null }
+                  { name: ':nth-child', arg: { type: 'AnPlusB', raw: '-n+2' }, args: { selectors: [{ text: '.item' }] } },
+                  { name: ':nth-last-child', arg: { type: 'AnPlusB', raw: '2n+1' }, args: null }
                 ]
               },
               {
                 type: 'CompoundSelector',
                 value: [
                   { text: '.type' },
-                  { name: ':nth-of-type', arg: { src: 'odd' } },
-                  { name: ':nth-last-of-type', arg: { type: 'AnPlusB', src: '3n' } }
+                  { name: ':nth-of-type', arg: { raw: 'odd' } },
+                  { name: ':nth-last-of-type', arg: { type: 'AnPlusB', raw: '3n' } }
                 ]
               }
             ]
@@ -10156,7 +10156,7 @@ describe('Less AST grammar facts', () => {
                     text: null,
                     crossable: false
                   },
-                  { type: 'PseudoSelector', name: ':nth-child', arg: { src: '2n+1' } }
+                  { type: 'PseudoSelector', name: ':nth-child', arg: { raw: '2n+1' } }
                 ]
               }
             ]

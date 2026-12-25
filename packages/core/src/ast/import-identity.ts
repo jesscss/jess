@@ -31,7 +31,7 @@ export function cssImportKey(node: AtRuleStatement, target: Quoted | Url): strin
       if (index > 1) {
         tail += ' ';
       }
-      tail += part.src;
+      tail += part.raw;
     }
   }
 
@@ -43,9 +43,9 @@ export function cssImportKey(node: AtRuleStatement, target: Quoted | Url): strin
    */
   let emittedTarget: string;
   if (target.type === 'Quoted') {
-    emittedTarget = target.src;
+    emittedTarget = target.raw;
   } else if (isStaticQuoted(target.value) || target.value.type === 'Any') {
-    emittedTarget = `url(${target.value.src})`;
+    emittedTarget = `url(${target.value.raw})`;
   } else {
     return null;
   }

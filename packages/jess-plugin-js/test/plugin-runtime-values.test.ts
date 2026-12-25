@@ -2,8 +2,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { makeDimension, makeList, sniffLiteral } from '@jesscss/core';
-import { invokeExport, invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
+import { dimension, list, sniffLiteral } from '@jesscss/core';
+import { invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
 
 /*
  * The script runtime's call boundary, driven directly: a Less 4 plugin
@@ -92,8 +92,8 @@ describe('plugin runtime call boundary', () => {
 
   describe('each call has its own context', () => {
     it('reads the variables of its own call site', async () => {
-      expect((await call('read-x', [], facts(makeDimension(1)))).value).toEqual(makeDimension(1));
-      expect((await call('read-x', [], facts(makeDimension(2)))).value).toEqual(makeDimension(2));
+      expect((await call('read-x', [], facts(dimension(1)))).value).toEqual(dimension(1));
+      expect((await call('read-x', [], facts(dimension(2)))).value).toEqual(dimension(2));
     });
 
     it('does not carry an !important mark into the next call', async () => {
@@ -114,11 +114,11 @@ describe('plugin runtime call boundary', () => {
 
     it('keeps calls that overlap apart', async () => {
       const [one, two] = await Promise.all([
-        call('read-x-later', [], facts(makeDimension(1))),
-        call('read-x-later', [], facts(makeDimension(2)))
+        call('read-x-later', [], facts(dimension(1))),
+        call('read-x-later', [], facts(dimension(2)))
       ]);
-      expect(one.value).toEqual(makeDimension(1));
-      expect(two.value).toEqual(makeDimension(2));
+      expect(one.value).toEqual(dimension(1));
+      expect(two.value).toEqual(dimension(2));
     });
   });
 
@@ -133,19 +133,12 @@ describe('plugin runtime call boundary', () => {
       expect(value).toMatchObject({ type: 'Color', rgb: [255, 255, 255] });
     });
 
-    it('reads a map a script export returned as a map again', async () => {
-      const script = path.join(dir, 'exports.mjs');
-      fs.writeFileSync(script, 'export const same = map => map;\nexport const read = map => `${map.constructor.name} ${map.ruleset.rules[0].value.value}`;\n');
-      const returned = await invokeExport(script, 'same', [map]);
-      expect(await invokeExport(script, 'read', [returned])).toBe('Mixin #fff');
-    });
-
     it('refuses a map inside a list, which is no value', async () => {
       await expect(call('map-in-list', [map])).rejects.toMatchObject({ name: 'LessPluginResultError', message: 'a detached ruleset' });
     });
 
     it('returns a list built from tree nodes, arrays and plain script values', async () => {
-      expect((await call('nested-list')).value).toEqual(makeList([makeList([makeDimension(1, 'px'), makeDimension(2)], ','), sniffLiteral('a')], ','));
+      expect((await call('nested-list')).value).toEqual(list([list([dimension(1, 'px'), dimension(2)]), sniffLiteral('a')], ','));
     });
 
     it('keeps a raw Anonymous result as raw text', async () => {

@@ -1,5 +1,5 @@
 import { defineForm } from '@jesscss/core/form';
-import { RGB, makeColorRgb, type Fn, type ValueGroup } from '@jesscss/core/value';
+import { RGB, color, type Fn, type ValueGroup } from '@jesscss/core/value';
 import { COLOR_ARG } from './color-form.js';
 import * as forms from './css-forms.generated.js';
 import { WEIGHT_ARG, towardKnown, type Weight } from './mix-form.js';
@@ -10,5 +10,5 @@ import { WEIGHT_ARG, towardKnown, type Weight } from './mix-form.js';
  */
 export const shade: Fn = /* @__PURE__ */ defineForm('shade', {
   params: [COLOR_ARG, WEIGHT_ARG],
-  form: (color: ValueGroup, amount?: Weight) => towardKnown(forms.shade, color, amount, () => makeColorRgb([0, 0, 0], 1, RGB))
+  form: (from: ValueGroup, amount?: Weight) => towardKnown(forms.shade, from, amount, () => color([0, 0, 0], 1, RGB))
 });

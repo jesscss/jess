@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ExportColor, ExportRecipe, ExportRuntimeData, Fn, ValueGroup } from '@jesscss/core';
-import { define, makeDimension } from '@jesscss/core/value';
+import { define, dimension } from '@jesscss/core/value';
 import * as less from '@jesscss/fns/less/runtime';
 import { holdRatio, writeVars } from '@jesscss/patch-css';
 import { call, color, createVars, emitValue, givenAsHeld, percentHeld, readNamed, readUnnamed, valuesBy, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
@@ -593,7 +593,7 @@ describe('the export runtime', () => {
   });
 
   it('refuses a defined function that computes asynchronously', () => {
-    const later = define('later', { params: [], variadic: true, body: async () => makeDimension(1) });
+    const later = define('later', { params: [], variadic: true, body: async () => dimension(1) });
     expect(() => call(later, [])).toThrow('later() computes asynchronously, which the runtime cannot do.');
   });
 

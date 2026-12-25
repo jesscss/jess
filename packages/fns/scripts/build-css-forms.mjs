@@ -29,9 +29,9 @@ function slot(value) {
 function node(value) {
   switch (value.type) {
     case 'Keyword':
-      return `keyword(${text(value.src)})`;
+      return `keyword(${text(value.raw)})`;
     case 'Dimension':
-      return `dimension(${value.number}, ${text(value.unit)}, ${text(value.src)})`;
+      return `dimension(${value.number}, ${text(value.unit)}, ${text(value.raw)})`;
     case 'Lookup':
       return `variableReference(${text(value.name)}, ${text(value.scope)})`;
     case 'List':

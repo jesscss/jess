@@ -1,4 +1,4 @@
-import { makeDimension, define, checkAny } from '@jesscss/core/value';
+import { dimension, define, checkAny } from '@jesscss/core/value';
 import type { Fn, ValueGroup } from '@jesscss/core/value';
 import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
 import { readImageDimensions } from './image-helper.js';
@@ -14,8 +14,8 @@ const imageSize: Fn = /* @__PURE__ */ define('image-size', {
   body: (value, ctx): MaybePromise<ValueGroup> => {
     const dimensions = readImageDimensions(value, ctx);
     const finish = ({ width, height }: { width: number; height: number }): ValueGroup => [
-      makeDimension(width, 'px'),
-      makeDimension(height, 'px')
+      dimension(width, 'px'),
+      dimension(height, 'px')
     ];
     return isThenable(dimensions) ? dimensions.then(finish) : finish(dimensions);
   }

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { probe, sandboxed } from './engine/sandboxed.js';
 import { denoRunArgs, engineCode, readSetFor } from '../src/engine.js';
 import jsPlugin, { type JsPlugin } from '../src/index.js';
@@ -192,6 +192,18 @@ describe('@jesscss/plugin-js worker lifetime', () => {
     expect(await exited(child, 5000)).toBe(true);
     expect(stdout).not.toContain('ready');
     expect(stderr).toMatch(/Module not found[^\n]*plugin-runtime\.js/);
+  });
+
+  it('keeps the names a deno.json above the engine gives, which its own import map would replace', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-js-config-'));
+    const script = path.join(root, 'node_modules', 'engine', 'worker.js');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(script), 'deno.json'), '{ "imports": { "tokens": "./inner.js" } }');
+    fs.writeFileSync(path.join(root, 'deno.json'), '{ "imports": { "tokens": "./lib/tokens.js", "chalk": "npm:chalk" } }');
+    const flag = denoRunArgs([root], {}, script).find(arg => arg.startsWith('--import-map='))!;
+    const { imports } = JSON.parse(decodeURIComponent(flag.slice(flag.indexOf(',') + 1)));
+    expect(Object.keys(imports)).toEqual(['tokens', 'chalk', '@jesscss/core']);
+    expect(imports).toMatchObject({ tokens: pathToFileURL(path.join(root, 'lib', 'tokens.js')).href, chalk: 'npm:chalk' });
   });
 
   it('fails startup at once when the worker exits before it is ready', async () => {

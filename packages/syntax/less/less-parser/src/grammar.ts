@@ -1757,7 +1757,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(regex(/[/*](?![*/])/), g.CustomValue),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const operator = any(requireTerminalText(children[0]));
-      reportRecovered(new LessLeadingSeparatorValueError(span.start, span.end, operator.src, operator), state);
+      reportRecovered(new LessLeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
       return [operator, requireValueNode(children[1])];
     }
   );

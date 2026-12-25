@@ -285,7 +285,7 @@ function staticText(value: unknown): string {
     if (value.interp !== null) {
       lost('Less grammar produced a non-static import fragment.');
     }
-    return value.src;
+    return value.raw;
   }
   // Parseman may retain a terminal capture as its token object when a
   // boundary is wrapped in `field(...)`.  It is still grammar-owned static
@@ -697,7 +697,7 @@ const importConditionFrom = (children: readonly unknown[], _fields: unknown, spa
 
 /** Where a part of an `@import` postlude goes: `layer`, then `supports()`, then the media query list (css-cascade-5 §2). */
 const importConditionRank = (part: unknown): number => {
-  const name = has(part, 'name') ? part.name : has(part, 'value') ? part.value : has(part, 'src') ? part.src : part;
+  const name = has(part, 'name') ? part.name : has(part, 'value') ? part.value : part;
   const word = typeof name === 'string' ? name.toLowerCase() : '';
   return word === 'layer' ? 0 : word === 'supports' ? 1 : 2;
 };
@@ -971,8 +971,8 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
  */
 function trimCustomValueEnd(value: ValueNode): ValueNode {
   if (value.type === 'Any') {
-    const trimmed = value.src.trimEnd();
-    return trimmed === value.src ? value : any(trimmed);
+    const trimmed = value.raw.trimEnd();
+    return trimmed === value.raw ? value : any(trimmed);
   }
   if (value.type === 'Interpolation') {
     const last = value.parts.at(-1);
@@ -1959,7 +1959,7 @@ function functionConditionSource(value: ValueSlot): string {
   }
   const node = requireValueNode(value);
   switch (node.type) {
-    case 'Keyword': case 'Color': case 'Quoted': case 'Any': case 'Dimension': case 'Condition': return node.src;
+    case 'Keyword': case 'Color': case 'Quoted': case 'Any': case 'Dimension': case 'Condition': return node.raw;
     /* A lookup/call chain (`@map[k]`, `#ns.m()[k]`) carries its spelling in `raw`. */
     case 'Lookup': case 'Reference': return node.type === 'Lookup' && node.kind === 'var'
       ? `@${typeof node.name === 'string' ? node.name : functionConditionSource(node.name)}`

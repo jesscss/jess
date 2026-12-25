@@ -5,12 +5,12 @@
 import { mapMaybe } from '@jesscss/awaitable-pipe';
 import type { Fn, FnOrigin } from './functions/types.js';
 import { formatNumber } from './format-number.js';
-import { sniffLiteral, sniffUnnamed } from './literal-tag.js';
+import { coerceNamedColorKeyword, sniffLiteral, sniffUnnamed } from './literal-tag.js';
 import { collection, collectionEntry, color, dimension, keyword, list, NULL_NODE } from './nodes.js';
 import type { ValueSlot } from './nodes.js';
 import { defineFunction } from './value-dispatch.js';
 import { isCssUnit } from './value-units.js';
-import { moduleFunctionResult } from './module-result.js';
+import { scriptArgument, scriptResult } from './script-values.js';
 
 export function isModuleFn(value: unknown): value is Fn {
   return typeof value === 'function'
@@ -44,8 +44,8 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
     params: [],
     variadic: true,
     body: args => mapMaybe(
-      value(...args),
-      result => moduleFunctionResult(result, name, sniffLiteral)
+      value(...args.map(arg => scriptArgument(arg, coerceNamedColorKeyword))),
+      result => scriptResult(result, name, sniffLiteral)
     )
   });
 }

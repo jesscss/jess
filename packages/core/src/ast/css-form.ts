@@ -97,14 +97,14 @@ function bound(value: ValueGroup | undefined): ValueGroup | null {
 
 /** A form's math over numbers it knows, the channels it reads standing unbound; a number that cannot be spelled fails the call. */
 const computed = (out: ValueGroup): ValueGroup =>
-  isDimension(out) && out.bytes === '' ? makeDimension(out.number, out.unit) : out;
+  isDimension(out) && out.raw === '' ? makeDimension(out.number, out.unit) : out;
 
 /** What prints a form spells the numbers it read, under `compress` as compressed. */
 function spellCells(cells: readonly BindingCell[], compress: boolean): void {
   for (const cell of cells) {
     const value = cell.evaluated;
-    if (value !== null && isDimension(value) && (compress || value.bytes === '')) {
-      const bytes = value.bytes === '' ? makeDimension(value.number, value.unit).bytes : value.bytes;
+    if (value !== null && isDimension(value) && (compress || value.raw === '')) {
+      const bytes = value.raw === '' ? makeDimension(value.number, value.unit).raw : value.raw;
       cell.evaluated = new DimensionValueNode(value.number, value.unit, compress ? compressDimensionBytes(bytes) : bytes);
     }
   }

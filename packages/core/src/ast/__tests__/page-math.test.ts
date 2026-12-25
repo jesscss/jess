@@ -22,7 +22,7 @@ describe('the math a page computes', () => {
           continue;
         }
         computed++;
-        expect(result, `${left.bytes} ${op} ${right.bytes}`).toMatchObject({ bytes: operate(op, left, right, DEFAULT_MODES).bytes });
+        expect(result, `${left.raw} ${op} ${right.raw}`).toMatchObject({ raw: operate(op, left, right, DEFAULT_MODES).raw });
       }
     }
     expect(computed).toBeGreaterThan(numbers.length * numbers.length);

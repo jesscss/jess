@@ -176,7 +176,7 @@ const primCompare = (a: string | number, b: string | number): -1 | 0 | 1 | undef
  * taken deliberately so that one set of semantics holds across the dialects.
  */
 function toCssStr(v: Value): string {
-  return v.type === 'Quoted' ? v.value : v.bytes;
+  return v.type === 'Quoted' ? v.value : v.raw;
 }
 
 /**
@@ -191,7 +191,7 @@ function asColor(v: Value): { rgb: readonly number[]; alpha: number } | undefine
   if (v.type === 'Color') {
     return v;
   }
-  return v.type === 'Keyword' ? namedColor(v.text) : undefined;
+  return v.type === 'Keyword' ? namedColor(v.value) : undefined;
 }
 
 /** Colour ground: rgb + alpha equality, never an order (§4.1 / §4.2). */
@@ -276,7 +276,7 @@ function compareToNumber(a: Value, b: Dimension, unitMode: UnitMode | undefined,
     case 'Dimension': return dimensionCompare(a, b, unitMode, measure);
     case 'Null': return dimensionCompare(NULL_AS_ZERO, b, unitMode, measure);
     case 'Any':
-    case 'Quoted': return primCompare(toCssStr(a), b.bytes);
+    case 'Quoted': return primCompare(toCssStr(a), b.raw);
     default: return NO_GROUND;
   }
 }
@@ -409,7 +409,7 @@ function compareNodes(
    * comparable". Equality is unaffected — `c === 0` is still exactly byte
    * equality.
    */
-  return primCompare(a.bytes, b.bytes);
+  return primCompare(a.raw, b.raw);
 }
 
 function compareGroups(
@@ -505,7 +505,7 @@ function pushScalarSassEqualityCandidateKeys(
   type: Value['type'],
   path: number
 ): void {
-  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.bytes}`);
+  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.raw}`);
   if (type === 'Dimension' && 'number' in value && 'unit' in value) {
     if (isUnitless(value)) {
       pushNumericCandidateKeys(into, path, value.number, '<unitless>');
@@ -520,8 +520,8 @@ function pushScalarSassEqualityCandidateKeys(
     into.push(`${path}:null-zero`);
   } else if (type === 'Color' && 'rgb' in value) {
     into.push(`${path}:color:${value.rgb[0]}:${value.rgb[1]}:${value.rgb[2]}:${value.alpha}`);
-  } else if (type === 'Keyword' && 'text' in value) {
-    const color = namedColor(value.text);
+  } else if (type === 'Keyword' && 'value' in value && typeof value.value === 'string') {
+    const color = namedColor(value.value);
     if (color !== undefined) {
       into.push(`${path}:color:${color.rgb[0]}:${color.rgb[1]}:${color.rgb[2]}:${color.alpha}`);
     }
@@ -581,7 +581,7 @@ function writeSassEqualityCandidatePlanAt(
      * reordered/loosely-equal structures need not have identical bytes. */
     signatures.push(`${path}:list:${value.sep}:${value.value.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (let index = 0; index < value.value.length; index += 1) {
       writeSassEqualityCandidatePlanAt(
         value.value[index]!,
@@ -596,7 +596,7 @@ function writeSassEqualityCandidatePlanAt(
   if (type === 'Collection') {
     signatures.push(`${path}:collection:${value.entries.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (const entry of value.entries) {
       /* Collection equality is order-insensitive, so member constraints cannot
        * encode authored position. Exact comparison resolves any bucket ties. */
@@ -823,7 +823,7 @@ export const equalNumber = (left: ValueGroup, right: Dimension, measure?: Measur
 
 /** An operand's authored spelling, for the incomparable-operands message. */
 function groupBytes(v: ValueGroup): string {
-  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.bytes;
+  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.raw;
 }
 
 /**

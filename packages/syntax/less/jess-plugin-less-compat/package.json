@@ -23,11 +23,6 @@
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
     },
-    "./page": {
-      "types": "./lib/page.d.ts",
-      "import": "./lib/page.js",
-      "require": "./lib/page.cjs"
-    },
     "./package.json": "./package.json"
   },
   "files": [

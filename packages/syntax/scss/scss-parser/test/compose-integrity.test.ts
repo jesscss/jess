@@ -75,16 +75,16 @@ describe('SCSS grammar compose integrity', () => {
   it('keeps Less-looking at-rules on the generic at-rule path, not Less routes', () => {
     for (const [source, shape] of [
       ['@color: red;', {
-        rules: [{ type: 'AtRuleStatement', name: '@color', prelude: { type: 'Any', src: ': red' } }]
+        rules: [{ type: 'AtRuleStatement', name: '@color', prelude: { type: 'Any', value: ': red', raw: ': red' } }]
       }],
       ['.a { @color: red; }', {
-        rules: [{ type: 'Ruleset', rules: [{ type: 'AtRuleStatement', name: '@color', prelude: { type: 'Any', src: ': red' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'AtRuleStatement', name: '@color', prelude: { type: 'Any', value: ': red', raw: ': red' } }] }]
       }],
       ['@plugin "x";', {
-        rules: [{ type: 'AtRuleStatement', name: '@plugin', prelude: { type: 'Any', src: '"x"' } }]
+        rules: [{ type: 'AtRuleStatement', name: '@plugin', prelude: { type: 'Any', value: '"x"', raw: '"x"' } }]
       }],
       ['.a { @detached(); }', {
-        rules: [{ type: 'Ruleset', rules: [{ type: 'AtRuleStatement', name: '@detached', prelude: { type: 'Any', src: '()' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'AtRuleStatement', name: '@detached', prelude: { type: 'Any', value: '()', raw: '()' } }] }]
       }]
     ] as const) {
       const ast = run(scssGrammar.Stylesheet, source, { trivia: scssGrammar.whitespace });

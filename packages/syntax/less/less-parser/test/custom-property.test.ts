@@ -46,7 +46,7 @@ describe('Less custom properties', () => {
   for (const [label, source, expected, important = false] of ACCEPTED) {
     it(`accepts ${label}`, () => {
       expect(parse(source)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: expected }, important }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: expected, raw: expected }, important }] }]
       });
     });
   }
@@ -54,7 +54,7 @@ describe('Less custom properties', () => {
   for (const name of NAMES) {
     it(`accepts the custom-property name \`${name}\``, () => {
       expect(parse(`a { ${name}: red; }`)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', src: 'red' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', value: 'red', raw: 'red' } }] }]
       });
     });
   }
@@ -93,7 +93,7 @@ describe('Less custom properties', () => {
     ['an indirect variable', 'var(@@v)', { type: 'Lookup', kind: 'var', raw: '@@v' }],
     ['an escape', 'var(~"--x")', { type: 'Quoted', escaped: true, value: '--x' }],
     ['a call', 'var(e("--x"))', { type: 'FunctionCall', name: 'e' }],
-    ['an identifier', 'var(foo)', { type: 'Keyword', src: 'foo' }],
+    ['an identifier', 'var(foo)', { type: 'Keyword', value: 'foo', raw: 'foo' }],
     ['a string', 'var("--x")', { type: 'Quoted', escaped: false, value: '--x' }]
   ])('keeps %s written as the var() name for evaluation to resolve', (_label, call, name) => {
     expect(parse(`a { b: ${call}; }`)).toMatchObject({
@@ -115,11 +115,11 @@ describe('Less custom properties', () => {
         {
           type: 'Ruleset',
           rules: [
-            { type: 'Declaration', name: '--color', value: { type: 'Any', src: '@value' } },
-            { type: 'Declaration', name: '--fallback', value: { type: 'Any', src: 'solid @value' } },
-            { type: 'Declaration', name: '--calc', value: { type: 'Any', src: 'calc(@value + 1px)' } },
-            { type: 'Declaration', name: '--forms', value: { type: 'Any', src: '@@value @value[k] @value()' } },
-            { type: 'Declaration', name: '--missing', value: { type: 'Any', src: '@nope' } }
+            { type: 'Declaration', name: '--color', value: { type: 'Any', value: '@value', raw: '@value' } },
+            { type: 'Declaration', name: '--fallback', value: { type: 'Any', value: 'solid @value', raw: 'solid @value' } },
+            { type: 'Declaration', name: '--calc', value: { type: 'Any', value: 'calc(@value + 1px)', raw: 'calc(@value + 1px)' } },
+            { type: 'Declaration', name: '--forms', value: { type: 'Any', value: '@@value @value[k] @value()', raw: '@@value @value[k] @value()' } },
+            { type: 'Declaration', name: '--missing', value: { type: 'Any', value: '@nope', raw: '@nope' } }
           ]
         }
       ]
@@ -144,7 +144,7 @@ describe('Less custom properties', () => {
         {
           type: 'Ruleset',
           rules: [
-            { type: 'Declaration', name: '--raw', value: { type: 'Any', src: '@value' } },
+            { type: 'Declaration', name: '--raw', value: { type: 'Any', value: '@value', raw: '@value' } },
             { type: 'Declaration', name: '--strict', value: { type: 'Interpolation', parts: [{ unquote: true }] } },
             { type: 'Declaration', name: '--mixed', value: { type: 'Interpolation', parts: [{ unquote: true }, { lit: ' @value' }] } }
           ]
@@ -162,7 +162,7 @@ describe('Less custom properties', () => {
 
   it('keeps known at-rule-looking custom-property bytes opaque', () => {
     expect(parse('.card { --x:red @media all {x:y} }')).toMatchObject({
-      rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: 'red @media all {x:y}' } }] }]
+      rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: 'red @media all {x:y}', raw: 'red @media all {x:y}' } }] }]
     });
   });
 
@@ -177,10 +177,10 @@ describe('Less custom properties', () => {
       rules: [{ type: 'VariableDeclaration', name: 'n' }, {
         type: 'Ruleset',
         rules: [
-          { type: 'Declaration', name: '--a', value: { type: 'Any', src: 'redblue' } },
-          { type: 'Declaration', name: '--b', value: { type: 'Any', src: 'f(ab)' } },
-          { type: 'Declaration', name: '--c', value: { type: 'Any', src: '[ab]' } },
-          { type: 'Declaration', name: '--d', value: { type: 'Any', src: '{ x: 1 }' } },
+          { type: 'Declaration', name: '--a', value: { type: 'Any', value: 'redblue', raw: 'redblue' } },
+          { type: 'Declaration', name: '--b', value: { type: 'Any', value: 'f(ab)', raw: 'f(ab)' } },
+          { type: 'Declaration', name: '--c', value: { type: 'Any', value: '[ab]', raw: '[ab]' } },
+          { type: 'Declaration', name: '--d', value: { type: 'Any', value: '{ x: 1 }', raw: '{ x: 1 }' } },
           { type: 'Declaration', name: '--e', value: { type: 'Interpolation' } },
           { type: 'Declaration', name: '--f', value: { type: 'Interpolation' } }
         ]
@@ -218,7 +218,7 @@ describe('Less custom properties', () => {
     });
 
     expect(spans).toEqual(['/* c */ @{v}', '/* d */ blue', '// l\n  green']);
-    expect(rule.rules[1]).toMatchObject({ type: 'Declaration', value: { type: 'Any', src: 'blue' } });
+    expect(rule.rules[1]).toMatchObject({ type: 'Declaration', value: { type: 'Any', value: 'blue', raw: 'blue' } });
     expect(serialize(document).css).toBe('.x {\n  --a: /* c */ red;\n  --b: /* d */ blue;\n  --c: // l\n    green;\n}\n');
   });
 
@@ -230,7 +230,7 @@ describe('Less custom properties', () => {
   it('reads a `//` that opens a custom-property value as value text', () => {
     expect(parse('a { --x: //b; c: d; }')).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--x', value: { type: 'Any', src: '//b' } },
+        { type: 'Declaration', name: '--x', value: { type: 'Any', value: '//b', raw: '//b' } },
         { type: 'Declaration', name: 'c' }
       ] }]
     });
@@ -266,7 +266,7 @@ describe('Less custom properties', () => {
   ])('reads a `//` that opens a style query value as value text: %j', (source) => {
     expect(parse(source)).toMatchObject({
       rules: [{ prelude: { type: 'FunctionCall', name: 'style', args: [
-        { value: { type: 'Operation', operator: ':', right: { type: 'Any', src: expect.stringMatching(/^\/\/c\s*$/) } } }
+        { value: { type: 'Operation', operator: ':', right: { type: 'Any', value: expect.stringMatching(/^\/\/c\s*$/), raw: expect.stringMatching(/^\/\/c\s*$/) } } }
       ] } }]
     });
   });

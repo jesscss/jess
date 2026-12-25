@@ -38,7 +38,7 @@ export function queryFunctionCall(children: readonly unknown[], span: AstSourceS
   const feature = children.find((child): child is Operation => isNodeType(child, 'Operation'));
   const content = interpolationFromTemplateChildren(children.slice(1, -1)
     .filter(child => child !== feature)
-    .map(child => isNodeType(child, 'Keyword') && 'src' in child ? child.src : child));
+    .map(child => isNodeType(child, 'Keyword') && 'raw' in child ? child.raw : child));
   if (feature !== undefined) {
     if (content.parts.some(part => 'ref' in part || part.lit.trim() !== '')) {
       throw new TypeError('A style feature ends before its query does.');

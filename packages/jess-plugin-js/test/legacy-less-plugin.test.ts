@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { JessError, makeDimension } from '@jesscss/core';
+import { JessError, dimension } from '@jesscss/core';
 import jsPlugin, { type JsPlugin } from '../src/index.js';
 import { sandboxed } from './engine/sandboxed.js';
 import { registered } from './registered.js';
@@ -240,8 +240,8 @@ describe('legacy Less @plugin runtime', () => {
       ]);
       const loaded = await sandboxed(runtime).importLessPlugin(entry);
       expect(Object.keys(loaded.functions).sort()).toEqual(['double', 'triple']);
-      await expect(registered(loaded, 'double')(makeDimension(4, 'px'))).resolves.toMatchObject({ number: 8, unit: 'px' });
-      await expect(registered(loaded, 'triple')(makeDimension(4, 'px'))).resolves.toMatchObject({ number: 12, unit: 'px' });
+      await expect(registered(loaded, 'double')(dimension(4, 'px'))).resolves.toMatchObject({ number: 8, unit: 'px' });
+      await expect(registered(loaded, 'triple')(dimension(4, 'px'))).resolves.toMatchObject({ number: 12, unit: 'px' });
     }, 30000);
 
     it('resolves as Node does: .json is parsed, a directory reaches its index, .cjs is not guessed', async () => {

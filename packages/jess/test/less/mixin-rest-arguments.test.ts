@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../../src/index.js';
-import { defineFunction, makeKeyword, makeList } from '@jesscss/core';
+import { defineFunction, keyword, list } from '@jesscss/core';
 import lessPlugin from '@jesscss/plugin-less';
 import { lessCompatPlugin } from '@jesscss/plugin-less-compat';
 
@@ -119,7 +119,7 @@ describe('Less mixin rest arguments', () => {
               params: [] as const,
               body: () => {
                 calls += 1;
-                return makeList([makeKeyword('alpha'), makeKeyword('beta')], ',');
+                return list([keyword('alpha'), keyword('beta')]);
               }
             })]
           })

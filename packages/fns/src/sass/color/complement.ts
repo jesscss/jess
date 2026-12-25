@@ -1,5 +1,5 @@
 import { defineForm, type FormCall } from '@jesscss/core/form';
-import { makeDimension, type Fn, type ValueGroup } from '@jesscss/core/value';
+import { dimension, type Fn, type ValueGroup } from '@jesscss/core/value';
 import { spin } from '../../less/css-forms.generated.js';
 import { COLOR, EXCESS } from './color-form.js';
 import { noExcess } from './kernels.js';
@@ -21,7 +21,7 @@ export const complement: Fn = /* @__PURE__ */ defineForm('complement', {
   params: [COLOR, EXCESS],
   form: (color: ValueGroup, excess?: ValueGroup): FormCall => {
     noExcess(excess, 1);
-    return [spin, color, makeDimension(180)];
+    return [spin, color, dimension(180)];
   }
 });
 
