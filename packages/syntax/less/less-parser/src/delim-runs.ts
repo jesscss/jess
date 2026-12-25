@@ -10,8 +10,11 @@
  * A paren group around one run holds the run's components, as css's group
  * does, so the value check reads its delims where it is written (ledger P48).
  */
-import { any, isValueSlotArray, spaced, valueLayoutOf, withValueLayout } from '@jesscss/core/ast';
+import { any, isNodeType, isValueSlotArray, spaced, valueLayoutOf, withValueLayout } from '@jesscss/core/ast';
 import type { Sequence, ValueNode, ValueSlot } from '@jesscss/core/ast';
+import { isAdjacentComponentBoundary, isValuePiece, keywordOrValue } from './grammar-helpers.js';
+import { contextOf } from './parse-state.js';
+import { valueRunSeparators } from './trivia-layout.js';
 
 /** A run's components; a value reducer builds a run of value nodes only. */
 function componentsOf(run: readonly ValueSlot[]): ValueNode[] {
@@ -86,4 +89,23 @@ export function isComparisonOperator(child: unknown): boolean {
     ? child
     : typeof child === 'object' && child !== null && !('type' in child) && 'value' in child && typeof child.value === 'string' ? child.value : '';
   return text.startsWith('<') || text.startsWith('>') || text.startsWith('=');
+}
+
+/** Shared value-term reduction for grammar branches that keep comments in
+ * Parseman's trivia log rather than as semantic `Comment` value nodes. */
+export function valuePieceReducerWithTrivia(children: readonly unknown[], triviaLog: readonly number[], state: unknown): ValueSlot {
+  const values = children.filter(isValuePiece).map(keywordOrValue);
+  if (values.length === 1) {
+    return values[0]!;
+  }
+  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, (child) => {
+    /*
+     * A delim piece is the `Any` a `PunctuationValue` builds (ledger N18); in a
+     * `var()` fallback each piece is written glued where it is, as a delim is.
+     */
+    if (isValuePiece(child)) {
+      return isNodeType(child, 'Any') || contextOf(state) === 'var-fallback' ? 'delim' : 'piece';
+    }
+    return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
+  }));
 }

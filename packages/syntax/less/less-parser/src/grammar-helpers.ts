@@ -27,8 +27,9 @@ import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './c
 import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
-import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
+import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
@@ -601,6 +602,8 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
       parts.push({ ref: child.ref, unquote });
     } else if (isValueNode(child)) {
       parts.push({ ref: child, unquote });
+    } else if (isFallbackRest(child)) {
+      parts.push(...child.rest);
     } else {
       appendInterpolationLiteral(parts, requireToken(child).value);
     }
@@ -726,35 +729,9 @@ function isAdjacentComponentBoundary(child: unknown): boolean {
   return isSpannedToken(child) && has(child.value, 'kind') && child.value.kind === 'adjacent-component';
 }
 
-/** Shared value-term reduction for grammar branches that keep comments in
- * Parseman's trivia log rather than as semantic `Comment` value nodes. */
-function valuePieceReducerWithTrivia(
-  children: readonly unknown[],
-  triviaLog: readonly number[],
-  state: unknown
-): ValueSlot {
-  const values = children.filter(isValuePiece).map(keywordOrValue);
-  if (values.length === 1) {
-    return values[0]!;
-  }
-  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, child => valuePieceKind(child, state)));
-}
-
-/*
- * What a value run's child is to its layout. A delim piece is the `Any` a
- * `PunctuationValue` builds (ledger N18); in a `var()` fallback each piece is
- * written glued where it is, as a delim is.
- */
-function valuePieceKind(child: unknown, state: unknown): ValuePieceKind {
-  if (isValuePiece(child)) {
-    return isNodeType(child, 'Any') || contextOf(state) === 'var-fallback' ? 'delim' : 'piece';
-  }
-  return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
-}
-
 /** A value piece: a value node, or the bare `-` / `%` / `//` a value may hold. */
 function isValuePiece(child: unknown): boolean {
-  return isValueNode(child) || isLessTerminalText(child, '-') || isLessTerminalText(child, '%') || isLessTerminalText(child, '//');
+  return isValueNode(child) || ['-', '%', '//'].includes(lessTerminalText(child) ?? '');
 }
 
 /** A structural value child stays as-is; a grammar terminal becomes a keyword. */
@@ -881,7 +858,7 @@ function customValueFrom(
    * directly after an opening comment; exact §4.2 whitespace there needs the
    * grammar to stop the value's first part after its edge whitespace.
    */
-  if (pieces.length > 0 && !isInterpolationFact(pieces[0]) && lessTriviaEntryCount(triviaLog) > 0 && lessTriviaEntryInsertIndex(triviaLog, 0) === 0) {
+  if (pieces.length > 0 && !isInterpolationFact(pieces[0]) && hasTriviaAtInsertIndex(triviaLog, 0)) {
     const value = requireToken(pieces[0]).value.trimStart();
     pieces.splice(0, 1, ...(value === '' ? [] : [{ value }]));
   }
@@ -956,21 +933,6 @@ function isLessValueSlotValue(value: unknown): value is ValueSlot {
 function isLessCallArg(value: unknown): value is LessCallArg {
   // A value node that is an argument by itself has no `value` beside a `name`.
   return typeof value === 'object' && value !== null && 'value' in value && 'name' in value;
-}
-
-function callWithLayout(
-  name: string,
-  args: Array<ValueSlot | LessCallArg>,
-  separators: string[],
-  hasTrailingSeparator: boolean,
-  span: SourceSpan,
-  state: unknown
-): FunctionCall {
-  const call = withFunctionScope(funcCall(name, args), functionScopeOf(state));
-  if (separators.length === args.length - 1 || hasTrailingSeparator) {
-    withValueLayout(call.args, separators);
-  }
-  return withSourceSpan(call, span);
 }
 
 /**
@@ -1086,21 +1048,40 @@ function lowerLogicalCallStatement(call: FunctionCall, asCall: FunctionCall | Re
   );
 }
 
-/** A generic call's arguments, as the one argument reader both call lanes share produced them. */
-function callArgumentsFrom(children: readonly unknown[]): Array<ValueSlot | LessCallArg> {
-  return children.slice(1, -1).filter((child): child is ValueSlot | LessCallArg => isLessCallArg(child) || isLessValueSlotValue(child));
-}
-
 /** [P38] `[condition, BranchRest]` is one branch-list argument, which no lane lowers. */
-function branchListCallFrom(name: string, args: Array<ValueSlot | LessCallArg>, span: SourceSpan, state: unknown): FunctionCall | undefined {
+function branchListFrom(args: Array<ValueSlot | LessCallArg>): ValueSlot | undefined {
   const [condition, rest] = args;
-  const branches = args.length === 2 && condition !== undefined && rest !== undefined && !isLessCallArg(rest)
-    ? withFirstBranchCondition(isLessCallArg(condition) ? [] : condition, rest)
-    : undefined;
+  if (args.length !== 2 || isLessCallArg(rest)) {
+    return undefined;
+  }
+  const branches = withFirstBranchCondition(isLessCallArg(condition) ? [] : condition!, rest!);
   if (branches !== undefined && isLessCallArg(condition)) {
     throw new SyntaxError('A keyword argument cannot be a branch condition.');
   }
-  return branches === undefined ? undefined : callWithLayout(name, [branches], [], false, span, state);
+  return branches;
+}
+
+function callFrom<T>(
+  lower: (call: FunctionCall) => T,
+  children: readonly unknown[],
+  span: SourceSpan,
+  { fields, rawChildren, triviaLog }: { fields: FieldMap | undefined; rawChildren: readonly unknown[]; triviaLog: readonly number[] },
+  state: unknown
+): FunctionCall | T {
+  const args = callArgumentsFrom(children, rawChildren, state);
+  const branches = branchListFrom(args);
+  const call = withSourceSpan(
+    withFunctionScope(funcCall(functionNameFromOpener(children[0]), branches === undefined ? args : [branches]), functionScopeOf(state)),
+    span
+  );
+  if (branches !== undefined) {
+    return call;
+  }
+  const separators = functionSeparatorsFromFields(fields, rawChildren, triviaLog, state);
+  if (separators.length === args.length - 1 || hasField(fields, 'trailingSeparator')) {
+    withValueLayout(call.args, separators);
+  }
+  return lower(call);
 }
 
 /** A VALUE-position call: `if()` / `boolean()` / `not()` / `and()` / `or()` lower to what they mean there. */
@@ -1112,11 +1093,7 @@ function valueCallFromChildren(
   triviaLog: readonly number[],
   state: unknown
 ): ValueNode {
-  const name = functionNameFromOpener(children[0]);
-  const args = callArgumentsFrom(children);
-  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCall(callWithLayout(
-    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
-  ));
+  return callFrom(lowerLogicalCall, children, span, { fields, rawChildren, triviaLog }, state);
 }
 
 /**
@@ -1132,11 +1109,7 @@ function statementCallFromChildren(
   triviaLog: readonly number[],
   state: unknown
 ): FunctionCall | If {
-  const name = functionNameFromOpener(children[0]);
-  const args = callArgumentsFrom(children);
-  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCallStatement(callWithLayout(
-    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
-  ));
+  return callFrom(lowerLogicalCallStatement, children, span, { fields, rawChildren, triviaLog }, state);
 }
 
 function requireValueSlot(value: unknown): ValueSlot {
@@ -2530,7 +2503,6 @@ export {
   STRUCTURED_PSEUDOS,
   appendInterpolationLiteral,
   callArgumentSource,
-  callWithLayout,
   combinatorTailReducer,
   selectorBranchFactFrom,
   queryListHasImportCondition,
@@ -2617,6 +2589,7 @@ export {
   mixinPrefixFromSelectorBranch,
   pseudoNameFromHead,
   queryClauseReducer,
+  functionConditionValue,
   quotedFromChildren,
   lessQueryComparisonOperators,
   rawLeafText,
@@ -2660,7 +2633,10 @@ export {
   staticText,
   staticTextWithTriviaGaps,
   triviaTextAtInsertIndex,
-  valuePieceReducerWithTrivia,
+  has,
+  isMathOperand,
+  isValuePiece,
+  lost,
   lessValueSlot,
   variableNameText,
   variableValueSlot

@@ -1,7 +1,8 @@
-import { block, commaListWithComments, parenGroupBlock } from '@jesscss/core/ast';
+import { block, commaListWithComments } from '@jesscss/core/ast';
 import type { Block, ValueSlot } from '@jesscss/core/ast';
 import type { FieldMap } from 'parseman';
-import { isLessTerminalText, isLessValueSlotValue, lessParenFrom, separatorsFromFields } from './grammar-helpers.js';
+import { isLessValueSlotValue, lessParenFrom, requireFields, separatorsFromFields } from './grammar-helpers.js';
+import { withFallbackRest } from './fallback-rest.js';
 import { separatorRawIndexes } from './trivia-layout.js';
 
 /**
@@ -18,15 +19,11 @@ function lessParenListFrom(children: readonly unknown[], rawChildren: readonly u
     items.push(lessParenFrom(children.slice(from, at), rawChildren.slice(from, at), state, true));
     from = at + 1;
   }
-  return commaListWithComments(items, fields, triviaLog, state, isLessValueSlotValue);
+  return commaListWithComments(items, { separator: requireFields(fields, 'separator').slice(0, items.length - 1) }, triviaLog, state, isLessValueSlotValue);
 }
 
-/** A `(…)` group. In a `var()` fallback it may have `;` parts, as css's does. */
 export function lessParenBlock(children: readonly unknown[], rawChildren: readonly unknown[], fields: FieldMap | undefined, triviaLog: readonly number[], state: unknown): Block {
-  const at = children.findIndex(child => isLessTerminalText(child, ';'));
-  const head = at < 0 ? children : children.slice(0, at);
-  const value = fields?.separator === undefined
-    ? lessParenFrom(head, rawChildren, state, false)
-    : lessParenListFrom(head, rawChildren, fields, triviaLog, state);
-  return at < 0 ? block(value) : parenGroupBlock([children[0], value, ...children.slice(at)]);
+  return block(withFallbackRest(children, rawChildren, state, read => fields?.separator === undefined
+    ? lessParenFrom(read, rawChildren, state, false)
+    : lessParenListFrom(read, rawChildren.slice(0, read.length), fields, triviaLog, state)));
 }

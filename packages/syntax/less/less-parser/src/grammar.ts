@@ -98,6 +98,7 @@ import {
   mixinInteriorFromFields,
   mixinParamsFromInterior,
   queryClauseReducer,
+  functionConditionValue,
   quotedFromChildren,
   lessQueryComparisonOperators,
   referenceWithTails,
@@ -139,7 +140,7 @@ import {
   staticSelectorPseudoFrom,
   staticText,
   staticTextWithTriviaGaps,
-  valuePieceReducerWithTrivia,
+  lost,
   lessValueSlot,
   sourceFromState,
   variableNameText,
@@ -148,7 +149,8 @@ import {
 import { declarationOrRuleFrom, declarationPreludeBlockFrom, type DeclarationPreludeBlock as DeclarationPreludeBlockFact } from './declaration-prelude.js';
 import { capturedPseudoFrom, selectorCaptureFrom } from './selector-capture.js';
 import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
-import { operatorRun, runOperand } from './delim-runs.js';
+import { operatorRun, runOperand, valuePieceReducerWithTrivia } from './delim-runs.js';
+import { callArgumentsFrom, type FallbackRest } from './fallback-rest.js';
 import { lessParenBlock } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
 import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
@@ -200,7 +202,7 @@ type LessRules = {
   ValueBlock: Combinator<ValueNode>;
   IndirectVariableReference: Combinator<Lookup>;
   VariableReferenceChain: Combinator<ValueNode>;
-  VariableReference: Combinator<Lookup>;
+  VariableReference: Combinator<ValueNode>;
   PropertyReference: Combinator<ValueNode>;
   VariableInterpolation: Combinator<InterpolationFact>;
   PropertyInterpolation: Combinator<InterpolationFact>;
@@ -462,6 +464,11 @@ type SharedSyntax = {
   BranchRest: Combinator<ValueNode>;
   // Inherited from the CSS base: one item of a `var()` fallback, which may be empty.
   VarFallbackItem: Combinator<ValueSlot>;
+  VarFallbackRest: Combinator<FallbackRest>;
+  VarFallbackBracket: Combinator<ValueNode>;
+  VarFallbackBrace: Combinator<ValueNode>;
+  GroupEnd: Combinator<unknown>;
+  ReferenceBracketTail: Combinator<ReferenceTailFact>;
   // Inherited from the CSS base: the bodies of the media(), style() and
   // supports() if-tests, read with the query grammar.
   MediaTestBody: Combinator<unknown>;
@@ -668,7 +675,6 @@ function anyFrom(children: readonly unknown[]): ValueNode {
   return isInterpolation(children[0]) ? children[0] : tokenAny(children);
 }
 
-/** Gates: in a `var()` fallback, or not. */
 const insideFallback = (state: unknown): boolean => contextOf(state) === 'var-fallback';
 const outsideFallback = (state: unknown): boolean => !insideFallback(state);
 
@@ -972,15 +978,15 @@ const productOperator = leaf(
  * it (tracked as G34 in DESIGN-DECISIONS.md).
  *
  * After whitespace the first `-` of a `--@{…}` name is no operator either, nor,
- * in a `var()` fallback, is a `-` glued to a name: css reads `1px -webkit-f(1)`
- * as two values (css-syntax-3 §4.3.9).
+ * in a `var()` fallback, is a `-` or `+` glued to a name: css reads
+ * `1px -webkit-f(1)` and `1px +a` as two values (css-syntax-3 §4.3.9).
  *
  * `leaf()` keeps the operator a single flat child — its value is exactly the
  * sign — so `lessMathRun` still reads an alternating operand/operator stream
  * and no CST arity moves.
  */
 const sumOperatorChar = regex(/(?<![ \t\n\r\f])[-+]|\+(?![0-9.@(])|-(?!-@\{|[0-9.@(])/);
-/** A minus glued to the variable or group it negates; a node in a `var()` fallback, which is what `negationFrom` tells one by. */
+/** A minus glued to what it negates; in a `var()` fallback a node, for `negationFrom`. */
 const unaryMinusChar = regex(/-(?=[(@])/);
 const unaryMinus = choice(
   { gate: insideFallback, combinator: node('PunctuationValue', unaryMinusChar, anyFrom) },
@@ -989,8 +995,8 @@ const unaryMinus = choice(
 const calcSumOperator = leaf(noTrivia(sequence(optionalMathGap, sumOperatorChar, optionalMathGap)), children => children[1] as string);
 const sumOperator = leaf(
   noTrivia(sequence(optionalMathGap, choice(
-    regex(/(?<![ \t\n\r\f])[-+]|[-+](?![0-9.@(]|-?[a-zA-Z_\\\x80-\uffff]|-@\{)/),
-    { gate: outsideFallback, combinator: sumOperatorChar }
+    { gate: outsideFallback, combinator: sumOperatorChar },
+    { gate: insideFallback, combinator: regex(/(?<![ \t\n\r\f])[-+]|[-+](?![0-9.@(]|-?[a-zA-Z_\\\x80-\uffff]|-@\{)/) }
   ), optionalMathGap)),
   children => children[1] as string
 );
@@ -1133,6 +1139,14 @@ const enclosedText = regex(/(?:\\[\s\S]|\/(?![*/])|@(?!\{)|[^\\/'"@()[\]{}]+)+/)
 const enclosedDoubleSlash = literal('//');
 const enclosedDoubleChunk = regex(/(?:\\[\s\S]|@(?!\{)|[^"\\@])+/);
 const enclosedSingleChunk = regex(/(?:\\[\s\S]|@(?!\{)|[^'\\@])+/);
+function variableChainFrom(children: readonly unknown[], _fields: unknown, span: Span): ValueNode {
+  const name = requireSupportedVariableName(children[1], span.start, span.end);
+  const base = variableReference(name, 'scoped');
+  return children.length > 2
+    ? valueFormFrom(withSourceSpan(referenceWithTails(base, `@${name}`, children.slice(2)), span))
+    : withSourceSpan(base, span);
+}
+
 const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const caseOf = makeWhen({ caseInsensitive: true });
   const lessWord = makeWord(IDENT_BOUNDARY);
@@ -1181,14 +1195,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const staticPseudoChunks = many(staticPseudoChunk);
   /* A variable read: `@a`, `@map[key]`, `@@name`. */
   const variableRead = choice(g.IndirectVariableReference, g.VariableReferenceChain);
-  const urlVariable = choice(g.UrlInterpolation, variableRead);
   const VariableReference = node(
     'Reference',
     sequence(atSign, lessVariableName),
-    (children, _fields, span) => withSourceSpan(
-      variableReference(requireSupportedVariableName(children[1], span.start, span.end), 'scoped'),
-      span
-    )
+    variableChainFrom
   );
   /*
    * A bare `@name` where only `@{name}` interpolates: a diagnostic. Its `@`
@@ -1298,14 +1308,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // Reference node; without, to the plain VariableReference (identical shapes).
   const VariableReferenceChain = node(
     'Reference',
-    noTrivia(sequence(atSign, lessVariableName, optional(oneOrMore(g.ReferenceTail)))),
-    (children, _fields, span) => {
-      const name = requireSupportedVariableName(children[1], span.start, span.end);
-      const base = variableReference(name, 'scoped');
-      return children.length > 2
-        ? valueFormFrom(withSourceSpan(referenceWithTails(base, `@${name}`, children.slice(2)), span))
-        : withSourceSpan(base, span);
-    }
+    noTrivia(sequence(atSign, lessVariableName, many(g.ReferenceTail))),
+    variableChainFrom
   );
   const MixinPathTail = node(
     'MixinPathTail',
@@ -1348,7 +1352,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.VariableInterpolation,
     interpolatedName
   );
-  const interpolatedValueTail = choice(g.InterpolatedValueTail, g.Interpolation);
+  const interpolatedValueTail = choice(g.InterpolatedValueTail, g.Interpolation, { gate: insideFallback, combinator: literal('%') });
   const InterpolatedValue = node(
     'InterpolatedValue',
     noTrivia(sequence(
@@ -1422,17 +1426,23 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // Bare `@name` and `@{name}` URL bodies are structural Less values, not
   // opaque URL text. The interpolation branch retains its literal suffixes as
   // `Interpolation` parts, so neither form needs a source scan or a value re-parser.
+  /* The variable a url reads takes a `[key]`, never a `.name`: `url(@base.png)` is `@base` and the text `.png`. */
+  const urlVariable = choice(g.IndirectVariableReference, node(
+    'Reference',
+    noTrivia(sequence(atSign, lessVariableName, many(g.ReferenceBracketTail))),
+    variableChainFrom
+  ));
   const UrlInterpolation = node(
     'UrlInterpolation',
     noTrivia(choice(
-      sequence(variableRead, oneOrMore(choice(staticUrlText, g.Interpolation))),
+      sequence(urlVariable, oneOrMore(choice(staticUrlText, g.Interpolation))),
       sequence(g.Interpolation, many(choice(staticUrlText, g.Interpolation)))
     )),
     interpolatedName
   );
   const VariableUrl = node(
     'Url',
-    sequence(routed(urlFunctionOpen), urlVariable, closeParen),
+    sequence(routed(urlFunctionOpen), choice(g.UrlInterpolation, urlVariable), closeParen),
     (children, _fields, span) => withSourceSpan(url(requireValueNode(children[1])), span)
   );
   const UrlTarget = choice(g.VariableUrl, g.PlainUrl);
@@ -2066,12 +2076,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const FunctionCondition = node(
     'FunctionCondition',
     g.FunctionConditionOr,
-    (children) => {
-      const fact = children.find(isFunctionConditionFact);
-      if (fact === undefined) {
-        throw new TypeError('Less function condition lost its fact.');
-      }
-      return fact.css ?? fact.run ?? condition(fact.guard, fact.src);
+    (children, _fields, _span, _rawChildren, _triviaLog, state) => {
+      const fact = children.find(isFunctionConditionFact) ?? lost('Less function condition lost its fact.');
+      return fact.css ?? fact.run ?? functionConditionValue(fact, state);
     }
   );
   /**
@@ -2235,7 +2242,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * in a value (`GenericFunction`) and as a statement (`StatementCall`). The
    * lanes differ only in their reducer's lowering.
    */
-  const routedCallTail = parser({ trivia: functionTrivia }, sequence(routedToken, g.FunctionArguments, closeParen));
+  const routedCallTail = parser({ trivia: functionTrivia }, sequence(routedToken, g.FunctionArguments, g.GroupEnd));
   const GenericFunction = node(
     'Call',
     routedCallTail,
@@ -2243,7 +2250,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const Call = node(
     'Call',
-    parser({ trivia: functionTrivia }, sequence(genericFunctionOpen, g.FunctionArguments, closeParen)),
+    parser({ trivia: functionTrivia }, sequence(genericFunctionOpen, g.FunctionArguments, g.GroupEnd)),
     valueCallFromChildren
   );
   // Deprecated Less percent-format syntax is a normal existing function fact.
@@ -2323,8 +2330,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const CalcFunction = node(
     'CalcCall',
-    noTrivia(sequence(routedToken, optionalWhitespace, g.CalcSum, optionalWhitespace, closeParen)),
-    children => funcCall(functionNameFromOpener(children[0]), [requireValueNode(children.find(isValueNode))])
+    noTrivia(sequence(
+      routedToken,
+      optionalWhitespace,
+      choice(g.CalcSum, { gate: insideFallback, combinator: g.VarFallbackRest }),
+      optionalWhitespace,
+      g.GroupEnd
+    )),
+    (children, _fields, _span, rawChildren, _triviaLog, state) =>
+      funcCall(functionNameFromOpener(children[0]), callArgumentsFrom(children, rawChildren, state))
   );
   const interpolatedIdentifier = noTrivia(sequence(routedToken, interpolatedValueTails));
   const Identifier = node('Identifier', interpolatedIdentifier, identifierFrom);
@@ -2452,14 +2466,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     (children, _fields, span) => parenLogicalFrom('or', children, span)
   );
   /** One item of a paren group: its terms, joined by `and` / `or`. */
-  const parenTerms = sequence(
+  const parenItem = noTrivia(sequence(
     parenConditionTerm,
     many(sequence(choice(parenConditionAnd, parenConditionOr), optionalWhitespace, parenConditionTerm))
-  );
-  /** One item; in a `var()` fallback, any css one (`(/img)`). */
-  const parenItem = noTrivia(choice(
-    parenTerms,
-    { gate: insideFallback, combinator: label('css-token', g.VarFallbackItem) }
   ));
   /**
    * The items after a paren group's first, each behind `commaSeparator`:
@@ -2473,16 +2482,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * it with an empty slot.
    */
   const parenListRest = parser({ trivia: whitespace }, many(sequence(commaSeparator, optional(parenItem))));
-  /** In a `var()` fallback `@media` is text, not a variable (ledger F13). */
-  const fallbackText = label('"@"', node(
-    'PunctuationValue',
-    g.CustomValueAtKeyword,
-    anyFrom
-  ));
-  const fallbackGroupParts = many(label('css-token', choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, g.MathValue, g.PunctuationDelim)));
-  /** A `[…]` or `{…}` in a `var()` fallback: any balanced content (css-variables-1 §3), its Less values read. */
-  const fallbackBrackets = node('VarFallbackBracket', noTrivia(sequence(openBracket, fallbackGroupParts, closeBracket)), interpolatedText);
-  const fallbackBraces = node('VarFallbackBrace', noTrivia(sequence(openBrace, fallbackGroupParts, closeBrace)), interpolatedText);
   const Paren = node(
     'Block',
     // Math itself is deliberately no-trivia so space-list and glued-sign rules
@@ -2493,11 +2492,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optionalWhitespace,
       optional(sequence(parenItem, parenListRest)),
       optionalWhitespace,
-      many(choice({
-        gate: insideFallback,
-        combinator: sequence(parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback))), optionalWhitespace)
-      })),
-      closeParen
+      g.GroupEnd
     )),
     (children, fields, span, rawChildren, triviaLog, state) => withSourceSpan(
       lessParenBlock(children, rawChildren, fields, triviaLog, state),
@@ -2620,16 +2615,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     node('MathUnary', sequence(unaryMinus, g.CalcValue), negationFrom),
     noTrivia(sequence(calcValueWithoutBacktick, optional(calcBacktickTail)))
   );
+  /** In a `var()` fallback `@media` is text, not a variable. */
+  const fallbackText = label('"@"', node(
+    'PunctuationValue',
+    g.CustomValueAtKeyword,
+    anyFrom
+  ));
   const Value = choice(
     g.MixinReference,
     g.InterpolatedValue,
     g.EscapedQuoted,
     g.Quoted,
     BacktickJavaScript,
-    choice({ gate: outsideFallback, combinator: g.VariableReferenceChain }),
-    choice({ gate: insideFallback, combinator: choice(fallbackText, label('"["', fallbackBrackets)) }),
-    g.IndirectVariableReference,
-    g.VariableReferenceChain,
+    choice({ gate: insideFallback, combinator: choice(fallbackText, label('"["', g.VarFallbackBracket)) }),
+    variableRead,
     g.PropertyReference,
     g.Dimension,
     g.FormatFunction,
@@ -2672,17 +2671,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     (children, _fields, _span, _rawChildren, _triviaLog, state) => lessMathInValue(requireMathOperand(children[0]), state)
   );
   /**
-   * A delim Less gives no meaning, as the component css builds for it: the
-   * `Any` its `PunctuationValue` reduces to (ledger N18). Private: a dialect
-   * override of `PunctuationValue` itself would narrow every css rule that
-   * reaches the css value atom. In a `var()` fallback it is also a `{…}`, or any
-   * delim (`/img`, `!b`).
+   * A delim Less gives no meaning, as css's `PunctuationValue` builds it (ledger
+   * N18); overriding that rule would narrow every css rule that reads one. In a
+   * `var()` fallback also a `{…}`, or any delim (`/img`, `!b`).
    */
   const PunctuationDelim = node(
     'PunctuationValue',
     choice(delimRun, {
       gate: insideFallback,
-      combinator: label('/[=~|^?]+/', choice(fallbackBraces, regex(/\/+(?!\*)|[-!#$%&*+.:<>@]/)))
+      combinator: label('/[=~|^?]+/', choice(g.VarFallbackBrace, regex(/\/+(?!\*)|[-!#$%&*+.:<>@]/)))
     }),
     anyFrom
   );
@@ -2759,9 +2756,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     anyFrom
   );
   /**
-   * What ends a value run at the gap before its next piece: an `@{…}`, which
-   * is a value only in a `var()` fallback, or the run's stop
-   * (`LessParseState.valueStop`) — a comparison
+   * What ends a value run at the gap before its next piece: an `@{…}`, outside
+   * a `var()` fallback, or the run's stop (`LessParseState.valueStop`) — a comparison
    * operator, and in a function argument `and` or `or` too. The arms dispatch
    * on the next character, so a run with no stop pays a gate only where an
    * operator, `and` or `or` could start.
@@ -3031,42 +3027,48 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => requireToken(children[0]).value
   );
 
-  const CustomInnerPart: Combinator<CustomValuePart> = choice(
-    g.Interpolation,
-    BacktickJavaScript,
-    g.CustomValueInnerContent,
+  const customEnclosedPart = choice(
     g.CustomValueSingleQuoted,
     g.CustomValueDoubleQuoted,
     g.CustomGroup,
     g.CustomValueAtName
   );
+  const CustomInnerPart: Combinator<CustomValuePart> = choice(
+    g.Interpolation,
+    BacktickJavaScript,
+    g.CustomValueInnerContent,
+    customEnclosedPart
+  );
   const CustomPart: Combinator<CustomValuePart> = choice(
     g.Interpolation,
     BacktickJavaScript,
     g.CustomValueOuterContent,
-    g.CustomValueSingleQuoted,
-    g.CustomValueDoubleQuoted,
-    g.CustomGroup,
-    g.CustomValueAtName
+    customEnclosedPart
   );
   const CustomValue = node(
     'CustomValue',
     parser({ trivia: customValueCommentTrivia }, many(g.CustomPart)),
     customValueFrom
   );
-  /**
-   * One item of a `var()` fallback, css's slot: the value pieces of an ordinary
-   * argument, and a `//`, which is text there.
-   */
+  /** One item of a `var()` fallback: value pieces, a `//` being text. */
   const VarFallbackTerm = node(
     'VarFallbackTerm',
     oneOrMore(label('css-token', choice(literal('//'), g.valuePiece))),
     valueRunFrom
   );
-  /**
-   * css's `var()` fallback, its comma list keeping its layout. `VarFunction`
-   * restates css's `VarCall`, which gives the call no source span.
-   */
+  /** The css left in a group in a `var()` fallback, its Less values read. */
+  const VarFallbackRest = node(
+    'VarFallbackRest',
+    noTrivia(many(label('css-token', choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, g.MathValue, g.PunctuationDelim)))),
+    (children, _fields, span) => ({ rest: interpolatedText(children).parts, start: span.start })
+  );
+  /** `[…]` there. */
+  const VarFallbackBracket = node('VarFallbackBracket', noTrivia(sequence(openBracket, g.VarFallbackRest, closeBracket)), interpolatedText);
+  /** `{…}` there. */
+  const VarFallbackBrace = node('VarFallbackBrace', noTrivia(sequence(openBrace, g.VarFallbackRest, closeBrace)), interpolatedText);
+  /** A group's end; in a `var()` fallback, after any css left in it (`foo(a"b")`). */
+  const GroupEnd = choice(closeParen, { gate: insideFallback, combinator: sequence(g.VarFallbackRest, closeParen) });
+  /** css's, its comma list keeping its layout; `VarFunction` is css's `VarCall` with a source span. */
   const VarFallback = node(
     'VarFallback',
     oneOrMoreSep(g.VarFallbackItem, commaSeparator),
@@ -3382,7 +3384,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     referenceCallTailFact
   );
   const ReferenceTail = choice(
-    ReferenceBracketTail,
+    g.ReferenceBracketTail,
     ReferenceDotTail,
     ReferenceCallTail
   );
@@ -6100,6 +6102,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     CustomAtKeywordText,
     VarFallback,
     VarFallbackTerm,
+    VarFallbackRest,
+    VarFallbackBracket,
+    VarFallbackBrace,
+    // Less's own rules, where css's fallback has its own.
+    VarFallbackCall: GenericFunction,
+    VarFallbackParen: Paren,
+    VarFallbackPunctuation: PunctuationDelim,
+    VarFallbackOpener: IdentifierOrFunction,
+    VarFallbackLead: VarFallbackTerm,
+    GroupEnd,
+    ReferenceBracketTail,
     PunctuationDelim,
     VarFunction,
     CustomPropertyValue,

@@ -55,7 +55,7 @@ describe('owner 2026-10-09: "every CSS function should be evaluating args"', () 
   });
 });
 
-const VARIABLES = '@a: 10; @w: 4px; @o: .5; @c: #123456; @p: my; @u: "a.png"; @n: u; @m: { k: "b.png"; }\n';
+const VARIABLES = '@a: 10; @w: 4px; @o: .5; @c: #123456; @p: my; @u: "a.png"; @n: u; @m: { k: "b.png"; } @i: 1;\n';
 
 /** Each value, and what a declaration writes it as. */
 const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
@@ -101,7 +101,7 @@ const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
   ['var(--x, [a] -b)', 'var(--x, [a] -b)'],
   ['var(--x, @w - 1px)', 'var(--x, 3px)'],
   ['var(--x, @w -1px)', 'var(--x, 4px -1px)'],
-  ['var(--x, ( a ; b ; @w * 2 ))', 'var(--x, (a; b; 8px))'],
+  ['var(--x, ( a ; b ; @w * 2 ))', 'var(--x, (a ; b ; 8px ))'],
   ['var(--x, calc(1px -env(x)))', 'var(--x, calc(1px - env(x)))'],
   ['var(--x, calc(-@w * 2))', 'var(--x, calc(-4px * 2))'],
   ['var(--x, calc(1px + -(@w)))', 'var(--x, calc(1px + -4px))'],
@@ -110,7 +110,21 @@ const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
   ['var(--x, (a @{p}) @{p})', 'var(--x, (a my) my)'],
   ['url(@m[k])', 'url("b.png")'],
   ['url(@@n)', 'url("a.png")'],
-  ['url(@u)', 'url("a.png")']
+  ['url(@u)', 'url("a.png")'],
+  ['url(@p.png)', 'url(my.png)'],
+  ['url(@p.com/a.png)', 'url(my.com/a.png)'],
+  ['var(--x, @{i}.5rem)', 'var(--x, 1.5rem)'],
+  ['var(--x, 1px.5px a.5em .5 0.50)', 'var(--x, 1px.5px a.5em .5 0.50)'],
+  ['var(--x, foo(1px.5px))', 'var(--x, foo(1px.5px))'],
+  ['var(--x, .5px + @w)', 'var(--x, 4.5px)'],
+  ['var(--x, hsl(@a, @{a}%, 50%))', 'var(--x, hsl(10, 10%, 50%))'],
+  ['var(--x, foo(@a%))', 'var(--x, foo(10%))'],
+  ['var(--x, calc(@{a}% - 1px + @w))', 'var(--x, calc(10% - 1px + 4px))'],
+  ['var(--x, (@{a}%))', 'var(--x, (10%))'],
+  ['var(--x, foo(@w * 2"b", @w * 2))', 'var(--x, foo(8px"b", 8px))'],
+  ['var(--x, (@w * 2"b", @w * 2))', 'var(--x, (8px"b", 8px))'],
+  ['var(--x, foo(, @w * 2))', 'var(--x, foo(, 8px))'],
+  ['var(--x, if((@a > 1) and (@w = 4px), @w, b))', 'var(--x, 4px)']
 ];
 
 const compile = async (less: string, output: { collapseNesting?: boolean; compress?: boolean } = {}): Promise<string> =>
@@ -130,6 +144,10 @@ describe('a CSS function in a declaration evaluates its arguments', () => {
         .resolves.toBe(`.y {\n  a: x;\n  b: ${css};\n}\n`);
     });
   }
+
+  it('a css import reads its url as a declaration does', async () => {
+    await expect(compile('@p: my; @import url(@p.css);')).resolves.toBe('@import url(my.css);\n');
+  });
 
   it('in a file with modern at-rules too', async () => {
     await expect(compile(`@use "#less";\n${VARIABLES}.y { a: rgb((@a * 2), 0, 0); b: rgba(@less.red(@c), 0, 0, .5); c: var(--w, (@w * 2)); d: var(--x, @less.fade(@c, 50%)); e: var(--@{p}-color); f: url(@m[k]); }`))
@@ -168,6 +186,9 @@ describe('a var() fallback holding what no other Less value may is written as au
     '(a; b)', '(;)', '(a;)', '(a, b; c)', '()', '(, a)',
     '[]', '[a: b]', '[a, b]', '[@media]', '([a: b])',
     'foo(/img)', 'foo({a, b})', 'foo({a: b})', 'foo({})', 'foo(@media)', 'foo(!important)', 'foo([a: b])', 'foo((a; b))', 'foo(a {b})', 'foo(bar({a; b}))',
+    'linear-gradient(rgba(0, 0, 0, .5)0%, #fff)', 'foo(,)', 'foo(, a)', 'foo(a,, b)', 'foo(;)', 'foo(a;; b)', 'foo(a and)', 'foo(a or, b)', 'foo(a =)',
+    'foo(a"b")', 'foo(a[b])', 'foo([a][b])', 'foo([a]"b")', 'foo(1px#fff)', 'foo(a{b})', 'foo(--v{a})', 'foo(-"s")', 'foo(rgb(0, 0, 0)0% 2px)', 'foo(a "b"[c] d)',
+    '("a""b")', '(a[b])', '([a][b])', '(bar(1)2px)', '(a and)', '(a "b"[c] d)', '(a, b"c")', 'calc(1 2)', 'calc(1px, 2px)', 'calc()', 'calc((1 2))', 'calc(a"b")',
     '//b', 'a //b', '{//b}', '(* a)', '* a', '1 + * 2'
   ]) {
     for (const collapseNesting of [true, false]) {
