@@ -23,14 +23,14 @@ function componentsOf(run: readonly ValueSlot[]): ValueNode[] {
   });
 }
 
-/* The operand a delim run is: one space run, glued where its components were. */
+/** The operand a delim run is: one space run, glued where its components were. */
 export function runOperand(run: ValueSlot): ValueNode {
   return isValueSlotArray(run)
     ? withValueLayout(spaced(componentsOf(run)), valueLayoutOf(run) ?? [])
     : run;
 }
 
-/* What a paren group around one operand holds: a run operand's components, or the operand. */
+/** What a paren group around one operand holds: a run operand's components, or the operand. */
 export function groupContent(operand: ValueNode): ValueSlot {
   return operand.type === 'Sequence'
     ? withValueLayout([...operand.parts], valueLayoutOf(operand) ?? [])
@@ -41,7 +41,7 @@ function isSequence(value: unknown): value is Sequence {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Sequence';
 }
 
-/* Whether a comparison side is a delim run: a run operand holding a delim, read whole or as a guard operand's run. */
+/** Whether a comparison side is a delim run: a run operand holding a delim, read whole or as a guard operand's run. */
 export function holdsDelimRun(side: unknown): boolean {
   const value = typeof side === 'object' && side !== null && 'kind' in side && side.kind === 'less-guard-operand' && 'run' in side
     ? side.run
@@ -74,7 +74,7 @@ export function operatorRun(parts: ReadonlyArray<ValueNode | string>): ValueNode
   return flattenRuns(parts.map(part => typeof part === 'string' ? any(part.trim()) : part));
 }
 
-/*
+/**
  * A comparison operator among a paren term's children: the terminal
  * `functionConditionOperator` reads, the whole delim run at that point, which
  * alone of a term's terminals opens with `<`, `>` or `=` (its padding, comments

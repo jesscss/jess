@@ -4,7 +4,7 @@ import type { FieldMap } from 'parseman';
 import { isLessTerminalText, isLessValueSlotValue, lessParenFrom, separatorsFromFields } from './grammar-helpers.js';
 import { separatorRawIndexes } from './trivia-layout.js';
 
-/*
+/**
  * A value-position `Paren` whose items commas separate (`(1, 2)`,
  * `foo((c, d), e)`): the comma list `ValueList` builds, its separators'
  * comments kept as `ValueList` keeps them. The separators are the grammar's
@@ -21,7 +21,7 @@ function lessParenListFrom(children: readonly unknown[], rawChildren: readonly u
   return commaListWithComments(items, fields, triviaLog, state, isLessValueSlotValue);
 }
 
-/* A `(…)` group. In a `var()` fallback it may have `;` parts, as css's does. */
+/** A `(…)` group. In a `var()` fallback it may have `;` parts, as css's does. */
 export function lessParenBlock(children: readonly unknown[], rawChildren: readonly unknown[], fields: FieldMap | undefined, triviaLog: readonly number[], state: unknown): Block {
   const at = children.findIndex(child => isLessTerminalText(child, ';'));
   const head = at < 0 ? children : children.slice(0, at);

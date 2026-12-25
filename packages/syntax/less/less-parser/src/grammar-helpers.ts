@@ -24,11 +24,11 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
-import { functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
@@ -114,7 +114,7 @@ type RulesetTailFact = {
 };
 /** What a class/id statement's prefix continues into. */
 type ClassIdTailFact = MixinDefinitionFact | MixinCallFact | BareMixinCallFact | RulesetTailFact;
-type CustomValuePart = string | InterpolationFact | readonly CustomValuePart[];
+type CustomValuePart = string | InterpolationFact | readonly unknown[];
 type EnclosedNameFact = { readonly name: string };
 type FunctionConditionFact = {
   readonly guard: MixinGuard;
@@ -559,47 +559,24 @@ function appendInterpolationLiteral(parts: Interpolation['parts'], lit: string):
   }
 }
 
-function appendEnclosedLiteral(parts: Interpolation['parts'], lit: string): void {
-  if (lit.length === 0) {
-    return;
-  }
-  const last = parts.at(-1);
-  if (last !== undefined && 'lit' in last) {
-    last.lit += lit;
-  } else {
-    parts.push({ lit });
-  }
-}
-
+/** One interpolation of nested parts, less the empty ones. */
 function enclosedInterpolationFromChildren(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   const append = (child: unknown): void => {
-    if (child === undefined || child === null || child === false) {
-      return;
-    }
-    if (isInterpolationFact(child)) {
-      parts.push({ ref: child.ref, unquote: true });
+    if (Array.isArray(child)) {
+      child.forEach(append);
     } else if (isInterp(child)) {
-      for (const part of child.parts) {
-        if ('lit' in part) {
-          appendEnclosedLiteral(parts, part.lit);
-        } else {
-          parts.push(part);
-        }
+      child.parts.forEach(part => 'lit' in part ? append(part.lit) : parts.push(part));
+    } else if (isInterpolationFact(child)) {
+      parts.push({ ref: child.ref, unquote: true });
+    } else if (child) {
+      const lit = typeof child === 'string' ? child : requireToken(child).value;
+      if (lit !== '') {
+        appendInterpolationLiteral(parts, lit);
       }
-    } else if (Array.isArray(child)) {
-      for (const nested of child) {
-        append(nested);
-      }
-    } else if (typeof child === 'string') {
-      appendEnclosedLiteral(parts, child);
-    } else {
-      appendEnclosedLiteral(parts, requireToken(child).value);
     }
   };
-  for (const child of children) {
-    append(child);
-  }
+  append(children);
   return interpolation(parts);
 }
 
@@ -611,7 +588,7 @@ function requireInterpolationFact(value: unknown): InterpolationFact {
   return isInterpolationFact(value) ? value : lost('Less grammar produced an invalid interpolation fact.');
 }
 
-/* Fold grammar-owned interpolation facts, value nodes, and literal
+/** Fold grammar-owned interpolation facts, value nodes, and literal
  * tokens into canonical Interpolation parts.  An optional `leading` literal seeds
  * the run so quote openers stay attached to their following literal segment. */
 function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, leading?: string): Interpolation['parts'] {
@@ -631,11 +608,28 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   return parts;
 }
 
-/* An identifier, or the one interpolation its glued `@{…}` makes of it. */
-function identifierFrom(children: readonly unknown[]): Keyword | Interpolation {
+/** A name with `@{…}` in it, where a string loses its quotes. */
+function interpolatedName(children: readonly unknown[]): Interpolation {
+  return interpolation(interpolationPartsFrom(children, true));
+}
+
+function interpolatedText(children: readonly unknown[]): Interpolation {
+  return interpolation(interpolationPartsFrom(children, false));
+}
+
+function interpolatedSimple(children: readonly unknown[]): SimpleSelector {
+  return interpolatedSimpleSelector(interpolatedName(children));
+}
+
+/** Text, or the one interpolation an `@{…}` in it makes of it. */
+function textFrom<T>(children: readonly unknown[], make: (text: string) => T): T | Interpolation {
   return children.some(isInterpolationFact)
-    ? interpolation(interpolationPartsFrom(children, true))
-    : keyword(children.map(child => requireToken(child).value).join(''));
+    ? interpolatedName(children)
+    : make(children.map(child => requireToken(child).value).join(''));
+}
+
+function identifierFrom(children: readonly unknown[]): Keyword | Interpolation {
+  return textFrom(children, keyword);
 }
 
 /** Reduce grammar-produced `separator` field captures into their terminal text. */
@@ -650,7 +644,7 @@ function lessMathOutsideParens(state: unknown, operator: string): boolean {
   return computesBare(mathModeOf(state), operator);
 }
 
-/*
+/**
  * Does Less's `math:` policy compute THIS operator with no enclosing
  * math context (§12.6b)?
  *
@@ -729,7 +723,7 @@ function isDelimPiece(child: unknown): boolean {
   return isValueNode(child) && child.type === 'Any';
 }
 
-/*
+/**
  * The zero-width marker `adjacentComponentBoundary` leaves between two adjacent
  * component values: its `leaf` fact, which reaches a reducer with its span.
  */
@@ -737,13 +731,12 @@ function isAdjacentComponentBoundary(child: unknown): boolean {
   return isSpannedToken(child) && has(child.value, 'kind') && child.value.kind === 'adjacent-component';
 }
 
-/* Shared value-term reduction for grammar branches that keep comments in
+/** Shared value-term reduction for grammar branches that keep comments in
  * Parseman's trivia log rather than as semantic `Comment` value nodes. */
 function valuePieceReducerWithTrivia(
   children: readonly unknown[],
   triviaLog: readonly number[],
-  state: unknown,
-  piece: ValuePieceKind = 'piece'
+  state: unknown
 ): ValueSlot {
   const values = children
     .filter(isValuePiece)
@@ -751,13 +744,13 @@ function valuePieceReducerWithTrivia(
   if (values.length === 1) {
     return values[0]!;
   }
-  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, child => valuePieceKind(child, piece)));
+  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, child => valuePieceKind(child, state)));
 }
 
-/* What a value run's child is to its layout; a `piece` read as a `delim` is written glued where it is. */
-function valuePieceKind(child: unknown, piece: ValuePieceKind): ValuePieceKind {
+/* What a value run's child is to its layout; in a `var()` fallback each piece is written glued where it is, as a delim is. */
+function valuePieceKind(child: unknown, state: unknown): ValuePieceKind {
   if (isValuePiece(child)) {
-    return isDelimPiece(child) ? 'delim' : piece;
+    return isDelimPiece(child) || contextOf(state) === 'var-fallback' ? 'delim' : 'piece';
   }
   return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
 }
@@ -872,27 +865,18 @@ function lessQueryComparisonOperators(children: readonly unknown[]): string[] {
 }
 
 /** Turn grammar-owned custom-property leaves into a canonical value without a source scan. */
-function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: readonly number[] = []): ValueNode {
-  const interpolationParts: Interpolation['parts'] = [];
-  let hasInterpolation = false;
-  const append = (part: CustomValuePart): void => {
-    if (typeof part === 'string') {
-      appendInterpolationLiteral(interpolationParts, part);
-    } else if (Array.isArray(part)) {
-      for (const nested of part) {
-        append(nested);
-      }
-    } else if (isInterpolationFact(part)) {
-      hasInterpolation = true;
-      interpolationParts.push({ ref: part.ref, unquote: true });
-    } else {
-      lost('Less custom value retained an untyped grammar part.');
-    }
-  };
+function customValueFrom(
+  children: readonly unknown[],
+  _fields: FieldMap | undefined,
+  span: Span,
+  _rawChildren: readonly unknown[],
+  triviaLog: readonly number[]
+): ValueNode {
+  const pieces: unknown[] = children.flat();
   /*
-   * The declaration gap after `:` takes the whitespace that opens a value, so only a value that opens with a
-   * block comment (`--x: /* c *&#47; red`) has a first part that opens with edge
-   * whitespace. The comment is trivia, replayed from the value's span; the
+   * The declaration gap after `:` takes the whitespace that opens a value, so
+   * only one that opens with a block comment (`--x: /* c *&#47; red`) has a
+   * first part that opens with edge whitespace. The comment is trivia, replayed from the value's span; the
    * comment-free value drops that edge whitespace (css-syntax-3 §5.5.6). Any
    * other first part keeps its opening code point, U+00A0 included (§4.2).
    *
@@ -900,40 +884,14 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
    * directly after an opening comment; exact §4.2 whitespace there needs the
    * grammar to stop the value's first part after its edge whitespace.
    */
-  const [first, ...rest] = parts;
-  const opensWithComment = lessTriviaEntryCount(triviaLog) > 0 && lessTriviaEntryInsertIndex(triviaLog, 0) === 0;
-  if (typeof first === 'string' && opensWithComment) {
-    const trimmed = first.trimStart();
-    if (trimmed !== '') {
-      append(trimmed);
-    }
-    append(rest);
-  } else {
-    append(parts);
-  }
-  if (hasInterpolation) {
-    return interpolation(interpolationParts);
+  if (pieces.length > 0 && !isInterpolationFact(pieces[0]) && lessTriviaEntryCount(triviaLog) > 0 && lessTriviaEntryInsertIndex(triviaLog, 0) === 0) {
+    const value = requireToken(pieces[0]).value.trimStart();
+    pieces.splice(0, 1, ...(value === '' ? [] : [{ value }]));
   }
   // A custom-property value is verbatim `<declaration-value>` text that is never
   // evaluated (css-syntax-3 §7.2), so even a wholly-quoted value stays `Any`
   // rather than being re-typed as a `Quoted` string.
-  return any(interpolationParts.map(part => 'lit' in part ? part.lit : '').join(''));
-}
-
-function customPartsFromChildren(children: readonly unknown[]): CustomValuePart[] {
-  const parts: CustomValuePart[] = [];
-  for (const child of children) {
-    if (isInterpolationFact(child)) {
-      parts.push(child);
-    } else if (Array.isArray(child)) {
-      parts.push(customPartsFromChildren(child));
-    } else if (typeof child === 'string') {
-      parts.push(child);
-    } else {
-      parts.push(requireToken(child).value);
-    }
-  }
-  return parts;
+  return withSourceSpan(textFrom(pieces, any), span);
 }
 
 function isValueNode(value: unknown): value is ValueNode {
@@ -2141,7 +2099,7 @@ function parenLogicalAt(children: readonly unknown[], index: number, logical: Le
   return logical;
 }
 
-/*
+/**
  * One term of a value paren group, read by the `FunctionConditionTerm` reducer:
  * `not`?, an operand, and an optional comparison. An operand standing alone that
  * is itself a group around a condition (`((a > b) and (c > d))`) is that
@@ -2179,7 +2137,7 @@ function parenConditionTermFrom(children: readonly unknown[], rawChildren: reado
   ], [], state, notGluedAt);
 }
 
-/*
+/**
  * A value-position `Paren`'s reduction: what its paren group holds. No operand
  * is the empty slot (`()`, the item `(1,)` ends). One operand
  * is a math group, or, as an item of a comma list (`listed`, see
@@ -2232,7 +2190,7 @@ function lessParenFrom(children: readonly unknown[], rawChildren: readonly unkno
   return fact.css ?? fact.run ?? condition(fact.guard, fact.src);
 }
 
-/*
+/**
  * Fold an `and` / `or` chain of condition facts, each joined by the keyword
  * before it, kept as the author spelled it (`AND`) and glued as the author
  * glued it (`and(2)`): a value paren group's {@link LessParenLogical}, or a
@@ -2369,7 +2327,7 @@ function lessMathRun(
   return mathRunFrom(head, isSpannedToken(raw) ? raw.span : sourceSpanOf(head), children, rawChildren, 1, children.length);
 }
 
-/*
+/**
  * A math run from its first operand and the `<operator> <operand>` pairs
  * `children[from..to)` — the ONE assembly of a run, for a `MathSum` and for the
  * run a guard group heads. In AST mode Parseman supplies the original spanned
@@ -2400,7 +2358,7 @@ function mathRunFrom(
 const LESS_PRODUCT_OPERATORS: ReadonlySet<string> = new Set(['*', '/', '%']);
 const LESS_SUM_OPERATORS: ReadonlySet<string> = new Set(['+', '-']);
 
-/*
+/**
  * Fold `operands[from..to]` left-associatively, product before sum. Each folded
  * pair records whether Less's configured `math:` policy computes it with no
  * enclosing math context, so the evaluator never reads that policy from ambient
@@ -2466,7 +2424,7 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
   return 'type' in value ? value : foldLessMath(value, 0, value.operands.length - 1, mathModeOf(state));
 }
 
-/*
+/**
  * A run in a plain value position. The math policy picks the SHAPE of the slash
  * the run already parsed (P1/P34), without re-parsing anything:
  *
@@ -2515,7 +2473,7 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
   return list(sides, '/');
 }
 
-/*
+/**
  * Lower one value-position operand that the math policy COMPUTES into an
  * `Expression` — jess's `$( … )` computation boundary, the one place `.jess`
  * does math (ledger P35) — so `.less` and its `.jess` spelling are one shape.
@@ -2573,15 +2531,13 @@ export {
   NO_EXTENSIONS,
   LESS_NODE_TRIVIA_STRIDE,
   STRUCTURED_PSEUDOS,
-  appendEnclosedLiteral,
   appendInterpolationLiteral,
   callArgumentSource,
   callWithLayout,
   combinatorTailReducer,
   selectorBranchFactFrom,
   queryListHasImportCondition,
-  customPartsFromChildren,
-  customValueFromParts,
+  customValueFrom,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
   foldMixinGuards,
@@ -2607,6 +2563,9 @@ export {
   hasRulesetTerminator,
   interpolationFactFromChildren,
   identifierFrom,
+  interpolatedName,
+  interpolatedSimple,
+  interpolatedText,
   interpolationPartsFrom,
   isAny,
   isBodyExtendFact,
