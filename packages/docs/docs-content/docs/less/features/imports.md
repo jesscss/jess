@@ -60,6 +60,8 @@ If the import is a Less file, its CSS is written inside the matching blocks:
 
 The conditions apply to the CSS only. You can use the file's variables and mixins anywhere in the importing stylesheet. An import that stays CSS keeps its conditions as you wrote them. To use a variable, interpolate it: `layer(@{name})`.
 
+Browsers read `@import` only at the top of a stylesheet. If a file you import with a condition has a CSS `@import` of its own, such as a web font, move that `@import` to your main file. Less warns when it finds one.
+
 ## Import Options
 > Less offers several extensions to the CSS `@import` CSS at-rule to provide more flexibility over what you can do with external files.
 

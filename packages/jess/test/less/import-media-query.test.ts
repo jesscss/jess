@@ -105,7 +105,7 @@ describe('a media query on a compile-time @import wraps the loaded document in @
     expect(await render('@import "https://a.test/b" layer;')).toBe('@import "https://a.test/b" layer;\n');
   });
 
-  it.each(['screen layer(x)', 'screen layer', 'supports(a: b) layer', 'layer(x) layer(y)', 'screen, print supports(a: b)', '[min-width: 600px]'])('rejects %s, which is no layer, supports() and media query in that order', async (conditions) => {
+  it.each(['screen layer(x)', 'screen layer', 'supports(a: b) layer', 'layer(x) layer(y)', 'screen, print supports(a: b)', 'screen, layer(x)', 'screen, layer', 'screen, supports(a: b)', '[min-width: 600px]'])('rejects %s, which is no layer, supports() and media query in that order', async (conditions) => {
     expect(await render(`@import "imported" ${conditions};`)).toBe('parse/import-postlude-on-compile-time-import');
   });
 

@@ -65,16 +65,17 @@ export function wrapImport(statement: StyleImport, tail: readonly ValueNode[], s
   let last = -1;
   return tail.reduce<AtRuleBlock | StyleImport>((inner, part) => {
     const rank = importConditionRank(part);
+    const content = part.type === 'FunctionCall' ? part.args[0]?.value : undefined;
+    const prelude = isValueNode(content) ? content : null;
     // Text no media query reads (`screen layer`), or a `layer` or `supports()` in the list, is one written out of order.
-    const clauses: readonly unknown[] = part.type === 'List' ? part.value : [part];
-    if (rank <= last || isAny(part) || clauses.some(clause => has(clause, 'parts') && Array.isArray(clause.parts) && clause.parts.some(term => importConditionRank(term) < 2))) {
+    const queries: readonly unknown[] = part.type === 'List' ? part.value : [part];
+    if (rank <= last || isAny(part)
+      || (rank === 2 && queries.flatMap(query => has(query, 'parts') ? query.parts : query).some(term => importConditionRank(term) < 2))) {
       throw new LessImportPostludeError(span.start, span.end);
     }
     last = rank;
-    const content = part.type === 'FunctionCall' ? part.args[0]?.value : undefined;
-    const prelude = isValueNode(content) ? content : null;
-    return withSourceSpan(rank === 0
-      ? atRuleBlock('@layer', prelude, [inner])
-      : rank === 1 && prelude !== null ? atRuleBlock('@supports', block(prelude), [inner]) : atRuleBlock('@media', part, [inner]), span);
+    return withSourceSpan(rank === 1 && prelude !== null
+      ? atRuleBlock('@supports', block(prelude), [inner])
+      : atRuleBlock(rank ? '@media' : '@layer', rank ? part : prelude, [inner]), span);
   }, statement);
 }
