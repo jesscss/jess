@@ -205,9 +205,6 @@
     "it('rounds an exact tie away from zero, as Less 4.x does', async () => {",
     "Expected bytes are lessc 4.9.1 output for the same input."
   ],
-  "packages/jess/test/less/import-media-query.test.ts": [
-    "import-media-query.test.ts — a MEDIA QUERY on a compile-time legacy `@import` desugars to a `@media <query>` wrapper around the loaded document (owner ruling 2026-09-02, restoring lessc 4.x behavior)."
-  ],
   "packages/jess/test/less/import-source-fold-order.test.ts": [
     "Every expectation here is `lessc 4.9.1` output for the same input."
   ],
@@ -261,13 +258,9 @@
     "`sumOperatorChar` matches a `+`/`-` UNLESS it is that sign: the first arm takes any operator not glued to a digit; the second takes one glued to a digit only when the byte before it is not whitespace — a comment is trivia, not that whitespace, so a comment-padded `1px/**\\/-2px` folds to `-1px` like lessc while `1px -2px` stays a list (G32, pinned in `packages/jess/test/less/operator-comment-boundary.test.ts`).",
     "Rejecting a `-` before a comment opener (`/*` or `//`) as well stops the dimension at `px`, so the operator folds `1px-/**\\/2px` to `-1px` like lessc while `1px-2px` (`-` glued to a digit) and `1px- /**\\/2px` (`-` glued to whitespace, then a comment) are untouched.",
     "The option clause is import machinery with no CSS meaning, so it is simply absent from that statement — exactly as Less 4.x emits it.",
-    "The legacy `@import`/`@-import` form carrying a MEDIA QUERY is desugared — as Less 4.x does — into a `@media <query>` wrapper around the spliced `StyleImport`, so the loaded document renders inside the media block.",
     "The parser keeps the shape; evaluation supplies the name, as Less 4.x does (`var(@v)` with `@v: --x` is `var(--x)`).",
     "Leading with that arm is the whole disambiguation needed — a bare `default` is an ordinary ident SHAPE and reduces to a Keyword, as less.js does (`@a: default; .m() when (@a = default)` matches there).",
     "Every other operand is a math run (`g.MathSum`, the operand of an `if()` condition too), as Less 4's `atomicCondition` reads an `addition()`: `when (2 * 2 > 1)` and `when (@n - 1 > 0)` compute."
-  ],
-  "packages/syntax/less/less-parser/src/parse-error.ts": [
-    "A MEDIA query is instead DESUGARED into a `@media <query>` wrapper (restoring Less 4.x; less grammar `ImportStatement`), so it does not throw."
   ],
   "packages/syntax/less/less-parser/test/ast-grammar.test.ts": [
     "lessc 4.x folds this to `-1px`, so the old answer was also a byte divergence from the oracle."
