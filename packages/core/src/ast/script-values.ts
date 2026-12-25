@@ -41,23 +41,21 @@ export function scriptResult(value: unknown, name: string, read: (text: string) 
   if (typeof value === 'boolean') {
     return makeBool(value);
   }
-  return typeof value === 'number' ? makeDimension(value) : resultNode(value, name, '');
+  return typeof value === 'number' ? makeDimension(value) : resultNode(value, name);
 }
 
-/** `value`, a node the function `name` returned or, `within` a list or map, one that node holds. */
-function resultNode(value: unknown, name: string, within: string): ValueGroup {
+/** `value`, a node the function `name` returned or one that node holds. */
+function resultNode(value: unknown, name: string): ValueGroup {
   if (typeof value !== 'object' || value === null || !isNode(value)) {
-    throw new TypeError(`${name}() returned ${within}${Array.isArray(value) ? 'an array' : typeof value === 'object' ? 'an object' : `a ${typeof value}`}, which is no stylesheet value. ${within === '' ? 'Return text, a number, or a node' : 'Each item must be a node'} made with \`@jesscss/core\`, such as \`dimension(4, 'px')\` or \`list([a, b])\`.`);
+    throw new TypeError(`${name}() gave ${Array.isArray(value) ? 'an array' : `a plain ${typeof value}`} where a node goes. Return text, a number, or a node from \`@jesscss/core\`, such as \`dimension(4, 'px')\` or \`list([a, b])\`.`);
   }
+  const item = (each: unknown): ValueGroup => resultNode(each, name);
   switch (value.type) {
     case 'List': {
-      const items = value.value.map(item => resultNode(item, name, 'a list holding '));
+      const items = value.value.map(item);
       return value.sep === ' ' ? items : withItems(value, items);
     }
-    case 'Collection': {
-      const item = (each: unknown): ValueGroup => resultNode(each, name, 'a map holding ');
-      return new CollectionValueNode(value.entries.map(entry => ({ ...entry, key: item(entry.key), value: item(entry.value) })), value.bytes);
-    }
+    case 'Collection': return new CollectionValueNode(value.entries.map(entry => ({ ...entry, key: item(entry.key), value: item(entry.value) })), value.bytes);
     default: return value;
   }
 }

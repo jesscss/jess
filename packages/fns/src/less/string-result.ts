@@ -9,7 +9,7 @@ import { isValueGroupArray, any, keyword, quoted } from '@jesscss/core/value';
 export function sameStringKind(input: ValueGroup, text: string): Value {
   if (!isValueGroupArray(input)) {
     if (input.type === 'Quoted' && !input.escaped) {
-      return quoted(text, input.quote, false);
+      return quoted(text, input.quote);
     }
     if (input.type === 'Any' && input.escapedQuote !== '') {
       return any(text, input.escapedQuote);

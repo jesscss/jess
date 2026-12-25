@@ -109,10 +109,10 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     expect(modules.filter(id => /plugin-less-compat|core\/lib\/(?:index|plugin|context)\.js/.test(id))).toEqual([]);
   });
 
-  it.each([['pair', 'an array'], ['lookalike', 'an object']])('refuses what no constructor made, as the compile does: %s', async (name, what) => {
+  it.each([['pair', 'an array'], ['lookalike', 'a plain object']])('refuses what no constructor made, as the compile does: %s', async (name, what) => {
     const { set } = await page('@use "./f.js";\n@expose gap;\n@gap: 4px;\n.a { v: @f.f(@gap); }', 'less', [['f.js', `import { ${name} } from './own.js';\nexport const f = size => size.number > 5 ? ${name}(size) : 'ok';\n`]]);
     pageElements();
-    const refusal = `f() returned ${what}, which is no stylesheet value. Return text, a number, or a node made with \`@jesscss/core\``;
+    const refusal = `f() gave ${what} where a node goes. Return text, a number, or a node from \`@jesscss/core\``;
     expect(() => set({ gap: '9px' })).toThrow(refusal);
     await expect(compiled(own(`.a { v: @own.${name}(9px); }`), 'less')).rejects.toMatchObject({ reason: expect.stringContaining(refusal.replace('f()', `own.${name}()`)) });
   });

@@ -42,7 +42,7 @@ export function addQuotes(text: string): Quoted {
   }
   return text.includes('\'')
     ? quoted(text.split('"').join('\\"'))
-    : quoted(text, '\'', false);
+    : quoted(text, '\'');
 }
 
 /** Rebuild a derived string with the SOURCE string's quoting (dart-sass rule). */

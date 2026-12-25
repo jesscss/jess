@@ -140,12 +140,12 @@ describe('public module imports', () => {
 
   it.each([
     ['["4px", "8px"]', 'an array'],
-    ['({ sm: "4px" })', 'an object'],
-    ['({ type: "button" })', 'an object'],
+    ['({ sm: "4px" })', 'a plain object'],
+    ['({ type: "button" })', 'a plain object'],
     ['[dimension(4, "px")]', 'an array'],
     ['[]', 'an array'],
-    ['list(["4px"])', 'a list holding a string'],
-    ['list([dimension(4), { type: "Keyword" }])', 'a list holding an object'],
+    ['list(["4px"])', 'a plain string'],
+    ['list([dimension(4), { type: "Keyword" }])', 'a plain object'],
     ['Promise.resolve([])', 'an array']
   ])('refuses what no constructor made: %s', async (value, what) => {
     const directory = tempProject();
@@ -154,7 +154,7 @@ describe('public module imports', () => {
 
     await expect(new Compiler().render(entry)).rejects.toMatchObject({
       code: 'eval/invalid-function',
-      reason: expect.stringContaining(`f.made() returned ${what}, which is no stylesheet value.`)
+      reason: expect.stringContaining(`f.made() gave ${what} where a node goes.`)
     });
   });
 

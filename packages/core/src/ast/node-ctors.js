@@ -780,12 +780,13 @@ export function AnyValueNode(bytes, escapedQuote, groups) {
   this.escapedQuote = escapedQuote;
   this.groups = groups;
 }
-AnyValueNode.prototype = {
-  ...valueNode,
-  get value() {
-    return this.bytes;
+AnyValueNode.prototype = /* @__PURE__ */ Object.create(valueNode, {
+  value: {
+    get() {
+      return this.bytes;
+    }
   }
-};
+});
 
 export function UrlValueNode(bytes) {
   this.type = 'Url';

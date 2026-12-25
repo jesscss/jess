@@ -118,14 +118,13 @@ const textOf = ({ stands }: RuntimeSpec, key: string, held: string): string => s
  * or Vue `style` object.
  */
 export const createVars = (spec: RuntimeSpec): Vars => (given, target) => {
-  const { asHeld, defaults, derived, hold, held, values } = spec;
-  const out = exposedVars(spec, given, hold);
-  const texts: Record<string, string> = { ...defaults, ...given, ...asHeld?.(spec, given, out) };
-  const run = values?.(texts, defaults, given) ?? (compute => compute(texts, undefined!));
-  for (const [property, [compute, reads, named = []]] of Object.entries(derived)) {
+  const out = exposedVars(spec, given, spec.hold);
+  const texts: Record<string, string> = { ...spec.defaults, ...given, ...spec.asHeld?.(spec, given, out) };
+  const run = spec.values?.(texts, spec.defaults, given) ?? (compute => compute(texts, undefined!));
+  for (const [property, [compute, reads, named = []]] of Object.entries(spec.derived)) {
     if ((target ? [...reads, ...named] : reads).some(key => key in given)) {
       if (target) {
-        Object.assign(texts, held?.(spec, reads, given, target));
+        Object.assign(texts, spec.held?.(spec, reads, given, target));
       }
 
       /* A custom property set to nothing is removed, and the fallback, what the compile wrote, is back: a space makes a declaration that reads it invalid. */
@@ -151,8 +150,8 @@ export const valuesBy = (read?: Reader, hex: readonly string[] = []): NonNullabl
       return compute(texts, value);
     } catch (error) {
       const from = reads.flatMap(key => key in given ? `\`${key}\` received \`${given[key]!}\`` : []).join(', ');
-      const message = error instanceof Error ? error.message : String(error);
-      throw new TypeError(`${from}${message[0] === ',' ? '' : ': '}${message}`);
+      const { message = `${error}` }: { message?: string } = Object(error);
+      throw new TypeError(`${from}: ${message}`);
     }
   };
 };
@@ -178,16 +177,16 @@ export const percentHeld = (ratios: readonly string[]) => (key: string, text: st
 
 /** The hex check's error, which {@link valuesBy} puts the value given before; `named` when what was given reads as a colour name, so the option that takes names would help. */
 const notHex = (named: boolean): TypeError =>
-  new TypeError(`, which is not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
+  new TypeError(`not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
 
 /** A hex colour, `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, and nothing else: the reader of a page whose recipes read only colour exports. */
 export function readHex(text: string): Value {
   const src = text.trim();
-  if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(src)) {
+  if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(src)) {
     const { rgb, alpha } = parseHex(src);
     return spelledColor(src, rgb, alpha);
   }
-  throw notHex(/^\s*[a-z]+(?:[\s,]|$)/i.test(text));
+  throw notHex(/^[a-z]+(?:[\s,]|$)/i.test(src));
 }
 
 /** A value with colour names read as colours. */
@@ -292,7 +291,7 @@ const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.
 
 /** Whether `text` is a hex of the colour. A function is refused, as one could be that colour. */
 export const isHexOf = (text: string, rgb: readonly number[], alpha: number): boolean =>
-  readWord(text.trim(), word => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
+  readWord(text.trim(), word => /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(word) && colorCompare(parseHex(word), { rgb, alpha }) === 0);
 
 /** {@link isHexOf}, of an `rgb()` or `hsl()` too. */
 export const isColorOf = (text: string, rgb: readonly number[], alpha: number): boolean =>

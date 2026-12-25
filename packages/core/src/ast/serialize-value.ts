@@ -78,13 +78,6 @@ export function serializeValue(v: ValueGroup): string {
     case 'Dimension': return serializeDimension(v);
     case 'Color': return serializeColor(v);
     case 'Quoted': return serializeQuoted(v);
-    case 'Keyword': return v.value;
-    case 'FunctionCall':
-    case 'Arithmetic': return v.bytes;
-    case 'Any': return v.bytes;
-    case 'Url': return v.bytes;
-    case 'Bool': return v.value ? 'true' : 'false';
-    case 'Null': return v.bytes;
     case 'List': return joinGroup(v.value, sepGlue(v.sep), serializeValue);
 
     /* A curly list written without its braces keeps Less's `~( … )` spelling (ledger P46). */
@@ -96,5 +89,8 @@ export function serializeValue(v: ValueGroup): string {
       const body = v.entries.map(collectionEntryBytes).join('; ');
       return body === '' ? '{}' : `{ ${body} }`;
     }
+
+    /* Any other is made with its text. */
+    default: return v.bytes;
   }
 }

@@ -18,7 +18,7 @@ describe('what a script\'s function returns', () => {
   it('is a node by the mark its constructor gave, which every copy of core shares', () => {
     const elsewhere = Object.assign(Object.create({ [Symbol.for('jess.value')]: true }), { type: 'Dimension', number: 4, unit: 'px', bytes: '4px' });
     expect(emitValue(returned(elsewhere))).toBe('4px');
-    expect(() => returned({ type: 'Dimension', number: 4, unit: 'px', bytes: '4px' })).toThrow('f() returned an object, which is no stylesheet value.');
+    expect(() => returned({ type: 'Dimension', number: 4, unit: 'px', bytes: '4px' })).toThrow('f() gave a plain object where a node goes.');
   });
 
   it('refuses a number with no CSS spelling', () => {
