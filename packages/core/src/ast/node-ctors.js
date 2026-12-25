@@ -869,11 +869,13 @@ function shapesOf(ctors) {
   return shapes;
 }
 
+/* A parsed and an evaluated size have the same fields, so the mark a value has tells them apart. */
 export function copyNode(node) {
   const keys = Object.keys(node);
+  const mark = node[VALUE_NODE];
   let shape;
   for (const s of allShapes().get(node.type) ?? []) {
-    if ((shape === undefined || s.keys.length > shape.keys.length) && s.keys.length <= keys.length && s.keys.every((k, i) => keys[i] === k)) {
+    if ((shape === undefined || s.keys.length > shape.keys.length || (s.keys.length === shape.keys.length && s.f.prototype[VALUE_NODE] === mark)) && s.keys.length <= keys.length && s.keys.every((k, i) => keys[i] === k)) {
       shape = s;
     }
   }

@@ -87,7 +87,7 @@ export function scriptResult(value: unknown, name: string, read: (text: string) 
 
 /** `node` by its `type` and that type's fields, when they are what the type holds; `item` reads what a list or map holds. */
 function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGroup): ValueGroup | false {
-  const { type, value, sep = ',', entries, number, unit = '', rgb, alpha = 1, quote = '"', escaped = false, bytes } = node;
+  const { type, value, sep = ',', entries, number, unit = '', rgb, alpha = 1, quote = '"', escaped = false, raw } = node;
   if (Array.isArray(value) && type === 'List' && isSeparator(sep)) {
     const items = value.map(item);
     return sep === ' ' ? items : isMade(node) && node.type === type && value.every(isObject) ? withItems(node, items) : listOf(items, sep);
@@ -121,7 +121,7 @@ function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGr
   }
 
   /* The rest are read as their text. */
-  return typeof bytes === 'string' && /^(?:Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(bytes);
+  return typeof raw === 'string' && /^(?:Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(raw);
 }
 
 const isNumber = (value: unknown): value is number => Number.isFinite(value);

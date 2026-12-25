@@ -28,6 +28,7 @@ const joins: ReadonlyArray<readonly [name: string, source: string, expected: str
   ['a number then a quoted string', '.a { b: 10s + " elapsed"; }', '.a {\n  b: "10s elapsed";\n}\n'],
   ['a quoted string then a word', '.a { b: "foo" + bar; }', '.a {\n  b: "foobar";\n}\n'],
   ['a word then a quoted string', '.a { b: foo + "bar"; }', '.a {\n  b: foobar;\n}\n'],
+  ['a literal that spells an operator', '$p: x; $n: y; .a { b: $p + "-" + $n; }', '.a {\n  b: x-y;\n}\n'],
   ['operands after the literal, each interpolated', '.a { b: "a" + 1 + 2; }', '.a {\n  b: "a12";\n}\n'],
   ['operands before the literal, one sum', '.a { b: 1 + 2 + "a"; }', '.a {\n  b: "3a";\n}\n'],
   ['an unquoted string literal', '.a { b: unquote("a") + 1; }', '.a {\n  b: a1;\n}\n'],

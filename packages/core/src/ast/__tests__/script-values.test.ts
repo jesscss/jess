@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { any, block, collection, color, dimension, emitValue, isValueGroupArray, keyword, list, NULL, quoted, type Value } from '../../value.js';
 import { coerceNamedColorKeyword, sniffLiteral } from '../literal-tag.js';
+import { copyNode } from '../node-ctors.js';
 import { scriptArgument, scriptResult } from '../script-values.js';
+import { makeArithmetic, makeFunctionCall, makeUrlValue } from '../value-factory.js';
 
 const asIs = (value: Value): Value => value;
 const returned = (value: unknown) => scriptResult(value, 'f', sniffLiteral);
@@ -57,6 +59,16 @@ describe('what a script\'s function returns', () => {
     expect(emitValue(returned(elsewhere))).toBe('.50px');
   });
 
+  it.each([
+    ['url(a.png)', makeUrlValue('url(a.png)')],
+    ['foo(1px)', makeFunctionCall('foo', [dimension(1, 'px')], 'foo(1px)')],
+    ['1px + 1vw', makeArithmetic('+', dimension(1, 'px'), dimension(1, 'vw'), true, '1px + 1vw')],
+    ['[a b]', block([keyword('a'), keyword('b')], 'square')]
+  ])('is the text of a copy of what has no constructor: %s', (text, node) => {
+    expect(emitValue(returned({ ...node }))).toBe(text);
+    expect(emitValue(returned(JSON.parse(JSON.stringify(node))))).toBe(text);
+  });
+
   it('refuses a number with no CSS spelling', () => {
     expect(() => returned(NaN)).toThrow('NaN is not a finite number and has no CSS spelling');
   });
@@ -102,4 +114,22 @@ describe('what a script\'s function is given', () => {
 it('writes each node as its CSS in a template string', () => {
   const nodes = [dimension(4, 'px'), color([255, 0, 0]), quoted('Arial'), keyword('auto'), any('a b'), list([dimension(1), dimension(2)]), list([dimension(1), dimension(2)], ' '), collection([{ key: keyword('sm'), value: dimension(4, 'px') }])];
   expect(nodes.map(node => `${node}`)).toEqual(['4px', '#ff0000', '"Arial"', 'auto', 'a b', '1, 2', '1 2', '{ sm: 4px }']);
+});
+
+describe('a copy of a value', () => {
+  it.each<[string, Value]>([
+    ['Dimension', dimension(1.5, 'px')],
+    ['Color', color([1, 2, 3])],
+    ['Quoted', quoted('a')],
+    ['Keyword', keyword('a')],
+    ['Any', any('a b')],
+    ['Block', block(keyword('a'), 'square')],
+    ['Url', makeUrlValue('url(a.png)')],
+    ['FunctionCall', makeFunctionCall('foo', keyword('a'), 'foo(a)')],
+    ['Null', NULL]
+  ])('is a value of its kind, with its CSS: %s', (_type, value) => {
+    const copy = copyNode(value);
+    expect(Object.getPrototypeOf(copy)).toBe(Object.getPrototypeOf(value));
+    expect(`${copy}`).toBe(`${value}`);
+  });
 });
