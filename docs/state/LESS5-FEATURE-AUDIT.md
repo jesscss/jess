@@ -40,7 +40,7 @@ Wrong CSS with no error comes first.
 - [x] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
 - [x] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
 - [ ] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
-- [x] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a function that returns a list or an object fails. Open and rare: an `async` function's result read for a part or in a name is an error
+- [x] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a list or map node a function returns cannot be read for a part. A plain array or object is no value (owner 2026-12-25: "Let's not support every possible type of value"). Open and rare: an `async` function's result read for a part or in a name is an error
 - [ ] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
 
 ### Mixins, scope and extend

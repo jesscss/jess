@@ -97,38 +97,7 @@ export function double(size) {
 
 A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
 
-It can return a number, a string, or one of the values it was given. An array is a list, and an object is a map:
-
-```js title="sizes.js"
-export const steps = () => ['4px', '8px', '16px'];
-export const pads = size => ({ sm: size, lg: `${size.value * 2}px` });
-```
-
-```less
-@use "#less";
-@use "./sizes.js";
-
-.card { padding: @sizes.pads(6px)[lg]; }
-
-@less.each(@sizes.steps(), {
-  .gap-@{index} { gap: @value; }
-});
-```
-
-```css
-.card {
-  padding: 12px;
-}
-.gap-1 {
-  gap: 4px;
-}
-.gap-2 {
-  gap: 8px;
-}
-.gap-3 {
-  gap: 16px;
-}
-```
+It can return a number, a string, or one of the values it was given.
 
 This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 

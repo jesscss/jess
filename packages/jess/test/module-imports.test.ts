@@ -27,6 +27,14 @@ afterEach(() => {
   }
 });
 
+/** A project with `@jesscss/core` installed, for a function that builds its result from nodes. */
+function nodeProject(): string {
+  const directory = tempProject();
+  fs.mkdirSync(path.join(directory, 'node_modules/@jesscss'), { recursive: true });
+  fs.symlinkSync(path.resolve(import.meta.dirname, '../../core'), path.join(directory, 'node_modules/@jesscss/core'));
+  return directory;
+}
+
 describe('public module imports', () => {
   it('binds Jess JSON data under an explicit namespace and consumes the directive', async () => {
     const directory = tempProject();
@@ -41,11 +49,15 @@ describe('public module imports', () => {
     );
   });
 
-  it('takes a list or an object a JavaScript function returns, wherever a value goes', async () => {
-    const directory = tempProject();
+  it('takes a node a JavaScript function returns, wherever a value goes', async () => {
+    const directory = nodeProject();
     write(directory, 'f.js', [
-      'export const steps = () => ["4px", "8px"];',
-      'export const sizes = () => ({ sm: "4px", deep: { lg: "12px" } });',
+      'import { makeCollection, makeColorRgb, makeDimension, makeKeyword, makeList } from "@jesscss/core";',
+      'const map = entries => makeCollection(Object.entries(entries).map(([key, value]) => ({ key: makeKeyword(key), value })));',
+      'export const steps = () => makeList([makeDimension(4, "px"), makeDimension(8, "px")], ",");',
+      'export const sizes = () => map({ sm: makeDimension(4, "px"), deep: map({ lg: makeDimension(12, "px") }) });',
+      'export const double = size => makeDimension(size.value * 2, "px");',
+      'export const red = () => makeColorRgb([255, 0, 0], 1);',
       'export const name = () => "wide";',
       'export const count = () => 3;'
     ].join('\n'));
@@ -56,6 +68,7 @@ describe('public module imports', () => {
       '@name: @f.name();',
       '.m(@a, @b) { a: @a; b: @b; }',
       '.list { a: @f.steps(); b: @less.extract(@f.steps(), 2); c: (@f.steps()[1] * 2); d: @less.length(@f.steps()); }',
+      '.node { a: @f.double(3px); b: @f.red(); }',
       '.object { a: @f.sizes()[sm]; b: @f.sizes().deep.lg; c: @sizes[sm]; d: @sizes.deep.lg; }',
       '.each { @less.each(@f.steps(), { v@{index}: @value; }); }',
       '.spread { .m(@f.steps()...); }',
@@ -65,6 +78,7 @@ describe('public module imports', () => {
 
     await expect(new Compiler().render(entry)).resolves.toBe([
       '.list {', '  a: 4px, 8px;', '  b: 8px;', '  c: 8px;', '  d: 2;', '}',
+      '.node {', '  a: 6px;', '  b: #ff0000;', '}',
       '.object {', '  a: 4px;', '  b: 12px;', '  c: 4px;', '  d: 12px;', '}',
       '.each {', '  v1: 4px;', '  v2: 8px;', '}',
       '.spread {', '  a: 4px;', '  b: 8px;', '}',
@@ -74,13 +88,13 @@ describe('public module imports', () => {
   });
 
   it('reads a list by position wherever it is held, and calls a function once for a variable', async () => {
-    const directory = tempProject();
+    const directory = nodeProject();
     write(directory, 'f.js', [
       'let calls = 0;',
-      'export const steps = () => ["4px", "8px"];',
+      'import { makeDimension, makeList } from "@jesscss/core";',
+      'export const steps = () => makeList([makeDimension(4, "px"), makeDimension(8, "px")], ",");',
       'export const gaps = ["2px", "3px"];',
-      'export const holed = () => [, "3px"];',
-      'export const next = () => ({ a: ++calls, b: ++calls });'
+      'export const next = () => makeList([makeDimension(++calls), makeDimension(++calls)], ",");'
     ].join('\n'));
     const entry = write(directory, 'entry.less', [
       '@use "#less";',
@@ -93,24 +107,32 @@ describe('public module imports', () => {
       '@spaced: @spaces;',
       '@next: @f.next();',
       '.second(@list) { v: @list[2]; }',
-      '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; e: @f.holed()[2]; }',
+      '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; }',
       '.default(@list: 1px, 2px; @z: 1) { v: @list[2]; }',
       '.renamed(@list) { @own: @list; v: @own[2]; }',
       '.passed { .second(@f.steps()); .second(@alias); .second(url(a.png), url(b.png);); .second(@list: 1px, 2px;); .default(); .renamed(@commas); }',
-      '.once { a: @next[a]; b: @next[b]; c: @next[a]; }'
+      '.once { a: @next[1]; b: @next[2]; c: @next[1]; }'
     ].join('\n'));
 
     await expect(new Compiler().render(entry)).resolves.toBe([
-      '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '  e: 3px;', '}',
+      '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '}',
       '.passed {', '  v: 8px;', '  v: 2px;', '  v: url(b.png);', '  v: 2px;', '  v: 2px;', '  v: 2px;', '}',
       '.once {', '  a: 1;', '  b: 2;', '  c: 1;', '}', ''
     ].join('\n'));
   });
 
+  it.each(['["4px", "8px"]', '({ sm: "4px" })'])('refuses an array or an object that is no node: %s', async (value) => {
+    const directory = tempProject();
+    write(directory, 'f.js', `export const made = () => ${value};`);
+    const entry = write(directory, 'entry.less', '@use "./f.js";\n.a { v: @f.made(); }');
+
+    await expect(new Compiler().render(entry)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+  });
+
   it.each(['@steps[3]', '@one[1]'])('says a position no list has is undefined: %s', async (value) => {
     const directory = tempProject();
-    write(directory, 'f.js', 'export const steps = () => ["4px", "8px"];\nexport const one = () => 4;');
-    const entry = write(directory, 'entry.less', `@use "./f.js";\n@steps: @f.steps();\n@one: @f.one();\n.a { v: ${value}; }`);
+    write(directory, 'f.js', 'export const steps = ["4px", "8px"];\nexport const one = () => 4;');
+    const entry = write(directory, 'entry.less', `@use "./f.js";\n@steps: @f.steps;\n@one: @f.one();\n.a { v: ${value}; }`);
 
     await expect(new Compiler().render(entry)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
   });

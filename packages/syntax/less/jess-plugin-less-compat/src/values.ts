@@ -1,5 +1,4 @@
 import { FunctionDeclined, makeAny, makeBool, makeDimension, sniffLiteral, UNSUPPORTED_LESS_TREE_NODES, type PluginDetachedRuleset, type ScriptCaller, type Value, type ValueGroup } from '@jesscss/core';
-import { moduleFunctionResult } from '@jesscss/core/value';
 import { anyKind, colorKind, dimensionKind, finite, groupKind, isRecord, lazily, listKind, nodeOf, plainData, quotedKind, textKind, valueOfItem, wordKind, type NodeKinds, type Reading } from './convert.js';
 import * as tree from './less-tree.js';
 import { Anonymous, Node } from './value-nodes.js';
@@ -239,19 +238,14 @@ function exportedMap(rules: readonly unknown[]): object {
   return map;
 }
 
-/** What a script module's export returned: a tree node, a list or an object as the compiler's value, any other script value as it is. */
+/** What a script module's export returned: a tree node as the compiler's value, a script value as it is. */
 export function fromExportResult(result: unknown): unknown {
   const rules = result instanceof Node ? declarationsOf(result) : undefined;
   if (rules !== undefined) {
     return exportedMap(rules);
   }
-  if (result instanceof Node) {
-    return fromNativeLessValue(result);
-  }
-  plainData(result);
-  return typeof result === 'object' && result !== null
-    ? moduleFunctionResult(result, 'export', sniffLiteral, value => value instanceof Node ? fromNativeLessValue(value) : undefined)
-    : result;
+  plainData(result instanceof Node ? undefined : result);
+  return result instanceof Node ? fromNativeLessValue(result) : result;
 }
 
 /** How a page calls a script module's function (`page.ts`). */

@@ -23,7 +23,7 @@ function called(name: string, fn: ScriptFunction, args: readonly ValueGroup[], k
   const refuse = (_node: unknown, what: string): never => {
     throw new TypeError(`${name}() returned ${what}.`);
   };
-  return checkedResult(`${name}()`, () => moduleFunctionResult(raw, name, read, value => value instanceof Node ? valueOfNode(Object(value), { kinds, read, refuse }) : undefined));
+  return checkedResult(`${name}()`, () => moduleFunctionResult(raw instanceof Node ? valueOfNode(Object(raw), { kinds, read, refuse }) : raw, name, read));
 }
 
 /** The call's value, for a function, a condition or text to read. */

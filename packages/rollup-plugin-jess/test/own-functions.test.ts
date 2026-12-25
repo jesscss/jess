@@ -41,8 +41,8 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     ['@own.double(@b)', { gap: '4px', b: '@own.scale(@gap, 2)' }, [{ gap: '9px' }, { b: '1px' }]],
 
     /* A list it returns, whole and for a function. */
-    ['@own.steps(@gap)', { gap: '4px' }, [{ gap: '9px' }]],
-    ['@less.extract(@own.steps(@gap), 2)', { gap: '4px' }, [{ gap: '9px' }]],
+    ['@own.same(@l)', { l: '4px, 8px' }, [{ l: '9px, 1px' }]],
+    ['@less.extract(@own.same(@l), 2)', { l: '4px, 8px' }, [{ l: '9px, 1px' }]],
 
     /* In a condition, a string and an address. */
     ['@less.if((@own.isBig(@gap)), a, b)', { gap: '4px' }, [{ gap: '9px' }, { gap: '1px' }]],
@@ -54,8 +54,8 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     await follows(own(`.a { v: ${value}; }`), values, given);
   });
 
-  it.each(['@own.steps(@gap)[2]', '@l[1]; @l: @own.steps(@gap)', '1; .m(@own.steps(@gap)); .m(@l...) { w: @l; }', '@own.sizes(@gap)[sm]', '@r[sm]; @r: @own.sizes(@gap)'])('says a list or an object it returns is read for its parts: %s', async (value) => {
-    await expect(compiled(exposing({ gap: '4px' }, own(`.a { v: ${value}; }`)), 'less')).rejects.toMatchObject({ reason: expect.stringContaining('read for its parts') });
+  it.each(['@own.same(@l)[2]', '@k[1]; @k: @own.same(@l)', '1; .m(@own.same(@l)); .m(@k...) { w: @k; }'])('says a list it returns is read for its parts: %s', async (value) => {
+    await expect(compiled(exposing({ l: '4px, 8px' }, own(`.a { v: ${value}; }`)), 'less')).rejects.toMatchObject({ reason: expect.stringContaining('read for its parts') });
   });
 
   it('is followed in two stylesheets of one page', async () => {
