@@ -1,7 +1,9 @@
 /**
  * Parses `src/less/css-forms.jess` once and writes the parse tree as
  * `src/less/css-forms.generated.ts`, constructor-built, so the package ships the
- * tree and no parser. `pnpm build:forms` writes it; a test keeps it fresh.
+ * tree and no parser, and the same forms as JavaScript over known values as
+ * `src/less/css-forms.known.generated.ts`, which a page computes with.
+ * `pnpm build:forms` writes both; a test keeps them fresh.
  *
  * The forms are the CSS forms of Less's colour and math built-ins
  * (docs/design/CSS-NATIVE-BUILTINS.md §3.3). `$amount` is a number on the
@@ -12,6 +14,7 @@
  * `$value`, and a number otherwise (Q3).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { IMPORTS, knownForm } from './known-css-forms.mjs';
 
 const FACTORIES = ['anonymousMixin', 'block', 'callArg', 'decl', 'dimension', 'funcCall', 'keyword', 'list', 'operation', 'variableReference'];
 
@@ -48,10 +51,11 @@ function node(value) {
 
 const camel = name => name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
 
+const formsOf = (parse, source) => parse(source).rules.filter(rule => rule.type === 'VariableDeclaration');
+
 /** The module for `source`, parsed by `parse`. */
 export function generate(parse, source) {
-  const forms = parse(source).rules.filter(rule => rule.type === 'VariableDeclaration');
-  const lines = forms.map(({ name, value }) => {
+  const lines = formsOf(parse, source).map(({ name, value }) => {
     if (value.rules.length !== 1) {
       throw new Error(`The CSS form ${name} must be one \`result:\`; evalForm walks no body`);
     }
@@ -64,8 +68,16 @@ export function generate(parse, source) {
   return `// Generated from css-forms.jess by scripts/build-css-forms.mjs. Do not edit.\nimport { ${factories.join(', ')} } from '@jesscss/core/ast';\n\n${lines.join('\n')}\n`;
 }
 
+/** The module of the forms of `source` as a page computes them over known values. */
+export function generateKnown(parse, source) {
+  const lines = formsOf(parse, source).map(({ name, value }) => `export const ${camel(name)} = ${knownForm(value.rules[0].value, value.params)};`);
+  const used = IMPORTS.filter(name => lines.some(line => line.includes(name)));
+  return `// Generated from css-forms.jess by scripts/build-css-forms.mjs. Do not edit.\nimport { ${used.join(', ')} } from '@jesscss/core/known-form';\n\n${lines.join('\n')}\n`;
+}
+
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const { parse } = await import('../../syntax/jess/jess-parser/lib/index.js');
-  const source = new URL('../src/less/css-forms.jess', import.meta.url);
-  writeFileSync(new URL('../src/less/css-forms.generated.ts', import.meta.url), generate(parse, readFileSync(source, 'utf8')));
+  const source = readFileSync(new URL('../src/less/css-forms.jess', import.meta.url), 'utf8');
+  writeFileSync(new URL('../src/less/css-forms.generated.ts', import.meta.url), generate(parse, source));
+  writeFileSync(new URL('../src/less/css-forms.known.generated.ts', import.meta.url), generateKnown(parse, source));
 }

@@ -39,7 +39,6 @@ import {
 } from './nodes.js';
 import { generalEnclosedSourceOf, sourceEndOf, sourceStartOf, valueLayoutOf, withGeneralEnclosedSource, withGeneralEnclosedTemplate, withGluedKeywordSpan, withValueLayout } from './provenance.js';
 import { walkAuthoredValue } from './traversal.js';
-import { isInterpolatedName } from './query-feature-name.js';
 import { isForBinding, isToken, semanticGapText } from './grammar-helpers.js';
 import type {
   AnPlusB,
@@ -986,6 +985,19 @@ export function queryComparisonOperators(children: readonly unknown[]): string[]
     .map(tokenText)
     .filter(value => value === '<' || value === '<=' || value === '=' || value === '>=' || value === '>');
 }
+
+/**
+ * A superset's interpolated feature name (`QueryFeatureName`: `(${f}: 1px)`,
+ * `(min-#{$d} > 1px)`) is a value in the name's place, followed by `:` or a
+ * comparison. A value-first range whose name is an identifier has that
+ * name, a string, after the comparison, so an `Interpolation` head followed
+ * by one is the bound, not the name.
+ */
+const isInterpolatedName = (head: ValueNode, [, next, name]: readonly unknown[]): boolean =>
+  head.type === 'Interpolation'
+  && isTerminalText(next)
+  && (tokenText(next) === ':' || queryComparisonOperators([next]).length === 1)
+  && typeof name !== 'string';
 
 export function chainedQueryComparison(left: ValueNode, children: readonly unknown[]): ValueNode {
   const operators = queryComparisonOperators(children);

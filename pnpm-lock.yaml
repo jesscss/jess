@@ -606,6 +606,9 @@ importers:
 
   packages/jess-plugin-js:
     dependencies:
+      '@jesscss/awaitable-pipe':
+        specifier: workspace:*
+        version: link:../awaitable-pipe
       '@jesscss/core':
         specifier: workspace:*
         version: link:../core
@@ -727,6 +730,9 @@ importers:
       '@jesscss/patch-css':
         specifier: workspace:*
         version: link:../patch-css
+      '@jesscss/plugin-less-compat':
+        specifier: workspace:*
+        version: link:../syntax/less/jess-plugin-less-compat
       jess:
         specifier: workspace:*
         version: link:../jess

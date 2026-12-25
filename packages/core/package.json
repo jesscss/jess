@@ -42,6 +42,12 @@
       "import": "./lib/form.js",
       "require": "./lib/form.cjs"
     },
+    "./known-form": {
+      "types": "./lib/known-form.d.ts",
+      "source": "./src/known-form.ts",
+      "import": "./lib/known-form.js",
+      "require": "./lib/known-form.cjs"
+    },
     "./call-named": {
       "types": "./lib/call-named.d.ts",
       "source": "./src/call-named.ts",

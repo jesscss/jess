@@ -3,8 +3,8 @@
  * identifier, or a name holding the dialect's interpolation.
  */
 import { interpolation, keyword } from './nodes.js';
-import { appendInterpolationLiteral, isInterpolation, isTerminalText, queryComparisonOperators, tokenText } from './css-grammar-helpers.js';
-import type { Interpolation, Keyword, ValueNode } from './nodes.js';
+import { appendInterpolationLiteral, isInterpolation, tokenText } from './css-grammar-helpers.js';
+import type { Interpolation, Keyword } from './nodes.js';
 
 /**
  * A superset's `QueryFeatureName`: the identifier, as css's routed name gives
@@ -41,19 +41,4 @@ export function queryFeatureNameValue(name: unknown): Keyword | Interpolation {
     return name;
   }
   throw new TypeError('A query feature lost its name.');
-}
-
-/*
- * A superset's interpolated feature name (`QueryFeatureName`: `(${f}: 1px)`,
- * `(min-#{$d} > 1px)`) is a value in the name's place, followed by `:` or a
- * comparison. A value-first range whose name is an identifier has that
- * name, a string, after the comparison, so an `Interpolation` head followed
- * by one is the bound, not the name.
- */
-export function isInterpolatedName(head: ValueNode, children: readonly unknown[]): boolean {
-  const next = children[1];
-  return head.type === 'Interpolation'
-    && isTerminalText(next)
-    && (tokenText(next) === ':' || queryComparisonOperators([next]).length === 1)
-    && typeof children[2] !== 'string';
 }

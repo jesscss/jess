@@ -1,10 +1,10 @@
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { ConfigOptions } from 'jess';
-import type { Plugin } from 'rollup';
+import type { Plugin, PluginContext } from 'rollup';
 import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
-import { callsIn, conditional, hasIf, pickedFrom, severalReads } from './conditional.js';
-import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, RenderResult } from './recipe.js';
+import { pageCode } from './page-code.js';
+import { PageScripts } from './page-scripts.js';
+import type { ExportRuntimeData, RenderResult } from './recipe.js';
 import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
 import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
 import { REWRITTEN, VueStyles } from './vue.js';
@@ -45,8 +45,21 @@ export type JessRollupPluginOptions = {
 /** What a stylesheet's import asks for when it wants the CSS as a string: Vite's CSS plugin reads it off the CSS id. */
 const INLINE = '?inline';
 
-/** Where the runtime's own imports (`@jesscss/patch-css`, `@jesscss/fns/…`) resolve from: this package, which depends on them. */
-const ANCHOR = fileURLToPath(import.meta.url);
+/**
+ * `import.meta` property a stylesheet's module asks whether it is the only one
+ * of the build that exposes its variables. A bundle writes the answer, so a
+ * minifier drops what only stylesheets that share one need (`share`). It is
+ * undefined, so no, where nothing answers: in Vite's dev server, or a bundler
+ * without this hook.
+ */
+const ALONE = 'jessAlone';
+
+/** The answer, from the keys `load` gave each stylesheet's module; `null` leaves any other property to its reader. */
+function answerAlone(this: PluginContext, property: string | null, { moduleId }: { readonly moduleId: string }): string | null {
+  const keysOf = (id: string): readonly string[] => this.getModuleInfo(id)?.meta[ALONE] ?? [];
+  const keys = keysOf(moduleId);
+  return property === ALONE ? String(![...this.getModuleIds()].some(id => id !== moduleId && keysOf(id).some(key => keys.includes(key)))) : null;
+}
 
 /**
  * `rollup-plugin-jess`: compiles `.jess` and `.less` imports with the `jess`
@@ -60,6 +73,7 @@ const ANCHOR = fileURLToPath(import.meta.url);
 export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule>(context: HotUpdate<M>): Promise<M[]> } {
   const styles = new Stylesheets(options.config);
   const vue = new VueStyles(styles);
+  const scripts = new PageScripts();
 
   /** Each stylesheet's module under Vite as last served, without its CSS. */
   const served = new Map<string, string>();
@@ -82,16 +96,13 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       });
     },
 
-    async resolveId(source, importer) {
-      const sheet = styles.requested(source);
-      if (sheet !== undefined) {
-        return sheet;
+    async resolveId(source, importer, options) {
+      const asked = styles.requested(source) ?? (vue.requests(source) ? vue.resolve(this, source, importer) : undefined);
+      if (asked !== undefined) {
+        return asked;
       }
-      if (vue.requests(source)) {
-        return vue.resolve(this, source, importer);
-      }
-      if (importer?.startsWith(MODULE)) {
-        return (await this.resolve(source, importer.slice(MODULE.length, -'.js'.length), { skipSelf: true })) ?? this.resolve(source, ANCHOR, { skipSelf: true });
+      if (importer !== undefined && scripts.requests(importer)) {
+        return scripts.resolve(this, source, importer, 'ssr' in options && options.ssr === true);
       }
       const inline = styles.viteRoot !== undefined && source.endsWith(INLINE);
       const request = inline ? source.slice(0, -INLINE.length) : source;
@@ -126,8 +137,10 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         styles.serveCss(file);
         served.set(file, moduleOf(file, { ...result, css: '' }));
       }
-      return { code: moduleOf(file, result), map: { mappings: '' } };
+      return { code: moduleOf(file, result), map: { mappings: '' }, meta: { [ALONE]: Object.keys(result.runtime?.keys ?? {}) } };
     },
+
+    resolveImportMeta: answerAlone,
 
     transform(code, id) {
       return vue.transform(this, code, id);
@@ -144,115 +157,6 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         emitMaps(this, styles, options.cssFileName, dir ?? path.dirname(file ?? ''));
       }
     }
-  };
-}
-
-/**
- * The derived properties' recipes as the module writes them, and what they need
- * of `createVars`: the reader (one `@jesscss/fns/runtime` exports, or a function
- * of its own on a page with an `if()`), the hex check's keys and the value writer.
- */
-function recipeCode(runtime: ExportRuntimeData, colorNames: boolean, local: (module: string, name: string) => string): { derived: string[]; reader: string; hex: string; emit: string } {
-  /* What the calls take, which the page's reader reads: each export, and a recipe's own argument as text, which only a text reader reads. */
-  const recipes = Object.values(runtime.derived);
-  const taken = recipes.flatMap(callsIn).flatMap(call => call.args).flatMap(pickedFrom);
-  const text = taken.some(arg => typeof arg === 'string');
-  const read = Object.entries(runtime.defaults).filter(([name]) => taken.some(arg => typeof arg !== 'string' && 'export' in arg && arg.export === name));
-
-  /* Names are read when asked for, or when the stylesheet itself writes one the runtime reads: a colour export's value, or a recipe's own argument. */
-  const names = colorNames || runtime.names;
-
-  /*
-   * The reader is the least the page needs: hex only when no recipe holds
-   * text and every export a recipe reads goes straight to a colour
-   * parameter, so it is one colour, and its compile-time CSS, which the
-   * reader also reads, is a hex. An export passed through another function
-   * may be a list (`luma(extract(@list, 1))`).
-   */
-  const hexOnly = !names && !text && runtime.direct && read.every(([, css]) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(css));
-
-  /*
-   * A call whose arguments the page proves one colour each, on a page that
-   * reads each export as a colour, calls the function's body directly, so the
-   * page bundles no definer or binder: the reader's parse is the check (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
-   * So does a call of a function whose parameters take any value, on any page.
-   * Any other call runs the defined function, which checks its arguments.
-   * A derived property whose recipe is such a call, of a body whose declared
-   * result is one node that is not `Any`, is written as that node's text, so
-   * a page whose properties all are bundles no value writer.
-   */
-  const bodyOf = (recipe: ExportRecipe) => 'fn' in recipe && (hexOnly || recipe.body?.any === true) ? recipe.body : undefined;
-  const asText = (recipe: ExportRecipe): boolean => bodyOf(recipe)?.bytes === true;
-  const defined = (recipe: ExportCall): string => `${local('@jesscss/fns/runtime', 'call')}(${local(recipe.fn.module, recipe.fn.name)})`;
-  const color = (recipe: ExportColor): string => `${local('@jesscss/fns/runtime', 'color')}(${JSON.stringify(recipe.color)}, ${JSON.stringify(recipe.rgb)}, ${recipe.alpha})`;
-  const call = (recipe: ExportCall, top: boolean): string => {
-    const body = bodyOf(recipe);
-    return body === undefined
-      ? defined(recipe)
-      : `(a) => ${local(body.module, body.name)}(...a)${top && body.bytes === true ? '.bytes' : ''}`;
-  };
-  const write = (recipe: ExportArg, top = false): string =>
-    typeof recipe === 'string'
-      ? JSON.stringify(recipe)
-      : 'export' in recipe
-        ? JSON.stringify(recipe)
-        : 'color' in recipe
-          ? `[${color(recipe)}, []]`
-          : 'fn' in recipe
-            ? `[${call(recipe, top)}, [${recipe.args.map(arg => write(arg)).join(', ')}]]`
-            : ''; // an `if()`: `conditional` writes the page's recipes
-
-  /* The hex check stays the ruling's: off only when asked, or when a colour export's own value is a name. */
-  const hex = colorNames || runtime.ownNames || runtime.colors.length === 0
-    ? ''
-    : `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}`;
-
-  /* With an `if()` each recipe is JavaScript over the exports' texts, read where a call takes one, for the hex check with the key a given value came by. */
-  const conditions = recipes.some(hasIf);
-  const keyed = hex !== '' && read.length > 0;
-  const reader = hexOnly ? 'readHex' : names ? 'readNamed' : conditions && !keyed ? 'readGiven' : 'readUnnamed';
-  const derived = Object.entries(runtime.derived).map(([name, recipe]) => {
-    const property = JSON.stringify(name);
-    if (!conditions) {
-      return `${property}: ${write(recipe, true)}`;
-    }
-    const exports: string[] = [];
-    const given = (name: string): string => `a[${exports.includes(name) ? exports.indexOf(name) : exports.push(name) - 1}]`;
-    const js = conditional(recipe, {
-      local,
-      text: name => `${given(name)}${keyed ? '.text' : ''}`,
-      read: name => `${local('@jesscss/fns/runtime', reader)}(${keyed ? `${given(name)}.text, ${given(name)}.key` : given(name)})`,
-      literal: text => `${local('@jesscss/fns/runtime', reader)}(${JSON.stringify(text)})`,
-      color: recipe => `${color(recipe)}()`,
-      call: (recipe, args, top) => {
-        const body = bodyOf(recipe);
-        return body === undefined
-          ? `${defined(recipe)}([${args.join(', ')}])`
-          : `${local(body.module, body.name)}(${args.join(', ')})${top && body.bytes === true ? '.bytes' : ''}`;
-      },
-      bytes: asText
-    });
-    return `${property}: [(a) => ${js}, ${JSON.stringify(exports.map(name => ({ export: name })))}]`;
-  });
-  return {
-    derived,
-    reader: !conditions ? reader : keyed ? '(text, key) => ({ text, key })' : 'text => text',
-    hex: conditions && !keyed ? '' : hex,
-    emit: conditions || recipes.every(asText) ? '' : `, emit: ${local('@jesscss/fns/runtime', 'emitValue')}`
-  };
-}
-
-/** What `set` writes: `vars` of the values given, unless a derived value reads several exports, which reads the others from the page and names the keys twice. */
-function setterCode(runtime: ExportRuntimeData, local: (module: string, name: string) => string): { keys: readonly string[]; written: string } {
-  const reads = severalReads(runtime);
-  const read = Object.values(reads).flat();
-  if (read.length === 0) {
-    return { keys: [], written: 'vars(values)' };
-  }
-  const held = read.some(key => runtime.ratios.includes(runtime.keys[key]!)) ? `, held: ${local('@jesscss/fns/runtime', 'percentHeld')}(${JSON.stringify(runtime.ratios)})` : '';
-  return {
-    keys: [`const keys = ${JSON.stringify(runtime.keys)};`],
-    written: `${local('@jesscss/fns/runtime', 'currentVars')}({ vars, keys, reads: ${JSON.stringify(reads)}${held} }, values, target)`
   };
 }
 
@@ -274,33 +178,49 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
       return id;
     };
 
-    const { derived, reader, hex, emit } = recipeCode(runtime, colorNames, local);
+    const { own, derived, several, spec: rest } = pageCode(runtime, colorNames, local);
 
-    /* The least check the exports need: none when no CSS form reads one. */
-    const hold = runtime.ratios.length > 0 ? 'holdRatio' : Object.keys(runtime.units).length > 0 ? 'checkUnit' : undefined;
+    /* The least check the exports need: none when no export has a unit. */
+    const byName = new Map(Object.entries(runtime.keys).map(([key, name]) => [name, key]));
+    const keyed = (values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(values).map(([name, value]) => [byName.get(name) ?? name, value]));
+    const ratios = runtime.ratios.map(name => byName.get(name) ?? name);
+    const loose = Object.keys(keyed(runtime.zeros));
+    const hold = ratios.length > 0 ? 'holdRatio' : Object.keys(runtime.units).length > 0 ? 'checkUnit' : loose.length > 0 ? 'unitZero' : undefined;
+    const spec = {
+      keys: runtime.keys,
+      ...hold === undefined ? {} : { units: keyed({ ...runtime.zeros, ...runtime.units }) },
+      ...hold === undefined || hold === 'unitZero' || loose.length === 0 ? {} : { loose },
+      ...ratios.length === 0 ? {} : { ratios }
+    };
+
+    /* `vars` and `set` apart, so a page that imports only `vars` drops the writer. */
+    const set = 'export const set = (values, target) => writeVars(vars, values, target);';
     if (derived.length === 0) {
-      /* Two exports, so a page that imports only `vars` drops the writer. */
-      const spec = hold === undefined ? { keys: runtime.keys } : hold === 'checkUnit' ? { keys: runtime.keys, units: runtime.units } : { keys: runtime.keys, units: runtime.units, ratios: runtime.ratios };
       const held = hold === undefined ? '' : `, ${hold}`;
       lines.push(
-        `import { exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
+        `import { everySheet, exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
         `const spec = ${JSON.stringify(spec)};`,
-        `export const vars = (values) => exposedVars(spec, values${held});`,
-        `export const set = (values, target) => writeVars(exposedVars(spec, values${held}), target);`
+        `const own = (values) => exposedVars(spec, values${held});`,
+        'export const vars = (values, target) => everySheet(own, values, target);',
+        set
       );
     } else {
-      const held = hold === undefined ? '' : `, hold: ${local('@jesscss/patch-css', hold)}`;
-      const own = reader.includes('=>');
-      const { keys, written } = setterCode(runtime, local);
-      lines.push(`import { createVars${own ? '' : `, ${reader} as read`} } from '@jesscss/fns/runtime';`, `import { writeVars } from '@jesscss/patch-css';`);
+      const more = [
+        ...hold === undefined ? [] : [`hold: ${local('@jesscss/patch-css', hold)}`, `asHeld: ${local('@jesscss/fns/runtime', 'givenAsHeld')}`],
+
+        /* A value computed from several variables reads the others from the page. */
+        ...several ? [`held: ${local('@jesscss/fns/runtime', 'heldOn')}`] : [],
+        ...ratios.length === 0 ? [] : [`stands: ${local('@jesscss/fns/runtime', 'percentHeld')}(${JSON.stringify(ratios)})`]
+      ].map(each => `, ${each}`).join('');
+      lines.push(`import { createVars } from '@jesscss/fns/runtime';`, `import { share, writeVars } from '@jesscss/patch-css';`);
       for (const [module, members] of imports) {
         lines.push(`import { ${members.join(', ')} } from ${JSON.stringify(module)};`);
       }
-
       lines.push(
-        ...keys,
-        `export const vars = createVars({ keys${keys.length > 0 ? '' : `: ${JSON.stringify(runtime.keys)}`}, defaults: ${JSON.stringify(runtime.defaults)}${hold === undefined ? '' : `, units: ${JSON.stringify(runtime.units)}`}${hold === 'holdRatio' ? `, ratios: ${JSON.stringify(runtime.ratios)}` : ''}${held}${hex}, read${own ? `: ${reader}` : ''}${emit}, derived: { ${derived.join(', ')} } });`,
-        `export const set = (values, target) => writeVars(${written}, target);`
+        ...own,
+        `const spec = ${JSON.stringify({ defaults: keyed(runtime.defaults), ...spec }).slice(0, -1)}${more}${rest}, derived: { ${derived.join(', ')} } };`,
+        `export const vars = import.meta.${ALONE} ? createVars(spec) : share(createVars, spec, ${JSON.stringify(runtime.sheet)});`,
+        set
       );
     }
   }

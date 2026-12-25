@@ -26,7 +26,7 @@ import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWr
 import { convertible } from './value-units.js';
 import { colourOnDeferred } from './colour-math.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
-import { carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDeferred, keptMathOf, mathOnDeferred, operandRule, operate, overPercent, remOn, spelledCompressed, validateFinalUnits, writtenCalcInner } from './value-operate.js';
+import { MINUS_ONE, carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDeferred, isNegatable, keptMathOf, mathOnDeferred, negated, negatedMath, operandRule, operate, overPercent, remOn, spelledCompressed, validateFinalUnits, writtenCalcInner } from './value-operate.js';
 
 type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>;
 
@@ -166,23 +166,6 @@ function calcValue(value: EvalValue, ev: Divider): Dimension | undefined {
  */
 export const calcOperand = (call: FunctionCall, ev: Divider): ValueGroup => calcValue(call, ev) ?? call;
 
-const MINUS_ONE = /* @__PURE__ */ makeDimension(-1, '');
-
-/** What only the browser knows, written with a glued minus (`-var(--x)`, one function token to CSS), as the math it means: `calc(-1 * var(--x))`. */
-export function negated(v: Value): Value {
-  if (v.type !== 'FunctionCall' || v.name.charCodeAt(0) !== 45) {
-    return v;
-  }
-  const name = v.name.slice(1);
-  return isNegatable(name) ? negatedMath(withFields(v, { name, bytes: v.bytes.slice(1) })) : v;
-}
-
-/** Whether a glued minus on a call of `name` (`-var(--x)`, `-abs(…)`) is a number only the browser knows, negated. */
-export function isNegatable(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower === 'var' || lower === 'env' || lower === 'attr' || isMathFunctionName(lower);
-}
-
 /** A glued minus on what only the browser knows (`-var(--x)`, `-abs(…)`), which a feature query tests as written (CSS-NATIVE-BUILTINS §3.4). */
 export const isGluedCall = (node: CallNode): boolean => node.name.charCodeAt(0) === 45 && isNegatable(node.name.slice(1));
 
@@ -220,8 +203,6 @@ function heldNode(node: ValueNode): ValueNode {
 /** A `supports()` test written out as a call (`.less` `if(supports(…): …)`): its length and first letter are read before its name. */
 export const isSupportsCall = (node: CallNode): boolean =>
   node.name.length === 8 && (node.name.charCodeAt(0) | 32) === 115 && node.name.toLowerCase() === 'supports';
-
-export const negatedMath = (v: Value): Value => mathOnDeferred('*', MINUS_ONE, v);
 
 /**
  * The result of a built-in written with a glued minus (`-sqrt(4)`, `-percentage(var(--x))`,

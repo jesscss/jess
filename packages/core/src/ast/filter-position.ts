@@ -7,6 +7,7 @@
  * it. Anywhere else nothing says, and it stays as written.
  */
 import { isValueSlotArray } from './css-grammar-helpers.js';
+import type { ValueCheckLane } from './invalid-value-syntax.js';
 import { isMathFunctionName } from './math-functions.js';
 import { isCssColorFunction } from './nodes.js';
 import type { Declaration, FunctionCall, ValueSlot } from './nodes.js';
@@ -50,7 +51,7 @@ function isItemOf(value: ValueSlot, node: FunctionCall): boolean {
 export function mayBeFilter(
   node: FunctionCall,
   arg: ValueGroup | undefined,
-  at: { readonly checks: Declaration | 'argument' | undefined; readonly reached: boolean },
+  at: { readonly checks: ValueCheckLane['checks']; readonly reached: boolean },
   selected: Fn | undefined,
   registry: { fn(name: string): Fn | undefined }
 ): boolean {

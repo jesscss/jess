@@ -71,13 +71,15 @@ Wrong CSS with no error comes first.
 
 ### `@expose`
 
-- [ ] **R** `if()` and `boolean()` on an exposed variable
-- [ ] **R** Generated names clash between stylesheets
-- [ ] **R** `--x: @{brand}`, `"text @{name}"`, `url("@{img}")`, `@{n}px`
-- [ ] **R** `(@gap + 1)` prints an invalid `calc()`; the same line gives `5px` when `@gap` is not exposed
-- [ ] **R** `@font-face` and `@property` print a `var()` that browsers ignore; they must be an error
-- [ ] **R** The author's own JavaScript functions, functions over a list, maths on two exposed colours
-- [ ] `lightness(darken(@brand, 10%))` ships 416 KB of script
+- [x] **R** `if()` and `boolean()` on an exposed variable (jesscss/jess#756)
+- [x] **R** Generated names clash between stylesheets (jesscss/jess#756)
+- [x] **R** `--x: @{brand}`, `"text @{name}"`, `url("@{img}")`, `@{n}px`
+- [x] **R** `(@gap + 1)` prints an invalid `calc()`; the same line gives `5px` when `@gap` is not exposed
+- [x] **R** `@font-face` and `@property` print a `var()` that browsers ignore; they must be an error
+- [x] **R** Functions over a list, and maths in the condition of an `if()`
+- [x] **R** The author's own JavaScript functions: part of the page's script, run again by `set()`
+- [x] **R** Maths on two exposed colours: the page computes it (ledger V39 still says an error)
+- [x] `lightness(darken(@brand, 10%))` ships 416 KB of script (now 16 KB)
 
 ### Using it
 

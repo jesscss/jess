@@ -41,8 +41,8 @@ value from your stylesheet as the fallback:
 So the page looks right before any script runs, and without one.
 
 A generated property is named for the variable and the function, then a short key
-for the stylesheet's path and one for the calculation, so the stylesheets of a
-project do not set each other's. Two packages built separately can share a path,
+for the stylesheet's path and one for the calculation, so two stylesheets never
+share one by accident. Two packages built separately can share a path,
 such as `src/theme.less`; a calculation written the same in both then has one name.
 The name stays the same from build to build.
 
@@ -136,21 +136,57 @@ The first call leaves this on `<html>`:
 - **Calculated values follow.** Most calculations are written as CSS, so the
   browser does them. One that CSS cannot express, like `lightness()` above, is
   recalculated by `set()` with the same function the compiler used.
+- **Your own functions follow too.** A function from your JavaScript file is part of the
+  page's script, and `set()` [calls it again](../features/expose#your-own-functions).
 - **Conditions follow too.** `@less.if((@theme = dark), white, black)` switches when `set()` changes `theme`,
   decided as the compiler decides it.
 - **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
   `set()` has to calculate with must be a hex color, which is what
-  `<input type="color">` gives you. A color name throws unless you pass
+  `<input type="color">` gives you. If your stylesheet writes one of its exposed
+  colors as `rgb()` or `hsl()`, such as `@brand: rgb(200 0 0);`, `set()` takes
+  those too, which adds about 1 KB. A color name throws unless you pass
   `colorNames: true` to the plugin, which adds the list of names to your bundle.
+  Other color functions, such as `hwb()` and `oklch()`, throw.
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
   and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
+
+### Several stylesheets
+
+A custom property belongs to the page, not to a stylesheet. When several
+stylesheets of one build expose the same variable, usually because each imports
+one theme file, `set()` from any of them updates the calculated values of all of
+them:
+
+```js
+import { set } from './card.less';   // imports theme.less, which exposes brand
+import './button.less';              // imports it too
+
+set({ brand: '#08f' });              // both follow
+```
+
+- A stylesheet that loads later, with a lazy route, catches up with what `set()`
+  has already changed. A value it cannot use is reported in the console, and the
+  rest catches up.
+- If one stylesheet cannot use a value, `set()` throws and nothing changes. A
+  stylesheet with no calculated value has no script to ask: only its own `set()`
+  checks the unit its math needs.
+- This adds about 0.6 KB, and only when two stylesheets of the build expose the
+  same variable and one of them has a calculated value.
+- Two bundles built separately, such as a prebuilt component library and your
+  app's own stylesheets, do not update each other's calculated values. Build them
+  together, or call `set()` from both.
+- If a stylesheet declares the variable again with another kind of value (`50%` in
+  the theme, `10px` in the stylesheet), it no longer agrees with the others on what
+  `set()` gives. Use the same kind of value everywhere.
 
 ## `vars(values)`
 
 `vars()` returns the custom properties for the values you pass and touches
 nothing. It does not read the page: a variable you leave out has the value it has
-in the stylesheet, so pass every variable that differs from it. Use it where a
-framework owns the element, or on a server:
+in the stylesheet, so pass every variable that differs from it. It includes the
+calculated values of every loaded stylesheet that exposes the same variable; on a
+server, those are the stylesheets loaded there. Use it where a framework owns the
+element, or on a server:
 
 ```jsx
 import { vars } from './theme.less';
@@ -166,10 +202,13 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 ## What reaches the browser
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
-stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. One whose `if()` tests for a
+stylesheet whose calculations are all CSS adds about 0.5 KB of JavaScript, and
+one that recalculates `lightness()` adds about 3 KB. One that puts text together
+adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such as
+`@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a
 word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
-numbers adds about 5 KB. No parser or compiler is included.
+numbers adds about 5 KB, or 7 KB with math in the condition. One that calls your own
+function adds 9 to 14 KB. No parser or compiler is included.
 
 ## Without a bundler
 

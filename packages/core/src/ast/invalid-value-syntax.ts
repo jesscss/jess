@@ -243,10 +243,10 @@ const ARGUMENT = 'argument';
 export interface ValueCheckLane {
   /**
    * The declaration whose value is being written, `'argument'` while a mixin
-   * argument is bound, or `undefined` where a value is not written as a CSS
+   * argument is bound, a custom property's name, whose value is any text, or `undefined` where a value is not written as a CSS
    * value.
    */
-  checks: Declaration | typeof ARGUMENT | undefined;
+  checks: Declaration | typeof ARGUMENT | `--${string}` | undefined;
   readonly s: {
     readonly context: Context | undefined;
 
@@ -265,9 +265,6 @@ export interface ValueCheckLane {
 
     /** The authored declaration each part of an SCSS nested property came from. */
     readonly nestedPropertyOwners: Map<Declaration, Declaration> | undefined;
-
-    /** [A4] Exported reads, by what a read resolves to (`export-reads.ts`). */
-    readonly exports: { readonly refs: Map<object, unknown> } | undefined;
   };
 }
 
@@ -281,7 +278,7 @@ export interface ValueCheckLane {
  */
 export function reportReached(e: ValueCheckLane, found: InvalidValueSyntax | undefined): void {
   const at = e.checks;
-  if (found === undefined || at === undefined) {
+  if (found === undefined || at === undefined || (typeof at === 'string' && at !== ARGUMENT)) {
     return;
   }
   if (at === ARGUMENT) {
@@ -342,18 +339,13 @@ export function keepArgument<T extends object>(s: ValueCheckLane['s'], found: In
 }
 
 /**
- * What an argument's typed `value` holds is kept for the snapshot it binds as
- * (`bound`): its error, and the export it reads (`export-reads.ts`
- * `exportArgumentBound`).
+ * The error an argument's typed `value` holds is kept for the snapshot it binds
+ * as (`bound`).
  */
 export function keepArgumentSyntax(s: ValueCheckLane['s'], value: object, bound: object): void {
   const found = s.invalidArguments.size === 0 ? undefined : s.invalidArguments.get(value);
   if (found !== undefined) {
     s.invalidArguments.set(bound, found);
-  }
-  const exported = s.exports?.refs.get(value);
-  if (exported !== undefined) {
-    s.exports?.refs.set(bound, exported);
   }
 }
 
