@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "Import visibility: a query-imported sheet's declarations reach the importing scope; function bindings unchanged."
+  "rationale": "Merged dev (module value types); function bindings unchanged by import visibility."
 }
