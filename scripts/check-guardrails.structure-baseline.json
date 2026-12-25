@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8699
+    "statements": 8685
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -67,7 +67,7 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#findPathInScope": {
-    "statements": 52
+    "statements": 46
   },
   "packages/core/src/ast/serialize.ts#evalTyped": {
     "statements": 65
@@ -82,7 +82,7 @@
     "statements": 47
   },
   "packages/core/src/ast/serialize.ts#resolveReferenceResult": {
-    "statements": 173
+    "statements": 170
   },
   "packages/core/src/ast/serialize.ts#snapshotPreparedMixinValue": {
     "params": 7
@@ -186,7 +186,7 @@
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#forItems": {
-    "statements": 50
+    "statements": 46
   },
   "packages/core/src/ast/serialize.ts#dispatch": {
     "statements": 67,

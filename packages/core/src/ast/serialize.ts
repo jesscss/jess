@@ -38,6 +38,8 @@ import serializerNodes, {
   importTargetIsCss,
   interpolation,
   mixinCall,
+  mixinPathSegment,
+  withMixinPath,
   mixinDef,
   operation,
   keyword,
@@ -234,8 +236,8 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
-import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
+import { ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
 import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
@@ -1163,10 +1165,11 @@ export interface FrameActivation {
    * where its params/locals are bound. A later call to that def resolves its free
    * variables + guard in this home, not the frame it was published into
    * (`.lock-mixin(1)` publishes `.inner-locked-mixin` whose `when (@a = 1)` reads
-   * the `@a` bound during that expansion). Absent an entry a def's home is the
+   * the `@a` bound during that expansion), and a member a `@compose … as *` publishes
+   * is homed in its module's activation. Absent an entry a def's home is the
    * frame it is found in (the ordinary lexical case).
    */
-  mixinHomes: Map<MixinDefinition, Frame> | null | undefined;
+  mixinHomes: Map<Statement, Frame> | null | undefined;
 
   /** Per-activation lexical owners for values carried by parameter declarations. */
   bindingValueFrames: Map<Binding, Frame> | undefined;
@@ -1611,7 +1614,7 @@ function scopedFunctionNames(fns: ReadonlyMap<string, Fn> | null): Set<string> |
 
 function addModuleFunction(frame: Frame, fn: Fn, e: Lane): void {
   (activationOf(frame).moduleFns ??= new Map()).set(fn.name.toLowerCase(), fn);
-  if (e.s.context?.sourceContext?.plugin?.supportedExtensions?.includes('.scss') === true) {
+  if (e.s.context?.sourceContext?.plugin?.sassModuleMembers === true) {
     addScopedFns(frame, [fn], e);
     (e.s.moduleFns ??= new Set()).add(fn);
   }
@@ -2128,16 +2131,13 @@ function factsInSourceOrder(
   }
   const merged: Statement[] = [];
   let next = 0;
-  for (let index = 0; index < statements.length; index++) {
+  for (const [index, statement] of statements.entries()) {
     while (next < published.length && sites[next]! < index) {
-      merged.push(published[next]!);
-      next++;
+      merged.push(published[next++]!);
     }
-    merged.push(statements[index]!);
+    merged.push(statement);
   }
-  for (; next < published.length; next++) {
-    merged.push(published[next]!);
-  }
+  merged.push(...published.slice(next));
   return merged;
 }
 
@@ -3198,7 +3198,7 @@ function findPathInScope(
   e: Lane
 ): void {
   const st = scope.statements;
-  const visit = (s: Statement, placement?: Frame): void => {
+  const visit = (s: Statement, placement?: Frame, home = scope.activation?.mixinHomes?.get(s) ?? scope): void => {
     if (s.type === 'MixinDefinition') {
       const nEl = pushLeafAtoms(s.name, []);
       if (nEl.length === 0 || !atomsArePrefix(nEl, remaining)) {
@@ -3207,7 +3207,7 @@ function findPathInScope(
       if (nEl.length === remaining.length) {
         out.push(s);
         if (!homes.has(s)) {
-          homes.set(s, scope);
+          homes.set(s, home);
         }
       } else {
         /*
@@ -3217,7 +3217,7 @@ function findPathInScope(
          * authored arguments.
          */
         const namespaceCall = mixinCall(s.name);
-        const selected = settled(dispatch([s], namespaceCall, scope, e), SYNC_DISPATCH, namespaceCall, e);
+        const selected = settled(dispatch([s], namespaceCall, home, e), SYNC_DISPATCH, namespaceCall, e);
         if (selected.length === 0) {
           return;
         }
@@ -3229,7 +3229,7 @@ function findPathInScope(
            */
           discardSelectedBoundSources(selection.boundSourceKeys, e);
         }
-        const child = makeFrame(scope, s.rules, collectMixins(s.rules), collectDeclIndex(s.rules), null);
+        const child = makeFrame(home, s.rules, collectMixins(s.rules), collectDeclIndex(s.rules), null);
         findPathInScope(child, remaining.slice(nEl.length), homes, out, e);
       }
     } else if (s.type === 'Ruleset') {
@@ -3242,7 +3242,7 @@ function findPathInScope(
          * interpolation itself resolves one frame outside that child, in the
          * explicit mixin activation which supplied its parameters.
          */
-        const selectorFrame = placement?.parent ?? scope;
+        const selectorFrame = placement?.parent ?? home;
         const el = selectorBranchHasInterp(c) ? resolvedBranchAtoms(c, selectorFrame, e) : selectorBranchAtoms(c);
         if (el.length === 0 || !atomsArePrefix(el, remaining)) {
           continue;
@@ -3250,13 +3250,13 @@ function findPathInScope(
         if (el.length === remaining.length) {
           const rm = rulesetMixin(s, selectorBranchHasInterp(c) ? resolveSelectorBranchSync(c, selectorFrame, e) : selectorBranchCanonical(c));
           out.push(rm);
-          homes.set(rm, placement ?? scope);
+          homes.set(rm, placement ?? home);
         } else {
           /*
            * Rulesets are namespace containers too, so a false Less `when` guard
            * prevents descent just as it prevents ordinary rule emission.
            */
-          if (!settled(ruleGuardPasses(s, scope, e), 'namespace-path index build', s.selector, e)) {
+          if (!settled(ruleGuardPasses(s, home, e), 'namespace-path index build', s.selector, e)) {
             continue;
           }
 
@@ -3265,11 +3265,8 @@ function findPathInScope(
            * Preserve that imported prefix for recursive namespace descent rather
            * than rebuilding a scope from the authored body alone.
            */
-          const activePlacement = placement ?? scope.rulePlacements?.get(s);
-          const body = activePlacement
-            ? null
-            : [...(scope.rulePlacements?.get(s)?.activation?.importedRules ?? []), ...s.rules];
-          const child = activePlacement ?? makeFrame(scope, body!, collectMixins(body!), collectDeclIndex(body!), null);
+          const activePlacement = placement ?? home.rulePlacements?.get(s);
+          const child = activePlacement ?? makeFrame(home, s.rules, collectMixins(s.rules), collectDeclIndex(s.rules), null);
           findPathInScope(child, remaining.slice(el.length), homes, out, e);
         }
         break; // one selector of a rule matches the prefix at most once
@@ -3295,22 +3292,14 @@ function findPathInScope(
   const activation = scope.activation;
   const published = activation?.importedCallables ?? activation?.importedRules;
   const sites = activation?.importedCallables ? activation.importedCallableSites : activation?.importedRuleSites;
-  if (!published?.length || !sites) {
-    for (const s of st ?? []) {
-      visit(s);
+  const total = st?.length ?? 0;
+  let next = 0;
+  for (let index = 0; index <= total; index++) {
+    while (published && sites && next < published.length && (index === total || sites[next]! < index)) {
+      visit(published[next++]!);
     }
-  } else {
-    const total = st?.length ?? 0;
-    let next = 0;
-    for (let index = 0; index < total; index++) {
-      while (next < published.length && sites[next]! < index) {
-        visit(published[next]!);
-        next++;
-      }
+    if (index < total) {
       visit(st![index]!);
-    }
-    for (; next < published.length; next++) {
-      visit(published[next]!);
     }
   }
 
@@ -6852,7 +6841,7 @@ function mapForKind(map: DeclMap, kind: 'var' | 'prop'): Map<string, DeclEntry> 
 function lookupVarMember(map: DeclMap, name: string, e: Lane): DeclEntry | undefined {
   const frames = map.varFrames;
   if (!frames) {
-    return undefined;
+    return map.activation !== null && hasVariableMember(map.activation, name, e.s) ? activatedVarMember(map.activation, name, e) : undefined;
   }
   let hit: DeclEntry | undefined;
   for (const f of frames) {
@@ -7040,12 +7029,7 @@ function activatedVarMember(activation: Frame, name: string, e: Lane): DeclEntry
  * the declared binding. For a plain declaration both stores agree.
  */
 function memberLookup(activation: Frame, name: string): VariableLookup {
-  for (const declaration of activation.declIndex?.byName.get(name) ?? []) {
-    if ('scope' in declaration.write && declaration.write.scope === 'live') {
-      return 'live';
-    }
-  }
-  return 'scoped';
+  return activation.declIndex?.byName.get(name)?.some(({ write }) => 'scope' in write && write.scope === 'live') ? 'live' : 'scoped';
 }
 
 function valueCollectionToDeclMap(value: ValueCollection, parent: Frame | null): DeclMap {
@@ -7293,7 +7277,7 @@ function declMapFromMixinCall(
    */
   const sink = makePlacement(null, collected, MOOT_FLUSH, frame);
   sink.partition = capturePartition();
-  settled(expandCall(call, frame, sink, em, undefined, varFrames), SYNC_EXPANSION, call, em);
+  settled(expandCall(call, frame, sink, em, undefined, { captureFrames: varFrames }), SYNC_EXPANSION, call, em);
   const byVar = new Map<string, DeclEntry>();
   const byProp = new Map<string, DeclEntry>();
   const list: DeclEntry[] = [];
@@ -7437,6 +7421,33 @@ export const evalFormChannel = (slot: ValueSlot, frame: Frame, e: Lane): MaybePr
 
 /** A form's `result:` over the values its cells hold. */
 export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<ValueGroup> => evalTypedSlot(form.result, form.frame, e);
+
+/**
+ * The call a statement `@ns.a.b(args);` makes in the composed module `activation`, whose
+ * member steps start at `from`, and the index of its call step: of the module's `.a` or
+ * `#a`, or, past a first name, of what the rule or mixin of that name holds. A variable
+ * that holds something to call gives way only to a `.a()` mixin. Null when it is no such call.
+ * ponytail: names past the first are classes (`@ns.lib.inner()` is `#lib.inner()`); a
+ * nested `#id` needs a spelling of its own.
+ */
+function composedMemberCall(node: Reference, from: number, activation: Frame, e: Lane): { value: MixinCall; end: number } | null {
+  const end = node.steps.findIndex((step, index) => index > from && step.type === 'Call');
+  const call = node.steps[end];
+  const names = node.steps.slice(from, end).map(step => step.type === 'LookupStep' && step.kind === 'member' && typeof step.name === 'string' ? step.name : null);
+  if (call?.type !== 'Call' || names.includes(null)) {
+    return null;
+  }
+  const held = activatedVarMember(activation, names[0]!, e)?.value;
+  const callable = held !== undefined && (isCalleeAlias(held) || isMixinCallValue(held) || isValueBlockBinding(held));
+  const calls = (name: string): boolean => frameCandidatesInOrder(activation, name, e)
+    .some(member => isOwnMember(activation, member) && !(callable && (member.ruleMixin === true || names.length > 1)));
+  const head = calls(`.${names[0]}`) ? `.${names[0]}` : `#${names[0]}`;
+  if (head.startsWith('#') && (callable || !calls(head))) {
+    return null;
+  }
+  const path = [head, ...names.slice(1).map(name => `.${name}`)].map(selector => mixinPathSegment(' ', selector));
+  return { value: withSpan(withArgs(withMixinPath(mixinCall(path.at(-1)!.selector), path.slice(0, -1)), call.args), node._s, node._e), end };
+}
 
 /** {@link resolveReferenceResult} for a reader that takes what the reference is bound to, as {@link resolveVarRef} is. */
 function referenceBinding(node: Reference, frame: Frame | null, e: Lane, statementCall = false): ReferenceResult | null {
@@ -7599,26 +7610,13 @@ function resolveReferenceResult(
       return receiverMissed({ node, frame, lookup: resolveVarRef, optional: e.optional }, stepIndex, e);
     }
 
-    /*
-     * Ledger A8: `.name(args)` on a `@compose` namespace in STATEMENT position is
-     * a call of the module's `.name` mixin, dispatched in the module's own
-     * activation (its definitions and bindings), exactly like a namespaced
-     * `#ns.name()` call. Decided on the activation's mixin table before any
-     * member lookup, so the call never pays a scan of the module's members. The
-     * Call step that follows is consumed here: its args are the call's, and the
-     * call carries the reference's span for its diagnostics.
-     */
-    if (statementCall && map.activation !== null && step.type === 'LookupStep' && step.kind === 'member'
-      && typeof step.name === 'string') {
-      const call = node.steps[stepIndex + 1];
-      const name = `.${step.name}`;
-      if (call?.type === 'Call' && map.activation.mixins?.has(name)) {
-        value = withSpan(withArgs(mixinCall(name), call.args), node._s, node._e);
-        valueFrame = map.activation;
-        evaluated = null;
-        stepIndex++;
-        continue;
-      }
+    /* Ledger A8: `.name(args)` on a `@compose` namespace in STATEMENT position is a call in the module's own activation. */
+    const member = statementCall && map.activation !== null ? composedMemberCall(node, stepIndex, map.activation, e) : null;
+    if (member !== null) {
+      ({ value, end: stepIndex } = member);
+      valueFrame = map.activation;
+      evaluated = null;
+      continue;
     }
     let matched: DeclEntry | undefined;
     let missingSymbol = node.raw;
@@ -7760,8 +7758,8 @@ function resolveReferenceResult(
       if (matched && map.byVar.get(matched.name) === matched) {
         matched = activatedVarMember(map.activation, matched.name, e);
       }
-      if (!statementCall && node.steps[stepIndex + 1]?.type === 'Call' && (matched !== undefined || map.activation.mixins?.has(`.${missingSymbol}`) || map.activation.mixins?.has(`#${missingSymbol}`))) {
-        rejectComposedMemberCall(node, matched, missingSymbol);
+      if (!statementCall && node.steps[stepIndex + 1]?.type === 'Call') {
+        rejectComposedMemberCall(node, matched?.value, missingSymbol, frameOrderedMixins(map.activation, e)?.byName, e.s);
       }
     }
     if (!matched) {
@@ -7815,13 +7813,13 @@ function isCalleeAlias(value: ValueSlot | MixinCall): value is Lookup | Referenc
  * the call whose activation yielded a value on the way is kept, the last one
  * the chain passes winning ({@link ReferenceResult}).
  */
-function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): ReferenceResult {
+function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane, read: (node: Reference, frame: Frame | null, e: Lane) => ReferenceResult | null = referenceBinding): ReferenceResult {
   const frame = from.frame;
   exclude(e.excluded, alias, frame);
   try {
     /* The alias is read where the binding that holds it was made. */
     const next = inBindingOrder(e.s, from.at, () => alias.type === 'Reference'
-      ? referenceBinding(alias, frame, e)
+      ? read(alias, frame, e)
       : resolveVarRef(frame, literalName(alias), alias.scope, e, alias));
     if (!next) {
       return from;
@@ -7834,7 +7832,7 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): Re
       call: ('call' in next ? next.call : null) ?? from.call,
       at: next.at
     };
-    return isCalleeAlias(next.value) ? calleeOf(next.value, reached, e) : reached;
+    return isCalleeAlias(next.value) ? calleeOf(next.value, reached, e, read) : reached;
   } finally {
     release(e.excluded, alias, frame);
   }
@@ -7986,15 +7984,28 @@ function resolveBinding(node: Lookup, frame: Frame | null, e: Lane): BindingHit 
 
 /**
  * The binding a mixin argument or parameter default takes by reference: the one
- * that holds a mixin, called or not, when `hit` names it through `@var` aliases
- * (`@bar: @foo;`), else `hit` itself.
+ * that holds a ruleset or a mixin, called or not, when `hit` names it through
+ * `@var` aliases (`@bar: @foo;`) or a member read (`@sizes[@md]`, `@ns.map`),
+ * else `hit` itself.
  */
 function bindingByReference(hit: BindingHit | undefined, e: Lane): BindingHit | undefined {
-  if (hit === undefined || isValueSlotArray(hit.value) || hit.value.type !== 'Lookup' || hit.value.kind !== 'var') {
+  if (hit === undefined || bindsByReference(hit.value) || !isCalleeAlias(hit.value)) {
     return hit;
   }
-  const held = resolveBinding(hit.value, hit.frame, e);
-  return held !== undefined && (isMixinCallValue(held.value) || isMixinReference(held.value)) ? held : hit;
+  const { value, frame, evaluated, at } = calleeOf(hit.value, { ...hit, sourceOwner: null, call: null }, e, memberRead);
+  return frame !== null && bindsByReference(value) ? { value, frame, evaluated, at, cell: null } : hit;
+}
+
+/** What a reference that calls nothing reads. */
+const memberRead = (node: Reference, frame: Frame | null, e: Lane): ReferenceResult | null =>
+  node.steps.some(step => step.type === 'Call') || moduleReferenceCall(node, frame, e) !== undefined ? null : resolveReferenceResult(node, frame, e);
+
+/** What an authored value takes by reference, when it is a variable or a member read ({@link bindingByReference}). */
+function takenByReference(value: ValueSlot | MixinCall, frame: Frame, e: Lane): BindingHit | undefined {
+  const held = bindingByReference(isCalleeAlias(value) && value.type === 'Lookup'
+    ? resolveBinding(value, frame, e)
+    : { value, frame, evaluated: null, at: 0, cell: null }, e);
+  return held !== undefined && held.value !== value && bindsByReference(held.value) ? held : undefined;
 }
 
 /**
@@ -8511,8 +8522,7 @@ function eagerSnapshot(source: ValueSlot, frame: Frame | null, e: Lane): MaybePr
  * reference, as before.
  */
 function eagerSource(value: CallValue, frame: Frame | null, e: Lane): MaybePromise<CallValue> | undefined {
-  return isMixinCallValue(value) || isMixinReference(value) || isTypedCallValue(value)
-    || (!isValueSlotArray(value) && isValueBlock(value))
+  return isMixinCallValue(value) || bindsByReference(value) || isTypedCallValue(value)
     ? undefined
     : eagerSnapshot(value, frame, e);
 }
@@ -13934,7 +13944,7 @@ function planImportedFacts(
     const visitImport = async (st: StyleImport, importCssPlan: CssImportPlan | null, at: number): Promise<void> => {
       /* A `@compose` is written at the top level of a stylesheet ({@link composeNotTopLevel}). */
       if (st.mode === 'compose' && importScope !== '' && typeof importScope === 'string') {
-        throw composeNotTopLevel(st, e);
+        throw composeNotTopLevel(st, e.s);
       }
       recordAstExtendProfile?.('astExtend.preflight.importsVisited');
       const options = importRequestOptions(st.options);
@@ -14157,7 +14167,7 @@ function planImportedFacts(
         }
       } else if (st.type === 'StyleImport') {
         try {
-          await visitImport(st, cssPlan, at);
+          await visitImport(st, cssPlan, at).then(() => e.composeActivations?.get(st)?.publishStar());
         } catch (error) {
           if (!(error instanceof ImportPathNotReady)) {
             throw error;
@@ -14193,7 +14203,7 @@ function planImportedFacts(
       const anchor = deferredAnchors?.[index] ?? -1;
       const previousTail = cssImports?.tail ?? -1;
       try {
-        await visitImport(pending, anchor === -1 ? null : cssImports, deferredSites[index]!);
+        await visitImport(pending, anchor === -1 ? null : cssImports, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
         if (anchor !== -1 && cssImports !== null && cssImports.tail !== previousTail && previousTail !== anchor) {
           const next = cssImports!.next!;
           const after = next[anchor]!;
@@ -17491,7 +17501,9 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
  * [mixin-match] The selection a mixin call makes in the chain that starts at
  * `from`: candidate lookup (a namespaced call by path, a bare one by name), then
  * dispatch (arity, patterns, guards, `default()`) with `frame` as the call site,
- * and whether that dispatch tracked plugin-bound sources (`tracked`).
+ * and whether that dispatch tracked plugin-bound sources (`tracked`). A first pass
+ * that starts elsewhere is a member call of the composed module `from`, which
+ * finds the module's own definitions alone ({@link isOwnMember}).
  * [R20] A chain that selects nothing hands the call to the caller chain the gate
  * allows ({@link callerPass}) as a separate set, never merged with this one.
  * `null` is a miss to report: no chain had a candidate of that name, or the last
@@ -17501,14 +17513,17 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
  */
 function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, pass: Frame | CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
   const caller = 'walked' in pass ? pass : null;
+  const from = 'walked' in pass ? pass.from : pass;
 
   /* [mixin-match] a namespaced or compound call's element-value atoms (`#ns > .m()`, `.a.b()`), path segments then name, once per call */
   const elements = caller
     ? caller.elements
     : call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
   return mapMaybe(elements
-    ? findPathCandidates(caller?.from ?? frame, elements, e, homes, caller ?? undefined)
-    : lookupCandidates(caller?.from ?? frame, call.name, e, homes, caller ?? undefined), (rawCandidates) => {
+    ? findPathCandidates(from, elements, e, homes, caller ?? undefined)
+    : lookupCandidates(from, call.name, e, homes, caller ?? undefined), (found) => {
+    const rawCandidates = caller !== null || from === frame ? found : found.filter(definition => isOwnMember(from, definition));
+
     /*
      * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
      * (`ruleMixin`) is EXCLUDED from its own candidate set while its body is on the
@@ -17569,7 +17584,10 @@ function expandCall(
   at: Placement,
   e: Emit,
   inline?: NestedLeafBuffer,
-  captureFrames?: Frame[] // [namespace-accessor] collect each callee's callFrame
+  callee?: {
+    readonly captureFrames?: Frame[]; // [namespace-accessor] collect each callee's callFrame
+    readonly from?: Frame; // where the definitions are, when not at `frame`: a member call's are its module's
+  }
 ): MaybePromise<void> {
   /*
    * A namespaced/compound call (`#ns .a .b()`, `.jo.ki()`, `.amp.support()`)
@@ -17597,7 +17615,7 @@ function expandCall(
    * is reported at the call.
    */
   try {
-    return rejectedAt(call, e.s, mapMaybe(selectInChain(call, frame, e, homes, frame), (chain) => {
+    return rejectedAt(call, e.s, mapMaybe(selectInChain(call, frame, e, homes, callee?.from ?? frame), (chain) => {
       /*
        * A callable becomes visible only when its defining statement has executed.
        * A statement MixinCall remains obligatory: a miss is an error, never a CSS
@@ -17629,7 +17647,7 @@ function expandCall(
              * as of a bare one: a legacy document's second pass reads it (R19/R20), and
              * the parent-exclusion check walks it (`parentExcludes`).
              */
-          const homeFrame = homes.get(def) ?? frame;
+          const homeFrame = homes.get(def) ?? callee?.from ?? frame;
           const callFrame = paramFrame(homeFrame, def.rules, bindings, cellsForParams(bindings, closureFrames ?? undefined, frame));
           callFrame.sourceOwner = definitionOwner(def.rules, homeFrame, e);
           callFrame.mixinSplice = true;
@@ -17648,7 +17666,7 @@ function expandCall(
              * accessor can read its VARIABLE members (local `@x:` decls + nested-call
              * leaked vars), which never appear in the emitted-declaration output.
              */
-          captureFrames?.push(callFrame);
+          callee?.captureFrames?.push(callFrame);
 
           /*
              * [adjacent-merge] each mixin expansion is a DISTINCT parent expansion: give
@@ -18139,7 +18157,9 @@ function expandReferenceCall(
     return;
   }
   if (isMixinCallValue(resolved.value)) {
-    return expandCall(calledAt(resolved.value, call), resolved.frame ?? frame, at, e, inline);
+    /* The arguments are read where they are written: here for `@ns.name(args)`, where the variable is bound for a call it holds. */
+    const home = resolved.frame ?? frame;
+    return expandCall(calledAt(resolved.value, call), resolved.value.args === step.args ? frame : home, at, e, inline, { from: home });
   }
   const dr = resolveValueBlock(resolved.value, resolved.frame, e);
   if (!dr) {
@@ -18321,7 +18341,7 @@ function resolveForRuleset(
      */
     if ((bound.type === 'Lookup' && bound.kind === 'var')
       || bound.type === 'Reference' || bound.type === 'Block') {
-      return following(bound, hit.frame, e, (value, _valueFrame, lane) => resolveForRuleset(value, frame, lane), hit.at);
+      return following(bound, hit.frame, e, resolveForRuleset, hit.at);
     }
     return null;
   }
@@ -18452,16 +18472,11 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
     const activation = composedModuleFrame(map.rules, map.frame);
     if (activation !== null) {
       const items: ForItem[] = [];
-      const seen = new Set<string>();
-      for (const s of map.rules) {
-        if (s.type !== 'VariableDeclaration' || seen.has(s.name)) {
-          continue;
-        }
-        seen.add(s.name);
-        const member = activatedVarMember(activation, s.name, e);
+      for (const name of composedVariableMembers(activation, e.s)) {
+        const member = activatedVarMember(activation, name, e);
         if (member !== undefined && !isMixinCallValue(member.value)) {
-          structuralHit(member, `@${s.name}`, e, node);
-          items.push({ value: member.value, key: any(s.name), valueFrame: member.frame ?? activation });
+          structuralHit(member, `@${name}`, e, node);
+          items.push({ value: member.value, key: any(name), valueFrame: member.frame ?? activation });
         }
       }
       return items;
@@ -18833,11 +18848,10 @@ function dispatch(
 
     /* A literal ruleset default is bound where it was written, this overlay, as a variable's ruleset is where it is declared (ledger R16). */
     const hit: BindingHit | undefined = lookup === undefined
-      ? !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
+      ? !isValueSlotArray(v) && v.type === 'Reference' ? takenByReference(v, overlay, e) : !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
       : bindingByReference(varHit(overlay, lookupName!, lookup.scope, e), e);
     const hitValue = hit?.value;
-    if (hitValue !== undefined && !isValueSlotArray(hitValue)
-      && (isMixinCallValue(hitValue) || isValueBlock(hitValue) || isMixinReference(hitValue))) {
+    if (hitValue !== undefined && bindsByReference(hitValue)) {
       defaultFrames = recordDefaultFrame(defaultFrames, boundSoFar, name, hit!.frame);
       return hitValue;
     }
@@ -19207,9 +19221,9 @@ function substituteClosureVarArgs(
       ? bindingByReference(trackValue
           ? varHit(frame, value.name, value.scope, e)
           : lookupVarIn(frame, value.name), e)
-      : undefined;
+      : !isValueSlotArray(value) && value.type === 'Reference' ? takenByReference(value, frame, e) : undefined;
     const spreadCarriesValue = spreadValueBindings?.has(value) === true;
-    if (trackValue && !isMixinCallValue(value) && !spreadCarriesValue) {
+    if (trackValue && !isMixinCallValue(value) && !spreadCarriesValue && (directVariable || directHit === undefined)) {
       const mode = directVariable
         ? classifyResolvedMixinValueSource(directHit, e)
         : classifyMixinValueSource(value, frame, e);
@@ -19228,7 +19242,7 @@ function substituteClosureVarArgs(
      * wrap it as a detached ruleset whose body is that call, so `@another-mixin()`
      * dispatches it (its args resolve in the caller frame's runtime binding).
      */
-    if (directVariable) {
+    if (directHit !== undefined && bindsByReference(directHit.value)) {
       /*
        * A ruleset-valued var binds BY REFERENCE, and so does a mixin-call-valued
        * one (`@alias: .something(foo); .wrapper(@alias);`), wrapped as a detached
@@ -19238,14 +19252,11 @@ function substituteClosureVarArgs(
        * binds as itself also through an alias (`@bar: @foo;`), since it has no value
        * to snapshot.
        */
-      const bound = directHit?.value;
-      if (bound && !isValueSlotArray(bound) && (isMixinCallValue(bound) || isValueBlock(bound) || isMixinReference(bound))) {
-        changed = true;
+      changed = true;
 
-        /* (ledger R16) a forwarded ruleset is valued where the binding it was read from values it, not at this call. */
-        (forwarded ??= new Array<Frame | undefined>(call.args.length).fill(undefined))[at] = directHit!.frame;
-        return callArg(bound, a.name, a.spread, a.sigil);
-      }
+      /* (ledger R16) a forwarded ruleset is valued where the binding it was read from values it, not at this call. */
+      (forwarded ??= new Array<Frame | undefined>(call.args.length).fill(undefined))[at] = directHit.frame;
+      return callArg(directHit.value, a.name, a.spread, a.sigil);
     }
     return a;
   });
@@ -20628,33 +20639,26 @@ function moduleFrame(
 ): Frame {
   const frame = makeFrame(null, statements, collectMixins(statements), collectDeclIndex(statements), null);
   frame.sourceOwner = null;
-  if (config !== null) {
-    seedModuleConfig(frame, config.bindings, importerFrame);
-  }
+  config?.bindings.forEach(binding => seedModuleConfig(frame, binding, importerFrame));
   return frame;
 }
 
-/** Seed configuration bindings into both of a module frame's binding stores ({@link moduleFrame}). */
-function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[], importerFrame: Frame): void {
+/** Seed a configuration binding, whose value `valueFrame` holds, into both of a module frame's binding stores ({@link moduleFrame}). */
+function seedModuleConfig(frame: Frame, binding: VariableDeclaration, valueFrame: Frame): void {
   scopedWrite(frame);
-  const reassign = frame.reassign ??= new Map();
-  const cells = frame.cells ??= new Map();
-  const bindingValueFrames = activationOf(frame).bindingValueFrames ??= new Map();
-  for (const binding of bindings) {
-    reassign.set(binding.name, binding);
-    cells.set(binding.name, {
-      declaration: binding,
-      value: binding.value,
-      valueFrame: importerFrame,
-      evaluated: null,
-      prev: null,
-      at: nextBindingOrder(),
-      owner: frame,
-      read: null,
-      readsSelf: null
-    });
-    bindingValueFrames.set(binding.value, importerFrame);
-  }
+  (frame.reassign ??= new Map()).set(binding.name, binding);
+  (frame.cells ??= new Map()).set(binding.name, {
+    declaration: binding,
+    value: binding.value,
+    valueFrame,
+    evaluated: null,
+    prev: null,
+    at: nextBindingOrder(),
+    owner: frame,
+    read: null,
+    readsSelf: null
+  });
+  (activationOf(frame).bindingValueFrames ??= new Map()).set(binding.value, valueFrame);
 }
 
 /**
@@ -20662,24 +20666,21 @@ function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[]
  * the edge that configured the module, each configured value is evaluated once,
  * in the importer, and the module binds that result, as a mixin binds an
  * argument ({@link eagerSnapshot}). A later write in the importer does not reach
- * the module. A ruleset or a mixin call stays bound by reference. Before this
+ * the module. A ruleset or a mixin call, or a variable that holds one, stays bound by
+ * reference. Before this
  * point (a namespace read the planner published early, ruling J6c) the value is
  * read where it stands.
  */
-function snapshotModuleConfig(activation: ComposeActivation, e: Lane): MaybePromise<void> {
-  const config = activation.config!;
-  const importerFrame = activation.importerFrame!;
-  const values = config.bindings.map((binding): MaybePromise<CallValue> => {
-    const value = binding.value;
-    return isMixinCallValue(value) || isTypedCallValue(value) || (!isValueSlotArray(value) && isValueBlock(value))
-      ? value
-      : eagerSnapshot(value, importerFrame, e);
-  });
-  return combineAll(values, (resolved) => {
-    seedModuleConfig(activation.frame, config.bindings.map((binding, index) => resolved[index] === binding.value
-      ? binding
-      : variableDeclaration(binding.name, resolved[index]!, binding.write)), importerFrame);
-  });
+function snapshotModuleConfig(frame: Frame, { bindings, importerFrame }: ModuleConfigSource, e: Lane): MaybePromise<void> {
+  const held = bindings.map(({ value }) => takenByReference(value, importerFrame, e));
+  const values = bindings.map(({ value }, index): MaybePromise<CallValue> => held[index]?.value ?? (bindsByReference(value) || isMixinCallValue(value) || isTypedCallValue(value)
+    ? value
+    : resolveAuthoredMixinValue(value, importerFrame, e, () => {})));
+  return combineAll(values, resolved => bindings.forEach((binding, index) => seedModuleConfig(
+    frame,
+    resolved[index] === binding.value ? binding : variableDeclaration(binding.name, resolved[index]!, binding.write),
+    held[index]?.frame ?? importerFrame
+  )));
 }
 
 /**
@@ -20693,38 +20694,11 @@ function composedModuleFrame(rules: readonly Statement[], lexicalFrame: Frame | 
 }
 
 /**
- * A `@compose` stylesheet module exports no functions: `.name(args)` on its
- * namespace is a mixin call, which is a statement (ledger A8, R6 §D.3). So a
- * call on one of its members outside a statement is an error, never a silently
- * dropped call — unless the member is a value lambda (a block yielding
- * `result:`, which is what a dialect function lowers to).
- */
-function rejectComposedMemberCall(node: Reference, member: DeclEntry | undefined, symbol: string): void {
-  const value = member?.value;
-  if (value !== undefined && !isValueSlotArray(value) && value.type === 'AnonymousMixin'
-    && lambdaResultValue(value.rules) !== undefined) {
-    return;
-  }
-  const reason = !isValueSlotArray(node.base) && node.base.type === 'Lookup' && node.base.kind === 'entry'
-    ? `"${symbol}" is not a function of this module, so it cannot be called.`
-    : `"${symbol}" cannot be called as a value: a @compose stylesheet module has no member functions `
-      + '(its `.name()` is a mixin call, a statement); functions come from @use script modules.';
-  throw new JessError({
-    code: 'eval/invalid-function',
-    phase: 'eval',
-    node,
-    summary: 'Invalid function call',
-    reason,
-    meta: { name: symbol, reason }
-  });
-}
-
-/**
  * Expose a composed module's OWN top-level members to the importer per its `as`
  * clause, WITHOUT splicing its body into the importer frame (that emission is a
  * separate isolated walk under `bodyFrame`). `namespace` follows the grammar
- * convention: `'*'` merges members unqualified, a name binds them under
- * `@<name>`, and `null` auto-derives from the specifier.
+ * convention: a name binds them under `@<name>`, and `null` auto-derives from the
+ * specifier. `'*'` is {@link publishStarMembers}.
  *
  * A named module binds `@<ns>` to a value block over the activation's OWN body
  * (`bodyFrame.statements`, never a re-loaded copy of the document), so member
@@ -20740,40 +20714,7 @@ function publishComposedModule(
   rank: SourceRank | null,
   e: Lane
 ): void {
-  const children = bodyFrame.statements!;
   const namespace = node.namespace ?? deriveModuleNamespace(specifier);
-  if (namespace === '*') {
-    /*
-     * `as *`: the module's OWN top-level members merge unqualified into the
-     * importer. Each variable member is a scoped fact, filed at the compose's
-     * position, that reads the member in the activation through the store a
-     * namespace member is read through ({@link memberLookup}), so it sees what
-     * `@ns.name` sees: the configured binding, and after the module has run,
-     * its final one (spec R6 §E.1). The live binding is a write, made when
-     * execution reaches the compose ({@link bindComposedLiveMembers}).
-     */
-    eachComposedVariableMember(children, (child, index) => {
-      const read = variableReference(child.name, memberLookup(bodyFrame, child.name));
-      const member = variableDeclaration(child.name, read, { mode: 'declare' });
-      publishImportedVariableDeclaration(importerFrame, member, importedFactRank(rank, index));
-      (activationOf(importerFrame).bindingValueFrames ??= new Map()).set(read, bodyFrame);
-    });
-    for (let index = 0; index < children.length; index++) {
-      const child = children[index]!;
-      if (child.type === 'MixinDefinition') {
-        publishImportedMixinDefinition(importerFrame, child, true, importedFactRank(rank, index));
-      } else if (child.type === 'Ruleset') {
-        /*
-         * ponytail: publishes the ruleset for namespace descent + reference, but NOT
-         * the synthesized zero-arg `.name()` callable fact that a flat `@import` adds
-         * (publishImportedDocumentFacts). `as *` is the discouraged path; wire the
-         * ordered-mixin publish here if a bare `.name()` call across `as *` is needed.
-         */
-        publishImportedRuleset(importerFrame, child, importedFactRank(rank, index));
-      }
-    }
-    return;
-  }
   if (namespace === null) {
     throw moduleConfigRejected(
       node,
@@ -20782,23 +20723,51 @@ function publishComposedModule(
       e
     );
   }
-  const block = anonymousMixin(children);
+  const block = anonymousMixin(bodyFrame.statements!);
   recordNamespace(e.s, block, node);
   publishImportedVariableDeclaration(importerFrame, variableDeclaration(namespace, block, { mode: 'declare' }), rank);
   bindDetached(importerFrame, block, bodyFrame, bodyFrame.sourceOwner ?? null);
 }
 
-/** Each variable member a composed module exposes: every name once, at its first top-level declaration. */
-function eachComposedVariableMember(
-  children: readonly Statement[],
-  visit: (declaration: VariableDeclaration, index: number) => void
-): void {
-  const seen = new Set<string>();
-  for (let index = 0; index < children.length; index++) {
-    const child = children[index]!;
-    if (child.type === 'VariableDeclaration' && !seen.has(child.name)) {
-      seen.add(child.name);
-      visit(child, index);
+/**
+ * `as *`: the module's OWN top-level members, and those of the sheets it
+ * `@import`s, merge unqualified into the importer. Each variable member is a
+ * scoped fact, filed at the compose's position, that reads the member in the
+ * activation through the store a namespace member is read through
+ * ({@link memberLookup}), so it sees what `@ns.name` sees: the configured
+ * binding, and after the module has run, its final one (spec R6 §E.1). The
+ * live binding is a write, made when execution reaches the compose
+ * ({@link bindComposedLiveMembers}).
+ */
+function publishStarMembers(importerFrame: Frame, bodyFrame: Frame, rank: SourceRank | null, e: Lane): void {
+  const homes = activationOf(importerFrame).mixinHomes ??= new Map();
+
+  /* ponytail: an assignment to a Sass module's `as *` variable is one to the module's, which a mixin run here sees; a write into the module replaces this. */
+  const sass = e.s.context?.sourceContext?.plugin?.sassModuleMembers === true;
+  const home = sass ? importerFrame : bodyFrame;
+  const isMember = (member: MixinDefinition | Ruleset): boolean => sass
+    ? bodyFrame.activation?.mixinHomes?.has(member) !== true
+    : isOwnMember(bodyFrame, member);
+  let index = 0;
+  for (const name of composedVariableMembers(bodyFrame, e.s)) {
+    const member = variableDeclaration(name, variableReference(name, memberLookup(bodyFrame, name)), { mode: 'declare' });
+    publishImportedVariableDeclaration(importerFrame, member, importedFactRank(rank, index++));
+    (activationOf(importerFrame).bindingValueFrames ??= new Map()).set(member.value, bodyFrame);
+  }
+  for (const rule of factsInSourceOrder(bodyFrame.activation?.importedRules, bodyFrame.activation?.importedRuleSites, bodyFrame.statements!)) {
+    if (rule.type === 'Ruleset' && isMember(rule)) {
+      publishImportedRuleset(importerFrame, rule, importedFactRank(rank, index++));
+      homes.set(rule, home);
+    }
+  }
+
+  /* Its mixins, a plain rule's zero-argument one included, run in the module, as `@ns.name()` does. */
+  for (const name of new Set([...frameOrderedMixins(bodyFrame, e)?.byName.keys() ?? [], ...bodyFrame.mixins?.keys() ?? []])) {
+    for (const definition of frameCandidatesInOrder(bodyFrame, name, e)) {
+      if (isMember(definition)) {
+        publishImportedMixinDefinition(importerFrame, definition, definition.ruleMixin !== true, importedFactRank(rank, index++));
+        homes.set(definition, home);
+      }
     }
   }
 }
@@ -20809,24 +20778,23 @@ function eachComposedVariableMember(
  * written there would be (ledger R5: a live `$name` read is execution-ordered).
  * The scoped half is {@link publishComposedModule}'s, which may run earlier.
  */
-function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFrame: Frame): void {
+function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFrame: Frame, e: Lane): void {
   if (node.namespace !== '*') {
     return;
   }
   scopedWrite(importerFrame);
-  eachComposedVariableMember(bodyFrame.statements!, (child) => {
-    const read = variableReference(child.name, memberLookup(bodyFrame, child.name));
-    const member = variableDeclaration(child.name, read, { mode: 'declare' });
+  for (const name of composedVariableMembers(bodyFrame, e.s)) {
+    const member = variableDeclaration(name, variableReference(name, memberLookup(bodyFrame, name)), { mode: 'declare' });
     const cells = importerFrame.cells ??= new Map();
-    cells.set(child.name, {
-      declaration: member, value: read, valueFrame: bodyFrame, evaluated: null,
+    cells.set(name, {
+      declaration: member, value: member.value, valueFrame: bodyFrame, evaluated: null,
       prev: liveCellPredecessor(cells, member),
       at: nextBindingOrder(),
       owner: importerFrame,
       read: null,
       readsSelf: null
     });
-  });
+  }
 
   /*
    * A member's cell reads the module's final binding (ledger J6(e)), which the
@@ -20836,22 +20804,30 @@ function bindComposedLiveMembers(node: StyleImport, importerFrame: Frame, bodyFr
   bodyFrame.bornAt = nextBindingOrder();
 }
 
+/** The values an edge configures its module with, and the frame they were written in. */
+interface ModuleConfigSource {
+  readonly bindings: readonly VariableDeclaration[];
+  readonly importerFrame: Frame;
+}
+
 /**
  * One `@compose` edge's activation: the frame its module evaluates in, and the
- * identity it renders once under. `config` is set when this edge configured the
- * frame, whose values it snapshots in `importerFrame` when execution reaches it
+ * identity it renders once under. `configured` is set when this edge configured the
+ * frame, whose values it snapshots when execution reaches it
  * ({@link snapshotModuleConfig}).
  */
 interface ComposeActivation {
   readonly frame: Frame;
   readonly emitOnceKey: string | undefined;
-  readonly config: StyleImportConfig | null;
-  readonly importerFrame: Frame | null;
+  readonly configured: ModuleConfigSource | null;
+
+  /** Binds an `as *` edge's members, once: when the module's own `@import`s have published theirs into its frame. */
+  readonly publishStar: () => void;
 }
 
 /**
- * Activate one `@compose` edge and bind its namespace (or `as *` members) in
- * `importerFrame` at `rank` (spec R6 Part E).
+ * Activate one `@compose` edge and bind its namespace in `importerFrame` at `rank`
+ * (spec R6 Part E). The caller binds `as *` members ({@link ComposeActivation.publishStar}).
  *
  * The EFFECTIVE configuration (§E.2/E-d): a SHARED config (`set`, and scss
  * `@use … with` lowered to `set`) persists per module IDENTITY (`key`), so a
@@ -20865,8 +20841,8 @@ interface ComposeActivation {
  * A document-root compose runs this from the import planner (`planned`), before
  * any output statement, so its namespace is published early like an `@import`'s
  * facts (ledger N10, ruling J6c): Less lookups are order-independent, and a read
- * placed before the `@compose` resolves. Any other compose runs it when
- * execution reaches it.
+ * placed before the `@compose` resolves. Any other compose runs it when execution
+ * reaches it.
  */
 function activateComposeEdge(
   node: StyleImport,
@@ -20940,12 +20916,21 @@ function activateComposeEdge(
     }
   } else if (configuresPlanned) {
     validateModuleConfig(node, specifier, authoredConfig!, children, e);
-    seedModuleConfig(frame, authoredConfig!.bindings, importerFrame);
+    for (const binding of authoredConfig!.bindings) {
+      seedModuleConfig(frame, binding, importerFrame);
+    }
   }
-  publishComposedModule(node, importerFrame, frame, specifier, rank, e);
-  return configures
-    ? { frame, emitOnceKey, config, importerFrame }
-    : { frame, emitOnceKey, config: null, importerFrame: null };
+  if (node.namespace !== '*') {
+    publishComposedModule(node, importerFrame, frame, specifier, rank, e);
+  }
+  let star = node.namespace === '*';
+  const publishStar = (): void => {
+    if (star) {
+      star = false;
+      publishStarMembers(importerFrame, frame, rank, e);
+    }
+  };
+  return { frame, emitOnceKey, configured: configures && config !== null ? { bindings: config.bindings, importerFrame } : null, publishStar };
 }
 
 /**
@@ -20953,24 +20938,8 @@ function activateComposeEdge(
  * execution has not reached. Only a configuring `set` edge asks, so the pending
  * planned composes are scanned rather than indexed by frame.
  */
-/**
- * A `@compose` anywhere but the top level of a stylesheet: inside a ruleset, an at-rule
- * block, a mixin, detached-ruleset, guard or loop body (owner 2026-10-09: `@compose` is
- * document-root only). A sheet `@import`ed inside such a body is evaluated there, so its
- * own `@compose` is not at the top level either. The walk tells the body from the frame
- * it evaluates in ({@link Frame.outputOf}, {@link Frame.importScope}); the import planner,
- * which walks the root and its at-rule blocks, from the at-rule context it is in.
- */
-function composeNotTopLevel(node: StyleImport, e: Lane): JessError {
-  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, e.s) });
-}
-
 function plannedAhead(frame: Frame, e: Emit): boolean {
-  const pending = e.composeActivations?.values();
-  if (pending === undefined) {
-    return false;
-  }
-  for (const activation of pending) {
+  for (const activation of e.composeActivations?.values() ?? []) {
     if (activation.frame === frame) {
       return true;
     }
@@ -21032,7 +21001,7 @@ function expandStyleImport(
   { emitLoaded, inRule = false }: ImportSite = {}
 ): MaybePromise<void> {
   if (node.mode === 'compose' && (frame.outputOf !== undefined || frame.importScope !== undefined)) {
-    throw composeNotTopLevel(node, e);
+    throw composeNotTopLevel(node, e.s);
   }
   if (e.s.context?.options.processImports === false) {
     // Under this document's policy the import contributes nothing; nothing is resolved.
@@ -21085,8 +21054,8 @@ function expandStyleImport(
           } else {
             e.composeActivations!.delete(node);
           }
-          configured = activation.config === null ? undefined : snapshotModuleConfig(activation, e);
-          bindComposedLiveMembers(node, frame, activation.frame);
+          configured = activation.configured === null ? undefined : snapshotModuleConfig(activation.frame, activation.configured, e);
+          bindComposedLiveMembers(node, frame, activation.frame, e);
         }
         const bodyFrame = activation?.frame ?? frame;
         const emitOnceKey = !importsOnce(request.options) || e.multipleImportDepth !== 0
@@ -21112,7 +21081,7 @@ function expandStyleImport(
               if (e.dynamicExtend !== null) {
                 composedModuleBoundary(e.dynamicExtend.moduleBoundaries, emitOnceKey, e.dynamicExtend.boundary);
               }
-              return;
+              return activation?.publishStar();
             }
             seen.set(emitOnceKey, bodyFrame);
           }
@@ -21227,7 +21196,7 @@ function expandStyleImport(
                 if (e.referenceImportDepth === 0 && (!inRule || emitLoaded === undefined)) {
                   emitLeadingDocumentBlockComments(e, INDENT.repeat(e.depth));
                 }
-                return withImportPlacement(e, placement, boundary, emitDocument);
+                return mapMaybe(withImportPlacement(e, placement, boundary, emitDocument), () => activation?.publishStar());
               }));
           const multiple = importHasOption(request.options, 'multiple');
           const reference = e.referenceImportDepth > 0 || importHasOption(request.options, 'reference');

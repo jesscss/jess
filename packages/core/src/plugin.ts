@@ -352,6 +352,13 @@ export interface PluginInterface {
   readonly diagnosesParentlessAmpersand?: boolean;
 
   /**
+   * Whether this plugin's documents have Sass's module members: a script
+   * module's functions are called by their own names, and an assignment to a
+   * variable of an `as *` module is one to the module's.
+   */
+  readonly sassModuleMembers?: boolean;
+
+  /**
    * The module and export names a `.jess` file converted from this plugin's
    * documents imports their built-in functions from (`emitJess`'s `functions`).
    * A plugin without it parses no document a converter turns into `.jess`.

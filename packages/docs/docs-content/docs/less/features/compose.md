@@ -39,6 +39,16 @@ origin: less
 }
 ```
 
+A call on the name runs a mixin of the file. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
+
+| In `theme.less` | The call |
+|---|---|
+| `.pad(@size) { … }` or `#pad(@size) { … }` | `@theme.pad(3px);` |
+| `.card { … }` | `@theme.card();` |
+| `#grid { .row() { … } }` | `@theme.grid.row();` |
+
+If the file has both `.pad` and `#pad`, the call runs `.pad`.
+
 `@-compose` is another spelling of the same thing. A file with `@compose` is in [modern mode](./modern-mode), but the file it loads keeps its own mode.
 
 ## Choosing the name
@@ -54,14 +64,14 @@ The name comes from the file name. Pick your own with `as`:
 
 ```less
 @compose "./layout.less" as *;
-.card { gap: @card-gap; }
+.card { gap: @card-gap; .row(); #grid.cell(); }
 ```
 
 Prefer a name. With `as *`, it is hard to see where a variable came from.
 
 ## What each file can see
 
-- **You see the members the file declares itself.** If `theme.less` loads `colors.less`, you cannot reach the members of `colors.less` through `@theme`. Load it yourself if you need them.
+- **You see the members of the file and of the sheets it `@import`s.** If `theme.less` loads `colors.less` with `@compose` instead, you cannot reach the members of `colors.less` through `@theme`. Compose it yourself if you need them.
 - **The file cannot see yours.** It never reads a variable from the stylesheet that loads it. Pass values in with `with` or `set`.
 - **`:extend` does cross files.** Your stylesheet can extend a selector from the loaded one.
 
