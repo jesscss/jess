@@ -57,9 +57,10 @@ Wrong CSS with no error comes first.
 
 ### Modules and imports
 
-- [ ] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently
-- [ ] **R** A plain class (`@t.btn()`), `#ns` mixins, and `@t.lift() !important` through a named `@compose`
-- [ ] **R** `@compose … as *` where a mixin uses its own `@less.` functions
+- [ ] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently (a variable that holds a map works)
+- [x] **R** A plain class (`@t.btn()`) and `#ns` mixins through a named `@compose`
+- [ ] **R** `@t.lift() !important` through a named `@compose`
+- [x] **R** `@compose … as *` where a mixin uses its own `@less.` functions
 - [ ] **R** `@import url(@u)`
 - [x] **R** `@import (inline, optional)` of a missing file
 - [ ] **R** Other extensions read as Less; `@compose "x.css"`
