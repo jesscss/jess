@@ -206,7 +206,7 @@ describe.skipIf(!root)('sass:color — sass-spec conformance', () => {
           expect(Math.abs(actual.number - want.number)).toBeLessThanOrEqual(TOLERANCE);
           return;
         }
-        expect(actual.bytes).toBe(expected);
+        expect(actual.raw).toBe(expected);
       });
     }
   });

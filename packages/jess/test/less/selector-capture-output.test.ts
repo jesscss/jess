@@ -335,7 +335,7 @@ describe('selector() capture', () => {
     const jess = emitJess(less);
     expect(jess).toBe('$fruits: selector(apple, .b > .c);\n');
     expect(parseJess(jess).rules[0]).toMatchObject({
-      value: { type: 'SelectorCapture', branches: ['apple', '.b > .c'], src: 'selector(apple, .b > .c)' }
+      value: { type: 'SelectorCapture', branches: ['apple', '.b > .c'], raw: 'selector(apple, .b > .c)' }
     });
   });
 

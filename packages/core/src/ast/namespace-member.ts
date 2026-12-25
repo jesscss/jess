@@ -314,7 +314,7 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
     return;
   }
   const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
-  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.src : first !== undefined && 'lit' in first ? first.lit : '';
+  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.raw : first !== undefined && 'lit' in first ? first.lit : '';
   const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
   let imported: NamespaceImport | undefined;

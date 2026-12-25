@@ -94,11 +94,11 @@ describe('Mixin canonical AST emission', () => {
 
   it('selects an overload while evaluating a default in the callee closure', () => {
     const small = mixin('.space', [{ name: 'n' }, { name: 'gap', default: operation('+', variableReference('n', 'scoped'), dimension(1), false, cssBaseMathOutsideParens('+')) }], [
-      decl('kind', { type: 'Keyword', src: 'small' }),
+      decl('kind', { type: 'Keyword', raw: 'small' }),
       decl('gap', variableReference('gap', 'scoped'))
     ], { g: 'cmp', op: '<', left: variableReference('n', 'scoped'), right: dimension(10), implied: false, parens: 0 });
     const large = mixin('.space', [{ name: 'n' }, { name: 'gap', default: dimension(99) }], [
-      decl('kind', { type: 'Keyword', src: 'large' }),
+      decl('kind', { type: 'Keyword', raw: 'large' }),
       decl('gap', variableReference('gap', 'scoped'))
     ], { g: 'cmp', op: '>=', left: variableReference('n', 'scoped'), right: dimension(10), implied: false, parens: 0 });
     const document = stylesheet([
@@ -328,7 +328,7 @@ describe('Mixin canonical AST emission', () => {
 
   it('places one shared mixin body correctly in flat and nested output modes', () => {
     const box = mixin('.box', [], [
-      decl('color', { type: 'Keyword', src: 'red' }),
+      decl('color', { type: 'Keyword', raw: 'red' }),
       rule('.inner', [decl('width', dimension(1, 'px'))])
     ]);
     const document = stylesheet([box, rule('.outer', [call('.box')])]);

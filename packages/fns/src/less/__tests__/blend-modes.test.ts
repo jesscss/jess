@@ -16,16 +16,16 @@ describe('less blend modes', () => {
     expect(call(average, blackValue, whiteValue)).toMatchObject({
       type: 'Color',
       rgb: [127.5, 127.5, 127.5],
-      bytes: 'rgb(128, 128, 128)'
+      raw: 'rgb(128, 128, 128)'
     });
     expect(invoke(difference, blackValue, whiteValue)).toMatchObject({
       type: 'Color',
-      bytes: 'rgb(255, 255, 255)'
+      raw: 'rgb(255, 255, 255)'
     });
-    expect(invoke(exclusion, blackValue, whiteValue)).toMatchObject({ type: 'Color', bytes: 'rgb(255, 255, 255)' });
-    expect(invoke(multiply, blackValue, whiteValue)).toMatchObject({ type: 'Color', bytes: 'rgb(0, 0, 0)' });
+    expect(invoke(exclusion, blackValue, whiteValue)).toMatchObject({ type: 'Color', raw: 'rgb(255, 255, 255)' });
+    expect(invoke(multiply, blackValue, whiteValue)).toMatchObject({ type: 'Color', raw: 'rgb(0, 0, 0)' });
     expect(node(invoke(negation, blackValue, whiteValue), 'Color').rgb).toEqual([255, 255, 255]);
-    expect(invoke(screen, blackValue, whiteValue)).toMatchObject({ type: 'Color', bytes: 'rgb(255, 255, 255)' });
+    expect(invoke(screen, blackValue, whiteValue)).toMatchObject({ type: 'Color', raw: 'rgb(255, 255, 255)' });
   });
 
   it('handles zero-alpha blend path', () => {

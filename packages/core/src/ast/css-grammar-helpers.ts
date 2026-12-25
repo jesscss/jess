@@ -482,8 +482,8 @@ export function parenGroupBlock(children: readonly unknown[]): Block {
 }
 
 export function sourceText(child: unknown): string {
-  if (typeof child === 'object' && child !== null && 'src' in child && typeof child.src === 'string') {
-    return child.src;
+  if (typeof child === 'object' && child !== null && 'raw' in child && typeof child.raw === 'string') {
+    return child.raw;
   }
   return tokenText(child);
 }
@@ -827,7 +827,7 @@ export function languageRangeList(fields: ReducerFields | undefined): List | Int
     if (template.length > 0) {
       template.push({ value: ', ' });
     }
-    template.push(range.type === 'Interpolation' ? range : { value: range.src });
+    template.push(range.type === 'Interpolation' ? range : { value: range.raw });
   }
   return interpolationFromTemplateChildren(template);
 }
@@ -976,7 +976,7 @@ export function isValueSlotValue(value: unknown): value is ValueSlot {
 
 export function isTerminalText(value: unknown): value is string | { readonly value: string } {
   return typeof value === 'string'
-    || (typeof value === 'object' && value !== null && 'value' in value && typeof value.value === 'string');
+    || isToken(value);
 }
 
 export function queryComparisonOperators(children: readonly unknown[]): string[] {
@@ -1317,7 +1317,7 @@ export function isImportTarget(value: unknown): value is Quoted | { readonly typ
 export function importPrelude(target: Quoted | { readonly type: 'Url'; readonly value: ValueNode }, tail: ValueNode | null): ValueNode {
   const targetText = target.type === 'Url'
     ? `url(${sourceText(target.value)})`
-    : target.src;
+    : target.raw;
   const tailText = tail === null ? '' : sourceText(tail);
   return any(tailText === '' ? targetText : `${targetText} ${tailText}`);
 }

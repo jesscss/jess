@@ -18,7 +18,7 @@ type LegacyDimensionOracle = {
  */
 function legacySqrtOracle(number: number, unit: string): LegacyDimensionOracle {
   const result = dimension(Math.sqrt(number), unit);
-  return { number: result.number, unit: result.unit, bytes: result.bytes };
+  return { number: result.number, unit: result.unit, raw: result.raw };
 }
 
 describe('Less sqrt canonical cutover', () => {
@@ -40,7 +40,7 @@ describe('Less sqrt canonical cutover', () => {
         type: 'Dimension',
         number: expected.number,
         unit: expected.unit,
-        bytes: expected.bytes
+        raw: expected.raw
       });
     }
   });

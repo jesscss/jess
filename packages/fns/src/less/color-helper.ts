@@ -22,8 +22,8 @@ export function requireColor(value: Value): Color {
  * format-preserving fns share.
  */
 export function reformatColor(c: Color, format: number): Color {
-  const base = withFields(c, { format, bytes: '' });
-  return withFields(base, { bytes: serializeColor(base) });
+  const base = withFields(c, { format });
+  return withFields(base, { raw: serializeColor(base) });
 }
 
 /**

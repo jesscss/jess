@@ -49,10 +49,10 @@ const random = define('random', {
     }
     const bound = fuzzyInt(limit.number);
     if (bound === undefined) {
-      throw new TypeError(`$limit: ${limit.bytes} is not an int.`);
+      throw new TypeError(`$limit: ${limit.raw} is not an int.`);
     }
     if (bound < 1) {
-      throw new RangeError(`$limit: Must be greater than 0, was ${limit.bytes}.`);
+      throw new RangeError(`$limit: Must be greater than 0, was ${limit.raw}.`);
     }
     return dimension(Math.floor(Math.random() * bound) + 1);
   }

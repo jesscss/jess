@@ -154,7 +154,7 @@ const grouped = (v: EvalValue): ValueGroup => typeof v === 'string' ? makeQuoted
 /** What a condition compares an exposed variable with, which the page reads: it reads no function. */
 function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: ValueGroup, notes: Notes): TestArg {
   if (!isValueGroupArray(v) && v.type === 'Any') {
-    return { text: v.bytes };
+    return { text: v.raw };
   }
   const arg = literal(e, v, false, IN_LARGER_OPERAND, notes);
   if (typeof arg === 'string' && !isColorCall(arg) && arg.replace(/"[^"]*"|'[^']*'/g, '').includes('(')) {
@@ -184,9 +184,9 @@ function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: 
 
 /** A colour no author wrote so, whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
 const computedColor = (v: ValueGroup): ExportColor | undefined =>
-  isValueGroupArray(v) || v.type !== 'Color' || (v.src !== undefined && (v.format === HEX ? isSpelled(v, v.src) : isColorCall(v.src)))
+  isValueGroupArray(v) || v.type !== 'Color' || (v.authored && (v.format === HEX ? isSpelled(v, v.raw) : isColorCall(v.raw)))
     ? undefined
-    : { color: v.bytes, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
+    : { color: v.raw, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
 
 /** Whether a hex or a name says a colour's channels: a script's function may return one it was given with others. */
 function isSpelled({ rgb, alpha }: Color, src: string): boolean {
@@ -197,7 +197,7 @@ function isSpelled({ rgb, alpha }: Color, src: string): boolean {
 /** A value the page does not read back from its text: unquoted text, a computed colour. */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes], ...unquotedFrom(value) } : computedColor(value);
+  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.raw], ...unquotedFrom(value) } : computedColor(value);
 }
 
 /** The quote unquoted text was written in (`~"…"`), which a script's function reads. */
@@ -381,13 +381,13 @@ function mathOf(e: ExposedLane<unknown>, v: ValueGroup, { how, parts }: Made, wh
     return arg;
   });
   const fn = { module: RUNTIME, name: found[0] };
-  return { fn, args, body: { ...fn, any: true, bytes: true } };
+  return { fn, args, body: { ...fn, any: true, raw: true } };
 }
 
 function isRunBy(run: PageMath, left: ValueGroup, right: ValueGroup, v: ValueGroup): boolean {
   try {
     const result = run(left, right);
-    return !isValueGroupArray(result) && !isValueGroupArray(v) && result.type === v.type && result.bytes === v.bytes;
+    return !isValueGroupArray(result) && !isValueGroupArray(v) && result.type === v.type && result.raw === v.raw;
   } catch {
     return false;
   }
@@ -415,7 +415,7 @@ function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how }: M
       return depends(x, part) ? rebuilt(part, mark) : part;
     }
     const at = marked.push(part) - 1;
-    return withFields(makeQuoted(`${UNQUOTED}${at}${END}`, '"', false), { bytes: `${WHOLE}${at}${END}` });
+    return withFields(makeQuoted(`${UNQUOTED}${at}${END}`, '"', false), { raw: `${WHOLE}${at}${END}` });
   };
   const out = again(mark);
   if (isThenable(out)) {

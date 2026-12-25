@@ -112,7 +112,7 @@ export class CollectionOverlay<T> {
     if (isValueGroupArray(key)) {
       return null;
     }
-    return `root:${'quote' in key ? key.value : key.bytes}`;
+    return `root:${'quote' in key ? key.value : key.raw}`;
   }
 
   private writePairSignatures(

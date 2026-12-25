@@ -29,7 +29,7 @@ function legacyTrigOracle(
         ? number * 2 * Math.PI
         : number;
   const result = dimension(fn(radians));
-  return { number: result.number, unit: result.unit, bytes: result.bytes };
+  return { number: result.number, unit: result.unit, raw: result.raw };
 }
 
 describe('Less sin/cos canonical cutover', () => {
@@ -53,13 +53,13 @@ describe('Less sin/cos canonical cutover', () => {
         type: 'Dimension',
         number: expectedSin.number,
         unit: expectedSin.unit,
-        bytes: expectedSin.bytes
+        raw: expectedSin.raw
       });
       expect(actualCos).toMatchObject({
         type: 'Dimension',
         number: expectedCos.number,
         unit: expectedCos.unit,
-        bytes: expectedCos.bytes
+        raw: expectedCos.raw
       });
     }
   });

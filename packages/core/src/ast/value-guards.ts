@@ -176,7 +176,7 @@ const primCompare = (a: string | number, b: string | number): -1 | 0 | 1 | undef
  * taken deliberately so that one set of semantics holds across the dialects.
  */
 function toCssStr(v: Value): string {
-  return v.type === 'Quoted' ? v.value : v.bytes;
+  return v.type === 'Quoted' ? v.value : v.raw;
 }
 
 /**
@@ -276,7 +276,7 @@ function compareToNumber(a: Value, b: Dimension, unitMode: UnitMode | undefined,
     case 'Dimension': return dimensionCompare(a, b, unitMode, measure);
     case 'Null': return dimensionCompare(NULL_AS_ZERO, b, unitMode, measure);
     case 'Any':
-    case 'Quoted': return primCompare(toCssStr(a), b.bytes);
+    case 'Quoted': return primCompare(toCssStr(a), b.raw);
     default: return NO_GROUND;
   }
 }
@@ -409,7 +409,7 @@ function compareNodes(
    * comparable". Equality is unaffected — `c === 0` is still exactly byte
    * equality.
    */
-  return primCompare(a.bytes, b.bytes);
+  return primCompare(a.raw, b.raw);
 }
 
 function compareGroups(
@@ -505,7 +505,7 @@ function pushScalarSassEqualityCandidateKeys(
   type: Value['type'],
   path: number
 ): void {
-  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.bytes}`);
+  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.raw}`);
   if (type === 'Dimension' && 'number' in value && 'unit' in value) {
     if (isUnitless(value)) {
       pushNumericCandidateKeys(into, path, value.number, '<unitless>');
@@ -581,7 +581,7 @@ function writeSassEqualityCandidatePlanAt(
      * reordered/loosely-equal structures need not have identical bytes. */
     signatures.push(`${path}:list:${value.sep}:${value.value.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (let index = 0; index < value.value.length; index += 1) {
       writeSassEqualityCandidatePlanAt(
         value.value[index]!,
@@ -596,7 +596,7 @@ function writeSassEqualityCandidatePlanAt(
   if (type === 'Collection') {
     signatures.push(`${path}:collection:${value.entries.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (const entry of value.entries) {
       /* Collection equality is order-insensitive, so member constraints cannot
        * encode authored position. Exact comparison resolves any bucket ties. */
@@ -823,7 +823,7 @@ export const equalNumber = (left: ValueGroup, right: Dimension, measure?: Measur
 
 /** An operand's authored spelling, for the incomparable-operands message. */
 function groupBytes(v: ValueGroup): string {
-  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.bytes;
+  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.raw;
 }
 
 /**

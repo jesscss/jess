@@ -260,7 +260,7 @@ describe('public Less parse()', () => {
         {
           type: 'VariableDeclaration',
           name: 'tone',
-          value: { type: 'Keyword', src: 'ReD' }
+          value: { type: 'Keyword', value: 'ReD', raw: 'ReD' }
         },
         {
           type: 'Ruleset',
@@ -273,7 +273,7 @@ describe('public Less parse()', () => {
                 name: 'lighten',
                 args: [
                   { value: { type: 'Lookup', kind: 'var', name: 'tone', raw: '@tone', scope: 'scoped' } },
-                  { value: { type: 'Dimension', src: '10%' } }
+                  { value: { type: 'Dimension', raw: '10%' } }
                 ]
               }
             },
@@ -283,18 +283,18 @@ describe('public Less parse()', () => {
               value: {
                 type: 'FunctionCall',
                 name: 'iscolor',
-                args: [{ value: { type: 'Keyword', src: 'blue' } }]
+                args: [{ value: { type: 'Keyword', value: 'blue', raw: 'blue' } }]
               }
             },
             {
               type: 'Declaration',
               name: 'plain',
-              value: { type: 'Keyword', src: 'redder' }
+              value: { type: 'Keyword', value: 'redder', raw: 'redder' }
             },
             {
               type: 'Declaration',
               name: 'current',
-              value: { type: 'Keyword', src: 'currentColor' }
+              value: { type: 'Keyword', value: 'currentColor', raw: 'currentColor' }
             }
           ]
         }
@@ -306,10 +306,10 @@ describe('public Less parse()', () => {
       '.card {\n  color: #ff3333;\n  enabled: true;\n  plain: redder;\n  current: currentColor;\n}\n'
     );
     expect(parse('.x { color: redder; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'redder' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'redder', raw: 'redder' } }] }]
     });
     expect(parse('.x { color: red-2; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'red-2' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'red-2', raw: 'red-2' } }] }]
     });
     expect(parse('.x { color: red(foo); }')).toMatchObject({
       rules: [{ rules: [{ value: { type: 'FunctionCall', name: 'red' } }] }]
@@ -357,16 +357,16 @@ describe('public Less parse()', () => {
       type: 'FunctionCall',
       name: 'fn',
       args: [
-        { value: { type: 'Keyword', src: 'red' } },
-        { value: { type: 'Dimension', src: '10px' } }
+        { value: { type: 'Keyword', value: 'red', raw: 'red' } },
+        { value: { type: 'Dimension', raw: '10px' } }
       ]
     });
     expect(statement).toMatchObject({
       type: 'FunctionCall',
       name: 'emit',
       args: [
-        { value: { type: 'Keyword', src: 'red' } },
-        { value: { type: 'Dimension', src: '10px' } }
+        { value: { type: 'Keyword', value: 'red', raw: 'red' } },
+        { value: { type: 'Dimension', raw: '10px' } }
       ]
     });
 
@@ -396,16 +396,16 @@ describe('public Less parse()', () => {
       throw new Error('expected mixed-delimiter function declarations');
     }
     expect(first.value.args).toMatchObject([
-      { value: { type: 'Keyword', src: 'red' } },
-      { value: { type: 'Dimension', src: '10px' } },
-      { value: { type: 'Keyword', src: 'blue' } }
+      { value: { type: 'Keyword', value: 'red', raw: 'red' } },
+      { value: { type: 'Dimension', raw: '10px' } },
+      { value: { type: 'Keyword', value: 'blue', raw: 'blue' } }
     ]);
     expect(second.value.args).toMatchObject([
-      { value: { type: 'Keyword', src: 'red' } },
-      { value: { type: 'Dimension', src: '10px' } },
-      { value: { type: 'Keyword', src: 'blue' } }
+      { value: { type: 'Keyword', value: 'red', raw: 'red' } },
+      { value: { type: 'Dimension', raw: '10px' } },
+      { value: { type: 'Keyword', value: 'blue', raw: 'blue' } }
     ]);
-    expect(final.value.args).toMatchObject([{ value: { type: 'Keyword', src: 'red' } }]);
+    expect(final.value.args).toMatchObject([{ value: { type: 'Keyword', value: 'red', raw: 'red' } }]);
     expect(valueLayoutOf(first.value.args)).toEqual([', ', '; ']);
     expect(valueLayoutOf(second.value.args)).toEqual(['; ', ', ']);
 
@@ -437,9 +437,9 @@ describe('public Less parse()', () => {
       throw new Error('expected a nested FunctionCall');
     }
     expect(nestedFunction.args).toMatchObject([
-      { value: { type: 'Keyword', src: 'red' } },
-      { value: { type: 'Dimension', src: '10px' } },
-      { value: { type: 'Keyword', src: 'blue' } }
+      { value: { type: 'Keyword', value: 'red', raw: 'red' } },
+      { value: { type: 'Dimension', raw: '10px' } },
+      { value: { type: 'Keyword', value: 'blue', raw: 'blue' } }
     ]);
     expect(valueLayoutOf(nestedFunction.args)).toEqual([', ', '; ']);
     expect(() => parse('.card { value: fn(red;;blue); }')).toThrow(SyntaxError);
@@ -534,7 +534,7 @@ describe('public Less parse()', () => {
         {
           type: 'VariableDeclaration',
           name: 'tone',
-          value: { type: 'Keyword', src: 'red' }
+          value: { type: 'Keyword', value: 'red', raw: 'red' }
         },
         {
           type: 'Ruleset',
@@ -577,9 +577,9 @@ describe('public Less parse()', () => {
           args: [
             {
               value: [
-                { type: 'Keyword', src: 'a' },
-                { type: 'Keyword', src: 'b' },
-                { type: 'Keyword', src: 'c' }
+                { type: 'Keyword', value: 'a', raw: 'a' },
+                { type: 'Keyword', value: 'b', raw: 'b' },
+                { type: 'Keyword', value: 'c', raw: 'c' }
               ]
             }
           ]
@@ -658,7 +658,7 @@ describe('public Less parse()', () => {
       rules: [
         {
           type: 'Plugin',
-          target: { type: 'Quoted', src: '"./plugin-@{name}.js"', interp: { type: 'Interpolation' } },
+          target: { type: 'Quoted', raw: '"./plugin-@{name}.js"', interp: { type: 'Interpolation' } },
           options: { type: 'Interpolation' }
         }
       ]
@@ -693,12 +693,12 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'margin',
-              value: { type: 'Any', src: '' }
+              value: { type: 'Any', value: '', raw: '' }
             },
             {
               type: 'Declaration',
               name: 'padding',
-              value: { type: 'Any', src: '' }
+              value: { type: 'Any', value: '', raw: '' }
             }
           ]
         }
@@ -873,7 +873,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             }
           ]
         }
@@ -900,7 +900,7 @@ describe('public Less parse()', () => {
     const result = safeParse('/entry.less', source);
     expect(result.errors).toEqual([]);
     expect(result.document?.rules[0]).toMatchObject({
-      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '*', right: { type: 'Block', delimiter: 'square', value: { type: 'Dimension', src: '3' } } } } }]
+      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '*', right: { type: 'Block', delimiter: 'square', value: { type: 'Dimension', raw: '3' } } } } }]
     });
   });
 
@@ -910,10 +910,10 @@ describe('public Less parse()', () => {
    * group holds the run's components, as css's group does.
    */
   it.each([
-    ['a { x: (1px 2px); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Dimension', src: '1px' }, { type: 'Dimension', src: '2px' }] }],
-    ['a { x: (a ~ b); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Keyword', src: 'a' }, { type: 'Any', src: '~' }, { type: 'Keyword', src: 'b' }] }],
-    ['a { x: (a==b); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Keyword', src: 'a' }, { type: 'Any', src: '==' }, { type: 'Keyword', src: 'b' }] }],
-    ['a { x: a *; }', [{ type: 'Keyword', src: 'a' }, { type: 'Any', src: '*' }]]
+    ['a { x: (1px 2px); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Dimension', raw: '1px' }, { type: 'Dimension', raw: '2px' }] }],
+    ['a { x: (a ~ b); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Any', value: '~', raw: '~' }, { type: 'Keyword', value: 'b', raw: 'b' }] }],
+    ['a { x: (a==b); }', { type: 'Block', delimiter: 'paren', value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Any', value: '==', raw: '==' }, { type: 'Keyword', value: 'b', raw: 'b' }] }],
+    ['a { x: a *; }', [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Any', value: '*', raw: '*' }]]
   ])('parses `%s`', (source, value) => {
     const result = safeParse('/entry.less', source);
     expect(result.errors).toEqual([]);
@@ -956,14 +956,14 @@ describe('public Less parse()', () => {
   ])('parses `%s` and reports the pseudo argument', (source, written, column) => {
     const result = safeParse('/entry.less', source);
     expect(result.document?.rules).toHaveLength(2);
-    expect(result.document?.rules[0]).toMatchObject({ value: { type: 'Any', src: written } });
+    expect(result.document?.rules[0]).toMatchObject({ value: { type: 'Any', value: written, raw: written } });
     expect(result.errors.map(error => [error.code, error.line, error.column])).toEqual([['parse/selector-capture-argument', 1, column]]);
   });
 
   it('captures a selector pseudo whose argument is a selector list', () => {
     const result = safeParse('/entry.less', '@t: selector(.a:is(.b, .c), .d:not(.e));');
     expect(result.errors).toEqual([]);
-    expect(result.document?.rules[0]).toMatchObject({ value: { type: 'SelectorCapture', src: 'selector(.a:is(.b, .c), .d:not(.e))' } });
+    expect(result.document?.rules[0]).toMatchObject({ value: { type: 'SelectorCapture', raw: 'selector(.a:is(.b, .c), .d:not(.e))' } });
   });
 
   /* Outside selector(), a pseudo argument reads as before: an interpolated one is the interpolated pseudo. */
@@ -989,7 +989,7 @@ describe('public Less parse()', () => {
 
   it('captures a forgiving list as written', () => {
     expect(safeParse('/entry.less', '@t: selector(.a:is(1px));').document?.rules[0]).toMatchObject({
-      value: { type: 'SelectorCapture', src: 'selector(.a:is(1px))' }
+      value: { type: 'SelectorCapture', raw: 'selector(.a:is(1px))' }
     });
   });
 
@@ -1036,8 +1036,8 @@ describe('public Less parse()', () => {
                 type: 'FunctionCall',
                 name: 'linear-gradient',
                 args: [
-                  { value: { type: 'Color', src: '#333' } },
-                  { value: { type: 'Color', src: '#111' } }
+                  { value: { type: 'Color', raw: '#333' } },
+                  { value: { type: 'Color', raw: '#111' } }
                 ]
               }
             }
@@ -1084,8 +1084,8 @@ describe('public Less parse()', () => {
                 type: 'FunctionCall',
                 name: 'rgb',
                 args: [
-                  { value: { type: 'Dimension', src: '1' } },
-                  { value: { type: 'Dimension', src: '2' } }
+                  { value: { type: 'Dimension', raw: '1' } },
+                  { value: { type: 'Dimension', raw: '2' } }
                 ]
               }
             },
@@ -1095,9 +1095,9 @@ describe('public Less parse()', () => {
                 type: 'FunctionCall',
                 name: 'mix',
                 args: [
-                  { value: { type: 'Keyword', src: 'blue' } },
-                  { value: { type: 'Color', src: '#FFF' } },
-                  { value: { type: 'Dimension', src: '50%' } }
+                  { value: { type: 'Keyword', value: 'blue', raw: 'blue' } },
+                  { value: { type: 'Color', raw: '#FFF' } },
+                  { value: { type: 'Dimension', raw: '50%' } }
                 ]
               }
             }
@@ -1122,7 +1122,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'grey' }
+              value: { type: 'Keyword', value: 'grey', raw: 'grey' }
             }
           ]
         }
@@ -1143,7 +1143,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             }
           ]
         }
@@ -1161,7 +1161,7 @@ describe('public Less parse()', () => {
               name: 'background',
               value: {
                 type: 'Url',
-                value: { type: 'Any', src: '//cdn.example/icon.svg' }
+                value: { type: 'Any', value: '//cdn.example/icon.svg', raw: '//cdn.example/icon.svg' }
               }
             }
           ]
@@ -1188,7 +1188,7 @@ describe('public Less parse()', () => {
                 type: 'Url',
                 value: {
                   type: 'Any',
-                  src: 'data:image/png;base64,\n  kiVBORw0K\n  k//+l2Z/dA=='
+                  value: 'data:image/png;base64,\n  kiVBORw0K\n  k//+l2Z/dA==', raw: 'data:image/png;base64,\n  kiVBORw0K\n  k//+l2Z/dA=='
                 }
               }
             }
@@ -1209,7 +1209,7 @@ describe('public Less parse()', () => {
         {
           type: 'AtRuleBlock',
           name: '@-webkit-keyframes',
-          prelude: { type: 'Keyword', src: 'hover' },
+          prelude: { type: 'Keyword', value: 'hover', raw: 'hover' },
           rules: [
             { type: 'Ruleset', rules: [{ type: 'Declaration', name: 'color' }] }
           ]
@@ -1228,7 +1228,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             }
           ]
         }
@@ -1272,10 +1272,10 @@ describe('public Less parse()', () => {
                 type: 'List',
                 sep: ',',
                 value: [
-                  { type: 'Keyword', src: 'U+??????' },
-                  { type: 'Keyword', src: 'U+0???' },
-                  { type: 'Keyword', src: 'U+0-7F' },
-                  { type: 'Keyword', src: 'U+A5' }
+                  { type: 'Keyword', value: 'U+??????', raw: 'U+??????' },
+                  { type: 'Keyword', value: 'U+0???', raw: 'U+0???' },
+                  { type: 'Keyword', value: 'U+0-7F', raw: 'U+0-7F' },
+                  { type: 'Keyword', value: 'U+A5', raw: 'U+A5' }
                 ]
               }
             }
@@ -1292,10 +1292,10 @@ describe('public Less parse()', () => {
                 sep: ',',
                 value: [
                   [
-                    { type: 'Keyword', src: 'U+0-7F' },
-                    { type: 'Dimension', src: '1' }
+                    { type: 'Keyword', value: 'U+0-7F', raw: 'U+0-7F' },
+                    { type: 'Dimension', raw: '1' }
                   ],
-                  { type: 'Keyword', src: 'U+A5' }
+                  { type: 'Keyword', value: 'U+A5', raw: 'U+A5' }
                 ]
               }
             }
@@ -1311,7 +1311,7 @@ describe('public Less parse()', () => {
 
     /* An operand like any other word: math over it parses, and evaluation reports it (V36). */
     expect(parse('.range { value: U+0-7F + 1; }').rules[0]).toMatchObject({
-      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '+', left: { type: 'Keyword', src: 'U+0-7F' }, right: { type: 'Dimension', src: '1' } } } }]
+      rules: [{ value: { type: 'Expression', value: { type: 'Operation', operator: '+', left: { type: 'Keyword', value: 'U+0-7F', raw: 'U+0-7F' }, right: { type: 'Dimension', raw: '1' } } } }]
     });
   });
 
@@ -1331,12 +1331,12 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: '\\63 olor',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             },
             {
               type: 'Declaration',
               name: '*zoom',
-              value: { type: 'Dimension', src: '1' }
+              value: { type: 'Dimension', raw: '1' }
             }
           ]
         }
@@ -1356,7 +1356,7 @@ describe('public Less parse()', () => {
         {
           type: 'Ruleset',
           rules: [
-            { type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'r\\65 d' } }
+            { type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'r\\65 d', raw: 'r\\65 d' } }
           ]
         }
       ]
@@ -1392,7 +1392,7 @@ describe('public Less parse()', () => {
           type: 'StyleImport',
           target: {
             type: 'Quoted',
-            src: '"theme-@{name}.css"',
+            raw: '"theme-@{name}.css"',
             quote: '"',
             escaped: false,
             interp: {
@@ -1423,7 +1423,7 @@ describe('public Less parse()', () => {
         {
           type: 'AtRuleBlock',
           name: '@media',
-          prelude: { type: 'Keyword', src: 'screen' },
+          prelude: { type: 'Keyword', value: 'screen', raw: 'screen' },
           rules: [{ type: 'StyleImport', name: '@import', mode: 'import' }]
         }
       ]
@@ -1449,11 +1449,11 @@ describe('public Less parse()', () => {
     expect(reference).toMatchObject({ rules: [{ value: { type: 'Reference', raw: '.m(~"@{x}")[@r]' } }] });
 
     // The Condition's replay (written verbatim when no evaluator is injected).
-    expect(JSON.stringify(parse('.a { c: if((~"@{x}" = 0.5), y, n); }'))).toContain('"src":"~\\"@{x}\\" = 0.5"');
+    expect(JSON.stringify(parse('.a { c: if((~"@{x}" = 0.5), y, n); }'))).toContain('"raw":"~\\"@{x}\\" = 0.5"');
     expect(parse('.a { b: ~"a@{x}b"; c: "a@{x}b"; }').rules[0]).toMatchObject({
       rules: [
-        { value: { type: 'Quoted', src: '~"a@{x}b"', value: 'a@{x}b', escaped: true } },
-        { value: { type: 'Quoted', src: '"a@{x}b"', value: 'a@{x}b', escaped: false } }
+        { value: { type: 'Quoted', raw: '~"a@{x}b"', value: 'a@{x}b', escaped: true } },
+        { value: { type: 'Quoted', raw: '"a@{x}b"', value: 'a@{x}b', escaped: false } }
       ]
     });
   });
@@ -1691,7 +1691,7 @@ describe('public Less parse()', () => {
           prelude: {
             type: 'Block',
             delimiter: 'paren',
-            value: { type: 'Operation', operator: ':', left: { src: 'min-width' }, right: { src: '600px' } }
+            value: { type: 'Operation', operator: ':', left: { raw: 'min-width' }, right: { raw: '600px' } }
           },
           rules: [
             {
@@ -1699,7 +1699,7 @@ describe('public Less parse()', () => {
               name: '@import',
               mode: 'import',
               target: { type: 'Url', value: { type: 'Quoted', value: 'x.css' } },
-              options: { type: 'List', value: [{ type: 'Any', src: 'inline' }] }
+              options: { type: 'List', value: [{ type: 'Any', value: 'inline', raw: 'inline' }] }
             }
           ]
         }
@@ -1830,7 +1830,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             }
           ]
         }
@@ -2163,7 +2163,7 @@ describe('public Less parse()', () => {
           name: '@keyframes',
           prelude: {
             type: 'Quoted',
-            src: '~"spin"',
+            raw: '~"spin"',
             value: 'spin',
             escaped: true
           }
@@ -2209,13 +2209,13 @@ describe('public Less parse()', () => {
         {
           type: 'VariableDeclaration',
           name: 'name',
-          value: { type: 'Keyword', src: 'tone' },
+          value: { type: 'Keyword', value: 'tone', raw: 'tone' },
           write: { mode: 'declare' }
         },
         {
           type: 'VariableDeclaration',
           name: 'tone',
-          value: { type: 'Keyword', src: 'red' },
+          value: { type: 'Keyword', value: 'red', raw: 'red' },
           write: { mode: 'declare' }
         },
         {
@@ -2406,7 +2406,7 @@ describe('public Less parse()', () => {
             {
               type: 'Declaration',
               name: 'color',
-              value: { type: 'Keyword', src: 'red' }
+              value: { type: 'Keyword', value: 'red', raw: 'red' }
             },
             {
               type: 'Declaration',
@@ -2446,7 +2446,7 @@ describe('public Less parse()', () => {
         {
           type: 'VariableDeclaration',
           name: 'varToGet',
-          value: { type: 'Keyword', src: 'default-color' }
+          value: { type: 'Keyword', value: 'default-color', raw: 'default-color' }
         },
         {
           type: 'Ruleset',
@@ -2550,7 +2550,7 @@ describe('public Less parse()', () => {
               type: 'Declaration',
               name: 'unarySpace',
               value: [
-                { type: 'Keyword', src: '-' },
+                { type: 'Keyword', value: '-', raw: '-' },
                 { type: 'Lookup', kind: 'var', name: 'a', raw: '@a', scope: 'scoped' }
               ]
             },
@@ -2561,8 +2561,8 @@ describe('public Less parse()', () => {
                 type: 'List',
                 sep: '/',
                 value: [
-                  { type: 'Dimension', src: '12px' },
-                  { type: 'Dimension', src: '1.5' }
+                  { type: 'Dimension', raw: '12px' },
+                  { type: 'Dimension', raw: '1.5' }
                 ]
               }
             },
@@ -2612,7 +2612,7 @@ describe('public Less parse()', () => {
 
     /* A `*` with no operand after it parses (P45) as a delim (DESIGN-DECISIONS-NOTES § P45, agent judgment). */
     expect(parse('.math { product: 2 * // missing operand\n; }').rules[0]).toMatchObject({
-      rules: [{ name: 'product', value: [{ type: 'Dimension', src: '2' }, { type: 'Any', src: '*' }] }]
+      rules: [{ name: 'product', value: [{ type: 'Dimension', raw: '2' }, { type: 'Any', value: '*', raw: '*' }] }]
     });
   });
 
@@ -2831,7 +2831,7 @@ describe('public Less parse()', () => {
             selectors: [
               compoundComplex(
                 simpleSelector('.card'),
-                { type: 'PseudoSelector', name: ':lang', text: null, arg: { type: 'List', value: [{ type: 'Keyword', src: 'en-US' }] } },
+                { type: 'PseudoSelector', name: ':lang', text: null, arg: { type: 'List', value: [{ type: 'Keyword', value: 'en-US', raw: 'en-US' }] } },
                 simpleSelector('::part(icon)'),
                 simpleSelector(':state(foo[bar])')
               )
@@ -2925,11 +2925,11 @@ describe('public Less parse()', () => {
                 delimiter: 'paren',
                 value: { type: 'Sequence' }
               },
-              { type: 'Keyword', src: 'and' },
+              { type: 'Keyword', value: 'and', raw: 'and' },
               {
                 type: 'Block',
                 delimiter: 'paren',
-                value: { type: 'Keyword', src: 'hover' }
+                value: { type: 'Keyword', value: 'hover', raw: 'hover' }
               }
             ]
           }
@@ -2983,9 +2983,9 @@ describe('public Less parse()', () => {
               {
                 type: 'Sequence',
                 parts: [
-                  { type: 'Keyword', src: 'only' },
-                  { type: 'Keyword', src: 'screen' },
-                  { type: 'Keyword', src: 'and' },
+                  { type: 'Keyword', value: 'only', raw: 'only' },
+                  { type: 'Keyword', value: 'screen', raw: 'screen' },
+                  { type: 'Keyword', value: 'and', raw: 'and' },
                   {
                     type: 'Block',
                     delimiter: 'paren',
@@ -2993,7 +2993,7 @@ describe('public Less parse()', () => {
                   }
                 ]
               },
-              { type: 'Keyword', src: 'print' }
+              { type: 'Keyword', value: 'print', raw: 'print' }
             ]
           }
         },
@@ -3003,7 +3003,7 @@ describe('public Less parse()', () => {
           prelude: {
             type: 'Sequence',
             parts: [
-              { type: 'Keyword', src: 'sidebar' },
+              { type: 'Keyword', value: 'sidebar', raw: 'sidebar' },
               {
                 type: 'Block',
                 delimiter: 'paren',
@@ -3180,7 +3180,7 @@ describe('public Less parse()', () => {
             type: 'Sequence',
             parts: [
               { type: 'Interpolation' },
-              { type: 'Keyword', src: 'and' },
+              { type: 'Keyword', value: 'and', raw: 'and' },
               { type: 'Interpolation' }
             ]
           }
@@ -3222,7 +3222,7 @@ describe('public Less parse()', () => {
                   text: null,
                   crossable: false
                 },
-                { type: 'PseudoSelector', name: ':nth-child', text: null, arg: { type: 'AnPlusB', src: '2n+1' } }
+                { type: 'PseudoSelector', name: ':nth-child', text: null, arg: { type: 'AnPlusB', raw: '2n+1' } }
               )
             ]
           }
@@ -3584,7 +3584,7 @@ describe('public Less parse()', () => {
           steps: [
             { type: 'LookupStep', kind: 'member', name: 'ns' },
             { type: 'LookupStep', kind: 'member', name: 'elevate' },
-            { type: 'Call', args: [{ value: { type: 'Dimension', src: '3px' } }] }
+            { type: 'Call', args: [{ value: { type: 'Dimension', raw: '3px' } }] }
           ],
           raw: '@theme.ns.elevate(3px)'
         }]
@@ -3598,7 +3598,7 @@ describe('public Less parse()', () => {
           steps: [
             { type: 'LookupStep', kind: 'var' },
             { type: 'LookupStep', kind: 'member', name: 'next' },
-            { type: 'Call', args: [{ value: { type: 'Dimension', src: '1px' } }] },
+            { type: 'Call', args: [{ value: { type: 'Dimension', raw: '1px' } }] },
             { type: 'Call', args: [] }
           ],
           raw: '@map[@key].next(1px)()'
@@ -3913,19 +3913,19 @@ describe('keyword boundaries run to full ident-continue', () => {
 
   it('continues a named color through a non-ASCII ident character', () => {
     expect(parse('a { color: redé; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'redé' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'redé', raw: 'redé' } }] }]
     });
     expect(parse('a { color: tané; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'tané' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'tané', raw: 'tané' } }] }]
     });
   });
 
   it('still binds the real keywords', () => {
     expect(parse('a { color: red; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'red' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'red', raw: 'red' } }] }]
     });
     expect(parse('a { color: tan; }')).toMatchObject({
-      rules: [{ rules: [{ value: { type: 'Keyword', src: 'tan' } }] }]
+      rules: [{ rules: [{ value: { type: 'Keyword', value: 'tan', raw: 'tan' } }] }]
     });
     expect(parse('@supports (color: red) { a { color: red; } }')).toMatchObject({
       rules: [{ type: 'AtRuleBlock', name: '@supports', prelude: { type: 'Block', delimiter: 'paren' } }]
@@ -3980,6 +3980,6 @@ describe('dashed spellings of Less at-rules', () => {
 /* A curly list in a condition keeps its authored `~( … )` spelling in the condition's source (ledger P51). */
 describe('a `~( … )` list in a condition', () => {
   it('is spelled as written', () => {
-    expect(parse('@r: boolean(~(a, b));').rules[0]).toMatchObject({ value: { value: { type: 'Condition', src: 'boolean(~(a, b))' } } });
+    expect(parse('@r: boolean(~(a, b));').rules[0]).toMatchObject({ value: { value: { type: 'Condition', raw: 'boolean(~(a, b))' } } });
   });
 });

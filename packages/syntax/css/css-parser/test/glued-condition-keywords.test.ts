@@ -98,7 +98,7 @@ describe('a glued condition keyword is a general-enclosed function written as au
       }
       return rule.prelude as ValueNode;
     };
-    expect(preludeOf('@supports not (a: b)')).toMatchObject({ type: 'Sequence', parts: [{ type: 'Keyword', src: 'not' }, { type: 'Block' }] });
+    expect(preludeOf('@supports not (a: b)')).toMatchObject({ type: 'Sequence', parts: [{ type: 'Keyword', value: 'not', raw: 'not' }, { type: 'Block' }] });
     expect(preludeOf('@supports not(a: b)')).toMatchObject({ type: 'FunctionCall', name: 'not' });
   });
 });

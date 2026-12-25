@@ -60,7 +60,7 @@ export function collectNestedProperty(
     const leaf = isValueSlotArray(key)
       ? null
       : key.type === 'Keyword' || key.type === 'Color' || key.type === 'Dimension' || key.type === 'Any'
-        ? key.src
+        ? key.raw
         : key.type === 'Quoted' ? key.interp ?? key.value : key.type === 'Interpolation' ? key : null;
     if (leaf === null) {
       continue;

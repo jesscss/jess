@@ -31,7 +31,7 @@ describe('Less min()/max()', () => {
     expect(run(true, dimension(6, 'em'), dimension(5))).toMatchObject({ number: 5, unit: 'em' });
     expect(run(false, dimension(3), dimension(1, 'cm'))).toMatchObject({ number: 3, unit: 'cm' });
     expect(run(true, dimension(3), dimension(1, 'cm'))).toMatchObject({ number: 1, unit: 'cm' });
-    expect(run(false, dimension(4), dimension(3, 'px'))).toMatchObject({ number: 4, unit: 'px', bytes: '4px' });
+    expect(run(false, dimension(4), dimension(3, 'px'))).toMatchObject({ number: 4, unit: 'px', raw: '4px' });
   });
 
   it('reads the reference unit from the FIRST unit-bearing argument', () => {

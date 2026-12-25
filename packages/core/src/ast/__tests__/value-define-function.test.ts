@@ -59,7 +59,7 @@ describe('value-domain defineFunction', () => {
     expect(Object.prototype.hasOwnProperty.call(twice, 'options')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(twice, '_internal')).toBe(false);
     expect(twice.params).toMatchObject([{ name: 'value', type: 'Dimension' }]);
-    expect(twice([dimension(2, 'px')], ctx)).toEqual({ type: 'Dimension', number: 4, unit: 'px', bytes: '4px' });
+    expect(twice([dimension(2, 'px')], ctx)).toEqual({ type: 'Dimension', number: 4, unit: 'px', raw: '4px' });
     const registry = createFnRegistry();
     registry.register(twice);
     expect(registry.dispatch('twice', [dimension(2, 'px')], ctx)).toEqual(dimension(4, 'px'));
@@ -69,14 +69,14 @@ describe('value-domain defineFunction', () => {
   it('rejects a missing, an extra, a wrong-kind and a primitive argument', () => {
     expect(() => twice([], ctx)).toThrow('missing required argument value');
     expect(() => twice([dimension(2, 'px'), dimension(3)], ctx)).toThrow('too many');
-    expect(() => invoke(twice, [{ type: 'Keyword', value: 'x', bytes: 'x' }], ctx)).toThrow('expected Dimension');
+    expect(() => invoke(twice, [{ type: 'Keyword', value: 'x', raw: 'x' }], ctx)).toThrow('expected Dimension');
     expect(() => invoke(twice, [2], ctx)).toThrow('must be a value node');
   });
 
   it('hands a lazy parameter a thunk that checks the value when invoked', async () => {
     expect(skipLazy([dimension(3, 'px')], ctx)).toEqual(dimension(1));
-    await expect(lazyTwice([dimension(3, 'px')], ctx)).resolves.toEqual({ type: 'Dimension', number: 6, unit: 'px', bytes: '6px' });
-    expect(() => invoke(lazyTwice, [{ type: 'Keyword', value: 'no', bytes: 'no' }], ctx)).toThrow('expected Dimension');
+    await expect(lazyTwice([dimension(3, 'px')], ctx)).resolves.toEqual({ type: 'Dimension', number: 6, unit: 'px', raw: '6px' });
+    expect(() => invoke(lazyTwice, [{ type: 'Keyword', value: 'no', raw: 'no' }], ctx)).toThrow('expected Dimension');
   });
 
   it('binds named arguments through callNamed, with defaults and rest values', () => {

@@ -26,7 +26,7 @@ describe('sass:meta — type-of', () => {
   it('§ string/quoted and § string/unquoted', () => {
     expect(text(call(typeOf, quoted('c')))).toBe('string');
     expect(text(call(typeOf, keyword('c')))).toBe('string');
-    const url: UrlValue = { type: 'Url', bytes: 'url(c)' };
+    const url: UrlValue = { type: 'Url', raw: 'url(c)' };
     expect(text(call(typeOf, url))).toBe('string');
   });
 

@@ -21,7 +21,7 @@ function legacyPiOracle(): LegacyDimensionOracle {
   return {
     number: result.number,
     unit: result.unit,
-    bytes: result.bytes
+    raw: result.raw
   };
 }
 
@@ -34,7 +34,7 @@ function legacyModOracle(a: { number: number; unit: string }, b: { number: numbe
   return {
     number: result.number,
     unit: result.unit,
-    bytes: result.bytes
+    raw: result.raw
   };
 }
 
@@ -46,7 +46,7 @@ describe('Less pi/mod canonical cutover', () => {
     expect(result.type).toBe('Dimension');
     expect(result.number).toBe(expected.number);
     expect(result.unit).toBe(expected.unit);
-    expect(result.bytes).toBe(expected.bytes);
+    expect(result.raw).toBe(expected.raw);
   });
 
   it('keeps the dividend unit and exact remainder bytes across signed inputs', () => {
@@ -64,7 +64,7 @@ describe('Less pi/mod canonical cutover', () => {
       expect(result.type).toBe('Dimension');
       expect(result.number).toBe(expected.number);
       expect(result.unit).toBe(expected.unit);
-      expect(result.bytes).toBe(expected.bytes);
+      expect(result.raw).toBe(expected.raw);
     }
   });
 

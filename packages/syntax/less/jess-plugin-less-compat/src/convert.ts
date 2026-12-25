@@ -96,14 +96,14 @@ export const dimensionKind: NodeKind<Dimension> = {
   value: { Dimension: dimensionValue }
 };
 
-const colorNode = ({ rgb, alpha, bytes }: Color): unknown => new tree.Color(rgb, alpha, bytes);
+const colorNode = ({ rgb, alpha, raw }: Color): unknown => new tree.Color(rgb, alpha, raw);
 
 const colorValue = ({ rgb, alpha, originalForm }: Node): ValueGroup | undefined => {
   if (!Array.isArray(rgb)) {
     return undefined;
   }
   const [r = 0, g = 0, b = 0] = rgb.map(channel => finite(Number(channel)));
-  return color([r, g, b], typeof alpha === 'number' ? finite(alpha) : 1, HEX, typeof originalForm === 'string' ? { src: originalForm } : undefined);
+  return color([r, g, b], typeof alpha === 'number' ? finite(alpha) : 1, HEX, typeof originalForm === 'string' ? { raw: originalForm } : undefined);
 };
 
 export const colorKind: NodeKind<Color> = { node: colorNode, value: { Color: colorValue } };
@@ -120,11 +120,11 @@ export const quotedKind: NodeKind<Quoted> = {
   value: { Quoted: quotedValue }
 };
 
-const textNode = ({ bytes }: Value): unknown => new tree.Anonymous(bytes);
+const textNode = ({ raw }: Value): unknown => new tree.Anonymous(raw);
 
 /** An escaped string (`~"…"`, `e()`) is an escaped Quoted to a 4.x plugin. */
 export const anyKind: NodeKind<Any> = {
-  node: value => value.escapedQuote === '' ? textNode(value) : new tree.Quoted(quoteOf(value.escapedQuote), value.bytes, true),
+  node: value => value.escapedQuote === '' ? textNode(value) : new tree.Quoted(quoteOf(value.escapedQuote), value.raw, true),
   value: { Quoted: quotedValue }
 };
 
@@ -132,7 +132,7 @@ export const anyKind: NodeKind<Any> = {
 export const wordKind: NodeKind = {
   node: (value) => {
     const color = coerceNamedColorKeyword(value);
-    return color.type === 'Color' ? colorNode(color) : new tree.Keyword(value.bytes);
+    return color.type === 'Color' ? colorNode(color) : new tree.Keyword(value.raw);
   },
   value: { Color: colorValue }
 };

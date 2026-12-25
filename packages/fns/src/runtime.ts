@@ -280,14 +280,14 @@ export const readGiven = (text: string): ValueGroup => givenBy(literalOf(sniffUn
 export const readGivenOrCall = (text: string): ValueGroup => givenBy(orCall(literalOf(sniffUnnamed)), text);
 
 const givenBy = (read: Literal, text: string): ValueGroup =>
-  parseValue(text, read, (value, sep) => ({ type: 'List', value, sep, selector: false, bytes: value.map(bytesOf).join(sep === ',' ? ', ' : ' / ') }));
+  parseValue(text, read, (value, sep) => ({ type: 'List', value, sep, selector: false, raw: value.map(bytesOf).join(sep === ',' ? ', ' : ' / ') }));
 
 /** A list an exposed variable is an item of, made of its items: what a function over that list takes. */
 export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
 export const commas = (...items: readonly ValueGroup[]): ValueGroup => list(items);
 export const slashes = (...items: readonly ValueGroup[]): ValueGroup => list(items, '/');
 
-const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
+const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.raw;
 
 /** Whether `text` is a hex of the colour. A function is refused, as one could be that colour. */
 export const isHexOf = (text: string, rgb: readonly number[], alpha: number): boolean =>

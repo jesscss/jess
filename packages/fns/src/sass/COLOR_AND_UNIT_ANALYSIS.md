@@ -5,9 +5,9 @@
 ### Current State
 
 Jess Color values already preserve the original authored spelling:
-- `Color.src` carries the optional authored source spelling
+- `Color.raw` carries the optional authored source spelling
 - Only converts when operations are performed
-- Serialization checks `Color.src` first, falling back to format-based serialization
+- Serialization checks `Color.raw` first, falling back to format-based serialization
 
 ### Proposed Enhancement: Store Multiple Channel Formats
 

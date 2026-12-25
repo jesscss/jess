@@ -19,7 +19,7 @@ import { lightness as lessLightness } from '../../less/lightness.js';
 
 const ctx: FnCtx = {
   modes: { unitMode: 'preserve' },
-  stringify: v => (isValueGroupArray(v) ? '' : v.bytes)
+  stringify: v => (isValueGroupArray(v) ? '' : v.raw)
 };
 
 function call(fn: Fn, ...args: Value[]): Dimension {

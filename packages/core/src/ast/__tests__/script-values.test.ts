@@ -53,7 +53,7 @@ describe('what a script\'s function returns', () => {
   });
 
   it('keeps the text of a node that another copy of core made', () => {
-    const elsewhere = Object.assign(Object.create({ [Symbol.for('jess.value')]: true }), { type: 'Dimension', number: 0.5, unit: 'px', bytes: '.50px' });
+    const elsewhere = Object.assign(Object.create({ [Symbol.for('jess.value')]: true }), { type: 'Dimension', number: 0.5, unit: 'px', raw: '.50px' });
     expect(emitValue(returned(elsewhere))).toBe('.50px');
   });
 
@@ -93,7 +93,7 @@ describe('what a script\'s function is given', () => {
   });
 
   it('is a list for a space-separated group, at any depth, and a node for plain data', () => {
-    const given = scriptArgument([list([[dimension(1, 'px'), keyword('a')]]), JSON.parse('{"type":"Keyword","value":"b","bytes":"b","groups":0}')], value => value);
+    const given = scriptArgument([list([[dimension(1, 'px'), keyword('a')]]), JSON.parse('{"type":"Keyword","value":"b","raw":"b","groups":0}')], value => value);
     expect(`${given}`).toBe('1px a b');
     expect(given).toMatchObject({ type: 'List', sep: ' ', value: [{ type: 'List', sep: ',', value: [{ type: 'List', sep: ' ' }] }, { type: 'Keyword' }] });
   });

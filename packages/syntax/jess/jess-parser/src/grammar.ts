@@ -2569,7 +2569,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     )),
     (children) => {
       const child = children[0];
-      return isQuoted(child) ? child.src : requireString(child);
+      return isQuoted(child) ? child.raw : requireString(child);
     }
   );
   const GenericPseudoGroup = node<string>(
@@ -3246,13 +3246,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           return { step: lookupStep('var', key, 0), src: `[${key.scope === 'scoped' ? '$^' : '$'}${lookupNameSource(key.name)}]` };
         }
         if (isValueNode(key) && key.type === 'Quoted') {
-          return { step: lookupStep('member', key), src: `[${key.src}]` };
+          return { step: lookupStep('member', key), src: `[${key.raw}]` };
         }
         if (isToken(key)) {
           return { step: lookupStep('index', Number(key.value), 0), src: `[${key.value}]` };
         }
         if (isValueNode(key) && key.type === 'Keyword') {
-          return { step: lookupStep('member', key), src: `[${key.src}]` };
+          return { step: lookupStep('member', key), src: `[${key.raw}]` };
         }
         throw new TypeError('Jess reference bracket key must be a typed value.');
       }
@@ -4830,7 +4830,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         );
       }
       const targetText = target.type === 'Quoted'
-        ? target.src
+        ? target.raw
         : `url(${expressionSource(target.value)})`;
       return atRuleStatement(
         requireToken(children[0]).value,

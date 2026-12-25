@@ -32,7 +32,7 @@ function legacyLuminanceOracle(colorNode: Color): { number: number; bytes: strin
     + (0.7152 * g / 255)
     + (0.0722 * b / 255);
   const result = dimension(luminance * Math.min(Math.max(colorNode.alpha, 0), 1) * 100, '%');
-  return { number: result.number, bytes: result.bytes };
+  return { number: result.number, raw: result.raw };
 }
 
 describe('luma/luminance/hsv channels', () => {
@@ -49,7 +49,7 @@ describe('luma/luminance/hsv channels', () => {
     expect(luminanceResult.number).toBeGreaterThan(0);
     expect(lumaResult.number).toBeCloseTo(luminanceResult.number, 10);
     expect(luminanceResult.number).toBe(expected.number);
-    expect(luminanceResult.bytes).toBe(expected.bytes);
+    expect(luminanceResult.raw).toBe(expected.raw);
   });
 
   it('extracts hsv hue/saturation/value channels', () => {
@@ -93,7 +93,7 @@ describe('luma/luminance/hsv channels', () => {
       const expected = legacyLuminanceOracle(colorNode);
       const result = channel(luminance, colorNode);
       expect(result.number).toBe(expected.number);
-      expect(result.bytes).toBe(expected.bytes);
+      expect(result.raw).toBe(expected.raw);
       expect(result.unit).toBe('%');
     }
   });
@@ -120,7 +120,7 @@ describe('luma/luminance/hsv channels', () => {
       const expected = legacyLuminanceOracle(colorNode);
       const result = channel(luminance, colorNode);
       expect(result.number).toBe(expected.number);
-      expect(result.bytes).toBe(expected.bytes);
+      expect(result.raw).toBe(expected.raw);
     }
   });
 
@@ -140,13 +140,13 @@ describe('luma/luminance/hsv channels', () => {
        */
       const [h, s, v] = toHsv(colorNode);
       const typedColor = color(colorRawRgb(colorNode), colorNode.alpha, RGB);
-      const expectedHue = dimension(h).bytes;
-      const expectedSaturation = dimension(s * 100, '%').bytes;
-      const expectedValue = dimension(v * 100, '%').bytes;
+      const expectedHue = dimension(h).raw;
+      const expectedSaturation = dimension(s * 100, '%').raw;
+      const expectedValue = dimension(v * 100, '%').raw;
 
-      expect(channel(hsvhue, typedColor).bytes).toBe(expectedHue);
-      expect(channel(hsvsaturation, typedColor).bytes).toBe(expectedSaturation);
-      expect(channel(hsvvalue, typedColor).bytes).toBe(expectedValue);
+      expect(channel(hsvhue, typedColor).raw).toBe(expectedHue);
+      expect(channel(hsvsaturation, typedColor).raw).toBe(expectedSaturation);
+      expect(channel(hsvvalue, typedColor).raw).toBe(expectedValue);
     }
   });
 

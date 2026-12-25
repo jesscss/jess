@@ -50,14 +50,19 @@ export { copyNode, withFields } from './value-factory.js';
  *
  * The literal `type` strings REUSE the value-domain names (`Keyword`/`Color`/
  * `Dimension`/`Quoted`); the collision with `Value` is neutralized by the lane
- * invariant (a value object never enters the AST-build lane) plus the `src` vs
- * `bytes` structural split (`node.ts` `AST_NODE_TYPES` doc).
+ * invariant (a value object never enters the AST-build lane). Both hold their text
+ * in `raw`; a value also has the `VALUE_NODE` mark (`node-ctors.js`).
  */
 
 /** An identifier / keyword leaf, e.g. `solid`, `auto`, `true`. */
 export interface Keyword {
   readonly type: 'Keyword';
-  readonly src: string;
+
+  /** The word. */
+  readonly value: string;
+
+  /** {@link value} as written, the field every literal has its text in. */
+  readonly raw: string;
 }
 
 /**
@@ -73,19 +78,18 @@ export interface Keyword {
  * admits the literal mints this node, and core never asks which dialect it came
  * from.
  *
- * `src` rides so the verbatim-field split holds (`'src' in v` is an AST literal,
- * `'bytes' in v` a value) and the authored spelling survives a round trip.
+ * `raw` rides so the authored spelling survives a round trip.
  */
 export interface Null {
   readonly type: 'Null';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** A color literal leaf, e.g. `#fff`. Named colors are Keywords in every
  * dialect and materialize as colors only at a color-operation boundary. */
 export interface Color {
   readonly type: 'Color';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -105,7 +109,7 @@ export interface Color {
  */
 export interface Quoted {
   readonly type: 'Quoted';
-  readonly src: string;
+  readonly raw: string;
   readonly value: string;
   readonly quote: string;
   readonly escaped: boolean;
@@ -117,7 +121,12 @@ export interface Quoted {
  *  its `src` to a typed value, and only when forced (operated). */
 export interface Any extends SpanSlots {
   readonly type: 'Any';
-  readonly src: string;
+
+  /** The text. */
+  readonly value: string;
+
+  /** {@link value} as written, the field every literal has its text in. */
+  readonly raw: string;
 }
 
 /**
@@ -146,7 +155,7 @@ export interface SelectorCapture {
   readonly type: 'SelectorCapture';
   readonly branches: readonly string[];
   readonly components: readonly (readonly string[])[];
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** A numeric dimension leaf, e.g. `0px`, `10px`, `1.0px`, `50%`. Carries the
@@ -155,7 +164,7 @@ export interface Dimension {
   readonly type: 'Dimension';
   readonly number: number;
   readonly unit: string;
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -362,7 +371,7 @@ export function isSrgbColorMix(node: FunctionCall): boolean {
 const isSlotList = (slot: ValueSlot): slot is readonly ValueSlot[] => Array.isArray(slot);
 
 const isKeywordNamed = (slot: ValueSlot, name: string): boolean =>
-  !isSlotList(slot) && slot.type === 'Keyword' && slot.src.toLowerCase() === name;
+  !isSlotList(slot) && slot.type === 'Keyword' && slot.raw.toLowerCase() === name;
 
 /**
  * The CSS colour functions, each of whose modern syntax ends in an optional
@@ -515,7 +524,7 @@ export interface Expression extends SpanSlots, AuthoredCallSlot {
 export interface Condition extends SpanSlots {
   readonly type: 'Condition';
   readonly guard: GuardNode;
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** One ordered arm of a VALUE-position `$if` chain. A null guard is the final
@@ -896,7 +905,7 @@ export interface PseudoSelector extends SpanSlots {
  */
 export interface AnPlusB {
   readonly type: 'AnPlusB';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -1137,11 +1146,11 @@ export const selectorBranchComponents = (branch: SelectorBranch): string[] => {
 /** A non-selector pseudo argument's spelling: `An+B` unspaced, a `:lang()` list `, `-joined. */
 export const pseudoArgumentText = (arg: PseudoArgument): string => {
   if (arg.type !== 'List') {
-    return arg.src;
+    return arg.raw;
   }
   let text = '';
   for (const range of arg.value) {
-    const src = isLanguageRange(range) ? range.src : '';
+    const src = isLanguageRange(range) ? range.raw : '';
     text += text === '' ? src : `, ${src}`;
   }
   return text;
@@ -2246,7 +2255,7 @@ export const importTargetSpelling = (target: Quoted | Url | Interpolation): stri
     return inner.interp === null ? inner.value : templateLiteralText(inner.interp);
   }
   if (inner.type === 'Any') {
-    return inner.src;
+    return inner.raw;
   }
   return inner.type === 'Interpolation' ? templateLiteralText(inner) : '';
 };
@@ -2271,7 +2280,7 @@ export const importOptionWords = (options: List | null): string[] => {
   for (const option of options.value) {
     if (option !== null && typeof option === 'object' && 'type' in option
       && (option.type === 'Any' || option.type === 'Keyword')) {
-      words.push(option.src.trim().toLowerCase());
+      words.push(option.raw.trim().toLowerCase());
     }
   }
   return words;

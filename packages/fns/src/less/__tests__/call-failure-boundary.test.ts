@@ -21,7 +21,7 @@ describe('built-in call failures', () => {
     if (preserved instanceof Promise) {
       throw new Error('Expected preserved rgb() to resolve synchronously.');
     }
-    expect(preserved).toMatchObject({ bytes: 'rgb(not-a-color)' });
+    expect(preserved).toMatchObject({ raw: 'rgb(not-a-color)' });
 
     expect(() => evaluator.call('rgb', args, {
       unitMode: 'preserve',
@@ -56,10 +56,10 @@ describe('built-in call failures', () => {
       list([dimension(12, 'px'), dimension(1.5), dimension(3)], '/'),
       dimension(2, 'px')
     ], ',');
-    expect(evaluator.call('min', args, { unitMode: 'preserve' })).toMatchObject({ bytes: '2px' });
-    expect(evaluator.call('max', args, { unitMode: 'preserve' })).toMatchObject({ bytes: '2.6666666667px' });
+    expect(evaluator.call('min', args, { unitMode: 'preserve' })).toMatchObject({ raw: '2px' });
+    expect(evaluator.call('max', args, { unitMode: 'preserve' })).toMatchObject({ raw: '2.6666666667px' });
     const words = list([list([dimension(12, 'px'), keyword('normal')], '/'), dimension(2, 'px')]);
-    expect(evaluator.call('min', words, { unitMode: 'preserve' })).toMatchObject({ bytes: 'min(12px / normal, 2px)' });
+    expect(evaluator.call('min', words, { unitMode: 'preserve' })).toMatchObject({ raw: 'min(12px / normal, 2px)' });
   });
 
   it('preserves the WHOLE unreducible min/max call, never a partial reduction', () => {
@@ -78,14 +78,14 @@ describe('built-in call failures', () => {
       dimension(3), dimension(2, 'pt'), dimension(1)
     ], ',');
     const minResult = evaluator.call('min', minArgs, { unitMode: 'preserve' });
-    expect(minResult).toMatchObject({ bytes: 'min(6em, 5, 4ex, 3, 2pt, 1)' });
+    expect(minResult).toMatchObject({ raw: 'min(6em, 5, 4ex, 3, 2pt, 1)' });
 
     const maxArgs = list([
       dimension(1, 'px'), dimension(2), dimension(3, 'em'),
       dimension(4), dimension(5, 'm'), dimension(6)
     ], ',');
     const maxResult = evaluator.call('max', maxArgs, { unitMode: 'preserve' });
-    expect(maxResult).toMatchObject({ bytes: 'max(1px, 2, 3em, 4, 5m, 6)' });
+    expect(maxResult).toMatchObject({ raw: 'max(1px, 2, 3em, 4, 5m, 6)' });
   });
 
   it('does not let extract() or data-uri() manufacture their own fallback calls', () => {
@@ -99,8 +99,8 @@ describe('built-in call failures', () => {
     if (extractResult instanceof Promise || dataUriResult instanceof Promise) {
       throw new Error('Expected preserved calls to resolve synchronously.');
     }
-    expect(extractResult).toMatchObject({ bytes: 'extract(one, 2)' });
-    expect(dataUriResult).toMatchObject({ bytes: 'data-uri()' });
+    expect(extractResult).toMatchObject({ raw: 'extract(one, 2)' });
+    expect(dataUriResult).toMatchObject({ raw: 'data-uri()' });
   });
 
   /*

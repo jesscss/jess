@@ -44,7 +44,7 @@ export function resolveSassSeparator(
   if (isValueGroupArray(separator) || (separator.type !== 'Quoted' && separator.type !== 'Keyword' && separator.type !== 'FunctionCall')) {
     throw new TypeError('$separator must be a quoted separator name');
   }
-  const value = separator.type === 'Quoted' ? separator.value : separator.bytes;
+  const value = separator.type === 'Quoted' ? separator.value : separator.raw;
   switch (value) {
     case 'comma': return ',';
     case 'slash': return '/';
@@ -67,7 +67,7 @@ export function resolveSassBracketed(
   if (isValueGroupArray(bracketed) || (bracketed.type !== 'Quoted' && bracketed.type !== 'Keyword' && bracketed.type !== 'FunctionCall')) {
     throw new TypeError('$bracketed must be true, false, or auto');
   }
-  const value = bracketed.type === 'Quoted' ? bracketed.value : bracketed.bytes;
+  const value = bracketed.type === 'Quoted' ? bracketed.value : bracketed.raw;
   if (value === 'auto') {
     return fallback;
   }

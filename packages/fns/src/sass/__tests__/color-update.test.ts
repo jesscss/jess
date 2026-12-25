@@ -37,7 +37,7 @@ function bytes(fn: Fn, colorNode: Color, keywords: Readonly<Record<string, Value
   if (isValueGroupArray(result)) {
     throw new TypeError('Expected a single value result.');
   }
-  return result.bytes;
+  return result.raw;
 }
 
 describe('color.adjust adds to each channel', () => {

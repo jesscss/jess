@@ -21,7 +21,7 @@ describe('types()', () => {
     const em = dimension(3, 'em');
     const pct = dimension(3, '%');
     const colorNode = color([255, 0, 0], 1, HEX);
-    const url: UrlValue = { type: 'Url', bytes: 'url("test.png")' };
+    const url: UrlValue = { type: 'Url', raw: 'url("test.png")' };
     const context: FnCtx = { modes: { unitMode: 'preserve' }, stringify: emitValue };
 
     expect(bool(iscolor, [colorNode], context)).toBe(true);

@@ -21,7 +21,7 @@ export const color: Fn = /* @__PURE__ */ define('color', {
   body: (arg) => {
     if (arg.type === 'Color') {
       const c = arg;
-      const named = typeof c.src === 'string' ? namedColor(c.src) : undefined;
+      const named = c.authored ? namedColor(c.raw) : undefined;
       if (named) {
         return hexColor(colorRgbRounded(c), c.alpha);
       }
@@ -37,7 +37,7 @@ export const color: Fn = /* @__PURE__ */ define('color', {
     }
     if (HEX_RE.test(value)) {
       const { rgb, alpha } = parseHex(value);
-      return hexColor(rgb, alpha, undefined, { src: value });
+      return hexColor(rgb, alpha, undefined, { raw: value });
     }
     throw new Error('argument must be a color keyword or 3|4|6|8 digit hex e.g. #FFF');
   }
