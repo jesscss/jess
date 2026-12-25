@@ -42,11 +42,9 @@
  *      `scripts/check-guardrails.parser-rejections.json`; a new one fails unless
  *      it is marked `NOT-WELL-FORMED:`.
  *
- *   6. Structure only shrinks: a file over 530 statements, or a function over
- *      45 statements or 5 parameters, is baselined in
- *      `scripts/check-guardrails.structure-baseline.json` at its size today and
- *      may only shrink; new code stays under the caps. Size is counted in
- *      statements, not lines, so reformatting can neither pass nor fail it.
+ *   6. Structure, a WARNING only: a file over 530 statements, or a function
+ *      over 45 statements or 5 parameters, that this branch made bigger. Size is
+ *      counted in statements, not lines, so reformatting cannot change it.
  *
  *   7. One owner per predicate: open-coded copies of a shared rule (a CSS name
  *      code point, a quote or comment scanner, a `:is(` join, …) outside the
@@ -80,8 +78,8 @@
  * Flags:
  *   --list-reference-reasons     print every assertion-3 hit (baselined or not)
  *                                as JSON, with its current file:line, and exit.
- *   --list-structure             print every assertion-6 offender (baselined or
- *                                not) in the baseline's JSON format, and exit.
+ *   --list-structure             print every file and function over assertion 6's
+ *                                sizes, as JSON, and exit.
  *   --list-predicates            print every assertion-7 site (baselined or not)
  *                                in the inventory's JSON format, and exit.
  *   --list-grammar               print every assertion-8 site (baselined or not)
@@ -91,7 +89,7 @@
  *                                refresh the -8 line numbers), and lower each
  *                                assertion-6 ceiling to its current value. It
  *                                never adds an entry or raises a ceiling.
- *   --require-structure          fail, rather than skip, assertions 6 and 8 when
+ *   --require-structure          fail, rather than skip, assertion 8 when
  *                                the TypeScript parser is not installed.
  *   --shrink-against=<ref>       fail if the assertion-8 baseline holds a site the
  *                                baseline at <ref>'s merge base does not, or moves
@@ -717,16 +715,15 @@ if (rejections.stale.length > 0) {
 }
 
 /* ------------------------------------------------------------------ *
- * Assertion 6 — structure only shrinks.
+ * Assertion 6 — structure, a warning.
  * ------------------------------------------------------------------ */
 
 /*
  * A file over 530 statements, or a function over 45 statements or 5
  * parameters, is where unrelated concerns pile up and copies of one rule drift
- * apart. New code stays under the caps. Every existing offender is baselined at
- * its size today and may only shrink; a ceiling above the current value fails
- * until it is lowered (`--prune-baselines`), so the room a refactor frees cannot
- * be spent again.
+ * apart, so one that a branch makes bigger is worth a look. It is only a hint
+ * and never fails (owner 2026-12-25): as a hard limit it was edited about 190
+ * times each way in two months, and code was moved and wrapped just to fit it.
  *
  * SIZE IS COUNTED IN STATEMENTS, NOT LINES. A line count rewards cramming code
  * onto fewer lines and charges for comments and blank lines; a refactor once
@@ -746,8 +743,7 @@ if (rejections.stale.length > 0) {
  *
  * Keys are names, never line numbers: `<file>` and `<file>#<Class.function>`.
  * A nested function is named through its host (`walkBody.run`); a name repeated
- * in one scope gets `~2`, `~3`, … in source order. An entry records only the
- * metrics over the cap. Renaming an offender is a reviewed edit of its key.
+ * in one scope gets `~2`, `~3`, … in source order.
  *
  * A function is a declaration, method, constructor or accessor with a body, or
  * an arrow or function expression bound to a name (`const f = () => …`,
@@ -764,10 +760,9 @@ if (rejections.stale.length > 0) {
  * Build output (`lib/`, `dist/`) is git-ignored and never listed.
  *
  * Measured with the TypeScript 6 parser, which needs `pnpm install`. Without it
- * (the no-install CI job) the assertion is reported as skipped; the CI job that
- * installs runs it with `--require-structure`.
+ * (the no-install CI job) the assertion is reported as skipped. The comparison
+ * is with `--shrink-against`, or `origin/dev`; with neither, nothing is printed.
  */
-const STRUCTURE_BASELINE = 'scripts/check-guardrails.structure-baseline.json';
 const STRUCTURE_SOURCE = /^packages\/(?!docs\/)(?:[^/]+\/)*src\/.+(?<!\.d)\.ts$/;
 const STRUCTURE_SKIP = /(?:^|\/)__tests__\/|\.(?:test|spec)\.ts$|^packages\/syntax\/[^/]+\/[^/]+-parser\/src\/grammar\.ts$/;
 const FILE_CAP = { statements: 530 };
@@ -781,7 +776,7 @@ let ts = null;
 try {
   ts = createRequire(import.meta.url)('@typescript/typescript6/lib/typescript.js');
 } catch {
-  /* Not installed: assertion 6 is skipped, or fails under --require-structure. */
+  /* Not installed: assertions 6 and 8 are skipped, or 8 fails under --require-structure. */
 }
 
 function functionName(node) {
@@ -850,134 +845,44 @@ function overCaps(measured) {
   return out;
 }
 
-/*
- * `grown`: a metric over both its cap and its ceiling (a new offender has no
- * ceiling). `slack`: a ceiling above both the cap and the current value — the
- * entry shrank, went under the cap, or no longer exists.
- */
-function compareStructure(measured, baseline) {
-  const grown = [];
-  const slack = [];
-  for (const [key, value] of measured) {
-    for (const [metric, cap] of Object.entries(capOf(key))) {
-      const ceiling = baseline[key]?.[metric];
-      if (value[metric] > Math.max(cap, ceiling ?? 0)) {
-        grown.push({ key, metric, value: value[metric], ceiling: ceiling ?? cap, fresh: ceiling === undefined });
-      }
-    }
+/* Over-cap files and functions of this branch that are bigger than at `ref`; null when `ref` cannot be read. */
+function structureGrowth(ref) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    let base = ref;
+    try {
+      base = git('merge-base', 'HEAD', ref).trim();
+    } catch { /* a shallow checkout: compare with the tip */ }
+    const changed = git('diff', '--name-only', '--no-renames', base).split('\n')
+      .filter(f => STRUCTURE_SOURCE.test(f) && !STRUCTURE_SKIP.test(f) && existsSync(join(root, f)));
+    return changed.flatMap((rel) => {
+      const before = git('ls-tree', base, '--', rel) === '' ? new Map() : measureStructure(rel, git('show', `${base}:${rel}`), new Map());
+      const now = measureStructure(rel, readFileSync(join(root, rel), 'utf8'), new Map());
+      return Object.entries(overCaps(now)).flatMap(([key, over]) => Object.entries(over)
+        .filter(([metric, value]) => value > (before.get(key)?.[metric] ?? 0))
+        .map(([metric, value]) => `    ${key}  ${metric} ${before.get(key)?.[metric] ?? 'new'} → ${value} (hint ${capOf(key)[metric]})`));
+    });
+  } catch {
+    return null;
   }
-  for (const [key, ceilings] of Object.entries(baseline)) {
-    for (const [metric, ceiling] of Object.entries(ceilings)) {
-      const value = measured.get(key)?.[metric];
-      if (ceiling > Math.max(capOf(key)[metric], value ?? 0)) {
-        slack.push({ key, metric, value: value ?? null, ceiling });
-      }
-    }
-  }
-  return { grown, slack };
 }
 
-/* Lower every ceiling to its current value; drop what is gone or under the cap. Never raises or adds. */
-function pruneStructure(measured, baseline) {
-  const out = {};
-  for (const [key, ceilings] of Object.entries(baseline)) {
-    const kept = {};
-    for (const [metric, ceiling] of Object.entries(ceilings)) {
-      const value = measured.get(key)?.[metric];
-      if (value !== undefined && value > capOf(key)[metric]) {
-        kept[metric] = Math.min(ceiling, value);
-      }
-    }
-    if (Object.keys(kept).length > 0) {
-      out[key] = kept;
-    }
-  }
-  return out;
-}
-
-/*
- * Negative control, run every time before the result is trusted: a temp copy
- * of a real source file with a planted function of one statement over the cap
- * and 6 parameters must fail both function caps, laid out one statement per
- * line, joined onto one line, or split across several lines per statement —
- * and all three layouts must measure the same. A baselined offender one
- * statement larger must fail.
- */
-function structureSelfTest(sample, baseline) {
-  const calls = Array.from({ length: FUNCTION_CAP.statements + 1 }, (_, i) => `probe(${i});`);
-  const layouts = [calls.join('\n  '), calls.join(' '), calls.map(c => c.replace('(', '(\n    ').replace(');', '\n  );')).join('\n  ')];
-  const source = readFileSync(join(root, sample), 'utf8');
-  const key = `${sample}#plantedStructureProbe`;
-  const measures = layouts.map(body =>
-    measureStructure(sample, `${source}\nfunction plantedStructureProbe(a, b, c, d, e, f) {\n  ${body}\n}\n`, new Map()));
-  const caught = measures.every(m =>
-    compareStructure(m, baseline).grown.filter(g => g.key === key).map(g => g.metric).sort().join() === 'params,statements');
-  const sameMeasure = measures.every(m =>
-    JSON.stringify([m.get(sample), m.get(key)]) === JSON.stringify([measures[0].get(sample), measures[0].get(key)]));
-  const [offender, ceilings] = Object.entries(baseline).find(([, c]) => c.statements !== undefined) ?? [];
-  const grownOffender = offender === undefined
-    || compareStructure(new Map([[offender, { statements: ceilings.statements + 1, params: ceilings.params ?? 0 }]]), { [offender]: ceilings })
-      .grown.some(g => g.key === offender && g.metric === 'statements');
-  return caught && sameMeasure && grownOffender;
-}
-
-const structure = { skipped: !ts, files: 0, functions: 0 };
 if (ts) {
-  const measured = new Map();
-  const files = gitFiles.filter(f => STRUCTURE_SOURCE.test(f) && !STRUCTURE_SKIP.test(f) && existsSync(join(root, f)));
-  for (const rel of files) {
-    measureStructure(rel, readFileSync(join(root, rel), 'utf8'), measured);
-  }
-  const baselinePath = join(root, STRUCTURE_BASELINE);
-  const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : {};
   if (listStructure) {
+    const measured = new Map();
+    for (const rel of gitFiles.filter(f => STRUCTURE_SOURCE.test(f) && !STRUCTURE_SKIP.test(f) && existsSync(join(root, f)))) {
+      measureStructure(rel, readFileSync(join(root, rel), 'utf8'), measured);
+    }
     console.log(JSON.stringify(overCaps(measured), null, 2));
   }
-  if (!structureSelfTest(files[0], baseline)) {
-    failures.push('Assertion 6 self-test failed: a planted oversized function was not caught, or reformatting it changed its measure. The structure scan is blind; fix it before trusting its result.');
-  }
-  let { grown, slack } = compareStructure(measured, baseline);
-  let kept = baseline;
-  if (pruneBaselines && slack.length > 0) {
-    kept = pruneStructure(measured, baseline);
-    writeFileSync(baselinePath, `${JSON.stringify(kept, null, 2)}\n`);
-    console.log(`Lowered ${slack.length} ceiling${slack.length === 1 ? '' : 's'} in ${STRUCTURE_BASELINE}.`);
-    slack = [];
-  }
-  const keys = Object.keys(kept);
-  structure.files = keys.filter(k => !k.includes('#')).length;
-  structure.functions = keys.length - structure.files;
+  const grown = structureGrowth(process.argv.find(a => a.startsWith('--shrink-against='))?.slice('--shrink-against='.length) ?? 'origin/dev') ?? [];
   if (grown.length > 0) {
-    failures.push(
-      [
-        `${grown.length} structure limit(s) exceeded.`,
-        '',
-        `  New code stays under ${FILE_CAP.statements} statements per file, ${FUNCTION_CAP.statements} statements and ${FUNCTION_CAP.params}`,
-        `  parameters per function. An offender in ${STRUCTURE_BASELINE} may only shrink.`,
-        '  Performance comes first and a good API second (AGENTS.md); this limit is third.',
-        '  Split where the result is as fast and reads better. Never add a wrapper, an options',
-        '  object or a helper only to fit: where the faster or clearer code is over the limit,',
-        '  keep it, set its entry in the baseline to its size, and say why in the pull request.',
-        '',
-        ...grown.map(g => `    ${g.key}  ${g.metric} ${g.value} > ${g.fresh ? 'cap' : 'ceiling'} ${g.ceiling}`)
-      ].join('\n')
-    );
+    console.warn([
+      `check:guardrails WARNING — ${grown.length} large file(s) or function(s) got bigger on this branch.`,
+      '  Not a failure. Split one only where the result is as fast and reads better; never to fit a number.',
+      ...grown
+    ].join('\n'));
   }
-  if (slack.length > 0) {
-    failures.push(
-      [
-        `${slack.length} structure ceiling(s) above the current value.`,
-        '',
-        `  Good — lower ${slack.length === 1 ? 'it' : 'them'} in ${STRUCTURE_BASELINE} so the freed room cannot be`,
-        '  spent again: `node scripts/check-guardrails.mjs --prune-baselines`.',
-        '  (A renamed offender shows up here and above as new: rename its key instead.)',
-        '',
-        ...slack.map(s => `    ${s.key}  ${s.metric} ceiling ${s.ceiling}, now ${s.value ?? 'gone'}`)
-      ].join('\n')
-    );
-  }
-} else if (requireStructure) {
-  failures.push('Assertion 6 needs the TypeScript parser (`@typescript/typescript6`): run `pnpm install` first.');
 }
 
 /* ------------------------------------------------------------------ *
@@ -1396,9 +1301,6 @@ if (listReferenceReasons) {
     + `no new Less 4.x-as-reason lines (${referenceHits.length} baselined); `
     + `${Object.keys(rulings.current.ledger).length} owner-ruled rows and ${Object.keys(rulings.current.tests).length - 1} ruling tests match ${LOCK}; `
     + `no new parser throw (${rejectionHits.length} baselined); `
-    + (structure.skipped
-      ? 'structure SKIPPED (TypeScript parser not installed; run with --require-structure after `pnpm install`); '
-      : `no structure growth (${structure.files} files and ${structure.functions} functions baselined); `)
     + `no new predicate copy (${predicateHits.length} baselined); `
     + (grammar.skipped
       ? 'grammar scan SKIPPED (TypeScript parser not installed; run with --require-structure after `pnpm install`).'

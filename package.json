@@ -74,7 +74,7 @@
     "rulings:lock": "node scripts/rulings-lock.mjs",
     "check:record-map": "node scripts/check-record-map.mjs",
     "cod": "node scripts/cod.mjs",
-    "verify:capabilities": "node scripts/cod.mjs verify-catalog . capabilities --allow-execution",
+    "verify:capabilities": "node capabilities/jess-function-bindings/check.mjs behavior && node capabilities/jess-function-bindings/check.mjs ownership && node capabilities/jess-function-bindings/check.mjs changes",
     "test:fallback-detector": "node --test scripts/__tests__/parseman-fallback-detector.test.mjs",
     "test:grammar-variant-graph": "node --test scripts/__tests__/grammar-variant-graph.test.mjs",
     "oracle:css:render-differential": "pnpm --filter @jesscss/css-parser... build && node packages/syntax/css/css-parser/test/render-differential.mjs",
