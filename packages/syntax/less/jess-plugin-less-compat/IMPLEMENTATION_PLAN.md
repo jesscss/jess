@@ -682,7 +682,6 @@ const modifiedJessTree = fromLessTree(lessTree);
 ## Future Enhancements
 
 1. Support for Less pre/post processors
-2. Support for Less file managers
-3. Bidirectional function registry conversion
-4. Source map preservation
-5. Performance optimizations
+2. Bidirectional function registry conversion
+3. Source map preservation
+4. Performance optimizations

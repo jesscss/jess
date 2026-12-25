@@ -24,6 +24,12 @@ export type RenderResult = {
   css: string;
   errors: ErrorDiagnostic[];
   warnings: WarningDiagnostic[];
+
+  /**
+   * Each file or URL the render read, those of a failed render included: imports,
+   * data and script modules, `@plugin` scripts, and the files of `data-uri()` and
+   * `image-size()`. Not the entry, a `styles.config`, or what a script itself loads.
+   */
   loadedUrls: string[];
 
   /** v3 source map JSON, present only when source maps are enabled. */

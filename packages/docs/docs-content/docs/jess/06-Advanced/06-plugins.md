@@ -26,9 +26,8 @@ extension API.
 ## The shape of a plugin
 
 A plugin is an object that implements the compiler's plugin interface. The built-in
-plugins extend `AbstractPlugin` from `@jesscss/core` (which supplies sensible
-default `resolve` / `getSource` implementations) and are exported as a small factory
-function. You pass instances to the compiler through the `plugins` option:
+plugins extend `AbstractPlugin` from `@jesscss/core` (which supplies a default
+`resolve`, joining paths) and are exported as a small factory function. You pass instances to the compiler through the `plugins` option:
 
 ```ts
 import { Compiler } from 'jess';
@@ -50,8 +49,8 @@ The fields and methods the compiler looks for:
 | `safeParse(filePath, source, opts)` | Parse a file once, returning a canonical document result plus diagnostics (never throws). |
 | `expandImport(importPath, currentDir)` | Turn an import specifier into candidate paths. |
 | `resolve(path, currentDir, searchPaths)` | Map a specifier to absolute path(s). |
-| `locate(candidates, currentDir)` | Pick the first candidate that exists. |
-| `getSource(absolutePath)` | Read a file's source (defaults to reading from disk). |
+| `locate(candidates, currentDir)` | Answer with the candidate this plugin supplies, or `null`. |
+| `getSource(absolutePath)` | The text of a file this plugin located. |
 
 ## 1. Registering a language / dialect
 
@@ -120,6 +119,17 @@ const compiler = new Compiler({
   }
 });
 ```
+
+**Supplies a file.** The disk is only the fallback. A plugin that supplies files
+itself implements `locate` and `getSource` together: `locate` answers with the path it
+has text for, and `getSource` returns that text. It wins over a file on disk wherever
+it is in the list, and the path needs no file on disk at all. When no plugin parses the
+path's extension, the text is parsed in the language of the document that imports it. A
+path that no plugin's `locate` answers for is looked up on disk and read from there. So a
+plugin with only `locate` names a file that is read from disk, and a `getSource` without a
+`locate` is never called. A plugin that does its
+own lookup can use the same functions: `resolvePaths`, `locateFile` and
+`readSourceFile` from `@jesscss/core`.
 
 Plugins are consulted in order, so a resolution-only plugin can extend how another
 plugin's language finds its imports.

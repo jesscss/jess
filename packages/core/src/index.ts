@@ -51,6 +51,7 @@ export type { EmitJessOptions, JessSpellingGap } from './ast/emit-jess.js';
 
 /** Construct the typed value evaluator used by the canonical AST-v2 execution path. */
 export { buildEvaluator } from './ast/evaluator.js';
+export { knownMath } from './ast/known-math.js';
 export type { ValueEvaluator } from './ast/value-eval.js';
 export type {
   ValueGroup,

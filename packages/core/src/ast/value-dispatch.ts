@@ -115,7 +115,7 @@ export const takesAny = (param: ParamSpec): boolean =>
  * argument is governed by its own parameter, then by the `rest` parameter, or
  * a variadic function's last one.
  */
-export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations'>, modes: EvalModes): readonly ValueGroup[] {
+export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>, modes: EvalModes): readonly ValueGroup[] {
   let out: ValueGroup[] | undefined;
   const tail = fn.variadic === true ? fn.params.at(-1) : fn.params.find(isRest);
   for (let index = 0; index < items.length; index++) {
@@ -123,14 +123,14 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     if (isValueGroupArray(item)) {
       continue;
     }
-    const isCalc = item.type === 'FunctionCall' && item.name === 'calc' && ev.sassCalculations !== true;
-    if (!isCalc && (item.type !== 'List' || item.sep !== '/')) {
+    const isMath = item.type === 'FunctionCall' && item.result === 'numeric' && ev.sassCalculations !== true;
+    if (!isMath && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
     const param = fn.params[index] ?? tail;
     const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
-    if (type !== null && type !== 'any' && type.includes('Dimension') && (isCalc || !type.includes('List'))) {
-      (out ??= [...items])[index] = isCalc ? calcOperand(item, ev) : numberOperand(item, ev, modes);
+    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes('List'))) {
+      (out ??= [...items])[index] = isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
     }
   }
   return out ?? items;

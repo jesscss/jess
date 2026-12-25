@@ -561,17 +561,22 @@ describe('an export inside a larger argument, by what the slot holds at compile 
   });
 });
 
-describe('known gap: an all-known math function written out under `@use`', () => {
+describe('an all-known math function written out under `@use`', () => {
   it.each([
-    '@a: min(.1, .2); .x { v: @less.rgba(#c00, @a); }',
-    '@a: min(1, 2); .x { v: @less.hsv(@a, 50%, 50%); }',
-    '@a: min(1px, 2px); .x { v: @less.tint(#c00, @a); }',
-    '@a: min(1px, 2px); .x { v: @less.ceil(@a); }',
-    '.x { v: @less.rgba(#c00, min(.1, .2)); }',
+    ['@a: min(.1, .2); .x { v: @less.rgba(#c00, @a); }', 'rgb(from #c00 r g b / var(--a, min(0.1, 0.2)))'],
+    ['@a: min(1, 2); .x { v: @less.hsv(@a, 50%, 50%); }', 'hwb(var(--a, min(1, 2)) 25% 50%)'],
+    ['@a: min(1px, 2px); .x { v: @less.tint(#c00, @a); }', 'color-mix(in srgb, white var(--a, min(1px, 2px)), #c00)'],
+    ['@a: min(1px, 2px); .x { v: @less.ceil(@a); }', 'round(up, var(--a, min(1px, 2px)), 1)'],
+    ['@a: 1; .x { v: @less.rgba(#c00, min(.1, .2)); }', 'rgba(204, 0, 0, 0.1)']
+  ])('is a number the compile reads and a value a form takes: %s', async (source, expected) => {
+    await expect(css(`@use "#less"; @expose a; ${source}`)).resolves.toContain(`v: ${expected};`);
+  });
+
+  it.each([
     '.x { v: @less.rgba(#c00, min(1%, 2vw)); }',
     '.x { v: @less.darken(#c00, clamp(1%, 2vw, 3%)); }'
-  ])('is neither a number the compile reads nor a value a form takes: %s', async (source) => {
-    await expect(css(`@use "#less"; @expose a; ${source}`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+  ])('known gap: one only a page can compute is not: %s', async (source) => {
+    await expect(css(`@use "#less"; ${source}`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
   });
 });
 

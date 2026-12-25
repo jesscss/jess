@@ -51,9 +51,18 @@ While the easiest way to use a plugin is using the [`@plugin` at-rule](../featur
 
 ### Preprocessing
 
-In Less 4.x, pre-loading plugins was necessary to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](../tools/plugins). Less 5 does not run pre-processors (or visitors, post-processors, or file managers): such a plugin is refused with an error naming the replacement. See [Plugins](../features/plugins).
+In Less 4.x, pre-loading plugins was necessary to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](../tools/plugins). Less 5 does not run pre-processors (or visitors or post-processors): such a plugin is refused with an error naming the replacement. See [Plugins](../features/plugins).
 
 Less 4.x _pre-evaluation_ plugins (visitors that run after the Less source is parsed, but before it is evaluated) are refused in the same way.
+
+### File managers
+
+A plugin can load imports itself, with `pluginManager.addFileManager()`: an alias, a pattern such as `@import "widgets/*.less"` ([less-plugin-glob](https://www.npmjs.com/package/less-plugin-glob)), or a prefix such as `npm://` ([less-plugin-npm-import](https://github.com/less/less-plugin-npm-import)). Pass it in the `plugins` option. For each import, Less asks the file manager added last that supports the name as you wrote it. When that one does not find the file, Less looks on disk and in packages. File managers are not asked about web addresses.
+
+Two limits:
+
+- A file manager's `loadFile` can return a promise or a result. `loadFileSync` and `supportsSync` are never called.
+- A stylesheet that uses `@plugin` runs in the script sandbox. A plugin that uses anything from outside its `install` function cannot go there, so such a stylesheet fails to compile with it. Vite's and `less-loader`'s own plugins are of this kind. Pass the plugin that `@plugin` names in the `plugins` option instead.
 
 ## Node.js
 

@@ -3,7 +3,7 @@ import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.
 export type { ImportOptions } from './import-options.js';
 import type { Context, ContextOptions, ResolvedOptions, SourceOptions, SourceSettings } from './context.js';
 import { join, isAbsolute, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { type ErrorDiagnostic, type WarningDiagnostic } from './jess-error.js';
 import type { ApplySelectorKind, ExtendSelectorKind } from './types/config.js';
@@ -245,13 +245,16 @@ export interface PluginInterface {
   canResolveImport?(specifier: string, currentDir: string, searchPaths: string[], mustLoad: boolean): boolean | Promise<boolean>;
 
   /**
-   * Pick the first one that exists. Return null to let another plugin handle the path.
+   * Pick the first one that exists. Return null to let another plugin handle the
+   * path. A path no plugin answers for is looked up on disk ({@link locateFile}),
+   * so a plugin implements this only for files it finds some other way.
    */
   locate?(pathCandidates: string[], currentDir: string): null | string | Promise<string | null>;
 
   /**
-   * Get the source code for the file. Context asks the plugin whose `locate`
-   * returned the path, falling back to the first plugin with this capability.
+   * Get the source code for the file. Context asks only the plugin whose
+   * `locate` returned the path; without one, the file is read from disk
+   * ({@link readSourceFile}).
    */
   getSource?(absoluteFilePath: string): Promise<string>;
 
@@ -317,7 +320,7 @@ export interface PluginInterface {
    */
   readonly sandboxesScripts?: boolean;
 
-  /** Optional lifecycle hooks used by lazy plugin loading. */
+  /** Called at the start of a compile, before its entry is parsed. */
   prewarm?(): void | Promise<void>;
   dispose?(): void | Promise<void>;
 
@@ -362,50 +365,50 @@ export interface PluginInterface {
   postProcessCss?(css: string, context: Context): string;
 }
 
-const { isArray } = Array;
+/**
+ * Each path made absolute from the importing folder, then from each search path.
+ * A URL is not a path, so it passes through for the plugin that claims it.
+ */
+export function resolvePaths(filePath: string | readonly string[], currentDir: string, searchPaths: readonly string[]): string[] {
+  const paths = typeof filePath === 'string' ? [filePath] : filePath;
+  return [...new Set([currentDir, ...searchPaths].flatMap((base) => {
+    const baseDir = isAbsolute(base) ? base : join(currentDir, base);
+    return paths.map(path => EXTERNAL_IMPORT_SPECIFIER.test(path) ? path : resolve(baseDir, path));
+  }))];
+}
+
+/** The first candidate that is a file on disk, not a folder. A URL is not a file, so it is left to the plugin that claims it. */
+export function locateFile(pathCandidates: readonly string[], currentDir: string): string | null {
+  for (const candidate of pathCandidates) {
+    if (EXTERNAL_IMPORT_SPECIFIER.test(candidate)) {
+      continue;
+    }
+    const absolutePath = isAbsolute(candidate) ? candidate : join(currentDir, candidate);
+    try {
+      if (fs.statSync(absolutePath, { throwIfNoEntry: false })?.isDirectory() === false) {
+        return absolutePath;
+      }
+    } catch (error) {
+      /* A path no file can have (too long, a NUL) is only missing; a host that refuses the read says so. */
+      if (fs.existsSync(absolutePath)) {
+        throw error;
+      }
+    }
+  }
+  return null;
+}
+
+/** A file's text from disk. `TextDecoder` drops a UTF-8 byte order mark, which is no part of the stylesheet. */
+export async function readSourceFile(absoluteFilePath: string): Promise<string> {
+  return new TextDecoder().decode(await readFile(absoluteFilePath));
+}
 
 export abstract class AbstractPlugin implements PluginInterface {
   abstract name: string;
 
-  /**
-   * Does a basic path resolution. Node resolution is in other plugins. A URL is
-   * not a path, so it passes through for the plugin that claims it.
-   */
+  /** Path joining only ({@link resolvePaths}). Node resolution is in other plugins. */
   resolve(filePath: string | string[], currentDir: string, searchPaths: string[]) {
-    const bases = [currentDir, ...searchPaths];
-    const out: string[] = [];
-    const seen = new Set<string>();
-    filePath = isArray(filePath) ? filePath : [filePath];
-    for (const base of bases) {
-      const baseDir = isAbsolute(base) ? base : join(currentDir, base);
-      for (const path of filePath) {
-        const abs = EXTERNAL_IMPORT_SPECIFIER.test(path) ? path : resolve(baseDir, path);
-        if (abs && !seen.has(abs)) {
-          seen.add(abs);
-          out.push(abs);
-        }
-      }
-    }
-    return out;
-  }
-
-  /** Default source getter. `TextDecoder` drops a UTF-8 byte order mark, which is no part of the stylesheet. */
-  async getSource(absoluteFilePath: string): Promise<string> {
-    return new TextDecoder().decode(await readFile(absoluteFilePath));
-  }
-
-  /** Gets the first match from the filesystem that exists. A URL is not a file, so it is left to the plugin that claims it. */
-  locate(pathCandidates: string[], currentDir: string): null | string {
-    for (const candidate of pathCandidates) {
-      if (EXTERNAL_IMPORT_SPECIFIER.test(candidate)) {
-        continue;
-      }
-      const absolutePath = isAbsolute(candidate) ? candidate : join(currentDir, candidate);
-      if (existsSync(absolutePath)) {
-        return absolutePath;
-      }
-    }
-    return null;
+    return resolvePaths(filePath, currentDir, searchPaths);
   }
 
   /** Implement using the JS plugin w/ Deno */

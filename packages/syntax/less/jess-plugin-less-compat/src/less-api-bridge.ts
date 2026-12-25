@@ -9,6 +9,7 @@ import {
   type ValueGroup
 } from '@jesscss/core';
 import { callLessFunction, lessLogger } from './call-context.js';
+import { LessFileManager, type NativeLessFileManager } from './less-file-manager.js';
 import { lessPluginRefusal, lessTreeApi, type LessTreeApi } from './less-tree.js';
 import { checkedResult, fromConvertedValue, fromNativeLessResult } from './values.js';
 
@@ -34,16 +35,19 @@ export type NativeLessPlugin = {
 
 /**
  * The Less 4 `PluginManager` (`less/lib/less/plugin-manager.js`). Installing
- * plugins works as in 4.x. v5 runs no visitors, pre/post-processors or file
- * managers, so every member that adds, lists or exposes them is refused with a
- * `plugin/unsupported-feature` diagnostic naming the native replacement, and
- * the plugin cannot install half-working. The refused fields are
+ * plugins and adding file managers work as in 4.x. v5 runs no visitors or
+ * pre/post-processors, so every member that adds, lists or exposes them is
+ * refused with a `plugin/unsupported-feature` diagnostic naming the native
+ * replacement, and the plugin cannot install half-working. The refused fields are
  * non-enumerable getters, so spreading or serializing the manager skips them.
  */
 export interface NativeLessPluginManager {
   readonly less: NativeLessApi;
   readonly installedPlugins: NativeLessPlugin[];
   readonly pluginCache: Record<string, NativeLessPlugin>;
+  readonly fileManagers: NativeLessFileManager[];
+  addFileManager(fileManager: NativeLessFileManager): void;
+  getFileManagers(): NativeLessFileManager[];
   addPlugins(plugins?: ArrayLike<NativeLessPlugin>): void;
   addPlugin(plugin: NativeLessPlugin, filename?: string, functionRegistry?: NativeLessFunctionRegistry): void;
   get(filename: string): NativeLessPlugin | undefined;
@@ -58,9 +62,6 @@ export interface NativeLessPluginManager {
   addPostProcessor(processor: unknown, priority?: number): never;
   getPostProcessors(): never;
   readonly postProcessors?: never;
-  addFileManager(fileManager: unknown): never;
-  getFileManagers(): never;
-  readonly fileManagers?: never;
   readonly Loader?: never;
 }
 
@@ -86,6 +87,7 @@ export interface NativeLessFunctionRegistry {
 
 export type NativeLessApi = LessTreeApi & {
   readonly logger: typeof lessLogger;
+  readonly FileManager: typeof LessFileManager;
   functions: { functionRegistry: NativeLessFunctionRegistry };
 };
 
@@ -117,6 +119,9 @@ export class LessApiBridge {
   readonly less: NativeLessApi;
   readonly registry: NativeLessFunctionRegistry;
   readonly globalFns: readonly Fn[];
+
+  /** The file managers the plugins added, the last added last. */
+  readonly fileManagers: NativeLessFileManager[] = [];
   #fns: Fn[] = [];
   #nativeFns = new WeakMap<Fn, NativeCall>();
   #contextualFns = new WeakMap<Fn, ContextualPluginFunction>();
@@ -137,7 +142,9 @@ export class LessApiBridge {
       },
       get: name => this.#registered.get(name.toLowerCase())
     };
-    this.less = { ...lessTreeApi(), logger: lessLogger, functions: { functionRegistry: this.registry } };
+    this.less = { ...lessTreeApi(), logger: lessLogger, FileManager: LessFileManager, functions: { functionRegistry: this.registry } };
+    const { fileManagers } = this;
+    let previous = {};
     const installedPlugins: NativeLessPlugin[] = [];
     const pluginCache: Record<string, NativeLessPlugin> = {};
     plugins.forEach((plugin, index) => {
@@ -146,7 +153,8 @@ export class LessApiBridge {
        * refusal names the plugin that reached for the hook, even when a function
        * it registered reads `less.visitors` long after install. A plugin it adds
        * through `addPlugin()` shares them: the configured plugin is the one to
-       * remove.
+       * remove. What an earlier plugin set on its manager is copied to the next, as
+       * 4.x has one manager: `less-loader` shares its `webpackLoaderContext` so.
        */
       const label = pluginLabel(plugin, index);
       const refuse = (feature: string): never => {
@@ -157,13 +165,19 @@ export class LessApiBridge {
 
       /* 4.x plugins reach these before the hook call (`new less.visitors.Visitor(this)`). */
       const less = Object.defineProperties(
-        { ...lessTreeApi(refuse), logger: lessLogger, functions: this.less.functions },
-        refusedGetters('less', ['visitors', 'FileManager', 'environment'])
+        { ...lessTreeApi(refuse), logger: lessLogger, FileManager: LessFileManager, functions: this.less.functions },
+        refusedGetters('less', ['visitors', 'environment'])
       );
       const manager: NativeLessPluginManager = {
+        ...previous,
         less,
         installedPlugins,
         pluginCache,
+        fileManagers,
+        addFileManager: (fileManager) => {
+          fileManagers.push(fileManager);
+        },
+        getFileManagers: () => fileManagers,
         addPlugins: (more) => {
           for (const added of Array.from(more ?? [])) {
             manager.addPlugin(added);
@@ -183,11 +197,10 @@ export class LessApiBridge {
         addPreProcessor: () => refuse('pluginManager.addPreProcessor()'),
         getPreProcessors: () => refuse('pluginManager.getPreProcessors()'),
         addPostProcessor: () => refuse('pluginManager.addPostProcessor()'),
-        getPostProcessors: () => refuse('pluginManager.getPostProcessors()'),
-        addFileManager: () => refuse('pluginManager.addFileManager()'),
-        getFileManagers: () => refuse('pluginManager.getFileManagers()')
+        getPostProcessors: () => refuse('pluginManager.getPostProcessors()')
       };
-      Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'postProcessors', 'fileManagers', 'Loader']));
+      previous = manager;
+      Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'postProcessors', 'Loader']));
       this.#installing = { label, manager };
       try {
         manager.addPlugin(plugin);

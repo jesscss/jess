@@ -618,9 +618,8 @@ compile of the same values.
   minified, 6.7 KB gzip, from 426 KB and 138 KB. `@jesscss/fns/sass` still runs
   its forms on the evaluator. The size goals are in
   `docs/perf/BENCHMARKS.md` §10.
-- ponytail: imports of a stylesheet are not watched (`loadedUrls` is empty);
-  only the stylesheet itself is. Watch the render's loaded files when the
-  compiler reports them.
+- ponytail: imports of a stylesheet are not watched; only the stylesheet itself
+  is. The compiler reports a render's loaded files (`loadedUrls`): watch those.
 
 ## Orchestrator rulings for slices 3–5 (2026-11-01, owner delegated: *"You do not have to wait for my permission for slices. Get all slices done"*)
 

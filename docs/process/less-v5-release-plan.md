@@ -179,7 +179,7 @@ reasoning; the last column is the disposition under A12.
 
 | Fixture | Feature | Why deferred | Disposition |
 | --- | --- | --- | --- |
-| `filemanagerPlugin/filemanager` | custom Less file-manager plugin API | needs an explicit resolver/importer bridge and security model | non-goal; diagnostic names `@jesscss/plugin-node-modules` |
+| `filemanagerPlugin/filemanager` | custom Less file-manager plugin API | pass the plugin to `lessPlugin({ plugins })`; the disk is the fallback | supported there (`docs/design/PLUGIN-IMPORTS.md`); refused in `@plugin` scripts |
 | `preProcessorPlugin/preProcessor` | Less preprocessor plugin hook | rewrites source before parsing; needs a reviewed pre-parse extension boundary | non-goal; optional zero-cost string shim only |
 | `postProcessorPlugin/postProcessor` | Less postprocessor plugin hook | rewrites emitted CSS after render; needs a reviewed output-extension boundary | non-goal; optional zero-cost string shim only; minify via `output.compress` |
 | `visitorPlugin/visitor` | Less visitor plugin API | legacy tree visitor ABI does not map directly to the canonical Jess tree/projection model | non-goal; never |

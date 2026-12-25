@@ -215,10 +215,11 @@ A Less.js plugin should export an object that has one or more of these propertie
 
 }
 ```
-The PluginManager passed to `install()` still installs plugins: `addPlugin()`, `addPlugins()`, `get()`, `installedPlugins` and `pluginCache` work as in Less 4.x. Each `@plugin` script runs in its own sandbox, so there they cover the plugins that script installed, and adding a plugin from inside one of its function bodies is refused, because the functions it registers could never be called. Its methods for visitors, pre-processors, post-processors, and file managers do not, because Less 5 runs none of them: a plugin that adds or lists them (`addVisitor`/`getVisitors`/`visitor`, `addPreProcessor`/`getPreProcessors`, `addPostProcessor`/`getPostProcessors`, `addFileManager`/`getFileManagers`), reads the manager's `visitors`, `iterator`, `preProcessors`, `postProcessors`, `fileManagers` or `Loader`, or reads `less.visitors`, `less.FileManager`, or `less.environment`, is refused with an error that names the replacement:
+The PluginManager passed to `install()` still installs plugins: `addPlugin()`, `addPlugins()`, `get()`, `installedPlugins` and `pluginCache` work as in Less 4.x. Each `@plugin` script runs in its own sandbox, so there they cover the plugins that script installed, and adding a plugin from inside one of its function bodies is refused, because the functions it registers could never be called. `addFileManager()` works in a plugin you pass in the [`plugins` option](../usage/plugins#file-managers), and is refused in a `@plugin` script, as is `less.FileManager`: the script runs in a sandbox, apart from the code that loads imports.
+
+Its methods for visitors, pre-processors and post-processors do not work, because Less 5 runs none of them: a plugin that adds or lists them (`addVisitor`/`getVisitors`/`visitor`, `addPreProcessor`/`getPreProcessors`, `addPostProcessor`/`getPostProcessors`), reads the manager's `visitors`, `iterator`, `preProcessors`, `postProcessors` or `Loader`, or reads `less.visitors` or `less.environment`, is refused with an error that names the replacement:
 
  - minification (e.g. [less-plugin-clean-css](https://github.com/less/less-plugin-clean-css)): use the `compress` option instead;
- - npm import resolution (e.g. [less-plugin-npm-import](https://github.com/less/less-plugin-npm-import)): use `@jesscss/plugin-node-modules`;
  - other post-processors (e.g. autoprefixer): run them on the compiled CSS;
  - visitors (e.g. [less-plugin-inline-urls](https://github.com/less/less-plugin-inline-urls)): there is no visitor API; port the transform to a function plugin or a step on the compiled CSS.
 

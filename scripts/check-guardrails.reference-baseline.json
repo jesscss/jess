@@ -142,7 +142,6 @@
     "A unitless `+`/`-` operand adopts the other operand's unit in every mode and every dialect (`4 + 3px` → `7px`, `1.5 - 1rem` → `0.5rem`), as Less 4.x `strictUnits` and Sass do: `strict` rejects only two different real units (owner 2026-10-06, ledger V27)."
   ],
   "packages/core/src/context.ts": [
-    "A URL with none is fetched as written, as Less 4.x does, and parsed in the importing document's language.",
     "A path that locates to a URL is never read: as in Less 4.x, these functions read local files only, so it is missing and `data-uri()` keeps its `url()` fallback."
   ],
   "packages/docs/docs-content/docs/less/advanced/compressed-output.md": [

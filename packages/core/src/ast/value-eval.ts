@@ -954,6 +954,9 @@ export interface ValueEvaluator {
   /** The CSS math functions a built-in's form computes on known inputs (`css-math.ts`); no document's evaluator has them. */
   readonly cssMath?: (name: string, args: readonly ValueGroup[]) => Dimension | null;
 
+  /** The value of an authored CSS math function a built-in reads as a number (`known-math.ts`), its arguments read by `known`. */
+  readonly knownMath?: (call: FunctionCall, known: (argument: ValueGroup) => Dimension | undefined) => Dimension | undefined;
+
   /** Named-function call on a materialized arg list. Sync unless a genuinely
    * async built-in forces a thenable (scoped to the forcing leaf). `scope`, when
    * supplied non-null, is consulted FIRST (scoped `@plugin`/`@use` fns shadow

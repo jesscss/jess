@@ -70,11 +70,23 @@ export const CSS_MATH_FUNCTIONS = [
  */
 export const CSS_MATH_FUNCTION_OPENERS: readonly string[] = CSS_MATH_FUNCTIONS.map(name => `${name}(`);
 
-const MATH_FUNCTION_SET: ReadonlySet<string> = new Set<string>(CSS_MATH_FUNCTIONS);
+/**
+ * `calc()` as browsers shipped it before it lost its prefix: the same function,
+ * so the evaluator reads it as `calc()`. Not in the table above, whose names the
+ * grammars dispatch on.
+ */
+const PREFIXED_CALC: ReadonlySet<string> = new Set(['-webkit-calc', '-moz-calc']);
+
+const MATH_FUNCTION_SET: ReadonlySet<string> = new Set<string>([...CSS_MATH_FUNCTIONS, ...PREFIXED_CALC]);
+
+/** Is `name` a prefixed `calc()`? Case-insensitive, its first byte read first. */
+export function isPrefixedCalc(name: string): boolean {
+  return name.charCodeAt(0) === 45 /* - */ && PREFIXED_CALC.has(name.toLowerCase());
+}
 
 /**
- * Is `name` a css-values-4 §10 math function? Case-insensitive, per CSS
- * function-name matching.
+ * Is `name` a css-values-4 §10 math function, or a prefixed `calc()`?
+ * Case-insensitive, per CSS function-name matching.
  */
 export function isMathFunctionName(name: string): boolean {
   return MATH_FUNCTION_SET.has(name.toLowerCase());
