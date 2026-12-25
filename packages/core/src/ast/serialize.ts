@@ -166,7 +166,7 @@ import type {
 } from './nodes.js';
 
 // [atrule] block + statement at-rule node types
-import { isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
+import { isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
 
 // typed synchronous value evaluator seam + boundary-clean value domain.
 import {
@@ -221,7 +221,8 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
-import { cssImportKey, sameModuleConfig } from './import-identity.js';
+import { sameModuleConfig } from './import-identity.js';
+import { CssImportOrder, cssImportTarget, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -293,6 +294,7 @@ import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, document
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
+import type { CssImport } from '../import-targets.js';
 import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
 import { rerouteForPlacedPlugins } from '../plugin-reroute.js';
@@ -11187,7 +11189,7 @@ interface Emit extends Lane {
    * writes each import into its chunk where it reaches it, so its condition
    * reads the variables declared before it.
    */
-  hoistedCssImports: Map<AtRuleStatement, number[]> | null;
+  hoistedCssImports: Map<CssImport, number[]> | null;
 
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
@@ -13732,18 +13734,10 @@ type ImportPlannerInput = {
 
   /**
    * `undefined` means this planner invocation did not own CSS-import placement;
-   * `null` means it did and found no terminal. A non-null chain is already in
-   * final document order and carries the source scope needed by URL transforms.
+   * its order is final document order.
    */
-  cssImports: CssImportPlan | null | undefined;
+  cssImports: CssImportOrder | undefined;
 };
-
-interface CssImportPlan {
-  head: number;
-  tail: number;
-  nodes: Array<AtRuleStatement | null> | null;
-  next: number[] | null;
-}
 
 const IMPORT_PLAN_PREPARE = 0;
 const IMPORT_PLAN_RENDER_EXPLICIT = 1;
@@ -13751,21 +13745,6 @@ const IMPORT_PLAN_RENDER_CONTEXT = 2;
 type ImportPlanMode = typeof IMPORT_PLAN_PREPARE
   | typeof IMPORT_PLAN_RENDER_EXPLICIT
   | typeof IMPORT_PLAN_RENDER_CONTEXT;
-
-function appendCssImportPlan(plan: CssImportPlan, node: AtRuleStatement | null): number {
-  const nodes = plan.nodes ??= [];
-  const next = plan.next ??= [];
-  const index = nodes.length;
-  nodes.push(node);
-  next.push(-1);
-  if (plan.tail === -1) {
-    plan.head = index;
-  } else {
-    next[plan.tail] = index;
-  }
-  plan.tail = index;
-  return index;
-}
 
 function planImportedFacts(
   root: Stylesheet,
@@ -13875,14 +13854,8 @@ function planImportedFacts(
     }
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
-  const cssImports: CssImportPlan | null = collectCssImports
-    ? {
-        head: -1,
-        tail: -1,
-        nodes: null,
-        next: null
-      }
-    : null;
+
+  const order = new CssImportOrder();
   const visit = async (
     statements: readonly Statement[],
     scope: Frame,
@@ -13938,9 +13911,8 @@ function planImportedFacts(
   ): Promise<void> => {
     const deferred: StyleImport[] = [];
     const deferredSites: number[] = [];
-    let deferredAnchors: number[] | null = null;
-    let firstCssImportKey: string | null = null;
-    let furtherCssImportKeys: Set<string> | null = null;
+    const deferredPlaces: CssImport[][] = [];
+    const cssImportKeys: string[] = [];
     const visitImport = async (st: StyleImport, importCssPlan: CssImportPlan | null, at: number): Promise<void> => {
       /* A `@compose` is written at the top level of a stylesheet ({@link composeNotTopLevel}). */
       if (st.mode === 'compose' && importScope !== '' && typeof importScope === 'string') {
@@ -13959,6 +13931,9 @@ function planImportedFacts(
       const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
       if (prepared === undefined) {
         e.plannedImportDocuments?.set(st, { request, loaded });
+      }
+      if (loaded === undefined) {
+        order.take(st, importCssPlan);
       }
       if (loaded === undefined || 'inline' in loaded || loaded.document === null) {
         return;
@@ -14029,10 +14004,7 @@ function planImportedFacts(
         ? site
         : site === null ? publishRank : [...publishRank, ...site];
       if (!isCompose) {
-        const published = publishImportedDocumentFacts(loaded.document.rules, scope, e, false, site);
-        if (isThenable(published)) {
-          await published;
-        }
+        await publishImportedDocumentFacts(loaded.document.rules, scope, e, false, site);
 
         /*
          * The document's facts are claimed render-wide, so a document reached
@@ -14042,10 +14014,7 @@ function planImportedFacts(
         const intoDocument = publishFrame === prepublishFrame;
         if (publishFrame !== null
           && (intoDocument ? claimPrepublishedImportFact(e, st) : claimModulePrepublishedImport(e, publishFrame, st))) {
-          const prepublished = publishImportedDocumentFacts(loaded.document.rules, publishFrame, e, intoDocument, publishSite);
-          if (isThenable(prepublished)) {
-            await prepublished;
-          }
+          await publishImportedDocumentFacts(loaded.document.rules, publishFrame, e, intoDocument, publishSite);
         }
       }
       const childFrame = makeFrame(isCompose ? null : scope, loaded.document.rules, collectMixins(loaded.document.rules), collectDeclIndex(loaded.document.rules), null);
@@ -14144,27 +14113,12 @@ function planImportedFacts(
     };
     for (let at = 0; at < statements.length; at++) {
       const st = statements[at]!;
+      if (cssPlan !== null) {
+        order.read(st, cssPlan, cssImportKeys);
+      }
       if (st.type === 'VariableDeclaration' || (st.type === 'VariableExpose' && atRules.length === 0 && publishFrame !== null && !hidden)) {
         /* [A20] A top-level sheet's `@expose` binds where its facts publish, before any output reads it; a `(reference)` sheet's does nothing. */
         activateVariableDeclaration(st, st.type === 'VariableDeclaration' ? scope : publishFrame ?? scope, e, statements);
-      } else if (st.type === 'AtRuleStatement' && cssPlan !== null) {
-        const target = cssImportTarget(st);
-        if (target !== null) {
-          const key = cssImportKey(st, target);
-          let duplicate = false;
-          if (key !== null) {
-            duplicate = key === firstCssImportKey || furtherCssImportKeys?.has(key) === true;
-            if (firstCssImportKey === null) {
-              firstCssImportKey = key;
-            } else if (!duplicate) {
-              (furtherCssImportKeys ??= new Set()).add(key);
-            }
-          }
-          (e.hoistedCssImports ??= new Map()).set(st, e.hoistedCssImports.get(st) ?? []);
-          if (!duplicate) {
-            appendCssImportPlan(cssPlan, st);
-          }
-        }
       } else if (st.type === 'StyleImport') {
         try {
           await visitImport(st, cssPlan, at).then(() => e.composeActivations?.get(st)?.publishStar());
@@ -14174,10 +14128,8 @@ function planImportedFacts(
           }
           deferred.push(st);
           deferredSites.push(at);
-          if (cssPlan !== null) {
-            const anchor = appendCssImportPlan(cssPlan, null);
-            (deferredAnchors ??= []).push(anchor);
-          }
+          deferredPlaces.push([]);
+          cssPlan?.push(deferredPlaces[deferredPlaces.length - 1]!);
         }
       } else if (st.type === 'ModuleImport' && e.s.context) {
         const { module } = await e.s.context.getModule(st.path.value).catch(moduleLoadFailed(st, e));
@@ -14193,27 +14145,21 @@ function planImportedFacts(
         const context = typeof importScope === 'string' && bodyHasPlannedImport(st.rules)
           ? importScope + '\n' + st.name + ' ' + await atRulePreludeBytes(st, scope, e)
           : st;
+        const wrapped = wrappedImport(st);
         await visit(st.rules, scope, null, withinDocument, multipleImportDepth, plansExtend ? [...atRules, st] : atRules,
-          ...wrappedImport(st) === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
+          ...wrapped === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
           boundary, hidden, placement, context);
+        if (wrapped !== null && cssPlan !== null) {
+          order.takeWrapped(wrapped, cssPlan, e.plannedImportDocuments?.get(wrapped));
+        }
       }
     }
     for (let index = 0; index < deferred.length; index++) {
       const pending = deferred[index]!;
-      const anchor = deferredAnchors?.[index] ?? -1;
-      const previousTail = cssImports?.tail ?? -1;
+      const plan: CssImportPlan | null = cssPlan && [];
       try {
-        await visitImport(pending, anchor === -1 ? null : cssImports, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
-        if (anchor !== -1 && cssImports !== null && cssImports.tail !== previousTail && previousTail !== anchor) {
-          const next = cssImports!.next!;
-          const after = next[anchor]!;
-          const insertedHead = next[previousTail]!;
-          const insertedTail = cssImports.tail;
-          next[previousTail] = -1;
-          next[anchor] = insertedHead;
-          next[insertedTail] = after;
-          cssImports.tail = previousTail;
-        }
+        await visitImport(pending, plan, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
+        deferredPlaces[index]!.push(...plan?.flat() ?? []);
       } catch (error) {
         if (error instanceof ImportPathNotReady) {
           if (deferUnreadyImports) {
@@ -14257,19 +14203,11 @@ function planImportedFacts(
       }
     }
   };
-  return visit(root.rules, frame, cssImports, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
+  return visit(root.rules, frame, collectCssImports ? order.plan : null, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
     if (plansExtend && !graphHasExtend && probesPlacedImports) {
       await probePlacedImports();
     }
-    let plannedCssImports: CssImportPlan | null | undefined;
-    if (cssImports === null) {
-      plannedCssImports = undefined;
-    } else if (e.hoistedCssImports === null) {
-      plannedCssImports = null;
-    } else {
-      plannedCssImports = cssImports;
-    }
-    return { root, overlay, imports: overlay, extendClass, cssImports: plannedCssImports };
+    return { root, overlay, imports: overlay, extendClass, cssImports: collectCssImports ? order : undefined };
   });
 }
 
@@ -20154,11 +20092,6 @@ const SYNC_LEAF_FLUSH = 'nested at-rule buffered into a synchronous declaration 
 /* ------------------------------------------------------------ [atrule] emit */
 
 /** A statement at-rule: `@name prelude;` with prelude bytes kept literal. */
-/** [charset] `@charset` is a document-prelude construct, not an inline at-rule. */
-function isCharset(node: AtRuleStatement): boolean {
-  return node.name.toLowerCase() === '@charset';
-}
-
 /**
  * [charset] The output's one `@charset`: its written bytes, and the chunk at the top of
  * the output that holds them.
@@ -20233,50 +20166,22 @@ function hoistCharsets(rules: readonly Statement[], frame: Frame, e: Emit, file:
  * own, a duplicate reserving none ({@link Emit.hoistedCssImports}). The render
  * walk writes each where it reaches it ({@link writeHoistedCssImport}).
  */
-function reserveHoistedCssImports(rules: Statement[], plan: CssImportPlan | null | undefined, e: Emit): void {
-  if (plan !== undefined) {
-    if (plan === null) {
-      return;
-    }
-    const nodes = plan.nodes!;
-    const links = plan.next!;
-    for (let index = plan.head; index !== -1; index = links[index]!) {
-      const node = nodes[index]!;
-      if (node !== null) {
-        e.hoistedCssImports!.get(node)!.push(e.chunks.length);
-        put(e, '');
-      }
-    }
+function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | null | undefined, e: Emit): void {
+  if (planned === null || e.s.context?.options.processImports === false) {
     return;
   }
-  if (e.s.context?.options.processImports === false) {
-    return;
+  const order = planned ?? new CssImportOrder();
+  if (planned === undefined) {
+    const keys: string[] = [];
+    for (const child of rules) {
+      order.read(child, order.plan, keys);
+    }
   }
-  const seen = new Set<string>();
-  let hoisted: Map<AtRuleStatement, number[]> | null = null;
-  for (const child of rules) {
-    if (child.type !== 'AtRuleStatement') {
-      continue;
-    }
-    const target = cssImportTarget(child);
-    if (target === null) {
-      continue;
-    }
-    const key = cssImportKey(child, target);
-
-    /* The same node can stand twice in a built tree: it keeps the chunks it has. */
-    const slots = (hoisted ??= new Map()).get(child) ?? [];
-    hoisted.set(child, slots);
-    if (key !== null) {
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-    }
-    slots.push(e.chunks.length);
+  for (const node of order.plan.flat()) {
+    order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
-  e.hoistedCssImports = hoisted;
+  e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
 
 /**
@@ -20287,9 +20192,10 @@ function reserveHoistedCssImports(rules: Statement[], plan: CssImportPlan | null
  * condition reads what is declared before it (`$bp: 600px; @import "a.css"
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
- * hoisted one, and is written where it stands, as before.
+ * hoisted one, and is written where it stands, as before. `query` is what a
+ * {@link mediaImportStayingCss} import carries.
  */
-function writeHoistedCssImport(node: AtRuleStatement, root: boolean, frame: Frame, e: Emit): boolean {
+function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
   const slots = e.hoistedCssImports?.get(node);
   if (slots === undefined || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
     return false;
@@ -20297,12 +20203,16 @@ function writeHoistedCssImport(node: AtRuleStatement, root: boolean, frame: Fram
   const slot = slots.shift();
 
   /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot) ?? slot === undefined) {
+  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
     return true;
   }
   const from = e.chunks.length;
   const marked = e.positions?.length ?? 0;
-  emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node)!, e.s));
+  if (node.type === 'StyleImport') {
+    emitCssImportAtRule(node, frame, e, query);
+  } else {
+    emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node), e.s));
+  }
   e.chunks[slot] = e.chunks.splice(from).join('');
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
     e.positions![index]!.start = slot;
@@ -20391,28 +20301,6 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
   if (!e.hoistMode && staysNested(node.name)) {
     noteLeaf(e, start, DECLARATION);
   }
-}
-
-/**
- * A CSS import target is parser-classified syntax, not an opaque prelude.
- * Return the typed direct quote or `url(...)` without inspecting target bytes;
- * their distinct transformation policies remain owned by typed evaluation.
- */
-function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
-  if ((node.name !== '@import'
-    && (node.name.length !== 7
-      || node.name.charCodeAt(0) !== 64
-      || (node.name.charCodeAt(1) | 32) !== 105
-      || (node.name.charCodeAt(2) | 32) !== 109
-      || (node.name.charCodeAt(3) | 32) !== 112
-      || (node.name.charCodeAt(4) | 32) !== 111
-      || (node.name.charCodeAt(5) | 32) !== 114
-      || (node.name.charCodeAt(6) | 32) !== 116))
-    || node.prelude === null) {
-    return null;
-  }
-  const target = node.prelude.type === 'Sequence' ? node.prelude.parts[0] : node.prelude;
-  return target !== undefined && (isStaticQuoted(target) || target.type === 'Url') ? target : null;
 }
 
 /**
@@ -21208,7 +21096,7 @@ function expandStyleImport(
           });
         });
       }
-      if (e.referenceImportDepth === 0) {
+      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(node, !inRule && e.depth === 0, frame, e)) {
         return emitCssImportAtRule(node, frame, e);
       }
     });
@@ -22150,7 +22038,7 @@ function expandAtRuleBlock(
    */
   return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(mediaImportStayingCss(node, frame, e), (cssImport) => {
     if (cssImport !== null) {
-      if (e.referenceImportDepth === 0) {
+      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, prelude)) {
         emitCssImportAtRule(cssImport, frame, e, prelude);
       }
       return;

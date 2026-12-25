@@ -51,7 +51,7 @@ Wrong CSS with no error comes first.
 - [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
 - [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
 - [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
-- [ ] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`
+- [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
 - [ ] **R** `@d()` with no `;` is written into the CSS
 - [ ] `&()`, `&(-1)` and root placement `&(<)` are parse errors; the owner chose `&(<)`
 
@@ -64,7 +64,7 @@ Wrong CSS with no error comes first.
 - [x] **R** `@import url(@u)` (jesscss/jess#755)
 - [x] **R** `@import (inline, optional)` of a missing file
 - [ ] **R** Other extensions read as Less; `@compose "x.css"`
-- [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
+- [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
 - [ ] **R** `"@{t.gap}"` in a string prints as written

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'path';
-import { type Context, type ImportTargets, emitJess, NoJessSpelling } from '@jesscss/core';
-import type { AtRuleStatement, StyleImport, Stylesheet } from '@jesscss/core/ast';
+import { type Context, type CssImport, type ImportTargets, emitJess, NoJessSpelling } from '@jesscss/core';
+import type { StyleImport, Stylesheet } from '@jesscss/core/ast';
 import { type ConvertedFile, jessPathOf } from './sandbox-route.js';
 
 /**
@@ -158,13 +158,16 @@ function importPathFrom(
  * Where the render wrote each root CSS `@import` (`EmitJessOptions.preludeImport`).
  * The output prelude takes those of the entry and of every file it imports, in
  * import order (ledger N9); a `.jess` CSS `@import` is written where it stands,
- * so the entry's can lead its `.jess`, and an imported file's is a gap.
+ * so where one moved, the entry's lead its `.jess`, and an imported file's is a gap.
  */
-function preludeImportOf(loads: ImportTargets, isEntry: boolean): (node: AtRuleStatement) => 'first' | 'dropped' | null {
+function preludeImportOf(loads: ImportTargets, isEntry: boolean): (node: CssImport) => 'first' | 'dropped' | null {
   return (node) => {
     const written = loads.hoisted.get(node);
+    if (written === true && !loads.moved) {
+      return null;
+    }
     if (written !== undefined && !isEntry) {
-      throw new NoJessSpelling('AtRuleStatement', 'a CSS `@import` the render moved from an imported file into the output prelude: a `.jess` CSS `@import` is written where its file is imported');
+      throw new NoJessSpelling(node.type, 'a CSS `@import`, or the `@layer` before one, the render moved from an imported file into the output prelude: `.jess` writes both where their file is imported');
     }
     return written === undefined ? null : written ? 'first' : 'dropped';
   };
