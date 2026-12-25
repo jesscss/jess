@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "An exposed value's unit is recorded on its read, and the stylesheets of a page that share an exposed variable compute together; no function binding changed."
+  "rationale": "An exposed variable's form is decided by its declaration; the page runtime computes from what the custom property holds."
 }
