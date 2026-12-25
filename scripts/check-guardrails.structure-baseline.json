@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8685
+    "statements": 8624
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -137,18 +137,18 @@
     "params": 10
   },
   "packages/core/src/ast/serialize.ts#planImportedFacts": {
-    "statements": 203,
+    "statements": 177,
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#planImportedFacts.planImported": {
     "params": 6
   },
   "packages/core/src/ast/serialize.ts#planImportedFacts.visit": {
-    "statements": 147,
+    "statements": 127,
     "params": 13
   },
   "packages/core/src/ast/serialize.ts#planImportedFacts.visit.visitImport": {
-    "statements": 86
+    "statements": 84
   },
   "packages/core/src/ast/serialize.ts#serializeHolding": {
     "statements": 55

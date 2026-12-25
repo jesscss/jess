@@ -51,6 +51,7 @@ import { isCustomPropertyName } from './serialize.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { WHITESPACE, runSeparator } from './emit-jess-run.js';
 import { MEMBER_CALL, moduleImportText, selectorParseCall, unquoteLiteral } from './emit-jess-module.js';
+import type { CssImport } from '../import-targets.js';
 import { NO_PRELUDE, preludeImports, styleImportText, type ImportSpeller } from './emit-jess-import.js';
 import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf } from './provenance.js';
 import type { Trivia } from '../types/index.js';
@@ -76,7 +77,7 @@ export interface EmitJessOptions {
    * statements and a `'dropped'` one not at all. The converter's fact (it saw
    * the render); throwing {@link NoJessSpelling} records a gap for the import.
    */
-  readonly preludeImport?: (node: AtRuleStatement) => 'first' | 'dropped' | null;
+  readonly preludeImport?: (node: CssImport) => 'first' | 'dropped' | null;
 
   /**
    * The function module a converted file's calls resolved against, and the
