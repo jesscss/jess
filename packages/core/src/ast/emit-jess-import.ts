@@ -1,5 +1,6 @@
 import type { Statement, StyleImport, ValueNode, VariableDeclaration } from './nodes.js';
-import type { AtRuleStatement } from './at-rule.js';
+import type { CssImport } from '../import-targets.js';
+import { wrappedImport } from './provenance.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 
 /** What an import's `.jess` spelling reads from the printer. */
@@ -85,7 +86,7 @@ export const NO_PRELUDE: Prelude = { leads: '', moved: new Set() };
  */
 export function preludeImports(
   rules: readonly Statement[],
-  place: ((node: AtRuleStatement) => 'first' | 'dropped' | null) | undefined,
+  place: ((node: CssImport) => 'first' | 'dropped' | null) | undefined,
   print: (node: Statement) => string,
   record: (error: unknown) => void
 ): Prelude {
@@ -96,7 +97,8 @@ export function preludeImports(
   const moved = new Set<Statement>();
   for (const rule of rules) {
     try {
-      const placed = rule.type === 'AtRuleStatement' ? place(rule) : null;
+      const node = rule.type === 'AtRuleStatement' || rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+      const placed = node === null ? null : place(node);
       if (placed !== null) {
         moved.add(rule);
         leads += placed === 'first' ? print(rule) : '';
