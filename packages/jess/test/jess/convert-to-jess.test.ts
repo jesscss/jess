@@ -166,8 +166,8 @@ describe('Compiler.convertToJess', () => {
   /*
    * The output prelude takes the CSS `@import`s of the entry and of every file it
    * imports (ledger N9); a `.jess` CSS `@import` is written where it stands, so
-   * the entry's are written first, and an imported file's, or a Less import left
-   * a CSS `@import` after a rule, is a gap.
+   * the entry's are written first, a web address among them, and an imported file's
+   * is a gap.
    */
   it('writes the entry\'s prelude CSS imports first and reports the ones `.jess` cannot place', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
@@ -178,7 +178,10 @@ describe('Compiler.convertToJess', () => {
     try {
       const { files, errors } = await compiler.convertToJess(path.join(dir, 'a.less'));
       expect(errors).toEqual([]);
-      expect(files.map(file => ('jess' in file ? file.jess : file.gaps.map(gap => gap.nodeType)))).toEqual([['StyleImport'], ['AtRuleStatement']]);
+      expect(files.map(file => ('jess' in file ? file.jess : file.gaps.map(gap => gap.nodeType)))).toEqual([
+        '@import "x.css";\n@import url("https://fonts.example/css");\n@-import "./t.jess";\n.a {\n  w: 1;\n}\n',
+        ['AtRuleStatement']
+      ]);
 
       fs.writeFileSync(path.join(dir, 'a.less'), '@import "theme.less";\n@import "x.css";\n@import "x.css";\n.a { w: 1; }\n');
       fs.writeFileSync(path.join(dir, 'theme.less'), '.t { x: 1; }\n');
