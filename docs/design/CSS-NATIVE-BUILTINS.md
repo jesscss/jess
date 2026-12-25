@@ -455,7 +455,7 @@ compares `getComputedStyle` with what the compile resolves for the same input.
 
 **Known gaps, left as they are.**
 
-- A math function over known values, written out under `@use`, is neither a number the compile reads nor a value a form takes, so it fails with `eval/invalid-function`: `@a: min(.1, .2)` in `@less.rgba(#c00, @a)`, `@a: min(1, 2)` in `@less.hsv(@a, 50%, 50%)`, `@a: min(1px, 2px)` in `@less.tint(#c00, @a)` and `@less.ceil(@a)`, `@less.rgba(#c00, min(.1, .2))`, `@less.rgba(#c00, min(1%, 2vw))` and `@less.darken(#c00, clamp(1%, 2vw, 3%))`. The same call over an export inside the function does not fail: `@a: 5px; @less.ceil(max(@a, 1px))` prints `round(up, max(var(--a, 5px), 1px), 1)`, which the browser rejects.
+- A math function over known numbers is the number it is where a built-in asks for one (`known-math.ts`). One whose units do not convert has no number, so under `@use` it fails with `eval/invalid-function`: `@less.rgba(#c00, min(1%, 2vw))` and `@less.darken(#c00, clamp(1%, 2vw, 3%))`. In `.scss` a known `clamp()` or `hypot()` is not computed as an argument either: `math.ceil(clamp(1px, 5px, 3px))`. A call over an export inside the function does not fail: `@a: 5px; @less.ceil(max(@a, 1px))` prints `round(up, max(var(--a, 5px), 1px), 1)`, which the browser rejects.
 - A `%` after other math in a `calc()` stays as written: `calc(var(--x) * 0.5 % 0.25)`, and `calc(percentage(var(--x)) % 0.25)`, which prints `calc(var(--x) * 100% % 0.25)`.
 - A plugin call in a slot read again for its known value runs twice: `v: @less.ceil((@a * @p.nx())); z: @p.late()`.
 - `@a: 5; @less.ceil(@less.ceil((@a * 2)))` is `eval/expose-not-a-value` where the slot fits.

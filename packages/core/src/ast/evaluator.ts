@@ -167,7 +167,7 @@ const stringify = (v: ValueGroup): string =>
  */
 export function buildEvaluator(
   registry: FnRegistry,
-  options: { readonly sassCalculations?: boolean; readonly sassOperands?: boolean; readonly parseSelector?: SelectorParse; readonly cssMath?: ValueEvaluator['cssMath'] } = {}
+  options: { readonly sassCalculations?: boolean; readonly sassOperands?: boolean; readonly parseSelector?: SelectorParse; readonly cssMath?: ValueEvaluator['cssMath']; readonly knownMath?: ValueEvaluator['knownMath'] } = {}
 ): ValueEvaluator {
   const { parseSelector } = options;
   const rejectEmpty = options.sassOperands === true;
@@ -258,7 +258,8 @@ export function buildEvaluator(
     typeCheck,
     sassCalculations: options.sassCalculations === true,
     sassOperands: options.sassOperands === true,
-    cssMath: options.cssMath
+    cssMath: options.cssMath,
+    knownMath: options.knownMath
   };
   return evaluator;
 }

@@ -17,9 +17,10 @@
  *
  * HARD MODULE BOUNDARY: the value domain and the operand rule only.
  */
-import { isMathFunctionName } from './math-functions.js';
-import type { FunctionCall as CallNode, Operation, ValueSlot } from './nodes.js';
+import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
+import { block, type FunctionCall as CallNode, type Operation, type ValueNode, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
+import { isAuthoredGroupExpression } from './provenance.js';
 import { DivisionByZeroError, InvalidOperandError, emitValue, isValueGroupArray, joinGroup, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWrittenMath, withFields } from './value-factory.js';
 import { convertible } from './value-units.js';
@@ -27,7 +28,7 @@ import { colourOnDeferred } from './colour-math.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
 import { carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDeferred, keptMathOf, mathOnDeferred, operandRule, operate, overPercent, remOn, spelledCompressed, validateFinalUnits, writtenCalcInner } from './value-operate.js';
 
-type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations'>;
+type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>;
 
 /**
  * The quotient of a slash list, or `value` itself when it is not one. With
@@ -121,9 +122,8 @@ function cssTyped(op: string, left: Dimension, right: Dimension): boolean {
 }
 
 /**
- * What a `calc()`'s math computes to, or `undefined` when CSS math does not type
- * it or a leaf of it is not a number. Kept math never computes: every one holds
- * a value only the browser knows or units that do not convert.
+ * What CSS math computes to, or `undefined` when CSS does not type it or a leaf
+ * of it is no number the compile knows.
  */
 function calcValue(value: EvalValue, ev: Divider): Dimension | undefined {
   if (typeof value === 'string' || isValueGroupArray(value)) {
@@ -133,11 +133,14 @@ function calcValue(value: EvalValue, ev: Divider): Dimension | undefined {
     case 'Dimension':
       return value.numerator !== undefined && (value.numerator.length > 1 || (value.denominator?.length ?? 0) > 0) ? undefined : value;
     case 'FunctionCall':
-      return value.name === 'calc' ? calcValue(value.args, ev) : undefined;
+      return value.name === 'calc' || isPrefixedCalc(value.name)
+        ? calcValue(value.args, ev)
+        : value.result === 'numeric' ? ev.knownMath?.(value, argument => calcValue(argument, ev)) : undefined;
+
+    /* The argument of a prefixed `calc()`, which is dispatched as a call: a list of one. */
+    case 'List':
+      return value.value.length === 1 ? calcValue(value.value[0]!, ev) : undefined;
     case 'Arithmetic': {
-      if (value.kept) {
-        return undefined;
-      }
       if (value.op === '') {
         return calcValue(arithmeticOperand(value, 'left'), ev);
       }
@@ -155,9 +158,10 @@ function calcValue(value: EvalValue, ev: Divider): Dimension | undefined {
 }
 
 /**
- * The whole argument of a parameter typed as a number: an authored `calc()` the
- * compile can compute is the number it computes to (`percentage(calc(0.5 + 0.5))`
- * is `100%`). One with a leaf only the browser knows, or units that do not
+ * The whole argument of a parameter typed as a number: an authored math function
+ * the compile can compute is the number it computes to
+ * (`percentage(calc(0.5 + 0.5))` is `100%`, `@less.ceil(min(1px, 2px))` is
+ * `1px`). One with a leaf only the browser knows, or units that do not
  * convert (`calc(1px + 1em)`, V18), stays the `calc()`.
  */
 export const calcOperand = (call: FunctionCall, ev: Divider): ValueGroup => calcValue(call, ev) ?? call;
@@ -185,6 +189,33 @@ export const isGluedCall = (node: CallNode): boolean => node.name.charCodeAt(0) 
 /** A glued-minus call a feature query tests, written as it is (`written`): a call, which math around it reads without negating it ({@link operatedIn}'s `tested`). */
 export const testedCall = (node: CallNode, written: EvalValue): EvalValue =>
   typeof written === 'string' ? makeFunctionCall(node.name, makeKeyword(written.slice(node.name.length + 1, -1)), written) : written;
+
+/**
+ * `slot` as `calc()` holds it: each operation written in it is CSS's math, kept
+ * as written. The grammars mark it so in the functions they know by name, which
+ * a prefixed `calc()` is not.
+ */
+export function heldInCalc(slot: ValueSlot): ValueSlot {
+  return isValueSlotArray(slot) ? slot.map(heldInCalc) : heldNode(slot);
+}
+
+function heldNode(node: ValueNode): ValueNode {
+  switch (node.type) {
+    case 'Operation':
+      return withFields(node, { left: heldNode(node.left), right: heldNode(node.right), inMathFunction: true });
+    case 'Block':
+      return withFields(node, { value: heldInCalc(node.value) });
+
+    case 'List':
+      return withFields(node, { value: node.value.map(heldInCalc) });
+
+    /* Less reads a group in the argument of a call it does not know as a computation's boundary: here it is a group. */
+    case 'Expression':
+      return isAuthoredGroupExpression(node) ? block(heldInCalc(node.value)) : isValueSlotArray(node.value) || node.value.type !== 'Operation' ? node : heldNode(node.value);
+    default:
+      return node;
+  }
+}
 
 /** A `supports()` test written out as a call (`.less` `if(supports(…): …)`): its length and first letter are read before its name. */
 export const isSupportsCall = (node: CallNode): boolean =>

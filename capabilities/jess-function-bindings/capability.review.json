@@ -4,7 +4,7 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
-    "owner": "53c7b214c4ed4b64d65d028282d85116feb4f7dfa3d8071d7419c03e08eedaa6",
+    "owner": "dff9ac4af7b2fdcf20c0dd0a47e5df2510838f2be54153b89c5114b0fd1baa3a",
     "compiler-convert": "e6570bd6c98ffa45710fd1e48050b0dda34bfcf3bee969c3c126555421416dbb",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
@@ -12,5 +12,5 @@
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "Less 4 plugins are installed before the parse, a supplied file keeps its name and is parsed in the importing language, and the compiler lists every file read; jessFunctions and its callers are unchanged"
+  "rationale": "Mixin, value and write-order fixes with the Less 4 plugin imports merged in; function bindings unchanged."
 }

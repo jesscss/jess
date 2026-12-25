@@ -461,3 +461,36 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     await expect(less(`@use "#less";\n${rows[3][1]}`)).resolves.toBe('');
   });
 });
+
+/** A namespaced call takes the same two passes as a bare one (R19, R20). */
+describe.each([true, false])('Less caller scope of a namespaced mixin (R19), collapseNesting: %s', (collapseNesting) => {
+  const NOT_FOUND = { code: 'resolve/name-not-found' };
+  const NS = '#ns { .m() { v: @x; } }\n.y { @x: 1; #ns.m(); }\n';
+  const V1 = '.y {\n  v: 1;\n}\n';
+  const less = (source: string, allowCallerScope?: boolean) => compiler(collapseNesting).renderString(source, {
+    extension: '.less',
+    ...(allowCallerScope === undefined ? {} : { config: { compile: { allowCallerScope } } })
+  });
+
+  it.each([
+    ['#ns.m()', NS],
+    ['#ns > .m()', '#ns { .m() { v: @x; } }\n.y { @x: 1; #ns > .m(); }\n'],
+    ['.ns.m()', '.ns { .m() { v: @x; } }\n.y { @x: 1; .ns.m(); }\n'],
+    ['an outer mixin\'s parameter', '#ns { .m() { v: @x; } }\n.o(@x) { #ns.m(); }\n.y { .o(1); }\n'],
+    ['a member of the call', '#ns { .m() { v: @x; } }\n.y { @x: 1; v: #ns.m()[v]; }\n'],
+    ['the caller\'s mixin (R20)', '#ns { .m() { .k(); } }\n.y { .k() { v: 1; } #ns.m(); }\n']
+  ])('legacy: %s reads the caller when its definition chain has no binding', async (_name, source) => {
+    await expect(less(source)).resolves.toBe(V1);
+  });
+
+  it('legacy: the definition chain wins, the namespace included', async () => {
+    await expect(less(`@x: 0;\n${NS}`)).resolves.toBe('.y {\n  v: 0;\n}\n');
+    await expect(less('#ns { @x: 0; .m() { v: @x; } }\n.y { @x: 1; #ns.m(); }\n')).resolves.toBe('.y {\n  v: 0;\n}\n');
+  });
+
+  it('modern, and an explicit false, do not read the caller; an explicit true does', async () => {
+    await expect(less(`@use "#less";\n${NS}`)).rejects.toMatchObject(NOT_FOUND);
+    await expect(less(NS, false)).rejects.toMatchObject(NOT_FOUND);
+    await expect(less(`@use "#less";\n${NS}`, true)).resolves.toBe(V1);
+  });
+});
