@@ -1168,13 +1168,6 @@ export interface FrameActivation {
   passedOn: Map<string, LeakedBinding[]> | null | undefined;
 
   /**
-   * An `if()` was placed in the body. The flattened writer writes its arm apart from
-   * an at-rule's declarations before it, which then wait for those after it: from here
-   * on the body's own are not recorded, or an earlier `$prop` would read a later one.
-   */
-  branched: boolean;
-
-  /**
    * Source-ordered direct ruleset placements unlocked by executed explicit
    * mixins. They are visible only to later lookup in this caller frame.
    */
@@ -1398,7 +1391,6 @@ export function activationOf(frame: Frame): FrameActivation {
   return frame.activation ??= {
     leaked: undefined,
     passedOn: undefined,
-    branched: false,
     publishedRules: undefined,
     mixinHomes: undefined,
     bindingValueFrames: undefined,
@@ -14811,7 +14803,7 @@ function emitDocumentStatements(
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         const at = makePlacement(null, group, flush, frame);
-        return mapMaybe(runWhile(child, frame, e, rules => walkBody(rules, frame, at, e)), flush);
+        return mapMaybe(runBranches(child, frame, e, rules => walkBody(rules, frame, at, e)), flush);
       }
       case 'Declaration':
       case 'Comment':
@@ -14962,7 +14954,7 @@ function emitDocumentStatements(
  *      synchronous at-rule body walk;
  *   3. value-position `$if` arm resolution (`pickIfBranch`) — reached from the
  *      synchronous `resolveValueBlock`;
- *   4. the `$while` condition (`runWhile`), tested before each iteration.
+ *   4. the `$while` condition (`runBranches`), tested before each iteration.
  * These ARE reachable by ordinary code: any function call may resolve
  * asynchronously, so this is a real limitation, not merely a legacy-plugin one.
  * Tracked in docs/architecture/core/HANDOFF.md.
@@ -15036,6 +15028,9 @@ const MAX_WHILE_ITERATIONS = 10_000;
 const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
 
 /**
+ * Walk what an `if()`/`$if` or a `$while` writes through the caller's own emitter:
+ * the arm an `if()` takes ({@link selectIfBody}), or each turn of a `$while`.
+ *
  * Drive a `$while`: re-evaluate the condition in the CONTAINING frame before
  * every iteration, and walk the body through the caller's own emitter.
  *
@@ -15051,12 +15046,17 @@ const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
  * The synchronous path stays a LOOP, not recursion: a bounded 10 000 iterations
  * of sync body emission would otherwise be 10 000 stack frames.
  */
-function runWhile(
-  node: While,
+function runBranches(
+  node: If | While,
   frame: Frame,
   e: Emit,
   emitBody: (rules: Statement[]) => MaybePromise<void>
 ): MaybePromise<void> {
+  if (node.type === 'If') {
+    const body = selectIfBody(node, frame, e);
+    return body ? emitBody(body) : undefined;
+  }
+
   /*
    * The body's declarations are in this frame's index BEFORE the first
    * condition runs: a `$while` has no arm to select, so selecting the frame's
@@ -15178,12 +15178,9 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
 /**
  * The arm of an `if()`/`$if` that execution has reached: the decision
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
- * with the selected arm published into this activation's scoped index. `scope` is
- * the body its declarations are written in ({@link FrameActivation.branched}).
+ * with the selected arm published into this activation's scoped index.
  */
-function selectIfBody(node: If, frame: Frame, e: Lane, scope = frame): Statement[] | null {
-  activationOf(scope).branched = true;
-
+function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
   const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
@@ -17081,7 +17078,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * (nested, into a leaf buffer of its own: {@link splicePlacement}).
            */
           flushBuf();
-          const body = selectIfBody(node, frame, e, propertyScope);
+          const body = selectIfBody(node, frame, e);
           if (body) {
             const emitted = walkBody(body, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e);
             if (isThenable(emitted)) {
@@ -17092,7 +17089,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         }
         case 'While': {
           flushBuf();
-          const emitted = runWhile(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e));
+          const emitted = runBranches(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e));
           if (isThenable(emitted)) {
             return emitted.then(() => run(index + 1));
           }
@@ -22486,7 +22483,7 @@ function emitAtRuleBody(
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        if (!at.ownUnread && frame.activation?.branched !== true) {
+        if (!at.ownUnread) {
           recordPropertyDeclaration(frame, node, frame);
         }
 
@@ -22527,12 +22524,10 @@ function emitAtRuleBody(
         return e.referenceImportDepth === 0
           ? expandFor(node, frame, at, e)
           : expandNestedReferenceAncestorFor(node, frame, at, e);
-      case 'If': {
-        const body = selectIfBody(node, frame, e);
-        return body ? emitAtRuleBody(body, frame, at, e) : undefined;
-      }
+      case 'If':
       case 'While':
-        return runWhile(node, frame, e, rules => emitAtRuleBody(rules, frame, at, e));
+        flushDirect(); // the branch writes a group of its own, after the declarations before it
+        return runBranches(node, frame, e, rules => emitAtRuleBody(rules, frame, at, e));
 
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
@@ -22705,7 +22700,7 @@ function emitBubbleBody(
           reads = makeFrame(frame, undefined, null, null, null);
           reads.propertyTimeline = before.propertyTimeline?.map(fact => fact.frame === before ? { ...fact, frame: reads } : fact);
         }
-        if (!at.ownUnread && frame.activation?.branched !== true) {
+        if (!at.ownUnread) {
           recordPropertyDeclaration(reads, node, reads);
         }
 
@@ -22753,12 +22748,9 @@ function emitBubbleBody(
         return own
           ? atDepth(e, 1, () => expandFor(node, frame, at, e))
           : expandNestedReferenceAncestorFor(node, frame, at, e);
-      case 'If': {
-        const body = selectIfBody(node, frame, e);
-        return body ? emitBubbleBody(body, frame, at, e) : undefined;
-      }
-      case 'While':
-        return runWhile(node, frame, e, rules => emitBubbleBody(rules, frame, at, e));
+      case 'If':
+      case 'While': // as in emitAtRuleBody
+        return mapMaybe(flushDirect(), () => runBranches(node, frame, e, rules => emitBubbleBody(rules, frame, at, e)));
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
         markSilentStatementBlockCommentTrivia(node, e);

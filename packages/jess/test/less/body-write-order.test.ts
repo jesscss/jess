@@ -70,6 +70,12 @@ const cases: ReadonlyArray<readonly [string, string, string, string?]> = [
   ['a .scss sheet in @media', '@media print { @import "loop.scss"; }', '@media print { .w-0 { v: 0; } .w-1 { v: 1; } }'],
   ['a .jess mixin in @media', '@import (reference) "two.jess"; @media print { .two(); }', '@media print { .b { w: 1; } .c { w: 2; } }'],
 
+  /* The branch an `if()` takes is written after the declarations before it. */
+  ['an if() after a declaration in a rule\'s @media', '.a { @media print { margin: a; if((true), { margin: b; }); padding: $margin; } }', '.a { @media print { margin: a; margin: b; padding: b; } }', '@media print { .a { margin: a; } .a { margin: b; } .a { padding: b; } }'],
+  ['an if() with a rule in it, in a rule\'s @media', '.a { @media print { margin: a; if((true), { margin: b; .x { y: z; } }); margin: c; } }', '.a { @media print { margin: a; margin: b; .x { y: z; } margin: c; } }', '@media print { .a { margin: a; } .a { margin: b; } .a .x { y: z; } .a { margin: c; } }'],
+  ['an if() in a top-level @media', '@media print { margin: a; /* 1 */ if((true), { /* 2 */ margin: b; }); /* 3 */ margin: c; }', '@media print { margin: a; /* 1 */ /* 2 */ margin: b; /* 3 */ margin: c; }'],
+  ['an if() in an at-rule that does not bubble', '@font-face { font-family: a; if((true), { font-family: b; }); src: c; }', '@font-face { font-family: a; font-family: b; src: c; }'],
+
   /* An import in a body. */
   ['a library imported again after its use', '.a { @import (reference) "lib.less"; .b { .lib(); } @import (reference) "lib.less"; }', '.a { .b { .in { a: b; } } }', '.a .b .in { a: b; }'],
   ['an extender a mixin writes before an import in @media', '.m() { .x:extend(.base) { } } @media print { .m(); @import "base.less"; }', '@media print { .base, .x { color: red; } }'],
