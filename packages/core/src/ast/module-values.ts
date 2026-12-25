@@ -5,8 +5,8 @@
 import { mapMaybe } from '@jesscss/awaitable-pipe';
 import type { Fn, FnOrigin } from './functions/types.js';
 import { formatNumber } from './format-number.js';
-import { sniffLiteral } from './literal-tag.js';
-import { collection, collectionEntry, dimension, keyword, list, NULL_NODE } from './nodes.js';
+import { sniffLiteral, sniffUnnamed } from './literal-tag.js';
+import { collection, collectionEntry, color, dimension, keyword, list, NULL_NODE } from './nodes.js';
 import type { ValueSlot } from './nodes.js';
 import { defineFunction } from './value-dispatch.js';
 import { moduleFunctionResult } from './module-result.js';
@@ -49,12 +49,21 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
   });
 }
 
+/** Text no parser saw: a number, size or hex colour is that value, as a function's result is; the rest stays text. */
+function textAstValue(text: string): ValueSlot {
+  const value = sniffUnnamed(text);
+  if (value.type === 'Dimension') {
+    return dimension(value.number, value.unit, text.trim());
+  }
+  return value.type === 'Color' ? color(text.trim()) : keyword(text);
+}
+
 export function moduleAstValue(value: unknown, name: string, seen: Set<object> | null = null): ValueSlot {
   if (value === null) {
     return NULL_NODE;
   }
   if (typeof value === 'string') {
-    return keyword(value);
+    return textAstValue(value);
   }
   if (typeof value === 'number') {
     /* A JS number has no authored spelling: write it as every computed number is (ledger V4). */

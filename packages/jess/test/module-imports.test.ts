@@ -41,6 +41,26 @@ describe('public module imports', () => {
     );
   });
 
+  it('calculates with the numbers, sizes and hex colours a JSON file or a JavaScript module spells as strings', async () => {
+    const directory = tempProject();
+    write(directory, 'tokens.json', JSON.stringify({ brand: '#c00', size: { sm: '4px', half: '.50rem' }, steps: ['8px', '12px'], font: 'Arial, sans-serif', shade: 'rgb(0 0 0 / 50%)' }));
+    write(directory, 'sizes.js', 'export const gap = "3px";\nexport const link = "#0000ff";');
+    const entry = write(directory, 'entry.less', [
+      '@use "#less";',
+      '@use "./tokens.json";',
+      '@use "./sizes.js";',
+      '.a { a: (@tokens.size.sm * 2); b: @less.darken(@tokens.brand, 10%); c: @less.extract(@tokens.steps, 2) + 1; d: @less.if((@tokens.size.sm > 3px), big, small); }',
+      '.b { a: (@sizes.gap + 1px); b: @less.fade(@sizes.link, 50%); }',
+      '.as-written { a: @tokens.brand; b: @tokens.size.half; c: @tokens.font; d: @tokens.shade; e: @sizes.gap; }'
+    ].join('\n'));
+
+    await expect(new Compiler().render(entry)).resolves.toBe([
+      '.a {', '  a: 8px;', '  b: #990000;', '  c: 13px;', '  d: big;', '}',
+      '.b {', '  a: 4px;', '  b: rgba(0, 0, 255, 0.5);', '}',
+      '.as-written {', '  a: #c00;', '  b: 0.50rem;', '  c: Arial, sans-serif;', '  d: rgb(0 0 0 / 50%);', '  e: 3px;', '}', ''
+    ].join('\n'));
+  });
+
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {
     const directory = tempProject();
     write(directory, 'functions.js', 'export const inc = (value) => value + 1;');

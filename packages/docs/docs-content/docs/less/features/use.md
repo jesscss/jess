@@ -59,7 +59,7 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
-A JSON string is text. Less can write it as a value, but cannot pass it to a color function or do math with it: `@less.darken(@tokens.brand, 10%)` and `(@tokens.size.sm * 2)` are errors. Keep a value you calculate with in a `.less` file, and load it with [`@compose`](./compose).
+A string that is a number, a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less writes as it is. That includes `"rgb(0 0 0 / 50%)"` and a list such as `"4px 8px"`: write the color as `#00000080`, and the list as `["4px", "8px"]`. The same goes for the strings a JavaScript module exports.
 
 ## JavaScript modules
 
