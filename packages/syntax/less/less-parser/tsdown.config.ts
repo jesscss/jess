@@ -39,9 +39,11 @@ const bootstrap = resolve(here, '../../../jess/node_modules/bootstrap-less-port/
  * most, not for the ones a static estimate ranks first. Against the estimate, marginal
  * instructions per parse fell 4% on `benchmark.less`, 3% on Bootstrap and 2% on the Less
  * test data, which is not in the corpus, and `lib/grammar/ast.js` lost 10 kB. A larger
- * `assemblyBudget` (0.56, 0.6) added bytes and no speed.
+ * `assemblyBudget` (0.56, 0.6) added bytes and no speed; this one is the smallest that
+ * keeps the 75 precompiled functions the artifact check requires (0.57 gives 74).
  */
 const ASSEMBLY = {
+  assemblyBudget: 0.585,
   assemblyProfile: {
     entry: 'Stylesheet',
     files: [
@@ -57,6 +59,15 @@ const ASSEMBLY = {
     }
   }
 };
+
+/*
+ * A gate passed by name (`gate: insideFallback`) is looked up when parseman reads the
+ * grammar, before it sets `scope`, and only as a global.
+ */
+Object.assign(globalThis, {
+  insideFallback: (state?: { context?: string }) => state?.context === 'var-fallback',
+  outsideFallback: (state?: { context?: string }) => state?.context !== 'var-fallback'
+});
 
 export default defineConfig([
   parserEntryBuild({
