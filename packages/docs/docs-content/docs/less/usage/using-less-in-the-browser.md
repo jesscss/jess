@@ -41,8 +41,8 @@ value from your stylesheet as the fallback:
 So the page looks right before any script runs, and without one.
 
 A generated property is named for the variable and the function, then a short key
-for the stylesheet's path and one for the calculation, so the stylesheets of a
-project do not set each other's. Two packages built separately can share a path,
+for the stylesheet's path and one for the calculation, so two stylesheets never
+share one by accident. Two packages built separately can share a path,
 such as `src/theme.less`; a calculation written the same in both then has one name.
 The name stays the same from build to build.
 
@@ -150,12 +150,36 @@ The first call leaves this on `<html>`:
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
   and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
 
+### Several stylesheets
+
+A custom property belongs to the page, not to a stylesheet. When several
+stylesheets of one build expose the same variable, usually because each imports
+one theme file, `set()` from any of them updates the calculated values of all of
+them:
+
+```js
+import { set } from './card.less';   // imports theme.less, which exposes brand
+import './button.less';              // imports it too
+
+set({ brand: '#08f' });              // both follow
+```
+
+- A stylesheet that loads later, with a lazy route, catches up with what `set()`
+  has already changed.
+- If one stylesheet cannot use a value, `set()` throws and nothing changes. A
+  stylesheet with no calculated value has no script to ask: only its own `set()`
+  checks the unit its math needs.
+- This adds about 0.5 KB, and only when two stylesheets of the build expose the
+  same variable and one of them has a calculated value.
+- Stylesheets built separately do not know of each other.
+
 ## `vars(values)`
 
 `vars()` returns the custom properties for the values you pass and touches
 nothing. It does not read the page: a variable you leave out has the value it has
-in the stylesheet, so pass every variable that differs from it. Use it where a
-framework owns the element, or on a server:
+in the stylesheet, so pass every variable that differs from it. It includes the
+calculated values of every loaded stylesheet that exposes the same variable. Use
+it where a framework owns the element, or on a server:
 
 ```jsx
 import { vars } from './theme.less';
@@ -171,7 +195,7 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 ## What reaches the browser
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
-stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
+stylesheet whose calculations are all CSS adds about 0.5 KB of JavaScript, and
 one that recalculates `lightness()` adds about 3 KB. One that puts text together
 adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such as
 `@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a

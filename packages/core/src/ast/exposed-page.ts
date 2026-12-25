@@ -6,12 +6,13 @@ import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
 import { parseHex } from './literal-tag.js';
 import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type ExposedState, type Made } from './exposed.js';
+import { sheetKey } from './exposed-declare.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
 import type { BodyOrigin, Fn, FnOrigin, ParamSpec, ScriptCaller } from './functions/types.js';
 import type { ValueSlot } from './nodes.js';
 import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
 import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
-import { emitValue, isValueGroupArray, type Any, type Color, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
+import { emitValue, isValueGroupArray, type Any, type Color, type EvalValue, type FunctionCall, type UrlValue, type Value, type ValueGroup } from './value-eval.js';
 import { makeQuoted, withFields } from './value-factory.js';
 
 /**
@@ -30,8 +31,13 @@ interface ExportLeaf {
 
 type ExportBody = BodyOrigin & { readonly any?: true };
 
+/** A CSS function or a `url()` a list of a recipe holds: the value itself, which no page reads back from its text. */
+interface ExportWritten {
+  readonly written: FunctionCall | UrlValue;
+}
+
 /** An argument of a recipe: another recipe, or the CSS text or colour name the stylesheet writes. */
-export type ExportArg = ExportRecipe | ExportColor | string;
+export type ExportArg = ExportRecipe | ExportColor | ExportWritten | string;
 
 /** Text built from exports, its parts in order, in `quote` when it is a string, or, `escaped`, one written without it (`~"…"`): a recipe's own text, or, for `unquote`, the content of what may be a string. */
 export interface ExportText {
@@ -104,9 +110,7 @@ export function pageOf(e: ExposedLane<unknown>, v: ValueGroup, css: boolean): { 
     recipe: css && made !== undefined && isChoice(how)
       ? { if: armsOf(e, made, how, notes).map(([test, arm]) => {
           notes.css.add(arm);
-
-          /* A custom property set to nothing is removed, so no value is a space. */
-          return [test, emitWrittenPart(e, arm) || ' '] as const;
+          return [test, emitWrittenPart(e, arm)] as const;
         }) }
       : recipeOf(e, v, IN_LARGER_ARGUMENT, notes),
     notes
@@ -330,7 +334,7 @@ const passesExport = (arg: ExportArg): boolean =>
   typeof arg !== 'string' && ('export' in arg || ('if' in arg && arg.if.some(([, value]) => passesExport(value))));
 
 /** The runtime's function that makes a list of its items, by separator. */
-const LISTS: ReadonlyMap<string, string> = new Map([[' ', 'spaced'], [',', 'commas']]);
+const LISTS: ReadonlyMap<string, string> = new Map([[' ', 'spaced'], [',', 'commas'], ['/', 'slashes']]);
 
 /** A list the page makes again of its items: one depends on an exposed variable, or is text no reader reads back. */
 function listOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: Notes): ExportRecipe {
@@ -339,8 +343,14 @@ function listOf(e: ExposedLane<unknown>, v: ValueGroup, where: string, notes: No
     refuse(e, depends(e.s.exports, v) ? v : notes.of, where);
   }
   const args = madeFrom(e.s.exports, v).map((item) => {
-    if (typeof item !== 'string' && !isValueGroupArray(item) && (item.type === 'FunctionCall' || item.type === 'Arithmetic') && !depends(e.s.exports, item)) {
-      refuse(e, notes.of, where);
+    /* What only counts items or picks one writes a function again as it is, its arguments unread. */
+    if (typeof item !== 'string' && !isValueGroupArray(item) && !depends(e.s.exports, item)) {
+      if (item.type === 'FunctionCall' || item.type === 'Url') {
+        return { written: item.type === 'Url' ? item : { ...item, args: [] } };
+      }
+      if (item.type === 'Arithmetic') {
+        refuse(e, notes.of, where);
+      }
     }
     notes.literalNames ||= typeof item !== 'string' && !depends(e.s.exports, item) && spellsColorName(item);
     return argOf(e, item, false, where, notes);
@@ -476,7 +486,7 @@ export function derivedName(e: ExposedLane<unknown>, v: EvalValue, recipe: Expor
   if (known !== undefined) {
     return known;
   }
-  const base = `--${firstOf(e, v)}-${called.slice(called.lastIndexOf('.') + 1)}-${e.s.context?.id ?? hashKey('', 5)}`;
+  const base = `--${firstOf(e, v)}-${called.slice(called.lastIndexOf('.') + 1)}-${sheetKey(e.s.context)}`;
 
   /* An author's own function is named by its file, which is somewhere else on each machine. */
   const portable = (key: string, value: unknown): unknown => key === 'module' && typeof value === 'string' && isAbsolute(value) ? portablePath(value) : value;

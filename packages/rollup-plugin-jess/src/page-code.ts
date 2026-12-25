@@ -17,8 +17,8 @@ export interface PageCode {
   /** The rest of what `createVars` takes. */
   readonly spec: string;
 
-  /** By generated property computed from several exposed variables, their names: what `set()` reads from the page (`heldVars`). */
-  readonly several: readonly (readonly string[])[];
+  /** Whether a generated property is computed from several exposed variables, so `set()` reads the others from the page (`heldOn`). */
+  readonly several: boolean;
 }
 
 /**
@@ -31,13 +31,11 @@ export interface PageCode {
  */
 export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local: Local): PageCode {
   const writer = new Writer(runtime, readerOf(runtime, colorNames), local);
-  const several: string[][] = [];
+  let several = false;
   const derived = Object.entries(runtime.derived).map(([property, recipe]) => {
     const { reads, named } = readsOf(recipe, runtime);
-    if (reads.length + named.length > 1) {
-      several.push([...reads, ...named]);
-    }
-    return `${JSON.stringify(property)}: [(a, v) => ${writer.css(recipe)}, ${JSON.stringify(reads)}${named.length === 0 ? '' : `, ${JSON.stringify(named)}`}]`;
+    several ||= reads.length + named.length > 1;
+    return `${JSON.stringify(property)}: [(a, v) => ${writer.css(recipe)}, ${JSON.stringify(reads.map(writer.key))}${named.length === 0 ? '' : `, ${JSON.stringify(named.map(writer.key))}`}]`;
   });
   return { own: writer.own, derived, several, spec: writer.spec() };
 }
@@ -94,16 +92,27 @@ function readerOf(runtime: ExportRuntimeData, colorNames: boolean): Reader {
 class Writer {
   readonly own: string[] = [];
   private readonly owned = new Map<string, string>();
+  private values = false;
   private reads = false;
 
-  constructor(private readonly runtime: ExportRuntimeData, private readonly reader: Reader, private readonly local: Local) {}
+  /** By name, each exposed variable's JavaScript key, which everything on the page is by. */
+  private readonly keys: ReadonlyMap<string, string>;
+
+  constructor(private readonly runtime: ExportRuntimeData, private readonly reader: Reader, private readonly local: Local) {
+    this.keys = new Map(Object.entries(runtime.keys).map(([key, name]) => [name, key]));
+  }
+
+  readonly key = (name: string): string => this.keys.get(name) ?? name;
 
   private readonly use = (name: string): string => this.local(RUNTIME, name);
 
   spec(): string {
-    const { runtime, reader, reads } = this;
-    const hex = reader.keyed && reads ? `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}` : '';
-    return `${hex}${reads ? `, read: ${this.use(reader.value)}` : ''}`;
+    const { runtime, reader } = this;
+    if (!this.values) {
+      return '';
+    }
+    const hex = reader.keyed ? `, ${JSON.stringify(runtime.colors.map(this.key))}` : '';
+    return `, values: ${this.use('valuesBy')}(${this.reads ? this.use(reader.value) : ''}${this.reads ? hex : ''})`;
   }
 
   /** The module's function for a variable built from others, its value or its text. */
@@ -124,7 +133,10 @@ class Writer {
     return id;
   };
 
-  private readonly member = (name: string): string => /^[a-z_$][\w$]*$/i.test(name) ? `a.${name}` : `a[${JSON.stringify(name)}]`;
+  private readonly member = (name: string): string => {
+    const key = this.key(name);
+    return /^[a-z_$][\w$]*$/i.test(key) ? `a.${key}` : `a[${JSON.stringify(key)}]`;
+  };
 
   private readonly textOf = (name: string): string => {
     const id = this.ownOf(name, this.css, 'text');
@@ -132,8 +144,9 @@ class Writer {
   };
 
   private readonly valueOf = (name: string): string => {
+    this.values = true;
     const id = this.ownOf(name, this.value, 'value');
-    return `v(${JSON.stringify(name)}${id === undefined ? '' : `, ${id}`})`;
+    return `v(${JSON.stringify(this.key(name))}${id === undefined ? '' : `, ${id}`})`;
   };
 
   private readonly readOf = (name: string): string => {
@@ -160,7 +173,7 @@ class Writer {
     const { fn: { caller, module, name }, kinds = [] } = recipe;
     if (caller !== undefined) {
       const used = kinds.map(kind => `${kind}: ${this.local(caller.module, caller.kinds[kind]!)}`).join(', ');
-      return `${this.local(caller.module, caller[result])}(${this.local(module, name)}, [${args}], { ${used} })`;
+      return `${this.local(caller.module, caller[result])}(${JSON.stringify(name)}, ${this.local(module, name)}, [${args}], { ${used} })`;
     }
     return body === undefined ? `${this.use('call')}(${this.local(module, name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
   };
@@ -180,8 +193,8 @@ class Writer {
           ? this.joined(recipe)
           : 'if' in recipe
             ? this.branches(recipe, this.css)
-            : 'color' in recipe
-              ? JSON.stringify(recipe.color)
+            : 'color' in recipe || 'written' in recipe
+              ? JSON.stringify('color' in recipe ? recipe.color : recipe.written.bytes)
               : recipe.fn.caller !== undefined ? this.call(recipe, 'text') : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
 
   /** A recipe as text built from it writes it: a string's content. */
@@ -220,7 +233,9 @@ class Writer {
       ? this.literal(JSON.stringify(arg))
       : 'join' in arg
         ? this.textValue(arg)
-        : 'export' in arg ? this.readOf(arg.export) : 'color' in arg ? this.color(arg) : 'if' in arg ? this.branches(arg, this.value) : this.call(arg);
+        : 'written' in arg
+          ? JSON.stringify(arg.written)
+          : 'export' in arg ? this.readOf(arg.export) : 'color' in arg ? this.color(arg) : 'if' in arg ? this.branches(arg, this.value) : this.call(arg);
 
   /** A value a condition reads. */
   private readonly operand = (arg: TestArg): string => {
@@ -288,7 +303,7 @@ function operands(test: ExportTest): readonly TestArg[] {
 
 /** What a recipe is made of. */
 const partsOf = (arg: TestArg): readonly TestArg[] =>
-  typeof arg === 'string' || 'color' in arg || 'export' in arg || 'text' in arg
+  typeof arg === 'string' || 'color' in arg || 'written' in arg || 'export' in arg || 'text' in arg
     ? []
     : 'if' in arg
       ? arg.if.flatMap(([test, value]) => [...test === null ? [] : operands(test), value])

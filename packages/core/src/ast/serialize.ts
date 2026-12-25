@@ -5595,7 +5595,7 @@ function slotComputation(slot: ValueSlot, frame: Frame | null, e: Lane, referenc
         if (inner.steps[inner.steps.length - 1]?.type === 'Call') {
           return inner;
         }
-        named = referenceBinding(inner, scope, e);
+        named = resolveReferenceResult(inner, scope, e);
         break;
       case 'Expression':
         return slotComputation(inner.value, scope, e.exprBoundary ? e : deriveLane(e, 'boundary'), references, typed) === null ? reference : inner;
@@ -5782,7 +5782,7 @@ const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: Value
 const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
   (left.type === 'Dimension' && right.type === 'Dimension') || (ev.sassCalculations === true && keeps)
     ? ev.operate(node.operator, left, right, e.modes)
-    : slashOperated(node, ...inOneUnit(e, node.operator, left, right, keeps), e, keeps);
+    : slashOperated(node, ...inOneUnit(e, node.operator, left, right), e, keeps);
 
 /**
  * An operand as `operate` sees it: a group around one value keeps its spelling,
@@ -14611,9 +14611,9 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       }
       if (e.positions) {
         resolvePositionOffsets(e.chunks, e.positions);
-        return { css: e.chunks.join(''), positions: e.positions, ...runtimeData(e.s.exports) };
+        return { css: e.chunks.join(''), positions: e.positions, ...runtimeData(e.s) };
       }
-      return { css: e.chunks.join(''), ...runtimeData(e.s.exports) };
+      return { css: e.chunks.join(''), ...runtimeData(e.s) };
     };
     const finish = (): SerializeReturn => {
       if (e.positions) {
@@ -19076,8 +19076,8 @@ function expandSpreadArgs(
       }
       if (classifyMixinValueSource(source, frame, e) === MIXIN_VALUE_NONE) {
         /* Evaluated once, typed, so each piece carries the item it is (and, under compress, folds from). */
-        const resolved = mapMaybe(evalTypedSlot(source, frame, spliceCtx(e), true), (value) => {
-          pushTypedSpread(args, expanded, value, e, undefined, false);
+        const resolved = mapMaybe(evalTypedSlot(source, frame, followedLane(spliceCtx(e)), true), (value) => {
+          pushTypedSpread(args, expanded, structural(e, value), e, undefined, false);
         });
         if (isThenable(resolved)) {
           const at = index;

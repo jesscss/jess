@@ -36,34 +36,36 @@ export function noteRatio(runtime: ExportRuntime, name: string): void {
 }
 
 /**
- * The unit of each export a CSS form reads, so the runtime takes no other: CSS
- * converts `2em` over `/ 1px`, where Less reads it as 2. A read is in its
- * compile-time value's unit, `reads` as an argument or a `var()` in `form`
- * inside a larger one (`(@a * 2)`); one of no known unit is in the unit its slot
- * reads: the unit the form divides it by (`var(--a, var(--y)) / 100%`), a number
- * as an operand or in `sqrt()`, a sibling's unit in `min()` ({@link slotUnit}),
- * two such units being `eval/expose-unit-conflict`. A `%` export is its ratio's
- * ({@link noteRatio}) (docs/architecture/core/spec/R8-browser-runtime.md).
+ * The unit CSS reads each exposed variable of a step in, from `reads`, which
+ * the step was made from (docs/architecture/core/spec/R8-browser-runtime.md,
+ * *Units*). `exact`, a function's form or math that gave a number a unit, is
+ * right only in the unit the compile saw, as CSS converts `2em` over `/ 1px`,
+ * where Less reads it as 2: the runtime takes no other. Other math takes any
+ * unit, but no bare `0`, which CSS adds to no length: the runtime gives it the
+ * unit. A variable whose value has no known unit (`@a: var(--y)`) is read in
+ * the unit its slot in the form is ({@link slotOf}), two being `eval/expose-unit-conflict`.
  */
-export function recordUnits(e: ExposedLane<unknown>, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, { node, called }: Pick<Made, 'node' | 'called'>, form: EvalValue): void {
-  const runtime = e.s.exports.runtime!;
-  noteUnits(runtime, reads);
-  formUnits(runtime, form, undefined, false, (name, unit) => {
-    const had = runtime.units.get(name);
-    if (had === undefined) {
-      runtime.units.set(name, unit);
-      runtime.slots.set(name, called);
-    } else if (had !== unit && runtime.slots.has(name)) {
-      throw ERR.exposeUnitConflict({ node, ...callSiteLocation(node, e.s), meta: { name, fn: called, unit: unitWord(unit), other: runtime.slots.get(name) ?? 'another function', otherUnit: unitWord(had) } });
-    }
-  });
-}
-
-/** Each of `reads` is taken in its compile-time value's unit alone. */
-export function noteUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name: string; value: ValueGroup }>): void {
+export function recordUnits(e: ExposedLane<unknown>, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, { node, called, css }: Pick<Made, 'node' | 'called' | 'css'>, exact: boolean): void {
+  const { ratios, units, zeros, slots } = e.s.exports.runtime!;
   for (const { name, value } of reads) {
-    if (isDimension(value) && !runtime.ratios.has(name)) {
-      runtime.units.set(name, value.unit);
+    const known = isDimension(value) ? value.unit : undefined;
+    const unit = known ?? (exact && css !== undefined ? slotOf(css, `--${name}`) : undefined);
+    if (unit === undefined || ratios.has(name)) {
+      continue;
+    }
+    if (!exact) {
+      zeros.set(name, unit);
+      continue;
+    }
+    const had = units.get(name);
+    if (known === undefined && had !== undefined && had !== unit && slots.has(name)) {
+      throw ERR.exposeUnitConflict({ node, ...callSiteLocation(node, e.s), meta: { name, fn: called, unit: unitWord(unit), other: slots.get(name) ?? 'another function', otherUnit: unitWord(had) } });
+    }
+    if (known !== undefined || had === undefined) {
+      units.set(name, unit);
+    }
+    if (known === undefined && !slots.has(name)) {
+      slots.set(name, called);
     }
   }
 }
@@ -72,12 +74,10 @@ export function noteUnits(runtime: ExportRuntime, reads: ReadonlyArray<{ name: s
  * The operands of math over an export's read, a plain number beside a unit in that
  * unit, as Less computes the known values: `(@gap + 1)` of `@gap: 4px` is
  * `calc(var(--gap, 4px) + 1px)`. CSS adds no number to a length (css-values-4
- * §10.9). `%` drops the unit instead, as its result is in the dividend's. The
- * math is right only in the units the compile saw, so `set()` takes no other
- * ({@link noteUnits}).
+ * §10.9). `%` drops the unit instead, as its result is in the dividend's.
  */
-export function inOneUnit(e: ExposedLane<unknown>, op: string, left: Value, right: Value, keeps: boolean): readonly [Value, Value] {
-  if (keeps || e.s.exports.runtime === undefined || (op !== '+' && op !== '-' && op !== '%') || !(readsRatio(left) || readsRatio(right))) {
+export function inOneUnit(e: ExposedLane<unknown>, op: string, left: Value, right: Value): readonly [Value, Value] {
+  if (e.s.exports.runtime === undefined || (op !== '+' && op !== '-' && op !== '%') || !(readsRatio(left) || readsRatio(right))) {
     return [left, right];
   }
   const [from, to] = [knownUnit(left), knownUnit(right)];
@@ -94,43 +94,41 @@ const inUnit = (op: '*' | '/', v: Value, unit: string): Value =>
 const unitWord = (unit: string): string => unit === '' ? 'a number' : unit === '%' ? 'a percentage' : `a value in ${unit}`;
 
 /**
- * {@link recordUnits} of each export `var()` in `v`, `over` the unit of the divisor
- * it is under, an `operand` of math or not. One of no known unit (`@a: var(--y)`)
- * takes the unit its slot reads, `reads` it: the divisor's, or a number's as an
- * operand (`calc(h + var(--a, var(--y)))`); anywhere else the browser reads any value.
+ * The unit a form reads `property` in: that of the divisor it is under (`over`,
+ * `var(--a, var(--y)) / 100%`), a number as an `operand` of math
+ * (`calc(h + var(--a, var(--y)))`), or its function's ({@link slotUnit}).
+ * Undefined anywhere else, where the browser reads any value.
  */
-function formUnits(runtime: ExportRuntime, v: EvalValue, over: string | undefined, operand: boolean, reads: (name: string, unit: string) => void): void {
+function slotOf(v: EvalValue, property: string, over?: string, operand = false): string | undefined {
   if (typeof v === 'string') {
-    return;
+    return undefined;
   }
   if (isValueGroupArray(v) || v.type === 'List') {
-    for (const item of isValueGroupArray(v) ? v : v.value) {
-      formUnits(runtime, item, over, operand, reads);
-    }
-  } else if (v.type === 'Arithmetic') {
+    return firstOf(isValueGroupArray(v) ? v : v.value, item => slotOf(item, property, over, operand));
+  }
+  if (v.type === 'Arithmetic') {
     const by = typeof v.right !== 'string' && isDimension(v.right) && v.right.unit !== '' ? v.right.unit : undefined;
-    formUnits(runtime, v.left, by === undefined ? over : v.op === '/' ? by : v.op === '*' ? '' : over, true, reads);
-    formUnits(runtime, v.right, over, true, reads);
-  } else if (v.type === 'FunctionCall' && v.name !== 'var') {
-    const slot = slotUnit(v.name, v.args);
-    formUnits(runtime, v.args, slot ?? over, operand || slot !== undefined, reads);
-  } else if (v.type === 'FunctionCall') {
-    const [name, held] = groupItems(v.args);
-    const key = name !== undefined && !isValueGroupArray(name) && name.type === 'Keyword' ? runtime.properties.get(name.text) : undefined;
-    if (key === undefined || runtime.ratios.has(key)) {
-      return;
-    }
-    if (isDimension(held)) {
-      if (!runtime.units.has(key)) {
-        runtime.units.set(key, held.unit);
-      }
-      return;
-    }
-    const unit = over ?? (operand ? '' : undefined);
-    if (unit !== undefined) {
-      reads(key, unit);
+    return slotOf(v.left, property, by === undefined ? over : v.op === '/' ? by : v.op === '*' ? '' : over, true) ?? slotOf(v.right, property, over, true);
+  }
+  if (v.type !== 'FunctionCall') {
+    return undefined;
+  }
+  if (v.name === 'var') {
+    const [name] = groupItems(v.args);
+    return name !== undefined && !isValueGroupArray(name) && name.type === 'Keyword' && name.text === property ? over ?? (operand ? '' : undefined) : undefined;
+  }
+  const slot = slotUnit(v.name, v.args);
+  return slotOf(v.args, property, slot ?? over, operand || slot !== undefined);
+}
+
+function firstOf<T>(items: readonly T[], of: (item: T) => string | undefined): string | undefined {
+  for (const item of items) {
+    const found = of(item);
+    if (found !== undefined) {
+      return found;
     }
   }
+  return undefined;
 }
 
 /** CSS math functions that read their arguments as numbers (css-values-4 §10.4–10.5). */
@@ -144,13 +142,5 @@ function slotUnit(name: string, args: ValueGroup): string | undefined {
   if (NUMBER_SLOTS.has(name)) {
     return '';
   }
-  if (SHARED_SLOTS.has(name)) {
-    for (const argument of groupItems(args)) {
-      const unit = knownUnit(argument, true);
-      if (unit !== undefined) {
-        return unit;
-      }
-    }
-  }
-  return undefined;
+  return SHARED_SLOTS.has(name) ? firstOf(groupItems(args), argument => knownUnit(argument, true)) : undefined;
 }

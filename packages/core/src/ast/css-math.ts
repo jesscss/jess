@@ -9,13 +9,12 @@
  *
  * HARD MODULE BOUNDARY: the value domain.
  */
-import { negated } from './math-operand.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { round } from './round.js';
 import { emitValue, isValueGroupArray, type Arithmetic, type Dimension, type EvalValue, type ValueGroup } from './value-eval.js';
 import { makeDimension, makeFunctionCall, makeList } from './value-factory.js';
 import { groupItems } from './value-list.js';
-import { mathOnDeferred, writtenCalcInner } from './value-operate.js';
+import { mathOnDeferred, negated, writtenCalcInner } from './value-operate.js';
 import { foldUnit, groupOf } from './value-units.js';
 
 /** A number a form reads, spelled only if something prints it. */

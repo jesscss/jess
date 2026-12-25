@@ -148,7 +148,7 @@ describe('Less @expose variables (A4)', () => {
     ['a guard', '@expose theme;\n@theme: dark;\n.a when (@theme = dark) { b: c; }'],
     ['a guard on a mixin argument', '@expose brand;\n@brand: #c00;\n.tint(@c) when (iscolor(@c)) { color: @c; }\n.btn { .tint(@brand); }'],
     ['a guard, computed', '@use "#less";\n@expose brand;\n@brand: #c00;\n.a when (@less.lightness(@brand) > 10%) { b: c; }'],
-    ['a list a computed function reads that holds what the page cannot read', '@use "#less";\n@expose w;\n@w: 8px;\n@a: @w var(--x);\n.a { v: @less.length(@a); }'],
+    ['a list a computed function reads that holds what the page cannot read', '@use "#less";\n@expose w;\n@w: 8px;\n@a: 1px foo(@w);\n.a { v: @less.length(@a); }'],
     ['a guard on a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) when (@l > 10%) { v: yes; }\n.a { .m(@less.lightness(@brand)); }'],
     ['a selector from a computed mixin argument', '@use "#less";\n@expose brand;\n@brand: #c00;\n.m(@l) { .x-@{l} { v: 1; } }\n.a { .m(@less.lightness(@brand)); }'],
     ['a selector from a rest parameter', '@expose size;\n@size: lg;\n.m(@rest...) { .x-@{rest} { v: 1; } }\n.a { .m(@size); }'],
@@ -388,7 +388,9 @@ describe('Less @expose variables (A4)', () => {
       keys: { brand: 'brand', gap: 'gap' },
       defaults: { brand: '#c00' },
       units: {},
+      zeros: {},
       ratios: [],
+      sheet: expect.stringMatching(/^\w{5}$/),
       derived: {
         // eslint-disable-next-line @typescript-eslint/naming-convention -- a custom property name
         '--brand-lightness': {

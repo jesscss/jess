@@ -98,8 +98,19 @@ describe('an author function over an exposed variable', () => {
   it('says what a page cannot give a function', async () => {
     const { set, vars } = await page(exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); w: @own.halved(@gap); }')));
     pageElements();
-    expect(() => vars({ gap: 'red' })).toThrow('`red` is another kind of value than the stylesheet gives this function.');
+    expect(() => vars({ gap: 'red' })).toThrow('`gap` received `red`: double() was compiled with a number here, so give one.');
     expect(() => set({ gap: '#fff' })).toThrow(TypeError);
+    const greeting = await page(exposing({ name: '"Ann"' }, own('.a { v: @own.shout(@name); }')));
+    expect(() => greeting.vars({ name: 'Zoë' })).toThrow('`name` received `Zoë`: shout() was compiled with a string in quotes here, so give one.');
+  });
+});
+
+describe('an author function that returns nothing', () => {
+  it.each(['""', 'null', 'undefined'])('leaves no compiled value on the page: %s', async (nothing) => {
+    const { css, set } = await page('@use "./f.js";\n@expose t;\n@t: dark;\n.a { v: @f.f(@t); }', 'less', [['f.js', `export const f = t => t.value === 'off' ? ${nothing} : 'on';\n`]]);
+    const { root } = pageElements();
+    set({ t: 'off' });
+    expect(resolved(css, computed(root))).toMatch(/v:\s+;/);
   });
 });
 

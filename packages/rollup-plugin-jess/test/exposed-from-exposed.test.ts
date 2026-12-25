@@ -78,6 +78,6 @@ describe('a computed value that reads an exposed variable whose own value reads 
   });
 
   it('is an error where its own value reads one in a way the page cannot follow', async () => {
-    await expect(compiled(exposing({ a: '4px', b: '@a var(--x)' }, '.a { v: @less.length(@b); }'), 'less')).rejects.toThrow('Exposed variable');
+    await expect(compiled(exposing({ a: '4px', b: '@less.data-uri("@{a}.txt")' }, '.a { v: @less.length(@b); }'), 'less')).rejects.toThrow('Exposed variable');
   });
 });

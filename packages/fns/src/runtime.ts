@@ -1,5 +1,5 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
-import { exposedVars, formatNumber, ratioOf, type ExportValues, type ExposedSpec, type Hold, type StyleTarget } from '@jesscss/patch-css';
+import { exposedVars, formatNumber, ratioOf, type ExportValues, type ExposedSpec, type Hold, type StyleTarget, type Vars } from '@jesscss/patch-css';
 import type { Fn, Value, ValueGroup } from '@jesscss/core/value';
 import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, makeList, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
 
@@ -13,15 +13,15 @@ import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKep
  * Nothing here serializes CSS.
  */
 
-/** Each exposed variable's text: given, held by the page, or as compiled; none for one built from others that is not given. */
+/** By key, each exposed variable's text: given, held by the page, or as compiled; none for one built from others that is not given. */
 export type Texts = Readonly<Record<string, string>>;
 
 /** An exposed variable's value, read once a `set()`; `own` computes one built from others, while it is not given. */
-export type ReadValue = (name: string, own?: (texts: Texts, value: ReadValue) => ValueGroup) => ValueGroup;
+export type ReadValue = (key: string, own?: (texts: Texts, value: ReadValue) => ValueGroup) => ValueGroup;
 
 /**
- * A generated custom property: its CSS, the exposed variables that decide it,
- * and those only the CSS of one of its branches reads, through a `var()`.
+ * A generated custom property: its CSS, the keys of the exposed variables that
+ * decide it, and of those only the CSS of one of its branches reads, through a `var()`.
  */
 export type Derived = readonly [compute: (texts: Texts, value: ReadValue) => string, reads: readonly string[], named?: readonly string[]];
 
@@ -31,34 +31,29 @@ export interface RuntimeSpec extends ExposedSpec {
   readonly defaults: Texts;
   readonly derived: Readonly<Record<string, Derived>>;
 
-  /** The check a given value takes: `checkUnit` when a CSS form reads a variable, `holdRatio` for a `%` one, none otherwise, so a page bundles only what its variables need. */
+  /** The check a given value takes: the least the page's variables need, so a page bundles no other. */
   readonly hold?: Hold<ExposedSpec>;
 
-  /** By name, the key of each variable a computed value reads as a colour, when the page takes no colour names for them (R8 spec, colour names). */
-  readonly hex?: Texts;
+  /** Runs each computed value over the variables' own values, where one reads them: {@link valuesBy} the reader the page needs. */
+  readonly values?: (texts: Texts, defaults: Texts, given: ExportValues) => (compute: Derived[0], reads: readonly string[]) => string;
 
-  /**
-   * How a variable's text is read, the generated module's pick: {@link readHex}
-   * when every variable is a hex colour and nothing else is read,
-   * {@link readNamed} when the page takes colour names, else {@link readGiven},
-   * or {@link readUnnamed} for the hex check. So a page bundles only the reader
-   * it needs, and the name table only when names can arrive.
-   */
-  readonly read?: Reader;
+  /** What a variable's custom property stands for, where the page reads it: {@link percentHeld} for a `%` one. */
+  readonly stands?: (key: string, text: string) => string;
+
+  /** What the page holds of each variable read beside one that is given: {@link heldOn}, where a value is computed from several. */
+  readonly held?: (spec: RuntimeSpec, reads: readonly string[], given: ExportValues, target: StyleTarget) => Texts;
 }
-
-/** A reader of a value's text; `hexKey`, the variable's key, when the value is given for one that takes the hex check. */
-export type Reader = (text: string, hexKey?: string) => ValueGroup;
-
 /**
- * The custom properties `given` sets: each variable given, and each computed
- * one that depends on it, from `given`, what the page holds of the others
- * ({@link heldVars}), and their compile-time values. Pure; usable as a React or
- * Vue `style` object.
+ * A reader of a value's text, the generated module's pick: {@link readHex} when
+ * every variable is a hex colour and nothing else is read, {@link readNamed}
+ * when the page takes colour names, else {@link readGiven}, or
+ * {@link readUnnamed} for the hex check. So a page bundles only the reader it
+ * needs, and the name table only when names can arrive. `hex`: the value is
+ * given for a variable that takes the hex check.
  */
-export type Vars = (given: ExportValues, held?: Texts) => Record<string, string>;
+export type Reader = (text: string, hex?: boolean) => ValueGroup;
 
-export type { ExportValues, StyleTarget };
+export type { ExportValues, StyleTarget, Vars };
 
 /** The value writer, for a generated module whose computed values need it. */
 export { emitValue } from '@jesscss/core/value';
@@ -80,76 +75,93 @@ export function call(fn: Fn, args: ValueGroup[]): ValueGroup {
   return result;
 }
 
-export function createVars(spec: RuntimeSpec): Vars {
-  const { defaults, derived, hold, hex, read } = spec;
-  return (given, held) => {
-    const values: Record<string, string> = {};
-    const out = exposedVars(spec, given, hold, values);
-    const texts: Texts = { ...defaults, ...held, ...values };
-    const known: Record<string, ValueGroup> = {};
-    const value: ReadValue = (name, own) => {
-      const text = texts[name];
-      return known[name] ??= text === undefined ? own!(texts, value) : read!(text, text === defaults[name] ? undefined : hex?.[name]);
-    };
-    for (const [property, [compute, reads, named]] of Object.entries(derived)) {
-      if (reads.some(name => name in values) || (held !== undefined && named?.some(name => name in values))) {
-        out[property] = compute(texts, value);
-      }
-    }
-    return out;
-  };
-}
-
 /** The page's, in a browser. */
-declare const document: { readonly documentElement: StyleTarget };
 declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
 
 /**
- * What `target` holds, set on it or inherited, of each variable not given that a
- * computed value reads beside a given one: what `set` hands {@link Vars} on a
- * page with such a value. One only a branch of an `if()` reads counts, as the
- * `var()` in that branch resolves where the property is written. A detached
- * element has no computed style, so its own is read. `held` is what a custom
- * property stands for, {@link percentHeld} where a `%` variable is read so.
+ * The custom properties `given` sets: each variable given, and each computed
+ * one that depends on it, from `given`, what `target` holds of the others, and
+ * their compile-time values. With no `target` it is pure, and usable as a React
+ * or Vue `style` object.
  */
-export function heldVars({ keys, derived, held }: Pick<RuntimeSpec, 'keys' | 'derived'> & { readonly held?: (name: string, text: string) => string }, given: ExportValues, target: StyleTarget = document.documentElement): Texts {
+export const createVars = (spec: RuntimeSpec): Vars => (given, target) => {
+  const { defaults, derived, hold, held, values } = spec;
+  const out = exposedVars(spec, given, hold);
+  const texts: Record<string, string> = { ...defaults, ...given };
+  const run = values?.(texts, defaults, given) ?? (compute => compute(texts, undefined!));
+  for (const [property, [compute, reads, named = []]] of Object.entries(derived)) {
+    if ((target ? [...reads, ...named] : reads).some(key => key in given)) {
+      if (target) {
+        Object.assign(texts, held?.(spec, reads, given, target));
+      }
+
+      /* A custom property set to nothing is removed, and the fallback, what the compile wrote, is back: a space makes a declaration that reads it invalid. */
+      out[property] = run(compute, reads) || ' ';
+    }
+  }
+  return out;
+};
+
+/**
+ * Runs what reads the variables' values, each `read` from its text once a
+ * `set()`; `hex`, the key of each that takes the hex check. An error names what
+ * was given.
+ */
+export const valuesBy = (read?: Reader, hex: readonly string[] = []): NonNullable<RuntimeSpec['values']> => (texts, defaults, given) => {
+  const known: Record<string, ValueGroup> = {};
+  const value: ReadValue = (key, own) => {
+    const text = texts[key];
+    return known[key] ??= text === undefined ? own!(texts, value) : read!(text, hex.includes(key) && text !== defaults[key]);
+  };
+  return (compute, reads) => {
+    try {
+      return compute(texts, value);
+    } catch (error) {
+      const from = reads.filter(key => key in given).map(key => `\`${key}\` received \`${given[key]!}\``).join(', ');
+      const message = error instanceof Error ? error.message : String(error);
+      throw new TypeError(`${from}${message[0] === ',' ? '' : ': '}${message}`);
+    }
+  };
+};
+
+/** What `target` holds of each of `reads` that is not given, set on it or inherited. A detached element has no computed style, so its own is read. */
+export function heldOn({ keys, stands }: RuntimeSpec, reads: readonly string[], given: ExportValues, target: StyleTarget): Texts {
   const texts: Record<string, string> = {};
-  const names = Object.keys(given).map(key => keys[key]!);
-  const beside = Object.values(derived).map(([, reads, named = []]) => [...reads, ...named]).filter(reads => reads.some(name => names.includes(name))).flat();
-  for (const name of beside) {
-    if (!names.includes(name)) {
-      const text = (getComputedStyle(target).getPropertyValue(`--${name}`) || target.style.getPropertyValue(`--${name}`)).trim();
-      if (text !== '') {
-        texts[name] = held === undefined ? text : held(name, text);
+  for (const key of reads) {
+    if (!(key in given)) {
+      const name = `--${keys[key]!}`;
+      const text = (getComputedStyle(target).getPropertyValue(name) || target.style.getPropertyValue(name)).trim();
+      if (text) {
+        texts[key] = stands?.(key, text) ?? text;
       }
     }
   }
   return texts;
 }
 
-/** A `%` variable's percentage from the ratio its custom property holds, `0.5` as `50%`; any other one's text. */
-export const percentHeld = (ratios: readonly string[]) => (name: string, text: string): string =>
-  ratios.includes(name) ? `${formatNumber(ratioOf(Number(text) * 100, 1))}%` : text;
+/** A `%` variable's percentage from the ratio its custom property holds, `0.5` as `50%`; any other text, one a script wrote on the element too. */
+export const percentHeld = (ratios: readonly string[]) => (key: string, text: string): string =>
+  ratios.includes(key) && !Number.isNaN(Number(text)) ? `${formatNumber(ratioOf(Number(text) * 100, 1))}%` : text;
 
-/** The hex check's error; `named` when what was given reads as a colour name, so the option that takes names would help. */
-const notHex = (key: string, given: string, named: boolean): TypeError =>
-  new TypeError(`\`${key}\` received \`${given.trim()}\`, which is not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
+/** The hex check's error, which {@link valuesBy} puts the value given before; `named` when what was given reads as a colour name, so the option that takes names would help. */
+const notHex = (named: boolean): TypeError =>
+  new TypeError(`, which is not a hex colour${named ? '; set `colorNames: true` in the Jess plugin options to accept colour names' : ''}.`);
 
 /** A hex colour, `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, and nothing else: the reader of a page whose recipes read only colour exports. */
-export function readHex(text: string, hexKey?: string): Value {
+export function readHex(text: string): Value {
   const src = text.trim();
   if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(src)) {
     const { rgb, alpha } = parseHex(src);
     return spelledColor(src, rgb, alpha);
   }
-  throw notHex(hexKey ?? 'a colour export', text, /^\s*[a-z]+(?:[\s,]|$)/i.test(text));
+  throw notHex(/^\s*[a-z]+(?:[\s,]|$)/i.test(text));
 }
 
 /** A value with colour names read as colours. */
-export const readNamed: Reader = (text, hexKey) => parseValue(text, gated(literalOf(sniffLiteral), text, hexKey));
+export const readNamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffLiteral), hex), makeList);
 
 /** A value with a colour name read as the keyword it spells. */
-export const readUnnamed: Reader = (text, hexKey) => parseValue(text, gated(literalOf(sniffUnnamed), text, hexKey));
+export const readUnnamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffUnnamed), hex), makeList);
 
 type Literal = (word: string) => Value;
 
@@ -162,31 +174,37 @@ const orCall = (literal: Literal): Literal => word => isColorCall(word) ? readCo
 
 const literalOf = (literal: Literal): Literal => word => readWord(word, literal);
 
-export const readHexOrCall: Reader = (text, hexKey) => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text, hexKey);
-export const readNamedOrCall: Reader = (text, hexKey) => parseValue(text, orCall(gated(literalOf(sniffLiteral), text, hexKey)));
-export const readUnnamedOrCall: Reader = (text, hexKey) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), text, hexKey)));
+export const readHexOrCall: Reader = text => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text);
+export const readNamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffLiteral), hex)), makeList);
+export const readUnnamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), hex)), makeList);
 
 /** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name, or a function, anywhere in a list is refused. */
-const gated = (literal: Literal, given: string, hexKey: string | undefined) => hexKey === undefined
-  ? literal
-  : (word: string): Value => {
+const gated = (literal: Literal, hex = false): Literal => hex
+  ? (word) => {
       if (/^[a-z]/i.test(word)) {
-        throw notHex(hexKey, given, !word.includes('('));
+        throw notHex(!word.includes('('));
       }
       return literal(word);
-    };
+    }
+  : literal;
+
+/** A list of `items`, whose text needs no value writer. */
+type Listed = (items: readonly ValueGroup[], sep: ',' | '/') => ValueGroup;
 
 /**
- * A value as the runtime is given it: a comma list of space lists of
- * literals. ponytail: no `calc(…)`, nor any function but `rgb()` and
- * `hsl()` on a page that takes them ({@link orCall}).
+ * A value as the runtime is given it: a comma list of space lists of `/` lists
+ * of literals, as a stylesheet reads one. ponytail: no `calc(…)`, nor any
+ * function but `rgb()` and `hsl()` on a page that takes them ({@link orCall}).
  */
-function parseValue(text: string, read: Literal): ValueGroup {
-  const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(read);
+function parseValue(text: string, read: Literal, list: Listed): ValueGroup {
+  const listed = (part: string, sep: ',' | '/', of: (item: string) => ValueGroup): ValueGroup => {
+    const items = split(part, sep).map(of);
+    return items.length === 1 ? items[0]! : list(items, sep);
+  };
+  return listed(text, ',', (item) => {
+    const words = split(item, ' ').map(word => listed(word, '/', read));
     return words.length === 1 ? words[0]! : words;
   });
-  return items.length === 1 ? items[0]! : makeList(items, ',');
 }
 
 function readWord<T>(word: string, literal: (word: string) => T): T {
@@ -196,8 +214,8 @@ function readWord<T>(word: string, literal: (word: string) => T): T {
   return literal(word);
 }
 
-/** `text` split at each `separator` outside parentheses and quotes; `' '` splits at any whitespace run. */
-function split(text: string, separator: ',' | ' '): string[] {
+/** `text` split at each `separator` outside parentheses and quotes; `' '` splits at any whitespace run that is not beside a `/`. */
+function split(text: string, separator: ',' | ' ' | '/'): string[] {
   const parts: string[] = [];
   let depth = 0;
   let quote = '';
@@ -212,7 +230,7 @@ function split(text: string, separator: ',' | ' '): string[] {
       depth++;
     } else if (c === ')') {
       depth--;
-    } else if (depth === 0 && (separator === ',' ? c === ',' : /\s/.test(c))) {
+    } else if (depth === 0 && (separator === ' ' ? /\s/.test(c) && !/^\s*\//.test(text.slice(i)) && !/\/\s*$/.test(text.slice(0, i)) : c === separator)) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
@@ -237,20 +255,17 @@ export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColo
 
 export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
-/** An export's text as a condition reads it, as {@link readUnnamed} does; a comma list's text is its items', so no value writer comes with it. */
-export function readGiven(text: string, read = literalOf(sniffUnnamed)): ValueGroup {
-  const items = split(text, ',').map((item) => {
-    const words = split(item, ' ').map(read);
-    return words.length === 1 ? words[0]! : words;
-  });
-  return items.length === 1 ? items[0]! : { type: 'List', value: items, sep: ',', selector: false, bytes: items.map(bytesOf).join(', ') };
-}
+/** An export's text as a condition reads it, as {@link readUnnamed} does; a list's text is its items', so no value writer comes with it. */
+export const readGiven = (text: string): ValueGroup => givenBy(literalOf(sniffUnnamed), text);
+export const readGivenOrCall = (text: string): ValueGroup => givenBy(orCall(literalOf(sniffUnnamed)), text);
+
+const givenBy = (read: Literal, text: string): ValueGroup =>
+  parseValue(text, read, (value, sep) => ({ type: 'List', value, sep, selector: false, bytes: value.map(bytesOf).join(sep === ',' ? ', ' : ' / ') }));
 
 /** A list an exposed variable is an item of, made of its items: what a function over that list takes. */
 export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
 export const commas = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, ',');
-
-export const readGivenOrCall = (text: string): ValueGroup => readGiven(text, orCall(literalOf(sniffUnnamed)));
+export const slashes = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, '/');
 
 const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
 

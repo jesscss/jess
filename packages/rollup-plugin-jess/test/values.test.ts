@@ -17,6 +17,7 @@ afterEach(() => {
 describe('math on an exposed variable and a number', () => {
   it.each<[string, string, Values, readonly Values[]]>([
     ['(@gap + 1)', 'calc(var(--gap, 4px) + 1px)', { gap: '4px' }, [{ gap: '9px' }, { gap: '-2.5px' }]],
+    ['(@gap + 10px)', 'calc(var(--gap, 8px) + 10px)', { gap: '8px' }, [{ gap: '0' }, { gap: '4px' }]],
     ['(1 - @gap)', 'calc(1px - var(--gap, 4px))', { gap: '4px' }, [{ gap: '9px' }]],
     ['(@gap * 2 + 1)', 'calc(var(--gap, 4px) * 2 + 1px)', { gap: '4px' }, [{ gap: '9px' }]],
     ['(-@gap + 1)', 'calc(-1 * var(--gap, 4px) + 1px)', { gap: '4px' }, [{ gap: '9px' }]],
@@ -34,8 +35,67 @@ describe('math on an exposed variable and a number', () => {
 
   it('takes the unit it was compiled in, as the math is right only there', async () => {
     const { vars } = await page(exposing({ gap: '4px', n: '1' }, '.a { v: (@gap + @n); }'));
-    expect(() => vars({ gap: '2em' })).toThrow('gap is read by a CSS form in px');
-    expect(() => vars({ n: '2px' })).toThrow('n is read by a CSS form in a number');
+    expect(() => vars({ gap: '2em' })).toThrow('`gap` must be in px here; got `2em`.');
+    expect(() => vars({ n: '2px' })).toThrow('`n` must be a number here; got `2px`.');
+  });
+
+  it('keeps the unit of a remainder an author\'s calc() reads', async () => {
+    await expect(compiled(exposing({ gap: '24px' }, '@c: (@gap % 7); .a { v: calc(50% - @c); }'), 'less')).resolves.toBe('.a {\n  v: calc(50% - rem(var(--gap, 24px), 7px));\n}\n');
+  });
+});
+
+/** A channel is clamped once, at output (ledger V39), so the page computes a chain whole, not each step into a property that clamps it. */
+describe('chained maths on two exposed colours', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['.a { v: ((@a - @b) + #222); }', { a: '#333', b: '#444' }, [{ a: '#444' }, { b: '#111' }]],
+    ['.a { v: ((@a + #ddd + @a) - #222); }', { a: '#111' }, [{ a: '#444' }, { a: '#000' }]],
+    ['@x: (@a - @b); .a { v: (@x + #222); w: @x; }', { a: '#333', b: '#444' }, [{ a: '#444' }, { a: '#111', b: '#222' }]]
+  ])('%s with %o', async (rules, values, given) => {
+    await follows(rules, values, given);
+  });
+});
+
+/** A property set to nothing is one not set, whose fallback is the compile's value; a page writes a space, which is no value of a declaration that reads it. */
+describe('a computed value of nothing', () => {
+  it.each<[string, Values, Values]>([
+    ['@less.if((@t = "q"), white)', { t: '"q"' }, { t: '"x"' }],
+    ['@less.e(@less.replace(@t, "ab", ""))', { t: '"q"' }, { t: '"ab"' }]
+  ])('leaves no compiled value: %s', async (value, values, given) => {
+    const { css, set } = await page(exposing(values, `.a { v: ${value}; }`));
+    pageElements();
+    const target = element();
+    set(given, target);
+    expect(resolved(css, computed(target))).toMatch(/v:\s+;/);
+  });
+});
+
+describe('an exposed variable of a composed module', () => {
+  it.each([
+    '.m(@x) { v: @x; w: @less.lightness(@x); } .a { .m(@th.brand); }',
+    '@x: @th.brand; .m(@y) { v: @y; w: @less.lightness(@y); } .a { .m(@x); }'
+  ])('is passed to a mixin as one of the file is: %s', async (rules) => {
+    const { css, vars } = await page(`@use "#less";\n@compose "th.less";\n${rules}`, 'less', [['th.less', '@expose brand;\n@brand: #c00;\n']]);
+    await expect(compiled(plain({ brand: '#0c0' }, rules.replace('@th.brand', '@brand')), 'less')).resolves.toBe(resolved(css, vars({ brand: '#0c0' })));
+  });
+});
+
+/** An error says which variable was given what (ledger A4: a value a page cannot take is refused before anything is written). */
+describe('what a page refuses', () => {
+  it.each<[string, Values, Values, string]>([
+    ['.a { v: @less.lightness(@c); }', { c: '#c00' }, { c: '4px' }, '`c` received `4px`, which is not a hex colour'],
+    ['.a { v: @less.if((@n + @m > 2), 1, 2); }', { n: '1', m: '2' }, { n: '1px', m: '2em' }, '`n` received `1px`, `m` received `2em`: `+` takes numbers in one unit here.'],
+    ['.a { v: ((@a - @b) + #222); }', { a: '#333', b: '#444' }, { a: '1px', b: '2px' }, '`a` received `1px`']
+  ])('names the variable: %s', async (rules, values, given, message) => {
+    const { vars } = await page(exposing(values, rules));
+    expect(() => vars(given)).toThrow(message);
+  });
+
+  it.each([
+    ['@sizes: { sm: 4px }; @expose sizes; .a { v: @sizes[sm]; }'],
+    ['@l: 1px 2px; @expose l; .m(@x, @y) { v: @x @y; } .a { .m(@l...); }'],
+    ['@l: 1px 2px; @expose l; .a { @less.each(@l, { v-@{index}: @value; }); }']
+  ])('says a map or a list is read for its parts: %s', async (source) => {
+    await expect(compiled(`@use "#less";\n${source}`, 'less')).rejects.toMatchObject({ reason: expect.stringContaining('`set()` could change which are there') });
   });
 });
 
@@ -220,12 +280,16 @@ describe('a function over a list that holds an exposed variable', () => {
     ['.a { v: @less.length(@big); } @big: @gap, 2px; @gap: 5px 6px;', { gap: '4px' }, [{ gap: '8px 1px' }, { gap: '8px' }]],
     ['.m(@l) { v: @less.length(@l); w: @less.extract(@l, 1); } .a { .m(@gap 2px); }', { gap: '4px' }, [{ gap: '8px' }]],
     ['.a { v: @less.extract(@big, 1); } @big: "a@{n}" 2px;', { n: '4' }, [{ n: '7' }]],
-    ['.a { v: @less.extract(@big, 1); } @big: @gap @gap;', { gap: '4px' }, [{ gap: '7px' }]]
+    ['.a { v: @less.extract(@big, 1); } @big: @gap @gap;', { gap: '4px' }, [{ gap: '7px' }]],
+    ['.a { v: @less.length(@big); w: @less.extract(@big, 1); x: @less.extract(@big, 2); } @big: @gap / 2px;', { gap: '4px' }, [{ gap: '7px' }]],
+    ['.a { v: @less.length(@gap); w: @less.extract(@gap, 1); }', { gap: '4px / 1px' }, [{ gap: '7px / 8px / 9px' }, { gap: '1px' }, { gap: '1px 2px/3px 4px' }]],
+    ['.a { v: @less.length(@big); w: @less.extract(@big, 1); x: @less.extract(@big, 2); } @big: @gap linear-gradient(red, blue);', { gap: '4px' }, [{ gap: '7px' }]],
+    ['.a { v: @less.length(@big); w: @less.extract(@big, 1); x: @less.extract(@big, 2); } @big: @gap, url(a.png);', { gap: '4px' }, [{ gap: '7px' }]]
   ])('%s with %o', async (rules, values, given) => {
     await follows(rules, values, given);
   });
 
   it('is an error where the list holds what the page cannot read', async () => {
-    await expect(compiled(exposing({ gap: '4px' }, '@big: @gap var(--x); .a { v: @less.length(@big); }'), 'less')).rejects.toThrow('Exposed variable');
+    await expect(compiled(exposing({ gap: '4px' }, '@big: @gap @less.data-uri("@{gap}.txt"); .a { v: @less.length(@big); }'), 'less')).rejects.toThrow('Exposed variable');
   });
 });

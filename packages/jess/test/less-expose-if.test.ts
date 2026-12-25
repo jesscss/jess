@@ -91,9 +91,9 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(css).toContain('var(--brand, rgb(200, 0, 0));');
   });
 
-  it('sets a space for a missing else, as a property set to nothing is removed', async () => {
+  it('writes nothing for a missing else, for which the page sets a space', async () => {
     const { runtime } = await compile(exposing({ theme: 'dark' }, '.a { v: @less.if((@theme = dark), white); }'));
-    expect(unkeyedNames(runtime!.derived)).toMatchObject({ '--theme-if': { if: [[{}, 'white'], [null, ' ']] } });
+    expect(unkeyedNames(runtime!.derived)).toMatchObject({ '--theme-if': { if: [[{}, 'white'], [null, '']] } });
   });
 
   it('is the taken branch when its condition reads no exposed variable', async () => {
@@ -136,7 +136,7 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['an if() of blocks', '.a { @less.if((@theme = dark), { a: b; }, { c: d; }); }', 'outside a CSS value'],
     ['a selector', '@s: @less.if((@theme = dark), a, b);\n.x-@{s} { a: b; }', 'outside a CSS value'],
     ['a media query', '@s: @less.if((@theme = dark), 1px, 2px);\n@media (min-width: @s) { .a { a: b; } }', 'outside a CSS value'],
-    ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'outside a CSS value'],
+    ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'read for its parts'],
     ['a value inside a written call the condition compares', '.a { v: @less.if((foo(@theme) = dark), 1, 2); }', 'an `if()` condition or branch computes with'],
     ['a condition written out', '@e: (@theme = dark);\n.a { v: @e; }', 'outside a CSS value'],
     ['a comparison with a function, which the page cannot read', '.a { v: @less.if((@theme = foo(1)), 1, 2); }', 'a comparison with `foo(1)`'],
@@ -152,7 +152,7 @@ describe('an error of an exposed variable', () => {
   it.each([
     ['the name in `@@x`', 'dark', '.a {\n  v: @@x; }', outside, 5, 6],
     ['a string a selector reads', 'dark', '@s: "x @{x}";\n.a-@{s} { a: b; }', outside, 4, 8],
-    ['a map a member is read from', '{ a: 1 }', '.a { v: @x[a]; }', outside, 4, 9],
+    ['a map a member is read from', '{ a: 1 }', '.a { v: @x[a]; }', 'read for its parts', 4, 9],
     ['the file an @import names', 'less-expose', '@import "@{x}.less";', outside, 4, 10],
     ['the file data-uri() reads', '"less-expose-if"', '.a { v: @less.data-uri("./@{x}.test.ts"); }', 'as the name of a file to read, which a page cannot do', 4, 27]
   ])('points at the read in %s', async (_where, x, body, reason, line, column) => {

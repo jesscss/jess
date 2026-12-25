@@ -108,6 +108,7 @@ it('a page holds what a compile of the same values writes', async () => {
     compare(resolved(css, {}), known, 'nothing given');
     const file = path.join(CACHE, `${process.pid}-${seed}.mjs`);
     fs.writeFileSync(file, moduleCode('', runtime));
+    const { root, card } = pageElements();
     let page: Runtime;
     try {
       const module: unknown = await import(pathToFileURL(file).href);
@@ -118,7 +119,6 @@ it('a page holds what a compile of the same values writes', async () => {
     } finally {
       fs.rmSync(file);
     }
-    const { root, card } = pageElements();
     let onRoot: Values = {};
     let onCard: Values = {};
     for (const { given, child } of steps) {

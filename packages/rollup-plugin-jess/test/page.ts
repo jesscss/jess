@@ -94,10 +94,11 @@ export function computed({ parent, own }: PageElement): Values {
 /** A page: its root and an element inside it. `getComputedStyle` reads a page's elements. */
 export function pageElements(): { root: PageElement; card: PageElement; read: ReturnType<typeof vi.fn> } {
   const root = element();
+  const card = element(root);
   const read = vi.fn((target: PageElement) => ({ getPropertyValue: (name: string) => computed(target)[name] ?? '' }));
-  vi.stubGlobal('document', { documentElement: root });
+  vi.stubGlobal('document', { documentElement: root, querySelectorAll: () => [root, card].filter(({ own }) => own.size > 0) });
   vi.stubGlobal('getComputedStyle', read);
-  return { root, card: element(root), read };
+  return { root, card, read };
 }
 
 /**

@@ -13,20 +13,21 @@ type ScriptFunction = (...args: unknown[]) => unknown;
 
 export { anyKind, colorKind, dimensionKind, groupKind, listKind, quotedKind, textKind, wordKind } from './convert.js';
 
-function called(fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds, read: (text: string) => Value): ValueGroup {
-  const item = (value: ValueGroup): unknown => nodeOf(value, kinds, item);
+/** `name`, as the stylesheet calls the function: a minifier renames the function itself. */
+function called(name: string, fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds, read: (text: string) => Value): ValueGroup {
+  const item = (value: ValueGroup): unknown => nodeOf(value, kinds, item, name);
   const raw = fn(...args.map(item));
   if (isThenable(raw)) {
-    throw new TypeError(`${fn.name}() is async, and a page cannot wait for it.`);
+    throw new TypeError(`${name}() is async, and a page cannot wait for it.`);
   }
   const refuse = (_node: unknown, what: string): never => {
-    throw new TypeError(`${fn.name}() returned ${what}.`);
+    throw new TypeError(`${name}() returned ${what}.`);
   };
-  return checkedResult(`${fn.name}()`, () => moduleFunctionResult(raw instanceof Node ? valueOfNode(Object(raw), { kinds, read, refuse }) : raw, fn.name, read));
+  return checkedResult(`${name}()`, () => moduleFunctionResult(raw instanceof Node ? valueOfNode(Object(raw), { kinds, read, refuse }) : raw, name, read));
 }
 
 /** The call's value, for a function, a condition or text to read. */
-export const scriptValue = (fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds): ValueGroup => called(fn, args, kinds, sniffLiteral);
+export const scriptValue = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds): ValueGroup => called(name, fn, args, kinds, sniffLiteral);
 
 /** The call's CSS, whose text needs no type. */
-export const scriptText = (fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds): string => emitValue(called(fn, args, kinds, text => makeAny(text.trim())));
+export const scriptText = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], kinds: NodeKinds): string => emitValue(called(name, fn, args, kinds, text => makeAny(text.trim())));

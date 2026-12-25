@@ -5,11 +5,12 @@ import { callSiteLocation } from './call-site-location.js';
 import { HEX } from './color.js';
 import { isColorCall } from './color-call.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
+import { hashKey } from '../hash-key.js';
 import { exclude, release, type Exclusion } from './exclusion.js';
-import { recordValue, rejectRead, structural, type ExposedLane, type ExposedState } from './exposed.js';
+import { OUTSIDE_VALUE, PARTS, recordValue, rejectRead, structural, type ExposedLane, type ExposedState } from './exposed.js';
 import type { ExportColor, ExportRecipe } from './exposed-page.js';
 import { noteRatio } from './exposed-units.js';
-import type { CallValue, Statement, VariableDeclaration, VariableExpose } from './nodes.js';
+import { isValueBlock, type CallValue, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
 import { scopedWrite } from './path-heads.js';
 import type { BindingCell, Frame } from './serialize.js';
 import { emitValue, isValueGroupArray, type ValueGroup } from './value-eval.js';
@@ -34,6 +35,9 @@ export interface ExportRuntime {
 
   /** The unit of each export a CSS form reads, `%` for each percentage export: the only one the runtime takes for it (`exposed-units.ts`). */
   readonly units: Map<string, string>;
+
+  /** The unit of each export CSS math reads, which the runtime gives a bare `0` (`exposed-units.ts`). */
+  readonly zeros: Map<string, string>;
 
   /** Each export whose custom property holds its ratio, `50%` as `0.5`: one whose compile-time value is a percentage (`ratioOfHeld`). */
   readonly ratios: Set<string>;
@@ -72,9 +76,6 @@ export interface ExportRuntime {
   /** The generated custom properties' names. */
   readonly taken: Set<string>;
 
-  /** Each export by its custom property, `--a` for `a`: what a `var()` read names. */
-  readonly properties: Map<string, string>;
-
   /** By export of no known unit, the function whose slot fixed the unit it takes (`exposed-units.ts`). */
   readonly slots: Map<string, string>;
 }
@@ -86,12 +87,17 @@ export interface ExportRuntime {
  * computed.
  */
 export interface ExportRuntimeData {
+  /** The stylesheet's key ({@link sheetKey}). */
+  readonly sheet: string;
   readonly exports: readonly string[];
 
   /** Each exposed name by its JavaScript key ({@link exportKey}), the one the clash check uses. */
   readonly keys: Readonly<Record<string, string>>;
   readonly defaults: Readonly<Record<string, string>>;
   readonly units: Readonly<Record<string, string>>;
+
+  /** The unit the runtime gives a bare `0` for each other export CSS math reads. */
+  readonly zeros: Readonly<Record<string, string>>;
   readonly ratios: readonly string[];
   readonly derived: Readonly<Record<string, ExportRecipe>>;
 
@@ -120,13 +126,16 @@ export interface ExportRuntimeData {
  */
 const readsNames = (runtime: ExportRuntime): boolean => runtime.literalNames || runtime.ownNames;
 
+/** The stylesheet's key: what its generated properties are named with, and its module on the page is known by. */
+export const sheetKey = (context: Context | undefined): string => context?.id ?? hashKey('', 5);
+
 /** A render's `runtime` result field: none when nothing is exported. */
-export function runtimeData(x: ExposedDeclarations<unknown>): { runtime?: ExportRuntimeData } {
+export function runtimeData({ exports: x, context }: { readonly exports: ExposedDeclarations<unknown>; readonly context: Context | undefined }): { runtime?: ExportRuntimeData } {
   settle(x);
   const runtime = x.runtime;
   return runtime === undefined
     ? {}
-    : { runtime: { exports: [...runtime.exports], keys: Object.fromEntries(Array.from(x.keys, ([key, { name }]) => [key, name])), defaults: Object.fromEntries(runtime.defaults), units: Object.fromEntries(runtime.units), ratios: [...runtime.ratios], derived: Object.fromEntries(runtime.derived), own: Object.fromEntries(runtime.own), colors: [...runtime.colors], names: readsNames(runtime), ownNames: runtime.ownNames, direct: !runtime.indirect } };
+    : { runtime: { sheet: sheetKey(context), exports: [...runtime.exports], keys: Object.fromEntries(Array.from(x.keys, ([key, { name }]) => [key, name])), defaults: Object.fromEntries(runtime.defaults), units: Object.fromEntries(runtime.units), zeros: Object.fromEntries([...runtime.zeros].filter(([name, unit]) => unit !== '' && !runtime.units.has(name))), ratios: [...runtime.ratios], derived: Object.fromEntries(runtime.derived), own: Object.fromEntries(runtime.own), colors: [...runtime.colors], names: readsNames(runtime), ownNames: runtime.ownNames, direct: !runtime.indirect } };
 }
 
 /** The exposed variables a render declares ({@link exposedState}). */
@@ -270,7 +279,7 @@ export function declareExpose<F>(node: VariableExpose, nested: boolean, frame: F
       x.homes.set(exported.name, { frame, node });
     }
   }
-  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), own: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), taken: new Set(), properties: new Map(), slots: new Map() };
+  x.runtime ??= { exports: new Set(), defaults: new Map(), units: new Map(), zeros: new Map(), ratios: new Set(), asWritten: x.asWritten, written: new Set(), own: new Map(), derived: new Map(), colors: new Set(), literalNames: false, ownNames: false, indirect: false, named: new Map(), taken: new Set(), slots: new Map() };
 }
 
 /**
@@ -317,7 +326,6 @@ export function settle<F>(x: ExposedDeclarations<F>): void {
       x.bound.set(name, bound ?? { value: hit.value, frame: hit.frame, site, keyword: node.spelling.keyword });
       x.keys.set(key, keyed ?? { name, site, keyword: node.spelling.keyword });
       runtime.exports.add(name);
-      runtime.properties.set(`--${name}`, name);
       if (!isValueSlotArray(hit.value) && hit.value.type === 'Dimension' && hit.value.unit === '%') {
         noteRatio(runtime, name);
       }
@@ -347,12 +355,14 @@ export function exposedName<F>(x: ExposedDeclarations<F>, hit: { readonly value:
 }
 
 /** `hit`, whose reader takes what `name` is bound to, which no `var()` can stand for: an error when that depends on an exposed variable. */
-export function structuralHit<F, H extends { readonly value: CallValue; readonly frame: F | null; readonly evaluated: ValueGroup | null } | null | undefined>(hit: H, name: string, e: ExposedLane<F> & { readonly s: { readonly snapshotValues: WeakMap<CallValue, ValueGroup> | undefined } }, reader?: object, where?: string): H {
+export function structuralHit<F, H extends { readonly value: CallValue; readonly frame: F | null; readonly evaluated: ValueGroup | null } | null | undefined>(hit: H, name: string, e: ExposedLane<F> & { readonly s: { readonly snapshotValues: WeakMap<CallValue, ValueGroup> | undefined } }, reader?: object, given?: string): H {
   if (e.s.exports.runtime !== undefined && hit) {
+    const { value } = hit;
+    const where = given ?? (isValueSlotArray(value) || value.type === 'List' || value.type === 'Sequence' || isValueBlock(value) ? PARTS : OUTSIDE_VALUE);
     if (exposedName(e.s.exports, hit) !== undefined) {
       rejectRead(e, reader, name, where);
     }
-    const bound = hit.evaluated ?? e.s.snapshotValues?.get(hit.value);
+    const bound = hit.evaluated ?? e.s.snapshotValues?.get(value);
     if (bound !== undefined) {
       structural(e, bound, where);
     }

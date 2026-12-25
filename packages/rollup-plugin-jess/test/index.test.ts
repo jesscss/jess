@@ -32,7 +32,7 @@ describe('rollup-plugin-jess', () => {
     const fn = { module: '@jesscss/fns/less', name: 'lightness' };
     const body = { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', bytes: true as const };
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-    const runtime = { exports: ['brand'], keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, ratios: [], colors: ['brand'], names: false, ownNames: false, direct: true, own: {}, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body } } };
+    const runtime = { exports: ['brand'], keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, zeros: {}, sheet: 'theme', ratios: [], colors: ['brand'], names: false, ownNames: false, direct: true, own: {}, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body } } };
     const hex = moduleCode('', runtime);
     expect(hex).toContain('import { lightnessOf as f0 } from "@jesscss/fns/less/bodies";');
     expect(hex).toContain('[(a, v) => f0(v("brand")).bytes, ["brand"]]');
@@ -55,7 +55,7 @@ describe('rollup-plugin-jess', () => {
     const names = moduleCode('', { ...runtime, names: true });
     expect(names).toContain('import { lightness as f2 } from "@jesscss/fns/less";');
     expect(names).toContain('[(a, v) => f0(f1(f2, [v("brand")])), ["brand"]]');
-    expect(names).toContain('import { emitValue as f0, call as f1, readNamed as f3 } from "@jesscss/fns/runtime";');
+    expect(names).toContain('import { emitValue as f0, call as f1, valuesBy as f3, readNamed as f4 } from "@jesscss/fns/runtime";');
     expect(names).not.toContain('lightnessOf');
   });
 

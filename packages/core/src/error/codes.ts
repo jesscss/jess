@@ -427,7 +427,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/expose-not-a-value',
     {
-      summary: 'Exposed variable read outside a CSS value',
+      summary: 'Exposed variable read where a page cannot follow it',
       reason: '${symbol} is exposed, so a CSS value that reads it becomes var(--${name}, …); here it is read ${where}.',
       fix: 'Read a variable that is not exposed here, or stop exposing ${symbol}.'
     }

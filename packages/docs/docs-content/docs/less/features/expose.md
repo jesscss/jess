@@ -68,7 +68,7 @@ List the names without their `@`, separated by commas. Declare the variables as 
 
 The value from your stylesheet is always there as the fallback, so the page looks right before any script runs.
 
-A generated name such as `--theme-if-gg8qx-vwwa` holds a short key for the stylesheet's path and one for the calculation, so the stylesheets of a project do not set each other's, and the name stays the same from build to build. Two packages built separately can share a path, such as `src/theme.less`; a calculation written the same in both then has one name.
+A generated name such as `--theme-if-gg8qx-vwwa` holds a short key for the stylesheet's path and one for the calculation, so two stylesheets never share one by accident, and the name stays the same from build to build. Two packages built separately can share a path, such as `src/theme.less`; a calculation written the same in both then has one name.
 
 ## Switching between values
 
@@ -97,6 +97,8 @@ set({ theme: 'dark' });   // the card's text is white
 ```
 
 The condition can compare with `=`, `<`, `>`, `=<` and `>=`, join comparisons with `and`, `or` and `not`, do math such as `(@n * 2 > 10)`, and call functions such as `@less.lightness(@brand)`. Every branch is calculated when you compile, so an error in either one is a compile error. With no third argument, the property has no value when the condition is false, and the browser uses its inherited or initial value.
+
+The same goes for any calculation that gives nothing, such as a function of yours that returns `null`. The compiler leaves such a declaration out, and an earlier one in the rule would apply; a page cannot remove a declaration, so there the browser uses the inherited or initial value.
 
 ## Text
 
@@ -201,6 +203,7 @@ It works through other variables, mixin arguments, lists and nested function cal
 - An `@expose` in a file you `@import` or [`@compose`](./compose) works as if it were in yours.
 - You can expose a variable that a file you `@import` declares. For a composed file, put `@expose` in that file.
 - An `@expose` in a file imported with `(reference)` does nothing.
+- When several stylesheets on a page expose the same variable, usually by importing one theme file, `set()` from any of them updates all of them. See [Browser Usage](../usage/using-less-in-the-browser#several-stylesheets).
 
 ## Limits
 
@@ -213,6 +216,8 @@ It works through other variables, mixin arguments, lists and nested function cal
 | A guard, or an `if()` that chooses between `{ … }` blocks | `.a when (@theme = dark) { … }` |
 | The file of an `@import` or `@compose` | `@import "@{theme}.less";` |
 | What `each()` goes over | `@less.each(@sizes, { … })` |
+| A map read by key | `@sizes[sm]`, where `@sizes` is exposed. Expose the values instead: `@sm` in `@sizes: { sm: @sm }` |
+| A list spread into arguments | `.box(@sizes...)`, where `@sizes` is exposed |
 | A comparison with a function CSS keeps, such as `url()`, inside the condition of an `if()` | `@less.if((@image = url(a.png)), a, b)` |
 | An `if()` where only some of the choices are `!important` | `@less.if((@theme = dark), @a, @b)` with `@a: red !important` |
 | A descriptor in `@font-face`, `@property`, `@counter-style`, `@view-transition` or `@font-feature-values` | `@font-face { font-family: @font }` |
@@ -220,7 +225,7 @@ It works through other variables, mixin arguments, lists and nested function cal
 | A `url()` that `rootpath`, `rewriteUrls` or `urlArgs` changes | `url("@{img}.png")` |
 | The name of a file to read | `@less.data-uri(@icon)`, `@less.image-size(@icon)` |
 | An `async` function, or one from a [`@plugin`](./plugins) | `@fns.load(@gap)` |
-| A list that also holds a CSS function, given to a function | `@list: @gap var(--x); @less.length(@list)` |
+| Part of a CSS function in a list that is given to a function | `@list: 1px foo(@gap); @less.length(@list)` |
 
 It is also an error to pass it to a mixin that does one of these with it.
 
@@ -231,7 +236,7 @@ It is also an error to pass it to a mixin that does one of these with it.
 **Values**
 - In `+` and `-`, a number without a unit takes the unit of the other side, as it does in all Less math: `(@gap + 1)` is `calc(var(--gap, 10px) + 1px)`.
 - The structure is fixed when you compile. `set()` changes values, not which rules or properties exist.
-- When a calculation depends on the variable's unit, `set()` accepts only that unit: a variable that started as `10px` cannot become `1em` there, and `set()` throws.
+- When a calculation depends on the variable's unit, `set()` accepts only that unit: a variable that started as `10px` cannot become `1em` there, and `set()` throws. A plain `0` is fine.
 - A color that `set()` has to calculate with must be a hex color, or a plain `rgb()` or `hsl()` when your stylesheet writes one of its exposed colors that way. See [Browser Usage](../usage/using-less-in-the-browser#setvalues-element).
 - Exposing a variable that is declared twice gives a warning. The last value is the one `set()` replaces.
 

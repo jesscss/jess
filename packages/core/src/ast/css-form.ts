@@ -23,8 +23,7 @@ import { hslSpelled, mixSpelled, rgbSpelled } from './known-form.js';
 import { isValueGroupArray, type Color, type Dimension, type Value, type ValueGroup } from './value-eval.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { makeDimension, withFields } from './value-factory.js';
-import { insideParens, keepAsWritten } from './value-operate.js';
-import { negated } from './math-operand.js';
+import { insideParens, keepAsWritten, negated } from './value-operate.js';
 
 /**
  * A channel of a relative colour's form that reads the origin: a small form over

@@ -5,7 +5,7 @@ import type { ExportColor, ExportRecipe, ExportRuntimeData, Fn, ValueGroup } fro
 import { define, makeDimension } from '@jesscss/core/value';
 import * as less from '@jesscss/fns/less/runtime';
 import { holdRatio, writeVars } from '@jesscss/patch-css';
-import { call, color, createVars, emitValue, readNamed, readUnnamed, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
+import { call, color, createVars, emitValue, readNamed, readUnnamed, valuesBy, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -21,12 +21,15 @@ const modules: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { '
 
 /** What the page runs of a stylesheet, as `rollup-plugin-jess` writes it, with each value read by `read`. */
 function varsOf({ runtime }: { readonly runtime?: ExportRuntimeData }, read: Reader = readNamed): Vars {
+  const { keys, defaults, units, zeros, ratios, derived } = runtime!;
+  const keyOf = (name: string): string => Object.keys(keys).find(key => keys[key] === name) ?? name;
+  const keyed = (values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(values).map(([name, value]) => [keyOf(name), value]));
   const compute = (recipe: ExportRecipe | ExportColor | string, value: ReadValue): ValueGroup => {
     if (typeof recipe === 'string') {
       return read(recipe);
     }
     if ('export' in recipe) {
-      return value(recipe.export);
+      return value(keyOf(recipe.export));
     }
     if ('color' in recipe) {
       return color(recipe.color, recipe.rgb, recipe.alpha);
@@ -42,17 +45,21 @@ function varsOf({ runtime }: { readonly runtime?: ExportRuntimeData }, read: Rea
     return call(fn as Fn, recipe.args.map(arg => compute(arg, value)));
   };
   const reads = (recipe: ExportRecipe | ExportColor | string): string[] =>
-    typeof recipe === 'string' || 'color' in recipe ? [] : 'export' in recipe ? [recipe.export] : 'fn' in recipe ? recipe.args.flatMap(reads) : [];
+    typeof recipe === 'string' || 'color' in recipe ? [] : 'export' in recipe ? [keyOf(recipe.export)] : 'fn' in recipe ? recipe.args.flatMap(reads) : [];
   return createVars({
-    ...runtime!,
+    keys,
+    defaults: keyed(defaults),
+    units: keyed({ ...zeros, ...units }),
+    loose: Object.keys(keyed(zeros)),
+    ratios: ratios.map(keyOf),
     hold: holdRatio,
-    read,
-    derived: Object.fromEntries(Object.entries(runtime!.derived).map(([name, recipe]): [string, Derived] => [name, [(_texts, value) => emitValue(compute(recipe, value)), reads(recipe)]]))
+    values: valuesBy(read),
+    derived: Object.fromEntries(Object.entries(derived).map(([name, recipe]): [string, Derived] => [name, [(_texts, value) => emitValue(compute(recipe, value)), reads(recipe)]]))
   });
 }
 
 /** `lightness(@brand)`, over an exposed `@brand: #c00`. */
-const BRAND_LIGHTNESS = { keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, ratios: [], read: readNamed, derived: { '--brand-lightness': [(_texts: unknown, value: ReadValue) => emitValue(call(less.lightness, [value('brand')])), ['brand']] } } satisfies Parameters<typeof createVars>[0];
+const BRAND_LIGHTNESS = { keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, ratios: [], values: valuesBy(readNamed), derived: { '--brand-lightness': [(_texts: unknown, value: ReadValue) => emitValue(call(less.lightness, [value('brand')])), ['brand']] } } satisfies Parameters<typeof createVars>[0];
 
 async function compileWithPartial(partial: string, a = '#c00') {
   const dir = mkdtempSync(join(tmpdir(), 'jess-export-partial-'));
@@ -244,7 +251,7 @@ describe('the export runtime', () => {
     const runtime = { vars: varsOf(exported) };
     expect(runtime.vars({ a: '50%' })).toEqual({ '--a': '0.5' });
     expect(runtime.vars({ a: '33.3%' })).toEqual({ '--a': '0.333' });
-    expect(() => runtime.vars({ a: '.5' })).toThrow('a is read by a CSS form in %');
+    expect(() => runtime.vars({ a: '.5' })).toThrow('`a` must be in % here');
   });
 
   it('writes a percentage\'s ratio in the digits of its compile-time fallback', async () => {
@@ -299,7 +306,7 @@ describe('the export runtime', () => {
     const exported = await compile('@use "#less";\n@expose a;\n@a: 50%;\n.x { v: @less.ispercentage(@a); }');
     const runtime = { vars: varsOf(exported) };
     expect(unkeyedNames(runtime.vars({ a: '20%' }))).toEqual({ '--a': '0.2', '--a-ispercentage': 'true' });
-    expect(() => runtime.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
+    expect(() => runtime.vars({ a: '.2' })).toThrow('`a` must be in % here');
   });
 
   it('takes the unit a form reads an export of no known unit in, as it is', async () => {
@@ -308,7 +315,7 @@ describe('the export runtime', () => {
     expect(exported.runtime!.ratios).toEqual([]);
     const runtime = { vars: varsOf(exported) };
     expect(runtime.vars({ a: '50%' })).toEqual({ '--a': '50%' });
-    expect(() => runtime.vars({ a: '.5' })).toThrow('a is read by a CSS form in %');
+    expect(() => runtime.vars({ a: '.5' })).toThrow('`a` must be in % here');
   });
 
   it.each([
@@ -334,7 +341,7 @@ describe('the export runtime', () => {
     expect(exported.css).toContain(`v: ${printed};`);
     expect(exported.runtime!.units).toEqual({ a: '' });
     const runtime = { vars: varsOf(exported) };
-    expect(() => runtime.vars({ a: '10%' })).toThrow('a is read by a CSS form in a number');
+    expect(() => runtime.vars({ a: '10%' })).toThrow('`a` must be a number here');
     expect(runtime.vars({ a: '10' })).toEqual({ '--a': '10' });
   });
 
@@ -380,7 +387,7 @@ describe('the export runtime', () => {
     const exported = await compile(`@use "#less";\n${declared}\n.x { v: ${expression}; }`);
     expect(exported.runtime!.units).toEqual(units);
     const runtime = { vars: varsOf(exported) };
-    expect(() => runtime.vars(refused)).toThrow('is read by a CSS form in');
+    expect(() => runtime.vars(refused)).toThrow(/must be (?:in \S+|a number) here/);
   });
 
   it('holds a percentage read only as written as its ratio too, whatever reads it first', async () => {
@@ -419,15 +426,15 @@ describe('the export runtime', () => {
   });
 
   it.each([
-    ['@a: 5px;', '@less.unit(@a, em)', '2em', 'px'],
-    ['@a: 1rad;', '@less.spin(#333, @a)', '57deg', 'rad'],
+    ['@a: 5px;', '@less.unit(@a, em)', '2em', 'in px'],
+    ['@a: 1rad;', '@less.spin(#333, @a)', '57deg', 'in rad'],
     ['@a: .5;', '@less.fade(#333, @a)', '50%', 'a number']
   ])('refuses a unit a CSS form would read differently: %s %s set to %s', async (declared, expression, set, unit) => {
     const exported = await compile(`@use "#less";\n@expose a;\n${declared}\n.x { v: ${expression}; }`);
     expect(exported.runtime!.derived).toEqual({});
     const runtime = { vars: varsOf(exported) };
-    expect(() => runtime.vars({ a: set })).toThrow(`a is read by a CSS form in ${unit}`);
-    expect(() => runtime.vars({ a: '3' + (unit === 'a number' ? '' : unit) })).not.toThrow();
+    expect(() => runtime.vars({ a: set })).toThrow(`\`a\` must be ${unit} here`);
+    expect(() => runtime.vars({ a: '3' + unit.replace(/^in |^a number$/, '') })).not.toThrow();
   });
 
   it('takes any unit for an export only read as written or by a recipe', async () => {
@@ -575,7 +582,7 @@ describe('the export runtime', () => {
     const exported = await compile('@use "#less";\n@expose brand-color;\n@brand-color: #c00;\n.a { v: @less.lightness(@brand-color); }');
     const runtime = { vars: varsOf(exported) };
     expect(unkeyedNames(runtime.vars({ brandColor: '#000' }))).toEqual({ '--brand-color': '#000', '--brand-color-lightness': '0%' });
-    expect(() => runtime.vars({ 'brand-color': '#000' })).toThrow('no variable with the key brand-color');
+    expect(() => runtime.vars({ 'brand-color': '#000' })).toThrow('The stylesheet exposes no `brand-color`.');
   });
 
   it('rejects a value given as a function', () => {
@@ -590,7 +597,7 @@ describe('the export runtime', () => {
 
   it('sets the properties on the target it is given', async () => {
     const set: Record<string, string> = {};
-    writeVars(createVars(BRAND_LIGHTNESS)({ brand: '#000' }), {
+    writeVars(createVars(BRAND_LIGHTNESS), { brand: '#000' }, {
       style: {
         getPropertyValue: name => set[name] ?? '',
         setProperty: (name, value) => {

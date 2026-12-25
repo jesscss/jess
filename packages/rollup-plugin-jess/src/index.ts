@@ -46,6 +46,15 @@ export type JessRollupPluginOptions = {
 const INLINE = '?inline';
 
 /**
+ * `import.meta` property a stylesheet's module asks whether it is the only one
+ * of the build that exposes its variables. A bundle writes the answer, so a
+ * minifier drops what only stylesheets that share one need (`share`). It is
+ * undefined, so no, where nothing answers: in Vite's dev server, or a bundler
+ * without this hook.
+ */
+const ALONE = 'jessAlone';
+
+/**
  * `rollup-plugin-jess`: compiles `.jess` and `.less` imports with the `jess`
  * compiler. The module's default export is the CSS; the CSS is also emitted as
  * an asset (Rollup) or imported (Vite). A stylesheet that exposes variables
@@ -61,6 +70,9 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
 
   /** Each stylesheet's module under Vite as last served, without its CSS. */
   const served = new Map<string, string>();
+
+  /** By module, the variables' keys of each stylesheet that exposes one. */
+  const exposed = new Map<string, readonly string[]>();
   const moduleOf = (file: string, result: RenderResult): string => moduleCode(withoutMapComment(result), result.runtime, styles.viteRoot === undefined ? undefined : cssId(file), options.colorNames === true);
 
   return {
@@ -121,7 +133,15 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         styles.serveCss(file);
         served.set(file, moduleOf(file, { ...result, css: '' }));
       }
+      exposed.set(id, Object.keys(result.runtime?.keys ?? {}));
       return { code: moduleOf(file, result), map: { mappings: '' } };
+    },
+
+    resolveImportMeta(property, { moduleId }) {
+      const keys = exposed.get(moduleId);
+      return property !== ALONE || keys === undefined
+        ? null
+        : String(![...this.getModuleIds()].some(id => id !== moduleId && exposed.get(id)?.some(key => keys.includes(key)) === true));
     },
 
     transform(code, id) {
@@ -162,34 +182,48 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
 
     const { own, derived, several, spec: rest } = pageCode(runtime, colorNames, local);
 
-    /* The least check the exports need: none when no CSS form reads one. */
-    const hold = runtime.ratios.length > 0 ? 'holdRatio' : Object.keys(runtime.units).length > 0 ? 'checkUnit' : undefined;
+    /* The least check the exports need: none when no CSS math reads one. */
+    const byName = new Map(Object.entries(runtime.keys).map(([key, name]) => [name, key]));
+    const keyed = (values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(values).map(([name, value]) => [byName.get(name) ?? name, value]));
+    const ratios = runtime.ratios.map(name => byName.get(name) ?? name);
+    const loose = Object.keys(keyed(runtime.zeros));
+    const hold = ratios.length > 0 ? 'holdRatio' : Object.keys(runtime.units).length > 0 ? 'checkUnit' : loose.length > 0 ? 'unitZero' : undefined;
+    const spec = {
+      keys: runtime.keys,
+      ...hold === undefined ? {} : { units: keyed({ ...runtime.zeros, ...runtime.units }) },
+      ...hold === undefined || hold === 'unitZero' || loose.length === 0 ? {} : { loose },
+      ...ratios.length === 0 ? {} : { ratios }
+    };
+
+    /* `vars` and `set` apart, so a page that imports only `vars` drops the writer. */
+    const set = 'export const set = (values, target) => writeVars(vars, values, target);';
     if (derived.length === 0) {
-      /* Two exports, so a page that imports only `vars` drops the writer. */
-      const spec = hold === undefined ? { keys: runtime.keys } : hold === 'checkUnit' ? { keys: runtime.keys, units: runtime.units } : { keys: runtime.keys, units: runtime.units, ratios: runtime.ratios };
       const held = hold === undefined ? '' : `, ${hold}`;
       lines.push(
-        `import { exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
+        `import { everySheet, exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
         `const spec = ${JSON.stringify(spec)};`,
-        `export const vars = (values) => exposedVars(spec, values${held});`,
-        `export const set = (values, target) => writeVars(exposedVars(spec, values${held}), target);`
+        `const own = (values) => exposedVars(spec, values${held});`,
+        'export const vars = (values, target) => everySheet(own, values, target);',
+        set
       );
     } else {
-      const held = hold === undefined ? '' : `, hold: ${local('@jesscss/patch-css', hold)}`;
-      const spec = `{ keys: ${JSON.stringify(runtime.keys)}, defaults: ${JSON.stringify(runtime.defaults)}${hold === undefined ? '' : `, units: ${JSON.stringify(runtime.units)}`}${hold === 'holdRatio' ? `, ratios: ${JSON.stringify(runtime.ratios)}` : ''}${held}${rest}, derived: { ${derived.join(', ')} } }`;
+      const more = [
+        ...hold === undefined ? [] : [`hold: ${local('@jesscss/patch-css', hold)}`],
 
-      /* A value computed from several variables reads the others from the page (`heldVars`). */
-      const reads = several.length === 0 ? '' : `, ${local('@jesscss/fns/runtime', 'heldVars')}(${several.flat().some(name => runtime.ratios.includes(name)) ? `{ ...spec, held: ${local('@jesscss/fns/runtime', 'percentHeld')}(spec.ratios) }` : 'spec'}, values, target)`;
-      lines.push(`import { createVars } from '@jesscss/fns/runtime';`, `import { writeVars } from '@jesscss/patch-css';`);
+        /* A value computed from several variables reads the others from the page. */
+        ...several ? [`held: ${local('@jesscss/fns/runtime', 'heldOn')}`] : [],
+        ...ratios.length === 0 ? [] : [`stands: ${local('@jesscss/fns/runtime', 'percentHeld')}(${JSON.stringify(ratios)})`]
+      ].map(each => `, ${each}`).join('');
+      lines.push(`import { createVars } from '@jesscss/fns/runtime';`, `import { share, writeVars } from '@jesscss/patch-css';`);
       for (const [module, members] of imports) {
         lines.push(`import { ${members.join(', ')} } from ${JSON.stringify(module)};`);
       }
-
       lines.push(
         ...own,
-        ...several.length === 0 ? [] : [`const spec = ${spec};`],
-        `export const vars = createVars(${several.length === 0 ? spec : 'spec'});`,
-        `export const set = (values, target) => writeVars(vars(values${reads}), target);`
+        `const spec = ${JSON.stringify({ defaults: keyed(runtime.defaults), ...spec }).slice(0, -1)}${more}${rest}, derived: { ${derived.join(', ')} } };`,
+        'const own = createVars(spec);',
+        `export const vars = import.meta.${ALONE} ? own : share(own, ${JSON.stringify(runtime.sheet)}, spec.keys${ratios.length === 0 ? '' : ', spec.stands'});`,
+        set
       );
     }
   }

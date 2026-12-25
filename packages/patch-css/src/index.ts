@@ -16,14 +16,17 @@ export interface ExposedSpec {
   readonly keys: Readonly<Record<string, string>>;
 
   /**
-   * The unit of each export a CSS form reads, `''` for a number: the only one it
-   * takes, since CSS would convert another unit where Less does not
+   * By key, the unit of each export CSS math reads, `''` for a number: the only
+   * one it takes, since CSS would convert another unit where Less does not
    * (`unit(7em, px)` is 7px in Less, 112px over `var(--a) / 1px * 1px`). A `%`
    * export is `%`.
    */
   readonly units: Readonly<Record<string, string>>;
 
-  /** Each `%` export, held as its ratio, `50%` as `--a: 0.5`, which every read multiplies back. */
+  /** The keys of `units` that take any unit: only a bare `0`, which CSS adds to no length, is given its unit. */
+  readonly loose?: readonly string[];
+
+  /** The key of each `%` export, held as its ratio, `50%` as `--a: 0.5`, which every read multiplies back. */
   readonly ratios: readonly string[];
 }
 
@@ -35,8 +38,8 @@ export interface StyleTarget {
   readonly style: { getPropertyValue(name: string): string; setProperty(name: string, value: string): void };
 }
 
-/** The page's document, in a browser; read only when no target is given. */
-declare const document: { readonly documentElement: StyleTarget };
+/** The page's document, in a browser. */
+declare const document: { readonly documentElement: StyleTarget; querySelectorAll(selector: string): Iterable<StyleTarget> };
 
 const NUMBER = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/i;
 
@@ -48,59 +51,121 @@ const NUMBER = /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?/i;
  */
 export const ratioOf = (n: number, by: number): number => Number((n / by).toPrecision(15));
 
-/** What `--name` holds for a value given for `key`: the value, checked, or what it stands for. */
-export type Hold<S> = (spec: S, key: string, name: string, value: string) => string;
+/** What the custom property holds for a value given for `key`: the value, checked, or what it stands for. */
+export type Hold<S> = (spec: S, key: string, value: string) => string;
 
-/** `value`, after checking it is in the unit a CSS form reads it in. Throws when it is not. */
-export function checkUnit(spec: Pick<ExposedSpec, 'units'>, key: string, name: string, value: string): string {
-  const unit = Object.hasOwn(spec.units, name) ? spec.units[name] : undefined;
-  if (unit !== undefined) {
-    const text = value.trim();
+/** `value`, a bare `0` in the unit CSS math reads it in: `calc(0 + 10px)` is no length. */
+export const unitZero = ({ units }: Pick<ExposedSpec, 'units'>, key: string, value: string): string =>
+  value.trim() === '0' ? `0${units[key] ?? ''}` : value;
+
+/** {@link unitZero}, after checking the value is in the unit a CSS form reads it in. Throws when it is not. */
+export function checkUnit(spec: Pick<ExposedSpec, 'units' | 'loose'>, key: string, value: string): string {
+  const held = unitZero(spec, key, value);
+  const unit = spec.units[key];
+  if (unit !== undefined && spec.loose?.includes(key) !== true) {
+    const text = held.trim();
     const number = NUMBER.exec(text)?.[0];
     if (number === undefined || text.slice(number.length).toLowerCase() !== unit.toLowerCase()) {
-      throw new TypeError(`${key} is read by a CSS form in ${unit === '' ? 'a number' : unit}, as its compile-time value is; ${value} would mean something else there.`);
+      throw new TypeError(`\`${key}\` must be ${unit === '' ? 'a number' : `in ${unit}`} here; got \`${value}\`.`);
     }
   }
-  return value;
+  return held;
 }
 
-/** {@link checkUnit}, then a `%` export's ratio: `50%` is `0.5`. Only an export with a unit can be one. */
-export function holdRatio(spec: ExposedSpec, key: string, name: string, value: string): string {
-  checkUnit(spec, key, name, value);
-  return Object.hasOwn(spec.units, name) && spec.ratios.includes(name) ? formatNumber(ratioOf(Number.parseFloat(value), 100)) : value;
+/** {@link checkUnit}, then a `%` export's ratio: `50%` is `0.5`. */
+export function holdRatio(spec: ExposedSpec, key: string, value: string): string {
+  const held = checkUnit(spec, key, value);
+  return spec.ratios.includes(key) ? formatNumber(ratioOf(Number.parseFloat(held), 100)) : held;
 }
 
 /**
  * The custom property of each export `given`, by `--name`, holding what `hold`
- * makes of its value; each export's name to the value given, in `names`. Throws
- * for a key the stylesheet does not expose. A stylesheet passes the least
- * `hold` it needs, so a page bundles only that: none when no CSS form reads an
- * export, {@link checkUnit} when one does, {@link holdRatio} for a `%` export.
+ * makes of its value. Throws for a key the stylesheet does not expose. A
+ * stylesheet passes the least `hold` it needs, so a page bundles only that:
+ * none when no CSS math reads an export, {@link unitZero} when some does,
+ * {@link checkUnit} when a form does, {@link holdRatio} for a `%` export.
  */
-export function exposedVars<S extends Pick<ExposedSpec, 'keys'>>(spec: S, given: ExportValues, hold?: Hold<S>, names?: Record<string, string>): Record<string, string> {
+export function exposedVars<S extends Pick<ExposedSpec, 'keys'>>(spec: S, given: ExportValues, hold?: Hold<S>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(given)) {
-    const name = Object.hasOwn(spec.keys, key) ? spec.keys[key] : undefined;
-    if (name === undefined) {
-      throw new TypeError(`The stylesheet exposes no variable with the key ${key}.`);
+    if (!Object.hasOwn(spec.keys, key)) {
+      throw new TypeError(`The stylesheet exposes no \`${key}\`.`);
     }
-    out[`--${name}`] = hold === undefined ? value : hold(spec, key, name, value);
-    if (names !== undefined) {
-      names[name] = value;
+    out[`--${spec.keys[key]!}`] = hold === undefined ? value : hold(spec, key, value);
+  }
+  return out;
+}
+
+/** The custom properties a stylesheet makes of values given for its variables; `target` is what they are set on, none for values only asked for. */
+export type Vars = (given: ExportValues, target?: StyleTarget) => Record<string, string>;
+
+/**
+ * Each stylesheet on the page with a computed value, by its key: one `--brand`
+ * is the whole page's, so a value given to any stylesheet is given to each. It
+ * holds what a stylesheet is, never a value, so the requests a server answers
+ * share nothing. Undefined until one is shared, so a page with none bundles
+ * nothing of it.
+ */
+let sheets: Record<string, readonly [own: Vars, keys: ExposedSpec['keys']]> | undefined;
+
+/** What `own` makes of `given`, and every other stylesheet on the page of the variables it exposes too. Throws before anything is written. */
+export function everySheet(own: Vars, given: ExportValues, target?: StyleTarget): Record<string, string> {
+  const out = own(given, target);
+  if (sheets) {
+    for (const [other, keys] of Object.values(sheets)) {
+      if (other !== own) {
+        for (const [property, value] of Object.entries(other(Object.fromEntries(Object.entries(given).filter(([key]) => key in keys)), target))) {
+          /* A stylesheet whose math needs the unit makes `0px` of `0`; one that needs none leaves it. */
+          if (!Object.values(given).includes(value)) {
+            out[property] = value;
+          }
+        }
+      }
     }
   }
   return out;
 }
 
 /**
- * Write `vars` on `target`'s inline style, the document root by default: one
- * declaration per `--name`, and only a value the style does not already hold,
- * read from the style itself so a value set elsewhere is never assumed
- * (docs/perf/BENCHMARKS.md §10).
+ * {@link everySheet} of a stylesheet with a computed value, which `sheet`, its
+ * key, adds to the page, in place of the one a hot reload ran before it.
+ * Loaded after a `set()`, a lazy route's say, it computes from what each
+ * element holds; `stands` is what a custom property's text stands for.
+ * ponytail: an element in a shadow tree, or in no document yet, is not found;
+ * the next `set()` on it reaches it.
  */
-export function writeVars(vars: Readonly<Record<string, string>>, target: StyleTarget = document.documentElement): void {
+export function share(own: Vars, sheet: string, keys: ExposedSpec['keys'], stands?: (key: string, text: string) => string): Vars {
+  sheets ??= {};
+  sheets[sheet] = [own, keys];
+  if (typeof document !== 'undefined') {
+    for (const element of document.querySelectorAll('[style*="--"]')) {
+      const given: Record<string, string> = {};
+      for (const [key, name] of Object.entries(keys)) {
+        const text = element.style.getPropertyValue(`--${name}`).trim();
+        if (text) {
+          given[key] = stands?.(key, text) ?? text;
+        }
+      }
+      try {
+        writeVars(own, given, element);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+  return (given, target) => everySheet(own, given, target);
+}
+
+/**
+ * Write what `vars` makes of `given` on `target`'s inline style, the document
+ * root by default: one declaration per `--name`, and only a value the style
+ * does not already hold, read from the style itself so a value set elsewhere is
+ * never assumed (docs/perf/BENCHMARKS.md §10). All of it is made before any is
+ * written, so a value refused changes nothing.
+ */
+export function writeVars(vars: Vars, given: ExportValues, target: StyleTarget = document.documentElement): void {
   const { style } = target;
-  for (const [property, value] of Object.entries(vars)) {
+  for (const [property, value] of Object.entries(vars(given, target))) {
     if (style.getPropertyValue(property) !== value) {
       style.setProperty(property, value);
     }

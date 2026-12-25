@@ -15,6 +15,7 @@ import { ratioOf } from '@jesscss/patch-css';
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
+import { isMathFunctionName } from './math-functions.js';
 import type { Operation } from './nodes.js';
 import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
@@ -835,6 +836,25 @@ function rejectList(op: string, left: Value, right: Value): void {
     throw new InvalidOperandError(`\`${op}\` is not defined on a list (\`${emitValue(left.type === 'List' ? left : right)}\`).`);
   }
 }
+
+export const MINUS_ONE = new DimensionValueNode(-1, '', '-1');
+
+/** What only the browser knows, written with a glued minus (`-var(--x)`, one function token to CSS), as the math it means: `calc(-1 * var(--x))`. */
+export function negated(v: Value): Value {
+  if (v.type !== 'FunctionCall' || v.name.charCodeAt(0) !== 45) {
+    return v;
+  }
+  const name = v.name.slice(1);
+  return isNegatable(name) ? negatedMath(withFields(v, { name, bytes: v.bytes.slice(1) })) : v;
+}
+
+/** Whether a glued minus on a call of `name` (`-var(--x)`, `-abs(…)`) is a number only the browser knows, negated. */
+export function isNegatable(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === 'var' || lower === 'env' || lower === 'attr' || isMathFunctionName(lower);
+}
+
+export const negatedMath = (v: Value): Value => mathOnDeferred('*', MINUS_ONE, v);
 
 /**
  * Math on an operand only the browser knows is CSS's math, in a `calc()`: the

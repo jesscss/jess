@@ -8,7 +8,7 @@ import { writeCall } from './evaluator.js';
 import { defaultText, withWarningsMuted, type ExposedDeclarations } from './exposed-declare.js';
 import { derivedName, exactValue, pageOf, takenOf, type ExportRecipe, type Notes } from './exposed-page.js';
 import type { Deciding } from './exposed-test.js';
-import { noteRatio, noteUnits, ratioOfHeld, recordUnits } from './exposed-units.js';
+import { noteRatio, ratioOfHeld, recordUnits } from './exposed-units.js';
 import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
@@ -73,6 +73,7 @@ export type How = undefined | string | Fn | Read | Choice;
 export const TEXT = 'text';
 export const TEXT_URL = 'url';
 const isText = (how: How): boolean => how === TEXT || how === TEXT_URL;
+const isMath = (how: How): boolean => typeof how === 'string' && !isText(how);
 
 interface Read {
   readonly name: string;
@@ -120,7 +121,10 @@ export interface ExposedLane<F> {
   readonly referenceImportDepth?: number;
 }
 
-const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules)';
+export const OUTSIDE_VALUE = 'outside a CSS value (a selector, an at-rule prelude, a mixin guard or other condition that picks rules)';
+
+/** Where a variable is read for what is in it, whose rules or items a page cannot add or take away. */
+export const PARTS = 'for its parts (a map by key, a list item by item or with `...`, a ruleset by its rules), and `set()` could change which are there';
 
 /** The items of a list or a map, which hold their own {@link Made}. */
 const itemsOf = (v: ValueGroup): readonly ValueGroup[] =>
@@ -215,7 +219,7 @@ export function dependentRead(e: ExposedLane<unknown>, value: ValueGroup | undef
 }
 
 /** `value`, whose items are read one by one or which is not written as a value: an error when it is itself a read of an exposed variable, or made from one. */
-export function structural<V extends ValueGroup>(e: ExposedLane<unknown>, value: V, where = OUTSIDE_VALUE): V {
+export function structural<V extends ValueGroup>(e: ExposedLane<unknown>, value: V, where = PARTS): V {
   if (e.s.exports.made.has(value)) {
     refuse(e, value, where);
   }
@@ -255,7 +259,7 @@ export function refuse(e: ExposedLane<unknown>, v: EvalValue, where: string): ne
 }
 
 /** A read, by `node`, of an exposed variable written `symbol`, which cannot be followed `where` it is. */
-export function rejectRead(e: ExposedLane<unknown>, node: object = {}, symbol: string, where = OUTSIDE_VALUE): never {
+export function rejectRead(e: ExposedLane<unknown>, node: object = {}, symbol: string, where: string): never {
   throw ERR.exposeNotAValue({ node, ...callSiteLocation(node, e.s), meta: { symbol, name: symbol.slice(1), where } });
 }
 
@@ -362,6 +366,9 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
   if (again === undefined || isText(how) || (isFn(how) && !mayForm(e, how, known, made))) {
     return undefined;
   }
+  if (isMath(how) && made.parts.some(part => typeof part === 'object' && isClamped(e, part))) {
+    return undefined;
+  }
   try {
     if (isFn(how) && !made.parts.every(part => typeof part === 'string' || readable(e, part, css(e, part)))) {
       return undefined;
@@ -386,6 +393,25 @@ function formOf(e: ExposedLane<unknown>, known: ValueGroup, made: Made): ValueGr
     }
     throw error;
   }
+}
+
+/**
+ * Whether colour math of `v` is written as a custom property, which holds each
+ * channel between 0 and 255, where the compile's next step reads it as computed
+ * (`#333 - #444` is -17): the page computes the two as one. `held`: an exposed
+ * variable's own value, or a branch, which are one however they are written.
+ */
+function isClamped(e: ExposedLane<unknown>, v: ValueGroup, held = false): boolean {
+  const value = lone(v);
+  const made = isValueGroupArray(value) || value.type !== 'Color' ? undefined : e.s.exports.made.get(value);
+  if (made === undefined) {
+    return false;
+  }
+  css(e, value);
+  const { how, parts, page } = made;
+  return isMath(how)
+    ? held || page !== undefined
+    : (isRead(how) || isChoice(how) || made.same) && parts.slice(isChoice(how) ? how.slots.length : 0).some(part => typeof part === 'object' && isClamped(e, part, held || !made.same));
 }
 
 /**
@@ -515,13 +541,10 @@ function record(e: ExposedLane<unknown>, v: EvalValue): void {
   const taken = made === undefined ? undefined : takenOf(e, v, made);
   const parts = taken === undefined ? madeFrom(x, v) : [taken];
   parts.forEach(part => record(e, part));
-  if (made?.css !== undefined && isFn(how)) {
-    recordUnits(e, parts.flatMap(part => readsWritten(x, part)), made, made.css);
-  } else if (how === '+' || how === '-' || how === '%') {
-    const [left, right] = parts.map(part => typeof part === 'string' ? undefined : knownUnit(lone(css(e, part))));
-    if (left !== right && left !== undefined && right !== undefined) {
-      noteUnits(runtime, parts.flatMap(part => readsWritten(x, part)));
-    }
+  if (made?.css !== undefined && (isFn(how) || isMath(how))) {
+    const [left, right] = isFn(how) ? [] : parts.map(part => typeof part === 'string' ? undefined : knownUnit(lone(css(e, part))));
+    const mixes = left !== right && left !== undefined && right !== undefined && (how === '+' || how === '-' || how === '%');
+    recordUnits(e, parts.flatMap(part => readsWritten(x, part)), made, isFn(how) || mixes);
   }
 }
 

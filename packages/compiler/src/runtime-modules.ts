@@ -20,7 +20,7 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   if ('export' in recipe) {
     return recipe;
   }
-  const packageArg = (arg: ExportArg): ExportArg => typeof arg === 'string' || 'color' in arg ? arg : packageRecipe(arg, plugins);
+  const packageArg = (arg: ExportArg): ExportArg => typeof arg === 'string' || 'color' in arg || 'written' in arg ? arg : packageRecipe(arg, plugins);
   if ('if' in recipe) {
     return { if: recipe.if.map(([test, value]) => [test && packageTest(test, packageArg), packageArg(value)]) };
   }
