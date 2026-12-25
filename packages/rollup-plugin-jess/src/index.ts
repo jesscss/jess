@@ -89,10 +89,14 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       styles.viteMaps = wantsMaps(config);
     },
 
+    watchChange(file) {
+      styles.changed(file);
+    },
+
     handleHotUpdate(update) {
-      return hotModules(update, async () => {
-        const result = await styles.current(update.file);
-        return result.errors.length === 0 && moduleOf(update.file, { ...result, css: '' }) !== served.get(update.file);
+      return hotModules(update, id => styles.sheetOf(id), async (sheet) => {
+        const result = await styles.current(sheet);
+        return result.errors.length === 0 && moduleOf(sheet, { ...result, css: '' }) !== served.get(sheet);
       });
     },
 

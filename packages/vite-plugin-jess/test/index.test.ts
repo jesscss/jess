@@ -522,6 +522,31 @@ describe('vite-plugin-jess', () => {
       });
     });
 
+    it('updates each stylesheet that reads an edited file', async () => {
+      await inProject([
+        ['main.js', `import { set } from './theme.less';\nimport './a.less';\nimport './b.less';\nset({ brand: '#08f' });\n`],
+        ['a.less', '@import "./tokens.less";\n.a { color: @ink; }\n'],
+        ['b.less', '@import "./deep.less";\n.b { color: @ink; }\n'],
+        ['deep.less', '@import "./tokens.less";\n'],
+        ['tokens.less', '@ink: red;\n'],
+        ['theme.less', '@use "#less";\n@use "./tokens.json";\n@expose brand;\n@brand: @tokens.main;\n.t { color: @brand; opacity: @less.lightness(@brand); }\n'],
+        ['tokens.json', '{ "main": "#cc0000" }']
+      ], async (root) => {
+        const module = (name: string): string => `\0jess:${root}/${name}.js`;
+        const css = async (server: ViteDevServer, url: string): Promise<string> => (await server.transformRequest(url))?.code ?? '';
+        await inDev(root, ['/main.js', ...['a', 'b', 'theme'].flatMap(name => [module(`${name}.less`), `/${name}.less.css`])], async (server) => {
+          expect((await edited(server, `${root}/tokens.less`, '@ink: blue;\n')).sort()).toEqual(['/a.less.css', '/b.less.css']);
+          expect(await css(server, '/a.less.css')).toContain('blue');
+          expect(await css(server, '/b.less.css')).toContain('blue');
+          expect(await css(server, module('b.less'))).toContain('blue');
+
+          /* The value `set` starts from is in the page's script, so that runs again. */
+          expect(await edited(server, `${root}/tokens.json`, '{ "main": "#00cc00" }')).toEqual(['full-reload']);
+          expect(await css(server, '/theme.less.css')).toContain('#00cc00');
+        });
+      });
+    });
+
     it('shows an error in place, and the fix', async () => {
       await inProject([
         ['main.js', `import './plain.less';\n`],
@@ -677,6 +702,8 @@ $j: 7px;
           /* Vite's client asks for it by its URL up to a second `?`. */
           const asked = blocks[0]!.split('?').slice(0, 2).join('?');
           expect((await server.transformRequest(asked))?.code).toContain('background: #123');
+          expect(await edited(server, `${root}/tokens.less`, '@ink: #456;\n')).toEqual([blocks[0]]);
+          expect((await server.transformRequest(asked))?.code).toContain('background: #456');
           expect(await edited(server, `${root}/own.less`, '.n { right: 9px; }\n')).toEqual([blocks[3]]);
           expect((await server.transformRequest(blocks[3]!))?.code).toContain('right: 9px');
         });
