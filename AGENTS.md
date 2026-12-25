@@ -57,6 +57,10 @@ required to read them.
   the measurement; if the rule itself is wrong, fix the rule there too.
 - **Speed and size limits are performance** (parser speed, parser file and page
   sizes): they are the first consideration, not a guideline below it.
+- **Never shorten, delete or downgrade documentation to meet a size.** *"Cutting
+  documentation to meet a size goal is fucking insane and obviously not the
+  intent"* The parser builds strip comments, so a comment costs no shipped byte.
+  Where one does, fix the build.
 
 ---
 
@@ -310,12 +314,10 @@ rule explicit and checks that its consumers really follow it.
 - **Before adding or moving a shared rule, read the catalog.** A contract that
   covers it names the owner and its `rules.extend` path: use or extend that
   owner. A local copy beside it is the defect the contract exists to catch.
-- **Editing a covered file** (owner, consumer or checker) makes its review stale.
-  Reconcile the requirements, then record the review with a real reason and
-  verify:
-  `pnpm cod review . capabilities/<id>/capability.json --reason "…"` and
-  `pnpm verify:capabilities`. CI runs the same command (job *Capability
-  contracts · cod verify*); the toolkit revision is pinned in `scripts/cod.mjs`.
+- **After editing a covered file** (owner, consumer or checker) run
+  `pnpm verify:capabilities`, which runs each contract's checker; CI runs the
+  same command. A review record is not needed (owner 2026-12-25): the 13 times
+  it failed in our last 40 failed CI runs, it was out of date and nothing else.
 - **A checker observes values through the real consumers**, never a pass label
   or an import: `behavior` checks today's values, `ownership` changes the owner
   and requires every consumer to follow, `changes` proves a contract-only and
