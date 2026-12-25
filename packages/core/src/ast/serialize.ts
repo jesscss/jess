@@ -236,7 +236,7 @@ import { cssFilterCall, mayBeFilter } from './filter-position.js';
 import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
-import { exclude, heldLater, holds, liftHolds, noExclusions, release, type Exclusion } from './exclusion.js';
+import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
 import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
@@ -16334,7 +16334,7 @@ function writeHeld(later: Later | null, e: Emit): MaybePromise<void> {
   const { pendingLeafBlockComments, pendingLeafBlockCommentOwner } = e;
   return later === null || later.trailing.length === 0
     ? undefined
-    : mapMaybe(afterSettled(() => runTrailing(later, 0, e.s), liftHolds(e.excluded)), () => {
+    : mapMaybe(unheld(e.excluded, () => runTrailing(later, 0, e.s)), () => {
         e.pendingLeafBlockComments = pendingLeafBlockComments;
         e.pendingLeafBlockCommentOwner = pendingLeafBlockCommentOwner;
         later.trailing.length = 0;
