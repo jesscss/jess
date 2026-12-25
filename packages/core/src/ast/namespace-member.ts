@@ -11,11 +11,13 @@
  */
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
+import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
 import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
-import type { CallArg, CallValue, FunctionCall, Reference, ReferenceCall, ValueNode, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, FunctionCall, MixinDefinition, Reference, ReferenceCall, Ruleset, StyleImport, ValueNode, ValueSlot } from './nodes.js';
+import { lambdaResultValue } from './value-lambda.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
 import { moduleForm } from './module-values.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf, withSourceSpan } from './provenance.js';
@@ -383,4 +385,51 @@ export function deriveModuleNamespace(specifier: string): string | null {
   const withoutExt = segment.replace(/^(.+)\.[^.]+$/, '$1');
   const base = withoutExt.startsWith('_') || withoutExt.startsWith('#') ? withoutExt.slice(1) : withoutExt;
   return MODULE_NAMESPACE_IDENT.test(base) ? base : null;
+}
+
+/** Whether a rule or mixin found in a module's frame is the module's, not one it has from an `as *` compose of its own. */
+export function isOwnMember(module: Frame, member: MixinDefinition | Ruleset): boolean {
+  let home = module.activation?.mixinHomes?.get(member) ?? module;
+  while (home !== module && home.parent !== null) {
+    home = home.parent;
+  }
+  return home === module;
+}
+
+/**
+ * A `@compose` stylesheet module exports no functions: `.name(args)` on its
+ * namespace is a mixin call, which is a statement (ledger A8, R6 §D.3). So a
+ * call on one of its members outside a statement is an error, never a silently
+ * dropped call — unless the member is a value lambda (a block yielding
+ * `result:`, which is what a dialect function lowers to).
+ */
+export function rejectComposedMemberCall(node: Reference, value: CallValue | undefined, symbol: string): void {
+  if (value !== undefined && !isValueSlotArray(value) && value.type === 'AnonymousMixin'
+    && lambdaResultValue(value.rules) !== undefined) {
+    return;
+  }
+  const reason = !isValueSlotArray(node.base) && node.base.type === 'Lookup' && node.base.kind === 'entry'
+    ? `"${symbol}" is not a function of this module, so it cannot be called.`
+    : `"${symbol}" cannot be called as a value: a @compose stylesheet module has no member functions `
+      + '(its `.name()` is a mixin call, a statement); functions come from @use script modules.';
+  throw new JessError({
+    code: 'eval/invalid-function',
+    phase: 'eval',
+    node,
+    summary: 'Invalid function call',
+    reason,
+    meta: { name: symbol, reason }
+  });
+}
+
+/**
+ * A `@compose` anywhere but the top level of a stylesheet: inside a ruleset, an at-rule
+ * block, a mixin, detached-ruleset, guard or loop body (owner 2026-10-09: `@compose` is
+ * document-root only). A sheet `@import`ed inside such a body is evaluated there, so its
+ * own `@compose` is not at the top level either. The walk tells the body from the frame
+ * it evaluates in ({@link Frame.outputOf}, {@link Frame.importScope}); the import planner,
+ * which walks the root and its at-rule blocks, from the at-rule context it is in.
+ */
+export function composeNotTopLevel(node: StyleImport, s: NamespaceSession): JessError {
+  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, s) });
 }

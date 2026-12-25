@@ -236,7 +236,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { ambiguousMember, chainNotFound, composeNotTopLevel, deriveModuleNamespace, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -7439,9 +7439,10 @@ function composedMemberCall(node: Reference, from: number, activation: Frame, e:
   }
   const held = activatedVarMember(activation, names[0]!, e)?.value;
   const callable = held !== undefined && (isCalleeAlias(held) || isMixinCallValue(held) || isValueBlockBinding(held));
-  const head = (callable ? ['.'] : ['.', '#']).map(sigil => sigil + names[0]).find(name => frameCandidatesInOrder(activation, name, e)
-    .some(member => isOwnMember(activation, member) && !(callable && (member.ruleMixin === true || names.length > 1))));
-  if (head === undefined) {
+  const calls = (name: string): boolean => frameCandidatesInOrder(activation, name, e)
+    .some(member => isOwnMember(activation, member) && !(callable && (member.ruleMixin === true || names.length > 1)));
+  const head = calls(`.${names[0]}`) ? `.${names[0]}` : `#${names[0]}`;
+  if (head.startsWith('#') && (callable || !calls(head))) {
     return null;
   }
   const path = [head, ...names.slice(1).map(name => `.${name}`)].map(selector => mixinPathSegment(' ', selector));
@@ -7758,7 +7759,7 @@ function resolveReferenceResult(
         matched = activatedVarMember(map.activation, matched.name, e);
       }
       if (!statementCall && node.steps[stepIndex + 1]?.type === 'Call' && (matched !== undefined || map.activation.mixins?.has(`.${missingSymbol}`) || map.activation.mixins?.has(`#${missingSymbol}`))) {
-        rejectComposedMemberCall(node, matched, missingSymbol);
+        rejectComposedMemberCall(node, matched?.value, missingSymbol);
       }
     }
     if (!matched) {
@@ -13931,7 +13932,7 @@ function planImportedFacts(
     const visitImport = async (st: StyleImport, importCssPlan: CssImportPlan | null, at: number): Promise<void> => {
       /* A `@compose` is written at the top level of a stylesheet ({@link composeNotTopLevel}). */
       if (st.mode === 'compose' && importScope !== '' && typeof importScope === 'string') {
-        throw composeNotTopLevel(st, e);
+        throw composeNotTopLevel(st, e.s);
       }
       recordAstExtendProfile?.('astExtend.preflight.importsVisited');
       const options = importRequestOptions(st.options);
@@ -20688,33 +20689,6 @@ function composedModuleFrame(rules: readonly Statement[], lexicalFrame: Frame | 
 }
 
 /**
- * A `@compose` stylesheet module exports no functions: `.name(args)` on its
- * namespace is a mixin call, which is a statement (ledger A8, R6 §D.3). So a
- * call on one of its members outside a statement is an error, never a silently
- * dropped call — unless the member is a value lambda (a block yielding
- * `result:`, which is what a dialect function lowers to).
- */
-function rejectComposedMemberCall(node: Reference, member: DeclEntry | undefined, symbol: string): void {
-  const value = member?.value;
-  if (value !== undefined && !isValueSlotArray(value) && value.type === 'AnonymousMixin'
-    && lambdaResultValue(value.rules) !== undefined) {
-    return;
-  }
-  const reason = !isValueSlotArray(node.base) && node.base.type === 'Lookup' && node.base.kind === 'entry'
-    ? `"${symbol}" is not a function of this module, so it cannot be called.`
-    : `"${symbol}" cannot be called as a value: a @compose stylesheet module has no member functions `
-      + '(its `.name()` is a mixin call, a statement); functions come from @use script modules.';
-  throw new JessError({
-    code: 'eval/invalid-function',
-    phase: 'eval',
-    node,
-    summary: 'Invalid function call',
-    reason,
-    meta: { name: symbol, reason }
-  });
-}
-
-/**
  * Expose a composed module's OWN top-level members to the importer per its `as`
  * clause, WITHOUT splicing its body into the importer frame (that emission is a
  * separate isolated walk under `bodyFrame`). `namespace` follows the grammar
@@ -20784,15 +20758,6 @@ function publishStarMembers(importerFrame: Frame, bodyFrame: Frame, rank: Source
       }
     }
   }
-}
-
-/** Whether a rule or mixin found in a module's frame is the module's, not one it has from an `as *` compose of its own. */
-function isOwnMember(module: Frame, member: MixinDefinition | Ruleset): boolean {
-  let home = module.activation?.mixinHomes?.get(member) ?? module;
-  while (home !== module && home.parent !== null) {
-    home = home.parent;
-  }
-  return home === module;
 }
 
 /** The name of each variable an `as *` compose of a module gives its importer: not one the module has from an `as *` of its own. */
@@ -20964,20 +20929,13 @@ function activateComposeEdge(
  * execution has not reached. Only a configuring `set` edge asks, so the pending
  * planned composes are scanned rather than indexed by frame.
  */
-/**
- * A `@compose` anywhere but the top level of a stylesheet: inside a ruleset, an at-rule
- * block, a mixin, detached-ruleset, guard or loop body (owner 2026-10-09: `@compose` is
- * document-root only). A sheet `@import`ed inside such a body is evaluated there, so its
- * own `@compose` is not at the top level either. The walk tells the body from the frame
- * it evaluates in ({@link Frame.outputOf}, {@link Frame.importScope}); the import planner,
- * which walks the root and its at-rule blocks, from the at-rule context it is in.
- */
-function composeNotTopLevel(node: StyleImport, e: Lane): JessError {
-  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, e.s) });
-}
-
 function plannedAhead(frame: Frame, e: Emit): boolean {
-  return [...e.composeActivations?.values() ?? []].some(activation => activation.frame === frame);
+  for (const activation of e.composeActivations?.values() ?? []) {
+    if (activation.frame === frame) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane): JessError {
@@ -21034,7 +20992,7 @@ function expandStyleImport(
   { emitLoaded, inRule = false }: ImportSite = {}
 ): MaybePromise<void> {
   if (node.mode === 'compose' && (frame.outputOf !== undefined || frame.importScope !== undefined)) {
-    throw composeNotTopLevel(node, e);
+    throw composeNotTopLevel(node, e.s);
   }
   if (e.s.context?.options.processImports === false) {
     // Under this document's policy the import contributes nothing; nothing is resolved.
