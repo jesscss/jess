@@ -258,7 +258,7 @@ try {
   const [mode, contractPath = join(here, 'capability.json')] = process.argv.slice(2);
 
   // The delivery path: the verify script exists and CI runs it.
-  assert.equal(readContract(join(root, 'package.json')).scripts['verify:capabilities'], 'node scripts/cod.mjs verify-catalog . capabilities --allow-execution');
+  assert.equal(readContract(join(root, 'package.json')).scripts['verify:capabilities'], ['behavior', 'ownership', 'changes'].map(check => `node ${here}/check.mjs ${check}`).join(' && '));
   assert.match(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'), /^\s+run: pnpm run verify:capabilities$/m, 'CI does not run verify:capabilities');
   assertBuildsFresh();
   if (mode === 'behavior') {
