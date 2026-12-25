@@ -2394,7 +2394,8 @@ function controlFlowOf(frame: Frame): readonly RankedControlFlow[] {
 }
 
 /** Publish one definition only when execution reaches it through an active `$if` arm. */
-function publishSelectedMixinDefinition(frame: Frame, definition: MixinDefinition): void {
+function publishSelectedMixinDefinition(within: Frame, definition: MixinDefinition): void {
+  const frame = importingFrame(within);
   const selected = frame.activation?.selectedIfBodies; // no selected arm: skip building the meta index
   if (!selected) {
     return;
@@ -3544,61 +3545,60 @@ function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scop
 }
 
 /**
- * Whether any {@link Lookup} in a value satisfies `test` (called with `context`,
- * so a caller passes a static predicate and allocates no closure). An indirect
+ * Whether any {@link Lookup} or function call in a value satisfies `test`. An indirect
  * `@@x` also recurses into the node that NAMES its target.
  */
-function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C) => boolean, context: C): boolean {
+function callValueHas(value: CallValue, test: (node: FunctionCall | Lookup) => boolean): boolean {
   if (isValueSlotArray(value)) {
-    return value.some(item => callValueHasLookup(item, test, context));
+    return value.some(item => callValueHas(item, test));
   }
   if (value.type === 'MixinCall') {
-    return value.args.some(arg => callValueHasLookup(arg.value, test, context));
+    return value.args.some(arg => callValueHas(arg.value, test));
   }
   switch (value.type) {
     case 'Lookup':
-      return test(value, context) || (typeof value.name !== 'string' && callValueHasLookup(value.name, test, context));
+      return test(value) || (typeof value.name !== 'string' && callValueHas(value.name, test));
     case 'Url':
-      return callValueHasLookup(value.value, test, context);
+      return callValueHas(value.value, test);
     case 'Sequence':
-      return value.parts.some(part => callValueHasLookup(part, test, context));
+      return value.parts.some(part => callValueHas(part, test));
     case 'List':
-      return value.value.some(part => callValueHasLookup(part, test, context));
+      return value.value.some(part => callValueHas(part, test));
     case 'Branch':
-      return callValueHasLookup(value.condition, test, context)
-        || callValueHasLookup(value.value, test, context);
+      return callValueHas(value.condition, test)
+        || callValueHas(value.value, test);
     case 'Important':
-      return callValueHasLookup(value.value, test, context);
+      return callValueHas(value.value, test);
     case 'Operation':
-      return callValueHasLookup(value.left, test, context)
-        || callValueHasLookup(value.right, test, context);
+      return callValueHas(value.left, test)
+        || callValueHas(value.right, test);
     case 'FunctionCall':
-      return value.args.some(arg => callValueHasLookup(arg.value, test, context));
+      return test(value) || value.args.some(arg => callValueHas(arg.value, test));
     case 'Block':
-      return callValueHasLookup(value.value, test, context);
+      return callValueHas(value.value, test);
     case 'Interpolation':
-      return value.parts.some(part => 'ref' in part && callValueHasLookup(part.ref, test, context));
+      return value.parts.some(part => 'ref' in part && callValueHas(part.ref, test));
     case 'Quoted':
-      return value.interp !== null && callValueHasLookup(value.interp, test, context);
+      return value.interp !== null && callValueHas(value.interp, test);
     case 'Reference':
-      return callValueHasLookup(value.base, test, context)
+      return callValueHas(value.base, test)
         || value.steps.some((step) => {
           if (step.type === 'Call') {
-            return step.args.some(arg => callValueHasLookup(arg.value, test, context));
+            return step.args.some(arg => callValueHas(arg.value, test));
           }
           return step.type === 'LookupStep' && typeof step.name !== 'string'
             && typeof step.name !== 'number'
-            && callValueHasLookup(step.name, test, context);
+            && callValueHas(step.name, test);
         });
     case 'Range':
-      return callValueHasLookup(value.start, test, context)
-        || callValueHasLookup(value.end, test, context)
-        || (value.step !== null && callValueHasLookup(value.step, test, context));
+      return callValueHas(value.start, test)
+        || callValueHas(value.end, test)
+        || (value.step !== null && callValueHas(value.step, test));
     case 'IfValue':
       /* Arm VALUES only, the same reach a `Condition` gets here: a guard tree is
        * not a value slot, so a self-reference inside one is out of this walk's
        * domain in both nodes alike. */
-      return value.branches.some(branch => callValueHasLookup(branch.value, test, context));
+      return value.branches.some(branch => callValueHas(branch.value, test));
     default:
       return false;
   }
@@ -3612,37 +3612,55 @@ function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C
 const readsInOrder = (node: Lookup): boolean =>
   node.kind === 'prop' || (node.kind === 'var' && node.scope === 'live');
 
-/** Whether a condition reads any binding {@link readsInOrder}. */
-function guardReadsInOrder(guard: GuardNode): boolean {
+/** Whether a condition holds anything `test` accepts; a type check (`iscolor(…)`) is tested as the call it is written as. */
+function guardHas(guard: GuardNode, test: (node: Pick<FunctionCall, 'type' | 'name'> | Lookup) => boolean): boolean {
   switch (guard.g) {
     case 'and':
     case 'or':
-      return guardReadsInOrder(guard.left) || guardReadsInOrder(guard.right);
+      return guardHas(guard.left, test) || guardHas(guard.right, test);
     case 'not':
-      return guardReadsInOrder(guard.inner);
+      return guardHas(guard.inner, test);
     case 'cmp':
     case 'match':
-      return callValueHasLookup(guard.left, readsInOrder, undefined) || callValueHasLookup(guard.right, readsInOrder, undefined);
+      return callValueHas(guard.left, test) || callValueHas(guard.right, test);
     case 'truth':
     case 'css':
-      return callValueHasLookup(guard.value, readsInOrder, undefined);
+      return callValueHas(guard.value, test);
     case 'call':
-      return guard.args.some(arg => callValueHasLookup(arg, readsInOrder, undefined));
+      return test({ type: 'FunctionCall', name: guard.name }) || guard.args.some(arg => callValueHas(arg, test));
     case 'default':
       return false;
   }
 }
 
-/** {@link guardReadsInOrder} per `if()`/`$if`, a fact of its source decided once. */
-const ifReadsInOrderCache = new WeakMap<If, boolean>();
+/** Whether a call of `name` in `frame` finds a function now, rather than being written out as text. */
+function findsFunction(name: string, frame: Frame, e: Lane): boolean {
+  const lname = name.toLowerCase();
+  return e.s.lambdaFunctionNames?.has(name) === true
+    ? resolveVarRef(frame, name, 'live', e) !== undefined
+    : e.ev?.has(lname) === true || e.s.scopedFunctionNames?.has(lname) === true || isMathFunctionName(lname)
+      || lname === 'isdefined' || lname === 'isruleset' || lname === 'default';
+}
 
-function ifReadsInOrder(node: If): boolean {
-  let reads = ifReadsInOrderCache.get(node);
-  if (reads === undefined) {
-    reads = node.branches.some(branch => branch.guard !== null && guardReadsInOrder(branch.guard));
-    ifReadsInOrderCache.set(node, reads);
-  }
-  return reads;
+/**
+ * Whether an `if()`/`$if` in `frame` can be decided only when execution reaches it: a
+ * condition reads a binding {@link readsInOrder}, or calls, itself or through a variable
+ * it reads, a function nothing defines yet. A `@plugin` or `@function` still to run may
+ * define it, or it is a built-in of an imported sheet's own language.
+ */
+function decidedInOrder(node: If, frame: Frame, e: Lane): boolean {
+  const seen = new Set<unknown>();
+  const waitsIn = (scope: Frame) => (value: Pick<FunctionCall, 'type' | 'name'> | Lookup): boolean => {
+    if (value.type === 'FunctionCall') {
+      return !findsFunction(value.name, scope, e);
+    }
+    if (readsInOrder(value)) {
+      return true;
+    }
+    const bound = value.kind === 'var' && typeof value.name === 'string' ? resolveBinding(value, scope, e) : undefined;
+    return bound !== undefined && !seen.has(bound.value) && seen.add(bound.value) === seen && callValueHas(bound.value, waitsIn(bound.frame));
+  };
+  return node.branches.some(({ guard }) => guard !== null && guardHas(guard, waitsIn(frame)));
 }
 
 /**
@@ -15126,7 +15144,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
     if (statement.type !== 'If' || unloweredCall(statement, frame, e) !== null) {
       continue;
     }
-    if (ifReadsInOrder(statement)) {
+    if (decidedInOrder(statement, frame, e)) {
       return;
     }
     ctx ??= deriveLane(e, 'statement');
@@ -15154,7 +15172,9 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
  * with the selected arm published into this activation's scoped index.
  */
-function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
+function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
+  const frame = importingFrame(within);
+
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
   const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
@@ -17393,27 +17413,6 @@ function expandReferenceAncestorFor(node: For, frame: Frame, at: Placement, e: E
     activateBodyDependencies(node.rules, loopFrame, e),
     () => walkReferenceAncestorBody(node.rules, loopFrame, at, e)
   ));
-}
-
-/** Enter one at-rule body level around a structural reference-only loop. */
-function expandNestedReferenceAncestorFor(node: For, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
-  e.depth++;
-  let emitted: MaybePromise<void>;
-  try {
-    emitted = expandReferenceAncestorFor(node, frame, at, e);
-  } catch (error) {
-    e.depth--;
-    throw error;
-  }
-  if (isThenable(emitted)) {
-    return emitted.then(() => {
-      e.depth--;
-    }, (error) => {
-      e.depth--;
-      throw error;
-    });
-  }
-  e.depth--;
 }
 
 /** A frame of params alone over `parent`, its index holding the `cells`' own declarations. */
@@ -21258,55 +21257,12 @@ function expandStyleImport(
               }));
           const multiple = importHasOption(request.options, 'multiple');
           const reference = e.referenceImportDepth > 0 || importHasOption(request.options, 'reference');
-          if (multiple || reference) {
-            if (multiple) {
-              e.multipleImportDepth++;
-            }
-            if (reference) {
-              e.referenceImportDepth++;
-            }
-            let result: MaybePromise<void>;
-            try {
-              result = inDocument(e, loaded.withinDocument, emitWithPlugins);
-            } catch (error) {
-              if (reference) {
-                e.referenceImportDepth--;
-              }
-              if (multiple) {
-                e.multipleImportDepth--;
-              }
-              throw error;
-            }
-            if (isThenable(result)) {
-              return result.then(
-                () => {
-                  if (reference) {
-                    e.referenceImportDepth--;
-                  }
-                  if (multiple) {
-                    e.multipleImportDepth--;
-                  }
-                },
-                (error) => {
-                  if (reference) {
-                    e.referenceImportDepth--;
-                  }
-                  if (multiple) {
-                    e.multipleImportDepth--;
-                  }
-                  throw error;
-                }
-              );
-            }
-            if (reference) {
-              e.referenceImportDepth--;
-            }
-            if (multiple) {
-              e.multipleImportDepth--;
-            }
-            return result;
-          }
-          return inDocument(e, loaded.withinDocument, emitWithPlugins);
+          e.multipleImportDepth += Number(multiple);
+          e.referenceImportDepth += Number(reference);
+          return afterSettled(() => inDocument(e, loaded.withinDocument, emitWithPlugins), () => {
+            e.multipleImportDepth -= Number(multiple);
+            e.referenceImportDepth -= Number(reference);
+          });
         });
       }
       if (e.referenceImportDepth === 0) {
@@ -22488,7 +22444,7 @@ function emitAtRuleBody(
       case 'For':
         return e.referenceImportDepth === 0
           ? expandFor(node, frame, at, e)
-          : expandNestedReferenceAncestorFor(node, frame, at, e);
+          : atDepth(e, 1, () => expandReferenceAncestorFor(node, frame, at, e));
       case 'If':
       case 'While':
         return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
@@ -22708,7 +22664,7 @@ function emitBubbleBody(
       case 'For':
         return own
           ? atDepth(e, 1, () => expandFor(node, frame, at, e))
-          : expandNestedReferenceAncestorFor(node, frame, at, e);
+          : atDepth(e, 1, () => expandReferenceAncestorFor(node, frame, at, e));
       case 'If':
       case 'While':
         return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
@@ -22732,7 +22688,7 @@ function emitBubbleBody(
     for (let index = start; index < list.length; index++) {
       const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
-      if (!own && OWN_STATEMENTS.has(node.type)) {
+      if (!own && node.type !== 'If' && OWN_STATEMENTS.has(node.type)) { // an arm's statements are tested one by one
         continue;
       }
       const stepped = one(node);

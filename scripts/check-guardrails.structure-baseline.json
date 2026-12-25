@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8741
+    "statements": 8711
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -230,7 +230,7 @@
     "params": 8
   },
   "packages/core/src/ast/serialize.ts#expandStyleImport": {
-    "statements": 118
+    "statements": 93
   },
   "packages/core/src/ast/serialize.ts#evalQueryPreludeParts": {
     "statements": 61
