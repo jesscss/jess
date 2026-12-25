@@ -235,7 +235,7 @@ import { cssFilterCall, mayBeFilter } from './filter-position.js';
 import { ambiguousMember, chainNotFound, deriveModuleNamespace, isNamespaceCall, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
-import { exclude, heldLater, holds, noExclusions, release, type Exclusion } from './exclusion.js';
+import { exclude, heldLater, holds, liftHolds, noExclusions, release, type Exclusion } from './exclusion.js';
 import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type FnOrigin, type ModuleCallable } from './module-values.js';
@@ -16303,7 +16303,7 @@ function bodyLater(e: Emit): Later | null {
 }
 
 /**
- * Write now, or `later` at this depth, in the document that wrote it and as hidden
+ * Write now, or `later`, in the document that wrote it and as hidden
  * as it is here. What another dialect's document writes into a `.less` rule is
  * written where it stands, after what is held: its `$x` is live. `inPlace: false`
  * leaves that to the write that follows, for one that cannot wait.
@@ -16312,24 +16312,28 @@ function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefi
   if (later === null) {
     return write();
   }
-  const { depth, referenceImportDepth } = e;
+  const { referenceImportDepth } = e;
   const document = e.s.context?.documentContext;
   queueContainer(later, e, within, () => {
     const outer = e.referenceImportDepth;
     e.referenceImportDepth = referenceImportDepth;
-    return afterSettled(() => withSourceOwner(e, document, () => atDepth(e, depth - e.depth, write)), () => {
+    return afterSettled(() => withSourceOwner(e, document, write), () => {
       e.referenceImportDepth = outer;
     });
   });
   return inPlace ?? !isLessDocument(e) ? writeHeld(later, e) : undefined;
 }
 
-/** Write what `later` holds; the comments that wait for the body's next leaf wait on. */
+/**
+ * Write what `later` holds, outside the read this is called in: `.b { @r(); } @r();`
+ * writes `.b` while `@r` is being read. The comments that wait for the body's next
+ * leaf wait on.
+ */
 function writeHeld(later: Later | null, e: Emit): MaybePromise<void> {
   const { pendingLeafBlockComments, pendingLeafBlockCommentOwner } = e;
   return later === null || later.trailing.length === 0
     ? undefined
-    : mapMaybe(runTrailing(later, 0, e.s), () => {
+    : mapMaybe(afterSettled(() => runTrailing(later, 0, e.s), liftHolds(e.excluded)), () => {
         e.pendingLeafBlockComments = pendingLeafBlockComments;
         e.pendingLeafBlockCommentOwner = pendingLeafBlockCommentOwner;
         later.trailing.length = 0;

@@ -53,6 +53,20 @@ export function release<F>(excluded: Exclusion<F>, value: CallValue, frame: F): 
   }
 }
 
+/**
+ * Lift every hold, for work placed before the read `excluded` is now inside; the
+ * result puts them back. The map stays the same one: {@link heldLater} keeps it.
+ */
+export function liftHolds<F>(excluded: Exclusion<F>): () => void {
+  const lifted = [...excluded];
+  excluded.clear();
+  return () => {
+    for (const [value, held] of lifted) {
+      excluded.set(value, held);
+    }
+  };
+}
+
 /** Whether an entry of an {@link Exclusion} (`excluded.get(value)`) holds `frame`. */
 export function holds<F>(held: F | F[] | undefined, frame: F): boolean {
   return held !== undefined && (held === frame || (Array.isArray(held) && held.includes(frame)));

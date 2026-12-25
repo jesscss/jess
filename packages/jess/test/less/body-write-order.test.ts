@@ -52,6 +52,11 @@ const cases: ReadonlyArray<readonly [string, string, string, string?]> = [
   ['a helper passed on, then called directly', `${REM}.a { .font(32); .rem(16); padding: @rem; }`, '.a { font-size: 2rem; padding: 1rem; }'],
   ['a helper called directly and passed on in @media', `${REM}@media print { .rem(16); .font(32); .a { margin: @rem; } }`, '@media print { font-size: 2rem; .a { margin: 1rem; } }'],
 
+  /* An import writes what the rule holds; what was placed before the call that reads `@r` is not inside that read. */
+  ['a ruleset with an import, in a nested rule and then its parent', '@r: { @import "base"; }; .a { .b { @r(); } @r(); }', '.a { .b { .base { color: red; } } .base { color: red; } }', '.a .b .base { color: red; } .a .base { color: red; }'],
+  ['the same ruleset asked about first', '@r: { @import "base"; }; .a { .b { x: isdefined(@r); } @r(); }', '.a { .b { x: true; } .base { color: red; } }', '.a .b { x: true; } .a .base { color: red; }'],
+  ['a ruleset argument with an import, in @media and then its parent', '.m(@r) { @media print { @r(); } @r(); } .a { .m({ @import "base"; x: 1; }); }', '.a { @media print { .base { color: red; } x: 1; } .base { color: red; } x: 1; }', '@media print { .a .base { color: red; } .a { x: 1; } } .a .base { color: red; } .a { x: 1; }'],
+
   /* A helper called twice: the last call in a rule, the last so far in an at-rule. */
   ['twice in a rule', `${REM}.card { ${TWICE} }`, '.card { .t { a: 2rem; } .h { a: 2rem; } }', '.card .t { a: 2rem; } .card .h { a: 2rem; }'],
   ['twice in @media', `${REM}@media print { ${TWICE} }`, `@media print { ${IN_PLACE} }`],
