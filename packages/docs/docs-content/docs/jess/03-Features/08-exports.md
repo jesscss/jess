@@ -177,7 +177,7 @@ way to change those from a custom property.
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
 one that recalculates `lightness()` adds about 3 KB. One that calls your own function
-adds 10 to 15 KB. No parser or compiler is
+adds 9 to 16 KB. No parser or compiler is
 included.
 
 ## The default export

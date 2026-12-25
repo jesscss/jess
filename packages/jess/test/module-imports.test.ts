@@ -138,23 +138,31 @@ describe('public module imports', () => {
     ].join('\n'));
   });
 
-  it.each([
-    ['["4px", "8px"]', 'an array'],
-    ['({ sm: "4px" })', 'a plain object'],
-    ['({ type: "button" })', 'a plain object'],
-    ['[dimension(4, "px")]', 'an array'],
-    ['[]', 'an array'],
-    ['list(["4px"])', 'a plain string'],
-    ['list([dimension(4), { type: "Keyword" }])', 'a plain object'],
-    ['Promise.resolve([])', 'an array']
-  ])('refuses what no constructor made: %s', async (value, what) => {
+  /* Owner 2026-12-25: a returned array is a list, and an object is a node when it conforms to a node's type. */
+  it('takes an array, and an object a function writes or copies, by what they hold, and leaves text whole', async () => {
     const directory = tempProject();
-    write(directory, 'f.js', `import { dimension, list } from "@jesscss/core";\nexport const made = () => ${value};`);
+    write(directory, 'f.js', [
+      'export const steps = size => [size, "8px", { ...size, number: size.number * 3 }, 2];',
+      'export const hand = () => ({ type: "Dimension", number: 4, unit: "px" });',
+      'export const text = () => "1px 2px";'
+    ].join('\n'));
+    const entry = write(directory, 'entry.less', '@use "./f.js";\n@use "#less";\n.a { a: @f.steps(4px); b: @f.steps(4px)[3]; c: (@f.steps(4px)[2] + 1px); d: @less.length(@f.steps(4px)); e: @f.text(); f: @less.length(@f.text()); g: (@f.hand() * 2); }');
+
+    await expect(new Compiler().render(entry)).resolves.toBe('.a {\n  a: 4px, 8px, 12px, 2;\n  b: 12px;\n  c: 9px;\n  d: 4;\n  e: 1px 2px;\n  f: 1;\n  g: 8px;\n}\n');
+  });
+
+  it.each([
+    ['({ sm: "4px" })', 'an object whose `type` is `undefined`'],
+    ['["4px", { type: "button" }]', 'an object whose `type` is `button`'],
+    ['Promise.resolve({ type: "Dimension" })', 'an object whose `type` is `Dimension`']
+  ])('refuses an object that is no node: %s', async (value, what) => {
+    const directory = tempProject();
+    write(directory, 'f.js', `export const made = () => (${value});`);
     const entry = write(directory, 'entry.less', '@use "./f.js";\n.a { v: @f.made(); }');
 
     await expect(new Compiler().render(entry)).rejects.toMatchObject({
       code: 'eval/invalid-function',
-      reason: expect.stringContaining(`f.made() gave ${what} where a node goes.`)
+      reason: expect.stringContaining(`f.made() returned ${what}, which is not a valid node.`)
     });
   });
 

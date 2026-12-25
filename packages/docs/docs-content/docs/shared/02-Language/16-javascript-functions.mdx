@@ -13,7 +13,7 @@ facing_paths:
 import AudienceGate from '@theme/AudienceGate';
 
 You can write a function in a JavaScript or TypeScript file and call it from a stylesheet.
-It receives **nodes**, the values of your stylesheet as small objects, and makes new ones
+It receives **nodes**, the values of your stylesheet as small objects, and can make new ones
 with functions such as `dimension()` and `color()` from `@jesscss/core`.
 
 ```js title="sizes.js"
@@ -109,14 +109,17 @@ are nodes.
 
 - **A node.**
 - **Text.** `'20px'` is a size you can calculate with, and `'#c00'` and `'red'` are colors. Text
-  with several values, such as `'1px 2px'`, prints as it is. Return a `list()` if the stylesheet
-  has to read its parts.
+  with several values, such as `'1px 2px'`, prints as it is; it is not split.
 - **A number**, `true` or `false`.
+- **An array**, which is a comma-separated list: `['4px', '8px']` is `4px, 8px`. Each item is
+  anything in this list. For another separator, use `list()`.
 - **`null` or nothing.** The declaration is left out.
 
-Anything else is an error, including a plain array or object. Use `list()` or `collection()`.
+Any other object is an error. For a map, use `collection()`.
 
 ## Making nodes
+
+`@jesscss/core` has a function for each kind of value:
 
 | Call | Gives |
 |---|---|
@@ -125,9 +128,9 @@ Anything else is an error, including a plain array or object. Use `list()` or `c
 | `quoted('Arial')` | `"Arial"`. Give another quote as the second argument. |
 | `keyword('auto')` | `auto` |
 | `list([a, b])` | `a, b`. Give another separator as the second argument: `list([a, b], ' ')`. |
-| `collection([{ key, value }])` | A map. Each `key` and `value` is a node. |
+| `collection([{ key, value }])` | A map. |
 
-What a list or a map holds must be nodes too:
+For example:
 
 ```js title="scales.js"
 import { collection, dimension, keyword, list } from '@jesscss/core';
@@ -164,6 +167,14 @@ export const scale = base => collection([
 ```
 
 </AudienceGate>
+
+A node is an ordinary object, so you can also copy one and change a field:
+
+```js
+export const triple = size => ({ ...size, number: size.number * 3 });
+```
+
+Copy a node rather than changing the one you are given, which the stylesheet still uses.
 
 ## Math and comparisons
 

@@ -18,4 +18,5 @@ export const count = items => items.value.length;
 export const doubled = items => list(items.value.map(double), items.sep);
 export const same = value => value;
 export const pair = a => [a, a];
+export const copied = a => ({ ...a, number: a.number * 2 });
 export const lookalike = () => ({ type: 'button' });

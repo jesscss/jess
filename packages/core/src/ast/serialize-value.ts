@@ -60,6 +60,12 @@ function collectionEntryBytes(entry: CollectionEntry): string {
   return `${emitValue(entry.key)}: ${emitValue(entry.value)}${important}`;
 }
 
+/** A Collection's text, from its entries'. */
+export function serializeEntries(entries: readonly CollectionEntry[]): string {
+  const body = entries.map(collectionEntryBytes).join('; ');
+  return body === '' ? '{}' : `{ ${body} }`;
+}
+
 /*
  * NOTE (§12.6c): the bracketed-value PRINT rule is deliberately NOT enforced in
  * this function. `serializeValue` is not a print site — it is the value domain's
@@ -85,10 +91,7 @@ export function serializeValue(v: ValueGroup): string {
       return v.escaped === true
         ? `~(${serializeValue(v.value)})`
         : `${delimiterOpen(v.delimiter)}${serializeValue(v.value)}${delimiterClose(v.delimiter)}`;
-    case 'Collection': {
-      const body = v.entries.map(collectionEntryBytes).join('; ');
-      return body === '' ? '{}' : `{ ${body} }`;
-    }
+    case 'Collection': return serializeEntries(v.entries);
 
     /* Any other is made with its text. */
     default: return v.bytes;

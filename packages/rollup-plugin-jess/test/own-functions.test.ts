@@ -43,7 +43,10 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     ['@b', { gap: '4px', b: '@own.double(@gap)' }, [{ gap: '9px' }, { b: '1px' }]],
     ['@own.double(@b)', { gap: '4px', b: '@own.scale(@gap, 2)' }, [{ gap: '9px' }, { b: '1px' }]],
 
-    /* A list it returns, whole and for a function. */
+    /* A list it returns, whole and for a function, as a node or an array; an object it copies. */
+    ['@own.pair(@gap)', { gap: '4px' }, [{ gap: '9px' }]],
+    ['@less.extract(@own.pair(@gap), 2)', { gap: '4px' }, [{ gap: '9px' }]],
+    ['@own.copied(@gap)', { gap: '4px' }, [{ gap: '9px' }]],
     ['@own.same(@l)', { l: '4px, 8px' }, [{ l: '9px, 1px' }]],
     ['@less.extract(@own.same(@l), 2)', { l: '4px, 8px' }, [{ l: '9px, 1px' }]],
 
@@ -109,12 +112,12 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     expect(modules.filter(id => /plugin-less-compat|core\/lib\/(?:index|plugin|context)\.js/.test(id))).toEqual([]);
   });
 
-  it.each([['pair', 'an array'], ['lookalike', 'a plain object']])('refuses what no constructor made, as the compile does: %s', async (name, what) => {
-    const { set } = await page('@use "./f.js";\n@expose gap;\n@gap: 4px;\n.a { v: @f.f(@gap); }', 'less', [['f.js', `import { ${name} } from './own.js';\nexport const f = size => size.number > 5 ? ${name}(size) : 'ok';\n`]]);
+  it('refuses an object that is no node, as the compile does', async () => {
+    const { set } = await page('@use "./f.js";\n@expose gap;\n@gap: 4px;\n.a { v: @f.f(@gap); }', 'less', [['f.js', 'import { lookalike } from \'./own.js\';\nexport const f = size => size.number > 5 ? lookalike(size) : \'ok\';\n']]);
     pageElements();
-    const refusal = `f() gave ${what} where a node goes. Return text, a number, or a node from \`@jesscss/core\``;
+    const refusal = 'f() returned an object whose `type` is `button`, which is not a valid node.';
     expect(() => set({ gap: '9px' })).toThrow(refusal);
-    await expect(compiled(own(`.a { v: @own.${name}(9px); }`), 'less')).rejects.toMatchObject({ reason: expect.stringContaining(refusal.replace('f()', `own.${name}()`)) });
+    await expect(compiled(own('.a { v: @own.lookalike(9px); }'), 'less')).rejects.toMatchObject({ reason: expect.stringContaining(refusal.replace('f()', 'own.lookalike()')) });
   });
 
   it('says what a page cannot give a function', async () => {

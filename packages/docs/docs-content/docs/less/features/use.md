@@ -95,7 +95,7 @@ export const double = size => dimension(size.number * 2, size.unit);
 }
 ```
 
-A function receives nodes, not plain numbers: `10px` arrives as an object whose `number` is `10` and whose `unit` is `px`. It returns text, a number, or a node made with a function such as `dimension()`. [Writing functions in JavaScript](./javascript-functions.mdx) lists them all.
+A function receives nodes, not plain numbers: `10px` arrives as an object whose `number` is `10` and whose `unit` is `px`. It returns text, a number, an array, or a node, which you can make with a function such as `dimension()`. [Writing functions in JavaScript](./javascript-functions.mdx) lists them all.
 
 This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 

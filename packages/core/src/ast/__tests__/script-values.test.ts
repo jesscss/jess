@@ -10,15 +10,48 @@ describe('what a script\'s function returns', () => {
     ['4px', dimension(4, 'px')],
     [3, dimension(3)],
     [undefined, NULL],
-    [null, NULL]
+    [null, NULL],
+    [['4px', 3, dimension(1, 'em')], list([dimension(4, 'px'), dimension(3), dimension(1, 'em')])],
+    [[[1, 2], ['a b']], list([list([dimension(1), dimension(2)]), list([keyword('a b')])])]
   ])('reads %s', (value, node) => {
     expect(returned(value)).toEqual(node);
   });
 
-  it('is a node by the mark its constructor gave, which every copy of core shares', () => {
-    const elsewhere = Object.assign(Object.create({ [Symbol.for('jess.value')]: true }), { type: 'Dimension', number: 4, unit: 'px', bytes: '4px' });
-    expect(emitValue(returned(elsewhere))).toBe('4px');
-    expect(() => returned({ type: 'Dimension', number: 4, unit: 'px', bytes: '4px' })).toThrow('f() gave a plain object where a node goes.');
+  /* Owner 2026-12-25: "I just meant it has to conform to a valid type". */
+  it.each([
+    [{ type: 'Dimension', number: 4, unit: 'px' }, '4px'],
+    [{ type: 'Dimension', number: 4 }, '4'],
+    [{ ...dimension(4, 'px'), number: 8 }, '8px'],
+    [{ type: 'Color', rgb: [255, 0, 0] }, '#ff0000'],
+    [{ ...color([204, 0, 0]), alpha: 0.5 }, '#cc000080'],
+    [{ type: 'Quoted', value: 'a' }, '"a"'],
+    [{ ...quoted('a', '\''), value: 'b' }, '\'b\''],
+    [{ type: 'Keyword', value: 'auto' }, 'auto'],
+    [{ type: 'Bool', value: true }, 'true'],
+    [{ type: 'List', value: ['4px', { type: 'Dimension', number: 8, unit: 'px' }] }, '4px, 8px'],
+    [{ type: 'List', value: [1, 2], sep: '/' }, '1 / 2'],
+    [list([dimension(1), { ...dimension(1), number: 2 }]), '1, 2'],
+    [{ type: 'Collection', entries: [{ key: 'sm', value: '4px' }] }, '{ sm: 4px }'],
+    [{ ...any('a b') }, 'a b']
+  ])('is an object with a node type and the fields of that type: %o', (value, css) => {
+    expect(emitValue(returned(value))).toBe(css);
+  });
+
+  it.each([
+    [{ sm: '4px' }, 'an object whose `type` is `undefined`'],
+    [{ type: 'button' }, 'an object whose `type` is `button`'],
+    [{ type: 'Dimension', number: '4' }, 'an object whose `type` is `Dimension`'],
+    [{ type: 'Color', rgb: [1, 2] }, 'an object whose `type` is `Color`'],
+    [{ type: 'List', value: [1], sep: '|' }, 'an object whose `type` is `List`'],
+    [['4px', { sm: '4px' }], 'an object whose `type` is `undefined`'],
+    [() => 1, 'a function']
+  ])('is not any other object: %o', (value, what) => {
+    expect(() => returned(value)).toThrow(`f() returned ${what}, which is not a valid node.`);
+  });
+
+  it('keeps the text of a node that another copy of core made', () => {
+    const elsewhere = Object.assign(Object.create({ [Symbol.for('jess.value')]: true }), { type: 'Dimension', number: 0.5, unit: 'px', bytes: '.50px' });
+    expect(emitValue(returned(elsewhere))).toBe('.50px');
   });
 
   it('refuses a number with no CSS spelling', () => {

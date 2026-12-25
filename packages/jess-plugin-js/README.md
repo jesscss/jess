@@ -55,7 +55,8 @@ so it is shared too. To keep stylesheets you do not trust apart, give each its
 own `Compiler` and configure no `jsPlugin()` instance that two of them share.
 
 A function a stylesheet imports with `@use` (`@-use` in `.jess`) receives the
-compiler's own nodes and returns one, or text, a number, a boolean or nothing:
+compiler's own nodes and returns one, or text, a number, a boolean, nothing, or an
+array, which is a list:
 
 ```js
 import { dimension } from '@jesscss/core';

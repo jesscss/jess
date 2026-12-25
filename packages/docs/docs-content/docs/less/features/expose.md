@@ -177,7 +177,7 @@ It gets the same [nodes](./javascript-functions.mdx) as when you compile, so it 
 - You cannot read a part of a list or an object it returns, as with `@sizes.pads(@gap)[lg]`. Return that one value instead, or take a list's item with `@less.extract()`.
 - It gets the kind of value your stylesheet gives it. If `@gap` is a length, `set({ gap: 'red' })` throws.
 
-Your functions add their own size to the page. Reading and making nodes there adds about 10 KB (5 KB compressed), or 15 KB (7 KB) together with a Less function.
+Your functions add their own size to the page. Reading and making nodes there adds 9 to 11 KB (4 to 5 KB compressed), or about 16 KB (7 KB) together with a Less function.
 
 ## Through variables, mixins and lists
 
