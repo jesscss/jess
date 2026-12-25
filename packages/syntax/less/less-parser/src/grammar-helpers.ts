@@ -570,7 +570,7 @@ function enclosedInterpolationFromChildren(children: readonly unknown[]): Interp
     } else if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote: true });
     } else if (child) {
-      const lit = typeof child === 'string' ? child : requireToken(child).value;
+      const lit = requireTerminalText(child);
       if (lit !== '') {
         appendInterpolationLiteral(parts, lit);
       }
@@ -718,11 +718,6 @@ function queryListHasImportCondition(value: ValueNode): boolean {
   return false;
 }
 
-/** A delim piece: the `Any` a `PunctuationValue` builds (ledger N18). */
-function isDelimPiece(child: unknown): boolean {
-  return isValueNode(child) && child.type === 'Any';
-}
-
 /**
  * The zero-width marker `adjacentComponentBoundary` leaves between two adjacent
  * component values: its `leaf` fact, which reaches a reducer with its span.
@@ -738,26 +733,28 @@ function valuePieceReducerWithTrivia(
   triviaLog: readonly number[],
   state: unknown
 ): ValueSlot {
-  const values = children
-    .filter(isValuePiece)
-    .map(child => isValueNode(child) ? child : keyword(requireTerminalText(child)));
+  const values = children.filter(isValuePiece).map(keywordOrValue);
   if (values.length === 1) {
     return values[0]!;
   }
   return withValueLayout(values, valueRunSeparators(children, triviaLog, state, child => valuePieceKind(child, state)));
 }
 
-/* What a value run's child is to its layout; in a `var()` fallback each piece is written glued where it is, as a delim is. */
+/*
+ * What a value run's child is to its layout. A delim piece is the `Any` a
+ * `PunctuationValue` builds (ledger N18); in a `var()` fallback each piece is
+ * written glued where it is, as a delim is.
+ */
 function valuePieceKind(child: unknown, state: unknown): ValuePieceKind {
   if (isValuePiece(child)) {
-    return isDelimPiece(child) || contextOf(state) === 'var-fallback' ? 'delim' : 'piece';
+    return isNodeType(child, 'Any') || contextOf(state) === 'var-fallback' ? 'delim' : 'piece';
   }
   return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
 }
 
-/** A value piece: a value node, or the bare `-` / `%` a value may hold. */
+/** A value piece: a value node, or the bare `-` / `%` / `//` a value may hold. */
 function isValuePiece(child: unknown): boolean {
-  return isValueNode(child) || isLessTerminalText(child, '-') || isLessTerminalText(child, '%');
+  return isValueNode(child) || isLessTerminalText(child, '-') || isLessTerminalText(child, '%') || isLessTerminalText(child, '//');
 }
 
 /** A structural value child stays as-is; a grammar terminal becomes a keyword. */

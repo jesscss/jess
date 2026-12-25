@@ -96,6 +96,13 @@ const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
   ['@w --@{p}', '4px --my'],
   ['var(--x, 1px --@{p}-x)', 'var(--x, 1px --my-x)'],
   ['var(--x, 1px -@{p}-x)', 'var(--x, 1px -my-x)'],
+  ['var(--x, red -webkit-f(@w * 2))', 'var(--x, red -webkit-f(8px))'],
+  ['var(--x, 1px --f(@w * 2))', 'var(--x, 1px --f(8px))'],
+  ['var(--x, [a] -b)', 'var(--x, [a] -b)'],
+  ['var(--x, @w - 1px)', 'var(--x, 3px)'],
+  ['var(--x, @w -1px)', 'var(--x, 4px -1px)'],
+  ['var(--x, ( a ; b ; @w * 2 ))', 'var(--x, (a; b; 8px))'],
+  ['var(--x, calc(1px -env(x)))', 'var(--x, calc(1px - env(x)))'],
   ['var(--x, calc(-@w * 2))', 'var(--x, calc(-4px * 2))'],
   ['var(--x, calc(1px + -(@w)))', 'var(--x, calc(1px + -4px))'],
   ['calc(-@w * 2)', 'calc(-4px * 2)'],
@@ -172,6 +179,7 @@ describe('a var() fallback holding what no other Less value may is written as au
 
   it('keeps the text after a //, which starts no comment there', async () => {
     expect(await declared('var(--x, a // c\n b)')).toMatch(/^var\(--x, a \/\/ c\s+b\)$/);
+    expect(await declared('var(--x, // c\n b)')).toMatch(/^var\(--x, \/\/ c\s+b\)$/);
   });
 
   for (const fallback of ['{a', '{a)', '(a]', '[a', '{(}', 'foo({)']) {

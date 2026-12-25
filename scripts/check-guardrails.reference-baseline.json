@@ -258,7 +258,6 @@
     "`.generic(1, true) when (@a < @b)` has no ordering and therefore does not match; lessc 4.6.3 agrees, and so does the owner-maintained expected CSS."
   ],
   "packages/syntax/less/less-parser/src/grammar.ts": [
-    "`sumOperatorChar` matches a `+`/`-` UNLESS it is that sign: the first arm takes any operator not glued to a digit; the second takes one glued to a digit only when the byte before it is not whitespace — a comment is trivia, not that whitespace, so a comment-padded `1px/**\\/-2px` folds to `-1px` like lessc while `1px -2px` stays a list (G32, pinned in `packages/jess/test/less/operator-comment-boundary.test.ts`).",
     "Rejecting a `-` before a comment opener (`/*` or `//`) as well stops the dimension at `px`, so the operator folds `1px-/**\\/2px` to `-1px` like lessc while `1px-2px` (`-` glued to a digit) and `1px- /**\\/2px` (`-` glued to whitespace, then a comment) are untouched.",
     "The option clause is import machinery with no CSS meaning, so it is simply absent from that statement — exactly as Less 4.x emits it.",
     "The legacy `@import`/`@-import` form carrying a MEDIA QUERY is desugared — as Less 4.x does — into a `@media <query>` wrapper around the spliced `StyleImport`, so the loaded document renders inside the media block.",

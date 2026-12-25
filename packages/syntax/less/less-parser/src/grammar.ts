@@ -230,7 +230,7 @@ type LessRules = {
   calcValueAtom: Combinator<unknown>;
   CalcProduct: Combinator<ValueNode>;
   CalcSum: Combinator<ValueNode>;
-  MathUnary: Combinator<unknown>;
+  MathUnary: Combinator<ValueNode>;
   MathSum: Combinator<ValueNode | LessMathRun>;
   OperandRun: Combinator<ValueNode | LessMathRun>;
   MathValue: Combinator<ValueNode>;
@@ -250,6 +250,7 @@ type LessRules = {
   CustomAtKeywordText: Combinator<string>;
   VarFallback: Combinator<ValueSlot>;
   VarFallbackTerm: Combinator<ValueSlot>;
+  PunctuationDelim: Combinator<unknown>;
   VarFunction: Combinator<ValueNode>;
   CustomDeclaration: Combinator<Declaration>;
   Declaration: Combinator<Declaration>;
@@ -613,20 +614,12 @@ const selectorCaptureRest = noTrivia(sequence(
 // In operator position this trivia is a separator the arithmetic consumes; a
 // comment in value-LIST position (`1 /* c */ 2`, no operator char follows) makes
 // the operator loop backtrack and is left as preserved value syntax.
-const mathTrivia = classifiedTrivia({
-  whitespace: whitespaceRun,
-  lineComment,
-  blockComment
-});
+const mathTrivia = whitespace;
 const optionalMathGap = optional(mathTrivia);
 // Function argument comments are trivia. Block comments stay out of the value
 // AST and are replayed through the call argument ValueLayout when they sit on an
 // argument boundary.
-const functionTrivia = classifiedTrivia({
-  whitespace: whitespaceRun,
-  lineComment,
-  blockComment
-});
+const functionTrivia = whitespace;
 const lineCommentTrivia = classifiedTrivia({ lineComment });
 // Mixin signatures and guards are invisible definition syntax. Unlike an
 // ordinary declaration value, a block comment at one of their token boundaries
@@ -666,6 +659,19 @@ const customValueCommentTrivia = classifiedTrivia({ blockComment: customValueBlo
 const customValueGapTrivia = classifiedTrivia({ whitespace: whitespaceRun });
 // CSS's trivia, in a `var()` fallback: a `//` there is value text.
 const varFallbackTrivia = classifiedTrivia({ whitespace: whitespaceRun, blockComment });
+
+function keywordFrom(children: readonly unknown[]): Keyword {
+  return tokenKeyword(children);
+}
+
+function anyFrom(children: readonly unknown[]): ValueNode {
+  return isInterpolation(children[0]) ? children[0] : tokenAny(children);
+}
+
+/** Gates: in a `var()` fallback, or not. */
+const insideFallback = (state: unknown): boolean => contextOf(state) === 'var-fallback';
+const outsideFallback = (state: unknown): boolean => !insideFallback(state);
+
 function lessCommaList(children: readonly unknown[], fields: FieldMap | undefined, _span: unknown, _rawChildren: readonly unknown[], triviaLog: readonly number[], state: unknown): ValueSlot {
   return commaListWithComments(children, fields, triviaLog, state, isLessValueSlotValue);
 }
@@ -674,17 +680,18 @@ function valueRunFrom(children: readonly unknown[], _fields: FieldMap | undefine
   return valuePieceReducerWithTrivia(children, triviaLog, state);
 }
 
-/** A negated value; in a `var()` fallback a `-@{…}` is a name. */
-function negationFrom(children: readonly unknown[], _fields: FieldMap | undefined, _span: unknown, _rawChildren: readonly unknown[], _triviaLog: readonly number[], state: unknown): ValueNode {
+/*
+ * A negated value; in a `var()` fallback a `-@{…}` is a name. It takes the
+ * children alone: a reducer that reads `state` makes its node capture trivia
+ * and raw children, and this node wraps every value.
+ */
+function negationFrom(children: readonly unknown[]): ValueNode {
   const value = requireValueNode(children[1]);
-  return isInterpolation(value) && insideFallback(state)
+  return isInterpolation(value) && isAny(children[0])
     ? interpolation([{ lit: '-' }, ...value.parts])
     : operation('*', dimension(-1, '', '-1'), value, false, true);
 }
 
-/** Gates: in a `var()` fallback, or not. */
-const insideFallback = (state: unknown): boolean => contextOf(state) === 'var-fallback';
-const outsideFallback = (state: unknown): boolean => !insideFallback(state);
 // Outer selector comments are lexical trivia. Render-time body/source spans own
 // whether a trivia-only body remains output-bearing; selectors do not invent
 // comment simple selectors.
@@ -945,10 +952,9 @@ const productOperator = leaf(
  *
  * The sign is then a POLICY the production states, not something a separator
  * regex decides by accident (G24). `sumOperatorChar` matches a `+`/`-` UNLESS it
- * is that sign: the first arm takes any operator not glued to a digit; the
- * second takes one glued to a digit only when the byte before it is not
- * whitespace — a comment is trivia, not that whitespace, so a comment-padded
- * `1px/**\/-2px` folds to `-1px` like lessc while `1px -2px` stays a list (G32,
+ * is that sign: one glued to a digit is an operator only when the byte before it
+ * is not whitespace — a comment is trivia, not that whitespace, so a comment-padded
+ * `1px/**\/-2px` folds to `-1px` while `1px -2px` stays a list (G32,
  * pinned in `packages/jess/test/less/operator-comment-boundary.test.ts`). The
  * lookbehind reads the byte the leading `mathTrivia` just consumed, so the sign
  * test sees the real operand boundary whether or not a comment padded it. The
@@ -965,17 +971,27 @@ const productOperator = leaf(
  * same policy in place; a `noTrivia`-compatible adjacency feature would retire
  * it (tracked as G34 in DESIGN-DECISIONS.md).
  *
- * The first `-` of a `--@{…}` name after whitespace is no operator either.
+ * After whitespace the first `-` of a `--@{…}` name is no operator either, nor,
+ * in a `var()` fallback, is a `-` glued to a name: css reads `1px -webkit-f(1)`
+ * as two values (css-syntax-3 §4.3.9).
  *
  * `leaf()` keeps the operator a single flat child — its value is exactly the
  * sign — so `lessMathRun` still reads an alternating operand/operator stream
  * and no CST arity moves.
  */
-const sumOperatorChar = noTrivia(regex(/(?:\+|(?<![ \t\n\r\f])-|-(?!-@\{))(?![0-9.@(])|(?<![ \t\n\r\f])[-+](?=[0-9.@(])/));
-/** A minus glued to the variable or group it negates. */
-const unaryMinus = noTrivia(regex(/-(?=[(@])/));
+const sumOperatorChar = regex(/(?<![ \t\n\r\f])[-+]|\+(?![0-9.@(])|-(?!-@\{|[0-9.@(])/);
+/** A minus glued to the variable or group it negates; a node in a `var()` fallback, which is what `negationFrom` tells one by. */
+const unaryMinusChar = regex(/-(?=[(@])/);
+const unaryMinus = choice(
+  { gate: insideFallback, combinator: node('PunctuationValue', unaryMinusChar, anyFrom) },
+  unaryMinusChar
+);
+const calcSumOperator = leaf(noTrivia(sequence(optionalMathGap, sumOperatorChar, optionalMathGap)), children => children[1] as string);
 const sumOperator = leaf(
-  noTrivia(sequence(optionalMathGap, sumOperatorChar, optionalMathGap)),
+  noTrivia(sequence(optionalMathGap, choice(
+    regex(/(?<![ \t\n\r\f])[-+]|[-+](?![0-9.@(]|-?[a-zA-Z_\\\x80-\uffff]|-@\{)/),
+    { gate: outsideFallback, combinator: sumOperatorChar }
+  ), optionalMathGap)),
   children => children[1] as string
 );
 /*
@@ -1972,7 +1988,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const Keyword = node(
     'Keyword',
     g.ValueIdentifier,
-    children => tokenKeyword(children)
+    keywordFrom
   );
   // CSS declaration hacks such as `#000 \\9` are a real one-token value
   // suffix. Keep the escape structural and narrow; this is not a raw-value
@@ -1980,12 +1996,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const EscapeValue = node(
     'EscapeValue',
     regex(/(?:\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))+/),
-    children => tokenKeyword(children)
+    keywordFrom
   );
   const PercentEscape = node(
     'PercentEscape',
     g.PercentEscapeToken,
-    children => tokenKeyword(children)
+    keywordFrom
   );
   // Unknown at-rule functions are intentionally permissive.  This legacy Less
   // argument spelling is one opaque grammar fact—not two quoted strings around
@@ -2158,7 +2174,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // read by this same Less reader.
   const functionArgument = choice(
     g.DoubledQuoteArgument,
-    { gate: outsideFallback, combinator: g.ValueBlock },
+    choice({ gate: outsideFallback, combinator: g.ValueBlock }),
     g.FunctionArgument
   );
   /** A mixin call as a whole call argument (`foo(.m())`), kept as a reference to it (P37); last, after `#fff` / `.5px`. */
@@ -2457,25 +2473,16 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * it with an empty slot.
    */
   const parenListRest = parser({ trivia: whitespace }, many(sequence(commaSeparator, optional(parenItem))));
-  /** In a `var()` fallback `@media` is text, not a variable, and `//` is no comment (ledger F13). */
+  /** In a `var()` fallback `@media` is text, not a variable (ledger F13). */
   const fallbackText = label('"@"', node(
     'PunctuationValue',
-    choice(literal('//'), g.CustomValueAtKeyword),
-    children => tokenAny(children)
+    g.CustomValueAtKeyword,
+    anyFrom
   ));
-  const fallbackGroupParts = many(choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, label('css-token', g.valuePiece)));
-  /**
-   * A `{…}` or `[…]` in a `var()` fallback, which takes any balanced content
-   * (css-variables-1 §3): written as authored, but for its Less values.
-   */
-  const fallbackGroup = node(
-    'FallbackGroup',
-    noTrivia(choice(
-      sequence(openBrace, fallbackGroupParts, closeBrace),
-      sequence(openBracket, fallbackGroupParts, closeBracket)
-    )),
-    interpolatedText
-  );
+  const fallbackGroupParts = many(label('css-token', choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, g.MathValue, g.PunctuationDelim)));
+  /** A `[…]` or `{…}` in a `var()` fallback: any balanced content (css-variables-1 §3), its Less values read. */
+  const fallbackBrackets = node('VarFallbackBracket', noTrivia(sequence(openBracket, fallbackGroupParts, closeBracket)), interpolatedText);
+  const fallbackBraces = node('VarFallbackBrace', noTrivia(sequence(openBrace, fallbackGroupParts, closeBrace)), interpolatedText);
   const Paren = node(
     'Block',
     // Math itself is deliberately no-trivia so space-list and glued-sign rules
@@ -2488,7 +2495,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optionalWhitespace,
       many(choice({
         gate: insideFallback,
-        combinator: parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback)))
+        combinator: sequence(parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback))), optionalWhitespace)
       })),
       closeParen
     )),
@@ -2554,7 +2561,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const CalcSum = node(
     'CalcSum',
-    noTrivia(sequence(g.CalcProduct, many(sequence(sumOperator, g.CalcProduct)))),
+    noTrivia(sequence(g.CalcProduct, many(sequence(calcSumOperator, g.CalcProduct)))),
     children => foldOperation(children)
   );
   /*
@@ -2619,7 +2626,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapedQuoted,
     g.Quoted,
     BacktickJavaScript,
-    { gate: insideFallback, combinator: fallbackText },
+    choice({ gate: outsideFallback, combinator: g.VariableReferenceChain }),
+    choice({ gate: insideFallback, combinator: choice(fallbackText, label('"["', fallbackBrackets)) }),
     g.IndirectVariableReference,
     g.VariableReferenceChain,
     g.PropertyReference,
@@ -2630,7 +2638,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapedParen,
     g.QueryColonFeature,
     g.Paren,
-    { gate: outsideFallback, combinator: g.SquareValue },
+    g.SquareValue,
     g.EscapeValue,
     PercentEscape
   );
@@ -2640,7 +2648,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // distinction rather than normalizing both spellings to negation. A sign is
   // not an operator the `math` mode governs, so the negation computes in every
   // mode: `-@x` with `@x: 1` is `-1` under `math: parens` too, never `-1 * 1`.
-  const MathUnary = choice(node('MathUnary', sequence(unaryMinus, g.Value), negationFrom), g.Value);
+  const MathUnary = node('MathUnary', sequence(optional(unaryMinus), g.Value), negationFrom, { collapse: true });
   // Every Less math operator is parsed HERE, the division slash included —
   // there is no second production that reads a slash (ledger P34). The run is
   // flat because its precedence is not fixed: a slash is a product operator in
@@ -2667,36 +2675,36 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * A delim Less gives no meaning, as the component css builds for it: the
    * `Any` its `PunctuationValue` reduces to (ledger N18). Private: a dialect
    * override of `PunctuationValue` itself would narrow every css rule that
-   * reaches the css value atom. In a `var()` fallback it is any delim no Less
-   * value starts with (`/img`, `!b`).
+   * reaches the css value atom. In a `var()` fallback it is also a `{…}`, or any
+   * delim (`/img`, `!b`).
    */
-  const punctuationDelim = node(
+  const PunctuationDelim = node(
     'PunctuationValue',
     choice(delimRun, {
       gate: insideFallback,
-      combinator: label('/[=~|^?]+/', regex(/\/(?!\*)|[!#$&*+.:<>@]/))
+      combinator: label('/[=~|^?]+/', choice(fallbackBraces, regex(/\/+(?!\*)|[-!#$%&*+.:<>@]/)))
     }),
-    children => tokenAny(children)
+    anyFrom
   );
   const gluedPunctuationDelim = node(
     'PunctuationValue',
     gluedDelim,
-    children => tokenAny(children)
+    anyFrom
   );
 
   /** A delim piece and the piece glued after it: `x: a = b`, `x: a=b`. */
-  const delimValue = sequence(punctuationDelim, optional(g.valuePiece));
+  const delimValue = sequence(g.PunctuationDelim, optional(g.valuePiece));
   /** The `<` of a `<syntax>` type name, as the delim css reads it. */
   const syntaxTypeOpenDelim = node(
     'PunctuationValue',
     syntaxTypeOpen,
-    children => tokenAny(children)
+    anyFrom
   );
   /** Its `>`, and the multiplier on it, as the delim css reads it. */
   const syntaxTypeCloseDelim = node(
     'PunctuationValue',
     syntaxTypeClose,
-    children => tokenAny(children)
+    anyFrom
   );
   /**
    * A `<syntax>` type name, `<number>` or `<length>+`, as the argument of
@@ -2719,7 +2727,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     hyphen,
     literal('%'),
     syntaxTypeName,
-    { gate: insideFallback, combinator: choice(label('"["', fallbackGroup), punctuationDelim) },
     delimValue
   );
 
@@ -2739,7 +2746,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * A `*` or `+` with no operand after it (`x: a *`): the delim it is in a CSS
    * value (css-syntax-3 §4.3.1). Reached only from a piece after whitespace,
    * where the math run before it has declined it, so `a * b` stays a product.
-   * Not `punctuationDelim`: that one is a value piece, so it may lead a value,
+   * Not `PunctuationDelim`: that one is a value piece, so it may lead a value,
    * and a value a `*` leads is the punctuation-led value P33 rejects
    * (`LeadingSeparatorValue`). Not `productOperator` / `sumOperator`: those own
    * the gap after them, which here separates the next piece. No `/`: a slash is
@@ -2749,21 +2756,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const danglingOperator = node(
     'PunctuationValue',
     regex(/[*+]/),
-    children => tokenAny(children)
+    anyFrom
   );
   /**
    * What ends a value run at the gap before its next piece: an `@{…}`, which
-   * is no value but in a `var()` fallback, or the run's stop
+   * is a value only in a `var()` fallback, or the run's stop
    * (`LessParseState.valueStop`) — a comparison
    * operator, and in a function argument `and` or `or` too. The arms dispatch
    * on the next character, so a run with no stop pays a gate only where an
    * operator, `and` or `or` could start.
    */
   const valueRunEndAhead = choice(
-    {
-      gate: outsideFallback,
-      combinator: literal('@{')
-    },
+    choice({ gate: outsideFallback, combinator: literal('@{') }),
     {
       gate: state => valueStopOf(state) !== undefined,
       combinator: sequence(not(syntaxTypeOpen), functionConditionOperator)
@@ -3052,11 +3056,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   /**
    * One item of a `var()` fallback, css's slot: the value pieces of an ordinary
-   * argument, and the CSS tokens only a fallback takes.
+   * argument, and a `//`, which is text there.
    */
   const VarFallbackTerm = node(
     'VarFallbackTerm',
-    oneOrMore(choice(fallbackText, label('css-token', g.valuePiece))),
+    oneOrMore(label('css-token', choice(literal('//'), g.valuePiece))),
     valueRunFrom
   );
   /**
@@ -3107,7 +3111,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const CustomPropertyValue = node(
     'CustomPropertyValue',
     g.CustomPropertyToken,
-    children => tokenKeyword(children)
+    keywordFrom
   );
   const CustomDeclaration = node(
     'CustomDeclaration',
@@ -4094,7 +4098,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const QueryKeyword = node(
     'Keyword',
     routedToken,
-    children => tokenKeyword(children)
+    keywordFrom
   );
   const QueryIdentOrFunction = dispatch(
     queryIdentOrFunction,
@@ -6096,6 +6100,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     CustomAtKeywordText,
     VarFallback,
     VarFallbackTerm,
+    PunctuationDelim,
     VarFunction,
     CustomPropertyValue,
     CustomDeclaration,
