@@ -1,5 +1,5 @@
 import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.js';
-import type { ISafeParseResult, ParsedDocument, PluginInterface, ScriptSandboxRoute, UrlTransformRequest } from './plugin.js';
+import { type ISafeParseResult, type ParsedDocument, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
 import type { Stylesheet } from './ast/nodes.js';
 import type { ImportTargets } from './import-targets.js';
 import type { TriviaMap } from './types/index.js';
@@ -60,7 +60,7 @@ type ResolvedPathResult = {
   ext: string;
 
   /** The plugin whose `locate` returned `resolvedPath`. */
-  locator: PluginInterface;
+  locator: PluginInterface | undefined;
 };
 
 type LoadedPluginModuleResult = {
@@ -956,9 +956,15 @@ export class Context {
   /** Full resolved path -> canonical parsed document (legacy Rules during migration or AST v2 Stylesheet). */
   sourceTrees = new Map<string, ParsedDocument>();
 
+  /** Every file or URL the compile read, in the order they were first read. */
+  readonly loadedFiles = new Set<string>();
+
   /** Set before a render to record what each import it evaluates resolved to. Unset, nothing is recorded. */
   importTargets?: ImportTargets;
   private readonly parsedSourceTrees = new Map<string, ParsedDocument>();
+
+  /** The plugin that located each document read here, `undefined` for the disk: a plugin can supply a file that is also on disk. */
+  private readonly documentLocators = new WeakMap<ParsedDocument, PluginInterface | undefined>();
 
   /**
    * One document's policy (DESIGN-DECISIONS C19): the settings the host supplies
@@ -1206,13 +1212,10 @@ export class Context {
     return false;
   }
 
-  /** The source text at a located path, read by the plugin that located it; a locate-only plugin defers to the first reader. */
-  private readSource(resolvedPath: string, locator: PluginInterface): Promise<string> {
-    const reader = locator.getSource ? locator : this.plugins.find(plugin => plugin.getSource);
-    if (!reader?.getSource) {
-      throw new Error('No source getter found');
-    }
-    return reader.getSource(resolvedPath);
+  /** The source text at a located path: what the plugin that located it supplies, else the disk. */
+  readSource(resolvedPath: string, locator: PluginInterface | undefined): Promise<string> {
+    this.loadedFiles.add(resolvedPath);
+    return locator?.getSource?.(resolvedPath) ?? readSourceFile(resolvedPath);
   }
 
   /**
@@ -1227,10 +1230,7 @@ export class Context {
     const currentDirectory = currentDocument?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
 
-    const plugins = this.plugins;
-    let finalPath: string | undefined;
-    let locator: PluginInterface | undefined;
-    let currentPlugin = currentDocument?.plugin;
+    const currentPlugin = currentDocument?.plugin;
 
     /**
      * First, expand imports. Expansion is filesystem probing (`foo` → `foo.less`,
@@ -1244,65 +1244,41 @@ export class Context {
       throw new Error(`No paths found for import "${importPath}"`);
     }
 
-    /** Give current context plugin first dibs to resolve */
-    if (currentPlugin?.resolve) {
-      const result = await currentPlugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
-      }
+    /** Each plugin resolves what the one before it answered, the importing document's first. */
+    for (const plugin of new Set(currentPlugin ? [currentPlugin, ...this.plugins] : this.plugins)) {
+      paths = await plugin.resolve?.(paths, currentDirectory, searchPaths) ?? paths;
     }
 
-    /** Try to resolve using resolver plugins */
-    for (const plugin of plugins) {
-      if (plugin === currentPlugin) {
-        continue;
-      }
-      if (!plugin.resolve) {
-        continue;
-      }
-      const result = await plugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
-      }
-    }
-
-    /** Now, try to locate the first matching file using locator plugins */
-    for (const plugin of plugins) {
-      if (!plugin.locate) {
-        continue;
-      }
-      const result = await plugin.locate(paths, currentDirectory);
-      if (result) {
-        finalPath = result;
+    /** Now, locate the first matching file: the first plugin with an answer, else the disk. */
+    let finalPath: string | null = null;
+    let locator: PluginInterface | undefined;
+    for (const plugin of this.plugins) {
+      finalPath = plugin.locate ? await plugin.locate(paths, currentDirectory) : null;
+      if (finalPath) {
         locator = plugin;
         break;
       }
     }
+    finalPath ||= locateFile(paths, currentDirectory);
 
-    if (!finalPath || !locator) {
+    if (!finalPath) {
       throw ERR.importNotFound({
         meta: { specifier: importPath, from: currentDirectory }
       });
     }
 
     /*
-     * A file path drops its `?query`/`#fragment`. A URL keeps its query: it is
-     * part of which resource the server returns, so it is part of the identity.
+     * A path on disk drops its `?query`/`#fragment`, and one a plugin supplied
+     * is the name it gave. A URL keeps its query: it is part of which resource
+     * the server returns, so it is part of the identity. Its extension comes from
+     * its path, not its host or query.
      */
-    const located = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
-    const normalizedFinalPath = finalPath.split(located ? '#' : /[?#]/)[0]!;
+    const isUrl = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
+    const normalizedFinalPath = isUrl ? finalPath.split('#')[0]! : locator ? finalPath : finalPath.split(/[?#]/)[0]!;
+    const ext = path.extname(isUrl ? new URL(normalizedFinalPath, 'file:///').pathname : normalizedFinalPath);
+    const friendlyPath = isUrl ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
 
-    /*
-     * A URL's extension comes from its path, not its host or query. A URL with
-     * none is fetched as written, as Less 4.x does, and parsed in the importing
-     * document's language.
-     */
-    const ext = located
-      ? path.posix.extname(new URL(normalizedFinalPath, 'file:///').pathname) || (currentPlugin?.supportedExtensions?.[0] ?? '')
-      : path.extname(normalizedFinalPath);
-    const friendlyPath = located ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
-
-    if (!ext) {
+    if (!ext && !locator) {
       throw new Error(`File "${friendlyPath}" not supported`);
     }
 
@@ -1315,10 +1291,8 @@ export class Context {
     };
   }
 
-  /**
-   * Find the appropriate plugin for parsing based on type or extension
-   */
-  private findParserPlugin(type?: string, extension?: string): PluginInterface {
+  /** The plugin that parses a source: the one named `type`, else the one for its extension, else `fallback`. */
+  private findParserPlugin(type?: string, extension?: string, fallback?: PluginInterface): PluginInterface {
     const plugins = this.plugins;
 
     if (type) {
@@ -1332,8 +1306,8 @@ export class Context {
       return plugin;
     }
 
-    if (extension) {
-      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension) && plugin.safeParse);
+    if (extension || fallback) {
+      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension ?? '') && plugin.safeParse) ?? fallback;
       if (!plugin) {
         throw new Error(`No plugin found for extension "${extension}"`);
       }
@@ -1369,30 +1343,31 @@ export class Context {
   }
 
   async getTree(importPath: string, importOptions: ImportOptions = {}) {
+    const importer = this.sourceContext?.plugin;
     const { resolvedPath, triedPaths, friendlyPath, ext, locator } = await this._getPath(importPath);
     const { type } = importOptions;
+
+    /** A document read here answers only an import the same plugin located. */
+    const cached = (node: ParsedDocument | undefined) =>
+      node && (!this.documentLocators.has(node) || this.documentLocators.get(node) === locator)
+        ? { node, triedPaths, resolvedPath }
+        : undefined;
 
     /**
      * Legacy/default cache: a path-only seed is valid only for extension-driven
      * parsing. Explicit parser overrides must use parser identity below.
      */
-    if (type === undefined && this.sourceTrees.has(resolvedPath)) {
-      return {
-        node: this.sourceTrees.get(resolvedPath)!,
-        triedPaths,
-        resolvedPath
-      };
+    const seeded = type === undefined ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
+    if (seeded) {
+      return seeded;
     }
 
-    const plugin = this.findParserPlugin(type, ext);
+    /** What a plugin supplied under a name no plugin parses is in the importing document's language. */
+    const plugin = this.findParserPlugin(type, ext, locator && importer);
     const parsedSourceKey = this.parsedSourceTreeKey(plugin, resolvedPath);
-    const cachedDocument = this.parsedSourceTrees.get(parsedSourceKey);
-    if (cachedDocument) {
-      return {
-        node: cachedDocument,
-        triedPaths,
-        resolvedPath
-      };
+    const parsed = cached(this.parsedSourceTrees.get(parsedSourceKey));
+    if (parsed) {
+      return parsed;
     }
 
     const source = await this.readSource(resolvedPath, locator);
@@ -1430,6 +1405,7 @@ export class Context {
       }
       this.rememberDocumentContext(document, resolvedPath, source, plugin, this.policyFor(settings, parseResult.dialectDefaults));
 
+      this.documentLocators.set(document, locator);
       this.parsedSourceTrees.set(parsedSourceKey, document);
       if (type === undefined) {
         this.sourceTrees.set(resolvedPath, document);
@@ -1565,6 +1541,7 @@ export class Context {
         meta: { specifier: importPath, from: this.sourceContext?.file?.path ?? process.cwd() }
       });
     }
+    this.loadedFiles.add(resolvedPath);
     return readFile(resolvedPath);
   }
 
@@ -1673,6 +1650,7 @@ export class Context {
     const plugins = this.plugins;
 
     if (!type && isJsonImport) {
+      this.loadedFiles.add(resolvedPath);
       return {
         module: await importJsonModule(resolvedPath),
         triedPaths,
@@ -1716,6 +1694,7 @@ export class Context {
       }
     }
 
+    this.loadedFiles.add(resolvedPath);
     const module = await plugin.import!(resolvedPath, this.opts.scriptSandbox);
     if (!module) {
       throw new Error(`File "${friendlyPath}" not supported`);
@@ -1819,6 +1798,7 @@ export class Context {
     if (cached !== undefined) {
       return cached;
     }
+    this.loadedFiles.add(resolvedPath);
     const loading = plugin.importPlugin(resolvedPath, options, this.opts.scriptSandbox).then(module => ({
       module,
       triedPaths,

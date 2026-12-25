@@ -171,7 +171,8 @@ export { enclosedContentText, queryFunctionCall, unicodeRangeGroup, unicodeRange
 export { enterSupportsGroup, isInSupportsGroup } from './ast/supports-condition.js';
 export { adoptForgivenSelectorItems, forgivenSelectorItemsOf, forgivingSelectorItem, forgivingSelectorList, forgivingSelectorRest, withForgivenSelectorItems } from './ast/forgiving-selector.js';
 export type { ForgivenSelectorItem, ForgivingSelectorRest } from './ast/forgiving-selector.js';
-export { RulePreludeRest, unreadableRulePrelude } from './ast/rule-prelude.js';
+export { RulePreludeRest, dropStatementStop, ruleRest, statementStopOf, unreadableRulePrelude } from './ast/rule-prelude.js';
+export type { StatementStop } from './ast/rule-prelude.js';
 export { componentRun } from './ast/component-run.js';
 export { atRuleBlockFrom, atRuleStatementFrom, commaValues, joinedAny, openedCall, preludeAny, pseudoArgumentValue, rulesetBlockFrom, selectorListFrom, spacedValues, statementBlockFrom, tokenAny, tokenKeyword, urlFrom, valueSlots } from './ast/shared-reducers.js';
 export { parenGroupContent } from './ast/paren-group.js';

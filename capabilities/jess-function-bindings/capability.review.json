@@ -4,13 +4,13 @@
   "definitionDigest": "de875267e3187ac348cb0b60849a5a5c258b07c8be731bd2f88bfa52ccdc5213",
   "contractDigest": "be5f64655b0c59afcf66ecfd2f67ea497f253bb0381fd3900bb38aa2199e8d84",
   "implementations": {
-    "owner": "2f24c819ed67a51ea0a8b4e15af68c402f2d995bd4c86d35991a6114ee4b252e",
-    "compiler-convert": "3da4612f80256a7553b49123e37312e30c3f24d2d306b6d4b14494bcbf4ce93f",
+    "owner": "53c7b214c4ed4b64d65d028282d85116feb4f7dfa3d8071d7419c03e08eedaa6",
+    "compiler-convert": "e6570bd6c98ffa45710fd1e48050b0dda34bfcf3bee969c3c126555421416dbb",
     "less-equivalence": "ddf02419b51ff689350e3dee0e7aa9c735555dfb38baf2a2471f9925ead4ca08",
     "less-stored-slash-math": "e532acb8c2c48a9605d716ad0812faf350ae33a6a0f277cbc3cae153ec36da0a",
     "jess-expose-round-trip": "24c30a51e6f8c161e954e5683621897c13bf4a7c325cbf41f3cb367954ced024",
     "sass-list-map-functions": "d46a456dacad8fc205dd41cd378c76fcaa88772415fa4016f75bcbc907c20457",
     "sass-selector-parse": "0f15e760ecafc11546d65927c5d0a92168d849ebbf163e4dfe0dfae683096d81"
   },
-  "rationale": "packages/syntax/less/jess-plugin-less/src/index.ts: the Less evaluator is also given knownMath, which computes a CSS math call over known numbers as a built-in's argument. Which functions a stylesheet binds, and their module and export names, are unchanged."
+  "rationale": "Less 4 plugins are installed before the parse, a supplied file keeps its name and is parsed in the importing language, and the compiler lists every file read; jessFunctions and its callers are unchanged"
 }

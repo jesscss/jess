@@ -16,7 +16,8 @@ describe('Less plugin mode options', () => {
     ['moduleMode', 'modren', '\'auto\' or \'modern\''],
     ['unitMode', 'stict', '\'loose\', \'preserve\' or \'strict\''],
     ['mathMode', 'paren', '\'always\', \'parens-division\', \'parens\' or \'strict\''],
-    ['math', 'alwys', '0, 1, 2, 3, \'always\', \'parens-division\', \'parens\', \'strict\' or \'strict-legacy\'']
+    ['math', 'alwys', '0, 1, 2, 3, \'always\', \'parens-division\', \'parens\', \'strict\' or \'strict-legacy\''],
+    ['rewriteUrls', 'loacl', '\'all\', \'local\', \'off\', true or false']
   ])('rejects an unknown %s value instead of reading it as another mode', (option, value, allowed) => {
     let thrown: unknown;
     try {
@@ -48,6 +49,9 @@ describe('Less plugin mode options', () => {
     }
     for (const mathMode of ['always', 'parens-division', 'parens', 'strict'] as const) {
       expect(dialectDefaults({ mathMode })?.mathMode).toBe(mathMode);
+    }
+    for (const rewriteUrls of ['all', 'local', 'off', true, false] as const) {
+      expect(() => lessPlugin({ rewriteUrls })).not.toThrow();
     }
     expect(dialectDefaults({ math: 0 })?.mathMode).toBe('always');
     expect(dialectDefaults({ math: 'strict-legacy' })?.mathMode).toBe('parens');
@@ -149,6 +153,16 @@ describe('Less plugin relativeUrls', () => {
 });
 
 describe('LessPluginResolver cache', () => {
+  it('makes a plugin with Less 4 plugins for each compile and keeps none, as it holds their file managers', () => {
+    const resolver = new LessPluginResolver();
+    const configured = lessPlugin({ plugins: [{ install() {} }] });
+    const forCompile = () => resolver.normalizeConfiguredPlugin(configured, { optionsFor: () => ({}) });
+    const first = forCompile();
+
+    expect(first).not.toBe(configured);
+    expect(forCompile()).not.toBe(first);
+  });
+
   it('keys on strictMath, so its value is never served from another plugin', () => {
     const resolver = new LessPluginResolver();
     const warn = logger.warn;

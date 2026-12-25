@@ -1,6 +1,5 @@
 import {
   type Plugin,
-  AbstractPlugin,
   Context,
   type UrlTransformRequest,
   ERR,
@@ -12,21 +11,27 @@ import {
   type SourceSettings,
   buildEvaluator,
   knownMath,
+  locateFile,
   MATH_MODES,
   MODULE_MODES,
   ProvidedModules,
+  readSourceFile,
+  resolvePaths,
   UNIT_MODES,
   logger, recordPluginModule, type PluginHost, type ValueEvaluator } from '@jesscss/core';
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
-import { LessApiBridge, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
+import { LessApiBridge, type NativeLessFileManager, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
 import { getOptions, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { expandLessImportCandidates } from '@jesscss/style-resolver';
 import { safeParse as safeParseLess } from '@jesscss/less-parser';
 
-export type LessPluginOptions = LessOptions;
+export type LessPluginOptions = LessOptions & {
+  /** Less 4 plugins: the functions they add, and the file managers this plugin loads imports with. */
+  plugins?: readonly NativeLessPlugin[];
+};
 type LessDialectDefaults = Required<Pick<
   NonNullable<ISafeParseResult['dialectDefaults']>,
   'mathMode' | 'unitMode' | 'allowLeakyScope' | 'allowCallerScope' | 'bubbleRootAtRules' | 'processImports'
@@ -65,7 +70,8 @@ const MODE_OPTION_VALUES = {
   mathMode: MATH_MODES,
   math: [0, 1, 2, 3, ...MATH_MODES, 'strict-legacy'],
   unitMode: UNIT_MODES,
-  moduleMode: MODULE_MODES
+  moduleMode: MODULE_MODES,
+  rewriteUrls: ['all', 'local', 'off', true, false]
 } as const;
 
 function formatOptionValue(value: unknown): string {
@@ -110,7 +116,6 @@ function checkModeOptions(
  * script runtime); the package spelling reaching the same file is the same module.
  */
 const providedModules = new ProvidedModules([[LESS_MODULE, '@jesscss/fns/less']], createRequire(import.meta.url));
-type LessPluginInput = LessPluginOptions & { plugins?: readonly unknown[] };
 type LessPluginCacheKey = string;
 
 export type LessSourcePreparationContext = {
@@ -209,18 +214,8 @@ export function prepareLessRootSource(
 export class LessPluginResolver {
   private pluginInstanceCache = new Map<LessPluginCacheKey, PluginInterface>();
 
-  /*
-   * Native Less plugin hooks are consumer objects. Their identity and order
-   * affect registered functions, so they are part of the Less adapter cache key.
-   */
-  private nativePluginIds = new Map<unknown, number>();
-  private nextNativePluginId = 0;
-
-  private getCacheKey(
-    lessOptions: Record<string, unknown>,
-    nativePlugins: readonly unknown[] = []
-  ): LessPluginCacheKey {
-    const optionsKey = stableStringify({
+  private getCacheKey(lessOptions: Record<string, unknown>): LessPluginCacheKey {
+    return stableStringify({
       strict: lessOptions.strict,
       math: lessOptions.math,
       mathMode: lessOptions.mathMode,
@@ -239,44 +234,35 @@ export class LessPluginResolver {
       urlArgs: lessOptions.urlArgs,
       processImports: lessOptions.processImports
     });
-    if (nativePlugins.length === 0) {
-      return optionsKey;
-    }
-    const nativePluginKey = nativePlugins.map((plugin) => {
-      let id = this.nativePluginIds.get(plugin);
-      if (id === undefined) {
-        id = ++this.nextNativePluginId;
-        this.nativePluginIds.set(plugin, id);
-      }
-      return id;
-    });
-    return `${optionsKey}|native-plugins:${nativePluginKey.join(',')}`;
   }
 
   /**
    * The Less plugin for these options. `context`, when the options were
    * resolved for a render, lets an invalid value name the config file it came from.
    * `ownOptions` are the options the user built the plugin with, which the
-   * settings scoped to each source override ({@link LessPlugin}).
+   * settings scoped to each source override ({@link LessPlugin}). With native
+   * plugins it is a new one each time, as it holds what they do in one compile.
    */
   getOrCreate(
     lessOptions: Record<string, unknown>,
-    nativePlugins: readonly unknown[] = [],
+    nativePlugins: readonly NativeLessPlugin[] = [],
     context?: LessPluginResolverContext,
     ownOptions: Record<string, unknown> = {}
   ): PluginInterface {
     const ownKey = this.getCacheKey(ownOptions);
-    const key = `${this.getCacheKey(lessOptions, nativePlugins)}|own:${ownKey}`;
-    let plugin = this.pluginInstanceCache.get(key);
+    const key = `${this.getCacheKey(lessOptions)}|own:${ownKey}`;
+    let plugin = nativePlugins.length === 0 ? this.pluginInstanceCache.get(key) : undefined;
     if (!plugin) {
       checkModeOptions(lessOptions, context);
-      const pluginOptions: LessPluginInput = {
+      const pluginOptions: LessPluginOptions = {
         ...lessOptions,
         ...(nativePlugins.length === 0 ? {} : { plugins: nativePlugins })
       };
       const own: LessPluginOptions = { ...ownOptions };
       plugin = new LessPlugin(pluginOptions, own);
-      this.pluginInstanceCache.set(key, plugin);
+      if (nativePlugins.length === 0) {
+        this.pluginInstanceCache.set(key, plugin);
+      }
     }
     return plugin;
   }
@@ -310,22 +296,41 @@ export class LessPluginResolver {
       }
     }
     this.pluginInstanceCache.clear();
-    this.nativePluginIds.clear();
-    this.nextNativePluginId = 0;
   }
 }
 
-/** Match Less's URL normalization without treating URL text as an import path. */
+/**
+ * Where the segments of a URL's path start: after the `/` that is its root, in
+ * `https://host/x`, `//host/x` and `/x`, and at 0 in a relative URL.
+ */
+function urlPathStart(url: string): number {
+  const slash = url.indexOf('/');
+  if (url[slash + 1] === '/' && (slash === 0 || url[slash - 1] === ':')) {
+    const root = url.indexOf('/', slash + 2);
+    return root < 0 ? url.length : root + 1;
+  }
+  return slash === 0 ? 1 : 0;
+}
+
+/**
+ * Match Less's URL normalization without treating URL text as an import path.
+ * A `..` stops at the root of a URL that has one (WHATWG URL, "shorten a path"),
+ * and the path at its query or fragment.
+ */
 function normalizeUrlPath(url: string): string {
-  const segments = url.split('/');
+  const start = urlPathStart(url);
   const normalized: string[] = [];
-  for (const segment of segments) {
+  const end = url.slice(start).search(/[?#]/);
+  const pathEnd = end < 0 ? url.length : start + end;
+  for (const segment of url.slice(start, pathEnd).split('/')) {
     if (segment === '.') {
       continue;
     }
     if (segment === '..') {
       if (normalized.length === 0 || normalized[normalized.length - 1] === '..') {
-        normalized.push(segment);
+        if (start === 0) {
+          normalized.push(segment);
+        }
       } else {
         normalized.pop();
       }
@@ -333,7 +338,7 @@ function normalizeUrlPath(url: string): string {
     }
     normalized.push(segment);
   }
-  return normalized.join('/');
+  return url.slice(0, start) + normalized.join('/') + url.slice(pathEnd);
 }
 
 function isUrlRelative(url: string): boolean {
@@ -501,7 +506,30 @@ function lessPolicy(own: LessModeSettings, source: LessModeSettings = {}): LessP
   };
 }
 
-export class LessPlugin extends AbstractPlugin {
+/** Names no Less 4 file manager is asked about, with the modules this plugin provides (`#less`). */
+const WEB_ADDRESS = /^(?:https?:|\/\/)/i;
+
+/** How a file manager says a file does not exist: `less.FileManager` and `less-loader` by `type`, Node by `code`. */
+const NOT_FOUND: readonly unknown[] = ['File', 'Next', 'MODULE_NOT_FOUND', 'ENOENT'];
+
+/**
+ * The same said by a message alone: a Node error loses its `code` on the way from
+ * the thread Vite 7 and later resolve in, and the `resolve` package
+ * `less-plugin-npm-import` depends on gives none.
+ */
+const NOT_FOUND_MESSAGE = /^(?:ENOENT:|Cannot find module )/;
+
+const isNotFound = (error: unknown): boolean =>
+  isObjectRecord(error)
+  && (NOT_FOUND.includes(error.type) || NOT_FOUND.includes(error.code) || NOT_FOUND_MESSAGE.test(String(error.message)));
+
+/**
+ * Imports go to the file managers of the Less 4 plugins in `plugins` first, and
+ * to the disk when they have no answer (owner 2026-12-24). An instance with
+ * `plugins` holds one compile's file managers and the text they supplied, so each
+ * compile needs its own; {@link LessPluginResolver} makes it.
+ */
+export class LessPlugin implements PluginInterface {
   name = 'less';
   supportedExtensions = ['.less'];
   readonly valueEvaluator: ValueEvaluator = lessValueEvaluator;
@@ -526,6 +554,15 @@ export class LessPlugin extends AbstractPlugin {
   readonly #rewriteUrls: LessPluginOptions['rewriteUrls'];
   private readonly pluginHosts = new WeakMap<Context, PluginHost>();
 
+  /** `plugins`, installed for this compile, with the file managers they added. */
+  #installed: LessApiBridge | undefined;
+
+  /** The names of the import now being resolved, when a Less document wrote it. */
+  #expanded: readonly string[] | undefined;
+
+  /** Text a file manager supplied, by its file, for one import: `resolve` adds it, `locate` answers for it once, `getSource` gives it. */
+  readonly #supplied = new Map<string, { readonly text: string; readonly located: boolean }>();
+
   /** A `require` per base directory; it holds only that directory's `node_modules` lookup paths, never file state. */
   readonly #requires = new Map<string, NodeJS.Require>();
 
@@ -536,7 +573,6 @@ export class LessPlugin extends AbstractPlugin {
    * its own settings instead.
    */
   constructor(public opts: LessPluginOptions = {}, own: LessPluginOptions = opts) {
-    super();
     checkModeOptions(opts);
     const warn = (message: string): void => this.#warn(message);
     this.#policy = lessPolicy(lessModeSettings(getOptions({}, { language: 'less', pluginOptions: lessModeInput(opts) }), warn));
@@ -631,28 +667,43 @@ export class LessPlugin extends AbstractPlugin {
     return this.#addsUrlArgs(value, kind) ? 'urlArgs' : undefined;
   }
 
-  /** Whether `urlArgs` goes on a `url()` target: never on an import path or a `data:` URI. */
+  /** Whether `urlArgs` goes on a `url()` target: never on an import path, a `data:` URI or a fragment of this document. */
   #addsUrlArgs(value: string, kind: UrlTransformRequest['kind']): boolean {
-    return Boolean(this.opts.urlArgs) && kind !== 'import' && !value.trimStart().toLowerCase().startsWith('data:');
+    const target = value.trimStart();
+    return Boolean(this.opts.urlArgs) && kind !== 'import' && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
   }
 
   expandImport(importPath: string, currentDir: string) {
     void currentDir;
 
     // Keep import expansion in sync with the language service.
-    return expandLessImportCandidates(importPath);
+    return (this.#expanded = expandLessImportCandidates(importPath));
+  }
+
+  /** Claims a name that looks like a URL (`npm://pkg/a.less`) for the file manager that supports it. */
+  canResolveImport(specifier: string, currentDir: string, searchPaths: string[]): boolean {
+    return this.#fileManagerFor(specifier, currentDir, searchPaths) !== undefined;
+  }
+
+  /** Installs `plugins` before the entry is parsed, so what a host set up in `install` is there when the parse fails. */
+  prewarm(): void {
+    const { plugins = [] } = this.opts;
+    this.#installed = plugins.length === 0 ? undefined : new LessApiBridge(plugins);
   }
 
   setContext(context: Context): void {
-    if (context.documentContext?.plugin !== this) {
+    const { plugins = [] } = this.opts;
+    const isEntry = context.documentContext?.plugin === this;
+
+    /* An entry of another language can import a Less file, whose imports the file managers load. */
+    if (!isEntry && plugins.length === 0) {
       return;
     }
 
     let host = this.pluginHosts.get(context);
     if (!host) {
-      const configured = (this.opts as LessPluginOptions & { plugins?: NativeLessPlugin[] }).plugins ?? [];
-      const bridge = new LessApiBridge(configured);
-      host = bridge.createPluginHost({
+      this.#installed ??= plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+      host = (this.#installed ?? new LessApiBridge([])).createPluginHost({
         loadPluginModule: async ({ specifier, options }) => {
           /*
            * `@plugin` loads and executes a script module. When script modules
@@ -675,6 +726,9 @@ export class LessPlugin extends AbstractPlugin {
         }
       });
       this.pluginHosts.set(context, host);
+    }
+    if (!isEntry) {
+      return;
     }
     const existingHost = context.pluginHost;
     const globalFns = [
@@ -711,8 +765,69 @@ export class LessPlugin extends AbstractPlugin {
     return providedModules.import(absoluteFilePath);
   }
 
-  override resolve(filePath: string | string[], currentDir: string, searchPaths: string[]) {
-    const paths = Array.isArray(filePath) ? filePath : [filePath];
+  /** The file manager that loads `name`, as written: the last added one that supports it. */
+  #fileManagerFor(name: string, currentDir: string, paths: string[]): NativeLessFileManager | undefined {
+    return WEB_ADDRESS.test(name) || providedModules.packageOf(name) !== undefined
+      ? undefined
+      : this.#installed?.fileManagers.findLast(manager => manager.supports(name, `${currentDir}/`, { paths, ext: '.less' }, {}));
+  }
+
+  resolve(filePath: string | string[], currentDir: string, searchPaths: string[]): string[] | Promise<string[]> {
+    const candidates = Array.isArray(filePath) ? filePath : [filePath];
+
+    /*
+     * The last candidate is the name as written. Another language's import gets here
+     * too, already made absolute: only a name that looks like a URL is still as written.
+     */
+    const name = candidates.at(-1) ?? '';
+    const manager = filePath === this.#expanded || EXTERNAL_IMPORT_SPECIFIER.test(name)
+      ? this.#fileManagerFor(name, currentDir, searchPaths)
+      : undefined;
+    return manager === undefined
+      ? this.#resolveOnDisk(candidates, currentDir, searchPaths)
+      : this.#load(manager, name, currentDir, searchPaths).then(file =>
+          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file]);
+  }
+
+  /** Loads `name` with `manager` and returns its file, made absolute; `undefined` when it is not found. */
+  async #load(manager: NativeLessFileManager, name: string, currentDir: string, paths: string[]): Promise<string | undefined> {
+    try {
+      const loaded: unknown = await manager.loadFile(name, `${currentDir}/`, { paths, ext: '.less' }, {});
+      if (!isObjectRecord(loaded) || typeof loaded.filename !== 'string' || loaded.contents == null) {
+        throw new Error(`the file manager that loads "${name}" gave no file. Its loadFile() must give { filename, contents }, or reject.`);
+      }
+
+      /* Without the byte order mark, which is no part of the stylesheet. */
+      const file = path.resolve(currentDir, loaded.filename);
+      this.#supplied.set(file, { text: String(loaded.contents).replace(/^\uFEFF/, ''), located: false });
+      return file;
+    } catch (error) {
+      if (isNotFound(error)) {
+        return undefined;
+      }
+
+      /* Less 4 rejects with a plain `{ message }`. */
+      throw error instanceof Error || !isObjectRecord(error) ? error : new Error(String(error.message));
+    }
+  }
+
+  locate(pathCandidates: string[]): string | null {
+    for (const file of pathCandidates) {
+      const supplied = this.#supplied.get(file);
+      if (supplied?.located === false) {
+        this.#supplied.set(file, { text: supplied.text, located: true });
+        return file;
+      }
+    }
+    return null;
+  }
+
+  getSource(absoluteFilePath: string): Promise<string> {
+    const supplied = this.#supplied.get(absoluteFilePath);
+    return supplied ? Promise.resolve(supplied.text) : readSourceFile(absoluteFilePath);
+  }
+
+  #resolveOnDisk(paths: string[], currentDir: string, searchPaths: string[]): string[] {
     const mapped = paths.map((candidate) => {
       const provided = providedModules.resolve(candidate);
       if (provided !== null) {
@@ -730,28 +845,24 @@ export class LessPlugin extends AbstractPlugin {
       return candidate;
     });
 
-    const resolved = super.resolve(mapped, currentDir, searchPaths);
-
-    /*
-     * Node resolution only appends candidates after these, and `locate` takes
-     * the first that exists, so when one of these exists it cannot change
-     * which file loads.
-     */
-    if (this.locate(resolved, currentDir) !== null) {
-      return resolved;
-    }
-    const bases = [currentDir, ...searchPaths, process.cwd()];
-    const looksBareSpecifier = (p: string) =>
+    const resolved = resolvePaths(mapped, currentDir, searchPaths);
+    const bare = mapped.filter(p =>
       !path.isAbsolute(p)
       && !p.startsWith('./')
       && !p.startsWith('../')
       && !p.startsWith('/')
-      && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p);
+      && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p));
 
-    for (const candidate of mapped) {
-      if (!looksBareSpecifier(candidate)) {
-        continue;
-      }
+    /*
+     * Node resolution only appends candidates after these, and the first that
+     * exists is taken, so when one of these exists it cannot change which file
+     * loads.
+     */
+    if (bare.length === 0 || locateFile(resolved, currentDir) !== null) {
+      return resolved;
+    }
+    const bases = [currentDir, ...searchPaths, process.cwd()];
+    for (const candidate of bare) {
       for (const base of bases) {
         const baseDir = path.isAbsolute(base) ? base : path.resolve(currentDir, base);
         let req = this.#requires.get(baseDir);
