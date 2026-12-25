@@ -20,7 +20,7 @@ import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { colorWith } from './color-operate.js';
-import { makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
+import { copyNode, makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
 import { convertValue, convertible, foldUnit, unitMultisetKey } from './value-units.js';
 
@@ -572,7 +572,7 @@ export function copyValue(v: ValueGroup): ValueGroup {
   if (isValueGroupArray(v)) {
     return copyValueLayout(v, [...v]);
   }
-  const copy = copyValueLayout(v, withFields(v, {}));
+  const copy = copyValueLayout(v, copyNode(v));
   const written = keptAsWritten.get(v), clash = preservedUnitClashes.get(v), owner = unitOwners.get(v);
   if (written !== undefined) {
     keptAsWritten.set(copy, written);

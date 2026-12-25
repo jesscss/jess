@@ -138,10 +138,10 @@ export interface ExposedDeclarations<F> {
   runtime: ExportRuntime | undefined;
 
   /** By name, the binding each export resolved to, and where the `@expose` that named it first is. */
-  readonly bound: Map<string, { readonly value: CallValue; readonly frame: F; readonly site: string; readonly keyword: string }>;
+  readonly bound: Map<string, { readonly value: CallValue; readonly frame: F; readonly site: () => string; readonly keyword: string }>;
 
   /** By JS key ({@link exportKey}), the name that has it and where it is exported. */
-  readonly keys: Map<string, { readonly name: string; readonly site: string; readonly keyword: string }>;
+  readonly keys: Map<string, { readonly name: string; readonly site: () => string; readonly keyword: string }>;
 
   /** Each `@expose` activated, in the frame it binds in. */
   readonly declared: Array<{ readonly node: VariableExpose; readonly frame: F }>;
@@ -151,7 +151,7 @@ export interface ExposedDeclarations<F> {
   readonly pendingNames: Set<string>;
 
   /** By name, the top-level statements of the first file to declare and expose it, and where. */
-  readonly owners: Map<string, { readonly own: readonly Statement[]; readonly site: string; readonly keyword: string }>;
+  readonly owners: Map<string, { readonly own: readonly Statement[]; readonly site: () => string; readonly keyword: string }>;
 
   /** By name, the frame an `@expose` of it binds in and the first such `@expose`: where an assignment of the name is one of the exposed variable ({@link exposedWrite}). */
   readonly homes: Map<string, { readonly frame: F; readonly node: VariableExpose }>;
@@ -162,8 +162,8 @@ export interface ExposedDeclarations<F> {
   /** By name, an exposed variable's first assignment, then `null` once it has a second one, in any file, so its runtime default is its last value. */
   readonly assigned: Map<string, VariableDeclaration | null>;
 
-  /** By name, each file's first assignment of an exposed variable, then `null` once a second one in one file has warned. */
-  readonly assignedIn: Map<string, Map<unknown, VariableDeclaration> | null>;
+  /** By name, the assignments of an exposed variable, each in a file of its own, then `null` once a second one in one file has warned. */
+  readonly assignedIn: Map<string, VariableDeclaration[] | null>;
 
   /** By name, an exposed variable's latest assignment: its final value once the render ends ({@link exportFinalDefaults}). */
   readonly last: Map<string, ExposedWrite<F>>;
@@ -177,8 +177,8 @@ interface PendingExpose<F> {
   readonly node: VariableExpose;
   readonly resolve: (name: string) => { value: CallValue; frame: F } | undefined;
 
-  /** Where each name is, taken while its file is the one evaluated. */
-  readonly at: ReadonlyArray<ReturnType<typeof callSiteLocation>>;
+  /** Where one of its names is, asked only for an error: the first location asked of a compile indexes each document. */
+  readonly at: (exported: VariableExpose['names'][number]) => ReturnType<typeof callSiteLocation>;
 
   /** The top-level statements of the `@expose`'s file, where the activation knows them. */
   readonly own: readonly Statement[] | undefined;
@@ -263,7 +263,7 @@ export function declareExpose<F>(node: VariableExpose, nested: boolean, frame: F
       declares.add(statement.name);
     }
   }
-  x.pending.push({ node, resolve, own, declares, at: node.names.map(exported => callSiteLocation(exported, e.s)) });
+  x.pending.push({ node, resolve, own, declares, at: exported => callSiteLocation(exported, e.s) });
   for (const exported of node.names) {
     x.pendingNames.add(exported.name);
     if (!x.homes.has(exported.name)) {
@@ -288,24 +288,23 @@ export function settle<F>(x: ExposedDeclarations<F>): void {
   x.pending = [];
   x.pendingNames.clear();
   for (const { node, resolve, at, own, declares } of pending) {
-    node.names.forEach((exported, i) => {
+    for (const exported of node.names) {
       const name = exported.name;
-      const where = at[i]!;
-      const site = siteOf(where);
+      const site = (): string => siteOf(at(exported));
       const hit = resolve(name);
       if (hit === undefined) {
-        throw ERR.exposeNotDeclared({ node: exported, ...where, meta: { ...node.spelling, name } });
+        throw ERR.exposeNotDeclared({ node: exported, ...at(exported), meta: { ...node.spelling, name } });
       }
       const bound = x.bound.get(name);
       if (bound !== undefined && (bound.value !== hit.value || bound.frame !== hit.frame)) {
-        throw ERR.exposeConflict({ node: exported, ...where, meta: { ...node.spelling, name, other: bound.site, otherKeyword: bound.keyword } });
+        throw ERR.exposeConflict({ node: exported, ...at(exported), meta: { ...node.spelling, name, other: bound.site(), otherKeyword: bound.keyword } });
       }
 
       /* Owner 2026-11-02: two files that each declare and expose a name clash, though an import shares one top level. */
       const declaring = declares.has(name) ? own : undefined;
       const owner = declaring === undefined ? undefined : x.owners.get(name);
       if (owner !== undefined && owner.own !== declaring) {
-        throw ERR.exposeConflict({ node: exported, ...where, meta: { ...node.spelling, name, other: owner.site, otherKeyword: owner.keyword } });
+        throw ERR.exposeConflict({ node: exported, ...at(exported), meta: { ...node.spelling, name, other: owner.site(), otherKeyword: owner.keyword } });
       }
       if (declaring !== undefined && owner === undefined) {
         x.owners.set(name, { own: declaring, site, keyword: node.spelling.keyword });
@@ -313,7 +312,7 @@ export function settle<F>(x: ExposedDeclarations<F>): void {
       const key = exportKey(name);
       const keyed = x.keys.get(key);
       if (keyed !== undefined && keyed.name !== name) {
-        throw ERR.exposeKeyConflict({ node: exported, ...where, meta: { ...node.spelling, name, key, other: keyed.name, at: keyed.site, otherKeyword: keyed.keyword } });
+        throw ERR.exposeKeyConflict({ node: exported, ...at(exported), meta: { ...node.spelling, name, key, other: keyed.name, at: keyed.site(), otherKeyword: keyed.keyword } });
       }
       x.bound.set(name, bound ?? { value: hit.value, frame: hit.frame, site, keyword: node.spelling.keyword });
       x.keys.set(key, keyed ?? { name, site, keyword: node.spelling.keyword });
@@ -323,7 +322,7 @@ export function settle<F>(x: ExposedDeclarations<F>): void {
         noteRatio(runtime, name);
       }
       x.bindings.set(hit.value, { name, value: hit.value, frame: hit.frame });
-    });
+    }
   }
 }
 
@@ -391,17 +390,18 @@ export function exposedWrite<F>(e: ExposedLane<F>, node: VariableDeclaration, ow
   } else if (first !== node) {
     x.assigned.set(name, null);
   }
-  const files = x.assignedIn.get(name);
-  if (files === null) {
+  const earlier = x.assignedIn.get(name);
+  if (earlier === undefined) {
+    x.assignedIn.set(name, [node]);
     return;
   }
-  const file = e.s.context?.fileOfNode(node) ?? e.s.context?.sourceContext?.file;
-  const earlier = files?.get(file);
-  if (files === undefined) {
-    x.assignedIn.set(name, new Map([[file, node]]));
-  } else if (earlier === undefined) {
-    files.set(file, node);
-  } else if (earlier !== node) {
+  if (earlier === null || earlier.includes(node)) {
+    return;
+  }
+  const fileOf = (assignment: VariableDeclaration): unknown => e.s.context?.fileOfNode(assignment) ?? e.s.context?.sourceContext?.file;
+  if (!earlier.some(assignment => fileOf(assignment) === fileOf(node))) {
+    earlier.push(node);
+  } else {
     x.assignedIn.set(name, null);
     e.s.context?.warn(WARN.exposeReassigned({ node, ...callSiteLocation(node, e.s), meta: { ...home.node.spelling, name } }));
   }
