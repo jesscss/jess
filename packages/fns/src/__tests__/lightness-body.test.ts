@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEX, HSL, makeColorHsl, makeColorRgb, type Color } from '@jesscss/core';
+import { HEX, HSL, hslColor, color, type Color } from '@jesscss/core';
 import { emitValue, sniffUnnamed, type Value, type ValueGroup } from '@jesscss/core/value';
 import * as less from '../less/index.js';
 import * as bodies from '../less/bodies.js';
@@ -7,12 +7,12 @@ import { call } from './harness.js';
 
 /** Checked colours, as the hex reader and a literal colour make them, with channels out of range and a carried HSL too. */
 const colors: Color[] = [
-  makeColorRgb([204, 0, 0], 1, HEX),
-  makeColorRgb([0, 136, 255], 1, HEX),
-  makeColorRgb([18, 0, 171], 0.5, HEX),
-  makeColorRgb([-20, 300, 12.5], 1, HEX),
-  makeColorHsl([120, 0.5, 0.4], 1, HSL),
-  makeColorHsl([0, 0, 1.2], 1, HSL)
+  color([204, 0, 0], 1, HEX),
+  color([0, 136, 255], 1, HEX),
+  color([18, 0, 171], 0.5, HEX),
+  color([-20, 300, 12.5], 1, HEX),
+  hslColor([120, 0.5, 0.4], 1, HSL),
+  hslColor([0, 0, 1.2], 1, HSL)
 ];
 
 /** A value of each kind a type check tells apart. */

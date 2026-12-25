@@ -118,7 +118,7 @@ export function aroundUnit(name: string, args: readonly ValueGroup[], unit: stri
 }
 
 const keyword = (value: ValueGroup | undefined): string | undefined =>
-  value !== undefined && !isValueGroupArray(value) && value.type === 'Keyword' ? value.text : undefined;
+  value !== undefined && !isValueGroupArray(value) && value.type === 'Keyword' ? value.value : undefined;
 
 /** `value` to the nearest multiple of `step`, a power of ten at or below 1 in base 10. */
 export function toStep(value: number, step: number): number {

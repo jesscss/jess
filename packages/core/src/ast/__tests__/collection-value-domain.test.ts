@@ -5,21 +5,8 @@ import {
   rule, stylesheet, variableDeclaration, variableReference, type Stylesheet
 } from '../nodes.js';
 import { serialize } from '../serialize.js';
-import {
-  CollectionOverlay,
-  HEX,
-  collectionEntries,
-  collectionKeyIndex,
-  isCollection,
-  makeCollection,
-  makeAny,
-  makeColorRgb,
-  makeKeyword,
-  makeList,
-  makeQuoted,
-  type Keyword,
-  type ValueGroup
-} from '../../value.js';
+import { CollectionOverlay, HEX, collectionEntries, collectionKeyIndex, isCollection, type Keyword, type ValueGroup } from '../../value.js';
+import { makeCollection, makeAny, makeColorRgb, makeKeyword, makeList, makeQuoted } from '../value-factory.js';
 import { compare, writeSassEqualityCandidatePlan, SASS_EQUAL } from '../value-guards.js';
 import { createFnRegistry, defineFunction } from '../value-dispatch.js';
 import { makeSassRegistry } from '@jesscss/fns';
@@ -87,7 +74,7 @@ describe('Collection as a value-domain map', () => {
    */
   it('materializes keys as values, not as name strings', () => {
     const built = makeCollection([
-      { key: { type: 'Keyword', text: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } }
+      { key: { type: 'Keyword', value: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } }
     ]);
     expect(isCollection(built)).toBe(true);
     expect(collectionEntries(built)).toHaveLength(1);
@@ -101,17 +88,17 @@ describe('Collection as a value-domain map', () => {
   /** Key identity is VALUE equality — the primitive every map function builds on. */
   it('finds an entry by value-equal key, including across quoting', () => {
     const built = makeCollection([
-      { key: { type: 'Keyword', text: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } },
-      { key: { type: 'Dimension', number: 2, unit: '', bytes: '2' }, value: { type: 'Keyword', text: 'v', bytes: 'v' } }
+      { key: { type: 'Keyword', value: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } },
+      { key: { type: 'Dimension', number: 2, unit: '', bytes: '2' }, value: { type: 'Keyword', value: 'v', bytes: 'v' } }
     ]);
 
-    expect(collectionKeyIndex(built, { type: 'Keyword', text: 'a', bytes: 'a' })).toBe(0);
+    expect(collectionKeyIndex(built, { type: 'Keyword', value: 'a', bytes: 'a' })).toBe(0);
 
     // Sass string equality ignores quoting, so `"a"` finds the `a` entry.
     expect(collectionKeyIndex(built, { type: 'Quoted', value: 'a', quote: '"', escaped: false, bytes: '"a"' })).toBe(0);
     expect(collectionKeyIndex(built, { type: 'Dimension', number: 2, unit: '', bytes: '2' })).toBe(1);
-    expect(collectionKeyIndex(built, { type: 'Keyword', text: 'zz', bytes: 'zz' })).toBe(-1);
-    expect(collectionKeyIndex([], { type: 'Keyword', text: 'a', bytes: 'a' })).toBe(-1);
+    expect(collectionKeyIndex(built, { type: 'Keyword', value: 'zz', bytes: 'zz' })).toBe(-1);
+    expect(collectionKeyIndex([], { type: 'Keyword', value: 'a', bytes: 'a' })).toBe(-1);
   });
 
   it('preserves first-match replacement for cross-kind, non-transitive keys', () => {
@@ -142,7 +129,7 @@ describe('Collection as a value-domain map', () => {
           typeReads += 1;
           return 'Keyword';
         },
-        text,
+        value: text,
         bytes: text
       };
       overlay.set(key, key);
@@ -206,8 +193,8 @@ describe('Collection as a value-domain map', () => {
 
   /** Order is not part of map identity, even though entries stay ordered. */
   it('compares two maps by pairs, not by order or bytes', () => {
-    const one = { type: 'Keyword' as const, text: 'a', bytes: 'a' };
-    const two = { type: 'Keyword' as const, text: 'b', bytes: 'b' };
+    const one = { type: 'Keyword' as const, value: 'a', bytes: 'a' };
+    const two = { type: 'Keyword' as const, value: 'b', bytes: 'b' };
     const v1 = { type: 'Dimension' as const, number: 1, unit: '', bytes: '1' };
     const v2 = { type: 'Dimension' as const, number: 2, unit: '', bytes: '2' };
     const ab = makeCollection([{ key: one, value: v1 }, { key: two, value: v2 }]);
@@ -391,7 +378,7 @@ describe('Collection as a value-domain map', () => {
           typeReads += 1;
           return 'Keyword';
         },
-        text,
+        value: text,
         bytes: text
       };
       overlay.set(makeList([child], ' '), child);
@@ -409,11 +396,11 @@ describe('Collection as a value-domain map', () => {
   it('keeps the canonical byte form, preserving un-operated member spelling', () => {
     expect(makeCollection([]).bytes).toBe('{}');
     expect(makeCollection([
-      { key: { type: 'Keyword', text: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: 'px', bytes: '1.0px' } }
+      { key: { type: 'Keyword', value: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: 'px', bytes: '1.0px' } }
     ]).bytes).toBe('{ a: 1.0px }');
     expect(makeCollection([
-      { key: { type: 'Keyword', text: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } },
-      { key: { type: 'Keyword', text: 'b', bytes: 'b' }, value: { type: 'Dimension', number: 2, unit: '', bytes: '2' }, important: true }
+      { key: { type: 'Keyword', value: 'a', bytes: 'a' }, value: { type: 'Dimension', number: 1, unit: '', bytes: '1' } },
+      { key: { type: 'Keyword', value: 'b', bytes: 'b' }, value: { type: 'Dimension', number: 2, unit: '', bytes: '2' }, important: true }
     ]).bytes).toBe('{ a: 1; b: 2 !important }');
   });
 

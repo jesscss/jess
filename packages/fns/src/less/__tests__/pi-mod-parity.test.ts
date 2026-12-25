@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { call, invoke, node } from '../../__tests__/harness.js';
 import { lessFns } from '../registry.js';
-import { makeDimension } from '@jesscss/core';
+import { dimension } from '@jesscss/core';
 import { mod } from '../mod.js';
 import { pi } from '../pi.js';
 
@@ -17,7 +17,7 @@ type LegacyDimensionOracle = {
  * that this slice deletes from the public Less path.
  */
 function legacyPiOracle(): LegacyDimensionOracle {
-  const result = makeDimension(Math.PI);
+  const result = dimension(Math.PI);
   return {
     number: result.number,
     unit: result.unit,
@@ -30,7 +30,7 @@ function legacyPiOracle(): LegacyDimensionOracle {
  * the dividend's unit; the divisor's unit is deliberately not consulted.
  */
 function legacyModOracle(a: { number: number; unit: string }, b: { number: number; unit: string }): LegacyDimensionOracle {
-  const result = makeDimension(a.number % b.number, a.unit);
+  const result = dimension(a.number % b.number, a.unit);
   return {
     number: result.number,
     unit: result.unit,
@@ -59,7 +59,7 @@ describe('Less pi/mod canonical cutover', () => {
 
     for (const [a, b] of vectors) {
       const expected = legacyModOracle(a, b);
-      const result = node(call(mod, makeDimension(a.number, a.unit), makeDimension(b.number, b.unit)), 'Dimension');
+      const result = node(call(mod, dimension(a.number, a.unit), dimension(b.number, b.unit)), 'Dimension');
 
       expect(result.type).toBe('Dimension');
       expect(result.number).toBe(expected.number);

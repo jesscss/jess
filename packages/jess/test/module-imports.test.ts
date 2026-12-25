@@ -27,14 +27,6 @@ afterEach(() => {
   }
 });
 
-/** A project with `@jesscss/core` installed, for a function that builds its result from nodes. */
-function nodeProject(): string {
-  const directory = tempProject();
-  fs.mkdirSync(path.join(directory, 'node_modules/@jesscss'), { recursive: true });
-  fs.symlinkSync(path.resolve(import.meta.dirname, '../../core'), path.join(directory, 'node_modules/@jesscss/core'));
-  return directory;
-}
-
 describe('public module imports', () => {
   it('binds Jess JSON data under an explicit namespace and consumes the directive', async () => {
     const directory = tempProject();
@@ -50,14 +42,14 @@ describe('public module imports', () => {
   });
 
   it('takes a node a JavaScript function returns, wherever a value goes', async () => {
-    const directory = nodeProject();
+    const directory = tempProject();
     write(directory, 'f.js', [
-      'import { makeCollection, makeColorRgb, makeDimension, makeKeyword, makeList } from "@jesscss/core";',
-      'const map = entries => makeCollection(Object.entries(entries).map(([key, value]) => ({ key: makeKeyword(key), value })));',
-      'export const steps = () => makeList([makeDimension(4, "px"), makeDimension(8, "px")], ",");',
-      'export const sizes = () => map({ sm: makeDimension(4, "px"), deep: map({ lg: makeDimension(12, "px") }) });',
-      'export const double = size => makeDimension(size.value * 2, "px");',
-      'export const red = () => makeColorRgb([255, 0, 0], 1);',
+      'import { collection, color, dimension, keyword, list } from "@jesscss/core";',
+      'const map = entries => collection(Object.entries(entries).map(([key, value]) => ({ key: keyword(key), value })));',
+      'export const steps = () => list([dimension(4, "px"), dimension(8, "px")]);',
+      'export const sizes = () => map({ sm: dimension(4, "px"), deep: map({ lg: dimension(12, "px") }) });',
+      'export const double = size => dimension(size.number * 2, size.unit);',
+      'export const red = () => color([255, 0, 0]);',
       'export const name = () => "wide";',
       'export const count = () => 3;'
     ].join('\n'));
@@ -88,13 +80,13 @@ describe('public module imports', () => {
   });
 
   it('reads a list by position wherever it is held, and calls a function once for a variable', async () => {
-    const directory = nodeProject();
+    const directory = tempProject();
     write(directory, 'f.js', [
       'let calls = 0;',
-      'import { makeDimension, makeList } from "@jesscss/core";',
-      'export const steps = () => makeList([makeDimension(4, "px"), makeDimension(8, "px")], ",");',
+      'import { dimension, list } from "@jesscss/core";',
+      'export const steps = () => list([dimension(4, "px"), dimension(8, "px")], ",");',
       'export const gaps = ["2px", "3px"];',
-      'export const next = () => makeList([makeDimension(++calls), makeDimension(++calls)], ",");'
+      'export const next = () => list([dimension(++calls), dimension(++calls)], ",");'
     ].join('\n'));
     const entry = write(directory, 'entry.less', [
       '@use "#less";',
@@ -121,12 +113,49 @@ describe('public module imports', () => {
     ].join('\n'));
   });
 
-  it.each(['["4px", "8px"]', '({ sm: "4px" })'])('refuses an array or an object that is no node: %s', async (value) => {
+  /* A node is the same shape whichever language calls the function (owner 2026-12-25). */
+  it.each([
+    ['less', '@use "./f.js";\n.a { a: @f.see(3px, #fff, "q", word); b: @f.see(1px 2px); c: @f.see((1px, 2px)); d: @f.sum(1px, 2px); }'],
+    ['scss', '@use "./f.js";\n.a { a: f.see(3px, #fff, "q", word); b: f.see(1px 2px); c: f.see((1px, 2px)); d: f.sum(1px, 2px); }'],
+    ['jess', '@-use "./f.js";\n.a { a: $f.see(3px, #fff, "q", word); b: $f.see(1px 2px); d: $f.sum(1px, 2px); }']
+  ])('gives a function the nodes the constructors make, from .%s', async (language, source) => {
     const directory = tempProject();
-    write(directory, 'f.js', `export const made = () => ${value};`);
+    write(directory, 'f.js', [
+      'import { compare, keyword, operate } from "@jesscss/core";',
+      'const fields = node => ({ Dimension: [node.number, node.unit], Color: node.rgb, Quoted: [node.value, node.quote], Keyword: [node.value], List: [node.value?.length, `[${node.sep}]`] })[node.type];',
+      'export const see = (...nodes) => keyword(nodes.map(node => `${node.type}:${fields(node)}:${node}`).join(" | "));',
+      'export const sum = (a, b) => compare("<", a, b) ? operate("+", a, b) : a;'
+    ].join('\n'));
+
+    await expect(new Compiler().render(write(directory, `entry.${language}`, source))).resolves.toBe([
+      '.a {',
+      '  a: Dimension:3,px:3px | Color:255,255,255:#fff | Quoted:q,":"q" | Keyword:word:word;',
+      '  b: List:2,[ ]:1px 2px;',
+      ...language === 'jess' ? [] : ['  c: List:2,[,]:1px, 2px;'],
+      '  d: 3px;',
+      '}',
+      ''
+    ].join('\n'));
+  });
+
+  it.each([
+    ['["4px", "8px"]', 'an array'],
+    ['({ sm: "4px" })', 'an object'],
+    ['({ type: "button" })', 'an object'],
+    ['[dimension(4, "px")]', 'an array'],
+    ['[]', 'an array'],
+    ['list(["4px"])', 'a list holding a string'],
+    ['list([dimension(4), { type: "Keyword" }])', 'a list holding an object'],
+    ['Promise.resolve([])', 'an array']
+  ])('refuses what no constructor made: %s', async (value, what) => {
+    const directory = tempProject();
+    write(directory, 'f.js', `import { dimension, list } from "@jesscss/core";\nexport const made = () => ${value};`);
     const entry = write(directory, 'entry.less', '@use "./f.js";\n.a { v: @f.made(); }');
 
-    await expect(new Compiler().render(entry)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+    await expect(new Compiler().render(entry)).rejects.toMatchObject({
+      code: 'eval/invalid-function',
+      reason: expect.stringContaining(`f.made() returned ${what}, which is no stylesheet value.`)
+    });
   });
 
   it.each(['@steps[3]', '@one[1]'])('says a position no list has is undefined: %s', async (value) => {
@@ -178,7 +207,7 @@ describe('public module imports', () => {
 
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {
     const directory = tempProject();
-    write(directory, 'functions.js', 'export const inc = (value) => value + 1;');
+    write(directory, 'functions.js', 'export const inc = value => value.number + 1;');
     const jessEntry = write(directory, 'entry.jess', [
       '@-from "./functions.js" import (inc as next);',
       '.jess { explicit: $next(2); css: next(2); }'

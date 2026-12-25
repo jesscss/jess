@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { invoke } from '../../__tests__/harness.js';
-import { makeDimension } from '@jesscss/core';
+import { dimension } from '@jesscss/core';
 import { lessFns } from '../registry.js';
 import { pow } from '../pow.js';
 
@@ -19,7 +19,7 @@ function legacyPowOracle(
   base: { number: number; unit: string },
   exponent: { number: number; unit: string }
 ): LegacyDimensionOracle {
-  const result = makeDimension(Math.pow(base.number, exponent.number), base.unit);
+  const result = dimension(Math.pow(base.number, exponent.number), base.unit);
   return {
     number: result.number,
     unit: result.unit,
@@ -38,7 +38,7 @@ describe('Less pow canonical cutover', () => {
 
     for (const [base, exponent] of vectors) {
       const expected = legacyPowOracle(base, exponent);
-      const actual = invoke(pow, makeDimension(base.number, base.unit), makeDimension(exponent.number, exponent.unit));
+      const actual = invoke(pow, dimension(base.number, base.unit), dimension(exponent.number, exponent.unit));
 
       expect(actual).toMatchObject({
         type: 'Dimension',

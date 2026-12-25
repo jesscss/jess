@@ -1,5 +1,5 @@
 import { asNumber, formNumber, isDimension, knownUnit } from '@jesscss/core/form';
-import { makeDimension, checkKinds, type ValueGroup } from '@jesscss/core/value';
+import { dimension, checkKinds, type ValueGroup } from '@jesscss/core/value';
 import { fitsAny, inUnits } from './color-ctor-helper.js';
 
 export const fitsNumber = (value: ValueGroup): boolean => inUnits(value, ['']);
@@ -12,7 +12,7 @@ export const NUMBER_ARG = { type: ['Dimension', 'FunctionCall'], check: checkKin
 
 /** `value` as a number: its known unit dropped. */
 export const numberOf = (value: ValueGroup): ValueGroup =>
-  isDimension(value) ? makeDimension(value.number) : asNumber(value);
+  isDimension(value) ? dimension(value.number) : asNumber(value);
 
 export { isDimension };
 

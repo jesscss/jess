@@ -11,7 +11,7 @@ import type {
 } from './value-eval.js';
 import { isMathFunctionName } from './math-functions.js';
 import type { Operation } from './nodes.js';
-import { colorRgb, colorSourceRgb, HSL, hslToRgb, rgbLightness, rgbToHsl, serializeColor } from './color.js';
+import { colorRgb, colorSourceRgb, HEX, HSL, hslToRgb, rgbLightness, rgbToHsl, serializeColor } from './color.js';
 import { serializeDimension, serializeQuoted, serializeValue } from './serialize-value.js';
 import {
   AnyValueNode, BlockValueNode, BoolValueNode, CollectionValueNode, ColorValueNode, CompoundDimensionValueNode, DimensionValueNode,
@@ -43,8 +43,6 @@ export const numOf = (v: Dimension | number): number => (typeof v === 'number' ?
  */
 export const colorHsl = (c: Color): [number, number, number] =>
   c.hsl ? [c.hsl[0], c.hsl[1], c.hsl[2]] : rgbToHsl(c.rgb[0], c.rgb[1], c.rgb[2]);
-
-export const textOf = (v: Keyword | Quoted): string => (v.type === 'Quoted' ? v.value : v.text);
 
 const clamp01 = (v: number, max: number): number => Math.min(Math.max(v, 0), max);
 
@@ -116,8 +114,8 @@ export function makeSpelledDimension(d: Dimension, preserved: string): Dimension
 /** Build a color from an RGB source. `src` (verbatim spelling) is optional. */
 export function makeColorRgb(
   rgb: readonly [number, number, number],
-  alpha: number,
-  format: number,
+  alpha = 1,
+  format: number = HEX,
   opts?: { modernSyntax?: boolean; src?: string; rgbPct?: readonly (number | undefined)[]; alphaPct?: number }
 ): Color {
   const c: Mutable<Color> = new ColorValueNode(rgb, alpha, format, '');
@@ -144,16 +142,15 @@ export function makeColorRgb(
  */
 export function makeColorHsl(
   hsl: readonly [number, number, number],
-  alpha: number,
-  format: number,
-  modernSyntax?: boolean,
-  opts?: { hueUnit?: string; alphaPct?: number; src?: string }
+  alpha = 1,
+  format: number = HSL,
+  opts?: { modernSyntax?: boolean; hueUnit?: string; alphaPct?: number; src?: string }
 ): Color {
   const c: Mutable<Color> = new HslColorValueNode(hslToRgb(hsl[0], hsl[1], hsl[2]), alpha, hsl, format, '');
   if (opts?.src !== undefined) {
     c.src = opts.src;
   }
-  if (modernSyntax) {
+  if (opts?.modernSyntax) {
     c.modernSyntax = true;
   }
   if (opts?.hueUnit) {
@@ -166,7 +163,7 @@ export function makeColorHsl(
   return c;
 }
 
-export function makeQuoted(value: string, quote: string, escaped: boolean): Quoted {
+export function makeQuoted(value: string, quote = '"', escaped = false): Quoted {
   const q: Mutable<Quoted> = new QuotedValueNode(value, quote, escaped, '');
   q.bytes = serializeQuoted(q);
   return q;

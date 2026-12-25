@@ -4,7 +4,7 @@
  * arity, and an amount of alpha on 0–1).
  */
 import { asNumber, defineForm, knownUnit, type FormCall } from '@jesscss/core/form';
-import { makeDimension, checkKinds, checkAny, type Dimension, type Fn, type FunctionCall, type ValueGroup, optional } from '@jesscss/core/value';
+import { dimension, checkKinds, checkAny, type Dimension, type Fn, type FunctionCall, type ValueGroup, optional } from '@jesscss/core/value';
 import { channelAmount } from '../../less/color-form.js';
 import { fractionAmount, noExcess, percentAmount } from './kernels.js';
 
@@ -35,7 +35,7 @@ export function defineAlphaAdjuster(name: string, form: FormCall[0]): Fn {
     params: [COLOR, AMOUNT, EXCESS],
     form: (color: ValueGroup, amount: Dimension | FunctionCall, excess?: ValueGroup): FormCall => {
       noExcess(excess, 2);
-      return [form, color, amount.type === 'Dimension' ? makeDimension(fractionAmount(amount)) : amount];
+      return [form, color, amount.type === 'Dimension' ? dimension(fractionAmount(amount)) : amount];
     }
   });
 }

@@ -1,7 +1,7 @@
 import { isThenable } from '@jesscss/awaitable-pipe';
 import { exposedVars, formatNumber, ratioOf, type ExportValues, type ExposedSpec, type Hold, type StyleTarget, type Vars } from '@jesscss/patch-css';
 import type { Fn, Value, ValueGroup } from '@jesscss/core/value';
-import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, makeList, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck } from '@jesscss/core/value';
+import { colorCompare, compare, compareMatch, DEFAULT_MODES, emitValue, holdsKeptOperation, isColorCall, isValueGroupArray, list, parseHex, readColorCall, sniffLiteral, sniffUnnamed, spelledColor, typeCheck, scriptArgument, scriptResult, any } from '@jesscss/core/value';
 
 /**
  * The browser runtime for a stylesheet's exposed variables (ledger A4,
@@ -78,6 +78,29 @@ export function call(fn: Fn, args: ValueGroup[]): ValueGroup {
   }
   return result;
 }
+
+/** An author's own function, `name` as the stylesheet calls it: a minifier renames the function itself. */
+type ScriptFunction = (...args: ValueGroup[]) => unknown;
+
+/** {@link ScriptFunction} of `args` as the compile calls it: over the same nodes, its result read by the same code. `words`: whether the page reads a colour's name. */
+function called(name: string, fn: ScriptFunction, args: readonly ValueGroup[], words: boolean, read: (text: string) => Value): ValueGroup {
+  const result = fn(...args.map(arg => scriptArgument(arg, (value) => {
+    if (value.type === 'Keyword' && !words) {
+      throw new TypeError(`${name}() was compiled without a word here, so give a number, a string in quotes or a hex colour.`);
+    }
+    return value;
+  })));
+  if (isThenable(result)) {
+    throw new TypeError(`${name}() is async, and a page cannot wait for it.`);
+  }
+  return scriptResult(result, name, read);
+}
+
+/** The call's value, for a function, a condition or text to read. */
+export const scriptValue = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], words = false): ValueGroup => called(name, fn, args, words, sniffLiteral);
+
+/** The call's CSS, whose text needs no type. */
+export const scriptText = (name: string, fn: ScriptFunction, args: readonly ValueGroup[], words = false): string => emitValue(called(name, fn, args, words, text => any(text.trim())));
 
 /** The page's, in a browser. */
 declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
@@ -168,10 +191,10 @@ export function readHex(text: string): Value {
 }
 
 /** A value with colour names read as colours. */
-export const readNamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffLiteral), hex), makeList);
+export const readNamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffLiteral), hex), list);
 
 /** A value with a colour name read as the keyword it spells. */
-export const readUnnamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffUnnamed), hex), makeList);
+export const readUnnamed: Reader = (text, hex) => parseValue(text, gated(literalOf(sniffUnnamed), hex), list);
 
 type Literal = (word: string) => Value;
 
@@ -185,8 +208,8 @@ const orCall = (literal: Literal): Literal => word => isColorCall(word) ? readCo
 const literalOf = (literal: Literal): Literal => word => readWord(word, literal);
 
 export const readHexOrCall: Reader = text => isColorCall(text.trim()) ? readColorCall(text.trim()) : readHex(text);
-export const readNamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffLiteral), hex)), makeList);
-export const readUnnamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), hex)), makeList);
+export const readNamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffLiteral), hex)), list);
+export const readUnnamedOrCall: Reader = (text, hex) => parseValue(text, orCall(gated(literalOf(sniffUnnamed), hex)), list);
 
 /** `literal`, refusing each word a colour name could be for an export that takes the hex check: a name, or a function, anywhere in a list is refused. */
 const gated = (literal: Literal, hex = false): Literal => hex
@@ -262,8 +285,8 @@ const givenBy = (read: Literal, text: string): ValueGroup =>
 
 /** A list an exposed variable is an item of, made of its items: what a function over that list takes. */
 export const spaced = (...items: readonly ValueGroup[]): ValueGroup => items;
-export const commas = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, ',');
-export const slashes = (...items: readonly ValueGroup[]): ValueGroup => makeList(items, '/');
+export const commas = (...items: readonly ValueGroup[]): ValueGroup => list(items);
+export const slashes = (...items: readonly ValueGroup[]): ValueGroup => list(items, '/');
 
 const bytesOf = (value: ValueGroup): string => isValueGroupArray(value) ? value.map(bytesOf).join(' ') : value.bytes;
 

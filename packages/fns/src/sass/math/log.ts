@@ -1,4 +1,4 @@
-import { defineFunction, makeDimension, checkDimension, checkKinds, type Dimension, type Null, optional } from '@jesscss/core/value';
+import { defineFunction, dimension, checkDimension, checkKinds, type Dimension, type Null, optional } from '@jesscss/core/value';
 import { assertNoUnits } from './units.js';
 
 /**
@@ -20,7 +20,7 @@ const log = defineFunction('log', {
   ] as const,
   body: (number: Dimension, base: Dimension | Null | undefined) => {
     const value = Math.log(assertNoUnits(number, 'number').number);
-    return makeDimension(base === undefined || base.type === 'Null' ? value : value / Math.log(assertNoUnits(base, 'base').number));
+    return dimension(base === undefined || base.type === 'Null' ? value : value / Math.log(assertNoUnits(base, 'base').number));
   }
 });
 

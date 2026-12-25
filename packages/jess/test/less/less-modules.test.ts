@@ -98,7 +98,7 @@ describe('Less @use script and data modules', () => {
 
   /* The page runs the function the compile ran, so it imports the file the compile loaded. */
   it.each(['./fns.js', 'my-fns'])('names the file of an exposed variable\'s function of %s for the page', async (module) => {
-    const directory = project([['fns.js', 'export const twice = size => `${size.value * 2}px`;\n'], ['entry.less', `@use "${module}";\n@expose gap;\n@gap: 4px;\n.a { v: @${module.replace(/[./]|js$/g, '')}.twice(@gap); }`]]);
+    const directory = project([['fns.js', 'export const twice = size => `${size.number * 2}px`;\n'], ['entry.less', `@use "${module}";\n@expose gap;\n@gap: 4px;\n.a { v: @${module.replace(/[./]|js$/g, '')}.twice(@gap); }`]]);
     fs.mkdirSync(path.join(directory, 'node_modules/my-fns'), { recursive: true });
     fs.copyFileSync(path.join(directory, 'fns.js'), path.join(directory, 'node_modules/my-fns/index.js'));
     fs.writeFileSync(path.join(directory, 'node_modules/my-fns/package.json'), '{ "name": "my-fns", "type": "module", "exports": "./index.js" }');
@@ -108,7 +108,7 @@ describe('Less @use script and data modules', () => {
       expect(errors).toEqual([]);
       expect(css).toMatch(/v: var\(--gap-twice-\w+-\w+, 8px\);/);
       const file = fs.realpathSync(path.join(directory, module === 'my-fns' ? 'node_modules/my-fns/index.js' : 'fns.js'));
-      expect(Object.values(runtime?.derived ?? {})).toMatchObject([{ fn: { module: expect.toSatisfy((module: string) => fs.realpathSync(module) === file), name: 'twice' }, args: [{ export: 'gap' }], kinds: ['Dimension'] }]);
+      expect(Object.values(runtime?.derived ?? {})).toMatchObject([{ fn: { module: expect.toSatisfy((module: string) => fs.realpathSync(module) === file), name: 'twice', script: true }, args: [{ export: 'gap' }] }]);
     } finally {
       compiler.dispose();
     }

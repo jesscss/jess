@@ -78,7 +78,7 @@ export function serializeValue(v: ValueGroup): string {
     case 'Dimension': return serializeDimension(v);
     case 'Color': return serializeColor(v);
     case 'Quoted': return serializeQuoted(v);
-    case 'Keyword': return v.text;
+    case 'Keyword': return v.value;
     case 'FunctionCall':
     case 'Arithmetic': return v.bytes;
     case 'Any': return v.bytes;

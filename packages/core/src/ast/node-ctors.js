@@ -685,13 +685,27 @@ GuardDefaultNode.prototype = Object.prototype;
  * only sometimes (`preserved`, `hsl`, `escaped`, ...) is stored after construction, in one
  * order per factory, so it extends the constructor's class instead of starting another.
  */
+/** What marks a value node, in every copy of this module: a function's result is a value only if a constructor made it. */
+export const VALUE_NODE = Symbol.for('jess.value');
+
+/** The prototype of the value nodes: the mark, and a node's CSS as its text, so that `${node}` writes it. */
+const valueNode = {
+  [VALUE_NODE]: true,
+  toString() {
+    return this.bytes;
+  }
+};
+
+/** `value`, written as plain data by a page's module, as the node it spells. */
+export const asValueNode = value => Object.setPrototypeOf(value, valueNode);
+
 export function DimensionValueNode(number, unit, bytes) {
   this.type = 'Dimension';
   this.number = number;
   this.unit = unit;
   this.bytes = bytes;
 }
-DimensionValueNode.prototype = Object.prototype;
+DimensionValueNode.prototype = valueNode;
 
 export function CompoundDimensionValueNode(number, unit, numerator, denominator, bytes) {
   this.type = 'Dimension';
@@ -701,7 +715,7 @@ export function CompoundDimensionValueNode(number, unit, numerator, denominator,
   this.denominator = denominator;
   this.bytes = bytes;
 }
-CompoundDimensionValueNode.prototype = Object.prototype;
+CompoundDimensionValueNode.prototype = valueNode;
 
 export function ColorValueNode(rgb, alpha, format, bytes) {
   this.type = 'Color';
@@ -710,7 +724,7 @@ export function ColorValueNode(rgb, alpha, format, bytes) {
   this.format = format;
   this.bytes = bytes;
 }
-ColorValueNode.prototype = Object.prototype;
+ColorValueNode.prototype = valueNode;
 
 export function HslColorValueNode(rgb, alpha, hsl, format, bytes) {
   this.type = 'Color';
@@ -720,7 +734,7 @@ export function HslColorValueNode(rgb, alpha, hsl, format, bytes) {
   this.format = format;
   this.bytes = bytes;
 }
-HslColorValueNode.prototype = Object.prototype;
+HslColorValueNode.prototype = valueNode;
 
 export function QuotedValueNode(value, quote, escaped, bytes) {
   this.type = 'Quoted';
@@ -729,15 +743,15 @@ export function QuotedValueNode(value, quote, escaped, bytes) {
   this.escaped = escaped;
   this.bytes = bytes;
 }
-QuotedValueNode.prototype = Object.prototype;
+QuotedValueNode.prototype = valueNode;
 
-export function KeywordValueNode(text, bytes, groups) {
+export function KeywordValueNode(value, bytes, groups) {
   this.type = 'Keyword';
-  this.text = text;
+  this.value = value;
   this.bytes = bytes;
   this.groups = groups;
 }
-KeywordValueNode.prototype = Object.prototype;
+KeywordValueNode.prototype = valueNode;
 
 export function FunctionCallValueNode(name, args, result, computed, bytes) {
   this.type = 'FunctionCall';
@@ -747,7 +761,7 @@ export function FunctionCallValueNode(name, args, result, computed, bytes) {
   this.computed = computed;
   this.bytes = bytes;
 }
-FunctionCallValueNode.prototype = Object.prototype;
+FunctionCallValueNode.prototype = valueNode;
 
 export function ArithmeticValueNode(op, left, right, kept, bytes, written) {
   this.type = 'Arithmetic';
@@ -758,7 +772,7 @@ export function ArithmeticValueNode(op, left, right, kept, bytes, written) {
   this.bytes = bytes;
   this.written = written;
 }
-ArithmeticValueNode.prototype = Object.prototype;
+ArithmeticValueNode.prototype = valueNode;
 
 export function AnyValueNode(bytes, escapedQuote, groups) {
   this.type = 'Any';
@@ -766,27 +780,32 @@ export function AnyValueNode(bytes, escapedQuote, groups) {
   this.escapedQuote = escapedQuote;
   this.groups = groups;
 }
-AnyValueNode.prototype = Object.prototype;
+AnyValueNode.prototype = {
+  ...valueNode,
+  get value() {
+    return this.bytes;
+  }
+};
 
 export function UrlValueNode(bytes) {
   this.type = 'Url';
   this.bytes = bytes;
 }
-UrlValueNode.prototype = Object.prototype;
+UrlValueNode.prototype = valueNode;
 
 export function BoolValueNode(value, bytes) {
   this.type = 'Bool';
   this.value = value;
   this.bytes = bytes;
 }
-BoolValueNode.prototype = Object.prototype;
+BoolValueNode.prototype = valueNode;
 
 export function NullValueNode(explicit) {
   this.type = 'Null';
   this.explicit = explicit;
   this.bytes = '';
 }
-NullValueNode.prototype = Object.prototype;
+NullValueNode.prototype = valueNode;
 
 export function ListValueNode(value, sep, selector, bytes) {
   this.type = 'List';
@@ -795,14 +814,14 @@ export function ListValueNode(value, sep, selector, bytes) {
   this.selector = selector;
   this.bytes = bytes;
 }
-ListValueNode.prototype = Object.prototype;
+ListValueNode.prototype = valueNode;
 
 export function CollectionValueNode(entries, bytes) {
   this.type = 'Collection';
   this.entries = entries;
   this.bytes = bytes;
 }
-CollectionValueNode.prototype = Object.prototype;
+CollectionValueNode.prototype = valueNode;
 
 export function BlockValueNode(value, delimiter, bytes) {
   this.type = 'Block';
@@ -810,7 +829,7 @@ export function BlockValueNode(value, delimiter, bytes) {
   this.delimiter = delimiter;
   this.bytes = bytes;
 }
-BlockValueNode.prototype = Object.prototype;
+BlockValueNode.prototype = valueNode;
 
 /*
  * copyNode: a node rebuilt through the constructor of its shape, then any field stored on it

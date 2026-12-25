@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { call, invoke, node } from '../../__tests__/harness.js';
-import { makeColorRgb, RGB } from '@jesscss/core';
+import { color, RGB } from '@jesscss/core';
 import { lessFns } from '../registry.js';
 import { average } from '../average.js';
 import { difference } from '../difference.js';
@@ -11,8 +11,8 @@ import { screen } from '../screen.js';
 
 describe('less blend modes', () => {
   it('blends black and white as expected', () => {
-    const blackValue = makeColorRgb([0, 0, 0], 1, RGB);
-    const whiteValue = makeColorRgb([255, 255, 255], 1, RGB);
+    const blackValue = color([0, 0, 0], 1, RGB);
+    const whiteValue = color([255, 255, 255], 1, RGB);
     expect(call(average, blackValue, whiteValue)).toMatchObject({
       type: 'Color',
       rgb: [127.5, 127.5, 127.5],
@@ -29,8 +29,8 @@ describe('less blend modes', () => {
   });
 
   it('handles zero-alpha blend path', () => {
-    const transparentBlack = makeColorRgb([0, 0, 0], 0, RGB);
-    const transparentWhite = makeColorRgb([255, 255, 255], 0, RGB);
+    const transparentBlack = color([0, 0, 0], 0, RGB);
+    const transparentWhite = color([255, 255, 255], 0, RGB);
     const result = call(average, transparentBlack, transparentWhite);
     expect(node(result, 'Color').alpha).toBe(0);
   });

@@ -163,7 +163,7 @@ const UNQUOTED = /^[^\s,()"'\\]+$/;
  * can equal the word is it, bare or quoted; `holds` picks among those.
  */
 function textTest(value: Exclude<ExportArg, string>, literal: Value, holds: (value: ValueGroup) => boolean): ExportTest | boolean | undefined {
-  const color = literal.type === 'Color' ? literal : literal.type === 'Keyword' ? namedColor(literal.text) : undefined;
+  const color = literal.type === 'Color' ? literal : literal.type === 'Keyword' ? namedColor(literal.value) : undefined;
   const word = literal.type === 'Quoted' ? literal.value : literal.bytes;
   const bare = (literal.type === 'Any' ? UNQUOTED : WORD).test(word);
   if (color === undefined ? word !== '' && !bare : /["'\\]/.test(word)) {

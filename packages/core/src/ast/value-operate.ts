@@ -14,7 +14,7 @@
 import { ratioOf } from '@jesscss/patch-css';
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
-import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
+import { DEFAULT_MODES, DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
 import { isMathFunctionName } from './math-functions.js';
 import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
@@ -1007,7 +1007,7 @@ const writtenOperand = (v: Value, op: string, isRight: boolean, inMath: boolean)
  * as written), and any other operation — inside a `$( … )` or a variable that a
  * `calc()` reads — answers `unitMode` exactly as it does anywhere else.
  */
-export function operate(op: string, left: Value, right: Value, modes: EvalModes, sassUnits = false): Value {
+export function operate(op: string, left: Value, right: Value, modes: EvalModes = DEFAULT_MODES, sassUnits = false): Value {
   if (left.type === 'Dimension' && right.type === 'Dimension') {
     return dimensionOperate(left, right, op, modes, sassUnits) ?? keptClash(op, left, right, modes.compress);
   }

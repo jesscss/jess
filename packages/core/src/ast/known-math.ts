@@ -53,7 +53,7 @@ const RULES: ReadonlyMap<string, Rule> = new Map<string, Rule>([
 
 /** The strategy a `round()` opens with. */
 const strategyOf = (value: ValueGroup | undefined): string | undefined =>
-  value !== undefined && !isValueGroupArray(value) && value.type === 'Keyword' ? value.text.toLowerCase() : undefined;
+  value !== undefined && !isValueGroupArray(value) && value.type === 'Keyword' ? value.value.toLowerCase() : undefined;
 
 /** The value of `call`, whose arguments `known` reads, or `undefined` when one has none or CSS math does not type them. */
 export function knownMath(call: FunctionCall, known: (argument: ValueGroup) => Dimension | undefined): Dimension | undefined {

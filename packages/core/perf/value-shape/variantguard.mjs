@@ -17,11 +17,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const v = await import(resolve(here, '../../lib/value.js'));
 
 const shapes = {
-  'ColorRgb(no opts)': Object.keys(v.makeColorRgb([1, 2, 3], 1, 0)),
-  'ColorRgb(node)': Object.keys(v.makeColorRgb([1, 2, 3], 1, 0, { node: 'red' })),
-  ColorHsl: Object.keys(v.makeColorHsl([1, 0.5, 0.5], 1, 0)),
-  Collection: Object.keys(v.makeCollection([])),
-  'Block(not escaped)': Object.keys(v.makeBlock({ type: 'Keyword', text: 'a', bytes: 'a' }, 'square'))
+  'ColorRgb(no opts)': Object.keys(v.color([1, 2, 3], 1, 0)),
+  'ColorRgb(node)': Object.keys(v.color([1, 2, 3], 1, 0, { node: 'red' })),
+  ColorHsl: Object.keys(v.hslColor([1, 0.5, 0.5], 1, 0)),
+  Collection: Object.keys(v.collection([])),
+  'Block(not escaped)': Object.keys(v.block({ type: 'Keyword', value: 'a', bytes: 'a' }, 'square'))
 };
 for (const [k, keys] of Object.entries(shapes)) {
   console.log(`${k.padEnd(28)} n=${String(keys.length).padStart(2)}  ${keys.join(',')}`);

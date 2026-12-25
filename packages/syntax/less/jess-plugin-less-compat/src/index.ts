@@ -21,5 +21,5 @@ export {
 export { LessFileManager, type LessLoadedFile, type LessLoadFileOptions, type NativeLessFileManager } from './less-file-manager.js';
 export { callLessFunction, lessLogger, type LessCallFacts, type LessCallOutcome } from './call-context.js';
 export { lessPluginRefusal, lessTreeApi, refuseLessPluginApi, type LessTree, type LessTreeApi } from './less-tree.js';
-export { callBuiltIn, checkedResult, fromExportResult, fromNativeLessValue, SCRIPT_CALLER, toNativeLessValue, toResultData } from './values.js';
+export { callBuiltIn, checkedResult, fromNativeLessValue, toNativeLessValue, toResultData } from './values.js';
 export { default } from './plugin.js';

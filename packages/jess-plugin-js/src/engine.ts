@@ -7,7 +7,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JessError } from '@jesscss/core';
 
 const realpath = (p: string): string | undefined => {
@@ -479,6 +480,9 @@ export const engineFailure = (result: {
   });
 };
 
+/** The engine's own `@jesscss/core`, the ES module whichever build this one is. */
+const CORE_URL = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@jesscss/core')), 'index.js')).href;
+
 /**
  * The `deno run` arguments of the sandbox (ledger A19): read only `readSet`,
  * every other read answered "not found" (`--ignore-read`), network (remote
@@ -518,6 +522,9 @@ export const denoRunArgs = (
      * is refused, with or without `allowHttp`.
      */
     '--node-modules-dir=manual',
+
+    /* A script makes its results with the engine's own `@jesscss/core`, so a project installs no copy of it. */
+    `--import-map=data:application/json,${encodeURIComponent(JSON.stringify({ imports: { '@jesscss/core': CORE_URL } }))}`,
     ...net,
     ...imports,
     '--unstable-bare-node-builtins',

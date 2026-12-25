@@ -1,4 +1,4 @@
-import { makeBool, isValueGroupArray, namedColor, define, checkAny } from '@jesscss/core/value';
+import { bool, isValueGroupArray, namedColor, define, checkAny } from '@jesscss/core/value';
 import type { Bool, Fn, ValueGroup } from '@jesscss/core/value';
 
 /**
@@ -9,22 +9,22 @@ import type { Bool, Fn, ValueGroup } from '@jesscss/core/value';
  */
 function isColorLike(value: ValueGroup): boolean {
   return !isValueGroupArray(value)
-    && (value.type === 'Color' || (value.type === 'Keyword' && namedColor(value.text) !== undefined) || (value.type === 'FunctionCall' && value.computed && value.result === 'color'));
+    && (value.type === 'Color' || (value.type === 'Keyword' && namedColor(value.value) !== undefined) || (value.type === 'FunctionCall' && value.computed && value.result === 'color'));
 }
 
 /* Each check's body, which a generated runtime module calls directly (`@jesscss/fns/less/bodies`): it takes any value, so there is no argument to check. */
-export const isColorOf = (value: ValueGroup): Bool => makeBool(isColorLike(value));
-export const isNumberOf = (value: ValueGroup): Bool => makeBool(!isValueGroupArray(value) && (value.type === 'Dimension' || (value.type === 'FunctionCall' && value.computed && value.result === 'numeric')));
-export const isStringOf = (value: ValueGroup): Bool => makeBool(!isValueGroupArray(value) && value.type === 'Quoted');
-export const isKeywordOf = (value: ValueGroup): Bool => makeBool(!isValueGroupArray(value) && (value.type === 'FunctionCall' || value.type === 'Keyword') && !isColorLike(value)
+export const isColorOf = (value: ValueGroup): Bool => bool(isColorLike(value));
+export const isNumberOf = (value: ValueGroup): Bool => bool(!isValueGroupArray(value) && (value.type === 'Dimension' || (value.type === 'FunctionCall' && value.computed && value.result === 'numeric')));
+export const isStringOf = (value: ValueGroup): Bool => bool(!isValueGroupArray(value) && value.type === 'Quoted');
+export const isKeywordOf = (value: ValueGroup): Bool => bool(!isValueGroupArray(value) && (value.type === 'FunctionCall' || value.type === 'Keyword') && !isColorLike(value)
   && !(value.type === 'FunctionCall' && value.computed && value.result === 'numeric'));
-export const isUrlOf = (value: ValueGroup): Bool => makeBool(!isValueGroupArray(value) && value.type === 'Url');
-export const isUnitOf = (value: ValueGroup, unit: ValueGroup): Bool => makeBool(!isValueGroupArray(value)
+export const isUrlOf = (value: ValueGroup): Bool => bool(!isValueGroupArray(value) && value.type === 'Url');
+export const isUnitOf = (value: ValueGroup, unit: ValueGroup): Bool => bool(!isValueGroupArray(value)
   && value.type === 'Dimension'
   && value.unit.toLowerCase() === unitText(unit).toLowerCase());
-export const isPixelOf = (value: ValueGroup): Bool => makeBool(isDimUnit(value, 'px'));
-export const isPercentageOf = (value: ValueGroup): Bool => makeBool(isDimUnit(value, '%'));
-export const isEmOf = (value: ValueGroup): Bool => makeBool(isDimUnit(value, 'em'));
+export const isPixelOf = (value: ValueGroup): Bool => bool(isDimUnit(value, 'px'));
+export const isPercentageOf = (value: ValueGroup): Bool => bool(isDimUnit(value, '%'));
+export const isEmOf = (value: ValueGroup): Bool => bool(isDimUnit(value, 'em'));
 
 /** Less `iscolor()` — true for a colour value or a named-color keyword. */
 const iscolor: Fn = /* @__PURE__ */ define('iscolor', {
@@ -95,7 +95,7 @@ function unitText(value: ValueGroup): string {
     return '';
   }
   if (value.type === 'Keyword') {
-    return value.text;
+    return value.value;
   }
   if (value.type === 'Quoted') {
     return value.value;

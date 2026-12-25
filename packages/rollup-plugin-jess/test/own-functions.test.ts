@@ -22,12 +22,15 @@ const own = (body: string): string => `@use "./own.js";\n${body}`;
 describe.skipIf(!built)('an author function over an exposed variable', () => {
   it.each<[string, Values, readonly Values[]]>([
     ['@own.double(@gap)', { gap: '4px' }, [{ gap: '9px' }, { gap: '1.5rem' }, { gap: '10%' }]],
+    ['@own.written(@gap)', { gap: '4px' }, [{ gap: '9px' }]],
+    ['@own.inset(@gap)', { gap: '4px' }, [{ gap: '9px' }, { gap: '1.5rem' }]],
     ['@own.scale(@gap, @by)', { gap: '4px', by: '3' }, [{ gap: '9px' }, { by: '0.5' }]],
     ['@own.inverted(@brand)', { brand: '#c00' }, [{ brand: '#fff' }, { brand: '#123456' }]],
     ['@own.kind(@any)', { any: 'dark' }, [{ any: 'light' }, { any: 'red' }]],
     ['@own.shout(@name)', { name: '"home"' }, [{ name: '"about"' }, { name: '\'x\'' }]],
     ['@own.item(@list, 1)', { list: '1px 2px' }, [{ list: '3px 4px 5px' }]],
     ['@own.count(@list)', { list: '1px, 2px' }, [{ list: '3px, 4px, 5px' }]],
+    ['@own.doubled(@list)', { list: '1px 2px' }, [{ list: '3px 4px 5px' }, { list: '3px, 4px' }]],
     ['@own.same(@list)', { list: '1px 2px, 3px' }, [{ list: '3px 4px, 5px 6px' }]],
 
     /* Nested with Less's functions both ways, with math and through a variable. */
@@ -72,10 +75,10 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
   it('is imported from the file the compile loaded, for a stylesheet in another folder and a package', async () => {
     const files: [string, string][] = [
       ['parts/box.less', '@use "./sizes.js";\n@use "my-fns";\n@expose gap;\n@gap: 4px;\n.a { v: @sizes.plus(@gap); w: @my-fns.twice(@gap); }'],
-      ['parts/sizes.js', 'import { one } from "./one.js";\nexport const plus = size => `${size.value + one}px`;\n'],
+      ['parts/sizes.js', 'import { one } from "./one.js";\nexport const plus = size => `${size.number + one}px`;\n'],
       ['parts/one.js', 'export const one = 1;\n'],
       ['node_modules/my-fns/package.json', '{ "name": "my-fns", "type": "module", "exports": "./index.js" }'],
-      ['node_modules/my-fns/index.js', 'export const twice = size => `${size.value * 2}px`;\n']
+      ['node_modules/my-fns/index.js', 'export const twice = size => `${size.number * 2}px`;\n']
     ];
     const { vars, css } = await page('@compose "./parts/box.less";', 'less', files);
     expect(resolved(css, {})).toBe('.a {\n  v: 5px;\n  w: 8px;\n}\n');
@@ -88,7 +91,7 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     for (const home of ['one', 'two/deeper']) {
       const directory = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jess-names-')), home);
       fs.mkdirSync(directory, { recursive: true });
-      fs.writeFileSync(path.join(directory, 'own.js'), 'export const double = size => `${size.value * 2}px`;\n');
+      fs.writeFileSync(path.join(directory, 'own.js'), 'export const double = size => `${size.number * 2}px`;\n');
       const cwd = vi.spyOn(process, 'cwd').mockReturnValue(directory);
       const { css } = await compiler.renderToResult({ filePath: path.join(directory, 'theme.less'), source: exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); }')), language: 'less' });
       cwd.mockRestore();
@@ -100,19 +103,27 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     expect(names[1]).toBe(names[0]);
   });
 
-  it('bundles only the kinds of value its functions are given', async () => {
-    const { code } = await page(exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); }')));
-    expect(code).toContain('"Dimension"');
-    expect(code).not.toMatch(/aliceblue|this\.originalForm|class \w+ extends Node\s*\{[^}]*"Quoted"/);
+  it('bundles the part of @jesscss/core a function uses, not the engine', async () => {
+    const { code, modules } = await page(exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); }')));
+    expect(code).not.toMatch(/aliceblue|node:fs/);
+    expect(modules.filter(id => /plugin-less-compat|core\/lib\/(?:index|plugin|context)\.js/.test(id))).toEqual([]);
+  });
+
+  it.each([['pair', 'an array'], ['lookalike', 'an object']])('refuses what no constructor made, as the compile does: %s', async (name, what) => {
+    const { set } = await page('@use "./f.js";\n@expose gap;\n@gap: 4px;\n.a { v: @f.f(@gap); }', 'less', [['f.js', `import { ${name} } from './own.js';\nexport const f = size => size.number > 5 ? ${name}(size) : 'ok';\n`]]);
+    pageElements();
+    const refusal = `f() returned ${what}, which is no stylesheet value. Return text, a number, or a node made with \`@jesscss/core\``;
+    expect(() => set({ gap: '9px' })).toThrow(refusal);
+    await expect(compiled(own(`.a { v: @own.${name}(9px); }`), 'less')).rejects.toMatchObject({ reason: expect.stringContaining(refusal.replace('f()', `own.${name}()`)) });
   });
 
   it('says what a page cannot give a function', async () => {
     const { set, vars } = await page(exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); w: @own.halved(@gap); }')));
     pageElements();
-    expect(() => vars({ gap: 'red' })).toThrow('`gap` received `red`: double() was compiled with a number here, so give one.');
-    expect(() => set({ gap: '#fff' })).toThrow(TypeError);
+    expect(() => vars({ gap: 'red' })).toThrow('`gap` received `red`: double() was compiled without a word here, so give a number, a string in quotes or a hex colour.');
+    expect(() => set({ gap: 'red' })).toThrow(TypeError);
     const greeting = await page(exposing({ name: '"Ann"' }, own('.a { v: @own.shout(@name); }')));
-    expect(() => greeting.vars({ name: 'Zoë' })).toThrow('`name` received `Zoë`: shout() was compiled with a string in quotes here, so give one.');
+    expect(() => greeting.vars({ name: 'Zoë' })).toThrow('`name` received `Zoë`: shout() was compiled without a word here, so give a number, a string in quotes or a hex colour.');
   });
 });
 

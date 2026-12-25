@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeDimension, makeKeyword, type Dimension } from '@jesscss/core';
+import { dimension, keyword, type Dimension } from '@jesscss/core';
 import { minMax } from '../min-max.js';
 
 /**
@@ -15,31 +15,31 @@ const run = (isMin: boolean, ...args: Dimension[]) => minMax(isMin, args);
 
 describe('Less min()/max()', () => {
   it('reduces same and convertible units, returning the argument as authored', () => {
-    expect(run(true, makeDimension(1, 'cm'), makeDimension(3, 'mm'))).toMatchObject({ number: 3, unit: 'mm' });
-    expect(run(false, makeDimension(1, 'px'), makeDimension(1, 'in'))).toMatchObject({ number: 1, unit: 'in' });
-    expect(run(false, makeDimension(3, 'em'), makeDimension(1, 'em'), makeDimension(5, 'em')))
+    expect(run(true, dimension(1, 'cm'), dimension(3, 'mm'))).toMatchObject({ number: 3, unit: 'mm' });
+    expect(run(false, dimension(1, 'px'), dimension(1, 'in'))).toMatchObject({ number: 1, unit: 'in' });
+    expect(run(false, dimension(3, 'em'), dimension(1, 'em'), dimension(5, 'em')))
       .toMatchObject({ number: 5, unit: 'em' });
   });
 
   it('coerces a unitless argument INTO the reference unit, which a unitless winner takes', () => {
     // 2 is read as 2px, so 1in (96px) still wins — the Less/Sass divergence.
-    expect(run(false, makeDimension(1, 'px'), makeDimension(1, 'in'), makeDimension(2)))
+    expect(run(false, dimension(1, 'px'), dimension(1, 'in'), dimension(2)))
       .toMatchObject({ number: 1, unit: 'in' });
-    expect(run(true, makeDimension(1, 'px'), makeDimension(1, 'in'), makeDimension(2)))
+    expect(run(true, dimension(1, 'px'), dimension(1, 'in'), dimension(2)))
       .toMatchObject({ number: 1, unit: 'px' });
-    expect(run(true, makeDimension(2, 'px'), makeDimension(1))).toMatchObject({ number: 1, unit: 'px' });
-    expect(run(true, makeDimension(6, 'em'), makeDimension(5))).toMatchObject({ number: 5, unit: 'em' });
-    expect(run(false, makeDimension(3), makeDimension(1, 'cm'))).toMatchObject({ number: 3, unit: 'cm' });
-    expect(run(true, makeDimension(3), makeDimension(1, 'cm'))).toMatchObject({ number: 1, unit: 'cm' });
-    expect(run(false, makeDimension(4), makeDimension(3, 'px'))).toMatchObject({ number: 4, unit: 'px', bytes: '4px' });
+    expect(run(true, dimension(2, 'px'), dimension(1))).toMatchObject({ number: 1, unit: 'px' });
+    expect(run(true, dimension(6, 'em'), dimension(5))).toMatchObject({ number: 5, unit: 'em' });
+    expect(run(false, dimension(3), dimension(1, 'cm'))).toMatchObject({ number: 3, unit: 'cm' });
+    expect(run(true, dimension(3), dimension(1, 'cm'))).toMatchObject({ number: 1, unit: 'cm' });
+    expect(run(false, dimension(4), dimension(3, 'px'))).toMatchObject({ number: 4, unit: 'px', bytes: '4px' });
   });
 
   it('reads the reference unit from the FIRST unit-bearing argument', () => {
-    expect(run(true, makeDimension(1, '%'), makeDimension(2), makeDimension(3, '%')))
+    expect(run(true, dimension(1, '%'), dimension(2), dimension(3, '%')))
       .toMatchObject({ number: 1, unit: '%' });
-    expect(run(false, makeDimension(1, '%'), makeDimension(2), makeDimension(3, '%')))
+    expect(run(false, dimension(1, '%'), dimension(2), dimension(3, '%')))
       .toMatchObject({ number: 3, unit: '%' });
-    expect(run(false, makeDimension(1, 'px'), makeDimension(2, 'px'), makeDimension(3)))
+    expect(run(false, dimension(1, 'px'), dimension(2, 'px'), dimension(3)))
       .toMatchObject({ number: 3, unit: 'px' });
   });
 
@@ -50,25 +50,25 @@ describe('Less min()/max()', () => {
      * resets its bookkeeping, so the same expression reduces or is preserved
      * depending on argument ORDER. Not ported; the engine preserves instead.
      */
-    expect(() => run(true, makeDimension(6, 'em'), makeDimension(5), makeDimension(4, 'ex')))
+    expect(() => run(true, dimension(6, 'em'), dimension(5), dimension(4, 'ex')))
       .toThrow('min() arguments have incompatible units');
-    expect(() => run(false, makeDimension(1, 'px'), makeDimension(2, 'em')))
+    expect(() => run(false, dimension(1, 'px'), dimension(2, 'em')))
       .toThrow('max() arguments have incompatible units');
-    expect(() => run(true, makeDimension(1, 'px'), makeDimension(2, 's')))
+    expect(() => run(true, dimension(1, 'px'), dimension(2, 's')))
       .toThrow('min() arguments have incompatible units');
-    expect(() => run(true, makeDimension(1, 'px'), makeDimension(1, '%'), makeDimension(2)))
+    expect(() => run(true, dimension(1, 'px'), dimension(1, '%'), dimension(2)))
       .toThrow('min() arguments have incompatible units');
   });
 
   it('fails on a non-numeric argument and on no arguments', () => {
-    expect(() => minMax(true, [makeDimension(1, 'px'), makeKeyword('var(--x)')]))
+    expect(() => minMax(true, [dimension(1, 'px'), keyword('var(--x)')]))
       .toThrow('min() requires numeric arguments');
     expect(() => minMax(true, [])).toThrow('min() requires at least one argument');
   });
 
   it('flattens list arguments and passes a single argument through', () => {
-    expect(minMax(true, [[makeDimension(1, 'px'), makeDimension(5, 'px')]]))
+    expect(minMax(true, [[dimension(1, 'px'), dimension(5, 'px')]]))
       .toMatchObject({ number: 1, unit: 'px' });
-    expect(run(false, makeDimension(1, 'px'))).toMatchObject({ number: 1, unit: 'px' });
+    expect(run(false, dimension(1, 'px'))).toMatchObject({ number: 1, unit: 'px' });
   });
 });

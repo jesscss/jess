@@ -1,5 +1,5 @@
 import { asNumber, defineForm, formNumber, type FormCall } from '@jesscss/core/form';
-import { isCssUnit, textOf, checkKinds, type Fn, type FunctionCall, type Keyword, type Quoted, type ValueGroup, optional } from '@jesscss/core/value';
+import { isCssUnit, checkKinds, type Fn, type FunctionCall, type Keyword, type Quoted, type ValueGroup, optional } from '@jesscss/core/value';
 import { isDimension, NUMBER_ARG } from './css-math-args.js';
 import { unit as form } from './css-forms.generated.js';
 
@@ -17,7 +17,7 @@ export const unit: Fn = /* @__PURE__ */ defineForm('unit', {
     if (to?.type === 'FunctionCall') {
       throw new TypeError('unit: a unit only the browser knows cannot pick a form');
     }
-    const target = to === undefined ? '' : textOf(to);
+    const target = to === undefined ? '' : to.value;
     if (!isDimension(value) && !isCssUnit(target)) {
       throw new TypeError(`unit: CSS defines no unit "${target}"`);
     }

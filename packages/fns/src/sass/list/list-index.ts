@@ -1,4 +1,4 @@
-import { emitValue, groupItems, makeDimension, NULL, define, checkAny } from '@jesscss/core/value';
+import { emitValue, groupItems, dimension, NULL, define, checkAny } from '@jesscss/core/value';
 
 const index = define('index', {
   params: [
@@ -8,7 +8,7 @@ const index = define('index', {
   body: (list, value) => {
     const items = groupItems(list);
     const found = items.findIndex(item => emitValue(item) === emitValue(value));
-    return found < 0 ? NULL : makeDimension(found + 1);
+    return found < 0 ? NULL : dimension(found + 1);
   }
 });
 

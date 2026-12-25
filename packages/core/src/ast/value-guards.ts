@@ -191,7 +191,7 @@ function asColor(v: Value): { rgb: readonly number[]; alpha: number } | undefine
   if (v.type === 'Color') {
     return v;
   }
-  return v.type === 'Keyword' ? namedColor(v.text) : undefined;
+  return v.type === 'Keyword' ? namedColor(v.value) : undefined;
 }
 
 /** Colour ground: rgb + alpha equality, never an order (§4.1 / §4.2). */
@@ -520,8 +520,8 @@ function pushScalarSassEqualityCandidateKeys(
     into.push(`${path}:null-zero`);
   } else if (type === 'Color' && 'rgb' in value) {
     into.push(`${path}:color:${value.rgb[0]}:${value.rgb[1]}:${value.rgb[2]}:${value.alpha}`);
-  } else if (type === 'Keyword' && 'text' in value) {
-    const color = namedColor(value.text);
+  } else if (type === 'Keyword' && 'value' in value && typeof value.value === 'string') {
+    const color = namedColor(value.value);
     if (color !== undefined) {
       into.push(`${path}:color:${color.rgb[0]}:${color.rgb[1]}:${color.rgb[2]}:${color.alpha}`);
     }

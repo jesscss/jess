@@ -7,7 +7,7 @@
  * map.has-key((a: 1), a) // true
  * map.has-key((a: 1), b) // false
  */
-import { collectionKeyIndex, makeBool, define, checkCollection, checkAny, rest } from '@jesscss/core/value';
+import { collectionKeyIndex, bool, define, checkCollection, checkAny, rest } from '@jesscss/core/value';
 import { nestedCollection } from './util.js';
 
 const hasKey = define(
@@ -21,7 +21,7 @@ const hasKey = define(
     body: (map, key, keys) => {
       const path = [key, ...keys];
       const parent = nestedCollection(map, path.slice(0, -1));
-      return makeBool(parent !== undefined && collectionKeyIndex(parent, path[path.length - 1]!) >= 0);
+      return bool(parent !== undefined && collectionKeyIndex(parent, path[path.length - 1]!) >= 0);
     }
   }
 );

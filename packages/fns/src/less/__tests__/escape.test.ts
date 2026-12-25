@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ctx } from '../../__tests__/harness.js';
-import { makeQuoted } from '@jesscss/core';
+import { quoted } from '@jesscss/core';
 import { lessFns } from '../registry.js';
 import { escape } from '../escape.js';
 
 describe('escape()', () => {
   it('URL-encodes a typed value using the canonical value callable', () => {
-    const result = escape([makeQuoted('a b=x:y#z;()', '"', false)], ctx);
+    const result = escape([quoted('a b=x:y#z;()')], ctx);
 
     expect(result).toEqual({
       type: 'Any',

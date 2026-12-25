@@ -15,7 +15,7 @@
  * this file pins the NON-ALIAS relationships specifically.
  */
 import { describe, expect, it } from 'vitest';
-import { makeColorRgb, makeDimension, makeList, isValueGroupArray, HEX, RGB } from '@jesscss/core';
+import { color, dimension, list, isValueGroupArray, HEX, RGB } from '@jesscss/core';
 import type { Color, Fn, FnCtx, ValueGroup, Value } from '@jesscss/core';
 import { fadeIn } from '../color/fade-in.js';
 import { fadeOut } from '../color/fade-out.js';
@@ -44,30 +44,30 @@ function call(fn: Fn, ...args: Value[]): Value {
   return result;
 }
 
-function color(value: Value): Color {
+function colorNode(value: Value): Color {
   if (value.type !== 'Color') {
     throw new TypeError('Expected a Color result.');
   }
   return value;
 }
 
-const half = makeColorRgb([255, 0, 0], 0.5, RGB);
-const pct = (n: number): Value => makeDimension(n, '%');
-const num = (n: number): Value => makeDimension(n);
+const half = color([255, 0, 0], 0.5, RGB);
+const pct = (n: number): Value => dimension(n, '%');
+const num = (n: number): Value => dimension(n);
 
 describe('Sass alpha functions are NOT Less’s fadein/fadeout', () => {
   it('take a 0-1 fraction where Less takes a percentage', () => {
     // dart-sass: fade-in(rgba(255,0,0,0.5), 0.1) → rgba(255, 0, 0, 0.6)
-    expect(color(call(fadeIn, half, num(0.1))).alpha).toBeCloseTo(0.6);
-    expect(color(call(opacify, half, num(0.1))).alpha).toBeCloseTo(0.6);
-    expect(color(call(fadeOut, half, num(0.1))).alpha).toBeCloseTo(0.4);
-    expect(color(call(transparentize, half, num(0.1))).alpha).toBeCloseTo(0.4);
+    expect(colorNode(call(fadeIn, half, num(0.1))).alpha).toBeCloseTo(0.6);
+    expect(colorNode(call(opacify, half, num(0.1))).alpha).toBeCloseTo(0.6);
+    expect(colorNode(call(fadeOut, half, num(0.1))).alpha).toBeCloseTo(0.4);
+    expect(colorNode(call(transparentize, half, num(0.1))).alpha).toBeCloseTo(0.4);
 
     /*
      * Less reads the SAME numeral as a percentage — 0.1% — so the two scales
      * cannot share one body.
      */
-    expect(color(call(lessFadein, half, num(0.1))).alpha).toBeCloseTo(0.501);
+    expect(colorNode(call(lessFadein, half, num(0.1))).alpha).toBeCloseTo(0.501);
   });
 
   it('REJECT a percentage, which is exactly what Less requires', () => {
@@ -78,13 +78,13 @@ describe('Sass alpha functions are NOT Less’s fadein/fadeout', () => {
     expect(() => call(transparentize, half, pct(10))).toThrow();
 
     // Less's namesakes accept it and mean +0.1 alpha.
-    expect(color(call(lessFadein, half, pct(10))).alpha).toBeCloseTo(0.6);
-    expect(color(call(lessFadeout, half, pct(10))).alpha).toBeCloseTo(0.4);
+    expect(colorNode(call(lessFadein, half, pct(10))).alpha).toBeCloseTo(0.6);
+    expect(colorNode(call(lessFadeout, half, pct(10))).alpha).toBeCloseTo(0.4);
   });
 
   it('clamp the resulting alpha into 0-1', () => {
-    expect(color(call(opacify, half, num(0.9))).alpha).toBe(1);
-    expect(color(call(transparentize, half, num(0.9))).alpha).toBe(0);
+    expect(colorNode(call(opacify, half, num(0.9))).alpha).toBe(1);
+    expect(colorNode(call(transparentize, half, num(0.9))).alpha).toBe(0);
   });
 
   it('are distinct callables carrying their Sass dispatch names', () => {
@@ -103,13 +103,13 @@ describe('ie-hex-str is NOT Less’s argb', () => {
     expect(ieHexString(half)).toBe('#80FF0000');
 
     // lessc 4.8: argb(rgba(255,0,0,0.5)) → #80ff0000
-    expect(color(call(lessArgb, half)).src).toBe('#80ff0000');
+    expect(colorNode(call(lessArgb, half)).src).toBe('#80ff0000');
     expect(ieHexStr).not.toBe(lessArgb);
     expect(ieHexStr.name).toBe('ie-hex-str');
   });
 
   it('emits the colour carrying that exact hex spelling', () => {
-    const out = color(call(ieHexStr, half));
+    const out = colorNode(call(ieHexStr, half));
     expect(out.format).toBe(HEX);
     expect(out.src).toBe('#80FF0000');
   });
@@ -117,10 +117,10 @@ describe('ie-hex-str is NOT Less’s argb', () => {
 
 describe('grayscale / adjust-hue are pure renames — but still Sass-owned', () => {
   it('compute what greyscale / spin compute', () => {
-    const maroon = makeColorRgb([136, 0, 0], 1, HEX, { src: '#800' });
-    expect(color(call(grayscale, maroon)).bytes).toBe(color(call(lessGreyscale, maroon)).bytes);
-    expect(color(call(adjustHue, maroon, num(45))).bytes)
-      .toBe(color(call(lessSpin, maroon, num(45))).bytes);
+    const maroon = color([136, 0, 0], 1, HEX, { src: '#800' });
+    expect(colorNode(call(grayscale, maroon)).bytes).toBe(colorNode(call(lessGreyscale, maroon)).bytes);
+    expect(colorNode(call(adjustHue, maroon, num(45))).bytes)
+      .toBe(colorNode(call(lessSpin, maroon, num(45))).bytes);
   });
 
   it('are nonetheless separate callables under the Sass names', () => {
@@ -130,12 +130,12 @@ describe('grayscale / adjust-hue are pure renames — but still Sass-owned', () 
   });
 
   it('adjust-hue converts a true angle unit, where Less’s spin reads the raw number', () => {
-    const red = makeColorRgb([255, 0, 0], 1, RGB);
+    const red = color([255, 0, 0], 1, RGB);
 
     // dart-sass: adjust-hue(red, 60rad) → rgb(0, 179.576224164, 255)
-    const sassHue = color(call(adjustHue, red, makeDimension(60, 'rad')));
+    const sassHue = colorNode(call(adjustHue, red, dimension(60, 'rad')));
     expect(sassHue.hsl?.[0]).toBeCloseTo(197.7467707849, 6);
-    const lessHueResult = color(call(lessSpin, red, makeDimension(60, 'rad')));
+    const lessHueResult = colorNode(call(lessSpin, red, dimension(60, 'rad')));
     expect(lessHueResult.hsl?.[0]).toBe(60);
   });
 });

@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { call, node } from '../../__tests__/harness.js';
-import { makeDimension, makeKeyword, makeQuoted } from '@jesscss/core';
+import { dimension, keyword, quoted } from '@jesscss/core';
 import { convert } from '../convert.js';
 
 describe('convert()', () => {
   it('converts compatible length, duration, and angle units', () => {
-    const cm = node(call(convert, makeDimension(1, 'm'), makeQuoted('cm', '"', false)), 'Dimension');
-    const ms = node(call(convert, makeDimension(2, 's'), makeKeyword('ms')), 'Dimension');
-    const deg = node(call(convert, makeDimension(1, 'turn'), makeQuoted('deg', '"', false)), 'Dimension');
+    const cm = node(call(convert, dimension(1, 'm'), quoted('cm')), 'Dimension');
+    const ms = node(call(convert, dimension(2, 's'), keyword('ms')), 'Dimension');
+    const deg = node(call(convert, dimension(1, 'turn'), quoted('deg')), 'Dimension');
 
     expect(cm.number).toBe(100);
     expect(cm.unit).toBe('cm');
@@ -18,12 +18,12 @@ describe('convert()', () => {
   });
 
   it('returns original value for missing/same/incompatible units', () => {
-    const noUnit = makeDimension(10);
-    const sameUnit = makeDimension(10, 'px');
-    const incompatible = makeDimension(10, 'px');
+    const noUnit = dimension(10);
+    const sameUnit = dimension(10, 'px');
+    const incompatible = dimension(10, 'px');
 
-    expect(call(convert, noUnit, makeQuoted('cm', '"', false))).toMatchObject({ number: 10, unit: '' });
-    expect(call(convert, sameUnit, makeQuoted('px', '"', false))).toMatchObject({ number: 10, unit: 'px' });
-    expect(call(convert, incompatible, makeQuoted('s', '"', false))).toMatchObject({ number: 10, unit: 'px' });
+    expect(call(convert, noUnit, quoted('cm'))).toMatchObject({ number: 10, unit: '' });
+    expect(call(convert, sameUnit, quoted('px'))).toMatchObject({ number: 10, unit: 'px' });
+    expect(call(convert, incompatible, quoted('s'))).toMatchObject({ number: 10, unit: 'px' });
   });
 });

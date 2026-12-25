@@ -334,7 +334,7 @@ export const lone = (v: ValueGroup): ValueGroup => isValueGroupArray(v) && v.len
 function variable(e: ExposedLane<unknown>, name: string, held: ValueGroup, known: ValueGroup): Value {
   const call = writeCall('var', makeList([makeKeyword(name), held], ','), e.modes);
   const value = lone(known);
-  return !isValueGroupArray(value) && value.type === 'Keyword' && isBrowserColor(value.text) ? withFields(call, { result: 'color' }) : standingFor(call, value);
+  return !isValueGroupArray(value) && value.type === 'Keyword' && isBrowserColor(value.value) ? withFields(call, { result: 'color' }) : standingFor(call, value);
 }
 
 /**

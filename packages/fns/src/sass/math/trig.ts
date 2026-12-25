@@ -1,4 +1,4 @@
-import { defineFunction, makeDimension, checkDimension } from '@jesscss/core/value';
+import { defineFunction, dimension, checkDimension } from '@jesscss/core/value';
 import { applyMath } from '../../shared/math/math-helper.js';
 import { assertAngle, assertNoUnits, convertToMatch } from './units.js';
 
@@ -56,7 +56,7 @@ const atan2 = defineFunction('atan2', {
     { name: 'y', type: 'Dimension', check: checkDimension },
     { name: 'x', type: 'Dimension', check: checkDimension }
   ] as const,
-  body: (y, x) => makeDimension(Math.atan2(y.number, convertToMatch(x, y, '$x', '$y')) * DEGREES, 'deg')
+  body: (y, x) => dimension(Math.atan2(y.number, convertToMatch(x, y, '$x', '$y')) * DEGREES, 'deg')
 });
 
 export { sin, cos, tan, asin, acos, atan, atan2 };

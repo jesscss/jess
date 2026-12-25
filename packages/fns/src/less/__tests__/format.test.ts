@@ -2,11 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   emitValue,
   isValueGroupArray,
-  makeAny,
-  makeDimension,
-  makeKeyword,
-  makeList,
-  makeQuoted
+  any,
+  dimension,
+  keyword,
+  list,
+  quoted
 } from '@jesscss/core';
 import type { Fn, FnCtx, List, Quoted, ValueGroup } from '@jesscss/core';
 import format, { format as stringFormat, formatPercent } from '../format.js';
@@ -43,9 +43,9 @@ describe('format() / %()', () => {
   it('formats quoted templates and preserves quote style', async () => {
     const result = quotedValue(await call(
       format,
-      makeQuoted('/users/%S?name=%s%%', '\'', false),
-      makeQuoted('a b', '"', false),
-      makeQuoted('x y', '"', false)
+      quoted('/users/%S?name=%s%%', '\'', false),
+      quoted('a b'),
+      quoted('x y')
     ));
     expect(result.value).toBe('/users/a%20b?name=x y%');
     expect(result.quote).toBe('\'');
@@ -54,25 +54,25 @@ describe('format() / %()', () => {
   it('returns a keyword for non-quoted templates', async () => {
     const result = await call(
       format,
-      makeKeyword('value=%d'),
-      makeDimension(12, 'px')
+      keyword('value=%d'),
+      dimension(12, 'px')
     );
     expect(isValueGroupArray(result)).toBe(false);
     if (isValueGroupArray(result) || result.type !== 'Keyword') {
       throw new TypeError('Expected a keyword value.');
     }
-    expect(result.text).toBe('value=12px');
+    expect(result.value).toBe('value=12px');
   });
 
   it('keeps an escaped template escaped, with its quote (ledger V3)', async () => {
-    expect(await call(format, makeAny('value=%d', '"'), makeDimension(12, 'px'))).toEqual(makeAny('value=12px', '"'));
+    expect(await call(format, any('value=%d', '"'), dimension(12, 'px'))).toEqual(any('value=12px', '"'));
   });
 
   it('keeps CSS-form quotes for %a/%d and strips them only for %s', async () => {
-    const cssArgument = makeQuoted('x y', '"', false);
-    const percentA = quotedValue(await call(format, makeQuoted('%a', '"', false), cssArgument));
-    const percentD = quotedValue(await call(format, makeQuoted('%d', '"', false), cssArgument));
-    const percentS = quotedValue(await call(format, makeQuoted('%s', '"', false), cssArgument));
+    const cssArgument = quoted('x y');
+    const percentA = quotedValue(await call(format, quoted('%a'), cssArgument));
+    const percentD = quotedValue(await call(format, quoted('%d'), cssArgument));
+    const percentS = quotedValue(await call(format, quoted('%s'), cssArgument));
 
     expect(emitValue(percentA)).toBe('""x y""');
     expect(emitValue(percentD)).toBe('""x y""');

@@ -4,8 +4,8 @@ import {
   groupSeparator,
   isBracketedList,
   isValueGroupArray,
-  makeBlock,
-  makeList
+  block,
+  list
 } from '@jesscss/core/value';
 
 /** Sass's public separator names mapped onto the core value facts. */
@@ -87,8 +87,8 @@ export function createSassListResult(
 ): ValueGroup {
   const group = sep === ' '
     ? values
-    : makeList(values, sep);
-  return bracketed ? makeBlock(group, 'square') : group;
+    : list(values, sep);
+  return bracketed ? block(group, 'square') : group;
 }
 
 /**

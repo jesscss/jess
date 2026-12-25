@@ -10,7 +10,7 @@
  * See docs/less/advanced/compressed-output.md for the settled spec.
  */
 import { describe, expect, it } from 'vitest';
-import { defineFunction, makeDimension } from '@jesscss/core';
+import { defineFunction, dimension } from '@jesscss/core';
 import lessPlugin from '@jesscss/plugin-less';
 import { lessCompatPlugin } from '@jesscss/plugin-less-compat';
 import { Compiler } from '../src/index.js';
@@ -196,7 +196,7 @@ describe('output.compress — value folds (must fold)', () => {
   it('evaluates a mixin argument once', async () => {
     const render = async (source: string, compress: boolean): Promise<string> => {
       let calls = 0;
-      const tick = defineFunction('tick', { params: [], body: () => makeDimension(++calls, 'px') });
+      const tick = defineFunction('tick', { params: [], body: () => dimension(++calls, 'px') });
       const css = await new Compiler({
         output: { compress, collapseNesting: true },
         compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [tick] })] }
