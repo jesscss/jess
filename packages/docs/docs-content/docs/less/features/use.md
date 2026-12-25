@@ -59,7 +59,14 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
-A string that is a number, a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less writes as it is. That includes `"rgb(0 0 0 / 50%)"` and a list such as `"4px 8px"`: write the color as `#00000080`, and the list as `["4px", "8px"]`. The same goes for the strings a JavaScript module exports.
+A string that is a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less prints as it is. That includes a number with no unit, such as `"500"`, which a color scale often uses as a name. To calculate with a number, write it in the JSON without quotes.
+
+These strings print correctly, but you cannot calculate with them:
+
+- `"rgb(0 0 0 / 50%)"`: write `"#00000080"` to use it in a color function.
+- `"4px 8px"`: write `["4px", "8px"]` to read one item, with `@less.extract(@tokens.pad, 1)`. An array prints with commas (`4px, 8px`), so keep the string for a value like `padding`.
+
+The same goes for the strings a JavaScript module exports.
 
 ## JavaScript modules
 

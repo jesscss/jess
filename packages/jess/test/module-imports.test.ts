@@ -41,7 +41,7 @@ describe('public module imports', () => {
     );
   });
 
-  it('calculates with the numbers, sizes and hex colours a JSON file or a JavaScript module spells as strings', async () => {
+  it('calculates with the sizes and hex colours a JSON file or a JavaScript module spells as strings', async () => {
     const directory = tempProject();
     write(directory, 'tokens.json', JSON.stringify({ brand: '#c00', size: { sm: '4px', half: '.50rem' }, steps: ['8px', '12px'], font: 'Arial, sans-serif', shade: 'rgb(0 0 0 / 50%)' }));
     write(directory, 'sizes.js', 'export const gap = "3px";\nexport const link = "#0000ff";');
@@ -59,6 +59,25 @@ describe('public module imports', () => {
       '.b {', '  a: 4px;', '  b: rgba(0, 0, 255, 0.5);', '}',
       '.as-written {', '  a: #c00;', '  b: 0.50rem;', '  c: Arial, sans-serif;', '  d: rgb(0 0 0 / 50%);', '  e: 3px;', '}', ''
     ].join('\n'));
+  });
+
+  it('keeps a name in JSON equal to the key it names, and a number with no unit as text', async () => {
+    const directory = tempProject();
+    write(directory, 'tokens.json', '{ "color": { "500": "#00f", "600": "#003" }, "primary": "500", "bp": { "2xl": "20px" }, "def": "2xl", "ids": ["7e12345", "1.0"] }');
+    const entry = write(directory, 'entry.less', [
+      '@use "#less";',
+      '@use "./tokens.json";',
+      '@less.each(@tokens.color, { .c-@{key} { w: @less.if((@key = @tokens.primary), main, other); } });',
+      '@less.each(@tokens.bp, { .c-@{key} { w: @less.if((@key = @tokens.def), main, other); } });',
+      '.ids { a: @tokens.ids; }'
+    ].join('\n'));
+    const jess = write(directory, 'entry.jess', '@-use "./tokens.json" as t;\n$k: $t.primary;\n.a { b: $t.color[$k]; }');
+
+    const compiler = new Compiler();
+    await expect(compiler.render(entry)).resolves.toBe(
+      '.c-500 {\n  w: main;\n}\n.c-600 {\n  w: other;\n}\n.c-2xl {\n  w: main;\n}\n.ids {\n  a: 7e12345, 1.0;\n}\n'
+    );
+    await expect(compiler.render(jess)).resolves.toBe('.a {\n  b: #00f;\n}\n');
   });
 
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {

@@ -9,6 +9,7 @@ import { sniffLiteral, sniffUnnamed } from './literal-tag.js';
 import { collection, collectionEntry, color, dimension, keyword, list, NULL_NODE } from './nodes.js';
 import type { ValueSlot } from './nodes.js';
 import { defineFunction } from './value-dispatch.js';
+import { isCssUnit } from './value-units.js';
 import { moduleFunctionResult } from './module-result.js';
 
 export function isModuleFn(value: unknown): value is Fn {
@@ -49,10 +50,14 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
   });
 }
 
-/** Text no parser saw: a number, size or hex colour is that value, as a function's result is; the rest stays text. */
+/**
+ * Text no parser saw: a size or a hex colour is that value, as a function's result is, and
+ * the rest stays text. A number with no CSS unit does too: `"500"` and `"2xl"` are names,
+ * compared with a map's keys, and a module can give a number as one.
+ */
 function textAstValue(text: string): ValueSlot {
   const value = sniffUnnamed(text);
-  if (value.type === 'Dimension') {
+  if (value.type === 'Dimension' && value.unit !== '' && isCssUnit(value.unit) && Number.isFinite(value.number)) {
     return dimension(value.number, value.unit, text.trim());
   }
   return value.type === 'Color' ? color(text.trim()) : keyword(text);
