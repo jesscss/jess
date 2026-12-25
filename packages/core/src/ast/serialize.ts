@@ -20203,7 +20203,7 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   const slot = slots.shift();
 
   /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot) ?? slot === undefined) {
+  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
     return true;
   }
   const from = e.chunks.length;

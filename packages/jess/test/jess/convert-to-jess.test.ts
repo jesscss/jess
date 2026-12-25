@@ -193,6 +193,23 @@ describe('Compiler.convertToJess', () => {
     }
   });
 
+  it.each([
+    ['a web font', '@import "https://fonts.example/css";\n.t { x: 1; }\n', '@import "https://fonts.example/css";\n.t {\n  x: 1;\n}\n'],
+    ['the order of the layers', '@layer reset, base;\n', '@layer reset, base;\n']
+  ])('writes an import that did not move where it stands: %s first in an imported file', async (_name, sheet, jess) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 't.less'), sheet);
+    fs.writeFileSync(path.join(dir, 'a.less'), '@import "t.less";\n.a { w: 1; }\n');
+
+    const compiler = new Compiler();
+    try {
+      const { files } = await compiler.convertToJess(path.join(dir, 'a.less'));
+      expect(files.map(file => ('jess' in file ? file.jess : file.gaps))).toEqual(['@-import "./t.jess";\n.a {\n  w: 1;\n}\n', jess]);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /*
    * Ledger A19: a conversion whose render reaches a stylesheet script runs whole
    * in the sandbox, as `safeRender` does: the script reports where it ran.

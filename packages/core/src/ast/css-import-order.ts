@@ -12,6 +12,12 @@ import { wrappedImport } from './provenance.js';
  * their distinct transformation policies remain owned by typed evaluation.
  */
 export function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
+  const target = importedName(node);
+  return target?.type === 'Url' || (target !== null && isStaticQuoted(target)) ? target : null;
+}
+
+/** What a CSS `@import` names, a string a variable is part of (`"@{cdn}/x.css"`) included. */
+function importedName(node: AtRuleStatement): Quoted | Url | null {
   if ((node.name !== '@import'
     && (node.name.length !== 7
       || node.name.charCodeAt(0) !== 64
@@ -25,7 +31,7 @@ export function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
     return null;
   }
   const target = node.prelude.type === 'Sequence' ? node.prelude.parts[0] : node.prelude;
-  return target !== undefined && (isStaticQuoted(target) || target.type === 'Url') ? target : null;
+  return target?.type === 'Quoted' || target?.type === 'Url' ? target : null;
 }
 
 /** Statements that print nothing, or whose own output is looked at apart. */
@@ -50,15 +56,15 @@ export class CssImportOrder {
   /** Reads the next statement of a sheet; `keys` holds the imports that sheet has had. */
   read(st: Statement, plan: CssImportPlan, keys: string[]): void {
     if (st.type === 'AtRuleStatement') {
-      const target = cssImportTarget(st);
-      if (target !== null) {
-        const key = cssImportKey(st, target);
+      if (importedName(st) !== null) {
+        const target = cssImportTarget(st);
+        const key = target && cssImportKey(st, target);
         const duplicate = key !== null && keys.includes(key);
         if (key !== null && !duplicate) {
           keys.push(key);
         }
         this.take(st, duplicate ? null : plan);
-      } else if (st.name === '@layer') {
+      } else if (st.name.toLowerCase() === '@layer') {
         if (this.#leads) {
           this.#layers.push(st);
         }

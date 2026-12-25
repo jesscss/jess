@@ -37,6 +37,8 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     ['a web address after a rule', `.z { a: b; } ${FONT};`, `${FONT}; .z { a: b; }`],
     ['a query', `${FONT} screen; @import "x.css"; .z { a: b; }`, `${FONT} screen; @import "x.css"; .z { a: b; }`],
     ['one named by a variable declared later', `@import "@{h}/a"; @import "x.css"; @h: "https://f.com";`, `${FONT}; @import "x.css";`],
+    ['a .css file a variable is part of', `@import "@{p}/x.css"; ${FONT}; @p: "q";`, `@import "q/x.css"; ${FONT};`],
+    ['one after a rule', '.z { a: b; } @import (css) "@{p}/x" screen; @p: "q";', '@import "q/x" screen; .z { a: b; }'],
     ['an imported sheet', '@import "x.css"; @import "fonts"; @import "y.css";', `@import "x.css"; ${FONT}; ${FONT} tv; @import "y.css"; .w { k: 1; }`],
     ['an imported sheet found late', '@import "x.css"; @import "@{f}"; @import "late"; @import "y.css";', `@import "x.css"; ${FONT}; ${FONT} tv; @import "https://l.com/1"; @import "y.css"; .w { k: 1; }`],
     ['a sheet in a query keeps its own', '@import "fonts" print; @import "x.css";', `@import "x.css"; @media print { .w { k: 1; } ${FONT}; ${FONT} tv; }`],
@@ -47,6 +49,7 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
 
   it.each([
     ['before a .css file', '@layer reset, base; @import "x.css" layer(base);', '@layer reset, base; @import "x.css" layer(base);'],
+    ['in any case', `@Layer reset, base; ${FONT};`, `@Layer reset, base; ${FONT};`],
     ['before a web address', `@layer reset, base; ${FONT};`, `@layer reset, base; ${FONT};`],
     ['after variables and mixins', '@n: base; .m() { a: b; } @layer reset, @{n}; @import "x.css";', '@layer reset, base; @import "x.css";'],
     ['between imports', '@layer a; @import "x.css"; @layer b; @import "y.css";', '@layer a; @import "x.css"; @layer b; @import "y.css";'],
