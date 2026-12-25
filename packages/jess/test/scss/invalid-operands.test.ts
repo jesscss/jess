@@ -20,7 +20,7 @@ import { Compiler } from '../../src/index.js';
 const render = (source: string, extension: '.scss' | '.jess' | '.less' = '.scss'): Promise<string> =>
   new Compiler({}).renderString(source, { extension });
 
-const strip = (key: string, value: unknown): unknown => (key.startsWith('_') || key === 'src' || (key === 'value' && typeof value === 'string') ? undefined : value);
+const strip = (key: string, value: unknown): unknown => (key.startsWith('_') || key === 'raw' || (key === 'value' && typeof value === 'string') ? undefined : value);
 const shape = (node: unknown): unknown => JSON.parse(JSON.stringify(node, strip));
 
 const joins: ReadonlyArray<readonly [name: string, source: string, expected: string]> = [

@@ -52,9 +52,9 @@ const RESULTS: ReadonlyArray<readonly [name: string, body: string, css: string]>
   ['anonymous', 'less.anonymous(5)', '5'],
 
   /* Objects shaped like the compiler's own values, with fields it could not compute with: only their text is read. */
-  ['forged-list', '({ type: "List", sep: ",", bytes: "x", value: [null] })', 'x'],
-  ['forged-block', '({ type: "Block", bytes: "x" })', 'x'],
-  ['forged-type', '({ type: "Nonsense", bytes: "x" })', 'x']
+  ['forged-list', '({ type: "List", sep: ",", raw: "x", value: [null] })', 'x'],
+  ['forged-block', '({ type: "Block", raw: "x" })', 'x'],
+  ['forged-type', '({ type: "Nonsense", raw: "x" })', 'x']
 ];
 
 /** What a plugin reads of `fn(…)`'s arguments, given `ARGUMENTS`. */
