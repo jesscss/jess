@@ -118,7 +118,7 @@ The owner approved these for the beta
 
 - [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
 - [ ] `@import "x.less" layer(x)` and `supports(…)`
-- [ ] **R** Colours and sizes from a JSON file work in functions and maths
+- [x] **R** Colours and sizes from a JSON file work in functions and maths
 - [ ] Variables and mixins of `@import "lib" screen` are visible outside the media query
 - [ ] `@import` inside a page's `<style>` in the development browser build
 - [x] Vue `<style lang="less">` through the Vite plugin (jesscss/jess#758)
