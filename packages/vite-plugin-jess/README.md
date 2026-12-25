@@ -39,6 +39,9 @@ values given to `set()` stay. The page reloads when the edit changes what `set()
 does: a new exposed variable, or a new starting value for one that `set()`
 calculates something from. It also reloads for a `.module.*` stylesheet.
 
+Saving a file that a stylesheet loads, such as an imported `.less` file or a `.json`
+or `.js` file from `@use`, updates every stylesheet that loads it in the same way.
+
 A script that already read the default export keeps the old CSS string until the
 page reloads. If you put that string on the page yourself, as in a shadow root,
 import `./theme.less?inline`: editing it reloads the page.
