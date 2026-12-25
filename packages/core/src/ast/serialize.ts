@@ -216,7 +216,7 @@ import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } fro
 import { namedColor } from './color-names.js';
 import { isMathFunctionName } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, unread, written, type ExposedState } from './exposed.js';
+import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinalDefaults, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { cssImportKey, sameModuleConfig } from './import-identity.js';
@@ -3549,9 +3549,8 @@ function lookupVarIn(frame: Frame | null, name: string, e?: Lane): BindingHit | 
  *
  * [A4] What the reader takes is the binding, so an exposed variable is an error
  * ({@link structuralHit}), which says `where`; `reader` is the node that reads it, for its location. */
-function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scoped', e: Lane, reader?: object, where?: string): BindingHit | undefined {
-  const hit = varHit(frame, name, lookup, e);
-  return hit === undefined ? undefined : structuralHit(hit, `${lookup === 'live' ? '$' : '@'}${name}`, e, reader, where);
+function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scoped', e: Lane, reader?: object): BindingHit | undefined {
+  return structuralHit(varHit(frame, name, lookup, e), `${lookup === 'live' ? '$' : '@'}${name}`, e, reader);
 }
 
 /** {@link resolveVarRef} for a reader that evaluates the value as a read of the variable (`read`), or evaluates nothing. */
@@ -4101,9 +4100,8 @@ function lookupName(node: Lookup, frame: Frame | null, e: Lane): MaybePromise<st
   }
 
   /* The parser places `@@x`, not the `@x` in it, which an error in reading it points at. */
-  const span = sourceSpanOf(nameNode) === undefined ? sourceSpanOf(node) : undefined;
-  if (span !== undefined) {
-    withSourceSpan(nameNode, span);
+  if (sourceSpanOf(nameNode) === undefined) {
+    withSourceSpan(nameNode, sourceSpanOf(node) ?? { start: NO_SPAN, end: NO_SPAN });
   }
 
   /* A string names by its content, read from the typed string, never by stripping quotes. */
@@ -4707,9 +4705,6 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
   }
 }
 
-/** {@link Lane.checks} of text in a value: not checked as a CSS value, though it is written in one. */
-const UNCHECKED = '--';
-
 /** `e` for a value that is only read here (a loop's list, a call's `...`): what is written of it follows an exposed variable. */
 const followedLane = (e: Lane): Lane =>
   e.checks === undefined && e.s.exports.runtime !== undefined ? Object.assign(deriveLane(e, 'unchecked'), { checks: UNCHECKED }) : e;
@@ -4774,9 +4769,6 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
   }
   return literal(node.src);
 }
-
-/** Where a legacy plugin's function reads a value: the page cannot run it. */
-const UNRUNNABLE = 'as the input of a `@plugin` function, which a page cannot run';
 
 /**
  * TYPED fold: materialize a value node to a typed value node/group for an OPERATED
@@ -7451,8 +7443,7 @@ export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<Valu
 
 /** {@link resolveReferenceResult} for a reader that takes what the reference is bound to, as {@link resolveVarRef} is. */
 function referenceBinding(node: Reference, frame: Frame | null, e: Lane, statementCall = false): ReferenceResult | null {
-  const reached = resolveReferenceResult(node, frame, e, statementCall);
-  return reached === null ? null : structuralHit(reached, node.raw, e, node);
+  return structuralHit(resolveReferenceResult(node, frame, e, statementCall), node.raw, e, node);
 }
 
 /** `statementCall`: the reference is a statement-position call ({@link rejectComposedMemberCall}). */
@@ -8983,7 +8974,7 @@ function pluginRawArgument(slot: ValueSlot, frame: Frame | null, e: Lane): Maybe
   let binding: Binding = slot;
   let bindingFrame = frame;
   if (!isValueSlotArray(slot) && slot.type === 'Lookup' && slot.kind === 'var') {
-    const hit = resolveVarRef(frame, literalName(slot), slot.scope, e, slot, UNRUNNABLE);
+    const hit = structuralHit(varHit(frame, literalName(slot), slot.scope, e), slot.raw, e, slot, UNRUNNABLE);
     if (hit) {
       if (hit.evaluated !== null) {
         return hit.evaluated;
@@ -9053,8 +9044,7 @@ function pluginVariableHit(name: string, frame: Frame | null, e: Lane, call: Fun
    * bindings are keyed without it.
    */
   const bare = name.startsWith('@') || name.startsWith('$') ? name.slice(1) : name;
-  const hit = resolveVarRef(frame, bare, 'scoped', e, call, UNRUNNABLE)
-    ?? resolveVarRef(frame, bare, 'live', e, call, UNRUNNABLE);
+  const hit = structuralHit(varHit(frame, bare, 'scoped', e) ?? varHit(frame, bare, 'live', e), `@${bare}`, e, call, UNRUNNABLE);
   if (!hit) {
     return null;
   }
@@ -21024,6 +21014,19 @@ function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane
   );
 }
 
+/** The document the import planner loaded for `node`, if it did. */
+function takePlannedImport(node: StyleImport, frame: Frame, e: Emit): PlannedImportDocument | undefined {
+  const planned = e.plannedImportDocuments?.get(node);
+  if (planned !== undefined && !e.s.preparedImportsOwnedByCaller) {
+    e.plannedImportDocuments!.delete(node);
+  }
+  if (planned !== undefined && e.s.exports.runtime !== undefined) {
+    /* [A4] The planner read the path before the exposed variables were known: a path that reads one is an error here. */
+    importSpecifier(node, frame, e);
+  }
+  return planned;
+}
+
 /**
  * Emit a typed import. With a driver-supplied document capability, a loaded
  * canonical document executes at this exact source-order point in `frame`.
@@ -21048,20 +21051,7 @@ function expandStyleImport(
     return e.s.context.importTargets?.skip(node);
   }
   if (importDocument) {
-    const planned = e.plannedImportDocuments;
-    const plannedImport = planned?.has(node)
-      ? (() => {
-          const loaded = planned.get(node)!;
-          if (!e.s.preparedImportsOwnedByCaller) {
-            planned.delete(node);
-          }
-          return loaded;
-        })()
-      : null;
-    if (plannedImport !== null && e.s.exports.runtime !== undefined) {
-      /* [A4] The planner read the path before the exposed variables were known: a path that reads one is an error here. */
-      importSpecifier(node, frame, e);
-    }
+    const plannedImport = takePlannedImport(node, frame, e);
     const request = plannedImport?.request ?? {
       node,
       specifier: importSpecifier(node, frame, e),

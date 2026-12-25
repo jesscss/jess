@@ -703,6 +703,12 @@ export function inAtRuleBody<F, T>(x: ExposedState<F>, name: string, write: () =
   }
 }
 
+/** What a value that is only read is checked as, so what is written of it follows an exposed variable. */
+export const UNCHECKED = '--';
+
+/** Where a legacy plugin's function reads a value: the page cannot run it. */
+export const UNRUNNABLE = 'as the input of a `@plugin` function, which a page cannot run';
+
 /** What a custom property's value is checked as: its name, where a stylesheet exposes a variable ({@link record}); what it holds is any text (P47). */
 export const customChecks = (x: ExposedState<unknown>, name: string | object = {}): `--${string}` | undefined =>
   x.runtime === undefined ? undefined : typeof name === 'string' ? `--${name.slice(2)}` : '--';
