@@ -1,4 +1,4 @@
-import { coerceNamedColorKeyword, colorRgbRounded, groupItems, isValueGroupArray, makeKeyword, define, checkAny } from '@jesscss/core/value';
+import { coerceNamedColorKeyword, colorRgbRounded, groupItems, isValueGroupArray, keyword, define, checkAny } from '@jesscss/core/value';
 import type { Color, Fn, ValueGroup, Value } from '@jesscss/core/value';
 
 /**
@@ -65,7 +65,7 @@ const svgGradient: Fn = /* @__PURE__ */ define('svg-gradient', {
       svg += `<stop offset="${offset}" stop-color="${colorHex(color)}"${opacity}/>`;
     }
     svg += `</${shape.type}Gradient><rect ${shape.rect} fill="url(#g)" /></svg>`;
-    return makeKeyword(`url('data:image/svg+xml,${encodeURIComponent(svg)}')`);
+    return keyword(`url('data:image/svg+xml,${encodeURIComponent(svg)}')`);
   }
 });
 

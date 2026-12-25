@@ -82,7 +82,7 @@ describe('an exposed variable of a composed module', () => {
 /** An error says which variable was given what (ledger A4: a value a page cannot take is refused before anything is written). */
 describe('what a page refuses', () => {
   it.each<[string, Values, Values, string]>([
-    ['.a { v: @less.lightness(@c); }', { c: '#c00' }, { c: '4px' }, '`c` received `4px`, which is not a hex colour'],
+    ['.a { v: @less.lightness(@c); }', { c: '#c00' }, { c: '4px' }, '`c` received `4px`: not a hex colour'],
     ['.a { v: @less.if((@n + @m > 2), 1, 2); }', { n: '1', m: '2' }, { n: '1px', m: '2em' }, '`n` received `1px`, `m` received `2em`: `+` takes numbers in one unit here.'],
     ['.a { v: ((@a - @b) + #222); }', { a: '#333', b: '#444' }, { a: '1px', b: '2px' }, '`a` received `1px`']
   ])('names the variable: %s', async (rules, values, given, message) => {

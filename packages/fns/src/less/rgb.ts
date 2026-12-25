@@ -1,6 +1,6 @@
 import { defineForm, type FormCall } from '@jesscss/core/form';
 import type { Color, Dimension, FnCtx, FunctionCall, ValueGroup, Fn } from '@jesscss/core/value';
-import { colorRawRgb, isValueGroupArray, makeColorRgb, RGB, define, checkKinds, optional } from '@jesscss/core/value';
+import { colorRawRgb, isValueGroupArray, color, RGB, define, checkKinds, optional } from '@jesscss/core/value';
 import { fitsAny, isColor, percentOf } from './color-ctor-helper.js';
 import { ALPHA_ARG, alphaOf, COLOR_ARG, declineSlots, isDeferredSlot, rgbSlot, spacedSlots } from './color-form.js';
 import { fade as form } from './css-forms.generated.js';
@@ -22,7 +22,7 @@ import { requireDimension } from '../shared/math/math-helper.js';
 const pctOf = (d: Dimension | undefined): number | undefined =>
   d?.unit === '%' ? d.number : undefined;
 
-export function makeRgb(items: readonly ValueGroup[], modernSyntax: boolean): Color {
+export function rgbFrom(items: readonly ValueGroup[], modernSyntax: boolean): Color {
   const first = items[0];
   if (items.length >= 3 && !isColor(first)) {
     /* `rgb(var(--r), 0, 0)` is CSS as written. */
@@ -36,14 +36,14 @@ export function makeRgb(items: readonly ValueGroup[], modernSyntax: boolean): Co
     const p0 = pctOf(requireDimension(items[0])), p1 = pctOf(requireDimension(items[1])), p2 = pctOf(requireDimension(items[2]));
     const rgbPct = p0 !== undefined || p1 !== undefined || p2 !== undefined ? [p0, p1, p2] : undefined;
     const alphaPct = items[3] !== undefined ? pctOf(requireDimension(items[3])) : undefined;
-    return makeColorRgb([r, g, b], a, RGB, { modernSyntax, ...(rgbPct ? { rgbPct } : {}), ...(alphaPct !== undefined ? { alphaPct } : {}) });
+    return color([r, g, b], a, RGB, { modernSyntax, ...(rgbPct ? { rgbPct } : {}), ...(alphaPct !== undefined ? { alphaPct } : {}) });
   }
   if (items.length < 3 && isColor(first)) {
-    return makeColorRgb(colorRawRgb(first), first.alpha, RGB, { modernSyntax });
+    return color(colorRawRgb(first), first.alpha, RGB, { modernSyntax });
   }
   const spaced = spacedSlots(items);
   if (spaced !== undefined) {
-    return makeRgb(spaced, true);
+    return rgbFrom(spaced, true);
   }
   throw new Error('Invalid arguments for rgb function');
 }
@@ -72,7 +72,7 @@ export const rgbBody = (args: readonly ValueGroup[], ctx: FnCtx): ReturnType<Fn>
   /* An exposed colour is already that colour; a `var()` written here may hold channels (§3.8). */
   return args.length === 2 && ctx.modern !== true
     ? colorWithAlpha(args, ctx)
-    : args.length === 1 && first !== undefined && !isValueGroupArray(first) && first.type === 'FunctionCall' && first.name === 'var' && first.result === 'color' ? first : makeRgb(args, ctx.modern === true);
+    : args.length === 1 && first !== undefined && !isValueGroupArray(first) && first.type === 'FunctionCall' && first.name === 'var' && first.result === 'color' ? first : rgbFrom(args, ctx.modern === true);
 };
 
 /** What a slot of `rgb()` takes: a list stays a list, and a call is what only the browser knows. */

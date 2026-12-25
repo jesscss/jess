@@ -1,4 +1,4 @@
-import { makeBool, define, checkDimension } from '@jesscss/core/value';
+import { bool, define, checkDimension } from '@jesscss/core/value';
 import { compatibleUnits } from './units.js';
 
 const params = [
@@ -21,13 +21,13 @@ const params = [
  */
 const compatible = define('compatible', {
   params,
-  body: (number1, number2) => makeBool(compatibleUnits(number1, number2))
+  body: (number1, number2) => bool(compatibleUnits(number1, number2))
 });
 
 /** The global spelling of {@link compatible}. Same body, Sass's global name. */
 const comparable = define('comparable', {
   params,
-  body: (number1, number2) => makeBool(compatibleUnits(number1, number2))
+  body: (number1, number2) => bool(compatibleUnits(number1, number2))
 });
 
 export { compatible, comparable };

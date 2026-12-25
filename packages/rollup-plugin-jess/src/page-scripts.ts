@@ -11,6 +11,10 @@ const ANCHOR = fileURLToPath(import.meta.url);
 const isBundled = (resolved: ResolvedId | null): boolean =>
   resolved !== null && resolved.external === false && !isBuiltin(resolved.id) && !resolved.id.includes('browser-external');
 
+/** The whole engine, and its part a page runs: the constructors, `operate` and `compare`, which is what a function takes from it. */
+const CORE = '@jesscss/core';
+const PAGE_CORE = '@jesscss/core/value';
+
 /** What a stylesheet's module and the author's scripts in it import: a browser has to be able to run the scripts. */
 export class PageScripts {
   /** By file, the stylesheet the page runs the script for. */
@@ -32,7 +36,7 @@ export class PageScripts {
       }
       return found;
     }
-    const resolved = await context.resolve(source, importer, { skipSelf: true });
+    const resolved = await context.resolve(source === CORE ? PAGE_CORE : source, source === CORE ? ANCHOR : importer, { skipSelf: true });
     if (!ssr && (isBuiltin(source) || /^(?:npm|jsr):/.test(source)) && !isBundled(resolved)) {
       context.error({ id: importer, message: `\`${importer}\` imports \`${source}\`, which a browser cannot run. \`${sheet}\` calls a function of it with an exposed variable, so the page runs it too.` });
     }

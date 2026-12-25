@@ -44,6 +44,9 @@ export function pageCode(runtime: ExportRuntimeData, colorNames: boolean, local:
 interface Reader {
   readonly hexOnly: boolean;
 
+  /** Whether it reads a colour's name. */
+  readonly names: boolean;
+
   /** Whether it reads an `rgb()` or `hsl()`. */
   readonly calls: boolean;
 
@@ -85,7 +88,7 @@ function readerOf(runtime: ExportRuntimeData, colorNames: boolean): Reader {
   /* The hex check stays the ruling's: off only when asked, or when a colour variable's own value is a name. */
   const keyed = !colorNames && !runtime.ownNames && runtime.colors.length > 0;
   const orCall = calls ? 'OrCall' : '';
-  return { hexOnly, calls, keyed, value: `${hexOnly ? 'readHex' : names ? 'readNamed' : keyed ? 'readUnnamed' : 'readGiven'}${orCall}`, condition: `readGiven${orCall}` };
+  return { hexOnly, names, calls, keyed, value: `${hexOnly ? 'readHex' : names ? 'readNamed' : keyed ? 'readUnnamed' : 'readGiven'}${orCall}`, condition: `readGiven${orCall}` };
 }
 
 /** Writes recipes ({@link pageCode}), and keeps the functions they share. */
@@ -170,10 +173,9 @@ class Writer {
   private readonly call = (recipe: ExportCall, result: 'value' | 'text' = 'value'): string => {
     const body = this.bodyOf(recipe);
     const args = recipe.args.map(this.value).join(', ');
-    const { fn: { caller, module, name }, kinds = [] } = recipe;
-    if (caller !== undefined) {
-      const used = kinds.map(kind => `${kind}: ${this.local(caller.module, caller.kinds[kind]!)}`).join(', ');
-      return `${this.local(caller.module, caller[result])}(${JSON.stringify(name)}, ${this.local(module, name)}, [${args}], { ${used} })`;
+    const { fn: { module, name, script } } = recipe;
+    if (script === true) {
+      return `${this.use(result === 'text' ? 'scriptText' : 'scriptValue')}(${JSON.stringify(name)}, ${this.local(module, name)}, [${args}]${this.reader.names ? ', true' : ''})`;
     }
     return body === undefined ? `${this.use('call')}(${this.local(module, name)}, [${args}])` : `${this.local(body.module, body.name)}(${args})`;
   };
@@ -195,7 +197,7 @@ class Writer {
             ? this.branches(recipe, this.css)
             : 'color' in recipe || 'written' in recipe
               ? JSON.stringify('color' in recipe ? recipe.color : recipe.written.bytes)
-              : recipe.fn.caller !== undefined ? this.call(recipe, 'text') : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
+              : recipe.fn.script === true ? this.call(recipe, 'text') : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
 
   /** A recipe as text built from it writes it: a string's content. */
   private readonly content = (recipe: ExportArg): string => {

@@ -46,7 +46,7 @@ function vf(name: string, combo: string): void {
 
 s = s.replace(
   '  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, bytes: \'\' };',
-  '  vf(\'makeDimension\', \'plain\');\n  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, bytes: \'\' };'
+  '  vf(\'dimension\', \'plain\');\n  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, bytes: \'\' };'
 );
 s = s.replace(
   '  const n: Mutable<Dimension> = {\n    type: \'Dimension\', number, unit, numerator, denominator, backupUnit, bytes: \'\'',
@@ -54,7 +54,7 @@ s = s.replace(
 );
 s = s.replace(
   '  const c: Mutable<Color> = {\n    type: \'Color\', rgb, alpha, hsl: undefined, format,',
-  `  vf('makeColorRgb', [
+  `  vf('color', [
     opts?.modernSyntax ? 'modernSyntax' : '',
     opts?.node !== undefined ? 'node' : '',
     opts?.rgbPct !== undefined ? 'rgbPct' : '',
@@ -65,7 +65,7 @@ s = s.replace(
 );
 s = s.replace(
   '  const c: Mutable<Color> = {\n    type: \'Color\', rgb: [0, 0, 0], alpha, hsl, format,',
-  `  vf('makeColorHsl', [
+  `  vf('hslColor', [
     modernSyntax ? 'modernSyntax' : '',
     opts?.hueUnit ? 'hueUnit' : '',
     opts?.alphaPct !== undefined ? 'alphaPct' : ''
@@ -75,7 +75,7 @@ s = s.replace(
 );
 s = s.replace(
   '  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, bytes: \'\' };',
-  '  vf(\'makeBlock\', escaped ? \'escaped\' : \'-\');\n  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, bytes: \'\' };'
+  '  vf(\'block\', escaped ? \'escaped\' : \'-\');\n  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, bytes: \'\' };'
 );
 
 const n = (s.match(/vf\('/g) ?? []).length;

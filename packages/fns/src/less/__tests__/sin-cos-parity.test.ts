@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invoke } from '../../__tests__/harness.js';
 import { lessFns } from '../registry.js';
-import { makeDimension } from '@jesscss/core';
+import { dimension } from '@jesscss/core';
 import { cos } from '../cos.js';
 import { sin } from '../sin.js';
 
@@ -28,7 +28,7 @@ function legacyTrigOracle(
       : unit === 'turn'
         ? number * 2 * Math.PI
         : number;
-  const result = makeDimension(fn(radians));
+  const result = dimension(fn(radians));
   return { number: result.number, unit: result.unit, bytes: result.bytes };
 }
 
@@ -46,8 +46,8 @@ describe('Less sin/cos canonical cutover', () => {
     for (const [number, unit] of vectors) {
       const expectedSin = legacyTrigOracle(Math.sin, number, unit);
       const expectedCos = legacyTrigOracle(Math.cos, number, unit);
-      const actualSin = invoke(sin, makeDimension(number, unit));
-      const actualCos = invoke(cos, makeDimension(number, unit));
+      const actualSin = invoke(sin, dimension(number, unit));
+      const actualCos = invoke(cos, dimension(number, unit));
 
       expect(actualSin).toMatchObject({
         type: 'Dimension',

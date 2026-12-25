@@ -6,7 +6,8 @@ import {
   propertyReference, range, reference, stylesheet, rule, spaced, variableDeclaration, variableReference, type Stylesheet
 } from '../nodes.js';
 import { serialize } from '../serialize.js';
-import { isCollection, makeKeyword } from '../../value.js';
+import { isCollection } from '../../value.js';
+import { makeKeyword } from '../value-factory.js';
 import { createFnRegistry, defineFunction } from '../value-dispatch.js';
 
 const evaluator = buildEvaluator(makeLessRegistry());

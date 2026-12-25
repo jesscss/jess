@@ -9,11 +9,11 @@ import { parseCssCst as parseCssDiagnosticCst, parseCssDoc as parseCssDiagnostic
 import {
   CollectionOverlay,
   HEX,
-  makeColorRgb,
-  makeDimension,
-  makeKeyword,
-  makeNull,
-  makeQuoted,
+  color,
+  dimension,
+  keyword,
+  NULL_LITERAL,
+  quoted,
   namedColor,
   parseHex,
   type Phase,
@@ -2963,7 +2963,7 @@ function staticJessCollectionKey(entry: CssCstNode): StaticCollectionKey | null 
   const direct = cstChildrenOf(entry);
   if (!direct.some(child => child._tag === 'leaf' && child.value === '[')) {
     const key = direct.find(child => child._tag === 'leaf' && child.value !== ':' && child.value !== ';');
-    return key?._tag === 'leaf' ? { value: makeKeyword(key.value), display: key.value, span: key.span } : null;
+    return key?._tag === 'leaf' ? { value: keyword(key.value), display: key.value, span: key.span } : null;
   }
   const value = firstChildNodeOf(entry, 'Value');
   const first = value === undefined ? undefined : childNodesOf(value)[0];
@@ -2985,20 +2985,20 @@ function typedCollectionKey(node: CssCstNode): StaticCollectionKey | null {
   const key = (value: ValueGroup, display = text): StaticCollectionKey => ({ value, display, span: node.span });
   switch (node.grammarType) {
     case 'Keyword':
-      return key(text === 'null' ? makeNull(true) : makeKeyword(text));
+      return key(text === 'null' ? NULL_LITERAL : keyword(text));
     case 'Num':
-      return key(makeDimension(Number(text)));
+      return key(dimension(Number(text)));
     case 'Dimension':
     case 'Percentage':
-      return parts.length === 2 ? key(makeDimension(Number(parts[0]), parts[1])) : null;
+      return parts.length === 2 ? key(dimension(Number(parts[0]), parts[1])) : null;
     case 'Color': {
       const { rgb, alpha } = parseHex(text);
-      return key(makeColorRgb(rgb, alpha, HEX, { src: text }));
+      return key(color(rgb, alpha, HEX, { src: text }));
     }
     case 'Quoted': {
       /* A string keyed by its content; an escape would need decoding, so it is not static. */
       const content = parts.length === 3 ? parts[1]! : parts.length === 2 ? '' : null;
-      return content === null || content.includes('\\') ? null : key(makeQuoted(content, parts[0]!, false), content);
+      return content === null || content.includes('\\') ? null : key(quoted(content, parts[0]!, false), content);
     }
     default:
       return null;
@@ -3468,10 +3468,10 @@ function firstIdentifierSpan(source: string, start: number, end: number): { valu
   return { value: source.slice(nameStart, cursor), start: nameStart, end: cursor };
 }
 
-function scssNamedRuleName(source: string, node: CssCstNode, keyword: string): MixinDefinitionFact | null {
+function scssNamedRuleName(source: string, node: CssCstNode, keywordNode: string): MixinDefinitionFact | null {
   const start = absoluteStart(node);
   const end = absoluteEnd(node);
-  const nameStart = start + keyword.length;
+  const nameStart = start + keywordNode.length;
   const name = firstIdentifierSpan(source, nameStart, end);
   return name === null
     ? null

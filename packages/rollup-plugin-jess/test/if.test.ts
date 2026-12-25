@@ -86,7 +86,7 @@ describe('the page of an if() over an exposed variable', () => {
   it('reads an operand only where the condition gets to it, and keeps the hex check of a colour', async () => {
     const { vars } = await page(exposing({ theme: 'light', brand: '#c00' }, '.a { v: @less.if((@theme = dark) and (@less.lightness(@brand) > 50%), 1, 2); }'));
     expect(Object.values(vars({ theme: 'light', brand: 'red' }))).toContain('2');
-    expect(() => vars({ theme: 'dark', brand: 'red' })).toThrow('`brand` received `red`, which is not a hex colour');
+    expect(() => vars({ theme: 'dark', brand: 'red' })).toThrow('`brand` received `red`: not a hex colour');
   });
 });
 

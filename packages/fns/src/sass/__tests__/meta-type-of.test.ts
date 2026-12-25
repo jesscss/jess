@@ -3,7 +3,7 @@
  *
  * Cases from sass-spec `spec/core_functions/meta/type_of.hrx`.
  */
-import { isValueGroupArray, makeBlock, makeBool, makeCollection, makeColorRgb, makeDimension, makeKeyword, makeList, makeNull, makeQuoted, HEX } from '@jesscss/core';
+import { isValueGroupArray, block, bool, collection, color, dimension, keyword, list, NULL_LITERAL, quoted, HEX } from '@jesscss/core';
 import type { UrlValue } from '@jesscss/core';
 import { describe, it, expect } from 'vitest';
 import { typeOf } from '../meta/type-of.js';
@@ -14,44 +14,44 @@ const text = (value: ReturnType<typeof typeOf>): string => {
   if (value instanceof Promise || isValueGroupArray(value) || value.type !== 'Keyword') {
     throw new TypeError('expected a Keyword result');
   }
-  return value.text;
+  return value.value;
 };
 
 describe('sass:meta — type-of', () => {
   it('§ number/unitless and § number/unit', () => {
-    expect(text(call(typeOf, makeDimension(1)))).toBe('number');
-    expect(text(call(typeOf, makeDimension(1.5, 'px')))).toBe('number');
+    expect(text(call(typeOf, dimension(1)))).toBe('number');
+    expect(text(call(typeOf, dimension(1.5, 'px')))).toBe('number');
   });
 
   it('§ string/quoted and § string/unquoted', () => {
-    expect(text(call(typeOf, makeQuoted('c', '"', false)))).toBe('string');
-    expect(text(call(typeOf, makeKeyword('c')))).toBe('string');
+    expect(text(call(typeOf, quoted('c')))).toBe('string');
+    expect(text(call(typeOf, keyword('c')))).toBe('string');
     const url: UrlValue = { type: 'Url', bytes: 'url(c)' };
     expect(text(call(typeOf, url))).toBe('string');
   });
 
   it('§ color', () => {
-    expect(text(call(typeOf, makeColorRgb([255, 0, 0], 1, HEX)))).toBe('color');
+    expect(text(call(typeOf, color([255, 0, 0], 1, HEX)))).toBe('color');
   });
 
   it('§ boolean/true and § boolean/false', () => {
-    expect(text(call(typeOf, makeBool(true)))).toBe('bool');
-    expect(text(call(typeOf, makeBool(false)))).toBe('bool');
+    expect(text(call(typeOf, bool(true)))).toBe('bool');
+    expect(text(call(typeOf, bool(false)))).toBe('bool');
   });
 
   it('§ null', () => {
-    expect(text(call(typeOf, makeNull(true)))).toBe('null');
+    expect(text(call(typeOf, NULL_LITERAL))).toBe('null');
   });
 
   it('§ list/empty and § list/non_empty', () => {
     expect(text(call(typeOf, []))).toBe('list');
-    expect(text(call(typeOf, [makeDimension(1), makeDimension(2), makeDimension(3)]))).toBe('list');
-    expect(text(call(typeOf, makeList([makeDimension(1), makeDimension(2)], ',')))).toBe('list');
-    expect(text(call(typeOf, makeBlock([makeDimension(1)], 'square')))).toBe('list');
+    expect(text(call(typeOf, [dimension(1), dimension(2), dimension(3)]))).toBe('list');
+    expect(text(call(typeOf, list([dimension(1), dimension(2)])))).toBe('list');
+    expect(text(call(typeOf, block([dimension(1)], 'square')))).toBe('list');
   });
 
   it('§ map — a Collection is a map, but the empty list is still a list', () => {
-    expect(text(call(typeOf, makeCollection([{ key: makeKeyword('a'), value: makeDimension(1) }])))).toBe('map');
+    expect(text(call(typeOf, collection([{ key: keyword('a'), value: dimension(1) }])))).toBe('map');
     expect(text(call(typeOf, []))).toBe('list');
   });
 

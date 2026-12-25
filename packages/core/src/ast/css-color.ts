@@ -93,7 +93,7 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
       ? written
       : isRgb
         ? makeColorRgb([channels[0], channels[1], channels[2]], channels[3], RGB, { modernSyntax: modern, src: written.bytes })
-        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, modern, { src: written.bytes });
+        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, { modernSyntax: modern, src: written.bytes });
   if (node.args.length > 1) {
     const read = bind(UNBOUND);
     return mapMaybe(channelsOf(node.args.map(arg => arg.value), (arg, i) => isDimension(vals[i]) ? vals[i] : read(arg), isRgb ? legacyRgba : legacyHsla), channels => spelled(channels, false));
@@ -106,7 +106,7 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
   const first = nodes[0]!;
   const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.src.toLowerCase() === 'from';
   const value = relative && isValueGroupArray(slot) ? slot[1] : undefined;
-  const origin = value === undefined || isValueGroupArray(value) ? undefined : value.type === 'Color' ? value : value.type === 'Keyword' ? namedColor(value.text) : undefined;
+  const origin = value === undefined || isValueGroupArray(value) ? undefined : value.type === 'Color' ? value : value.type === 'Keyword' ? namedColor(value.value) : undefined;
   const computed = (from: OriginColor | undefined): MaybePromise<Color | WrittenCall> =>
     mapMaybe((isRgb ? rgbaOf : hslaOf)(node, nodes, from, bind, slot), channels => spelled(channels, true));
   if (relative && origin === undefined) {
@@ -148,7 +148,7 @@ function mixArgument(value: ValueGroup): { readonly color: OriginColor; readonly
       }
       color = item;
     } else if (!isValueGroupArray(item) && item.type === 'Keyword' && color === undefined) {
-      color = namedColor(item.text);
+      color = namedColor(item.value);
       if (color === undefined) {
         return undefined;
       }
@@ -618,7 +618,7 @@ function channelNumber(value: ValueGroup, kind: 'hue' | '%' | 'rgb' | 'alpha'): 
     return undefined;
   }
   if (value.type === 'Keyword') {
-    return value.text.toLowerCase() === 'none' ? 0 : undefined;
+    return value.value.toLowerCase() === 'none' ? 0 : undefined;
   }
   if (value.type !== 'Dimension') {
     return undefined;

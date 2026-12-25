@@ -29,7 +29,7 @@ import {
 } from './sass-spec-corpus.js';
 import type { SpecCase } from './sass-spec-corpus.js';
 import type { Color, Fn, ValueGroup, Value } from '@jesscss/core';
-import { isValueGroupArray, makeList } from '@jesscss/core';
+import { isValueGroupArray, list } from '@jesscss/core';
 import { adjustHue } from '../color/adjust-hue.js';
 import { complement } from '../color/complement.js';
 import { darken } from '../color/darken.js';
@@ -145,8 +145,8 @@ if (root) {
 /** Invoke `fn` the way the evaluator does: the call's arguments, a space or slash list as a modern call's, and the fn context. */
 function invoke(fn: Fn, args: string): Value {
   const read = readValue(args);
-  const list = !isValueGroupArray(read) && read.type === 'List' ? read : undefined;
-  const result = list === undefined ? fn([read], fnCtx) : fn(list.value, { ...fnCtx, modern: list.sep !== ',' });
+  const listNode = !isValueGroupArray(read) && read.type === 'List' ? read : undefined;
+  const result = listNode === undefined ? fn([read], fnCtx) : fn(listNode.value, { ...fnCtx, modern: listNode.sep !== ',' });
   if (result instanceof Promise || isValueGroupArray(result)) {
     throw new Error('expected a single synchronous value');
   }

@@ -24,12 +24,12 @@ const RESULTS = join(here, 'results');
 
 /** In-object slot count with every field written unconditionally. */
 const UNIFIED = {
-  makeColorRgb: 11, makeColorHsl: 11, makeCollection: 4, makeBlock: 5, makeCompoundDimension: 7
+  color: 11, hslColor: 11, collection: 4, block: 5, makeCompoundDimension: 7
 };
 
 /** Slot count of the conditional literal BEFORE any conditional field is added. */
 const COND_BASE = {
-  makeColorRgb: 5, makeColorHsl: 6, makeCollection: 3, makeBlock: 4, makeCompoundDimension: 6
+  color: 5, hslColor: 6, collection: 3, block: 4, makeCompoundDimension: 6
 };
 
 const workloads = ['bootstrap', 'benchmark', 'less-corpus', 'chunk-jess', 'scss-corpus', 'colorspellings'];

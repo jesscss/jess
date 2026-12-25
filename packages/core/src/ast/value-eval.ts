@@ -154,7 +154,7 @@ export interface Quoted {
 /** A non-operable identifier (`solid`, `red` before color-ification). */
 export interface Keyword {
   readonly type: 'Keyword';
-  readonly text: string;
+  readonly value: string;
   readonly bytes: string;
 
   /** The paren groups written around it where it is text ({@link Any.groups}); `0` otherwise. */
@@ -212,12 +212,17 @@ export interface Arithmetic {
 }
 
 /**
- * Opaque evaluated bytes produced by explicit unquote APIs such as Less `e()`.
- * Value-domain `Any.bytes` is distinct from parsed AST `Any.src`: both carry
- * opaque CSS bytes, but this shape is already evaluated and must emit as-is.
+ * Text of no known type, printed as it is: an escaped string, or what an
+ * unquoting function such as Less `e()` returns. The parsed AST's `Any.src` is
+ * source text; this is already evaluated.
  */
 export interface Any {
   readonly type: 'Any';
+
+  /** The text, in the field a word and a string hold theirs in too. */
+  readonly value: string;
+
+  /** {@link value} as CSS, which every value has as `bytes`. */
   readonly bytes: string;
 
   /**
@@ -249,7 +254,8 @@ export interface Any {
  * Less semicolon argument groups lower to comma at the grammar boundary; a `;`
  * List only comes from a CSS function body (`if(style(--x: y): a; else: b)`).
  */
-export type ListSeparator = ',' | '/' | ';';
+/** `' '` only in a list a script's function is given or returns (`script-values.ts`): the engine holds a space-separated list as the plain group. */
+export type ListSeparator = ',' | '/' | ';' | ' ';
 
 /** A list result with an explicit separator fact. Delimiters are `Block` values. */
 export interface List {
@@ -456,6 +462,7 @@ export const sepGlue = (sep: ListSeparator, compress = false): string => {
   switch (sep) {
     case ',': return compress ? ',' : ', ';
     case '/': return ' / ';
+    case ' ': return ' ';
     case ';': return compress ? ';' : '; ';
   }
 };
@@ -904,7 +911,7 @@ const SPREAD_ITEM: ArgumentKeyword = { name: undefined, sigil: undefined, value:
 
 /** The opening word of a relative colour (`hsl(from red h s l)`), as a value. */
 const opensRelativeColor = (value: ValueGroup): boolean =>
-  !isValueGroupArray(value) && value.type === 'Keyword' && value.text.toLowerCase() === 'from';
+  !isValueGroupArray(value) && value.type === 'Keyword' && value.value.toLowerCase() === 'from';
 
 /**
  * A call's arguments with each `$list...` as its items, and at the same index the

@@ -40,9 +40,9 @@
     "lint": "eslint '**/*.{js,ts}'"
   },
   "dependencies": {
+    "@jesscss/core": "workspace:*",
     "@jesscss/fns": "workspace:*",
     "@jesscss/patch-css": "workspace:*",
-    "@jesscss/plugin-less-compat": "workspace:*",
     "jess": "workspace:*"
   },
   "peerDependencies": {

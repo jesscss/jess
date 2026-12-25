@@ -170,7 +170,7 @@ converted-in-core-then-moved).
 │  @jesscss/core                                                        │
 │                                                                       │
 │   ast/value-eval.ts        ← value-domain TYPES (Dimension/Color/…)   │
-│   ast/value-factory.ts     ← value CONSTRUCTORS (makeDimension/…)     │
+│   ast/value-factory.ts     ← value CONSTRUCTORS (dimension/…)     │
 │   ast/value-operate.ts     ← operate/compare/typeCheck                │
 │   ast/serialize-value.ts   ← free value serializer                    │
 │   ast/value-units.ts       ← unit table/convert                       │
@@ -208,7 +208,7 @@ compatibility barrel, but new function examples should not require it.
 - `createFnRegistry(): FnRegistry` — returns an **empty** registry (landed).
 - The value-domain public types + constructors fns need to author bodies
   (`Fn`, `FnSpec`, `ParamSpec`, `Kind`, `FnCtx`, `Value`, `ValueGroup` and their
-  members, `makeDimension`/`makeColor*`/`makeQuoted`/`makeKeyword`/`makeList`/…,
+  members, `dimension`/`color, hslColor`/`quoted`/`keyword`/`list`/…,
   plus the helpers the 68 bodies use — see §3).
 
 The remaining change is the **injection point**: today `buildEvaluator()` in
@@ -274,7 +274,7 @@ The 68 fn modules import, in order of frequency:
 | --- | --- | --- |
 | `value-eval.js` (`Value`, `ValueGroup`, `Dimension`, `Color`, `EvalModes`, `List`, …) | types | **type-only** (erased) |
 | `functions/types.js` (`Fn`, `FnSpec`, `FnCtx`, `Kind`) | types | **type-only** (erased) |
-| `value-factory.js` (`makeDimension`, `makeColor*`, `makeKeyword`, `numOf`, `colorHsl`, …) | constructors | **runtime** |
+| `value-factory.js` (`dimension`, `color, hslColor`, `keyword`, `numOf`, `colorHsl`, …) | constructors | **runtime** |
 | `functions/color-helper.js`, `math-helper.js`, `color-ctor-helper.js`, and Less `min-max` policy | dialect helpers | **runtime** (these move WITH the Less fns) |
 | `@jesscss/core` list/index capability | shared value operations | **runtime** (consumed by Less and Sass; remains in core) |
 | `serialize-value.js` | serializer | **runtime** |
@@ -345,7 +345,7 @@ export const lighten: Fn = defineFunction('lighten', {
 ```
 
 The contract is: **bodies receive semantic `Value`/`ValueGroup` objects and return
-`ValueGroup`, using core's `make*` constructors** — no legacy nodes, no `.operate`,
+`ValueGroup`, using core's constructors** — no legacy nodes, no `.operate`,
 no `.render`, and no source-string reparsing by function authors. A `Color`
 argument already carries channels, alpha, format, and preservation metadata. This
 is the shape to produce by converting each existing owner in place; it is not a
@@ -587,7 +587,7 @@ Mirror the landed multi-entry precedent in `packages/less-parser` (`./cst`,
 ```ts
 // Value substrate + fn-authoring surface for @jesscss/fns. Append-only.
 export type { ValueGroup, Value, Dimension, Color, Quoted, Keyword, Bool, Nil, List, EvalModes } from './ast/value-eval.js';
-export { makeDimension, makeColor, makeColorRgb, makeQuoted, makeKeyword, makeList /* …value-factory */ } from './ast/value-factory.js';
+export { dimension, hslColor, color, quoted, keyword, list /* …value-factory */ } from './ast/value-factory.js';
 export { operate, compare, typeCheck } from './ast/value-operate.js';
 export { serializeValue, serializeColor, serializeDimension, serializeQuoted, OutputMode } from './ast/serialize-value.js';
 export { convertUnit /* …value-units */ } from './ast/value-units.js';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emitValue, isValueGroupArray, makeColorRgb, makeKeyword, makeList, HEX } from '@jesscss/core';
+import { emitValue, isValueGroupArray, color, keyword, list, HEX } from '@jesscss/core';
 import type { FnCtx, Value } from '@jesscss/core';
 import svgGradient from '../svg-gradient.js';
 
@@ -19,9 +19,9 @@ function call(...args: Value[]): Value {
 describe('svg-gradient()', () => {
   it('returns the value-domain data URI for structural color stops', () => {
     const result = call(
-      makeKeyword('to right'),
-      makeColorRgb([255, 0, 0], 1, HEX),
-      makeColorRgb([0, 0, 255], 1, HEX)
+      keyword('to right'),
+      color([255, 0, 0], 1, HEX),
+      color([0, 0, 255], 1, HEX)
     );
 
     expect(result.type).toBe('Keyword');
@@ -33,9 +33,9 @@ describe('svg-gradient()', () => {
 
   it('accepts named-color keyword stops (black/white arrive as Keywords)', () => {
     const result = call(
-      makeKeyword('to bottom'),
-      makeKeyword('black'),
-      makeKeyword('white')
+      keyword('to bottom'),
+      keyword('black'),
+      keyword('white')
     );
 
     expect(result.type).toBe('Keyword');
@@ -45,12 +45,12 @@ describe('svg-gradient()', () => {
   });
 
   it('rejects a keyword stop that is not a named color', () => {
-    expect(() => call(makeKeyword('to bottom'), makeKeyword('notacolor'), makeKeyword('white')))
+    expect(() => call(keyword('to bottom'), keyword('notacolor'), keyword('white')))
       .toThrow();
   });
 
   it('rejects an invalid direction at the shared call boundary', () => {
-    expect(() => call(makeKeyword('diagonal'), makeColorRgb([255, 0, 0], 1, HEX), makeColorRgb([0, 0, 255], 1, HEX)))
+    expect(() => call(keyword('diagonal'), color([255, 0, 0], 1, HEX), color([0, 0, 255], 1, HEX)))
       .toThrow('svg-gradient direction');
   });
 });

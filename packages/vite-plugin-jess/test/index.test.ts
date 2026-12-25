@@ -245,7 +245,7 @@ describe('vite-plugin-jess', () => {
       if (names) {
         expect(named()).toBe('50%');
       } else {
-        expect(named).toThrow(new TypeError('`brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.'));
+        expect(named).toThrow(new TypeError('`brand` received `blue`: not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.'));
 
         /* An `rgb()` is read where the stylesheet itself gives one, and refused elsewhere, with no advice to take names, which would not help. */
         const called = (): unknown => isRuntime(module) && unkeyed(module.vars({ brand: 'rgb(0 0 255)' }))['--brand-lightness'];
@@ -284,8 +284,8 @@ describe('vite-plugin-jess', () => {
       const file = path.join(root, 'main.mjs');
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
-      expect(() => isRuntime(module) && module.vars({ brand: 'blue' })).toThrow('`brand` received `blue`, which is not a hex colour');
-      expect(() => isRuntime(module) && module.vars({ l: 'red #00f' })).toThrow('`l` received `red #00f`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.');
+      expect(() => isRuntime(module) && module.vars({ brand: 'blue' })).toThrow('`brand` received `blue`: not a hex colour');
+      expect(() => isRuntime(module) && module.vars({ l: 'red #00f' })).toThrow('`l` received `red #00f`: not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.');
       expect(isRuntime(module) && unkeyed(module.vars({ l: '#000 #00f' }))['--l-luma']).toBe('0%');
     });
   });
@@ -302,7 +302,7 @@ describe('vite-plugin-jess', () => {
       const module: unknown = await import(file);
       expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00 #00f' }))['--list-luma']).toBe('7.22%');
       expect(isRuntime(module) && unkeyed(module.vars({ list: '#f00, #00f' }))['--list-luma']).toBe('7.22%');
-      expect(() => isRuntime(module) && module.vars({ list: '#f00 blue' })).toThrow('`list` received `#f00 blue`, which is not a hex colour');
+      expect(() => isRuntime(module) && module.vars({ list: '#f00 blue' })).toThrow('`list` received `#f00 blue`: not a hex colour');
     });
   });
 
@@ -329,7 +329,7 @@ describe('vite-plugin-jess', () => {
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       for (const given of ['#00f red', '#00f, red', 'blue,#00f']) {
-        expect(() => isRuntime(module) && module.vars({ b: given })).toThrow(`\`b\` received \`${given}\`, which is not a hex colour`);
+        expect(() => isRuntime(module) && module.vars({ b: given })).toThrow(`\`b\` received \`${given}\`: not a hex colour`);
       }
       expect(isRuntime(module) && unkeyed(module.vars({ b: '#fff #000' }))['--b-luma']).toBe('0%');
     });

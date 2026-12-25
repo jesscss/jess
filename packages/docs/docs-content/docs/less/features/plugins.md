@@ -9,6 +9,8 @@ Released [v2.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
 > Import JavaScript plugins to add Less.js functions and features
 
+`@plugin` is deprecated. For a new function, use [`@use`](./use) and [the node API](./javascript-functions.mdx).
+
 :::warning 5.x+ status
 In the 5.x+ track, `@plugin` is **deprecated** and **experimentally supported**.
 

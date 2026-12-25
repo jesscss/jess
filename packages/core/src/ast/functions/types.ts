@@ -275,18 +275,6 @@ export interface FnOrigin {
   readonly module: string;
   readonly name: string;
 
-  /** How a page calls it, when it is not a defined function: a script's own (`@jesscss/plugin-js`). */
-  readonly caller?: ScriptCaller;
-}
-
-/** The exports of `module` that call a script's function in a page as the compile does. */
-export interface ScriptCaller {
-  readonly module: string;
-
-  /** Each `(fn, args, kinds)`: the call's value, and its CSS text. */
-  readonly value: string;
-  readonly text: string;
-
-  /** By kind of value, a value's type, `Group` for a space list or `Text` for any other, what makes an argument of it and reads it back. */
-  readonly kinds: Readonly<Record<string, string>>;
+  /** Whether it is a script's own function (`@jesscss/plugin-js`), not a defined one: a page calls it as the compile does (`script-values.ts`). */
+  readonly script?: true;
 }

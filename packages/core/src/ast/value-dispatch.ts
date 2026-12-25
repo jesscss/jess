@@ -191,7 +191,7 @@ function isDeferred(value: Value, type: readonly Kind[]): boolean {
     case 'Arithmetic':
       return type.includes('Dimension') && holdsDeferred(value);
     case 'Keyword':
-      return type.includes('Color') && isBrowserColor(value.text);
+      return type.includes('Color') && isBrowserColor(value.value);
     default:
       return false;
   }

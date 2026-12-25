@@ -1,12 +1,7 @@
-import { coerceNamedColorKeyword, HEX, isValueGroupArray, makeAny, makeColorRgb, makeDimension, makeList, makeQuoted, type Any, type Color, type Dimension, type List, type Quoted, type Value, type ValueGroup } from '@jesscss/core/value';
+import { coerceNamedColorKeyword, HEX, isValueGroupArray, any, color, dimension, list, quoted, type Any, type Color, type Dimension, type List, type Quoted, type Value, type ValueGroup } from '@jesscss/core/value';
 import * as tree from './value-nodes.js';
 
-/*
- * One value to a Less 4 tree node and back: the code a script's function is
- * called with in the compile (`values.ts`) and in a page (`page.ts`), so both
- * give it the same arguments and read its result the same way. Nothing here
- * may import the compiler.
- */
+/* One value to a Less 4 tree node and back, for a function a Less 4 plugin adds. */
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -71,28 +66,22 @@ export function checkedResult<T>(what: string, convert: () => T): T {
 type Node = Record<string, unknown>;
 type ToNode = (value: ValueGroup) => unknown;
 
-/**
- * One kind of value as a node, and how the nodes it makes, by their type, are
- * read back. A page's module names the kinds its functions are given, so it
- * bundles no others.
- */
+/** One kind of value as a node, and how the nodes it makes, by their type, are read back. */
 export interface NodeKind<V extends ValueGroup = Value> {
-  /** What an author calls one. */
-  readonly is: string;
   readonly node: (value: V, item: ToNode) => unknown;
   readonly value?: Readonly<Record<string, (node: Node, reading: Reading) => ValueGroup | undefined>>;
 }
 
 /** By a value's type; `Group` for a space list, and `Text` for any type not named. */
 export type NodeKinds = {
-  readonly Dimension?: NodeKind<Dimension>;
-  readonly Color?: NodeKind<Color>;
-  readonly Quoted?: NodeKind<Quoted>;
-  readonly Any?: NodeKind<Any>;
-  readonly Keyword?: NodeKind;
-  readonly List?: NodeKind<List>;
-  readonly Group?: NodeKind<readonly ValueGroup[]>;
-  readonly Text?: NodeKind;
+  readonly Dimension: NodeKind<Dimension>;
+  readonly Color: NodeKind<Color>;
+  readonly Quoted: NodeKind<Quoted>;
+  readonly Any: NodeKind<Any>;
+  readonly Keyword: NodeKind;
+  readonly List: NodeKind<List>;
+  readonly Group: NodeKind<readonly ValueGroup[]>;
+  readonly Text: NodeKind;
 };
 
 /** A dimension's unit: text, or a `tree.Unit`. */
@@ -100,10 +89,9 @@ const unitText = (unit: unknown): string =>
   typeof unit === 'string' ? unit : isRecord(unit) && Array.isArray(unit.numerator) ? unit.numerator.join('*') : '';
 
 const dimensionValue = ({ value, unit }: Node): ValueGroup | undefined =>
-  typeof value === 'number' ? makeDimension(finite(value), unitText(unit)) : undefined;
+  typeof value === 'number' ? dimension(finite(value), unitText(unit)) : undefined;
 
 export const dimensionKind: NodeKind<Dimension> = {
-  is: 'a number',
   node: ({ number, unit }) => new tree.Dimension(number, unit),
   value: { Dimension: dimensionValue }
 };
@@ -115,20 +103,19 @@ const colorValue = ({ rgb, alpha, originalForm }: Node): ValueGroup | undefined 
     return undefined;
   }
   const [r = 0, g = 0, b = 0] = rgb.map(channel => finite(Number(channel)));
-  return makeColorRgb([r, g, b], typeof alpha === 'number' ? finite(alpha) : 1, HEX, typeof originalForm === 'string' ? { src: originalForm } : undefined);
+  return color([r, g, b], typeof alpha === 'number' ? finite(alpha) : 1, HEX, typeof originalForm === 'string' ? { src: originalForm } : undefined);
 };
 
-export const colorKind: NodeKind<Color> = { is: 'a colour', node: colorNode, value: { Color: colorValue } };
+export const colorKind: NodeKind<Color> = { node: colorNode, value: { Color: colorValue } };
 
 /*
  * An empty quote character is less.js's raw-text spelling (bootstrap's
  * escape-svg returns `new tree.Quoted('', str)`); it must not be re-quoted.
  */
 const quotedValue = ({ value, quote, escaped }: Node): ValueGroup | undefined =>
-  typeof value !== 'string' || quote === '' ? undefined : escaped === true ? makeAny(value, quoteOf(quote)) : makeQuoted(value, quoteOf(quote), false);
+  typeof value !== 'string' || quote === '' ? undefined : escaped === true ? any(value, quoteOf(quote)) : quoted(value, quoteOf(quote), false);
 
 export const quotedKind: NodeKind<Quoted> = {
-  is: 'a string in quotes',
   node: ({ quote, value, escaped }) => new tree.Quoted(quoteOf(quote), value, escaped),
   value: { Quoted: quotedValue }
 };
@@ -137,14 +124,12 @@ const textNode = ({ bytes }: Value): unknown => new tree.Anonymous(bytes);
 
 /** An escaped string (`~"…"`, `e()`) is an escaped Quoted to a 4.x plugin. */
 export const anyKind: NodeKind<Any> = {
-  is: 'unquoted text',
   node: value => value.escapedQuote === '' ? textNode(value) : new tree.Quoted(quoteOf(value.escapedQuote), value.bytes, true),
   value: { Quoted: quotedValue }
 };
 
 /** A named colour (`white`) is a Color to a Less 4.x plugin (`{ rgb: [r, g, b] }`). */
 export const wordKind: NodeKind = {
-  is: 'a word',
   node: (value) => {
     const color = coerceNamedColorKeyword(value);
     return color.type === 'Color' ? colorNode(color) : new tree.Keyword(value.bytes);
@@ -155,42 +140,34 @@ export const wordKind: NodeKind = {
 const filled = <T extends tree.Value>(list: T, values: readonly ValueGroup[], item: ToNode): T => lazily(list, 'value', () => values.map(item));
 
 export const listKind: NodeKind<List> = {
-  is: 'a list',
   node: (value, item) => value.sep === ',' || value.sep === '/' ? filled(new tree.Value([], value.sep), value.value, item) : textNode(value),
-  value: { Value: ({ value, separator }, reading) => Array.isArray(value) ? makeList(itemsOf(value, reading), tree.listSeparator(separator)) : undefined }
+  value: { Value: ({ value, separator }, reading) => Array.isArray(value) ? list(itemsOf(value, reading), tree.listSeparator(separator)) : undefined }
 };
 
 export const groupKind: NodeKind<readonly ValueGroup[]> = {
-  is: 'a list with spaces',
   node: (value, item) => filled(new tree.Expression([]), value, item),
   value: { Expression: ({ value }, reading) => Array.isArray(value) ? itemsOf(value, reading) : undefined }
 };
 
-export const textKind: NodeKind = { is: 'other CSS', node: textNode };
+export const textKind: NodeKind = { node: textNode };
 
-/** `value` as the node a script's function, `name` in an error, reads. */
-export function nodeOf(value: ValueGroup, kinds: NodeKinds, item: ToNode, name?: string): unknown {
-  const taken = <T>(kind: T | undefined): T => kind ?? noKind(kinds, name);
+/** `value` as the node a plugin reads. */
+export function nodeOf(value: ValueGroup, kinds: NodeKinds, item: ToNode): unknown {
   if (isValueGroupArray(value)) {
-    return taken(kinds.Group).node(value, item);
+    return kinds.Group.node(value, item);
   }
   switch (value.type) {
-    case 'Dimension': return taken(kinds.Dimension).node(value, item);
-    case 'Color': return taken(kinds.Color).node(value, item);
-    case 'Quoted': return taken(kinds.Quoted).node(value, item);
-    case 'Any': return taken(kinds.Any).node(value, item);
+    case 'Dimension': return kinds.Dimension.node(value, item);
+    case 'Color': return kinds.Color.node(value, item);
+    case 'Quoted': return kinds.Quoted.node(value, item);
+    case 'Any': return kinds.Any.node(value, item);
     case 'Keyword':
     case 'Bool':
     case 'Arithmetic':
-    case 'FunctionCall': return taken(kinds.Keyword).node(value, item);
-    case 'List': return taken(kinds.List).node(value, item);
-    default: return taken(kinds.Text).node(value, item);
+    case 'FunctionCall': return kinds.Keyword.node(value, item);
+    case 'List': return kinds.List.node(value, item);
+    default: return kinds.Text.node(value, item);
   }
-}
-
-/** A page has only the kinds its stylesheet gives the function. */
-function noKind(kinds: NodeKinds, name = 'the function'): never {
-  throw new TypeError(`${name}() was compiled with ${Object.values<Pick<NodeKind, 'is'>>(kinds).map(({ is }) => is).join(' or ')} here, so give one.`);
 }
 
 /** How a result is read: `read` types its text, `refuse` answers what has no value, `standsFor` gives the value of an object that only stands for one. */
@@ -218,10 +195,10 @@ export function valueOfItem(value: unknown, reading: Reading): ValueGroup {
   if (Array.isArray(value)) {
     /* A script's own array is a comma list, as JavaScript writes one: a missing item is empty, and one item is itself. */
     const items = itemsOf(Array.from<unknown, unknown>(value, item => item ?? ''), reading);
-    return items.length > 1 ? makeList(items, ',') : items[0] ?? makeAny('');
+    return items.length > 1 ? list(items, ',') : items[0] ?? any('');
   }
   if (typeof value === 'number') {
-    return makeDimension(finite(value));
+    return dimension(finite(value));
   }
 
   /* A script's string never passed through a parser: it is typed by its text, its only fact. */

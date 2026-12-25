@@ -82,7 +82,7 @@ regex (constitution P0). The `ValueNode` union member `Word` is replaced by:
 
 | `type` | Fields (all `readonly`) | Carries | Inert emit | Forced (operated) → value-domain |
 |---|---|---|---|---|
-| `Keyword` | `src` | ident bytes (`solid`, `auto`, `red`) | `src` | `makeKeyword(src)`; named colors coerce only at a color point of use |
+| `Keyword` | `src` | ident bytes (`solid`, `auto`, `red`) | `src` | `keyword(src)`; named colors coerce only at a color point of use |
 | `Dimension` | `src`, `number`, `unit` | numeric literal (`10px`, `1.0px`, `50%`, `5`) | `src` | build value `Dimension` from `number`/`unit` (denoise exception §2.3) |
 | `Color` | `src` | hex color literal (`#fff`, `#c6538c`) | `src` | `parseHex(src)` |
 | `Quoted` | `src`, `value`, `quote`, `escaped` | string literal (`"x"`, `'y'`) | `src` | build value `Quoted` from the fields |
@@ -274,7 +274,7 @@ export const isTypedLiteral = (n: ValueNode): boolean => isLiteralNode(n) && n.t
 |---|---|---|
 | `node.ts:52`, `:94` NodeType union + `AST_NODE_TYPES` | `'Word'` | drop `'Word'`; add `'Keyword'`,`'Color'`,`'Quoted'`,`'Bool'`,`'Any'` (`'Dimension'` already present). Update collision doc-comment (§1.1). |
 | `nodes.ts:47-52` `Word` interface, `:579` `word()` | `Word`/`word` | delete; add the six literal interfaces + constructors (§1). `dim()` → `dimension()`. |
-| `serialize.ts:661-664` `evalTyped` `Word` arm | `forceLiteral(e, node.text, node.tag ?? tagForWord(node.text), node.lit)` | one arm per literal type: `Keyword`→`makeKeyword`; `Dimension`→build from `number`/`unit`; `Color`/`Quoted`/`Bool`→build from fields; `Any`→`forceLiteral(e, node.src, tagForWord(node.src))` (sniff). `forceLiteral`'s signature drops `tag`/`lit`. |
+| `serialize.ts:661-664` `evalTyped` `Word` arm | `forceLiteral(e, node.text, node.tag ?? tagForWord(node.text), node.lit)` | one arm per literal type: `Keyword`→`keyword`; `Dimension`→build from `number`/`unit`; `Color`/`Quoted`/`Bool`→build from fields; `Any`→`forceLiteral(e, node.src, tagForWord(node.src))` (sniff). `forceLiteral`'s signature drops `tag`/`lit`. |
 | `serialize.ts:693-694` `evalValue` `Word` inert arm | `return literal(node.text)` | one inert arm returning `literal(node.src)` for each literal type (or a shared `isLiteralNode` fast arm). Delete the separate `:695-696` `Dimension` arm (folded in). |
 | `serialize.ts:886`, `:2005` `base.type === 'Word'` (map/each base = a bare selector word) | `base.text` | `base.type === 'Any' \|\| base.type === 'Keyword'` → `base.src` (a namespace/selector base is opaque bytes or an ident). Verify with the ns-accessor / each fixtures. |
 | `serialize.ts:1749` leak snapshot `Word && tag !== undefined` | tagged-Word by-ref | `isTypedLiteral(v)` by-ref; else snapshot to `any(bytes)` (`:1754` `word(b)` → `any(b)`). |

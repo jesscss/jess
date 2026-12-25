@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ctx } from '../../__tests__/harness.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isValueGroupArray, makeList, makeQuoted, type FnCtx, type Value } from '@jesscss/core';
+import { isValueGroupArray, list, quoted, type FnCtx, type Value } from '@jesscss/core';
 import dataUri from '../data-uri.js';
 
 const DATA_DIR = path.resolve(__dirname, 'assets');
@@ -15,7 +15,7 @@ const contextForDataDir = (): FnCtx => ({
 });
 
 const callDataUri = async (...args: string[]): Promise<Value> => {
-  const result = await dataUri(args.map(value => makeQuoted(value, '\'', false)), contextForDataDir());
+  const result = await dataUri(args.map(value => quoted(value, '\'', false)), contextForDataDir());
   if (isValueGroupArray(result)) {
     throw new TypeError('Expected data-uri() to return one value.');
   }
@@ -50,7 +50,7 @@ describe('data-uri()', () => {
   });
 
   it('surfaces rejected file reads instead of treating them as missing files', async () => {
-    const result = dataUri([makeQuoted('asset.png', '\'', false)], {
+    const result = dataUri([quoted('asset.png', '\'', false)], {
       ...ctx,
       io: {
         readFile: () => Promise.reject(new Error('file loader timed out'))

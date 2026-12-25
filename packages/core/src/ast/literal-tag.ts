@@ -112,8 +112,8 @@ export const computedColor = (bytes: string, rgb: readonly [number, number, numb
  * untouched.
  */
 export function coerceNamedColorKeyword(value: Value): Value {
-  if (value.type === 'Keyword' && namedColor(value.text) !== undefined) {
-    return colorFromSrc(value.text);
+  if (value.type === 'Keyword' && namedColor(value.value) !== undefined) {
+    return colorFromSrc(value.value);
   }
   return value;
 }

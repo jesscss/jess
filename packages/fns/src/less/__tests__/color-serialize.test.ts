@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { call as evaluate, node } from '../../__tests__/harness.js';
-import { makeColorRgb, makeDimension, HEX } from '@jesscss/core';
+import { color, dimension, HEX } from '@jesscss/core';
 import type { Color, Dimension, Fn, ValueGroup } from '@jesscss/core';
 import { fade as fadeFn } from '../fade.js';
 import { fadeout as fadeoutFn } from '../fadeout.js';
@@ -18,9 +18,9 @@ import { hsl } from '../hsl.js';
 const call = (fn: Fn, ...args: ValueGroup[]): Color => node(evaluate(fn, ...args), 'Color');
 
 const hexColor = (rgb: [number, number, number], alpha: number, src: string): Color =>
-  makeColorRgb(rgb, alpha, HEX, { src });
+  color(rgb, alpha, HEX, { src });
 
-const pct = (n: number): Dimension => makeDimension(n, '%');
+const pct = (n: number): Dimension => dimension(n, '%');
 
 describe('color serialization: alpha op format', () => {
   it('opaque hex → translucent serializes as rgba(), not hex8', () => {
@@ -47,7 +47,7 @@ describe('color serialization: alpha op format', () => {
 
 describe('color serialization: hsl clamp', () => {
   const buildHsl = (h: number, s: number, l: number): Color =>
-    call(hsl, makeDimension(h), pct(s), pct(l));
+    call(hsl, dimension(h), pct(s), pct(l));
 
   it('out-of-range hsl clamps, and a grey, black or white prints as written', () => {
     expect(buildHsl(380, 150, 150).bytes).toBe('hsl(20, 100%, 100%)');
@@ -63,8 +63,8 @@ describe('color serialization: hsl clamp', () => {
   it('keeps an angle unit on the hue, and prints any other in degrees', () => {
     const hue = (h: Dimension): string => call(hsl, h, pct(50), pct(50)).bytes;
     expect(hue(pct(50))).toBe('hsl(180, 50%, 50%)');
-    expect(hue(makeDimension(50, 'px'))).toBe('hsl(50, 50%, 50%)');
-    expect(hue(makeDimension(0.5, 'turn'))).toBe('hsl(0.5turn, 50%, 50%)');
-    expect(hue(makeDimension(90, 'deg'))).toBe('hsl(90deg, 50%, 50%)');
+    expect(hue(dimension(50, 'px'))).toBe('hsl(50, 50%, 50%)');
+    expect(hue(dimension(0.5, 'turn'))).toBe('hsl(0.5turn, 50%, 50%)');
+    expect(hue(dimension(90, 'deg'))).toBe('hsl(90deg, 50%, 50%)');
   });
 });

@@ -39,25 +39,23 @@ export type {
 } from './ast/value-eval.js';
 
 export { DEFAULT_MODES, emitValue, isValueGroup, isValueGroupArray, sepGlue } from './ast/value-eval.js';
-export { moduleFunctionResult } from './ast/module-result.js';
+export { scriptArgument, scriptResult } from './ast/script-values.js';
 
 // --- value constructors + accessors ---
 export {
-  makeDimension,
-  makeColorRgb,
-  makeColorHsl,
-  makeQuoted,
-  makeKeyword,
-  makeAny,
-  makeBool,
-  makeNull,
+  makeDimension as dimension,
+  makeColorRgb as color,
+  makeColorHsl as hslColor,
+  makeQuoted as quoted,
+  makeKeyword as keyword,
+  makeAny as any,
+  makeBool as bool,
   NULL,
   NULL_LITERAL,
-  makeList,
-  makeBlock,
-  makeCollection,
+  makeList as list,
+  makeBlock as block,
+  makeCollection as collection,
   numOf,
-  textOf,
   colorHsl,
   colorHslClamped,
   colorLightness,

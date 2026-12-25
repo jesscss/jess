@@ -27,7 +27,7 @@
  */
 import { asNumber, channelForm, defineForm, knownUnit, type FormCall, type FormSlot } from '@jesscss/core/form';
 import type { Color, Dimension, Fn, FunctionCall, ValueGroup } from '@jesscss/core/value';
-import { colorHsl, colorRawRgb, isUnknownNumber, isValueGroupArray, makeDimension, TOLERANCE, checkAny, optional } from '@jesscss/core/value';
+import { colorHsl, colorRawRgb, isUnknownNumber, isValueGroupArray, dimension, TOLERANCE, checkAny, optional } from '@jesscss/core/value';
 import * as forms from '../../less/css-forms.generated.js';
 import { percentOf } from '../../shared/color/kernels.js';
 import { shareOf } from '../../less/color-form.js';
@@ -167,8 +167,8 @@ function channelAmount(name: Channel, d: Dimension): number {
 /** A `scale` of `factor` in a channel: which way it moves picks the formula. */
 function scaledSlot(keyword: string, factor: number, max: number): FormSlot {
   return factor > 0
-    ? channelForm(forms.channelUp, keyword, makeDimension(max), makeDimension(factor))
-    : factor < 0 ? channelForm(forms.channelDown, keyword, makeDimension(factor)) : keyword;
+    ? channelForm(forms.channelUp, keyword, dimension(max), dimension(factor))
+    : factor < 0 ? channelForm(forms.channelDown, keyword, dimension(factor)) : keyword;
 }
 
 /**
@@ -181,7 +181,7 @@ function unknownScale(name: string, keyword: string, max: number, amount: Functi
   if (unit !== undefined && unit !== '%') {
     throw new TypeError(`$${name}: Expected ${amount.bytes} to have unit "%".`);
   }
-  return channelForm(forms.channelScaled, keyword, makeDimension(max), shareOf(amount));
+  return channelForm(forms.channelScaled, keyword, dimension(max), shareOf(amount));
 }
 
 /** A number only the browser knows in a channel: on a 0–100 channel it is taken to hold a percentage (Q2). */
@@ -203,7 +203,7 @@ function unknownSlot(op: Op, name: Channel, amount: FunctionCall): FormSlot {
     return deferred ? channelForm(forms.channelSetDeferred, n) : n;
   }
   if (clamped) {
-    return channelForm(deferred ? forms.channelClampedDeferred : forms.channelClamped, keyword, n, makeDimension(max));
+    return channelForm(deferred ? forms.channelClampedDeferred : forms.channelClamped, keyword, n, dimension(max));
   }
   return channelForm(deferred ? forms.channelMovedDeferred : forms.channelMoved, keyword, n);
 }
@@ -220,11 +220,11 @@ function channelSlot(op: Op, name: Channel, amount: Dimension | FunctionCall): F
     }
     return scaledSlot(keyword, scaleFactor(name, amount), max);
   }
-  const n = makeDimension(channelAmount(name, amount));
+  const n = dimension(channelAmount(name, amount));
   if (op === 'change') {
     return n;
   }
-  return clamped ? channelForm(forms.channelClamped, keyword, n, makeDimension(max)) : channelForm(forms.channelMoved, keyword, n);
+  return clamped ? channelForm(forms.channelClamped, keyword, n, dimension(max)) : channelForm(forms.channelMoved, keyword, n);
 }
 
 /** What the alpha's slot holds. `adjust` adds the bare number (Dart Sass ignores its unit); `change` reads `%` as a fraction and checks the range. */
@@ -239,14 +239,14 @@ function alphaSlot(op: Op, amount: Dimension | FunctionCall): FormSlot {
     return scaledSlot('alpha', scaleFactor('alpha', amount), 1);
   }
   if (op === 'adjust') {
-    return channelForm(forms.channelMoved, 'alpha', makeDimension(amount.number));
+    return channelForm(forms.channelMoved, 'alpha', dimension(amount.number));
   }
   const percent = amount.unit === '%';
   const value = percent ? amount.number / 100 : amount.number;
   if (value < 0 || value > 1) {
     throw new RangeError(`$alpha: Expected ${amount.bytes} to be within 0${percent ? '%' : ''} and ${percent ? '100%' : '1'}.`);
   }
-  return makeDimension(value);
+  return dimension(value);
 }
 
 /**

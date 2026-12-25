@@ -6,11 +6,9 @@ import { mapMaybe } from '@jesscss/awaitable-pipe';
 import {
   callLessFunction,
   checkedResult,
-  fromExportResult,
   lessLogger,
   lessTreeApi,
   refuseLessPluginApi,
-  toNativeLessValue,
   toResultData,
   type LessCallFacts,
   type LessCallOutcome
@@ -324,14 +322,14 @@ export const invokeLessPluginFunction = async (modulePath: string, functionName:
   return { value: checkedResult(`Less @plugin function "${functionName}"`, () => toResultData(raw)), logs, important };
 };
 
-/** Calls a loaded module's function, as a page does (`@jesscss/plugin-less-compat/page`): a promise only when it returns one. */
+/** Calls a loaded module's function over the nodes it is given: a promise only when it returns one. */
 export const invokeExport = (modulePath, exportName, args) =>
   mapMaybe(moduleCache.get(modulePath)?.mod ?? importScript(modulePath), (mod) => {
     const target = mod?.[exportName];
     if (typeof target !== 'function') {
       throw new Error(`Export "${exportName}" is not callable.`);
     }
-    return mapMaybe(target(...args.map(arg => toNativeLessValue(arg))), raw => checkedResult(`"${exportName}"`, () => fromExportResult(raw)));
+    return target(...args);
   });
 
 export const computeResponse = async (req) => {

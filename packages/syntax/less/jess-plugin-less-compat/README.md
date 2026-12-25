@@ -60,12 +60,12 @@ to a typed function and register it through `functions`:
 
 ```ts
 import { Compiler } from 'jess';
-import { defineFunction, makeDimension } from '@jesscss/core';
+import { defineFunction, dimension } from '@jesscss/core';
 import lessCompatPlugin from '@jesscss/plugin-less-compat';
 
 const increment = defineFunction('increment', {
   params: [{ type: 'Dimension' }] as const,
-  body: value => makeDimension(value.number + 1, value.unit)
+  body: value => dimension(value.number + 1, value.unit)
 });
 
 const compiler = new Compiler({

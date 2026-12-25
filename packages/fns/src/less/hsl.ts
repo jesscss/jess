@@ -1,5 +1,5 @@
 import type { Color, ValueGroup, Fn } from '@jesscss/core/value';
-import { colorHsl, FunctionDeclined, makeColorHsl, makeDimension, HSL, define, checkAny, optional } from '@jesscss/core/value';
+import { colorHsl, FunctionDeclined, hslColor, dimension, HSL, define, checkAny, optional } from '@jesscss/core/value';
 import { clamp01, fitsAny, isColor, normalizeHue, percentOf } from './color-ctor-helper.js';
 import { ALPHA_ARG, channelSlot, declineSlots, HUE_UNITS, hueSlot, isDeferredSlot, percentSlot, spacedSlots } from './color-form.js';
 import { requireDimension } from '../shared/math/math-helper.js';
@@ -21,7 +21,7 @@ const hslSlot = (value: ValueGroup, index: number): ValueGroup =>
  * grey-canonical `hsl(0, 0%, 50.19607843%)`). A real Less operation
  * (`lighten(hsl(...))`, arithmetic) still rebuilds the color and recomputes.
  */
-export function makeHsl(items: readonly ValueGroup[], modernSyntax: boolean): Color {
+export function hslFrom(items: readonly ValueGroup[], modernSyntax: boolean): Color {
   const first = items[0];
   if (items.length >= 3 && !isColor(first)) {
     /* `hsl(var(--h), 50%, 50%)` is CSS as written. */
@@ -43,17 +43,17 @@ export function makeHsl(items: readonly ValueGroup[], modernSyntax: boolean): Co
      */
     const unit = requireDimension(items[0]).unit;
     const hueUnit = unit !== '' && HUE_UNITS.includes(unit.toLowerCase()) ? unit : undefined;
-    return makeColorHsl([h, s, l], a, HSL, modernSyntax, { ...(hueUnit ? { hueUnit } : {}), ...(alphaPct !== undefined ? { alphaPct } : {}) });
+    return hslColor([h, s, l], a, HSL, { modernSyntax, ...(hueUnit ? { hueUnit } : {}), ...(alphaPct !== undefined ? { alphaPct } : {}) });
   }
   if (isColor(first)) {
     const c = first;
     const a = items[1] !== undefined ? clamp01(percentOf(requireDimension(items[1]), 1)) : c.alpha;
-    return makeColorHsl(colorHsl(c), a, HSL, modernSyntax);
+    return hslColor(colorHsl(c), a, HSL, { modernSyntax });
   }
   const spaced = spacedSlots(items);
   if (spaced !== undefined) {
     /* The spaced syntax writes a percentage without its sign too, and the browser reads one outside 0–100 (css-color-4 §7). */
-    return makeHsl(spaced.map((slot, index) => {
+    return hslFrom(spaced.map((slot, index) => {
       const { number, unit } = requireDimension(slot);
       if (index !== 1 && index !== 2) {
         return slot;
@@ -61,7 +61,7 @@ export function makeHsl(items: readonly ValueGroup[], modernSyntax: boolean): Co
       if (number < 0 || number > 100) {
         throw new FunctionDeclined(items);
       }
-      return unit === '' ? makeDimension(number, '%') : slot;
+      return unit === '' ? dimension(number, '%') : slot;
     }), true);
   }
   throw new Error('Invalid arguments for hsl function');
@@ -81,5 +81,5 @@ export const HSL_PARAMS = [
 export const hsl: Fn = /* @__PURE__ */ define('hsl', {
   params: HSL_PARAMS,
   variadic: true,
-  body: (args, ctx) => makeHsl(args, ctx.modern === true)
+  body: (args, ctx) => hslFrom(args, ctx.modern === true)
 });

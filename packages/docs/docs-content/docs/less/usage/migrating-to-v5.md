@@ -534,6 +534,8 @@ through the explicit module binding:
 }
 ```
 
+See [Writing functions in JavaScript](../features/javascript-functions.mdx) for what a function receives and returns. It is not what a `@plugin` function gets: a size has `number` instead of `value`, and you make one with `dimension()`.
+
 ### Math mode changes
 
 - Legacy `strictMath` workflows should move to the `math` option. `strictMath` is still accepted: `true` means `math: 'parens'`, and setting it logs a deprecation warning.
