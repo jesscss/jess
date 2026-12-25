@@ -207,8 +207,10 @@ describe('Less math boundaries', () => {
     ]) {
       expect(await renderJess(src), src).toBe(await renderCss(src));
     }
+
+    /* A Less fallback is a call argument, whose group computes. */
     expect(await render('.x { w: calc(var(--a, (1px + 2px)) + (3px)); }'))
-      .toBe('.x { w: calc(var(--a, (1px + 2px)) + (3px)); }');
+      .toBe('.x { w: calc(var(--a, 3px) + (3px)); }');
   });
 
   /* A calc() group is valid CSS with one parse in all four grammars (SEMANTIC-INVARIANTS 4). */
@@ -451,9 +453,9 @@ describe('Less math boundaries', () => {
       .toBe('.x { w: calc(100% - 2px); v: calc(2px); }');
   });
 
-  it('keeps the parens of an authored group that a preserved call does not evaluate', async () => {
+  it('computes a call written in a colour call, and keeps the colour call', async () => {
     expect(await render('.x { w: hsl(210, percentage((20 / 20)), 50%); }'))
-      .toBe('.x { w: hsl(210, percentage((20 / 20)), 50%); }');
+      .toBe('.x { w: hsl(210, 100%, 50%); }');
   });
 
   /*
@@ -491,13 +493,13 @@ describe('Less math boundaries', () => {
   /*
    * Ledger P2: in a style() value only `@{…}` interpolates and a bare `@a` is
    * text. An ordinary declaration's var() is a CSS function, so its fallback
-   * reads `@a`; neither computes.
+   * is evaluated as an argument.
    */
-  it('leaves a <declaration-value> payload literal: style() and var() fallbacks', async () => {
+  it('leaves a style() value literal and evaluates a var() fallback', async () => {
     expect(await render('@a: 3; @container style(--x: @a * 2) { .y { k: 1; } } @container style(--x: @{a} * 2) { .y { k: 1; } }'))
       .toBe('@container style(--x: @a * 2) { .y { k: 1; } } @container style(--x: 3 * 2) { .y { k: 1; } }');
     expect(await render('@a: 3; .x { w: var(--y, @a * 2); v: var(--y, 4 / 2 + 5em); }'))
-      .toBe('.x { w: var(--y, 3 * 2); v: var(--y, 4 / 2 + 5em); }');
-    expect(await render('.x { w: var(--y, 1/2); }', { mathMode: 'always' })).toBe('.x { w: var(--y, 1/2); }');
+      .toBe('.x { w: var(--y, 6); v: var(--y, 4 / 2 + 5em); }');
+    expect(await render('.x { w: var(--y, 1/2); v: foo(1/2); }', { mathMode: 'always' })).toBe('.x { w: var(--y, 0.5); v: foo(0.5); }');
   });
 });

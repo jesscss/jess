@@ -41,7 +41,6 @@ import {
   queryListHasImportCondition,
   customPartsFromChildren,
   customValueFromParts,
-  trimCustomValueEnd,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
   foldMixinGuards,
@@ -56,6 +55,7 @@ import {
   hasRulesetTerminator,
   enclosedFrom,
   interpolationFactFromChildren,
+  identifierFrom,
   interpolationPartsFrom,
   isAny,
   isExtendTargetListFact,
@@ -248,7 +248,8 @@ type LessRules = {
   CustomValue: Combinator<ValueNode>;
   CustomPropertyValue: Combinator<Keyword>;
   CustomAtKeywordText: Combinator<string>;
-  VarFallback: Combinator<ValueNode>;
+  VarFallback: Combinator<ValueSlot>;
+  VarFallbackTerm: Combinator<ValueSlot>;
   VarFunction: Combinator<ValueNode>;
   CustomDeclaration: Combinator<Declaration>;
   Declaration: Combinator<Declaration>;
@@ -458,6 +459,9 @@ type SharedSyntax = {
   // Inherited from the CSS base: the rest of a P38 branch argument list after
   // its first condition.
   BranchRest: Combinator<ValueNode>;
+  // Inherited from the CSS base: a `{ … }` value group, and one item of a `var()` fallback, which may be empty.
+  CurlyValue: Combinator<ValueNode>;
+  VarFallbackItem: Combinator<ValueSlot>;
   // Inherited from the CSS base: the bodies of the media(), style() and
   // supports() if-tests, read with the query grammar.
   MediaTestBody: Combinator<unknown>;
@@ -656,11 +660,13 @@ const compoundSelectorTrivia = classifiedTrivia({
 const enclosedTrivia = classifiedTrivia({ lineComment });
 const customValueCommentTrivia = classifiedTrivia({ blockComment: customValueBlockCommentRun });
 // The trivia before a custom-property value — after a declaration's `:`, a
-// `var()` fallback's `,`, a style query's `:` — is only the whitespace
+// style query's `:` — is only the whitespace
 // css-syntax-3 §5.5.6 step 3 discards, as in the CSS base. The value is CSS
 // `<declaration-value>`, which has no `//` comment, so a `//` or a block comment
 // there starts the value (see CustomDeclaration).
 const customValueGapTrivia = classifiedTrivia({ whitespace: whitespaceRun });
+/* CSS's trivia, in a `var()` fallback: a `//` there is value text. */
+const varFallbackTrivia = classifiedTrivia({ whitespace: whitespaceRun, blockComment });
 // Outer selector comments are lexical trivia. Render-time body/source spans own
 // whether a trivia-only body remains output-bearing; selectors do not invent
 // comment simple selectors.
@@ -1135,7 +1141,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const customInnerParts = many(g.CustomInnerPart);
   const interpolatedPseudoTail = many(choice(g.VariableInterpolation, staticPseudoChunk));
   const staticPseudoChunks = many(staticPseudoChunk);
-  const urlVariable = choice(g.UrlInterpolation, g.VariableReference);
+  /* A variable read: `@a`, `@map[key]`, `@@name`. */
+  const variableRead = choice(g.IndirectVariableReference, g.VariableReferenceChain);
+  const urlVariable = choice(g.UrlInterpolation, variableRead);
   const VariableReference = node(
     'Reference',
     sequence(atSign, lessVariableName),
@@ -1371,7 +1379,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const PlainUrl = node(
     'Url',
     noTrivia(sequence(
-      urlFunctionOpen,
+      routed(urlFunctionOpen),
       plainUrlArgument
     )),
     (_children, fields, span) => withSourceSpan(url(plainUrlBodyFrom(fields) ?? any('')), span)
@@ -1382,28 +1390,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const UrlInterpolation = node(
     'UrlInterpolation',
     noTrivia(choice(
-      sequence(g.VariableReference, oneOrMore(choice(staticUrlText, g.Interpolation))),
+      sequence(variableRead, oneOrMore(choice(staticUrlText, g.Interpolation))),
       sequence(g.Interpolation, many(choice(staticUrlText, g.Interpolation)))
     )),
     children => interpolation(interpolationPartsFrom(children, true))
   );
   const VariableUrl = node(
     'Url',
-    sequence(urlFunctionOpen, urlVariable, closeParen),
+    sequence(routed(urlFunctionOpen), urlVariable, closeParen),
     (children, _fields, span) => withSourceSpan(url(requireValueNode(children[1])), span)
-  );
-  const RoutedVariableUrl = node(
-    'Url',
-    sequence(routedToken, urlVariable, closeParen),
-    (children, _fields, span) => withSourceSpan(url(requireValueNode(children[1])), span)
-  );
-  const RoutedPlainUrl = node(
-    'Url',
-    noTrivia(sequence(
-      routedToken,
-      plainUrlArgument
-    )),
-    (_children, fields, span) => withSourceSpan(url(plainUrlBodyFrom(fields) ?? any('')), span)
   );
   const UrlTarget = choice(g.VariableUrl, g.PlainUrl);
   const ImportOption = node(
@@ -2296,16 +2291,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(routedToken, optionalWhitespace, g.CalcSum, optionalWhitespace, closeParen)),
     children => funcCall(functionNameFromOpener(children[0]), [requireValueNode(children.find(isValueNode))])
   );
-  const Identifier = node(
-    'Identifier',
-    noTrivia(sequence(routedToken, interpolatedValueTails)),
-    (children) => {
-      if (children.some(isInterpolationFact)) {
-        return interpolation(interpolationPartsFrom(children, true));
-      }
-      return keyword(children.map(child => requireToken(child).value).join(''));
-    }
-  );
+  const interpolatedIdentifier = noTrivia(sequence(routedToken, interpolatedValueTails));
+  const Identifier = node('Identifier', interpolatedIdentifier, identifierFrom);
   // The value-position opener also admits a dashed ident (css-syntax-3 §4.3.9),
   // read as one token like any other: glued to `(` it is a css-mixins-1
   // `<dashed-function>` and takes the generic call tail, and bare it is the
@@ -2319,14 +2306,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // is css's rule of that name, which routes through `routed()` — the case
   // parseman does not see through a composed rule (jess#298, as for the if-test
   // shells below). It goes when jess#298 lands.
-  const RoutedCustomPropertyValue = node(
-    'CustomPropertyValue',
-    routedToken,
-    children => tokenKeyword(children)
-  );
+  const RoutedCustomPropertyValue = node('CustomPropertyValue', interpolatedIdentifier, identifierFrom);
   const IdentifierOrFunction = dispatch(
     g.identOrFunction,
-    caseOf('url(', choice(RoutedVariableUrl, RoutedPlainUrl)),
+    caseOf('url(', UrlTarget),
     caseOf('calc(', g.CalcFunction),
     caseOf('var(', g.VarFunction),
     caseOf('media(', g.MediaTest),
@@ -2728,14 +2711,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => tokenAny(children)
   );
   /**
-   * What ends a value run at the gap before its next piece: an `@{…}`, which is
-   * no value, or the run's stop (`LessParseState.valueStop`) — a comparison
+   * What ends a value run at the gap before its next piece: an `@{…}`, which
+   * is no value but in a `var()` fallback, or the run's stop
+   * (`LessParseState.valueStop`) — a comparison
    * operator, and in a function argument `and` or `or` too. The arms dispatch
    * on the next character, so a run with no stop pays a gate only where an
    * operator, `and` or `or` could start.
    */
   const valueRunEndAhead = choice(
-    literal('@{'),
+    {
+      gate: state => contextOf(state) !== 'var-fallback',
+      combinator: literal('@{')
+    },
     {
       gate: state => valueStopOf(state) !== undefined,
       combinator: sequence(not(syntaxTypeOpen), functionConditionOperator)
@@ -2993,28 +2980,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     customPartsFromChildren
   );
-  /* A typed at-keyword (`@media`) in a `var()` fallback: text, never a variable. */
+  /* A typed at-keyword (`@media`) where a variable may stand: text, never a variable. */
   const CustomAtKeywordText = node(
     'CustomAtKeywordText',
     g.CustomValueAtKeyword,
     children => requireToken(children[0]).value
   );
 
-  /*
-   * A bare `@name` in the custom-value token stream. In a custom-property value
-   * it is text, written as authored (ledger P2). In an ordinary declaration's
-   * `var()` fallback — the one context that reads the same parts under
-   * `var-fallback` context (`VarFallback`) — a Less variable is read there as in
-   * any argument, its lookups and calls with it, and a typed at-keyword (`@media`) stays text (ledger P2,
-   * owner 2026-10-09: "it's a CSS function"). One family, one gated arm.
-   */
-  const customAtName: Combinator<CustomValuePart> = choice(
-    {
-      gate: state => contextOf(state) === 'var-fallback',
-      combinator: choice(g.CustomAtKeywordText, g.VariableReferenceChain)
-    },
-    g.CustomValueAtName
-  );
   const CustomInnerPart: Combinator<CustomValuePart> = choice(
     g.Interpolation,
     BacktickJavaScript,
@@ -3022,7 +2994,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.CustomValueSingleQuoted,
     g.CustomValueDoubleQuoted,
     g.CustomGroup,
-    customAtName
+    g.CustomValueAtName
   );
   const CustomPart: Combinator<CustomValuePart> = choice(
     g.Interpolation,
@@ -3031,7 +3003,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.CustomValueSingleQuoted,
     g.CustomValueDoubleQuoted,
     g.CustomGroup,
-    customAtName
+    g.CustomValueAtName
   );
   const CustomValue = node(
     'CustomValue',
@@ -3041,31 +3013,39 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       span
     )
   );
-  // A CSS custom-property token is an ordinary component value in Less
-  // functions such as `var(--accent)`. It is not a Less declaration name here.
-  // It reduces to the same Keyword the css/scss/jess grammars produce, and the
-  // same one the at-rule prelude custom-property branch produces for the
-  // identical token in an at-rule header.
-  /*
-   * Overrides the CSS base's `var()` fallback slot, and only that slot. The
-   * fallback is the custom-property token stream (`CustomPart`), read under
-   * the `var-fallback` context, where a Less variable is read as in any
-   * argument (`customAtName`); its end is trimmed at the `)`.
-   *
-   * BLOCKED from overriding only the slot: the inherited css `VarCall` gives the
-   * call no source span and this one does, so `VarFunction` is restated here
-   * with the css shape — opener, custom property, optional `, <fallback>` — and
-   * Less trivia.
-   * The gap after the comma is the custom-property value's own gap, so a `//`
-   * that opens the fallback is value text (see CustomDeclaration).
+  /** A typed at-keyword (`@media`) in a fallback: text, never a variable. */
+  const fallbackAtKeyword = node(
+    'PunctuationValue',
+    g.CustomValueAtKeyword,
+    children => tokenAny(children)
+  );
+  /** What a fallback holds that no Less value starts with (`/img`, `a!b`): the delim it is in a CSS value. */
+  const fallbackDelim = node(
+    'PunctuationValue',
+    regex(/\/(?!\*)|[!#$&*+.:<>@]/),
+    children => tokenAny(children)
+  );
+  /**
+   * One item of a `var()` fallback, css's slot: the value pieces of an ordinary
+   * argument, so its math, calls and escapes compute, css's `{ … }` group, and
+   * the delims css takes in a fallback. Pieces written with no gap are written with none.
+   */
+  const VarFallbackTerm = node(
+    'VarFallbackTerm',
+    oneOrMore(choice(fallbackAtKeyword, g.CurlyValue, g.valuePiece, fallbackDelim)),
+    (children, _fields, _span, _rawChildren, triviaLog, state) => valuePieceReducerWithTrivia(children, triviaLog, state, 'delim')
+  );
+  /**
+   * css's `var()` fallback, its comma list keeping its layout. `VarFunction`
+   * reads it under CSS trivia, so a `//` in it is value text, as in a custom
+   * property (ledger F13); it restates css's `VarCall`, which gives the call no
+   * source span.
    */
   const VarFallback = node(
     'VarFallback',
-    parser({ trivia: customValueCommentTrivia }, withCtx((state: LessParseState | undefined) => ({ ...state, context: 'var-fallback' as const }), many(g.CustomPart))),
-    (children, _fields, span, _rawChildren, triviaLog) => trimCustomValueEnd(withSourceSpan(
-      customValueFromParts(customPartsFromChildren(children), triviaLog),
-      span
-    ))
+    oneOrMoreSep(g.VarFallbackItem, commaSeparator),
+    (children, fields, _span, _rawChildren, triviaLog, state) =>
+      commaListWithComments(children, fields, triviaLog, state, isLessValueSlotValue)
   );
   /**
    * The `var()` name: css's `<custom-property-name>`, or a Less form that
@@ -3081,8 +3061,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     IdentifierOrFunction,
     g.EscapedQuoted,
     g.Quoted,
-    g.IndirectVariableReference,
-    g.VariableReferenceChain
+    variableRead
   );
   const VarFunction = node(
     'VarCall',
@@ -3091,11 +3070,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optionalWhitespace,
       varName,
       optionalWhitespace,
-      optional(parser({ trivia: customValueGapTrivia }, sequence(comma, g.VarFallback))),
-      closeParen
+      choice(closeParen, parser({ trivia: varFallbackTrivia }, sequence(
+        comma,
+        withCtx((state: LessParseState | undefined) => ({ ...state, context: 'var-fallback' as const }), g.VarFallback),
+        closeParen
+      )))
     ),
-    (children, _fields, span) => withSourceSpan(funcCall(functionNameFromOpener(children[0]), children.filter(isValueNode)), span)
+    (children, _fields, span) => withSourceSpan(funcCall(functionNameFromOpener(children[0]), children.filter(isLessValueSlotValue)), span)
   );
+  // A CSS custom-property token is an ordinary component value in Less
+  // functions such as `var(--accent)`. It is not a Less declaration name here.
+  // It reduces to the same Keyword the css/scss/jess grammars produce, and the
+  // same one the at-rule prelude custom-property branch produces for the
+  // identical token in an at-rule header.
   const CustomPropertyValue = node(
     'CustomPropertyValue',
     g.CustomPropertyToken,
@@ -4580,7 +4567,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       gate: state => contextOf(state) === 'at-rule-value',
       combinator: sequence(
         peek(regex(/(?<![-\w\u0080-\uffff\\@])@/)),
-        choice(g.IndirectVariableReference, g.VariableReferenceChain)
+        variableRead
       )
     }
   );
@@ -6110,6 +6097,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     CustomValue,
     CustomAtKeywordText,
     VarFallback,
+    VarFallbackTerm,
     VarFunction,
     CustomPropertyValue,
     CustomDeclaration,

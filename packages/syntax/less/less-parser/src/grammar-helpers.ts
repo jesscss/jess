@@ -114,7 +114,7 @@ type RulesetTailFact = {
 };
 /** What a class/id statement's prefix continues into. */
 type ClassIdTailFact = MixinDefinitionFact | MixinCallFact | BareMixinCallFact | RulesetTailFact;
-type CustomValuePart = string | InterpolationFact | ValueNode | readonly CustomValuePart[];
+type CustomValuePart = string | InterpolationFact | readonly CustomValuePart[];
 type EnclosedNameFact = { readonly name: string };
 type FunctionConditionFact = {
   readonly guard: MixinGuard;
@@ -631,6 +631,13 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   return parts;
 }
 
+/** An identifier, or the one interpolation its glued `@{…}` makes of it. */
+function identifierFrom(children: readonly unknown[]): Keyword | Interpolation {
+  return children.some(isInterpolationFact)
+    ? interpolation(interpolationPartsFrom(children, true))
+    : keyword(children.map(child => requireToken(child).value).join(''));
+}
+
 /** Reduce grammar-produced `separator` field captures into their terminal text. */
 function separatorsFromFields(fields: FieldMap | undefined): string[] {
   return fields?.separator === undefined
@@ -735,7 +742,8 @@ function isAdjacentComponentBoundary(child: unknown): boolean {
 function valuePieceReducerWithTrivia(
   children: readonly unknown[],
   triviaLog: readonly number[],
-  state: unknown
+  state: unknown,
+  piece: ValuePieceKind = 'piece'
 ): ValueSlot {
   const values = children
     .filter(isValuePiece)
@@ -743,13 +751,13 @@ function valuePieceReducerWithTrivia(
   if (values.length === 1) {
     return values[0]!;
   }
-  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, valuePieceKind));
+  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, child => valuePieceKind(child, piece)));
 }
 
-/* What a value run's child is to its layout. */
-function valuePieceKind(child: unknown): ValuePieceKind {
+/* What a value run's child is to its layout; a `piece` read as a `delim` is written glued where it is. */
+function valuePieceKind(child: unknown, piece: ValuePieceKind): ValuePieceKind {
   if (isValuePiece(child)) {
-    return isDelimPiece(child) ? 'delim' : 'piece';
+    return isDelimPiece(child) ? 'delim' : piece;
   }
   return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
 }
@@ -877,16 +885,12 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
     } else if (isInterpolationFact(part)) {
       hasInterpolation = true;
       interpolationParts.push({ ref: part.ref, unquote: true });
-    } else if (isValueNode(part)) {
-      hasInterpolation = true;
-      interpolationParts.push({ ref: part, unquote: false });
     } else {
       lost('Less custom value retained an untyped grammar part.');
     }
   };
   /*
-   * Every gap before a value takes the whitespace that opens it (the declaration
-   * gap after `:`, a `var()` fallback's comma), so only a value that opens with a
+   * The declaration gap after `:` takes the whitespace that opens a value, so only a value that opens with a
    * block comment (`--x: /* c *&#47; red`) has a first part that opens with edge
    * whitespace. The comment is trivia, replayed from the value's span; the
    * comment-free value drops that edge whitespace (css-syntax-3 §5.5.6). Any
@@ -916,42 +920,10 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
   return any(interpolationParts.map(part => 'lit' in part ? part.lit : '').join(''));
 }
 
-/**
- * A `var()` fallback's trailing whitespace belongs to the call's `)` boundary,
- * not to the fallback (css-variables-1 §3 trims a `<declaration-value>`'s edge
- * whitespace). Comments are kept.
- *
- * ponytail: `trimEnd()` also drops a trailing non-CSS space (U+00A0, U+FEFF)
- * before `)`; exact css-syntax-3 §4.2 whitespace needs the grammar to stop the
- * fallback before its edge whitespace, as `CustomValue` does at its leading edge.
- */
-function trimCustomValueEnd(value: ValueNode): ValueNode {
-  if (value.type === 'Any') {
-    const trimmed = value.src.trimEnd();
-    return trimmed === value.src ? value : any(trimmed);
-  }
-  if (value.type === 'Interpolation') {
-    const last = value.parts.at(-1);
-    if (last !== undefined && 'lit' in last) {
-      const trimmed = last.lit.trimEnd();
-      if (trimmed !== last.lit) {
-        const parts = value.parts.slice(0, -1);
-        if (trimmed !== '') {
-          parts.push({ lit: trimmed });
-        }
-        return interpolation(parts);
-      }
-    }
-  }
-  return value;
-}
-
 function customPartsFromChildren(children: readonly unknown[]): CustomValuePart[] {
   const parts: CustomValuePart[] = [];
   for (const child of children) {
     if (isInterpolationFact(child)) {
-      parts.push(child);
-    } else if (isValueNode(child)) {
       parts.push(child);
     } else if (Array.isArray(child)) {
       parts.push(customPartsFromChildren(child));
@@ -2610,7 +2582,6 @@ export {
   queryListHasImportCondition,
   customPartsFromChildren,
   customValueFromParts,
-  trimCustomValueEnd,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
   foldMixinGuards,
@@ -2635,6 +2606,7 @@ export {
   hasField,
   hasRulesetTerminator,
   interpolationFactFromChildren,
+  identifierFrom,
   interpolationPartsFrom,
   isAny,
   isBodyExtendFact,
