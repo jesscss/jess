@@ -215,9 +215,9 @@ export function dependentRead(e: ExposedLane<unknown>, value: ValueGroup | undef
 }
 
 /** `value`, whose items are read one by one or which is not written as a value: an error when it is itself a read of an exposed variable, or made from one. */
-export function structural<V extends ValueGroup>(e: ExposedLane<unknown>, value: V): V {
+export function structural<V extends ValueGroup>(e: ExposedLane<unknown>, value: V, where = OUTSIDE_VALUE): V {
   if (e.s.exports.made.has(value)) {
-    refuse(e, value, OUTSIDE_VALUE);
+    refuse(e, value, where);
   }
   return value;
 }

@@ -1,5 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -147,13 +148,23 @@ describe('an if() whose condition reads an exposed variable', () => {
 });
 
 describe('an error of an exposed variable', () => {
+  const outside = 'outside a CSS value';
   it.each([
-    ['the name in `@@x`', '.a {\n  v: @@theme; }', 'outside a CSS value', 5, 6],
-    ['a string a selector reads', '@s: "x @{theme}";\n.a-@{s} { a: b; }', 'outside a CSS value', 4, 8],
-    ['the file data-uri() reads', '.a { v: @less.data-uri("./@{theme}.test.ts"); }', 'as the name of a file to read, which a page cannot do', 4, 27]
-  ])('points at the read in %s', async (_where, body, reason, line, column) => {
-    const { errors } = await compile(exposing({ theme: 'less-expose-if' }, body), 'less', path.join(path.dirname(fileURLToPath(import.meta.url)), 'theme.less'));
-    expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason), line, column }]);
+    ['the name in `@@x`', 'dark', '.a {\n  v: @@x; }', outside, 5, 6],
+    ['a string a selector reads', 'dark', '@s: "x @{x}";\n.a-@{s} { a: b; }', outside, 4, 8],
+    ['a map a member is read from', '{ a: 1 }', '.a { v: @x[a]; }', outside, 4, 9],
+    ['the file an @import names', 'less-expose', '@import "@{x}.less";', outside, 4, 10],
+    ['the file data-uri() reads', '"less-expose-if"', '.a { v: @less.data-uri("./@{x}.test.ts"); }', 'as the name of a file to read, which a page cannot do', 4, 27]
+  ])('points at the read in %s', async (_where, x, body, reason, line, column) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'less-expose-'));
+    fs.writeFileSync(path.join(directory, 'less-expose.less'), '.b { c: d; }');
+    fs.writeFileSync(path.join(directory, 'less-expose-if.test.ts'), '');
+    try {
+      const { errors } = await compile(exposing({ x }, body), 'less', path.join(directory, 'theme.less'));
+      expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason), line, column }]);
+    } finally {
+      fs.rmSync(directory, { recursive: true });
+    }
   });
 });
 

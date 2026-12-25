@@ -3548,10 +3548,10 @@ function lookupVarIn(frame: Frame | null, name: string, e?: Lane): BindingHit | 
  * its own node and then found nothing behind it.
  *
  * [A4] What the reader takes is the binding, so an exposed variable is an error
- * ({@link structuralHit}); `reader` is the node that reads it, for its location. */
-function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scoped', e: Lane, reader?: object): BindingHit | undefined {
+ * ({@link structuralHit}), which says `where`; `reader` is the node that reads it, for its location. */
+function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scoped', e: Lane, reader?: object, where?: string): BindingHit | undefined {
   const hit = varHit(frame, name, lookup, e);
-  return hit === undefined ? undefined : structuralHit(hit, `${lookup === 'live' ? '$' : '@'}${name}`, e, reader);
+  return hit === undefined ? undefined : structuralHit(hit, `${lookup === 'live' ? '$' : '@'}${name}`, e, reader, where);
 }
 
 /** {@link resolveVarRef} for a reader that evaluates the value as a read of the variable (`read`), or evaluates nothing. */
@@ -4776,7 +4776,7 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
 }
 
 /** Where a legacy plugin's function reads a value: the page cannot run it. */
-const UNRUNNABLE = 'as the input of a function the runtime cannot run';
+const UNRUNNABLE = 'as the input of a `@plugin` function, which a page cannot run';
 
 /**
  * TYPED fold: materialize a value node to a typed value node/group for an OPERATED
@@ -6974,7 +6974,7 @@ function resolveDeclarationMember(
   name: string,
   e: Lane
 ): DeclEntry | undefined {
-  const variable = resolveVarRef(frame, name, 'scoped', e);
+  const variable = resolveVarRef(frame, name, 'scoped', e, node);
 
   /*
    * A module namespace (`@use … as color`, `@-compose … as color`) is bound
@@ -7479,8 +7479,8 @@ function resolveReferenceResult(
   ) {
     const namespaceStep = node.steps[0]!;
     if (namespaceStep.type === 'LookupStep' && typeof namespaceStep.name === 'string') {
-      const binding = resolveVarRef(frame, namespaceStep.name, 'live', e)
-        ?? resolveVarRef(frame, namespaceStep.name, 'scoped', e);
+      const binding = resolveVarRef(frame, namespaceStep.name, 'live', e, node)
+        ?? resolveVarRef(frame, namespaceStep.name, 'scoped', e, node);
       if (
         binding !== undefined
         && !isValueSlotArray(binding.value)
@@ -7495,7 +7495,7 @@ function resolveReferenceResult(
     if (typeof value.name !== 'string') {
       return null;
     }
-    const resolved = resolveVarRef(valueFrame, value.name, value.scope, e);
+    const resolved = resolveVarRef(valueFrame, value.name, value.scope, e, node);
     if (!resolved) {
       return null;
     }
@@ -7834,7 +7834,7 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): Re
     /* The alias is read where the binding that holds it was made. */
     const next = inBindingOrder(e.s, from.at, () => alias.type === 'Reference'
       ? referenceBinding(alias, frame, e)
-      : resolveVarRef(frame, literalName(alias), alias.scope, e));
+      : resolveVarRef(frame, literalName(alias), alias.scope, e, alias));
     if (!next) {
       return from;
     }
@@ -7867,7 +7867,7 @@ function moduleReferenceCall(
   if (node.base.kind === 'var' && typeof node.base.name === 'string') {
     name = node.base.name;
     stepIndex = 0;
-    resolved = resolveVarRef(frame, node.base.name, node.base.scope, e);
+    resolved = resolveVarRef(frame, node.base.name, node.base.scope, e, node);
   } else if (node.base.kind === 'entry' && node.steps.length > 0) {
     const namespaceStep = node.steps[0]!;
     if (namespaceStep.type !== 'LookupStep' || typeof namespaceStep.name !== 'string') {
@@ -7875,8 +7875,8 @@ function moduleReferenceCall(
     }
     name = namespaceStep.name;
     stepIndex = 1;
-    resolved = resolveVarRef(frame, name, 'live', e)
-      ?? resolveVarRef(frame, name, 'scoped', e);
+    resolved = resolveVarRef(frame, name, 'live', e, node)
+      ?? resolveVarRef(frame, name, 'scoped', e, node);
   } else {
     return undefined;
   }
@@ -7953,7 +7953,7 @@ function unresolvedReference(node: Reference, frame: Frame | null, e: Lane): Eva
     const lookup = !isValueSlotArray(base) && base.type === 'Lookup' && typeof base.name === 'string'
       && (base.kind === 'var' || base.kind === 'prop');
     chainNotFound(sourceStartOf(node) === NO_SPAN && !isValueSlotArray(base) ? base : node, node,
-      lookup && (base.kind === 'var' ? resolveVarRef(frame, base.name, base.scope, e) : resolvePropRef(frame, base.name, e)) === undefined
+      lookup && (base.kind === 'var' ? resolveVarRef(frame, base.name, base.scope, e, node) : resolvePropRef(frame, base.name, e)) === undefined
         ? base.name
         : undefined,
       key => key.type === 'Lookup' && key.kind === 'var' && typeof key.name === 'string' && resolveVarRef(frame, key.name, key.scope, e) !== undefined
@@ -8983,7 +8983,7 @@ function pluginRawArgument(slot: ValueSlot, frame: Frame | null, e: Lane): Maybe
   let binding: Binding = slot;
   let bindingFrame = frame;
   if (!isValueSlotArray(slot) && slot.type === 'Lookup' && slot.kind === 'var') {
-    const hit = resolveVarRef(frame, literalName(slot), slot.scope, e);
+    const hit = resolveVarRef(frame, literalName(slot), slot.scope, e, slot, UNRUNNABLE);
     if (hit) {
       if (hit.evaluated !== null) {
         return hit.evaluated;
@@ -9047,14 +9047,14 @@ function pluginDetachedProjection(
  * SYNCHRONOUS by contract: the plugin bridge reads scope inside a synchronous
  * function body, so a binding that would need to await cannot be served.
  */
-function pluginVariableHit(name: string, frame: Frame | null, e: Lane): PluginVariableHit | null {
+function pluginVariableHit(name: string, frame: Frame | null, e: Lane, call: FunctionCall): PluginVariableHit | null {
   /*
    * A Less plugin names a variable WITH its sigil (`'@grid-breakpoints'`);
    * bindings are keyed without it.
    */
   const bare = name.startsWith('@') || name.startsWith('$') ? name.slice(1) : name;
-  const hit = resolveVarRef(frame, bare, 'scoped', e)
-    ?? resolveVarRef(frame, bare, 'live', e);
+  const hit = resolveVarRef(frame, bare, 'scoped', e, call, UNRUNNABLE)
+    ?? resolveVarRef(frame, bare, 'live', e, call, UNRUNNABLE);
   if (!hit) {
     return null;
   }
@@ -9096,7 +9096,7 @@ function pluginFnContext(
     modes: e.modes,
     stringify: value => !isValueGroupArray(value) && value.type === 'Quoted' ? value.value : emitValue(value),
     ...(e.s.io === undefined ? {} : { io: e.s.io }),
-    lookupVariable: name => withSourceOwner(e, sourceOwner, () => pluginVariableHit(name, frame, e)),
+    lookupVariable: name => withSourceOwner(e, sourceOwner, () => pluginVariableHit(name, frame, e, node)),
     callFunction: (name, args) => withSourceOwner(e, sourceOwner, () => {
       if (!e.ev) {
         return undefined;
@@ -9162,7 +9162,7 @@ function evalLambdaCall(
   e: Lane,
   demanded: boolean
 ): MaybePromise<EvalValue> | undefined {
-  const hit = resolveVarRef(frame, node.name, 'live', e);
+  const hit = resolveVarRef(frame, node.name, 'live', e, node);
   if (!hit || isValueSlotArray(hit.value) || hit.value.type !== 'AnonymousMixin') {
     return undefined;
   }
@@ -21058,6 +21058,10 @@ function expandStyleImport(
           return loaded;
         })()
       : null;
+    if (plannedImport !== null && e.s.exports.runtime !== undefined) {
+      /* [A4] The planner read the path before the exposed variables were known: a path that reads one is an error here. */
+      importSpecifier(node, frame, e);
+    }
     const request = plannedImport?.request ?? {
       node,
       specifier: importSpecifier(node, frame, e),

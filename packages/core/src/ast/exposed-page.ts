@@ -236,7 +236,7 @@ function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made
     refuse(e, v, origin?.caller === undefined ? 'as the name of a file to read, which a page cannot do' : 'as the input of an async function, which a page cannot wait for');
   }
   if (origin === undefined) {
-    refuse(e, v, 'as the input of a function the runtime cannot run');
+    refuse(e, v, 'as the input of a function a page cannot run');
   }
   const { caller } = origin;
   const rest = fn.params.find(param => param.rest === true);

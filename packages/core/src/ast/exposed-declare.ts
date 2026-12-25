@@ -347,14 +347,14 @@ export function exposedName<F>(x: ExposedDeclarations<F>, hit: { readonly value:
 }
 
 /** `hit`, whose reader takes what `name` is bound to, which no `var()` can stand for: an error when that depends on an exposed variable. */
-export function structuralHit<F, H extends { readonly value: CallValue; readonly frame: F | null; readonly evaluated: ValueGroup | null }>(hit: H, name: string, e: ExposedLane<F> & { readonly s: { readonly snapshotValues: WeakMap<CallValue, ValueGroup> | undefined } }, reader?: object): H {
+export function structuralHit<F, H extends { readonly value: CallValue; readonly frame: F | null; readonly evaluated: ValueGroup | null }>(hit: H, name: string, e: ExposedLane<F> & { readonly s: { readonly snapshotValues: WeakMap<CallValue, ValueGroup> | undefined } }, reader?: object, where?: string): H {
   if (e.s.exports.runtime !== undefined) {
     if (exposedName(e.s.exports, hit) !== undefined) {
-      rejectRead(e, reader, name);
+      rejectRead(e, reader, name, where);
     }
     const bound = hit.evaluated ?? e.s.snapshotValues?.get(hit.value);
     if (bound !== undefined) {
-      structural(e, bound);
+      structural(e, bound, where);
     }
   }
   return hit;
