@@ -804,8 +804,12 @@ function requireSelectorBranch(value: unknown): SelectorBranch {
 }
 
 /**
- * One branch from `children[from]`: terms, the combinator between two (descendant
- * when unwritten) and inline-extend tails. A lone term is the branch itself.
+ * A complex selector's children from `children[from]`, as one branch: compound
+ * terms, the combinator written between two of them (descendant when none is),
+ * and the `{ combinator, term }` tails of an inline-extend subject. The
+ * combinator token is folded inline as the CSS base does, with no `ComplexTail`
+ * wrapper node. A lone term is the branch itself, so a one-compound selector
+ * builds nothing more.
  */
 function selectorBranchFrom(children: readonly unknown[], from: number): SelectorBranch {
   const head = requireSelectorTerm(children[from]);
@@ -1303,7 +1307,10 @@ const STRUCTURED_PSEUDOS = new Set(['is', 'where', 'not', 'has', 'matches']);
 const simpleFrom = (child: unknown): SimpleToken =>
   isSimpleToken(child) ? child : simpleSelector(requireToken(child).value);
 
-/** Every compound selector's reducer: a lone simple is the term itself. */
+/**
+ * Every compound selector's reducer: its simples (each typed, or a token that
+ * spells one). A lone simple is the term itself; two or more are one compound.
+ */
 function compoundFromChildren(children: readonly unknown[]): SelectorTerm {
   const first = simpleFrom(children[0]);
   const second = children[1];
@@ -1369,9 +1376,12 @@ const NO_EXTENSIONS: readonly ExtendInstruction[] = [];
 const NO_EXTEND_TARGETS: readonly ExtendTargetFact[] = [];
 
 /**
- * A `{ … }` body from `children[from]`, in one pass: statements go on `rules`;
- * body `&:extend()`s are returned. Other children are skipped, but under `strict`
- * (detached-ruleset and `each()` bodies) any but `;`/`}` is a wiring defect —
+ * A `{ … }` body, in one pass from `children[from]`: its statements are pushed on
+ * to `rules`, and its body-form `&:extend()`s are returned (the shared empty list
+ * when it has none).
+ *
+ * Any other child is skipped, except under `strict` (detached-ruleset and
+ * `each()` bodies), where a child that is not `;` or `}` is a wiring defect —
  * every body item reduces to a statement, an extend or its punctuation — and
  * throws: an invariant assertion, not an author-facing error.
  */
