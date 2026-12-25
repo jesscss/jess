@@ -2627,8 +2627,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapedQuoted,
     g.Quoted,
     BacktickJavaScript,
-    choice({ gate: insideFallback, combinator: choice(fallbackText, label('"["', g.VarFallbackBracket)) }),
-    variableRead,
+    choice({ gate: insideFallback, combinator: fallbackText }, g.IndirectVariableReference, g.VariableReferenceChain),
     g.PropertyReference,
     g.Dimension,
     g.FormatFunction,
@@ -2637,7 +2636,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapedParen,
     g.QueryColonFeature,
     g.Paren,
-    g.SquareValue,
+    choice({ gate: insideFallback, combinator: g.VarFallbackBracket }, g.SquareValue),
     g.EscapeValue,
     PercentEscape
   );
@@ -3050,7 +3049,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     parser({ trivia: customValueCommentTrivia }, many(g.CustomPart)),
     customValueFrom
   );
-  /** One item of a `var()` fallback: value pieces, a `//` being text. */
+  /** A `var()` fallback's item: value pieces, a `//` being text. */
   const VarFallbackTerm = node(
     'VarFallbackTerm',
     oneOrMore(label('css-token', choice(literal('//'), g.valuePiece))),
@@ -3066,9 +3065,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const VarFallbackBracket = node('VarFallbackBracket', noTrivia(sequence(openBracket, g.VarFallbackRest, closeBracket)), interpolatedText);
   /** `{…}` there. */
   const VarFallbackBrace = node('VarFallbackBrace', noTrivia(sequence(openBrace, g.VarFallbackRest, closeBrace)), interpolatedText);
-  /** A group's end; in a `var()` fallback, after any css left in it (`foo(a"b")`). */
+  /** A group's end; a `var()` fallback may have css left before it (`foo(a"b")`). */
   const GroupEnd = choice(closeParen, { gate: insideFallback, combinator: sequence(g.VarFallbackRest, closeParen) });
-  /** css's, its comma list keeping its layout; `VarFunction` is css's `VarCall` with a source span. */
+  /** css's, keeping its list's layout; `VarFunction` is css's `VarCall` with a span. */
   const VarFallback = node(
     'VarFallback',
     oneOrMoreSep(g.VarFallbackItem, commaSeparator),

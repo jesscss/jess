@@ -7,7 +7,7 @@ import { sourceFromState } from './trivia-layout.js';
 /** The css a group in a `var()` fallback still held where Less stopped reading it. */
 export type FallbackRest = { readonly rest: Interpolation['parts']; readonly start: number };
 
-/** A call's arguments; in a `var()` fallback the last takes any css left in the call. */
+/** A call's arguments, the last with any css left in the call. */
 export function callArgumentsFrom(children: readonly unknown[], rawChildren: readonly unknown[], state: unknown): Array<ValueSlot | LessCallArg> {
   const args = children.slice(1, -1).filter((child): child is ValueSlot | LessCallArg => isLessCallArg(child) || isLessValueSlotValue(child));
   if (isFallbackRest(children.at(-2))) {
@@ -22,7 +22,7 @@ export function isFallbackRest(value: unknown): value is FallbackRest {
   return has(value, 'rest');
 }
 
-/** What `read` makes of a group up to its last value, and the css after it. */
+/** What `read` makes of a group, and the css left after it. */
 export function withFallbackRest(children: readonly unknown[], rawChildren: readonly unknown[], state: unknown, read: (children: readonly unknown[]) => ValueSlot): ValueSlot {
   const rest = children.at(-2);
   if (!isFallbackRest(rest)) {
