@@ -28,6 +28,21 @@ import { coerceNamedColorKeyword } from './literal-tag.js';
 import { makeFunctionCall, makeList, withFields } from './value-factory.js';
 import { emitCompressed } from './compress.js';
 
+/** An argument's bytes, with the comments and line breaks recorded in it as written (`source`), a comma list's (`var(--x, a, b)`) included. */
+function writtenItem(item: ValueGroup, source: ArgumentKeyword['value'], emit: (value: ValueGroup) => string, compress: boolean): string {
+  if (isValueGroupArray(item)) {
+    const layout = Array.isArray(source) ? valueLayoutOf(source) : undefined;
+    return layout === undefined ? emit(item) : joinGroup(item, ' ', emit, layout, compress);
+  }
+  if (!('type' in source) || source.type !== 'List' || source.sep !== ',' || item.type !== 'List' || item.value.length !== source.value.length) {
+    return emit(item);
+  }
+  const layout = compress ? undefined : valueLayoutOf(source);
+  const glue = sepGlue(',', compress);
+  return item.value.reduce<string>((out, member, index) =>
+    (index === 0 ? '' : out + itemBoundary(layout?.[index - 1], glue, compress)) + writtenItem(member, source.value[index]!, emit, compress), '');
+}
+
 /** Join an unknown-fn's arg bytes verbatim (per separator). Under compress the
  *  comma list-divider tightens (`,`) and each arg folds by its type, as in any
  *  other value position; space and `/` separators are significant and kept
@@ -52,10 +67,7 @@ function verbatimArgs(args: ValueGroup, modes?: EvalModes, authored?: readonly A
   for (let index = 0; index < items.length; index++) {
     const item = items[index]!;
     const argument = authored[index];
-    const members = argument === undefined || !Array.isArray(argument.value) ? undefined : valueLayoutOf(argument.value);
-    const bytes = members !== undefined && isValueGroupArray(item)
-      ? joinGroup(item, ' ', emit, members, compress)
-      : emit(item);
+    const bytes = argument === undefined ? emit(item) : writtenItem(item, argument.value, emit, compress);
     const spelled = argument === undefined ? bytes : writtenArgument(argument, bytes, compress);
     out += index === 0 ? spelled : itemBoundary(separators?.[index - 1], glue, compress) + spelled;
   }

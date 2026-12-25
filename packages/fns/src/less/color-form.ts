@@ -101,6 +101,14 @@ export function declineSlots(items: readonly ValueGroup[], slot: (value: ValueGr
   throw new FunctionDeclined(written, written.some((value, index) => value !== items[index]));
 }
 
+/** `rgb(1 2 3)`: one space-separated slot is CSS's own syntax, so the call is CSS as written. */
+export function declineSpaced(items: readonly ValueGroup[]): void {
+  const slot = items.length === 1 ? items[0] : undefined;
+  if (slot !== undefined && isValueGroupArray(slot) && slot.length >= 3) {
+    throw new FunctionDeclined();
+  }
+}
+
 /** A value on 0–1: a percentage of 1, or a number as written. */
 export const fractionOf = (value: Dimension): number =>
   value.unit === '%' ? percentToFraction(value.number) : value.number;

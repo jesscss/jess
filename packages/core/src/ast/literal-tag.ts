@@ -131,10 +131,13 @@ export function coerceNamedColorKeyword(value: Value): Value {
  * `0.00000000123456789` into `0`. Its only justification was matching a serializer
  * floor that no longer exists, and it contradicted verbatim preservation outright, so
  * it is gone: an un-operated literal now keeps its exact value.
+ *
+ * `spelled` keeps `.3s` as written, for a number written in a CSS colour call
+ * (ledger F5: `rgba(0, 0, 0, .5)`).
  */
-export function dimensionFromFields(number: number, unit: string, src: string): Value {
+export function dimensionFromFields(number: number, unit: string, src: string, spelled = false): Value {
   const numericStart = src.charCodeAt(0) === 0x2d /* - */ ? 1 : 0;
-  if (Number.isFinite(number) && src.charCodeAt(numericStart) === 0x2e /* . */) {
+  if (!spelled && Number.isFinite(number) && src.charCodeAt(numericStart) === 0x2e /* . */) {
     const bytes = numericStart === 0 ? `0${src}` : `-0${src.slice(1)}`;
     return new DimensionValueNode(number, unit, bytes);
   }

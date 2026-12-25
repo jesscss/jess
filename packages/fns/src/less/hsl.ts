@@ -1,7 +1,7 @@
 import type { Color, ValueGroup, Fn } from '@jesscss/core/value';
 import { colorHsl, makeColorHsl, HSL, define, checkAny, optional } from '@jesscss/core/value';
 import { clamp01, fitsAny, isColor, normalizeHue, percentOf } from './color-ctor-helper.js';
-import { ALPHA_ARG, channelSlot, declineSlots, HUE_UNITS, hueSlot, isDeferredSlot, percentSlot } from './color-form.js';
+import { ALPHA_ARG, channelSlot, declineSlots, declineSpaced, HUE_UNITS, hueSlot, isDeferredSlot, percentSlot } from './color-form.js';
 import { requireDimension } from '../shared/math/math-helper.js';
 
 /** A slot of `hsl()` as CSS holds it; the comma syntax has no number for saturation and lightness (css-color-4 §7). */
@@ -50,6 +50,7 @@ export function makeHsl(items: readonly ValueGroup[], modernSyntax: boolean): Co
     const a = items[1] !== undefined ? clamp01(percentOf(requireDimension(items[1]), 1)) : c.alpha;
     return makeColorHsl(colorHsl(c), a, HSL, modernSyntax);
   }
+  declineSpaced(items);
   throw new Error('Invalid arguments for hsl function');
 }
 

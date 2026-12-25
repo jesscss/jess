@@ -4236,11 +4236,10 @@ export interface Lane {
   pluginHost: PluginHost | undefined;
 
   /**
-   * Set on the non-evaluating byte lane of an F5 color call
-   * ({@link preserveCall}): the evaluating context that lane was derived from.
-   * The call's arguments keep their authored bytes, but a condition written in
-   * them is still decided — `rgb(if((true), 1, 2), 2, 3)` is `rgb(1, 2, 3)` — so
-   * {@link guardDeps} evaluates it here.
+   * Set in the arguments of a call that keeps its numbers as written (`.5`):
+   * the lane the call is read in. An F5 color call still evaluates them; on the
+   * non-evaluating byte lane of {@link preserveCall} only a condition written
+   * in them is decided, which {@link guardDeps} does here.
    */
   writtenFrom: Lane | undefined;
 
@@ -4605,7 +4604,7 @@ interface EvalSession extends BindingOrderState {
  */
 function deriveLane(
   e: Lane,
-  change: 'paren' | 'parenBoundary' | 'boundary' | 'call' | 'callBoundary' | 'unreached' | 'calc' | 'written' | 'splice' | 'noPluginHost' | 'elide' | 'guard' | 'statement' | 'unchecked' | 'keepMath' | 'checkMath' | 'asked' | 'condition' | 'channels' | 'tested',
+  change: 'paren' | 'parenBoundary' | 'boundary' | 'call' | 'callBoundary' | 'unreached' | 'calc' | 'written' | 'spelled' | 'splice' | 'noPluginHost' | 'elide' | 'guard' | 'statement' | 'unchecked' | 'keepMath' | 'checkMath' | 'asked' | 'condition' | 'channels' | 'tested',
   sink?: { elided: boolean },
   isDefault?: () => boolean,
   channels?: ColorChannels
@@ -4620,7 +4619,7 @@ function deriveLane(
         allowCallerScope: e.allowCallerScope,
         compress: change === 'splice' ? false : e.compress,
         pluginHost: change === 'noPluginHost' ? undefined : e.pluginHost,
-        writtenFrom: change === 'written' ? e : e.writtenFrom,
+        writtenFrom: change === 'written' || change === 'spelled' ? e : e.writtenFrom,
         reached: change === 'unreached' ? false : e.reached,
         readAt: change === 'asked' || change === 'condition' || change === 'guard' || change === 'statement' ? ASKED : e.readAt,
         excluded: e.excluded,
@@ -4692,7 +4691,7 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
   switch (node.type) {
     case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.src)) ?? makeKeyword(node.src);
     case 'Color': return colorFromSrc(node.src);
-    case 'Dimension': return dimensionFromFields(node.number, node.unit, node.src);
+    case 'Dimension': return dimensionFromFields(node.number, node.unit, node.src, e.writtenFrom !== undefined);
     case 'Any': return makeAny(node.src);
     case 'Comment': return makeKeyword(node.text);
   }
@@ -6011,7 +6010,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * trims to `.1` off the node type, never by re-scanning the joined arg string.
        */
       return e.ev
-        ? dimensionFromFields(node.number, node.unit, node.src)
+        ? dimensionFromFields(node.number, node.unit, node.src, e.writtenFrom !== undefined)
         : literal(e.compress === true ? compressDimensionBytes(node.src) : node.src);
     case 'Quoted':
       if (node.interp !== null) {
@@ -8051,8 +8050,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
 
 /**
  * Re-emit a call after resolving variable/interpolation bytes, without invoking
- * its callable: an F5 color call and every call on the non-evaluating byte
- * lane. Each argument is written as authored, keyword included
+ * its callable: every call on the non-evaluating byte lane. Each argument is written as authored, keyword included
  * ({@link writtenArgument}, ledger P23).
  */
 function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
@@ -8061,15 +8059,13 @@ function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePr
   }
 
   /*
-   * An F5 color call (and the non-evaluating byte lane) retains literal
-   * spellings (`.5`, hue units) exactly: typed literal canonicalization is off
-   * for its arguments; variable references still resolve through the same live
-   * frame walk, and a condition is still decided in the evaluating context
-   * ({@link Lane.writtenFrom}).
+   * The non-evaluating byte lane retains literal spellings (`.5`, hue units)
+   * exactly: typed literal canonicalization is off for its arguments; variable
+   * references still resolve through the same live frame walk, and a condition
+   * is still decided in the evaluating context ({@link Lane.writtenFrom}).
    */
   const preserve = e.ev ? deriveLane(e, 'written') : e;
-  const items = node.args.map(a => evalValueSlot(a.value, frame, preserve));
-  return combineAll(items, (vals) => {
+  return combineAll(node.args.map(a => evalValueSlot(a.value, frame, preserve)), (vals) => {
     const authored = valueLayoutOf(node.args);
     const compress = e.compress === true;
 
@@ -9211,15 +9207,15 @@ function evalCall(
 
   /*
    * CSS-shaped color constructors are optional CSS value calls in a bare value
-   * slot. Preserve their authored bytes until a typed consumer (operation/
-   * function argument) explicitly demands a value; this prevents an installed
-   * native Less function from eagerly round-tripping and mangling the call
-   * spelling. One-/two-slot calls are deliberately *not* deferred: Less owns
+   * slot: written as any CSS function is, its arguments evaluated and its
+   * numbers as spelled, until a typed consumer (operation/function argument)
+   * explicitly demands a value. An installed native Less function would
+   * round-trip and mangle the call. One-/two-slot calls are deliberately *not* deferred: Less owns
    * those overloads, and malformed forms must reach the call-level
    * functionMode policy instead of leaking authored invalid output.
    */
   if (!demanded && isCssColorCall(node) && isLessDocument(e)) {
-    return preserveCall(node, frame, e);
+    return dispatchCall(node, frame, deriveLane(e, 'spelled'), e.ev, undefined, 'local');
   }
   const ev = e.ev;
 
@@ -9381,10 +9377,13 @@ function dispatchCall(
   const watch = reach === 'imported' && (e.modes.unresolvedBuiltins === 'warn' || e.modes.unresolvedBuiltins === 'error') && isNamespaceCall(node.name)
     ? unresolvedWatch(node, e, (frame?.parent ? undefined : e.s.context?.reachedOwner) ?? frameOwner(frame, e), dispatch)
     : undefined;
-  const call = demanded && selected === undefined && isComputedColorCall(node)
-    ? (vals: ValueGroup[]): MaybePromise<EvalValue> => mapMaybe(dispatch(vals), out => isLiteral(out) || isValueGroupArray(out) || out.type !== 'FunctionCall'
+
+  /* `@less.hsl(120 50% 50%)` is the CSS colour it declines to, so its consumer reads a colour there too. */
+  const color = demanded && selected === undefined ? node : reach === 'imported' && node.args.length === 1 ? withFields(node, { name: node.name.slice(node.name.lastIndexOf('.') + 1) }) : undefined;
+  const call = color !== undefined && isComputedColorCall(color)
+    ? (vals: ValueGroup[]): MaybePromise<EvalValue> => mapMaybe((watch?.call ?? dispatch)(vals), out => isLiteral(out) || isValueGroupArray(out) || out.type !== 'FunctionCall' || out.name !== color.name
         ? out
-        : resolveColorCall(node, vals, channelBinder(frame, be), out))
+        : resolveColorCall(color, vals, channelBinder(frame, be), out))
     : e.channels !== undefined && selected === undefined
       ? (vals: ValueGroup[]): MaybePromise<EvalValue> => channelFunction(node.name, vals) ?? ev.cssMath?.(node.name, vals) ?? dispatch(vals)
       : watch === undefined ? dispatch : watch.call;
@@ -14289,7 +14288,7 @@ function createRenderSession(
       : policy.allowCallerScope,
     compress, // [compress] minified output
     pluginHost: options?.pluginHost, // [plugin/P2] injected plugin runtime for scope-local `@plugin`
-    writtenFrom: undefined, // set only on an F5 call's written lane
+    writtenFrom: undefined, // set only in the arguments of a call that keeps its numbers as written
     reached: false, // [paren-group] inside a value a reference reached
     readAt: undefined,
     excluded: noExclusions(), // [resolver] per-declaration cycle guard
