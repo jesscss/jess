@@ -52,7 +52,7 @@
     "statements": 49
   },
   "packages/core/src/ast/serialize.ts": {
-    "statements": 8754
+    "statements": 8741
   },
   "packages/core/src/ast/serialize.ts#importIsNoOp": {
     "params": 7
@@ -154,10 +154,10 @@
     "statements": 55
   },
   "packages/core/src/ast/serialize.ts#emitDocumentStatements": {
-    "statements": 180
+    "statements": 176
   },
   "packages/core/src/ast/serialize.ts#emitDocumentStatements.emit~2": {
-    "statements": 78
+    "statements": 74
   },
   "packages/core/src/ast/extend/dynamic.ts#openDynamicPath": {
     "params": 6

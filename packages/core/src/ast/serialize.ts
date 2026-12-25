@@ -298,7 +298,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, type AstSourceSpan } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withValueLayout, wrappedImport, type AstSourceSpan } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -833,41 +833,17 @@ const EVALUATED_BINDING: ValueNode = any('');
  * the first element alone unless the first elements are equal, and they are equal
  * only for the facts of the `@import` that IS statement `i`. So no ordering
  * between two authored statements, and none between an authored statement and the
- * facts of a different `@import`, can change. Authored ranks are never
- * materialized as arrays — {@link compareSourceRankToIndex} compares against the
- * index directly (multi-element ranks belong to published facts and to `$if`-arm
- * definitions, which carry their own rank).
+ * facts of a different `@import`, can change. Multi-element ranks belong to published
+ * facts and to `$if`-arm definitions, which carry their own rank.
  */
 type SourceRank = readonly number[];
 
 /**
- * The rank of a fact whose import site this frame never learned (the A10
- * `@media`-wrapped `@import` desugar): it keeps the position publication order
- * gave it. In the ordered merges that is AHEAD of every ranked fact (the
- * historical import-first prefix); in the last-wins declaration stack
- * ({@link publishImportedVariableDeclaration}) the unranked path appends, which
- * is the LAST slot. Opposite directions, same effect — the import wins, exactly
- * as it did before ranks existed.
+ * The site of a fact whose `@import` this frame never learned the place of (one a
+ * control block holds): before authored statement `0`, which keeps the position
+ * publication order gave it.
  */
-const UNRANKED_FACT: SourceRank = [];
-
-/** {@link UNRANKED_FACT}'s site: before authored statement `0`. */
 const UNRANKED_SITE = -1;
-
-/**
- * Compare a rank against the single-element rank `[index]` of an authored
- * top-level statement, WITHOUT materializing that array. `[index, …]` — the facts
- * of the `@import` that is statement `index` — sorts after it; any other rank is
- * decided by its first element, and an absent one ({@link UNRANKED_FACT}) sorts
- * first.
- */
-function compareSourceRankToIndex(rank: SourceRank, index: number): number {
-  const head = rank[0];
-  if (head === undefined) {
-    return -1;
-  }
-  return head !== index ? head - index : rank.length - 1;
-}
 
 interface OrderedMixinCandidate {
   readonly definition: MixinDefinition;
@@ -876,6 +852,12 @@ interface OrderedMixinCandidate {
 
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
+}
+
+/** A control statement and its place in the frame it runs in. */
+interface RankedControlFlow {
+  readonly node: If | While;
+  readonly rank: SourceRank;
 }
 
 interface SelectedMixinPath {
@@ -1241,9 +1223,9 @@ export interface FrameActivation {
   /**
    * [import-fold] The source-fold SITE of `importedRules[i]` — the statement index
    * of the `@import` that folded it in, or `-1` for a fact whose site is unknown
-   * ({@link UNRANKED_FACT}). A parallel INT array, not a rank per entry and not a
+   * ({@link UNRANKED_SITE}). A parallel INT array, not a rank per entry and not a
    * node-keyed map: the merges need only this first element (`site < index` IS the
-   * whole comparison, see {@link compareSourceRankToIndex}), so the one reader on a
+   * whole comparison), so the one reader on a
    * lookup path compares integers and touches nothing else.
    */
   importedRuleSites: number[] | null | undefined;
@@ -1285,6 +1267,9 @@ export interface FrameActivation {
    * of after every authored one.
    */
   publishedMixinEvents: Map<string, OrderedMixinCandidate[]> | undefined;
+
+  /** The `if()`/`$if`/`$while` statements an `@import` folded into this frame ({@link controlFlowOf}). */
+  importedControlFlow: RankedControlFlow[] | undefined;
 
   /** Lexical rank/path facts; indexing does not publish any selected-arm definition. */
   mixinDefinitionMeta: Map<MixinDefinition, MixinDefinitionMeta> | undefined;
@@ -1408,6 +1393,7 @@ export function activationOf(frame: Frame): FrameActivation {
     importedCallableSites: undefined,
     factRanks: undefined,
     publishedMixinEvents: undefined,
+    importedControlFlow: undefined,
     mixinDefinitionMeta: undefined,
     rulesets: undefined,
     statementIndex: undefined,
@@ -1972,31 +1958,32 @@ function selectDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statement[]>): 
       byName.set(name, stack.slice());
     }
   }
-  const statements = frame.statements ?? [];
 
   /*
-   * The authored position of an entry already in a stack, or `-1` when it has
+   * The position of an entry already in a stack, or `undefined` when it has
    * none to compare: a parameter cell, an unranked import, or a declaration this
    * pass spliced in from an EARLIER control block. Each of those sits at or
    * before the block being placed, so it stops the backward walk.
    */
-  const positionOf = (declaration: VariableDeclaration): number => {
-    const rank = frame.activation?.factRanks?.get(declaration);
-    return rank === undefined ? frameStatementIndex(frame).get(declaration) ?? -1 : factSite(rank);
-  };
-  const place = (declaration: VariableDeclaration, at: number): void => {
+  const positionOf = (declaration: VariableDeclaration): SourceRank | null =>
+    frame.activation?.factRanks?.get(declaration) ?? importSiteRank(frame, declaration);
+  const place = (declaration: VariableDeclaration, at: SourceRank): void => {
     const stack = byName.get(declaration.name);
     if (!stack) {
       byName.set(declaration.name, [declaration]);
       return;
     }
     let slot = stack.length;
-    while (slot > 0 && positionOf(stack[slot - 1]!) > at) {
+    while (slot > 0) {
+      const previous = positionOf(stack[slot - 1]!);
+      if (previous === null || compareSourceRanks(previous, at) <= 0) {
+        break;
+      }
       slot--;
     }
     stack.splice(slot, 0, declaration);
   };
-  const visit = (rules: Statement[], at: number): void => {
+  const visit = (rules: readonly Statement[], at: SourceRank): void => {
     for (const statement of rules) {
       if (statement.type === 'VariableDeclaration') {
         place(statement, at);
@@ -2018,16 +2005,8 @@ function selectDeclIndex(frame: Frame, selected: ReadonlyMap<If, Statement[]>): 
       }
     }
   };
-  for (let at = 0; at < statements.length; at++) {
-    const statement = statements[at]!;
-    if (statement.type === 'If') {
-      const branch = selected.get(statement);
-      if (branch) {
-        visit(branch, at);
-      }
-    } else if (statement.type === 'While') {
-      visit(statement.rules, at);
-    }
+  for (const { node, rank } of controlFlowOf(frame)) {
+    visit([node], rank);
   }
   scopedWrite(frame);
   activationOf(frame).selectedDeclIndex = byName.size === 0 ? null : { byName, controlFlow: true };
@@ -2383,24 +2362,35 @@ function frameMixinDefinitionMeta(frame: Frame): Map<MixinDefinition, MixinDefin
     return existing;
   }
   const meta = new Map<MixinDefinition, MixinDefinitionMeta>();
-  const visit = (rules: Statement[], rank: SourceRank, selectedPath: readonly SelectedMixinPath[]): void => {
-    for (let index = 0; index < rules.length; index++) {
-      const statement = rules[index]!;
-      const at = [...rank, index];
-      if (statement.type === 'MixinDefinition') {
-        meta.set(statement, { rank: at, selectedPath });
-      } else if (statement.type === 'If') {
-        for (const branch of statement.branches) {
-          visit(branch.rules, at, [...selectedPath, { node: statement, rules: branch.rules }]);
-        }
+  const visit = (statement: Statement, at: SourceRank, selectedPath: readonly SelectedMixinPath[]): void => {
+    if (statement.type === 'MixinDefinition') {
+      meta.set(statement, { rank: at, selectedPath });
+    } else if (statement.type === 'If') {
+      for (const { rules } of statement.branches) {
+        rules.forEach((child, index) => visit(child, [...at, index], [...selectedPath, { node: statement, rules }]));
       }
     }
   };
-  if (frame.statements) {
-    visit(frame.statements, [], []);
+  frame.statements?.forEach((statement, index) => visit(statement, [index], []));
+  for (const { node, rank } of frame.activation?.importedControlFlow ?? []) {
+    visit(node, rank, []);
   }
   activationOf(frame).mixinDefinitionMeta = meta;
   return meta;
+}
+
+/**
+ * This frame's direct `if()`/`$if`/`$while` statements in source-fold order: its own,
+ * and those an `@import` folded in at that import's position.
+ */
+function controlFlowOf(frame: Frame): readonly RankedControlFlow[] {
+  const all: RankedControlFlow[] = [...frame.activation?.importedControlFlow ?? []];
+  frame.statements?.forEach((node, index) => {
+    if (node.type === 'If' || node.type === 'While') {
+      all.push({ node, rank: [index] });
+    }
+  });
+  return all.sort((a, b) => compareSourceRanks(a.rank, b.rank));
 }
 
 /** Publish one definition only when execution reaches it through an active `$if` arm. */
@@ -2449,7 +2439,12 @@ function frameStatementIndex(frame: Frame): Map<Statement, number> {
   const statements = frame.statements;
   if (statements) {
     for (let index = 0; index < statements.length; index++) {
-      positions.set(statements[index]!, index);
+      const statement = statements[index]!;
+      positions.set(statement, index);
+      const wrapped = wrappedImport(statement);
+      if (wrapped !== null) {
+        positions.set(wrapped, index);
+      }
     }
   }
   return (activationOf(frame).statementIndex = positions);
@@ -2462,11 +2457,9 @@ function frameStatementIndex(frame: Frame): Map<Statement, number> {
  * {@link frameStatementIndex}, so repeated imports in one frame share a single
  * O(statements) pass instead of each scanning the body.
  *
- * `null` when the statement is not a direct member of this frame's body. The
- * reachable case is ledger **A10**'s owner-authorised desugar (`@import "lib"
- * screen;` becomes an `@media` block wrapping the import), which plan-time walks
- * with the SAME scope; those facts keep publication order, exactly as they did
- * before ranks existed.
+ * An import with a media query sits where its wrapper does ({@link wrappedImport}).
+ * `null` when the statement is not a direct member of this frame's body, as in a
+ * control block; those facts keep publication order.
  */
 function importSiteRank(frame: Frame, node: Statement): SourceRank | null {
   const at = frameStatementIndex(frame).get(node);
@@ -2480,12 +2473,6 @@ function importSiteRank(frame: Frame, node: Statement): SourceRank | null {
  *  store it themselves. */
 function importedFactRank(site: SourceRank | null, index: number): SourceRank | null {
   return site === null ? null : [...site, index];
-}
-
-/** [import-fold] The site of a rank — the statement index of the `@import` that
- *  folded the fact in — or {@link UNRANKED_SITE}. */
-function factSite(rank: SourceRank | null): number {
-  return rank?.[0] ?? UNRANKED_SITE;
 }
 
 /**
@@ -2536,7 +2523,7 @@ function publishImportedMixinDefinition(
       facts.importedCallables ??= [],
       facts.importedCallableSites ??= [],
       definition,
-      factSite(rank)
+      rank?.[0] ?? UNRANKED_SITE
     );
     addPathHeads(frame.pathHeads, definition, frame);
   }
@@ -2598,7 +2585,7 @@ function publishImportedVariableDeclaration(
         }
       } else {
         const authoredAt = frameStatementIndex(frame).get(previous);
-        if (authoredAt === undefined || compareSourceRankToIndex(rank, authoredAt) >= 0) {
+        if (authoredAt === undefined || compareSourceRanks(rank, [authoredAt]) >= 0) {
           break;
         }
       }
@@ -2624,7 +2611,7 @@ function publishImportedVariableDeclaration(
  * one document imported `(multiple)` times contributes one correctly-placed entry
  * per occurrence. */
 function publishImportedRuleset(frame: Frame, rule: Ruleset, rank: SourceRank | null = null): void {
-  const site = factSite(rank);
+  const site = rank?.[0] ?? UNRANKED_SITE;
   const facts = activationOf(frame);
   insertRankedFact(facts.importedRules ??= [], facts.importedRuleSites ??= [], rule, site);
   insertRankedFact(facts.importedCallables ??= [], facts.importedCallableSites ??= [], rule, site);
@@ -2641,33 +2628,25 @@ function publishImportedRuleset(frame: Frame, rule: Ruleset, rank: SourceRank | 
   }
 }
 
-type PrepublishedImportFacts = Statement | Set<Statement> | null;
-
-function hasPrepublishedImportFact(e: Emit, statement: Statement): boolean {
-  const facts = e.prepublishedImportFacts;
-  return facts === statement || (facts instanceof Set && facts.has(statement));
+/**
+ * Fold an imported sheet's top-level `if()`/`$if`/`$while` into the importing frame, so
+ * what it declares is declared there, as its own would be ({@link preselectControlFlow}).
+ */
+function publishImportedControlFlow(frame: Frame, node: If | While, rank: SourceRank): void {
+  scopedWrite(frame);
+  frame.declIndex = frame.declIndex ? { byName: frame.declIndex.byName, controlFlow: true } : collectDeclIndex([node]);
+  const facts = activationOf(frame);
+  (facts.importedControlFlow ??= []).push({ node, rank });
+  facts.mixinDefinitionMeta = undefined;
+  facts.selectedDeclIndex = undefined;
 }
 
-/** Claim one render-local import fact without allocating a collection until a
- * second distinct fact exists. Canonical statement identity makes repeated
+/** Claim one render-local import fact. Canonical statement identity makes repeated
  * `(multiple)` document occurrences publish definitions once while their bodies
  * and CSS still execute at every authored splice. */
 function claimPrepublishedImportFact(e: Emit, statement: Statement): boolean {
-  const facts = e.prepublishedImportFacts;
-  if (facts === statement || (facts instanceof Set && facts.has(statement))) {
-    return false;
-  }
-  if (facts === null) {
-    e.prepublishedImportFacts = statement;
-  } else if (facts instanceof Set) {
-    facts.add(statement);
-  } else {
-    const set = new Set<Statement>();
-    set.add(facts);
-    set.add(statement);
-    e.prepublishedImportFacts = set;
-  }
-  return true;
+  const facts = e.prepublishedImportFacts ??= new Set();
+  return !facts.has(statement) && facts.add(statement) === facts;
 }
 
 /** Claim one `@import` whose facts the planner publishes into a `@compose` module's activation. */
@@ -2715,6 +2694,12 @@ function publishImportedDocumentFacts(
         continue;
       }
       publishImportedVariableDeclaration(frame, child, importedFactRank(site, index));
+      continue;
+    }
+    if (child.type === 'If' || child.type === 'While') {
+      if (!prepublish || claimPrepublishedImportFact(e, child)) {
+        publishImportedControlFlow(frame, child, importedFactRank(site, index) ?? [UNRANKED_SITE, index]);
+      }
       continue;
     }
     if (child.type !== 'Ruleset' || (prepublish && !claimPrepublishedImportFact(e, child))) {
@@ -11119,7 +11104,7 @@ interface Emit extends Lane {
    * evaluation. The first identity is stored directly; a strong Set appears
    * only at the second distinct identity and dies with this render.
    */
-  prepublishedImportFacts: PrepublishedImportFacts;
+  prepublishedImportFacts: Set<Statement> | null;
 
   /*
    * Document-root CSS terminals hoisted into the output prelude, each with the
@@ -14128,15 +14113,17 @@ function planImportedFacts(
         bindModuleImport(st, module, scope, e);
       } else if (st.type === 'AtRuleBlock') {
         /*
-         * [import-fold] `rank: null`. An at-rule body is walked with the ENCLOSING
-         * scope, so a statement index here is not a position in that scope's body
-         * — and ledger A10's `@import "lib" screen;` desugar lands exactly here.
-         * Those facts keep publication order (see {@link importSiteRank}).
+         * [import-fold] An at-rule body is a scope of its own, so its imports publish
+         * nothing here (`rank: null`: a statement index in it is no position in the
+         * enclosing body). The block Less writes for `@import "lib" screen;` is not one
+         * (ledger A10): that import publishes where it is written.
          */
         const context = typeof importScope === 'string' && bodyHasPlannedImport(st.rules)
           ? importScope + '\n' + st.name + ' ' + await atRulePreludeBytes(st, scope, e)
           : st;
-        await visit(st.rules, scope, null, withinDocument, multipleImportDepth, plansExtend ? [...atRules, st] : atRules, null, null, null, boundary, hidden, placement, context);
+        await visit(st.rules, scope, null, withinDocument, multipleImportDepth, plansExtend ? [...atRules, st] : atRules,
+          ...wrappedImport(st) === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
+          boundary, hidden, placement, context);
       }
     }
     for (let index = 0; index < deferred.length; index++) {
@@ -14598,8 +14585,7 @@ function emitDocumentStatements(
   rules: readonly Statement[],
   frame: Frame,
   e: Emit,
-  importDocument?: SerializeOptions['importDocument'],
-  imported = false
+  importDocument?: SerializeOptions['importDocument']
 ): MaybePromise<void> {
   /*
    * A referenced document is a fact-only placement: route it through the
@@ -14741,16 +14727,7 @@ function emitDocumentStatements(
         }
         break;
       case 'MixinDefinition':
-        if (imported) {
-          /*
-           * `expandStyleImport` already published this definition in the import's
-           * source-order callable stream. Keep its existing ordinary-call
-           * publication, but do not record the same source statement twice.
-           */
-          publishImportedMixinDefinition(frame, child, false);
-        } else {
-          publishSelectedMixinDefinition(frame, child);
-        }
+        publishSelectedMixinDefinition(frame, child);
         markSilentStatementBlockCommentTrivia(child, e);
         break;
       case 'VariableExpose':
@@ -14796,9 +14773,6 @@ function emitDocumentStatements(
       }
       case 'If':
       case 'While':
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         return runBranches(child, frame, e, emitAll);
       case 'Declaration':
       case 'Comment':
@@ -15147,12 +15121,8 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
   const activation = activationOf(frame);
   activation.preselectedIfs = decided;
   selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
-  const statements = frame.statements;
-  if (!statements) {
-    return;
-  }
   let ctx: Lane | undefined;
-  for (const statement of statements) {
+  for (const { node: statement } of controlFlowOf(frame)) {
     if (statement.type !== 'If' || unloweredCall(statement, frame, e) !== null) {
       continue;
     }
@@ -21048,6 +21018,11 @@ function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane
   );
 }
 
+/** The frame an import in `frame` declares into: a block the grammar wrapped it in ({@link wrappedImport}) is no scope. */
+function importingFrame(frame: Frame): Frame {
+  return frame.outputOf?.type === 'AtRuleBlock' && wrappedImport(frame.outputOf) !== null ? importingFrame(frame.parent!) : frame;
+}
+
 /** Where an import stands in a body. */
 interface ImportSite {
 
@@ -21180,10 +21155,11 @@ function expandStyleImport(
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }
-        const publishChildren = mapMaybe(configured, () => isCompose || hasPrepublishedImportFact(e, node)
-          || e.prepublishedModuleImports?.get(frame)?.has(node) === true
+        const into = importingFrame(frame);
+        const publishChildren = mapMaybe(configured, () => isCompose || e.prepublishedImportFacts?.has(node) === true
+          || e.prepublishedModuleImports?.get(into)?.has(node) === true
           ? undefined
-          : publishImportedDocumentFacts(children, frame, e, false, importSiteRank(frame, node)));
+          : publishImportedDocumentFacts(children, into, e, false, importSiteRank(into, node)));
 
         /*
          * Published UNCONDITIONALLY here, before the document is remembered and
@@ -21202,7 +21178,7 @@ function expandStyleImport(
           }
           const emitSheet = () => emitLoaded
             ? emitLoaded(loaded.document!, bodyFrame)
-            : emitDocumentStatements(loaded.document!.rules, bodyFrame, e, importDocument, true);
+            : emitDocumentStatements(loaded.document!.rules, bodyFrame, e, importDocument);
 
           /* While it is placed, the sheet is one an enclosing import places ({@link importIsNoOp}). */
           const sheetKey = isCompose ? undefined : loaded.key;
@@ -21254,8 +21230,6 @@ function expandStyleImport(
           if (dyn !== null && ownReference) {
             boundary = planned?.boundary ?? { parents: [boundary] };
           }
-          const emit = (): MaybePromise<void> => withImportPlacement(e, placement, boundary, emitDocument);
-
           /*
            * An imported document executes IN the importing frame, so a `@plugin`
            * it declares registers its functions THERE — exactly like Less, where a
@@ -21279,7 +21253,7 @@ function expandStyleImport(
                 if (e.referenceImportDepth === 0 && (!inRule || emitLoaded === undefined)) {
                   emitLeadingDocumentBlockComments(e, INDENT.repeat(e.depth));
                 }
-                return emit();
+                return withImportPlacement(e, placement, boundary, emitDocument);
               }));
           const multiple = importHasOption(request.options, 'multiple');
           const reference = e.referenceImportDepth > 0 || importHasOption(request.options, 'reference');
