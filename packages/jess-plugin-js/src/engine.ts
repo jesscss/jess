@@ -483,10 +483,19 @@ export const engineFailure = (result: {
 /** The engine's own `@jesscss/core`, the ES module whichever build this one is. */
 const CORE_URL = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@jesscss/core')), 'index.js')).href;
 
+type DenoConfig = { readonly imports?: Record<string, string>; readonly importMap?: string };
+
+/** JSON with comments and trailing commas, which Deno reads in both of its config files. */
+const readJsonc = (file: string): DenoConfig => JSON.parse(
+  fs.readFileSync(file, 'utf8')
+    .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[^]*?\*\//g, '$1')
+    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1')
+);
+
 /**
  * The `imports` of the Deno config above the engine, which `--import-map` would
  * otherwise replace: the one Deno itself reads, so none inside `node_modules`.
- * ponytail: not its `scopes`, nor a `deno.jsonc` with comments, whose names are then not found.
+ * ponytail: not its `scopes`, whose names are then not found.
  */
 const configImports = (script: string): Record<string, string> => {
   for (let dir = path.dirname(script), up = path.dirname(dir); ; dir = up, up = path.dirname(dir)) {
@@ -495,9 +504,18 @@ const configImports = (script: string): Record<string, string> => {
       : ['deno.json', 'deno.jsonc'].map(name => path.join(dir, name)).find(name => fs.existsSync(name));
     if (file !== undefined) {
       try {
-        const { imports = {} }: { imports?: Record<string, string> } = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const base = pathToFileURL(file);
-        return Object.fromEntries(Object.entries(imports).map(([name, to]) => [name, /^\.{0,2}\//.test(to) ? new URL(to, base).href : to]));
+        const config: DenoConfig = readJsonc(file);
+        const from = config.importMap === undefined ? file : path.resolve(dir, config.importMap);
+        const { imports = {} } = from === file ? config : readJsonc(from);
+        const base = pathToFileURL(from);
+        const at = (name: string) => /^\.{0,2}\//.test(name) ? new URL(name, base).href : name;
+        return Object.fromEntries(Object.entries(imports).flatMap(([name, to]) => {
+          const entry: [string, string] = [at(name), at(to)];
+
+          /* In a config, `"tk": "npm:pkg@1"` covers `tk/sub.js` too; an import map needs that written out. */
+          const pkg = /^(npm|jsr):\/?(.+[^/])$/.exec(to);
+          return pkg === null || name.endsWith('/') || Object.hasOwn(imports, `${name}/`) ? [entry] : [entry, [`${name}/`, `${pkg[1]}:/${pkg[2]}/`]];
+        }));
       } catch {
         return {};
       }

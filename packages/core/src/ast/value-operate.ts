@@ -658,8 +658,9 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
   }
   switch (v.type) {
     case 'Keyword':
-      if (coerceNamedColorKeyword(v) !== v) {
-        return scss ? 'color' : null;
+      const read = coerceNamedColorKeyword(v);
+      if (read !== v) {
+        return scss && read.type === 'Color' ? 'color' : null;
       }
       if (calcInner(v.raw) !== null) {
         return null;
@@ -769,7 +770,7 @@ const isDeferredOperand = (v: ValueGroup): boolean =>
   !isValueGroupArray(v) && v.type === 'FunctionCall' && writtenCalcInner(v) === null;
 
 const isColourOperand = (v: ValueGroup): boolean =>
-  !isValueGroupArray(v) && (v.type === 'Color' || (v.type === 'Keyword' && coerceNamedColorKeyword(v) !== v));
+  !isValueGroupArray(v) && (v.type === 'Color' || (v.type === 'Keyword' && coerceNamedColorKeyword(v).type === 'Color'));
 
 /**
  * A side {@link isColourOnDeferred} needs one of: a colour, a keyword that may name
@@ -1047,6 +1048,9 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes 
    */
   left = coerceNamedColorKeyword(left);
   right = coerceNamedColorKeyword(right);
+  if (left.type === 'Dimension' && right.type === 'Dimension') {
+    return operate(op, left, right, modes, sassUnits);
+  }
 
   const kept = keptMathOf(left) !== undefined || keptMathOf(right) !== undefined;
   if (kept || writtenCalcInner(left) !== null || writtenCalcInner(right) !== null) {

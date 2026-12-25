@@ -19,7 +19,7 @@
  * `LiteralTag` enum / `LitFields` / packed-tag contract are gone — the node type
  * IS the classification.
  */
-import type { Color, Value } from './value-eval.js';
+import type { Color, Keyword, Value } from './value-eval.js';
 import { HEX } from './color.js';
 import { makeBool, makeKeyword } from './value-factory.js';
 import { ColorValueNode, DimensionValueNode, HslColorValueNode, QuotedValueNode } from './node-ctors.js';
@@ -112,10 +112,20 @@ export const computedColor = (bytes: string, rgb: readonly [number, number, numb
  * untouched.
  */
 export function coerceNamedColorKeyword(value: Value): Value {
-  if (value.type === 'Keyword' && namedColor(value.value) !== undefined) {
-    return colorFromSrc(value.value);
+  if (value.type !== 'Keyword') {
+    return value;
   }
-  return value;
+  return namedColor(value.value) !== undefined ? colorFromSrc(value.value) : coerceNumberKeyword(value);
+}
+
+/**
+ * A `Keyword` that spells a number, as that number, at the same points of use.
+ * No stylesheet writes one: it is text from JSON or a script (`"500"`), which is
+ * a name until something needs a number (owner 2026-12-25).
+ */
+export function coerceNumberKeyword(value: Keyword): Value {
+  const number = /^\s*[-+.]?\d/.test(value.value) ? sniffUnnamed(value.value) : value;
+  return number.type === 'Dimension' && number.unit === '' ? number : value;
 }
 
 /**

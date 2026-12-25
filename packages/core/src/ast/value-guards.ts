@@ -16,6 +16,7 @@ import {
 import { DimensionValueNode } from './node-ctors.js';
 import { unify, unitMultisetKey } from './value-units.js';
 import { namedColor } from './color-names.js';
+import { coerceNumberKeyword } from './literal-tag.js';
 import type { UnitMode } from '../types/modes.js';
 
 /**
@@ -412,6 +413,9 @@ function compareNodes(
   return primCompare(a.raw, b.raw);
 }
 
+/** `v` compared with a number: text from JSON or a script that spells one is that number, except to Sass's `==`, which text and a number never are. */
+const besideNumber = (v: Value, sassEquality: boolean): Value => v.type === 'Keyword' && !sassEquality ? coerceNumberKeyword(v) : v;
+
 function compareGroups(
   a: ValueGroup,
   b: ValueGroup,
@@ -430,9 +434,9 @@ function compareGroups(
     return 0;
   }
   const compared = b.type === 'Dimension'
-    ? compareToNumber(a, b, unitMode, numericGround)
+    ? compareToNumber(besideNumber(a, sassEquality), b, unitMode, numericGround)
     : a.type === 'Dimension'
-      ? negate(compareToNumber(b, a, unitMode, numericGround))
+      ? negate(compareToNumber(besideNumber(b, sassEquality), a, unitMode, numericGround))
       : compareNodes(a, b, unitMode, sassEquality);
   return sassEquality && compared === 0 && isNumericPair(a, b) && !sameType(a, b)
     ? undefined

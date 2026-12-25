@@ -10,6 +10,7 @@
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import { isValueGroup, isValueGroupArray, type ArgumentKeyword, type EvalModes, type EvalValue, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { calcOperand, numberOperand } from './math-operand.js';
+import { coerceNumberKeyword } from './literal-tag.js';
 import { groupItems } from './value-list.js';
 import { NULL } from './value-factory.js';
 import { checkAny, checkBlock, checkBool, checkCollection, checkColor, checkDimension, checkKeyword, checkList, checkNull, checkQuoted, checkUrl, define, emptyCollection, isListShaped, lazy, mismatch, optional, readWritten, rest, unwrapped, valueNode, withDefault } from './define.js';
@@ -123,14 +124,15 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     if (isValueGroupArray(item)) {
       continue;
     }
+    const isWord = item.type === 'Keyword';
     const isMath = item.type === 'FunctionCall' && item.result === 'numeric' && ev.sassCalculations !== true;
-    if (!isMath && (item.type !== 'List' || item.sep !== '/')) {
+    if (!isMath && !isWord && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
     const param = fn.params[index] ?? tail;
     const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
-    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes('List'))) {
-      (out ??= [...items])[index] = isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
+    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes(isWord ? 'Keyword' : 'List'))) {
+      (out ??= [...items])[index] = isWord ? coerceNumberKeyword(item) : isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
     }
   }
   return out ?? items;

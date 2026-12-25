@@ -53,7 +53,8 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
 /**
  * Text no parser saw: a size or a hex colour is that value, as a function's result is, and
  * the rest stays text. A number with no CSS unit does too: `"500"` and `"2xl"` are names,
- * compared with a map's keys, and a module can give a number as one.
+ * compared with a map's keys. Where a number is wanted, `"500"` is read as one
+ * (`coerceNumberKeyword`).
  */
 function textAstValue(text: string): ValueSlot {
   const value = sniffUnnamed(text);

@@ -13,7 +13,7 @@ const isBundled = (resolved: ResolvedId | null): boolean =>
 
 /** The whole engine, and its part a page runs: the constructors, `operate` and `compare`, which is what a function takes from it. */
 const CORE = '@jesscss/core';
-const PAGE_CORE = '@jesscss/core/value';
+const PAGE_CORE = '@jesscss/core/script';
 
 /** What a stylesheet's module and the author's scripts in it import: a browser has to be able to run the scripts. */
 export class PageScripts {

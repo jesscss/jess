@@ -233,6 +233,46 @@ describe('public module imports', () => {
     await expect(compiler.render(jess)).resolves.toBe('.a {\n  b: #00f;\n}\n');
   });
 
+  it('reads JSON or exported text that is a number as one where a number is wanted, and never a string a stylesheet wrote', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "n": "4.2", "weight": "500", "two": "2xl" }');
+    write(directory, 's.js', 'export const n = "4.2";');
+    const compiler = new Compiler();
+    const value = async (text: string) => {
+      const css = await compiler.render(write(directory, 'entry.less', `@use "#less";\n@use "./j.json";\n@use "./s.js";\n.a { v: ${text}; }`));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+
+    await expect(value('@less.ceil(@j.n) @less.ceil(@s.n) @less.min(@j.n, 9) @less.rgb(@j.weight, 0, 0)')).resolves.toBe('5 5 4.2 rgb(255, 0, 0)');
+    await expect(value('(@j.n + 1) (@j.n * 2px) @less.if((@j.weight > 400), bold, normal) @j.weight')).resolves.toBe('5.2 8.4px bold 500');
+    for (const text of ['@less.ceil(@j.two)', '(@j.two + 1)', '@less.ceil("4.2")', '@less.ceil(~"4.2")', '(~"4" + 1)']) {
+      await expect(value(text)).rejects.toThrow();
+    }
+  });
+
+  it('gives a function math over text and numbers, and says how to call a constructor given the wrong thing', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'import { any, collection, color, compare, dimension, keyword, list, operate, quoted } from "@jesscss/core";',
+      'export const pad = size => operate("+", size, "4px");',
+      'export const next = size => operate("+", size, 1);',
+      'export const big = size => compare(">", size, "5px");',
+      'export const items = () => list(["4px", 8, dimension(12, "px")]);',
+      'const wrong = { name: () => color("red"), hex: () => color("#c00"), three: () => color(255, 0, 0), word: () => keyword(5), text: () => list("a"), sep: () => list([1], ", "), map: () => collection({ sm: "4px" }), size: () => dimension("4", "px"), quote: () => quoted(4), any: () => any() };',
+      'export const message = key => { try { return any(String(wrong[key.value]())); } catch (error) { return error.message.split(" takes ")[0]; } };'
+    ].join('\n'));
+    const compiler = new Compiler();
+    const value = async (text: string) => {
+      const css = await compiler.render(write(directory, 'entry.less', `@use "./f.js";\n.a { v: ${text}; }`));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+
+    await expect(value('@f.pad(1px) @f.next(2em) @f.big(9px) @f.big(1px)')).resolves.toBe('5px 3em true false');
+    await expect(value('@f.items()')).resolves.toBe('4px, 8, 12px');
+    await expect(value(['name', 'hex', 'three', 'word', 'text', 'sep', 'map', 'size', 'quote', 'any'].map(key => `@f.message(${key})`).join(' ')))
+      .resolves.toBe('color() color() color() keyword() list() list() collection() dimension() quoted() any()');
+  });
+
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {
     const directory = tempProject();
     write(directory, 'functions.js', 'export const inc = value => value.number + 1;');
