@@ -730,7 +730,7 @@ function importTailFrom(children: readonly unknown[], _fields: unknown, span: Sp
 /** The target among the children of an import directive. */
 function importTargetOf(children: readonly unknown[]): Quoted | Url | Interpolation {
   return children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child))
-    ?? lost('Less grammar produced no import target.');
+    ?? lost('No import target.');
 }
 
 /** The prelude of an import that stays CSS: its target, then its postlude. */
