@@ -1170,13 +1170,6 @@ export interface FrameActivation {
   passedOn: Map<string, LeakedBinding[]> | null | undefined;
 
   /**
-   * An `if()` was placed in the body. The flattened writer writes its arm apart from
-   * an at-rule's declarations before it, which then wait for those after it: from here
-   * on the body's own are not recorded, or an earlier `$prop` would read a later one.
-   */
-  branched: boolean;
-
-  /**
    * Source-ordered direct ruleset placements unlocked by executed explicit
    * mixins. They are visible only to later lookup in this caller frame.
    */
@@ -1400,7 +1393,6 @@ export function activationOf(frame: Frame): FrameActivation {
   return frame.activation ??= {
     leaked: undefined,
     passedOn: undefined,
-    branched: false,
     publishedRules: undefined,
     mixinHomes: undefined,
     bindingValueFrames: undefined,
@@ -14772,6 +14764,16 @@ function emitDocumentStatements(
   };
   let pending: Promise<void> | undefined;
   const documentAt = makePlacement(null, MOOT_LEAVES, MOOT_FLUSH, frame); // where a root rule composes
+
+  /** The arm an `if()` takes, or a turn of a `$while`: statements of this document. */
+  const emitAll = (list: Statement[], start = 0): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const emitted = emit(list[index]!);
+      if (isThenable(emitted)) {
+        return emitted.then(() => emitAll(list, index + 1));
+      }
+    }
+  };
   const emit = (child: Statement): MaybePromise<void> => {
     switch (child.type) {
       case 'Ruleset':
@@ -14846,27 +14848,12 @@ function emitDocumentStatements(
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandFor(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
-      case 'If': {
+      case 'If':
+      case 'While':
         if (e.referenceImportDepth !== 0) {
           break;
         }
-        const body = selectIfBody(child, frame, e);
-        if (!body) {
-          break;
-        }
-        const group: Leaf[] = [];
-        const flush = (): MaybePromise<void> => flushDocumentGroup(group);
-        return mapMaybe(walkBody(body, frame, makePlacement(null, group, flush, frame), e), flush);
-      }
-      case 'While': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
-        const group: Leaf[] = [];
-        const flush = (): MaybePromise<void> => flushDocumentGroup(group);
-        const at = makePlacement(null, group, flush, frame);
-        return mapMaybe(runWhile(child, frame, e, rules => walkBody(rules, frame, at, e)), flush);
-      }
+        return runBranches(child, frame, e, emitAll);
       case 'Declaration':
       case 'Comment':
         if (e.referenceImportDepth === 0) {
@@ -15016,7 +15003,7 @@ function emitDocumentStatements(
  *      synchronous at-rule body walk;
  *   3. value-position `$if` arm resolution (`pickIfBranch`) — reached from the
  *      synchronous `resolveValueBlock`;
- *   4. the `$while` condition (`runWhile`), tested before each iteration.
+ *   4. the `$while` condition (`runBranches`), tested before each iteration.
  * These ARE reachable by ordinary code: any function call may resolve
  * asynchronously, so this is a real limitation, not merely a legacy-plugin one.
  * Tracked in docs/architecture/core/HANDOFF.md.
@@ -15090,8 +15077,15 @@ const MAX_WHILE_ITERATIONS = 10_000;
 const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
 
 /**
- * Drive a `$while`: re-evaluate the condition in the CONTAINING frame before
- * every iteration, and walk the body through the caller's own emitter.
+ * Walk the arm an `if()`/`$if` takes ({@link selectIfBody}), or each turn of a
+ * `$while`, through the caller's own emitter.
+ *
+ * `flush` writes the caller's pending declarations. A Less `if()` does not need it:
+ * its arm's declarations join them, so a `+:` merges across it. A control block's are
+ * written apart, since a `$` variable is read when the group is written and the block
+ * may have changed it.
+ *
+ * A `$while` re-evaluates its condition in the CONTAINING frame before every iteration.
  *
  * The frame is the caller's on purpose — a control block is not a scope, so the
  * body's declarations publish into the containing frame, and that is precisely
@@ -15105,12 +15099,22 @@ const EMPTY_SELECTED_IF_BODIES: ReadonlyMap<If, Statement[]> = new Map();
  * The synchronous path stays a LOOP, not recursion: a bounded 10 000 iterations
  * of sync body emission would otherwise be 10 000 stack frames.
  */
-function runWhile(
-  node: While,
+function runBranches(
+  node: If | While,
   frame: Frame,
   e: Emit,
-  emitBody: (rules: Statement[]) => MaybePromise<void>
+  emitBody: (rules: Statement[]) => MaybePromise<void>,
+  flush?: () => MaybePromise<void>
 ): MaybePromise<void> {
+  if (flush !== undefined && (node.type === 'While' || node._asCall === null)) {
+    const walk = emitBody;
+    emitBody = rules => mapMaybe(flush(), () => mapMaybe(walk(rules), flush));
+  }
+  if (node.type === 'If') {
+    const body = selectIfBody(node, frame, e);
+    return body ? emitBody(body) : undefined;
+  }
+
   /*
    * The body's declarations are in this frame's index BEFORE the first
    * condition runs: a `$while` has no arm to select, so selecting the frame's
@@ -15232,12 +15236,9 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
 /**
  * The arm of an `if()`/`$if` that execution has reached: the decision
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
- * with the selected arm published into this activation's scoped index. `scope` is
- * the body its declarations are written in ({@link FrameActivation.branched}).
+ * with the selected arm published into this activation's scoped index.
  */
-function selectIfBody(node: If, frame: Frame, e: Lane, scope = frame): Statement[] | null {
-  activationOf(scope).branched = true;
-
+function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
   const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
@@ -16992,9 +16993,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       addLeaf(group, partition, leaf, e);
     };
   }
-  const run = (start: number): MaybePromise<void> => {
-    for (let index = start; index < statements.length; index++) {
-      const node = statements[index]!;
+
+  /* The arm an `if()` takes, and each turn of a `$while`, is walked as part of this body. */
+  const walk = (list: Statement[], start: number): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const node = list[index]!;
       if (node.type !== 'Declaration' && node.type !== 'Comment') {
         queueBodyTriviaBefore(bodyTrivia, node, nested ? buf : group, e);
         if (ownsItsComments(node, nested)) {
@@ -17048,7 +17051,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              */
             const emitted = placeStatement(node, () => expandRule(node, frame, at, e));
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17084,7 +17087,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             const passes = ruleGuardPasses(rule, frame, e);
             const emitted = mapMaybe(passes, emitSelf);
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17097,58 +17100,43 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           skipBodyTrivia(bodyTrivia, rule, e);
           const placed = placeStatement(rule, () => expandRule(rule, frame, at, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'MixinCall': {
           const expanded = expandCall(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'Apply': {
           const expanded = expandApply(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'Reference': {
           const expanded = expandReferenceCall(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'For': {
           const expanded = expandFor(node, frame, at, e, inlineLeaves);
           if (isThenable(expanded)) {
-            return expanded.then(() => run(index + 1));
+            return expanded.then(() => walk(list, index + 1));
           }
           break;
         }
-        case 'If': {
-          /*
-           * The selected branch is part of this body: it writes where this body writes
-           * (nested, into a leaf buffer of its own: {@link splicePlacement}).
-           */
-          flushBuf();
-          const body = selectIfBody(node, frame, e, propertyScope);
-          if (body) {
-            const emitted = walkBody(body, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e);
-            if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
-            }
-          }
-          break;
-        }
+        case 'If':
         case 'While': {
-          flushBuf();
-          const emitted = runWhile(node, frame, e, rules => walkBody(rules, frame, nested ? splicePlacement(at, undefined, bodyTrivia) : at, e));
+          const emitted = runBranches(node, frame, e, rules => walk(rules, 0), flushBuf);
           if (isThenable(emitted)) {
-            return emitted.then(() => run(index + 1));
+            return emitted.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17167,7 +17155,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             /* One in a reserved rule is part of that rule's block, which the fold keeps, empties or drops. */
             const emitted = placeStatement(node, () => endRevealContainer(e.reservedRules > 0 ? -1 : revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
             if (isThenable(emitted)) {
-              return emitted.then(() => run(index + 1));
+              return emitted.then(() => walk(list, index + 1));
             }
             break;
           }
@@ -17210,7 +17198,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             atDepth(e, targetDepth - e.depth, () => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
           const placed = placeStatement(node, emitAt);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17251,7 +17239,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const placed = placeStatement(node, emitStatement);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17294,7 +17282,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             if (isThenable(imported)) {
               return imported.then(() => {
                 markAfterRootStatement(node);
-                return run(index + 1);
+                return walk(list, index + 1);
               });
             }
             markAfterRootStatement(node);
@@ -17354,7 +17342,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             const flushed = composed === null || hidden ? flush() : undefined;
             const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined }));
             if (isThenable(imported)) {
-              return imported.then(() => run(index + 1));
+              return imported.then(() => walk(list, index + 1));
             }
           } else if (partition !== null && composed !== null) {
             addLeaf(group, partition, evaluatedLeaf(node, frame), e);
@@ -17366,7 +17354,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              */
             const imported = mapMaybe(flush(), () => expandStyleImport(node, frame, e, e.importDocument));
             if (isThenable(imported)) {
-              return imported.then(() => run(index + 1));
+              return imported.then(() => walk(list, index + 1));
             }
           }
           break;
@@ -17374,14 +17362,14 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         case 'ModuleImport': {
           const placed = placeStatement(node, () => emitModuleImport(node, frame, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
         case 'UnknownAtRuleBlock': {
           const placed = placeStatement(node, () => emitUnknownAtRuleBlock(node, frame, e));
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17394,7 +17382,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
-                return run(index + 1);
+                return walk(list, index + 1);
               });
             }
             markAfterRootStatement(node);
@@ -17402,7 +17390,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const placed = placeStatementCall(node, frame, e, placeLeaf);
           if (isThenable(placed)) {
-            return placed.then(() => run(index + 1));
+            return placed.then(() => walk(list, index + 1));
           }
           break;
         }
@@ -17413,6 +17401,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           break;
       }
     }
+  };
+  return mapMaybe(walk(statements, 0), () => {
     if (nested) {
       if (ownsReplay) {
         queueBodyTriviaTail(bodyTrivia, buf, null, e);
@@ -17425,8 +17415,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         return mapMaybe(writeHeld(later, e), () => e.emittedBlockTrivia.closeCopy(bodyTrivia));
       }
     }
-  };
-  return run(0);
+  });
 }
 
 /**
@@ -22424,23 +22413,21 @@ function writeDirect(leaves: Leaf[], comments: readonly string[], e: Emit): void
 /**
  * Emit an at-rule body. Consecutive declarations/comments group as DIRECT block
  * children (no selector wrapper). A nested ruleset / at-rule descends one level.
- * The body's comments are replayed by this walk when it owns the body (`owner`,
- * whose at-rule `outer` places), or by the replay of the body it is inlined into
- * (`outer`'s own).
+ * `owner` is the at-rule, which `outer` places.
  */
 function emitAtRuleBody(
   statements: Statement[],
   frame: Frame,
   outer: Placement,
   e: Emit,
-  owner?: AtRuleBlock
+  owner: AtRuleBlock
 ): MaybePromise<void> {
   const group: Leaf[] = [];
-  const bodyTrivia = owner === undefined ? outer.bodyTrivia : bodyTriviaReplay(owner, e);
+  const bodyTrivia = bodyTriviaReplay(owner, e);
   const flushDirect = (): void => writeDirect(group, takePendingLeafBlockComments(e, group), e);
   const at = makePlacement(null, group, flushDirect, frame, outer.ownUnread);
   at.bodyTrivia = bodyTrivia;
-  at.important = outer.important && (owner === undefined || takesImportant(owner.name));
+  at.important = outer.important && takesImportant(owner.name);
 
   /** Emit one nested child one level in. */
   const nested = (run: () => MaybePromise<void>): MaybePromise<void> => {
@@ -22450,7 +22437,7 @@ function emitAtRuleBody(
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        if (!at.ownUnread && frame.activation?.branched !== true) {
+        if (!at.ownUnread) {
           recordPropertyDeclaration(frame, node, frame);
         }
 
@@ -22491,12 +22478,9 @@ function emitAtRuleBody(
         return e.referenceImportDepth === 0
           ? expandFor(node, frame, at, e)
           : expandNestedReferenceAncestorFor(node, frame, at, e);
-      case 'If': {
-        const body = selectIfBody(node, frame, e);
-        return body ? emitAtRuleBody(body, frame, at, e) : undefined;
-      }
+      case 'If':
       case 'While':
-        return runWhile(node, frame, e, rules => emitAtRuleBody(rules, frame, at, e));
+        return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
 
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
@@ -22516,25 +22500,22 @@ function emitAtRuleBody(
    * Source order is load-bearing: statement k+1 never starts before k finishes,
    * and the walk stays fully synchronous until a statement actually suspends.
    */
-  const run = (index: number): MaybePromise<void> => {
-    for (; index < statements.length; index++) {
-      const node = statements[index]!;
+  const walk = (list: Statement[], index: number): MaybePromise<void> => {
+    for (; index < list.length; index++) {
+      const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
       const stepped = one(node);
       if (isThenable(stepped)) {
         const at = index;
-        return stepped.then(() => run(at + 1));
+        return stepped.then(() => walk(list, at + 1));
       }
     }
-    if (owner !== undefined) {
-      queueBodyTriviaTail(bodyTrivia, group, null, e);
-    }
-    flushDirect();
-    if (owner !== undefined) {
-      e.emittedBlockTrivia.closeCopy(bodyTrivia);
-    }
   };
-  return run(0);
+  return mapMaybe(walk(statements, 0), () => {
+    queueBodyTriviaTail(bodyTrivia, group, null, e);
+    flushDirect();
+    e.emittedBlockTrivia.closeCopy(bodyTrivia);
+  });
 }
 
 /** [import:reference] The statements that write a rule's own declarations, or place what they hold, in an at-rule of it: skipped where {@link writesOwn} is false. */
@@ -22669,7 +22650,7 @@ function emitBubbleBody(
           reads = makeFrame(frame, undefined, null, null, null);
           reads.propertyTimeline = before.propertyTimeline?.map(fact => fact.frame === before ? { ...fact, frame: reads } : fact);
         }
-        if (!at.ownUnread && frame.activation?.branched !== true) {
+        if (!at.ownUnread) {
           recordPropertyDeclaration(reads, node, reads);
         }
 
@@ -22717,12 +22698,9 @@ function emitBubbleBody(
         return own
           ? atDepth(e, 1, () => expandFor(node, frame, at, e))
           : expandNestedReferenceAncestorFor(node, frame, at, e);
-      case 'If': {
-        const body = selectIfBody(node, frame, e);
-        return body ? emitBubbleBody(body, frame, at, e) : undefined;
-      }
+      case 'If':
       case 'While':
-        return runWhile(node, frame, e, rules => emitBubbleBody(rules, frame, at, e));
+        return runBranches(node, frame, e, rules => walk(rules, 0), flushDirect);
       case 'MixinDefinition':
         publishSelectedMixinDefinition(frame, node);
         markSilentStatementBlockCommentTrivia(node, e);
@@ -22739,18 +22717,20 @@ function emitBubbleBody(
    * particular, an async import resumes this exact group/body placement rather
    * than closing over a per-statement callback or re-walking a sliced tail.
    */
-  const run = (start: number): MaybePromise<void> => {
-    for (let index = start; index < statements.length; index++) {
-      const node = statements[index]!;
+  const walk = (list: Statement[], start: number): MaybePromise<void> => {
+    for (let index = start; index < list.length; index++) {
+      const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
       if (!own && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
       if (isThenable(stepped)) {
-        return stepped.then(() => run(index + 1));
+        return stepped.then(() => walk(list, index + 1));
       }
     }
+  };
+  return mapMaybe(walk(statements, 0), () => {
     if (owner !== undefined) {
       closeBodyTrivia(bodyTrivia, group, null, e);
     }
@@ -22759,8 +22739,7 @@ function emitBubbleBody(
       : mapMaybe(mapMaybe(flushDirect(), () => runTrailing(staged, 0, e.s)), () => {
           frame.propertyTimeline = reads.propertyTimeline;
         });
-  };
-  return run(0);
+  });
 }
 
 /* ------------------------------------------------------ [nested/R0] emit */

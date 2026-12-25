@@ -294,7 +294,7 @@ describe('V19 one-evaluator projection ratchet', () => {
     /* `preselectControlFlow` decides arms through the one condition evaluator, `selectedIfBody` (ruling J2). */
     expect(occurrences(/selectIfBody\(/gu)).toBeLessThanOrEqual(6);
     expect(occurrences(/selectedIfBody\(/gu)).toBeLessThanOrEqual(3);
-    expect(occurrences(/runWhile\(/gu)).toBeLessThanOrEqual(6);
+    expect(occurrences(/runBranches\(/gu)).toBeLessThanOrEqual(6);
   });
 
   it('keeps one evaluator for containers, at-rules, imports, and hoist placement', () => {
