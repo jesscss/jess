@@ -149,7 +149,7 @@ import { declarationOrRuleFrom, declarationPreludeBlockFrom, type DeclarationPre
 import { capturedPseudoFrom, selectorCaptureFrom } from './selector-capture.js';
 import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
 import { operatorRun, runOperand } from './delim-runs.js';
-import { lessParenListFrom } from './paren-list.js';
+import { lessParenBlock } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
 import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
 import { callbackFrom, eachLoop, statementFormFrom, valueFormFrom } from './special-forms.js';
@@ -459,8 +459,7 @@ type SharedSyntax = {
   // Inherited from the CSS base: the rest of a P38 branch argument list after
   // its first condition.
   BranchRest: Combinator<ValueNode>;
-  // Inherited from the CSS base: a `{ … }` value group, and one item of a `var()` fallback, which may be empty.
-  CurlyValue: Combinator<ValueNode>;
+  // Inherited from the CSS base: one item of a `var()` fallback, which may be empty.
   VarFallbackItem: Combinator<ValueSlot>;
   // Inherited from the CSS base: the bodies of the media(), style() and
   // supports() if-tests, read with the query grammar.
@@ -2139,7 +2138,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // read by this same Less reader.
   const functionArgument = choice(
     g.DoubledQuoteArgument,
-    g.ValueBlock,
+    { gate: state => contextOf(state) !== 'var-fallback', combinator: g.ValueBlock },
     g.FunctionArgument
   );
   /** A mixin call as a whole call argument (`foo(.m())`), kept as a reference to it (P37); last, after `#fff` / `.5px`. */
@@ -2175,11 +2174,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // condition, and the call's reducer rejects it. CSS's later branch
   // conditions read through `branchLead`, which is this same Less argument.
   const plainArgumentsAfterFirst = sequence(
-    many(sequence(functionArgumentSeparator, functionArgument)),
+    many(sequence(functionArgumentSeparator, g.functionArgument)),
     optional(trailingFunctionArgumentSeparator)
   );
   const FunctionArguments = optional(sequence(
-    functionArgument,
+    g.functionArgument,
     choice(
       g.BranchRest,
       plainArgumentsAfterFirst
@@ -2421,6 +2420,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     parenConditionTerm,
     many(sequence(choice(parenConditionAnd, parenConditionOr), optionalWhitespace, parenConditionTerm))
   );
+  /* One item, or in a `var()` fallback one that starts as no Less value does (`(/img)`, `({a})`). */
+  const parenItem = noTrivia(choice(
+    parenTerms,
+    { gate: state => contextOf(state) === 'var-fallback', combinator: g.VarFallbackTerm }
+  ));
   /**
    * The items after a paren group's first, each behind `commaSeparator`:
    * `(1, 2)`, `(a b, c d)`, `foo((c, d), e)` — the css paren group around a
@@ -2432,7 +2436,30 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * content may (css-syntax-3 §5.4.8): a comma closing the list, `(1,)`, ends
    * it with an empty slot.
    */
-  const parenListRest = parser({ trivia: whitespace }, many(sequence(commaSeparator, optional(noTrivia(parenTerms)))));
+  const parenListRest = parser({ trivia: whitespace }, many(sequence(commaSeparator, optional(parenItem))));
+  /** A typed at-keyword (`@media`) in a `var()` fallback: text, never a variable. */
+  const fallbackAtKeyword = node(
+    'PunctuationValue',
+    g.CustomValueAtKeyword,
+    children => tokenAny(children)
+  );
+  /* What a `{…}` or `[…]` in a `var()` fallback holds: values, and what is written between them. */
+  const fallbackGroupParts = many(choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, g.valuePiece));
+  /**
+   * A `{…}` or `[…]` in a `var()` fallback, which takes any balanced content
+   * (css-variables-1 §3): written as authored, as css's `VarFallbackBrace` and
+   * `VarFallbackBracket` are, with the Less values in it evaluated.
+   */
+  const fallbackBraces = node(
+    'FallbackGroup',
+    noTrivia(sequence(openBrace, fallbackGroupParts, closeBrace)),
+    children => interpolation(interpolationPartsFrom(children, false))
+  );
+  const fallbackBrackets = node(
+    'FallbackGroup',
+    noTrivia(sequence(openBracket, fallbackGroupParts, closeBracket)),
+    children => interpolation(interpolationPartsFrom(children, false))
+  );
   const Paren = node(
     'Block',
     // Math itself is deliberately no-trivia so space-list and glued-sign rules
@@ -2441,14 +2468,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(
       openParen,
       optionalWhitespace,
-      optional(sequence(parenTerms, parenListRest)),
+      optional(parenItem),
+      parenListRest,
       optionalWhitespace,
+      many(parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback)))),
       closeParen
     )),
     (children, fields, span, rawChildren, triviaLog, state) => withSourceSpan(
-      block(fields?.separator === undefined
-        ? lessParenFrom(children, rawChildren, state, false)
-        : lessParenListFrom(children, rawChildren, fields, triviaLog, state)),
+      lessParenBlock(children, rawChildren, fields, triviaLog, state),
       span
     )
   );
@@ -2573,6 +2600,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapedQuoted,
     g.Quoted,
     BacktickJavaScript,
+    { gate: state => contextOf(state) === 'var-fallback', combinator: label('css-token', choice(fallbackAtKeyword, fallbackBrackets)) },
     g.IndirectVariableReference,
     g.VariableReferenceChain,
     g.PropertyReference,
@@ -2649,6 +2677,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => tokenAny(children)
   );
 
+  /** What a `var()` fallback holds at any depth that no Less value starts with (`/img`, `!b`): the delim it is in a CSS value. */
+  const fallbackDelim = node(
+    'PunctuationValue',
+    regex(/\/(?!\*)|[!#$&*+.:<>@]|[=~|^?]+/),
+    children => tokenAny(children)
+  );
   /** A delim piece and the piece glued after it: `x: a = b`, `x: a=b`. */
   const delimValue = sequence(punctuationDelim, optional(g.valuePiece));
   /** The `<` of a `<syntax>` type name, as the delim css reads it. */
@@ -2680,7 +2714,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * run's frame, where a comment is kept. Written inline there, that gap would
    * fall inside the next piece and the comment would be lost.
    */
-  const terminalValuePiece = choice(hyphen, literal('%'), syntaxTypeName, delimValue);
+  const terminalValuePiece = choice(
+    hyphen,
+    literal('%'),
+    syntaxTypeName,
+    { gate: state => contextOf(state) === 'var-fallback', combinator: label('css-token', choice(fallbackBraces, fallbackDelim)) },
+    delimValue
+  );
 
   /*
    * Value pieces are separated by grammar-owned whitespace. Keeping that token
@@ -3013,26 +3053,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       span
     )
   );
-  /** A typed at-keyword (`@media`) in a fallback: text, never a variable. */
-  const fallbackAtKeyword = node(
+  /* A `//` in a fallback: value text, as in a custom property (ledger F13), so it is read before a value's own trivia. */
+  const fallbackSlashes = node(
     'PunctuationValue',
-    g.CustomValueAtKeyword,
-    children => tokenAny(children)
-  );
-  /** What a fallback holds that no Less value starts with (`/img`, `a!b`): the delim it is in a CSS value. */
-  const fallbackDelim = node(
-    'PunctuationValue',
-    regex(/\/(?!\*)|[!#$&*+.:<>@]/),
+    literal('//'),
     children => tokenAny(children)
   );
   /**
    * One item of a `var()` fallback, css's slot: the value pieces of an ordinary
-   * argument, so its math, calls and escapes compute, css's `{ … }` group, and
-   * the delims css takes in a fallback. Pieces written with no gap are written with none.
+   * argument, so its math, calls and escapes compute, and among them the CSS
+   * tokens only a fallback takes. Pieces written with no gap are written with none.
    */
   const VarFallbackTerm = node(
     'VarFallbackTerm',
-    oneOrMore(choice(fallbackAtKeyword, g.CurlyValue, g.valuePiece, fallbackDelim)),
+    oneOrMore(choice(fallbackSlashes, g.valuePiece)),
     (children, _fields, _span, _rawChildren, triviaLog, state) => valuePieceReducerWithTrivia(children, triviaLog, state, 'delim')
   );
   /**

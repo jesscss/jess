@@ -55,7 +55,7 @@ export function rawLeafText(entry: unknown): string | undefined {
     : undefined;
 }
 
-/** `sepBy`/`oneOrMoreSep` contribute their items and nothing else, so a list
+/* `sepBy`/`oneOrMoreSep` contribute their items and nothing else, so a list
  * separator is absent from `children` and present in `rawChildren` — which is
  * the array a trivia insert index has always addressed. Locate the k-th
  * separator's `rawChildren` index by the exact text `field('separator')`

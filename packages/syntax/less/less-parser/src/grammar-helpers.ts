@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, isAnonymousMixin, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
@@ -611,7 +611,7 @@ function requireInterpolationFact(value: unknown): InterpolationFact {
   return isInterpolationFact(value) ? value : lost('Less grammar produced an invalid interpolation fact.');
 }
 
-/** Fold grammar-owned interpolation facts, bare variable references, and literal
+/* Fold grammar-owned interpolation facts, value nodes, and literal
  * tokens into canonical Interpolation parts.  An optional `leading` literal seeds
  * the run so quote openers stay attached to their following literal segment. */
 function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, leading?: string): Interpolation['parts'] {
@@ -622,7 +622,7 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   for (const child of children) {
     if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote });
-    } else if (isVarRef(child) || isReference(child)) {
+    } else if (isValueNode(child)) {
       parts.push({ ref: child, unquote });
     } else {
       appendInterpolationLiteral(parts, requireToken(child).value);
@@ -2141,7 +2141,7 @@ function parenLogicalAt(children: readonly unknown[], index: number, logical: Le
   return logical;
 }
 
-/**
+/*
  * One term of a value paren group, read by the `FunctionConditionTerm` reducer:
  * `not`?, an operand, and an optional comparison. An operand standing alone that
  * is itself a group around a condition (`((a > b) and (c > d))`) is that
@@ -2179,7 +2179,7 @@ function parenConditionTermFrom(children: readonly unknown[], rawChildren: reado
   ], [], state, notGluedAt);
 }
 
-/**
+/*
  * A value-position `Paren`'s reduction: what its paren group holds. No operand
  * is the empty slot (`()`, the item `(1,)` ends). One operand
  * is a math group, or, as an item of a comma list (`listed`, see
@@ -2203,7 +2203,7 @@ function lessParenFrom(children: readonly unknown[], rawChildren: readonly unkno
     }
   }
   if (!conditional) {
-    return operand === undefined ? [] : groupContent(listed ? lessMathInValue(operand, state) : lessMathInGroup(operand, state));
+    return operand === undefined ? children.find(isValueSlotArray) ?? [] : groupContent(listed ? lessMathInValue(operand, state) : lessMathInGroup(operand, state));
   }
   const ors: unknown[] = [];
   let ands: unknown[] = [];
@@ -2232,7 +2232,7 @@ function lessParenFrom(children: readonly unknown[], rawChildren: readonly unkno
   return fact.css ?? fact.run ?? condition(fact.guard, fact.src);
 }
 
-/**
+/*
  * Fold an `and` / `or` chain of condition facts, each joined by the keyword
  * before it, kept as the author spelled it (`AND`) and glued as the author
  * glued it (`and(2)`): a value paren group's {@link LessParenLogical}, or a
@@ -2369,7 +2369,7 @@ function lessMathRun(
   return mathRunFrom(head, isSpannedToken(raw) ? raw.span : sourceSpanOf(head), children, rawChildren, 1, children.length);
 }
 
-/**
+/*
  * A math run from its first operand and the `<operator> <operand>` pairs
  * `children[from..to)` — the ONE assembly of a run, for a `MathSum` and for the
  * run a guard group heads. In AST mode Parseman supplies the original spanned
@@ -2400,7 +2400,7 @@ function mathRunFrom(
 const LESS_PRODUCT_OPERATORS: ReadonlySet<string> = new Set(['*', '/', '%']);
 const LESS_SUM_OPERATORS: ReadonlySet<string> = new Set(['+', '-']);
 
-/**
+/*
  * Fold `operands[from..to]` left-associatively, product before sum. Each folded
  * pair records whether Less's configured `math:` policy computes it with no
  * enclosing math context, so the evaluator never reads that policy from ambient
@@ -2466,7 +2466,7 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
   return 'type' in value ? value : foldLessMath(value, 0, value.operands.length - 1, mathModeOf(state));
 }
 
-/**
+/*
  * A run in a plain value position. The math policy picks the SHAPE of the slash
  * the run already parsed (P1/P34), without re-parsing anything:
  *
@@ -2515,7 +2515,7 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
   return list(sides, '/');
 }
 
-/**
+/*
  * Lower one value-position operand that the math policy COMPUTES into an
  * `Expression` — jess's `$( … )` computation boundary, the one place `.jess`
  * does math (ledger P35) — so `.less` and its `.jess` spelling are one shape.

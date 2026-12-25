@@ -81,7 +81,12 @@ const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
   ['var(--x, foo(a @{p}))', 'var(--x, foo(a my))'],
   ['var(--x, var(--y, @w * 2))', 'var(--x, var(--y, 8px))'],
   ['var(--x, @w, b)', 'var(--x, 4px, b)'],
-  ['var(--x, {a, b})', 'var(--x, { a, b })'],
+  ['var(--x, {a: @w})', 'var(--x, {a: 4px})'],
+  ['var(--x, {@w * 2, b})', 'var(--x, {8px, b})'],
+  ['var(--x, [@w * 2])', 'var(--x, [8px])'],
+  ['var(--x, foo({a: @w}, b))', 'var(--x, foo({a: 4px}, b))'],
+  ['var(--x, (@w * 2; b))', 'var(--x, (8px; b))'],
+  ['foo((@w * 2; b))', 'foo((8px; b))'],
   ['var(--x,)', 'var(--x, )'],
   ['var(--@{p}-color)', 'var(--my-color)'],
   ['var(--@{p}-color, blue)', 'var(--my-color, blue)'],
@@ -136,6 +141,43 @@ describe('a CSS function in a declaration evaluates its arguments', () => {
     await expect(compile(`${VARIABLES}.y { --a: @c; --b: var(--x, @w * 2); --c: rgb(@a * 2, 0, 0); --d: var(--@{p}-color, @c); }`))
       .resolves.toBe('.y {\n  --a: @c;\n  --b: var(--x, @w * 2);\n  --c: rgb(@a * 2, 0, 0);\n  --d: var(--my-color, @c);\n}\n');
   });
+});
+
+/* css-variables-1 §3: a fallback takes any balanced content (owner 2026-10-16: valid, balanced syntax parses). */
+describe('a var() fallback holding what no other Less value may is written as authored', () => {
+  const declared = async (value: string, collapseNesting = true): Promise<string> =>
+    (await compile(`.y { a: ${value}; }`, { collapseNesting })).slice('.y {\n  a: '.length, -';\n}\n'.length);
+
+  for (const fallback of [
+    '{a: b}', '{}', '{ }', '{a, b}', '{ a, b }', '{a; b: c;}', '{ .a { color: red } }', '{a.b}', '{a > b}', '{a = b}', '{!important}', '{@media screen { a: b }}',
+    '{a: "}"}', '{\\}}', 'a {b}c', '({a})', '(a, {b})', '({a}, {b; c})',
+    '(a; b)', '(;)', '(a;)', '(a, b; c)',
+    '[]', '[a: b]', '[a, b]', '[@media]', '([a: b])',
+    'foo(/img)', 'foo({a, b})', 'foo({a: b})', 'foo({})', 'foo(@media)', 'foo(!important)', 'foo([a: b])', 'foo((a; b))', 'foo(a {b})', 'foo(bar({a; b}))',
+    '//b', 'a //b', '{//b}', '(* a)', '* a', '1 + * 2'
+  ]) {
+    for (const collapseNesting of [true, false]) {
+      it(`${fallback} (collapseNesting: ${collapseNesting})`, async () => {
+        expect(await declared(`var(--x, ${fallback})`, collapseNesting)).toBe(`var(--x, ${fallback})`);
+      });
+    }
+  }
+
+  it('keeps the text after a //, which starts no comment there', async () => {
+    expect(await declared('var(--x, a // c\n b)')).toMatch(/^var\(--x, a \/\/ c\s+b\)$/);
+  });
+
+  for (const fallback of ['{a', '{a)', '(a]', '[a', '{(}', 'foo({)']) {
+    it(`${fallback} is unbalanced, an error`, async () => {
+      await expect(declared(`var(--x, ${fallback})`)).rejects.toThrow('Missing closing');
+    });
+  }
+
+  for (const fallback of ['a.b', 'a:b', '1 > 2', 'foo(a.b)', '(a.b)']) {
+    it(`${fallback} is punctuation no CSS value takes, an error`, async () => {
+      await expect(declared(`var(--x, ${fallback})`)).rejects.toThrow('is not valid in any CSS value');
+    });
+  }
 });
 
 describe('a space-separated colour called through its module', () => {
