@@ -448,3 +448,25 @@ export function rejectComposedMemberCall(node: Reference, value: CallValue | und
 export function composeNotTopLevel(node: StyleImport, s: NamespaceSession): JessError {
   return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, s) });
 }
+
+/** A configuration (`with`, `set`) a composed module cannot take. */
+export function moduleConfigRejected(node: StyleImport, message: string, name: string, s: NamespaceSession): JessError {
+  return new JessError({
+    code: 'eval/module-config-rejected',
+    phase: 'eval',
+    node,
+    ...callSiteLocation(node, s),
+    summary: message,
+    reason: message,
+    meta: { reason: message, name }
+  });
+}
+
+export function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, s: NamespaceSession): JessError {
+  return moduleConfigRejected(
+    node,
+    `Module "${specifier}" was already loaded without configuration; only the first import of a module can configure it with "set".`,
+    specifier,
+    s
+  );
+}

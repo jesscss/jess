@@ -452,12 +452,7 @@ describe('@jesscss/plugin-js security', () => {
       [
         'export function inspectRuntimeApi() {',
         '  const g = globalThis as any;',
-        '  return {',
-        '    hasJess: !!g.jess,',
-        '    hasJessUpper: !!g.Jess,',
-        '    hasLess: !!g.less,',
-        '    hasLessUpper: !!g.Less',
-        '  };',
+        '  return ["jess", "Jess", "less", "Less"].filter(name => g[name]).join() || "none";',
         '}',
         'export const token = { spacing: 12 };',
         'export function readToken() {',
@@ -469,12 +464,7 @@ describe('@jesscss/plugin-js security', () => {
     const plugin = jsPlugin({ jsReadRoot: root }) as JsPlugin;
     plugins.push(plugin);
     const mod = await sandboxed(plugin).import(modulePath);
-    await expect(mod.inspectRuntimeApi()).resolves.toEqual({
-      hasJess: false,
-      hasJessUpper: false,
-      hasLess: false,
-      hasLessUpper: false
-    });
+    await expect(mod.inspectRuntimeApi()).resolves.toBe('none');
     expect(mod.token).toEqual({ spacing: 12 });
     await expect(mod.readToken()).resolves.toBe(12);
   });
