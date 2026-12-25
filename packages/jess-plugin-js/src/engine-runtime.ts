@@ -14,8 +14,8 @@ globalThis[Symbol.for('@jesscss/plugin-js/engine')] = true;
 
 /** Thrown when a rebuilt function reads or writes a name from the caller's scope. */
 class InlineFunctionCaptureError extends Error {
-  constructor(where, name) {
-    super(`The function at ${where} uses \`${name}\` from outside its own body. A function passed in compiler options is rebuilt from its source in the sandbox, so it cannot see the caller's variables; move it into a module and pass the module, or pass \`${name}\` as an argument.`);
+  constructor(where, name, refusal) {
+    super(refusal ? `${refusal} (The function at ${where} uses \`${name}\` from outside its own body.)` : `The function at ${where} uses \`${name}\` from outside its own body. A function passed in compiler options is rebuilt from its source in the sandbox, so it cannot see the caller's variables; move it into a module and pass the module, or pass \`${name}\` as an argument.`);
     this.name = 'InlineFunctionCaptureError';
     this.code = 'plugin/inline-function-captures';
   }
@@ -31,17 +31,17 @@ class InlineFunctionCaptureError extends Error {
  * ponytail: the capture check fires when the captured name is reached, not at
  * rebuild; a static free-variable pass needs a JS parser in the engine.
  */
-const rebuildFunction = ({ source, where }) => {
+const rebuildFunction = ({ source, where, refusal }) => {
   const scope = new Proxy(Object.create(null), {
     has: (_target, key) => typeof key === 'string' && !(key in globalThis),
     get: (_target, key) => {
       if (key === Symbol.unscopables) {
         return undefined;
       }
-      throw new InlineFunctionCaptureError(where, String(key));
+      throw new InlineFunctionCaptureError(where, String(key), refusal);
     },
     set: (_target, key) => {
-      throw new InlineFunctionCaptureError(where, String(key));
+      throw new InlineFunctionCaptureError(where, String(key), refusal);
     }
   });
   const build = body => new Function('__jessScope', `with (__jessScope) { return (${body}); }`)(scope);

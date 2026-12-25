@@ -504,6 +504,12 @@ const resolveJsReadRoot = (
 const loadsConfig = (sourcePath: string): boolean =>
   path.isAbsolute(sourcePath) && !sourcePath.split(path.sep).includes('node_modules');
 
+/** The files a render read (`RenderResult.loadedUrls`). */
+const importedFiles = (context: Context): string[] => {
+  const entry = path.resolve(context.entryFilePath);
+  return [...context.loadedFiles].filter(file => file !== entry);
+};
+
 const getConsumerResolutionBaseDir = (
   filePath: string | undefined,
   configFilePath: string | undefined
@@ -1200,12 +1206,8 @@ export class Compiler {
     }
     const loaded = this.hooks.prepareSource
       ? await measureProfileAsync(profile, 'getPreparedRootTree', async () => {
-          const { resolvedPath } = await context.resolveImportPath(filePath!);
-          const sourceGetter = context.plugins.find(plugin => plugin.getSource);
-          if (!sourceGetter?.getSource) {
-            throw new Error('No source getter found');
-          }
-          const rootSource = await sourceGetter.getSource(resolvedPath);
+          const { resolvedPath, locator } = await context.resolveImportPath(filePath!);
+          const rootSource = await context.readSource(resolvedPath, locator);
           const prepared = preparedSourceOf(this.hooks.prepareSource?.(rootSource, {
             ...pluginContext,
             filePath: resolvedPath
@@ -1584,7 +1586,7 @@ export class Compiler {
         css,
         errors: [...context.errors],
         warnings: [...context.warnings],
-        loadedUrls: [],
+        loadedUrls: importedFiles(context),
         ...(map === undefined ? {} : { map }),
         ...(sourceMapURL === undefined ? {} : { sourceMapURL }),
         ...(runtime === undefined ? {} : { runtime })
@@ -1604,7 +1606,6 @@ export class Compiler {
         });
       }
 
-      const loadedUrls: string[] = [];
       finalizeRenderProfile(profile, {
         method: 'renderToResult',
         filePath,
@@ -1617,7 +1618,7 @@ export class Compiler {
         css: '',
         errors,
         warnings,
-        loadedUrls
+        loadedUrls: importedFiles(context)
       };
     }
   }

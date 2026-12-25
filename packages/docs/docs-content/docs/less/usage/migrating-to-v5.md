@@ -470,13 +470,13 @@ runtime switch.
 
 A file-based `@plugin` script may `require()` its own sibling CommonJS files
 (`./file`, `../file`) inside that sandbox root; Node built-ins and npm packages
-are not available to it. Plugins that register functions keep working, but the
-Less 4 plugin-manager hooks do not: a plugin that adds a visitor, pre-processor,
-post-processor, or file manager is refused with a `plugin/unsupported-feature`
-error naming the replacement
-(`compress` for minifier plugins such as `less-plugin-clean-css`,
-`@jesscss/plugin-node-modules` for `less-plugin-npm-import`, and running other
-post-processors on the compiled CSS). See [Plugins](../features/plugins).
+are not available to it. Plugins that register functions keep working, and so do
+plugins in the `plugins` option that add a [file manager](./plugins#file-managers).
+The other Less 4 plugin-manager hooks do not: a plugin that adds a visitor,
+pre-processor or post-processor is refused with a `plugin/unsupported-feature`
+error naming the replacement (`compress` for minifier plugins such as
+`less-plugin-clean-css`, and running other post-processors on the compiled CSS).
+See [Plugins](../features/plugins).
 
 Example migration path:
 

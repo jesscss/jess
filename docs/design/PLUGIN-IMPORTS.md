@@ -1,0 +1,227 @@
+# How plugins find and load imports: audit
+
+Status: audit (of 2.0.0-alpha.38), then what was built on it.
+
+Owner, 2026-12-24, verbatim: *"audit the fucking plugin's feature set and tests
+BEFORE deciding what can be simplified"*. Earlier the same day: *"make sure you're
+reasoning about Jess's plugin system in general and if it's the right shape and
+supports Less to install the plugin it needs into the Jess system. Don't hack
+something into Less on top of it"*; *"we want good abstract plugin shapes that are
+sensical and intuitive without being over-complex"*; the design must support
+*"deciding to expand the search to more file types, or resolving `foo.scss` to
+`_foo.scss` or resolving a folder to `index.scss`"*; and, of partials and index
+files, *"Less doesn't resolve names like that"*. And on the order of work: *"you need
+to maintain what is supported by the LANGUAGE, and what is needed by languages and
+Less 4.x plugins today, and then based on THAT you can propose API
+simplifications"*.
+
+"Runs" below means run on 2.0.0-alpha.38, not only read in the code. The "Test"
+column is up to date.
+
+## What each hook does
+
+| Hook | Job | Implemented by |
+|---|---|---|
+| `expandImport` | The names a language tries. Asked of the importing file's language only. | Less, SCSS |
+| `canResolveImport` | Opt in to loading a URL, or refuse it with a reason, before anything else runs. Told whether the import must load. | remote-import |
+| `resolve` | Rewrite or add paths. A chain: each plugin gets the last one's answer, the importing language first. | `AbstractPlugin` (joins the folder, then search paths), Less and SCSS (`#less`, `#sass/…`), Less again (packages), node-modules |
+| `locate` | Pick the one that exists. First answer wins, in the order the plugins are listed, then the disk. | remote-import, Less (what its file managers supply) |
+| `getSource` | Read it. Asked of the plugin that located it, else read from disk. | remote-import, Less |
+
+Until this work every plugin inherited the disk's `locate` and `getSource` from
+`AbstractPlugin`, so the first one listed was the disk, before any plugin after it.
+
+The same path lookup serves `@import`, `(inline)`, `@use`, `@compose`, `@plugin`,
+`data-uri()`, the image functions and the entry file.
+
+## Features, and what protects them
+
+| Feature | Runs | Test |
+|---|---|---|
+| Less: `foo.less`, then `foo` | yes | `path-resolution`, `resolver` |
+| Less does not find `_foo.less` or `foo/index.less` | yes | `import-names` |
+| SCSS: `foo.scss`, `_foo.scss`, `foo/index.scss`, `foo/_index.scss`; `foo.scss` finds `_foo.scss` | yes | `import-names`, plus the Bootstrap and Foundation corpora |
+| SCSS partials and index files in a load path | yes | `import-names` |
+| Importing folder, then search paths, then packages | yes | `import-names`, `path-resolution` |
+| Nested imports start from their own file | yes | `path-resolution` (8 tests) |
+| Less package file, and package `main` | yes | `path-resolution`, `context-resolution` |
+| `#less`, `#sass/…` provided and trusted by their plugin | yes | `provided-builtin-modules`, `lazy-dialects` |
+| `@plugin "p"` finds `p.js` | yes | `plugin-diagnostics` and the corpus |
+| JSON through `@use` | yes | `context-module` |
+| A file is parsed by its own extension | yes | `import-dialect-by-extension` |
+| A URL nobody claims stays a CSS `@import`, and `resolve` is never called for it | yes | `import-at-rule` |
+| A URL that must load and is unclaimed is an error | yes | `import-at-rule` |
+| A remote file's own imports stay on its host | yes | `import-at-rule`, `remote-imports` |
+| A URL keeps its query and is read only by the plugin that located it | yes | `import-at-rule` |
+| One plugin rewrites a URL into a package path and the next resolves it | only when it is listed before node-modules; not in the default compiler | `context-resolution` |
+| A plugin may answer asynchronously | yes | `path-resolution` |
+| A plugin's read failure is reported at the import | yes | `public-api-contract` |
+| A plugin can supply a file that is not on disk | yes, when the name does not look like a URL | `import-at-rule` |
+| A plugin can supply a file that is also on disk, wherever it is listed | since this work | `context-module` |
+| Less 4 file managers load a Less document's imports | since this work | `file-managers` |
+
+## What did not work
+
+Fixed by what is described below: the first four rows, the first for Less file
+managers only.
+
+| Gap | Cause |
+|---|---|
+| A plugin never sees the import as written | The importing language goes first in `resolve` and makes every path absolute. An alias plugin can only patch the absolute path. |
+| A plugin cannot supply the text of a file that is also on disk | The language's own disk lookup answers `locate` first. |
+| A folder counts as a file | `locate` uses `existsSync`. A folder `foo` beside the file hides `foo.less` in a search path. |
+| The result never lists the imported files | `loadedUrls` is always empty. |
+| SCSS cannot import from a package, partial or not | node-modules adds only `.less`, and is handed absolute paths. |
+| `.jess` `@-import "a"` does not find `a.jess` | The Jess plugin has no `expandImport`. Not known to be intended or not. |
+| `@import "a.less?v=1"` is not found | The query is dropped only after the file is located. Not known to be intended or not. |
+
+The first, second and fourth are what Vite's built-in Less support and
+`less-loader` need.
+
+## What the audit says about simplifying
+
+- All five jobs are used, and tests pin `canResolveImport` as separate from
+  `resolve`, and `resolve` as a chain. Folding hooks together or letting the first
+  answer win breaks tested behaviour.
+- The order cannot simply be reversed. If packages were asked before the
+  importing folder, a package would hide a local file of the same name, which
+  `path-resolution` forbids.
+- Real duplication: package lookup exists in both the Less plugin and
+  node-modules, and the Less plugin carries a test-only path
+  (`@less/test-import-module/`).
+- The features no test covered got one (`import-names`) before this code changed.
+
+## What Less 4.x plugins need
+
+Read from their source and from Less 4.9.1's `import-manager`, `environment` and
+`file-manager`. On alpha.38 every one of these is refused at `less.FileManager` or
+`pluginManager.addFileManager()`.
+
+| Plugin | Claims | Then |
+|---|---|---|
+| `less-plugin-npm-import` 2.1.0 | names starting `npm://` | finds the package file, reads it with Less's own `loadFile` |
+| `less-plugin-glob` 3.0.0 | names containing `*` | returns text it made (one `@import` per match); the name is not a file |
+| Vite's built-in Less | every name | aliases and packages, else Less's own `loadFile` |
+| `less-loader` 13.1.3 | names by its own rules | webpack's resolver, else Less's own `loadFile` |
+
+What they share:
+
+- `supports(name, directory)` gets the name **as written** and the importing folder.
+- The manager added last is asked first, before the disk. The one that says yes
+  owns the import.
+- `loadFile` returns the text and the file's name together. That name is the
+  import-once identity and the base for nested imports.
+- They extend `less.FileManager`, whose `loadFile` looks in the importing folder,
+  `paths`, then packages.
+- `less-loader` also reads and reassigns `pluginManager.fileManagers` and
+  `installedPlugins`, and both tools read `result.imports`.
+
+Function plugins (`functions.add`) work today and must keep working. Visitors,
+pre-processors and post-processors stay refused (ledger A12).
+
+## What was built: the Less plugin fulfils its own imports
+
+Owner, 2026-12-24, verbatim: *"plugins should be able to do whatever they want.....
+so the Less plugin should be allowed to delegate support whatever less-loader wants
+to do"*; *"plugins are allowed to "fulfill" the request. there's no requirement that
+Jess loads off disk, that's just the fallback/default behavior"*; *"there's a method
+that's use to "fulfill" the request after the file is resolved"*; *"that's part of
+the plugin design. It could just be that the Less plugin doesn't implement it"*.
+
+It is that. There is no new hook and no new option. The Less plugin already took
+Less 4 plugins in its `plugins` option and installed them; now it also uses the file
+managers they add, in the hooks it already had:
+
+| Hook | What the Less plugin does in it |
+|---|---|
+| `prewarm` | Installs `plugins`, before the entry is parsed: `less-loader` reads what its plugin set up also when the entry does not parse. |
+| `setContext` | Registers the functions they added, as before. |
+| `canResolveImport` | Says yes to a name that looks like a URL (`npm://pkg`) when a file manager supports it. |
+| `expandImport` | As before: `foo.less`, then `foo`. It also marks the names as a Less document's. |
+| `resolve` | Asks the last added file manager that supports the name **as written**, and awaits its `loadFile`. The file it names, made absolute from the importing folder, is the only path. When no manager supports the name, or it is not found, the paths and packages, as before. |
+| `locate` | The file a manager supplied for this import. Else nothing. |
+| `getSource` | The text the manager supplied. |
+
+- That absolute file is the import-once identity, the base of nested imports and
+  what `loadedUrls` lists.
+- A manager is never asked about `http:`, `https:` or `//` names, or a module the Less
+  plugin provides (`#less`). Of another language's imports it is asked only about names
+  that look like a URL (`npm://pkg`): the others arrive as absolute paths.
+- Its file keeps the name it gave, `?` and `#` included (`w?/*.less`), and is parsed in the
+  importing document's language when no plugin parses its extension (`common/**`), the rule
+  a URL without an extension already had.
+- A result without `filename` or `contents` is an error at the import.
+- "Not found" is a rejection with the `type` `less.FileManager` and `less-loader`
+  use, Node's `code`, or the message of either when the `code` is missing: errors
+  lose it between Vite's threads. Any other rejection is reported at the import with
+  the manager's reason, also for `(optional)`.
+
+### The disk is the fallback
+
+`Context` looks on disk once, after every plugin's `locate` has answered nothing, and
+reads from disk what it found there, or what a plugin with no `getSource` located. `AbstractPlugin` keeps only `resolve`. So a
+plugin that supplies a file wins over the disk from any place in the list, and the
+Jess, Less, SCSS, CSS, JS, node-modules and compat plugins have no disk lookup of
+their own. The three functions behind it, `resolvePaths`, `locateFile` and
+`readSourceFile`, are exported; `less.FileManager` and the Less plugin use them.
+
+### Supplied text belongs to one import of one compile
+
+- `resolve` stores the text, `locate` answers for it once, `getSource` gives it. An
+  import that no manager loaded is not answered for, so its file comes from disk.
+- One compile keeps a document per path **and** plugin that located it, so the disk's
+  file and a supplied one of the same path are not taken for each other. A file is
+  still imported once by its path, whoever supplied it.
+- `LessPluginResolver` makes a Less plugin with `plugins` for each compile and does not
+  keep it, so compiles share neither managers nor text, one after another or at the
+  same time, and a watch session holds nothing of the builds before. The `less`
+  package makes one for each render too. Only a host that gives one
+  `lessPlugin({ plugins })` object to `@jesscss/compiler`'s own `Compiler` for several
+  compiles at once would mix them: it has to make one for each.
+
+Two fixes in core, for every plugin: `locate` skips folders, and
+`RenderResult.loadedUrls` lists the files the render read: imports, data and script
+modules, `@plugin` scripts, and the files of `data-uri()` and `image-size()`. What a
+script loads itself is not in it.
+
+### `less.FileManager`
+
+Only what the four plugins use:
+
+| Member | Used by |
+|---|---|
+| the class: `extends`, or `new` as a prototype | Vite and `less-loader`; the two npm plugins |
+| `loadFile` (importing folder, then `paths`) | Vite and `less-loader` through `super`, `less-plugin-npm-import` through the prototype |
+| `supports` | the default for a manager that has none; all four have their own |
+| `isPathAbsolute` | `less-plugin-glob`, `less-loader` |
+| `tryAppendExtension` | `less-loader`; `less-plugin-npm-import` replaces it |
+
+It does not look in packages: the Less plugin does, after a manager finds nothing.
+The `Sync` methods are not there, as Jess loads every import asynchronously. On the
+plugin manager, `addFileManager` is used by all four, and `less-loader` reads and
+replaces `fileManagers` and `installedPlugins`, and sets `webpackLoaderContext` for
+the plugins after it. `getFileManagers` completes the pair.
+
+### Which plugin takes them
+
+`lessPlugin({ plugins })`, because it loads the imports. `lessCompatPlugin({ plugins })`
+installs function plugins beside it and parses no stylesheet, so a file manager added
+there would never be asked: it is refused with an error that names the other.
+
+### `@plugin` in the stylesheet
+
+A compile that reaches an `@plugin` script runs again, whole, in the Deno sandbox,
+with its options sent as data. A plugin that holds on to anything of its process
+cannot be sent:
+
+| `plugins` has | A stylesheet with `@plugin` |
+|---|---|
+| nothing, or `less-plugin-glob` | works |
+| `less-plugin-npm-import`, or the plugin of Vite or `less-loader` | refused |
+
+The error is the same for each, and says what to do: take `@plugin` out of the
+stylesheet and pass the plugin it names in `plugins` too. In brackets it names what
+could not be sent. The stylesheet needs no `@import` for it, so in Vite's built-in Less
+and in `less-loader` no stylesheet can use `@plugin`. Making that work, by the sandbox
+asking the host for each import or by calling only the functions of `@plugin` in the
+sandbox, is not decided and not built.

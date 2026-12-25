@@ -1,4 +1,4 @@
-import { AbstractPlugin, type Context, Fn, recordPluginModule } from '@jesscss/core';
+import { AbstractPlugin, type Context, ERR, Fn, recordPluginModule } from '@jesscss/core';
 import { LessApiBridge, type NativeLessPlugin } from './less-api-bridge.js';
 
 /**
@@ -18,7 +18,8 @@ export interface LessCompatPluginOptions {
  * Less 4 visitor hooks, `functionRegistry` callbacks, and `@plugin` script
  * execution were legacy tree-runtime APIs. They are intentionally unsupported
  * on the public AST-v2 compiler route: preserving them would require a second
- * evaluator and Node-to-Less/ Less-to-Node conversion bridge.
+ * evaluator and Node-to-Less/ Less-to-Node conversion bridge. A plugin that adds
+ * a file manager goes in the `plugins` of the Less plugin, which loads the imports.
  */
 export class LessCompatPlugin extends AbstractPlugin {
   name = 'less-compat';
@@ -32,6 +33,11 @@ export class LessCompatPlugin extends AbstractPlugin {
     let bridge = this.bridges.get(context);
     if (!bridge) {
       bridge = new LessApiBridge(this.opts.plugins ?? []);
+
+      /* This plugin parses no stylesheet, so no import asks it: a file manager added here would never run. */
+      if (bridge.fileManagers.length > 0) {
+        throw ERR.pluginUnsupported({ meta: { plugin: this.name, feature: 'pluginManager.addFileManager()' } });
+      }
       this.bridges.set(context, bridge);
     }
     const bridgeHost = bridge.createPluginHost();

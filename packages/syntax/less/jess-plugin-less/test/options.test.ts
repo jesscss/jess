@@ -153,6 +153,16 @@ describe('Less plugin relativeUrls', () => {
 });
 
 describe('LessPluginResolver cache', () => {
+  it('makes a plugin with Less 4 plugins for each compile and keeps none, as it holds their file managers', () => {
+    const resolver = new LessPluginResolver();
+    const configured = lessPlugin({ plugins: [{ install() {} }] });
+    const forCompile = () => resolver.normalizeConfiguredPlugin(configured, { optionsFor: () => ({}) });
+    const first = forCompile();
+
+    expect(first).not.toBe(configured);
+    expect(forCompile()).not.toBe(first);
+  });
+
   it('keys on strictMath, so its value is never served from another plugin', () => {
     const resolver = new LessPluginResolver();
     const warn = logger.warn;

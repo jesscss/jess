@@ -593,9 +593,8 @@ or needs JS) to decide what ships in the bundle.
   runs a form is unchanged, `lightness(spin(@brand, 30))` at 385 KB minified,
   124.6 KB gzip, as a form runs on the evaluator. The size goals are in
   `docs/perf/BENCHMARKS.md` §10.
-- ponytail: imports of a stylesheet are not watched (`loadedUrls` is empty);
-  only the stylesheet itself is. Watch the render's loaded files when the
-  compiler reports them.
+- ponytail: imports of a stylesheet are not watched; only the stylesheet itself
+  is. The compiler reports a render's loaded files (`loadedUrls`): watch those.
 
 ## Orchestrator rulings for slices 3–5 (2026-11-01, owner delegated: *"You do not have to wait for my permission for slices. Get all slices done"*)
 
