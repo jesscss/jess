@@ -43,6 +43,23 @@ required to read them.
 
 ---
 
+## Read this first — performance first, a good API second
+
+> **Owner, 2026-12-25:** *"we are ruled by PERFORMANCE first, and GOOD DX second"* / *"any other guideline is at best, 3rd after those considerations"*
+
+- **Never make code slower, bigger or harder to use to satisfy a rule.** A
+  wrapper added to get under a parameter limit costs a call and bytes and gives
+  nothing back. *"do not add function wrappers and fucking damage performance
+  because of a parameter rule"*
+- **A rule needs evidence that it gives better UX or DX, or a reason with no
+  flaw in it.** *"if it does NOT, then you don't blindly follow it"*. When one
+  asks for worse code, keep the better code and say so in the pull request, with
+  the measurement; if the rule itself is wrong, fix the rule there too.
+- **Speed and size limits are performance** (parser speed, parser file and page
+  sizes): they are the first consideration, not a guideline below it.
+
+---
+
 ## Read this first — the Less 5 beta means `.less` is feature complete
 
 > **Owner, 2026-12-24:** *"i need feature completeness for .less, you completely misunderstood when i said i wanted to get to beta, i needed you to completely audit what is intended to ship as feature complete"*

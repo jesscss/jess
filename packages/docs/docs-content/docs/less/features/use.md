@@ -59,7 +59,7 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
-A string that is a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less prints as it is. That includes a number with no unit, such as `"500"`, which a color scale often uses as a name. To calculate with a number, write it in the JSON without quotes.
+A string that is a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less prints as it is. A number with no unit, such as `"500"`, is text too, since a color scale often uses one as a name, but it works as a number wherever one is needed: `(@tokens.weight + 100)`.
 
 These strings print correctly, but you cannot calculate with them:
 

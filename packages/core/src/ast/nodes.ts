@@ -63,6 +63,9 @@ export interface Keyword {
 
   /** {@link value} as written, the field every literal has its text in. */
   readonly raw: string;
+
+  /** The number text from JSON or a script spells (`"500"`): a name until something needs a number (owner 2026-12-25). No parsed word has one. */
+  readonly number?: number;
 }
 
 /**

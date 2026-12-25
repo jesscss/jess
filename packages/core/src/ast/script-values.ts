@@ -85,12 +85,15 @@ export function scriptResult(value: unknown, name: string, read: (text: string) 
   return node;
 }
 
+/** Whether `item`, one of a list's, was a node whose text says what `read` does, so the list's own text does too. */
+const isWrittenAs = (read: ValueGroup, item: unknown): boolean => !isValueGroupArray(read) && isObject(item) && item.raw === read.raw;
+
 /** `node` by its `type` and that type's fields, when they are what the type holds; `item` reads what a list or map holds. */
 function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGroup): ValueGroup | false {
   const { type, value, sep = ',', entries, number, unit = '', rgb, alpha = 1, quote = '"', escaped = false, raw } = node;
   if (Array.isArray(value) && type === 'List' && isSeparator(sep)) {
     const items = value.map(item);
-    return sep === ' ' ? items : isMade(node) && node.type === type && value.every(isObject) ? withItems(node, items) : listOf(items, sep);
+    return sep === ' ' ? items : isMade(node) && node.type === type && items.every((read, index) => isWrittenAs(read, value[index])) ? withItems(node, items) : listOf(items, sep);
   }
   if (Array.isArray(entries) && type === 'Collection') {
     const read = entries.map((entry: CollectionEntry): CollectionEntry => ({ ...entry, key: item(entry.key), value: item(entry.value) }));

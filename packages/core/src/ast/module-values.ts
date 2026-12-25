@@ -7,7 +7,8 @@ import type { Fn, FnOrigin } from './functions/types.js';
 import { formatNumber } from './format-number.js';
 import { coerceNamedColorKeyword, sniffLiteral, sniffUnnamed } from './literal-tag.js';
 import { collection, collectionEntry, color, dimension, keyword, list, NULL_NODE } from './nodes.js';
-import type { ValueSlot } from './nodes.js';
+import type { Keyword, ValueSlot } from './nodes.js';
+import { withFields } from './value-factory.js';
 import { defineFunction } from './value-dispatch.js';
 import { isCssUnit } from './value-units.js';
 import { scriptArgument, scriptResult } from './script-values.js';
@@ -53,15 +54,20 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
 /**
  * Text no parser saw: a size or a hex colour is that value, as a function's result is, and
  * the rest stays text. A number with no CSS unit does too: `"500"` and `"2xl"` are names,
- * compared with a map's keys, and a module can give a number as one.
+ * compared with a map's keys. Where a number is wanted, `"500"` is read as one
+ * (`coerceNumberWord`).
  */
 function textAstValue(text: string): ValueSlot {
   const value = sniffUnnamed(text);
   if (value.type === 'Dimension' && value.unit !== '' && isCssUnit(value.unit) && Number.isFinite(value.number)) {
     return dimension(value.number, value.unit, text.trim());
   }
-  return value.type === 'Color' ? color(text.trim()) : keyword(text);
+  return value.type === 'Color' ? color(text.trim()) : wordOf(text, value);
 }
+
+/** A word, with the number it spells. */
+const wordOf = (text: string, value = sniffUnnamed(text)): Keyword =>
+  value.type === 'Dimension' && value.unit === '' && Number.isFinite(value.number) ? withFields(keyword(text), { number: value.number }) : keyword(text);
 
 export function moduleAstValue(value: unknown, name: string, seen: Set<object> | null = null): ValueSlot {
   if (value === null) {
@@ -89,7 +95,7 @@ export function moduleAstValue(value: unknown, name: string, seen: Set<object> |
       return result;
     }
     const entries = Object.entries(value).map(([key, member]) =>
-      collectionEntry(keyword(key), moduleAstValue(member, `${name}.${key}`, seen))
+      collectionEntry(wordOf(key), moduleAstValue(member, `${name}.${key}`, seen))
     );
     seen.delete(value);
     return collection(entries);

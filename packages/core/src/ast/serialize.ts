@@ -214,7 +214,7 @@ import {
 import type { Fn, FnCtx, FnIo, FnOrigin } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
 import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
-import { colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
+import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
@@ -4684,7 +4684,7 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
     return makeKeyword(src);
   }
   switch (node.type) {
-    case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.raw)) ?? makeKeyword(node.raw);
+    case 'Keyword': return (e.channels === undefined ? undefined : channelOf(e.channels, node.raw)) ?? (node.number === undefined ? makeKeyword(node.raw) : withFields(makeKeyword(node.raw), { number: node.number }));
     case 'Color': return colorFromSrc(node.raw);
     case 'Dimension': return dimensionFromFields(node.number, node.unit, node.raw, e.writtenFrom !== undefined);
     case 'Any': return makeAny(node.raw);
@@ -6400,7 +6400,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * that do not convert still raise here, and under `preserve` the kept
        * `calc(…)` still reaches the boundary that warns about it (ledger F8).
        */
-      return combine(e, node, [evalTyped(node.left, frame, e, false, ARG_OPERAND), evalTyped(node.right, frame, e, false, ARG_OPERAND)], (values) => {
+      return combine(e, node, [mapMaybe(evalTyped(node.left, frame, e, false, ARG_OPERAND), coerceNumberWord), mapMaybe(evalTyped(node.right, frame, e, false, ARG_OPERAND), coerceNumberWord)], (values) => {
         const keeps = keepsOperation(node, e, values[0]!, values[1]!);
         try {
           /*

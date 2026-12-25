@@ -751,7 +751,10 @@ if (rejections.stale.length > 0) {
  *
  * A function is a declaration, method, constructor or accessor with a body, or
  * an arrow or function expression bound to a name (`const f = () => …`,
- * `f: function () …`). A `this` parameter is not counted.
+ * `f: function () …`). A `this` parameter is not counted, nor is one named with a
+ * leading `_`: it is unused, there because the caller fixes the signature, as
+ * parseman does for a reducer. Counting it asked for a wrapper around every such
+ * reducer, which is more code, not less.
  *
  * Scope: tracked TypeScript under every `packages/**\/src/` — the shipped
  * source of every package — minus tests (`__tests__/`, `*.test.ts`,
@@ -827,7 +830,7 @@ function measureStructure(rel, text, into) {
     seen.set(path, nth);
     into.set(`${rel}#${nth === 1 ? path : `${path}~${nth}`}`, {
       statements: statementsIn(node.body),
-      params: node.parameters.filter(p => !(ts.isIdentifier(p.name) && p.name.text === 'this')).length
+      params: node.parameters.filter(p => !(ts.isIdentifier(p.name) && (p.name.text === 'this' || p.name.text.startsWith('_')))).length
     });
     ts.forEachChild(node, child => visit(child, [...scope, name]));
   };
@@ -951,8 +954,10 @@ if (ts) {
         '',
         `  New code stays under ${FILE_CAP.statements} statements per file, ${FUNCTION_CAP.statements} statements and ${FUNCTION_CAP.params}`,
         `  parameters per function. An offender in ${STRUCTURE_BASELINE} may only shrink.`,
-        '  Split the file or function, or pass a record instead of more parameters. A renamed',
-        '  offender is a reviewed edit of its baseline key, never a raised ceiling.',
+        '  Performance comes first and a good API second (AGENTS.md); this limit is third.',
+        '  Split where the result is as fast and reads better. Never add a wrapper, an options',
+        '  object or a helper only to fit: where the faster or clearer code is over the limit,',
+        '  keep it, set its entry in the baseline to its size, and say why in the pull request.',
         '',
         ...grown.map(g => `    ${g.key}  ${g.metric} ${g.value} > ${g.fresh ? 'cap' : 'ceiling'} ${g.ceiling}`)
       ].join('\n')

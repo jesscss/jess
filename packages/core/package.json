@@ -36,6 +36,12 @@
       "import": "./lib/value.js",
       "require": "./lib/value.cjs"
     },
+    "./script": {
+      "types": "./lib/script.d.ts",
+      "source": "./src/script.ts",
+      "import": "./lib/script.js",
+      "require": "./lib/script.cjs"
+    },
     "./form": {
       "types": "./lib/form.d.ts",
       "source": "./src/form.ts",
