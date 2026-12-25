@@ -247,8 +247,13 @@ describe('vite-plugin-jess', () => {
       } else {
         expect(named).toThrow(new TypeError('`brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names.'));
 
-        /* Function text is refused, with no advice to take names, which would not help. */
-        expect(() => isRuntime(module) && module.vars({ brand: 'rgb(0 0 255)' })).toThrow(/^(?!.*colorNames).*rgb\(0 0 255\)/);
+        /* An `rgb()` is read where the stylesheet itself gives one, and refused elsewhere, with no advice to take names, which would not help. */
+        const called = (): unknown => isRuntime(module) && unkeyed(module.vars({ brand: 'rgb(0 0 255)' }))['--brand-lightness'];
+        if (own === '#c00') {
+          expect(called).toThrow(/^(?!.*colorNames).*rgb\(0 0 255\)/);
+        } else {
+          expect(called()).toBe('50%');
+        }
       }
     });
   });
@@ -342,7 +347,7 @@ describe('vite-plugin-jess', () => {
       const vars = isRuntime(module) ? unkeyed(module.vars({ a: '20%' })) : {};
       expect(vars['--a']).toBe('0.2');
       expect(vars['--a-ispercentage']).toBe('true');
-      expect(() => isRuntime(module) && module.vars({ a: '.2' })).toThrow('a is read by a CSS form in %');
+      expect(() => isRuntime(module) && module.vars({ a: '.2' })).toThrow('`a` must be in % here; got `.2`.');
     });
   });
 
@@ -357,7 +362,7 @@ describe('vite-plugin-jess', () => {
       fs.writeFileSync(file, js);
       const module: unknown = await import(file);
       expect(isRuntime(module) && module.vars({ r: '20' })['--r']).toBe('20');
-      expect(() => isRuntime(module) && module.vars({ r: '20px' })).toThrow('in a number');
+      expect(() => isRuntime(module) && module.vars({ r: '20px' })).toThrow('`r` must be a number here; got `20px`.');
 
       /* The key map and the unit check: 906 B measured (736 B minified, 470 B gzip), 2,194 B with the number formatter. */
       expect(js.length).toBeLessThan(950);
@@ -391,7 +396,7 @@ describe('vite-plugin-jess', () => {
     ], async (root) => {
       const { css, js } = await built(root);
       expect(css).toContain('rgb(from var(--x) r g b / .5)');
-      expect(js).not.toContain('createRuntime');
+      expect(js).not.toContain('createVars');
       expect(js).not.toContain('rgb(from');
     });
   });
@@ -513,6 +518,48 @@ describe('vite-plugin-jess', () => {
           /* `set` and `vars` hold the value a stylesheet starts with, so whatever imported them runs again. */
           expect(await edited(server, `${root}/theme.less`, theme('#08f', 'background'))).toEqual(['full-reload']);
           expect(await served(server, module('theme.less'))).toContain('#08f');
+        });
+      });
+    });
+
+    it('updates each stylesheet that reads an edited file', async () => {
+      await inProject([
+        ['main.js', `import { set } from './theme.less';\nimport './a.less';\nimport './b.less';\nset({ brand: '#08f' });\n`],
+        ['a.less', '@import "./tokens.less";\n.a { color: @ink; }\n'],
+        ['b.less', '@import "./deep.less";\n.b { color: @ink; }\n'],
+        ['deep.less', '@import "./tokens.less";\n'],
+        ['tokens.less', '@ink: red;\n'],
+        ['theme.less', '@use "#less";\n@use "./tokens.json";\n@expose brand;\n@brand: @tokens.main;\n.t { color: @brand; opacity: @less.lightness(@brand); }\n'],
+        ['tokens.json', '{ "main": "#cc0000" }']
+      ], async (root) => {
+        const module = (name: string): string => `\0jess:${root}/${name}.js`;
+        const css = async (server: ViteDevServer, url: string): Promise<string> => (await server.transformRequest(url))?.code ?? '';
+        await inDev(root, ['/main.js', ...['a', 'b', 'theme'].flatMap(name => [module(`${name}.less`), `/${name}.less.css`])], async (server) => {
+          expect((await edited(server, `${root}/tokens.less`, '@ink: blue;\n')).sort()).toEqual(['/a.less.css', '/b.less.css']);
+          expect(await css(server, '/a.less.css')).toContain('blue');
+          expect(await css(server, '/b.less.css')).toContain('blue');
+          expect(await css(server, module('b.less'))).toContain('blue');
+
+          /* The value `set` starts from is in the page's script, so that runs again. */
+          expect(await edited(server, `${root}/tokens.json`, '{ "main": "#00cc00" }')).toEqual(['full-reload']);
+          expect(await css(server, '/theme.less.css')).toContain('#00cc00');
+        });
+      });
+    });
+
+    it('updates a stylesheet and a Vue block that read an edited file, without a reload', async () => {
+      await inProject([
+        ['main.js', `import './a.less';\nimport './App.vue';\n`],
+        ['a.less', '@import "./tokens.less";\n.a { color: @ink; }\n'],
+        ['App.vue', '<template><p>x</p></template>\n<style lang="less">\n@import "./tokens.less";\n.v { color: @ink; }\n</style>\n'],
+        ['tokens.less', '@ink: red;\n']
+      ], async (root) => {
+        const block = '/App.vue?vue&type=style&index=0&lang.less';
+        await inDev(root, ['/main.js', `\0jess:${root}/a.less.js`, '/a.less.css', '/App.vue', block], async (server) => {
+          const updated = await edited(server, `${root}/tokens.less`, '@ink: blue;\n');
+          expect(updated).toHaveLength(2);
+          expect(updated).toEqual(expect.arrayContaining(['/a.less.css', expect.stringMatching(/^\/App\.vue\?vue&type=style/)]));
+          expect((await server.transformRequest(block))?.code).toContain('blue');
         });
       });
     });
@@ -672,6 +719,8 @@ $j: 7px;
           /* Vite's client asks for it by its URL up to a second `?`. */
           const asked = blocks[0]!.split('?').slice(0, 2).join('?');
           expect((await server.transformRequest(asked))?.code).toContain('background: #123');
+          expect(await edited(server, `${root}/tokens.less`, '@ink: #456;\n')).toEqual([blocks[0]]);
+          expect((await server.transformRequest(asked))?.code).toContain('background: #456');
           expect(await edited(server, `${root}/own.less`, '.n { right: 9px; }\n')).toEqual([blocks[3]]);
           expect((await server.transformRequest(blocks[3]!))?.code).toContain('right: 9px');
         });

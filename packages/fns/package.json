@@ -32,6 +32,11 @@
       "import": "./lib/less/registry.js",
       "require": "./lib/less/registry.cjs"
     },
+    "./less/runtime": {
+      "types": "./lib/less/runtime.d.ts",
+      "import": "./lib/less/runtime.js",
+      "require": "./lib/less/runtime.cjs"
+    },
     "./less/bodies": {
       "types": "./lib/less/bodies.d.ts",
       "import": "./lib/less/bodies.js",

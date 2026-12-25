@@ -77,6 +77,15 @@ export class Stylesheets {
     return { current, result };
   }
 
+  /** Drops each render that read `file`, or may be reading it now, and each that failed, which a new file may fix. */
+  changed(file: string): void {
+    for (const [sheet, { nested, flat }] of this.#renders) {
+      if ((nested ?? flat) === undefined || [nested, flat].some(result => result !== undefined && (result.errors.length > 0 || result.loadedUrls.some(url => path.resolve(url) === path.resolve(file))))) {
+        this.#renders.delete(sheet);
+      }
+    }
+  }
+
   /** A stylesheet's current render, its diagnostics not reported. */
   async current(file: string): Promise<RenderResult> {
     return (await this.#rendered(file, false)).result;
@@ -86,6 +95,7 @@ export class Stylesheets {
   async render(context: PluginContext, file: string, flat = false): Promise<RenderResult> {
     context.addWatchFile(file);
     const { current, result } = await this.#rendered(file, flat);
+    watchImports(context, result);
     report(context, file, current.reported ? { ...result, warnings: [] } : result);
     current.reported = true;
     return result;
@@ -113,6 +123,11 @@ export class Stylesheets {
     return this.#byCssId.get(id);
   }
 
+  /** The stylesheet that a module of this plugin, its CSS or its JS, is made from. */
+  sheetOf(id: string): string | undefined {
+    return id.startsWith(MODULE) ? id.slice(MODULE.length, -'.js'.length) : this.#byCssId.get(id);
+  }
+
   /** The CSS id a request names (dev URLs are root-relative), carrying the request's query. */
   requested(source: string): string | undefined {
     const [request = source] = source.split('?', 1);
@@ -138,6 +153,15 @@ export function mapOf(result: RenderResult, file: string, from?: string): Source
   }) };
 }
 
+/** Has Rollup or Vite watch the files a render read. */
+export function watchImports(context: PluginContext, { loadedUrls }: RenderResult): void {
+  for (const url of loadedUrls) {
+    if (path.isAbsolute(url)) {
+      context.addWatchFile(url);
+    }
+  }
+}
+
 /** Hands a render's diagnostics to Rollup or Vite; an error ends the build. */
 export function report(context: PluginContext, file: string, { errors: [error], warnings }: RenderResult, toLog = (diagnostic: Diagnostic): RollupLog => log(diagnostic, file)): void {
   for (const warning of warnings) {
@@ -150,7 +174,7 @@ export function report(context: PluginContext, file: string, { errors: [error], 
 
 export function log(diagnostic: Diagnostic, file: string): RollupLog {
   return {
-    message: diagnostic.message,
+    message: diagnostic.reason && diagnostic.reason !== diagnostic.message ? `${diagnostic.message}. ${diagnostic.reason}` : diagnostic.message,
     id: file,
     ...(diagnostic.line > 0 ? { loc: { file: diagnostic.filePath ?? file, line: diagnostic.line, column: diagnostic.column } } : {})
   };

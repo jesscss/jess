@@ -28,34 +28,66 @@ const buildFile = async (filePath: string) => {
 const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
 
 describe('rollup-plugin-jess', () => {
+  it('builds again in watch mode when an imported file changes', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jess-watch-')));
+    const write = (name: string, text: string): void => fs.writeFileSync(path.join(dir, name), text);
+    write('main.js', `import a from './a.less';\nimport b from './b.less';\nexport default [a, b];\n`);
+    write('a.less', '@import "./tokens.less";\n.a { color: @ink; }\n');
+    write('b.less', '.b { color: red; }\n');
+    write('tokens.less', '@ink: red;\n');
+    const watcher = rollup.watch({ input: path.join(dir, 'main.js'), plugins: [jess()], output: { dir: path.join(dir, 'out') }, onwarn: () => {} });
+
+    /** What the next build ends with: its CSS files, or its error. */
+    const built = (): Promise<string> => new Promise((resolve) => {
+      watcher.on('event', function ended(event) {
+        if (event.code === 'END' || event.code === 'ERROR') {
+          watcher.off('event', ended);
+          resolve(event.code === 'ERROR' ? event.error.message : ['a.css', 'b.css'].map(name => fs.readFileSync(path.join(dir, 'out', name), 'utf8')).join(''));
+        }
+      });
+    });
+    try {
+      expect(await built()).toContain('color: red');
+
+      /* Written again until it is seen: the watcher may still be starting up. */
+      const edit = setInterval(() => write('tokens.less', '@ink: blue;\n'), 200);
+      const css = await built().finally(() => clearInterval(edit));
+      expect(css).toContain('.a {\n  color: blue;');
+      expect(css).toContain('.b {\n  color: red;');
+    } finally {
+      await watcher.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('calls a body directly only for a recipe whose arguments the page proves colours', () => {
     const fn = { module: '@jesscss/fns/less', name: 'lightness' };
     const body = { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', bytes: true as const };
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
-    const runtime = { exports: ['brand'], keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, ratios: [], colors: ['brand'], names: false, ownNames: false, direct: true, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body } } };
+    const runtime = { exports: ['brand'], keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, zeros: {}, sheet: 'theme', ratios: [], colors: ['brand'], names: false, ownNames: false, direct: true, own: {}, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body } } };
     const hex = moduleCode('', runtime);
     expect(hex).toContain('import { lightnessOf as f0 } from "@jesscss/fns/less/bodies";');
-    expect(hex).toContain('[(a) => f0(...a).bytes, [{"export":"brand"}]]');
+    expect(hex).toContain('[(a, v) => f0(v("brand")).bytes, ["brand"]]');
     expect(hex).not.toContain('emitValue');
 
     /* A body whose result is not marked as one node keeps the value writer. */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
     const unmarked = moduleCode('', { ...runtime, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body: { module: body.module, name: body.name } } } });
-    expect(unmarked).toContain('[(a) => f0(...a), [{"export":"brand"}]]');
-    expect(unmarked).toContain('emitValue as f1');
+    expect(unmarked).toContain('[(a, v) => f0(f1(v("brand"))), ["brand"]]');
+    expect(unmarked).toContain('emitValue as f0');
 
     /* Only a derived property's own call is written as text; a call in its arguments stays a node. */
     const outer = { module: '@jesscss/fns/less', name: 'luma' };
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
     const nested = moduleCode('', { ...runtime, derived: { '--brand-luma': { fn: outer, args: [{ export: 'brand' }, { fn, args: [{ export: 'brand' }], body }] } } });
-    expect(nested).toContain('(a) => f2(...a), [{"export":"brand"}]]');
+    expect(nested).toContain('[(a, v) => f0(f2(f3, [v("brand"), f1(v("brand"))])), ["brand"]]');
     expect(nested).not.toContain('.bytes');
 
     /* A page that reads colour names may be given a keyword, so its call keeps the defined function, which checks it. */
     const names = moduleCode('', { ...runtime, names: true });
-    expect(names).toContain('import { lightness as f1 } from "@jesscss/fns/less";');
-    expect(names).toContain('[f0(f1), [{"export":"brand"}]]');
-    expect(names).toContain('import { call as f0, emitValue as f2 } from "@jesscss/fns/runtime";');
+    expect(names).toContain('import { lightness as f2 } from "@jesscss/fns/less";');
+    expect(names).toContain('[(a, v) => f0(f1(f2, [v("brand")])), ["brand"]]');
+    expect(names).toContain('import { emitValue as f0, call as f1, valuesBy as f3, readNamed as f4 } from "@jesscss/fns/runtime";');
     expect(names).not.toContain('lightnessOf');
   });
 

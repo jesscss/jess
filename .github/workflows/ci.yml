@@ -291,6 +291,11 @@ jobs:
       - name: Jess suite (known-failures ratchet)
         run: pnpm --filter jess run test:ratchet
 
+      # An author's JavaScript function in the page's script: its compile runs in
+      # Deno on the built packages, so `test-source` skips it.
+      - name: Author functions in the page's script
+        run: pnpm --filter rollup-plugin-jess exec vitest run test/own-functions.test.ts
+
       # --- public surface + release-shape checks (were bundled under the
       # misnamed verify:less-alpha; none of these are Less-specific) ---
       - name: Package exports

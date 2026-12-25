@@ -3,10 +3,10 @@ import type { Context } from '../context.js';
 import { DocumentContext } from '../document-context.js';
 import { ERR, toDiagnostic } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
-import { onlyExportsUnknown, type ExportLane } from './export-reads.js';
+import { depends, emitWrittenPart, isRead, madeFrom, type ExposedLane } from './exposed.js';
 import type { FunctionCall } from './nodes.js';
 import { sourceStartOf } from './provenance.js';
-import { emitValue, isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
+import { isValueGroupArray, type EvalValue, type ValueGroup } from './value-eval.js';
 
 const lone = (value: ValueGroup): ValueGroup => isValueGroupArray(value) && value.length === 1 ? lone(value[0]!) : value;
 
@@ -35,8 +35,22 @@ function isPrintedForm(out: EvalValue, vals: readonly ValueGroup[]): boolean {
     && !vals.some(val => holds(val, value));
 }
 
+/** Whether what only the browser knows of a call's arguments is in exposed variables, whose values the page knows. */
+const isExposed = (e: ExposedLane<unknown>, vals: readonly ValueGroup[]): boolean =>
+  vals.some(val => depends(e.s.exports, val)) && !vals.some(val => isUnknown(e, val));
+
+function isUnknown(e: ExposedLane<unknown>, value: EvalValue): boolean {
+  if (typeof value === 'string') {
+    return false;
+  }
+  const made = e.s.exports.made.get(value);
+  return made === undefined
+    ? (!isValueGroupArray(value) && value.type === 'FunctionCall') || madeFrom(e.s.exports, value).some(item => isUnknown(e, item))
+    : !isRead(made.how) && made.parts.some(part => isUnknown(e, part));
+}
+
 /** Reports the call once however often it runs, at the place it was written in `owner`'s file. */
-function report<F>(node: FunctionCall, out: EvalValue, owner: object | null, e: ExportLane<F>): void {
+function report<F>(node: FunctionCall, printed: string, owner: object | null, e: ExposedLane<F>): void {
   const context = e.s.context;
   if (context === undefined) {
     return;
@@ -48,7 +62,7 @@ function report<F>(node: FunctionCall, out: EvalValue, owner: object | null, e: 
       return;
     }
     sites.add(site);
-    const meta = { name: node.name, printed: emitValue(out) };
+    const meta = { name: node.name, printed };
     if (e.modes.unresolvedBuiltins === 'warn') {
       context.warnAtNode('eval/unresolved-builtin', 'eval', node, meta);
       return;
@@ -59,38 +73,14 @@ function report<F>(node: FunctionCall, out: EvalValue, owner: object | null, e: 
   });
 }
 
-/**
- * Watches one evaluation of a namespaced built-in written in `owner`. `call` is
- * its dispatch: only the first counts, since a call reading an export runs again
- * over the export's `var()`, which is deferred on purpose. `settled` reports what
- * it finally wrote.
- */
-export function unresolvedWatch<F>(node: FunctionCall, e: ExportLane<F>, owner: object | null, call: (vals: ValueGroup[]) => MaybePromise<EvalValue>): {
-  call: (vals: ValueGroup[]) => MaybePromise<EvalValue>;
-  settled: (result: MaybePromise<EvalValue>) => MaybePromise<EvalValue>;
-} {
-  let first = true;
-  let unresolved = false;
-  return {
-    call(vals) {
-      if (!first) {
-        return call(vals);
-      }
-      first = false;
-      const deferred = onlyExportsUnknown(e.s.exports, vals);
-      return mapMaybe(call(vals), (out) => {
-        unresolved = !deferred && isPrintedForm(out, vals);
-        return out;
-      });
-    },
-    settled: result => mapMaybe(result, (out) => {
-      if (unresolved) {
-        report(node, out, owner, e);
-      }
-      return out;
-    })
-  };
-}
+/** `call`, the dispatch of a namespaced built-in written in `owner`, reporting it when what it gives is no value. */
+export const unresolvedWatch = <F>(node: FunctionCall, e: ExposedLane<F>, owner: object | null, call: (vals: ValueGroup[]) => MaybePromise<EvalValue>) => (vals: ValueGroup[]): MaybePromise<EvalValue> =>
+  mapMaybe(call(vals), (out) => {
+    if (isPrintedForm(out, vals) && !isExposed(e, vals)) {
+      report(node, emitWrittenPart(e, out), owner, e);
+    }
+    return out;
+  });
 
 /**
  * A reached value's evaluation, noting the document that wrote it: the span of a

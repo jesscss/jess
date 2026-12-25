@@ -406,6 +406,18 @@ Existing notes inside owner rows have not been moved yet, except the rows the 20
   value that depends on several exposed variables from the ones it is given and
   what the target element holds of the others, inherited values included, so a
   second call does not undo the first. `vars()` reads no page.
+- 2026-12-24 — owner, on the two mechanisms that followed an exposed variable,
+  verbatim: *"ZERO special cases. this should be one depencency tracking system, the
+  difference is that some values only have one dependency"*. Implementation note
+  (agent): one table beside the values (`exposed.ts`), described in
+  `spec/R8-browser-runtime.md`, *How an exposed variable is followed*.
+- 2026-12-24 — owner, on an author's JavaScript function over an exposed variable,
+  verbatim: *"the function would be part of the bundle... so a set() would pass
+  through it again just like during compile"*. Implementation note (agent): the
+  compile and the page make a function's arguments and read its result with one
+  module (`@jesscss/plugin-less-compat` `convert.ts`). A page bundles the kinds of value
+  the stylesheet gives the function (a length, a colour, …), so another kind
+  given to `set()` throws instead of being converted.
 
 ## A20
 
@@ -426,7 +438,7 @@ raises `eval/expose-not-top-level`. So an imported or mixin-declared variable is
 exposed, and the importer's override of an imported exposed variable is the one
 exposed. The
 names resolve at the first read of one of them or at the end of the render
-(`export-reads.ts` `declareExpose`, `settle`); the render activates the root's
+(`exposed-declare.ts` `declareExpose`, `settle`); the render activates the root's
 `@expose`s and the import planner a top-level file's before any output, so a
 read before either reads the exposed variable. A name nothing declares there raises
 `eval/expose-not-declared`, located at the name; two exposures of one name that
@@ -508,7 +520,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   ruling, and those pages stay small": *"I agree with the reco"*. Implementation
   note (agent): an export a recipe reads whose compile-time value holds a colour
   (a hex, a colour function's value or a name, alone or in a list) is a colour
-  export however the recipe passes it on (`export-reads.ts` `recordDefaults`),
+  export however the recipe passes it on (`exposed-page.ts` `markColors`),
   so it takes the hex check, and `readsNames` no longer turns names on for an
   export a recipe does not pass straight to a colour parameter. An export whose
   value holds no colour (`@l: 1px 2px`) takes no check. Names written in a
@@ -561,7 +573,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   Implementation note (agent): a defined function names its body's export in
   `bodyExport` (`define.ts`); bodies live in `@jesscss/fns/less/bodies`, not in
   `@jesscss/fns/less`, whose every function export is callable from a
-  stylesheet. `callRecipe` (`export-reads.ts`) records the body when each
+  stylesheet. `callOf` (`exposed-page.ts`) records the body when each
   parameter takes only a colour (required, no default, not lazy or rest) and each
   argument is an export or a literal colour; the rollup plugin calls it only
   when the page reads hex alone, since a page that reads colour names may be

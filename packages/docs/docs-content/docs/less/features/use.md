@@ -59,7 +59,14 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
-A JSON string is text. Less can write it as a value, but cannot pass it to a color function or do math with it: `@less.darken(@tokens.brand, 10%)` and `(@tokens.size.sm * 2)` are errors. Keep a value you calculate with in a `.less` file, and load it with [`@compose`](./compose).
+A string that is a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less prints as it is. That includes a number with no unit, such as `"500"`, which a color scale often uses as a name. To calculate with a number, write it in the JSON without quotes.
+
+These strings print correctly, but you cannot calculate with them:
+
+- `"rgb(0 0 0 / 50%)"`: write `"#00000080"` to use it in a color function.
+- `"4px 8px"`: write `["4px", "8px"]` to read one item, with `@less.extract(@tokens.pad, 1)`. An array prints with commas (`4px, 8px`), so keep the string for a value like `padding`.
+
+The same goes for the strings a JavaScript module exports.
 
 ## JavaScript modules
 
@@ -90,11 +97,13 @@ export function double(size) {
 
 A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
 
-This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles, never in the browser:
+This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 
 ```bash
 npm install --save-dev @jesscss/plugin-js
 ```
+
+A function also runs in the browser when you give it a variable you [`@expose`](./expose#your-own-functions), so that its result follows the variable.
 
 `@use` replaces [`@plugin`](./plugins), which is deprecated.
 

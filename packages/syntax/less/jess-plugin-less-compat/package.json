@@ -14,6 +14,7 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "type": "module",
+  "sideEffects": false,
   "main": "lib/index.cjs",
   "types": "lib/index.d.ts",
   "exports": {
@@ -21,6 +22,11 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
+    },
+    "./page": {
+      "types": "./lib/page.d.ts",
+      "import": "./lib/page.js",
+      "require": "./lib/page.cjs"
     },
     "./package.json": "./package.json"
   },

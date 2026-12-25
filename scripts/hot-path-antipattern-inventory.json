@@ -425,14 +425,6 @@
     },
     {
       "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-node-keyed-side-map",
-      "fingerprint": "b586d25b3f67085a",
-      "ordinal": 0,
-      "snippet": "new WeakMap<Value, Operation>()",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
       "fingerprint": "b2dc9f6aec37bf26",
       "ordinal": 0,

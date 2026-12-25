@@ -60,43 +60,46 @@ Wrong CSS with no error comes first.
 - [ ] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently
 - [ ] **R** A plain class (`@t.btn()`), `#ns` mixins, and `@t.lift() !important` through a named `@compose`
 - [ ] **R** `@compose … as *` where a mixin uses its own `@less.` functions
-- [ ] **R** `@import url(@u)`
+- [x] **R** `@import url(@u)` (jesscss/jess#755)
 - [x] **R** `@import (inline, optional)` of a missing file
 - [ ] **R** Other extensions read as Less; `@compose "x.css"`
 - [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
 - [ ] **R** `"@{t.gap}"` in a string prints as written
-- [ ] A byte order mark in an imported file breaks its first selector
+- [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)
 
 ### `@expose`
 
-- [ ] **R** `if()` and `boolean()` on an exposed variable
-- [ ] **R** Generated names clash between stylesheets
-- [ ] **R** `--x: @{brand}`, `"text @{name}"`, `url("@{img}")`, `@{n}px`
-- [ ] **R** `(@gap + 1)` prints an invalid `calc()`; the same line gives `5px` when `@gap` is not exposed
-- [ ] **R** `@font-face` and `@property` print a `var()` that browsers ignore; they must be an error
-- [ ] **R** The author's own JavaScript functions, functions over a list, maths on two exposed colours
-- [ ] `lightness(darken(@brand, 10%))` ships 416 KB of script
+- [x] **R** `if()` and `boolean()` on an exposed variable (jesscss/jess#756)
+- [x] **R** Generated names clash between stylesheets (jesscss/jess#756)
+- [x] **R** `--x: @{brand}`, `"text @{name}"`, `url("@{img}")`, `@{n}px`
+- [x] **R** `(@gap + 1)` prints an invalid `calc()`; the same line gives `5px` when `@gap` is not exposed
+- [x] **R** `@font-face` and `@property` print a `var()` that browsers ignore; they must be an error
+- [x] **R** Functions over a list, and maths in the condition of an `if()`
+- [x] **R** The author's own JavaScript functions: part of the page's script, run again by `set()`
+- [x] **R** Maths on two exposed colours: the page computes it (ledger V39 still says an error)
+- [x] `lightness(darken(@brand, 10%))` ships 416 KB of script (now 16 KB)
 
 ### Using it
 
 - [ ] **R** `less.render` with a relative `filename` finds no imports
 - [ ] **R** `result.imports` is undefined, which breaks `rollup-plugin-postcss` and `svelte-preprocess`
-- [ ] **R** Error messages do not name what is undefined
+- [x] **R** Error messages do not name what is undefined
 - [ ] **R** `strictMath` is ignored
 - [ ] `relativeUrls`, `allowRemoteImports`, `functionMode` and invalid `math` values are ignored
-- [ ] A missing semicolon is reported at the start of the outermost rule
+- [x] A missing semicolon is reported at the start of the outermost rule (jesscss/jess#755)
 - [ ] Documented `lessc` flags are rejected: `-m=`, `-rp=`, `-ru=`, `-sm=on`, `--strict-math`, `--line-numbers`, `--lint`, `--allow-remote-imports`, `--plugin`, `-M`
 - [ ] Relative `--include-path` resolves from the source file, not the working directory
 - [ ] Source maps written to another folder name the wrong source
 - [x] A source outside the source map base folder, or a relative base path, leaks full paths
-- [ ] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../`
+- [x] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../` (jesscss/jess#755)
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
 - [x] **R** `allowLeakyScope: false` does nothing
 - [ ] No TypeScript types for `less`
 - [x] No TypeScript types for `import { set } from './theme.less'` (jesscss/jess#758)
-- [ ] Vite and Rollup plugins: editing an imported file does nothing
+- [x] Vite and Rollup plugins: editing an imported file does nothing
+- [ ] Vite plugin: editing a file that a `@use`d JavaScript module itself imports needs a restart of the dev server
 - [x] Vite and Rollup plugins: editing the entry reloads the whole page; two sheets with one base name overwrite each other; source maps are not written, or name a file that does not exist (jesscss/jess#758)
 - [ ] Plugins: neither `@plugin` nor `render({ plugins })` has the built-in functions in `functionRegistry.get` during `install()`, `tree.X.prototype.type` or `Color.toHSL`; a remote-import plugin in `plugins` is ignored
 - [ ] `dumpLineNumbers`, `ieCompat`, `insecure` and `strictImports` are dropped with no warning
@@ -115,8 +118,8 @@ The owner approved these for the beta
 
 - [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
 - [ ] `@import "x.less" layer(x)` and `supports(…)`
-- [ ] **R** Colours and sizes from a JSON file work in functions and maths
-- [ ] Variables and mixins of `@import "lib" screen` are visible outside the media query
+- [x] **R** Colours and sizes from a JSON file work in functions and maths
+- [x] Variables and mixins of `@import "lib" screen` are visible outside the media query
 - [ ] `@import` inside a page's `<style>` in the development browser build
 - [x] Vue `<style lang="less">` through the Vite plugin (jesscss/jess#758)
 

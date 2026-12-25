@@ -1,5 +1,5 @@
 import type { Trivia, TriviaMap } from '../types/index.js';
-import type { Expression, FunctionCall, ValueNode } from './nodes.js';
+import type { Expression, FunctionCall, Statement, StyleImport, ValueNode } from './nodes.js';
 
 /**
  * Parser-authored source spans for canonical AST nodes.
@@ -432,6 +432,19 @@ export function sourceSpanOf(node: object): AstSourceSpan | undefined {
     return undefined;
   }
   return { start, end: slots._e ?? NO_SPAN };
+}
+
+/**
+ * The `@import` that `node` is the postlude of: the Less grammar reads `@import "x" q;` as
+ * `@media q { @import "x"; }`, both spanning the one statement, where an authored block
+ * starts before anything in its body. Null for every other statement.
+ */
+export function wrappedImport(node: Statement): StyleImport | null {
+  const child = node.type === 'AtRuleBlock' && node.rules.length === 1 ? node.rules[0]! : null;
+  if (child === null || sourceStartOf(child) === NO_SPAN || sourceStartOf(child) !== sourceStartOf(node)) {
+    return null;
+  }
+  return child.type === 'StyleImport' ? child : wrappedImport(child);
 }
 
 /**

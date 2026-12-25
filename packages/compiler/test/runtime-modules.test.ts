@@ -3,7 +3,7 @@ import type { ExportRecipe } from '@jesscss/core';
 import { packageRuntime } from '../src/runtime-modules.js';
 
 const runtime = (recipe: ExportRecipe) => ({
-  exports: ['a'], keys: { a: 'a' }, defaults: {}, units: {}, ratios: [], colors: [], names: false, ownNames: false, direct: false,
+  exports: ['a'], keys: { a: 'a' }, defaults: {}, units: {}, ratios: [], colors: [], names: false, ownNames: false, direct: false, own: {},
   derived: { p: recipe }
 });
 const call = (module: string): ExportRecipe => ({ fn: { module, name: 'f' }, args: [{ export: 'a' }] });

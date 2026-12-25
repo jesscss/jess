@@ -5,13 +5,12 @@
 import { mapMaybe } from '@jesscss/awaitable-pipe';
 import type { Fn, FnOrigin } from './functions/types.js';
 import { formatNumber } from './format-number.js';
-import { sniffLiteral } from './literal-tag.js';
-import { collection, collectionEntry, dimension, keyword, list, NULL_NODE } from './nodes.js';
+import { sniffLiteral, sniffUnnamed } from './literal-tag.js';
+import { collection, collectionEntry, color, dimension, keyword, list, NULL_NODE } from './nodes.js';
 import type { ValueSlot } from './nodes.js';
 import { defineFunction } from './value-dispatch.js';
-import { isValueGroup } from './value-eval.js';
-import type { ValueGroup } from './value-eval.js';
-import { makeBool, makeDimension, NULL } from './value-factory.js';
+import { isCssUnit } from './value-units.js';
+import { moduleFunctionResult } from './module-result.js';
 
 export function isModuleFn(value: unknown): value is Fn {
   return typeof value === 'function'
@@ -19,33 +18,12 @@ export function isModuleFn(value: unknown): value is Fn {
     && Array.isArray(value.params);
 }
 
-export type ModuleCallable = (...args: unknown[]) => unknown;
+/** `origin` where a script's plugin says how a page calls it. */
+export type ModuleCallable = ((...args: unknown[]) => unknown) & { readonly origin?: FnOrigin };
 
 export function isModuleCallable(value: unknown): value is ModuleCallable {
   return typeof value === 'function';
 }
-
-function moduleFunctionResult(value: unknown, name: string): ValueGroup {
-  if (isValueGroup(value)) {
-    return value;
-  }
-  if (typeof value === 'number') {
-    return makeDimension(value);
-  }
-  if (typeof value === 'string') {
-    // A JS module function's plain string never passed through a parser; its text is its only fact.
-    return sniffLiteral(value);
-  }
-  if (typeof value === 'boolean') {
-    return makeBool(value);
-  }
-  if (value === null || value === undefined) {
-    return NULL;
-  }
-  throw new TypeError(`Module function "${name}" returned an unsupported value.`);
-}
-
-export type { FnOrigin };
 
 export function bindModuleFunction(value: ModuleCallable | Fn, name: string, origin: FnOrigin): Fn {
   const defined = isModuleFn(value);
@@ -57,7 +35,8 @@ export function bindModuleFunction(value: ModuleCallable | Fn, name: string, ori
         body: (args, context) => value(args, context)
       })
     : moduleCallable(value, name);
-  return Object.assign(fn, { origin, bodyExport: defined ? value.bodyExport : undefined });
+
+  return Object.assign(fn, defined ? { origin, bodyExport: value.bodyExport } : { origin: value.origin });
 }
 
 function moduleCallable(value: ModuleCallable, name: string): Fn {
@@ -66,9 +45,22 @@ function moduleCallable(value: ModuleCallable, name: string): Fn {
     variadic: true,
     body: args => mapMaybe(
       value(...args),
-      result => moduleFunctionResult(result, name)
+      result => moduleFunctionResult(result, name, sniffLiteral)
     )
   });
+}
+
+/**
+ * Text no parser saw: a size or a hex colour is that value, as a function's result is, and
+ * the rest stays text. A number with no CSS unit does too: `"500"` and `"2xl"` are names,
+ * compared with a map's keys, and a module can give a number as one.
+ */
+function textAstValue(text: string): ValueSlot {
+  const value = sniffUnnamed(text);
+  if (value.type === 'Dimension' && value.unit !== '' && isCssUnit(value.unit) && Number.isFinite(value.number)) {
+    return dimension(value.number, value.unit, text.trim());
+  }
+  return value.type === 'Color' ? color(text.trim()) : keyword(text);
 }
 
 export function moduleAstValue(value: unknown, name: string, seen: Set<object> | null = null): ValueSlot {
@@ -76,7 +68,7 @@ export function moduleAstValue(value: unknown, name: string, seen: Set<object> |
     return NULL_NODE;
   }
   if (typeof value === 'string') {
-    return keyword(value);
+    return textAstValue(value);
   }
   if (typeof value === 'number') {
     /* A JS number has no authored spelling: write it as every computed number is (ledger V4). */

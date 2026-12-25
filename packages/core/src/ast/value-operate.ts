@@ -15,11 +15,12 @@ import { ratioOf } from '@jesscss/patch-css';
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
-import { groupItems } from './value-list.js';
+import { isMathFunctionName } from './math-functions.js';
+import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
-import { HEX } from './color.js';
-import { colorRawRgb, makeAny, makeArithmetic, makeCalc, makeColorRgb, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
+import { colorWith } from './color-operate.js';
+import { copyNode, makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
 import { convertValue, convertible, foldUnit, unitMultisetKey } from './value-units.js';
 
@@ -50,33 +51,8 @@ function calculate(a: number, op: string, b: number): number {
 
 /* ---------------------------------------------------------- color math */
 
-/** Color arithmetic: color ⊕ dimension (per-channel scalar) or color ⊕ color (per-channel + alpha compositing). */
-function colorOperate(a: Color, b: Value, op: string): Color {
-  const aRGB = colorRawRgb(a);
-  let newAlpha = a.alpha;
-  let out: [number, number, number];
-  if (b.type === 'Dimension') {
-    /*
-     * less.js `Dimension.toColor` treats the magnitude as a per-channel scalar and
-     * IGNORES the unit (`#ff0000 + 10px` → `#ff0a0a`), so no unit clash here.
-     */
-    out = [calculate(aRGB[0], op, b.number), calculate(aRGB[1], op, b.number), calculate(aRGB[2], op, b.number)];
-  } else if (b.type === 'Color') {
-    const bRGB = colorRawRgb(b);
-    out = [calculate(aRGB[0], op, bRGB[0]), calculate(aRGB[1], op, bRGB[1]), calculate(aRGB[2], op, bRGB[2])];
-    newAlpha = a.alpha * (1 - b.alpha) + b.alpha;
-  } else {
-    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${b.type}.`);
-  }
-
-  /*
-   * An OPERATED color is a fresh canonical result: less.js `Color.operate` yields a
-   * bare rgb color with no source spelling, so it emits as HEX regardless of the
-   * operands' authored `rgb()`/`hsl()` format (the verbatim rule preserves only
-   * UN-operated literals). Drop `format`/`modernSyntax` → canonical `#rrggbb`.
-   */
-  return makeColorRgb(out, newAlpha, HEX);
-}
+/** Colour arithmetic ({@link colorWith}) of `op`. */
+const colorOperate = (a: Color | Dimension, b: Color | Dimension, op: string): Color => colorWith((left, right) => calculate(left, op, right), a, b);
 
 /** A number as compressed output spells it, in kept math (docs/design/CSS-NATIVE-BUILTINS.md §3.5). */
 export const spelledCompressed = (v: Value): Value =>
@@ -394,17 +370,6 @@ function preservedSpelling(a: Dimension, op: string, b: Dimension): string {
   return `${a.preserved ?? a.bytes} ${op} ${right}`;
 }
 
-/** Dimension ⊕ Color: coerce the dimension to a color (unit ignored, per less.js
- * `Dimension.toColor`), then color-operate. `10px + #ff0000` → `#ff0a0a`. */
-function dimensionAsColor(a: Dimension, b: Color, op: string): Color {
-  /*
-   * `thisColor.format` is inert (colorOperate reads only its channels and always
-   * returns a canonical HEX result), so build it as a plain HEX color.
-   */
-  const thisColor = makeColorRgb([a.number, a.number, a.number], 1, HEX);
-  return colorOperate(thisColor, b, op);
-}
-
 /* -------------------------------------------------------- calc guards */
 
 /**
@@ -441,8 +406,8 @@ export const writtenCalcInner = (v: Value): string | null =>
  * no unit facts, so the consuming boundary asks this map instead; it is what
  * keeps the additive rung of the §4.7 ladder from being silent
  * ({@link isUnexpressible}), and the chain's start lets the boundary report one
- * kept operation once however many values it reaches. Identity-keyed like
- * `unitOwners` in serialize.ts; the value object travels unchanged to the
+ * kept operation once however many values it reaches. Identity-keyed: the
+ * value object travels unchanged to the
  * boundary.
  */
 export const preservedUnitClashes = new WeakMap<Value, Value>();
@@ -597,6 +562,22 @@ export function writtenCalc(v: Value): Value {
 export function keepAsWritten<T extends Value>(v: T): T {
   keptAsWritten.set(v, '');
   return v;
+}
+
+/** `v` as an object of its own, with what is kept beside it. */
+export function copyValue(v: ValueGroup): ValueGroup {
+  if (isValueGroupArray(v)) {
+    return copyValueLayout(v, [...v]);
+  }
+  const copy = copyValueLayout(v, copyNode(v));
+  const written = keptAsWritten.get(v), clash = preservedUnitClashes.get(v);
+  if (written !== undefined) {
+    keptAsWritten.set(copy, written);
+  }
+  if (clash !== undefined) {
+    preservedUnitClashes.set(copy, clash);
+  }
+  return copy;
 }
 
 /** `*`, `/` and `%` bind tighter than `+` and `-`. */
@@ -827,25 +808,19 @@ export function isColourOnDeferred(left: ValueGroup, right: ValueGroup): boolean
 }
 
 /**
- * An exposed variable read as an operand: its `var()`, of the type its compile-time
- * value is, so that math on a known wrong type fails as it does on the value (V36).
+ * A `var()` that stands for the value `held`, of that value's type, so that math
+ * on a known wrong type fails as it does on the value (V36).
  */
-export function exposedOperand(value: ValueGroup): ValueGroup {
-  if (isValueGroupArray(value) || value.type !== 'FunctionCall') {
-    return value;
+export function standingFor(call: Value, held: ValueGroup): Value {
+  if (call.type !== 'FunctionCall') {
+    return call;
   }
-  const held = groupItems(value.args)[1];
-  if (held === undefined) {
-    return value;
-  }
-  const result = isValueGroupArray(held) || held.type === 'List' || invalidOperand(held, false, false) !== null ? 'other' : null;
-  if (!isValueGroupArray(held) && (isColourOperand(held) || (held.type === 'FunctionCall' && held.result === 'color'))) {
-    return keepAsWritten(withFields(value, { result: 'color' }));
-  }
-  if (result !== null) {
-    return keepAsWritten(withFields(value, { result }));
-  }
-  return !isValueGroupArray(held) && held.type === 'Dimension' ? keepAsWritten(withFields(value, { result: 'numeric' })) : value;
+  const result = isColourOperand(held) || (!isValueGroupArray(held) && held.type === 'FunctionCall' && held.result === 'color')
+    ? 'color'
+    : isValueGroupArray(held) || held.type === 'List' || invalidOperand(held, false, false) !== null
+      ? 'other'
+      : held.type === 'Dimension' ? 'numeric' : null;
+  return result === null ? call : keepAsWritten(withFields(call, { result }));
 }
 
 /** Math on what only the browser knows is defined over one value, and a list is not one (V36). */
@@ -854,6 +829,25 @@ function rejectList(op: string, left: Value, right: Value): void {
     throw new InvalidOperandError(`\`${op}\` is not defined on a list (\`${emitValue(left.type === 'List' ? left : right)}\`).`);
   }
 }
+
+export const MINUS_ONE = new DimensionValueNode(-1, '', '-1');
+
+/** What only the browser knows, written with a glued minus (`-var(--x)`, one function token to CSS), as the math it means: `calc(-1 * var(--x))`. */
+export function negated(v: Value): Value {
+  if (v.type !== 'FunctionCall' || v.name.charCodeAt(0) !== 45) {
+    return v;
+  }
+  const name = v.name.slice(1);
+  return isNegatable(name) ? negatedMath(withFields(v, { name, bytes: v.bytes.slice(1) })) : v;
+}
+
+/** Whether a glued minus on a call of `name` (`-var(--x)`, `-abs(…)`) is a number only the browser knows, negated. */
+export function isNegatable(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === 'var' || lower === 'env' || lower === 'attr' || isMathFunctionName(lower);
+}
+
+export const negatedMath = (v: Value): Value => mathOnDeferred('*', MINUS_ONE, v);
 
 /**
  * Math on an operand only the browser knows is CSS's math, in a `calc()`: the
@@ -886,13 +880,13 @@ export function overPercent(left: Value, right: Value): Value | undefined {
   return right.type === 'Dimension' && right.unit === '%' && right.number !== 0 ? cancelPercent(left, right.number) : undefined;
 }
 
-/** Whether `v` holds an export's ratio read ({@link isRatioProduct}). */
-function readsRatio(v: EvalValue): boolean {
+/** Whether `v` holds an exposed variable's `var()` of a number ({@link isRatioProduct}). */
+export function readsRatio(v: EvalValue): boolean {
   if (typeof v === 'string') {
     return false;
   }
-  if (isValueGroupArray(v)) {
-    return v.some(readsRatio);
+  if (isValueGroupArray(v) || v.type === 'List') {
+    return (isValueGroupArray(v) ? v : v.value).some(readsRatio);
   }
   return v.type === 'FunctionCall' ? (v.name === 'var' && v.result === 'numeric') || readsRatio(v.args) : v.type === 'Arithmetic' && (readsRatio(v.left) || readsRatio(v.right));
 }
@@ -1088,13 +1082,10 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes,
    * unit at the consuming boundary. One computation, three spellings.
    */
   try {
-    if (left.type === 'Dimension' && right.type === 'Color') {
-      return dimensionAsColor(left, right, op);
-    }
-    if (left.type === 'Color') {
+    if ((left.type === 'Color' && (right.type === 'Color' || right.type === 'Dimension')) || (left.type === 'Dimension' && right.type === 'Color')) {
       return colorOperate(left, right, op);
     }
-    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${left.type === 'Dimension' ? right.type : left.type}.`);
+    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${left.type === 'Dimension' || left.type === 'Color' ? right.type : left.type}.`);
   } catch (err) {
     if (err instanceof TypeError && modes.unitMode === 'preserve') {
       return calcOf(`${mathSpelling(left, op, false)} ${op} ${mathSpelling(right, op, true)}`, op, left, right, true);

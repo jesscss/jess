@@ -400,6 +400,12 @@ export function createFnRegistry(): FnRegistry {
   };
 }
 
+/** `given`, which replaces {@link orderKeywordArgs}'s `ordered`, in the order `vals` was written in. */
+export function asAuthored(vals: readonly ValueGroup[], ordered: readonly ValueGroup[], given: readonly ValueGroup[]): ValueGroup[] {
+  const at = new Map(ordered.map((value, i) => [value, given[i]!]));
+  return vals.map(value => at.get(value)!);
+}
+
 /**
  * Place KEYWORD arguments at the positions their names DECLARE.
  *
