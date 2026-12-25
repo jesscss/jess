@@ -484,6 +484,31 @@ export const engineFailure = (result: {
 const CORE_URL = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@jesscss/core')), 'index.js')).href;
 
 /**
+ * The `imports` of the Deno config above the engine, which `--import-map` would
+ * otherwise replace: the one Deno itself reads, so none inside `node_modules`.
+ * ponytail: not its `scopes`, nor a `deno.jsonc` with comments, whose names are then not found.
+ */
+const configImports = (script: string): Record<string, string> => {
+  for (let dir = path.dirname(script), up = path.dirname(dir); ; dir = up, up = path.dirname(dir)) {
+    const file = dir.split(path.sep).includes('node_modules')
+      ? undefined
+      : ['deno.json', 'deno.jsonc'].map(name => path.join(dir, name)).find(name => fs.existsSync(name));
+    if (file !== undefined) {
+      try {
+        const { imports = {} }: { imports?: Record<string, string> } = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const base = pathToFileURL(file);
+        return Object.fromEntries(Object.entries(imports).map(([name, to]) => [name, /^\.{0,2}\//.test(to) ? new URL(to, base).href : to]));
+      } catch {
+        return {};
+      }
+    }
+    if (up === dir) {
+      return {};
+    }
+  }
+};
+
+/**
  * The `deno run` arguments of the sandbox (ledger A19): read only `readSet`,
  * every other read answered "not found" (`--ignore-read`), network (remote
  * module imports included) only with `allowHttp`, and no env, write, run, ffi
@@ -523,8 +548,8 @@ export const denoRunArgs = (
      */
     '--node-modules-dir=manual',
 
-    /* A script makes its results with the engine's own `@jesscss/core`, so a project installs no copy of it. */
-    `--import-map=data:application/json,${encodeURIComponent(JSON.stringify({ imports: { '@jesscss/core': CORE_URL } }))}`,
+    /* A script makes its results with the engine's own `@jesscss/core`, so a project installs no copy of it. The map replaces the config's, so it holds that one's names too. */
+    `--import-map=data:application/json,${encodeURIComponent(JSON.stringify({ imports: { ...configImports(workerScriptPath), '@jesscss/core': CORE_URL } }))}`,
     ...net,
     ...imports,
     '--unstable-bare-node-builtins',

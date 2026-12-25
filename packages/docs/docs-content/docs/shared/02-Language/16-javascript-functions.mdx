@@ -61,8 +61,9 @@ sandbox:
 npm install --save-dev @jesscss/plugin-js
 ```
 
-You do not have to install `@jesscss/core`: a script's import of it always gets the compiler's
-own copy. Install it as a development dependency if you want its types in your editor.
+You do not have to install `@jesscss/core`: an `import` of it in your script gets the compiler's
+own copy. Install it as a development dependency if you want its types in your editor, or if
+your script uses `require()`.
 
 ## What a function receives
 
@@ -81,7 +82,7 @@ they hold:
 `value` is always the whole content, so a node that holds more than one thing, such as a size,
 has no `value`.
 
-Any node can be written into text, and gives its CSS:
+A node you are given, or make with the functions below, can be written into text, and gives its CSS:
 
 ```js
 export const inset = size => `calc(100% - ${size})`;   // calc(100% - 10px)
@@ -99,7 +100,7 @@ values you need instead.
 <AudienceGate include={['jess']}>
 
 A map is a `Collection`. Its `entries` is an array of objects with a `key` and a `value`, which
-are nodes.
+are nodes. The keys are `Keyword` nodes.
 
 </AudienceGate>
 
@@ -129,6 +130,7 @@ Any other object is an error. For a map, use `collection()`.
 | `keyword('auto')` | `auto` |
 | `list([a, b])` | `a, b`. Give another separator as the second argument: `list([a, b], ' ')`. |
 | `collection([{ key, value }])` | A map. |
+| `any('…')` | The text exactly as it is. It is not read as a size or a color. |
 
 For example:
 
@@ -174,7 +176,8 @@ A node is an ordinary object, so you can also copy one and change a field:
 export const triple = size => ({ ...size, number: size.number * 3 });
 ```
 
-Copy a node rather than changing the one you are given, which the stylesheet still uses.
+Copy a node rather than changing the one you are given. The stylesheet still uses that one, so
+changing it is an error.
 
 ## Math and comparisons
 

@@ -86,7 +86,7 @@ type ScriptFunction = (...args: ValueGroup[]) => unknown;
 function called(name: string, fn: ScriptFunction, args: readonly ValueGroup[], words: boolean, read: (text: string) => Value): ValueGroup {
   const result = fn(...args.map(arg => scriptArgument(arg, (value) => {
     if (value.type === 'Keyword' && !words) {
-      throw new TypeError(`${name}() was compiled without a word here, so give a number, a string in quotes or a hex colour.`);
+      throw new TypeError(`${name}() takes no word here, which could be a colour name; set \`colorNames: true\` in the Jess plugin options to accept words.`);
     }
     return value;
   })));

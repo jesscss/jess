@@ -41,6 +41,26 @@ describe('public module imports', () => {
     );
   });
 
+  it('gives a map back as it was, and takes a key added to it', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'import { collection, dimension, keyword } from "@jesscss/core";',
+      'export const same = map => map;',
+      'export const add = map => collection([...map.entries, { key: keyword("z"), value: dimension(1) }]);',
+      'export const first = map => `${map.entries[0].value}`;'
+    ].join('\n'));
+    const scss = write(directory, 'entry.scss', [
+      '@use "sass:map";',
+      '@use "./f.js";',
+      '$m: ("in": ("pad": 4px 8px));',
+      '.x { a: map.get(f.same($m), "in", "pad"); b: map.get(f.add($m), "in", "pad"); c: map.keys(f.add($m)); d: f.first(map.get($m, "in")); }'
+    ].join('\n'));
+    const jess = write(directory, 'entry.jess', '@-use "./f.js" as f;\n$m: #{ pad: 4px 8px; };\n.x { a: $f.add($m)[pad]; }');
+    const compiler = new Compiler();
+    await expect(compiler.render(scss)).resolves.toBe('.x {\n  a: 4px 8px;\n  b: 4px 8px;\n  c: "in", z;\n  d: 4px 8px;\n}\n');
+    await expect(compiler.render(jess)).resolves.toBe('.x {\n  a: 4px 8px;\n}\n');
+  });
+
   it('takes a node a JavaScript function returns, wherever a value goes', async () => {
     const directory = tempProject();
     write(directory, 'f.js', [

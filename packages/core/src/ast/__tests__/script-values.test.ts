@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { any, collection, color, dimension, emitValue, keyword, list, NULL, quoted } from '../../value.js';
-import { sniffLiteral } from '../literal-tag.js';
+import { any, block, collection, color, dimension, emitValue, isValueGroupArray, keyword, list, NULL, quoted, type Value } from '../../value.js';
+import { coerceNamedColorKeyword, sniffLiteral } from '../literal-tag.js';
 import { scriptArgument, scriptResult } from '../script-values.js';
 
+const asIs = (value: Value): Value => value;
 const returned = (value: unknown) => scriptResult(value, 'f', sniffLiteral);
 
 describe('what a script\'s function returns', () => {
@@ -28,6 +29,8 @@ describe('what a script\'s function returns', () => {
     [{ ...quoted('a', '\''), value: 'b' }, '\'b\''],
     [{ type: 'Keyword', value: 'auto' }, 'auto'],
     [{ type: 'Bool', value: true }, 'true'],
+    [{ type: 'Any', value: 'a b' }, 'a b'],
+    [{ ...any('a b'), value: 'c' }, 'c'],
     [{ type: 'List', value: ['4px', { type: 'Dimension', number: 8, unit: 'px' }] }, '4px, 8px'],
     [{ type: 'List', value: [1, 2], sep: '/' }, '1 / 2'],
     [list([dimension(1), { ...dimension(1), number: 2 }]), '1, 2'],
@@ -64,6 +67,31 @@ describe('what a script\'s function returns', () => {
 });
 
 describe('what a script\'s function is given', () => {
+  it('is nodes in a map and in brackets too, and gives the same value back', () => {
+    const map = collection([
+      { key: keyword('red'), value: keyword('red') },
+      { key: keyword('pad'), value: [dimension(4, 'px'), dimension(8, 'px')] },
+      { key: keyword('in'), value: block([keyword('a'), dimension(1, 'px')], 'square') }
+    ]);
+    const given = scriptArgument(map, coerceNamedColorKeyword);
+    if (isValueGroupArray(given) || given.type !== 'Collection') {
+      throw new Error('not a map');
+    }
+    expect(given.entries.map(entry => isValueGroupArray(entry.value) ? 'group' : entry.value.type)).toEqual(['Color', 'List', 'Block']);
+    expect(given.entries[0]!.key).toMatchObject({ type: 'Keyword', value: 'red' });
+    expect(`${given.entries[1]!.value}`).toBe('4px 8px');
+    for (const result of [given, { ...given }, collection([...given.entries])]) {
+      expect(emitValue(returned(result))).toBe(emitValue(map));
+    }
+  });
+
+  it('cannot be changed, as the stylesheet still holds it', () => {
+    const size = scriptArgument(dimension(10, 'px'), asIs);
+    expect(() => Object.assign(size, { number: 3 })).toThrow(TypeError);
+    const red = scriptArgument(color([204, 0, 0]), asIs);
+    expect(() => !isValueGroupArray(red) && red.type === 'Color' && Reflect.apply(Array.prototype.reverse, red.rgb, [])).toThrow(TypeError);
+  });
+
   it('is a list for a space-separated group, at any depth, and a node for plain data', () => {
     const given = scriptArgument([list([[dimension(1, 'px'), keyword('a')]]), JSON.parse('{"type":"Keyword","value":"b","bytes":"b","groups":0}')], value => value);
     expect(`${given}`).toBe('1px a b');

@@ -775,19 +775,14 @@ export function ArithmeticValueNode(op, left, right, kept, bytes, written) {
 }
 ArithmeticValueNode.prototype = valueNode;
 
-export function AnyValueNode(bytes, escapedQuote, groups) {
+export function AnyValueNode(value, escapedQuote, groups) {
   this.type = 'Any';
-  this.bytes = bytes;
+  this.value = value;
+  this.bytes = value;
   this.escapedQuote = escapedQuote;
   this.groups = groups;
 }
-AnyValueNode.prototype = /* @__PURE__ */ Object.create(valueNode, {
-  value: {
-    get() {
-      return this.bytes;
-    }
-  }
-});
+AnyValueNode.prototype = valueNode;
 
 export function UrlValueNode(bytes) {
   this.type = 'Url';

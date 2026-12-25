@@ -123,10 +123,11 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
   it('says what a page cannot give a function', async () => {
     const { set, vars } = await page(exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); w: @own.halved(@gap); }')));
     pageElements();
-    expect(() => vars({ gap: 'red' })).toThrow('`gap` received `red`: double() was compiled without a word here, so give a number, a string in quotes or a hex colour.');
+    expect(() => vars({ gap: 'red' })).toThrow('`gap` received `red`: double() takes no word here, which could be a colour name; set `colorNames: true` in the Jess plugin options to accept words.');
     expect(() => set({ gap: 'red' })).toThrow(TypeError);
+    expect(() => vars({ gap: '4px auto' })).toThrow('set `colorNames: true`');
     const greeting = await page(exposing({ name: '"Ann"' }, own('.a { v: @own.shout(@name); }')));
-    expect(() => greeting.vars({ name: 'Zoë' })).toThrow('`name` received `Zoë`: shout() was compiled without a word here, so give a number, a string in quotes or a hex colour.');
+    expect(() => greeting.vars({ name: 'Zoë' })).toThrow('`name` received `Zoë`: shout() takes no word here, which could be a colour name; set `colorNames: true` in the Jess plugin options to accept words.');
   });
 });
 

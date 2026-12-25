@@ -1,7 +1,7 @@
 import { HEX, toHex } from './color.js';
-import { asValueNode, CollectionValueNode, ColorValueNode, ListValueNode, VALUE_NODE } from './node-ctors.js';
+import { asValueNode, BlockValueNode, CollectionValueNode, ColorValueNode, ListValueNode, VALUE_NODE } from './node-ctors.js';
 import { serializeEntries } from './serialize-value.js';
-import { emitValue, isValueGroupArray, joinGroup, sepGlue, type CollectionEntry, type Color, type List, type ListSeparator, type Value, type ValueGroup } from './value-eval.js';
+import { emitValue, isValueGroupArray, joinGroup, sepGlue, type Block, type CollectionEntry, type Color, type List, type ListSeparator, type Value, type ValueGroup } from './value-eval.js';
 import { makeAny, makeBool, makeDimension, makeKeyword, makeQuoted, NULL } from './value-factory.js';
 
 /*
@@ -22,21 +22,38 @@ const listOf = (items: readonly ValueGroup[], sep: ListSeparator = ','): List =>
 
 const withItems = (list: List, items: readonly ValueGroup[]): List => new ListValueNode(items, list.sep, list.selector, list.bytes);
 
+const withContent = (block: Block, content: ValueGroup): Block => Object.assign(new BlockValueNode(content, block.delimiter, block.bytes), block.escaped && { escaped: true });
+
+const asIs = (value: Value): Value => value;
+
 /**
  * `value` as a function is given it: a space-separated group is a list like any
- * other, its `sep` a space, and `read` gives each item. A page's module writes
- * some nodes as plain data, which are made nodes here.
+ * other, its `sep` a space, and `read` gives each item, in a map and in brackets
+ * too; a map's keys are names, which `read` does not type. A page's module writes
+ * some nodes as plain data, which are made nodes here. The stylesheet still holds
+ * the value, so it is frozen: changing it is an error, not a result with the old text.
  */
 export function scriptArgument(value: ValueGroup, read: (value: Value) => Value): ValueGroup {
   const item = (each: ValueGroup): ValueGroup => scriptArgument(each, read);
   if (isValueGroupArray(value)) {
-    return listOf(value.map(item), ' ');
+    return Object.freeze(listOf(Object.freeze(value.map(item)), ' '));
   }
   if (value.type === 'List') {
-    return withItems(value, value.value.map(item));
+    return Object.freeze(withItems(value, Object.freeze(value.value.map(item))));
+  }
+  if (value.type === 'Collection') {
+    const entries = value.entries.map(entry => Object.freeze({ ...entry, key: scriptArgument(entry.key, asIs), value: item(entry.value) }));
+    return Object.freeze(new CollectionValueNode(Object.freeze(entries), value.bytes));
+  }
+  if (value.type === 'Block') {
+    return Object.freeze(withContent(value, item(value.value)));
   }
   const made: boolean = isMade(value);
-  return read(made ? value : value.type === 'Any' ? makeAny(value.bytes, value.escapedQuote, value.groups) : asValueNode(value));
+  const node = read(made ? value : value.type === 'Any' ? makeAny(value.bytes, value.escapedQuote, value.groups) : asValueNode(value));
+  if (node.type === 'Color') {
+    Object.freeze(node.rgb);
+  }
+  return Object.freeze(node);
 }
 
 /**
@@ -59,7 +76,7 @@ export function scriptResult(value: unknown, name: string, read: (text: string) 
   }
   const item = (each: unknown): ValueGroup => scriptResult(each, name, read);
   if (Array.isArray(value)) {
-    return listOf(value.map(item));
+    return listOf(Array.from(value, item));
   }
   const node = isObject(value) && nodeOf(value, item);
   if (!node) {
@@ -80,7 +97,7 @@ function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGr
     return new CollectionValueNode(read, serializeEntries(read));
   }
   if (isMade(node)) {
-    return node;
+    return node.type === 'Block' ? withContent(node, item(node.value)) : node;
   }
   if (typeof value === 'boolean' && type === 'Bool') {
     return makeBool(value);
@@ -88,6 +105,9 @@ function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGr
   if (typeof value === 'string') {
     if (type === 'Keyword') {
       return makeKeyword(value);
+    }
+    if (type === 'Any') {
+      return makeAny(value);
     }
     return type === 'Quoted' && typeof quote === 'string' && makeQuoted(value, quote, escaped === true);
   }
@@ -101,7 +121,7 @@ function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGr
   }
 
   /* The rest are read as their text. */
-  return typeof bytes === 'string' && /^(?:Any|Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(bytes);
+  return typeof bytes === 'string' && /^(?:Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(bytes);
 }
 
 const isNumber = (value: unknown): value is number => Number.isFinite(value);

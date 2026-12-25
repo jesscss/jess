@@ -259,7 +259,9 @@ with `DENO_CACHE_DB_MODE=memory` in the engine's environment.
   `package.json` alone resolves imports the same with or without the flag.
 
   The flag covers npm packages only, and Deno still reads the other settings in
-  those configs. A `deno.json` `imports` map above the install still applies to
+  those configs. The engine's own import map, which gives a script the compiler's
+  `@jesscss/core`, takes the names of the `deno.json` `imports` above the install,
+  which it would otherwise replace, so that map still applies to
   `@use` scripts, within the read set. Under `allowHttp`, which is opt-in, a
   remote import still has Deno write `deno.lock` beside a `package.json` or
   `deno.json` above the install, and `vendor/` if the `deno.json` asks for it,

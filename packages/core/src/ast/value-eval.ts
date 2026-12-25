@@ -212,16 +212,18 @@ export interface Arithmetic {
 }
 
 /**
- * Opaque evaluated bytes produced by explicit unquote APIs such as Less `e()`.
- * Value-domain `Any.bytes` is distinct from parsed AST `Any.src`: both carry
- * opaque CSS bytes, but this shape is already evaluated and must emit as-is.
+ * Text of no known type, printed as it is: an escaped string, or what an
+ * unquoting function such as Less `e()` returns. The parsed AST's `Any.src` is
+ * source text; this is already evaluated.
  */
 export interface Any {
   readonly type: 'Any';
-  readonly bytes: string;
 
-  /** The text, as {@link bytes}: the field a word and a string hold theirs in too. */
+  /** The text, in the field a word and a string hold theirs in too. */
   readonly value: string;
+
+  /** {@link value} as CSS, which every value has as `bytes`. */
+  readonly bytes: string;
 
   /**
    * PROVENANCE, not a second value: the quote an escaped string (`~"…"`,
