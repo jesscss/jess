@@ -38,14 +38,6 @@ import {
   appendInterpolationLiteral,
   combinatorTailReducer,
   selectorBranchFactFrom,
-  NO_IMPORT_TAIL,
-  importConditionFrom,
-  importPrelude,
-  importTailFrom,
-  importTargetOf,
-  isImportOptions,
-  isImportTail,
-  wrapImport,
   customPartsFromChildren,
   customValueFromParts,
   trimCustomValueEnd,
@@ -158,6 +150,7 @@ import { mixinReferenceBaseFrom } from './mixin-reference-base.js';
 import { operatorRun, runOperand } from './delim-runs.js';
 import { lessParenListFrom } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
+import { NO_IMPORT_TAIL, importConditionFrom, importPrelude, importTailFrom, importTargetOf, isImportOptions, isImportTail, wrapImport } from './import-tail.js';
 import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
 import { callbackFrom, eachLoop, statementFormFrom, valueFormFrom } from './special-forms.js';
 import { atRuleAfterReferenceCall, atRuleBlockTailFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';

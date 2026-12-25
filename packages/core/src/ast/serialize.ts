@@ -222,7 +222,7 @@ import { choose, combine, computesOver, customChecks, dependentRead, depends, in
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { sameModuleConfig } from './import-identity.js';
-import { CssImportOrder, cssImportTarget, type CssImportPlan } from './css-import-order.js';
+import { CssImportOrder, cssImportTarget, importPostlude, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -22021,7 +22021,7 @@ function expandAtRuleBlock(
     if (cssImport !== null) {
       return e.referenceImportDepth !== 0
         ? undefined
-        : mapMaybe(importPostlude(node, prelude, frame, e), (postlude) => {
+        : mapMaybe(importPostlude(node, prelude, inner => atRulePreludeBytes(inner, frame, e)), (postlude) => {
             if (!writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, postlude)) {
               emitCssImportAtRule(cssImport, frame, e, postlude);
             }
@@ -22064,16 +22064,6 @@ function inAtRuleScope(node: AtRuleBlock, e: Emit, write: () => MaybePromise<voi
     recordBodyExtends(dyn, node.extendInstructions, bodyFrame, e);
   }
   return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
-}
-
-/** The postlude of a CSS `@import` from the blocks that stand for it, whose outer one's prelude is `prelude`: `layer(x) supports(a: b) screen`. */
-function importPostlude(node: AtRuleBlock, prelude: string, frame: Frame, e: Emit): MaybePromise<string> {
-  const name = node.name.slice(1);
-  const own = name === 'layer' && prelude !== '' ? `layer(${prelude})` : name === 'media' ? prelude : name + prelude;
-  const inner = node.rules[0]!;
-  return inner.type !== 'AtRuleBlock'
-    ? own
-    : mapMaybe(atRulePreludeBytes(inner, frame, e), rest => mapMaybe(importPostlude(inner, rest, frame, e), before => `${before} ${own}`));
 }
 
 /**

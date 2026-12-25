@@ -32,6 +32,9 @@
     "throw new LessUnsupportedMixinNameError(span.start, span.end);",
     "throw new LessDynamicCharsetError(span.start, span.end);"
   ],
+  "packages/syntax/less/less-parser/src/import-tail.ts": [
+    "throw new LessImportPostludeError(span.start, span.end);"
+  ],
   "packages/syntax/less/less-parser/src/parse-state.ts": [
     "throw new LessBareVariableInterpolationError(start, end, name);",
     "throw error;"

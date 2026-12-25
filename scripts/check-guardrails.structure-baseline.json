@@ -334,7 +334,7 @@
     "statements": 48
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts": {
-    "statements": 1102
+    "statements": 1090
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts#callWithLayout": {
     "params": 6

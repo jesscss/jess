@@ -1,7 +1,8 @@
 /** Which CSS `@import`s a document writes before everything else, and in what order. */
 
+import { mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { CssImport } from '../import-targets.js';
-import { isCharset, type AtRuleStatement } from './at-rule.js';
+import { isCharset, type AtRuleBlock, type AtRuleStatement } from './at-rule.js';
 import { cssImportKey } from './import-identity.js';
 import { importOptionWords, isStaticQuoted, type Quoted, type Statement, type StyleImport, type Url } from './nodes.js';
 import { wrappedImport } from './provenance.js';
@@ -95,4 +96,18 @@ export class CssImportOrder {
     }
     this.slots.set(node, this.slots.get(node) ?? []);
   }
+}
+
+/**
+ * The postlude of a CSS `@import` from the blocks that stand for it, whose outer
+ * one's prelude is `prelude`: `layer(x) supports(a: b) screen`. `written` gives a
+ * block's prelude.
+ */
+export function importPostlude(node: AtRuleBlock, prelude: string, written: (node: AtRuleBlock) => MaybePromise<string>): MaybePromise<string> {
+  const name = node.name.slice(1);
+  const own = name === 'layer' && prelude !== '' ? `layer(${prelude})` : name === 'media' ? prelude : name + prelude;
+  const inner = node.rules[0]!;
+  return inner.type !== 'AtRuleBlock'
+    ? own
+    : mapMaybe(written(inner), rest => mapMaybe(importPostlude(inner, rest, written), before => `${before} ${own}`));
 }
