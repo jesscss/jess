@@ -56,6 +56,12 @@ export function importPrelude(target: ValueNode, parts: readonly ValueNode[]): V
   return parts.length === 0 ? target : withValueLayout(spaced([target, ...parts]), [' ', ...valueLayoutOf(parts) ?? []]);
 }
 
+/** Whether a media query list has a `layer` or a `supports()` among its terms, which is one written out of order. */
+function holdsCondition(query: unknown): boolean {
+  const terms = has(query, 'parts') ? query.parts : has(query, 'value') ? query.value : null;
+  return Array.isArray(terms) ? terms.some(holdsCondition) : importConditionRank(query) < 2;
+}
+
 /**
  * A compile-time import under its postlude, a block for each part around the
  * loaded sheet: `@import "a" layer(x) supports(b: c) print` is
@@ -67,15 +73,14 @@ export function wrapImport(statement: StyleImport, tail: readonly ValueNode[], s
     const rank = importConditionRank(part);
     const content = part.type === 'FunctionCall' ? part.args[0]?.value : undefined;
     const prelude = isValueNode(content) ? content : null;
-    // Text no media query reads (`screen layer`), or a `layer` or `supports()` in the list, is one written out of order.
-    const queries: readonly unknown[] = part.type === 'List' ? part.value : [part];
-    if (rank <= last || isAny(part)
-      || (rank === 2 && queries.flatMap(query => has(query, 'parts') ? query.parts : query).some(term => importConditionRank(term) < 2))) {
+    // Text no media query reads (`screen layer`) is a condition written out of order too.
+    if (rank <= last || isAny(part) || (rank === 1 && prelude === null) || (rank === 2 && holdsCondition(part))) {
       throw new LessImportPostludeError(span.start, span.end);
     }
     last = rank;
-    return withSourceSpan(rank === 1 && prelude !== null
-      ? atRuleBlock('@supports', block(prelude), [inner])
-      : atRuleBlock(rank ? '@media' : '@layer', rank ? part : prelude, [inner]), span);
+    if (rank === 1 && prelude !== null) {
+      return withSourceSpan(atRuleBlock('@supports', block(prelude), [inner]), span);
+    }
+    return withSourceSpan(rank === 0 ? atRuleBlock('@layer', prelude, [inner]) : atRuleBlock('@media', part, [inner]), span);
   }, statement);
 }
