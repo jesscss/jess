@@ -41,6 +41,38 @@ describe('public module imports', () => {
     );
   });
 
+  it('takes a list or an object a JavaScript function returns, wherever a value goes', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'export const steps = () => ["4px", "8px"];',
+      'export const sizes = () => ({ sm: "4px", deep: { lg: "12px" } });',
+      'export const name = () => "wide";',
+      'export const count = () => 3;'
+    ].join('\n'));
+    const entry = write(directory, 'entry.less', [
+      '@use "#less";',
+      '@use "./f.js";',
+      '@sizes: @f.sizes();',
+      '@name: @f.name();',
+      '.m(@a, @b) { a: @a; b: @b; }',
+      '.list { a: @f.steps(); b: @less.extract(@f.steps(), 2); c: (@f.steps()[1] * 2); d: @less.length(@f.steps()); }',
+      '.object { a: @f.sizes()[sm]; b: @f.sizes().deep.lg; c: @sizes[sm]; d: @sizes.deep.lg; }',
+      '.each { @less.each(@f.steps(), { v@{index}: @value; }); }',
+      '.spread { .m(@f.steps()...); }',
+      '.x-@{name} { @{name}: 1px; }',
+      '.if { @less.if((@f.count() > 2), { big: yes; }); }'
+    ].join('\n'));
+
+    await expect(new Compiler().render(entry)).resolves.toBe([
+      '.list {', '  a: 4px, 8px;', '  b: 8px;', '  c: 8px;', '  d: 2;', '}',
+      '.object {', '  a: 4px;', '  b: 12px;', '  c: 4px;', '  d: 12px;', '}',
+      '.each {', '  v1: 4px;', '  v2: 8px;', '}',
+      '.spread {', '  a: 4px;', '  b: 8px;', '}',
+      '.x-wide {', '  wide: 1px;', '}',
+      '.if {', '  big: yes;', '}', ''
+    ].join('\n'));
+  });
+
   it('calculates with the sizes and hex colours a JSON file or a JavaScript module spells as strings', async () => {
     const directory = tempProject();
     write(directory, 'tokens.json', JSON.stringify({ brand: '#c00', size: { sm: '4px', half: '.50rem' }, steps: ['8px', '12px'], font: 'Arial, sans-serif', shade: 'rgb(0 0 0 / 50%)' }));

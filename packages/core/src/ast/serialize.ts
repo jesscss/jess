@@ -236,7 +236,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -7145,6 +7145,10 @@ function expandingDeclMap(node: Reference, reached: Pick<ReachedValue, 'value' |
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
   if (base.type === 'Reference') {
+    const called = moduleCallResult(base, frame, e);
+    if (called?.stepIndex === base.steps.length) {
+      return resolveBaseDeclMap(called.value, frame, e, called.evaluated);
+    }
     const resolved = referenceBinding(base, frame, e);
     return resolved === null
       ? null
@@ -7468,26 +7472,14 @@ function resolveReferenceResult(
   let call: RecursiveCall | null = null;
   let at = 0;
   let stepIndex = 0;
+  const called = moduleCallResult(node, frame, e);
 
-  if (
-    e.s.moduleReferenceValues !== undefined
-    && !isValueSlotArray(value)
-    && value.type === 'Lookup'
-    && value.kind === 'entry'
-    && node.steps.length > 0
-  ) {
-    const namespaceStep = node.steps[0]!;
-    if (namespaceStep.type === 'LookupStep' && typeof namespaceStep.name === 'string') {
-      const binding = resolveVarRef(frame, namespaceStep.name, 'live', e, node)
-        ?? resolveVarRef(frame, namespaceStep.name, 'scoped', e, node);
-      if (
-        binding !== undefined
-        && !isValueSlotArray(binding.value)
-        && e.s.moduleReferenceValues.get(binding.value) === null
-      ) {
-        ({ value, frame: valueFrame, evaluated, at } = binding);
-        stepIndex = 1;
-      }
+  if (called !== undefined && called.stepIndex < node.steps.length) {
+    ({ value, evaluated, stepIndex } = called);
+  } else if (!isValueSlotArray(value) && value.type === 'Lookup' && value.kind === 'entry') {
+    const head = moduleHead(node, frame, e);
+    if (head !== undefined && e.s.moduleReferenceValues?.get(head.binding.value) === null) {
+      ({ binding: { value, frame: valueFrame, evaluated, at }, stepIndex } = head);
     }
   }
   if (stepIndex === 0 && !isValueSlotArray(value) && value.type === 'Lookup' && value.kind === 'var') {
@@ -7838,61 +7830,53 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane, rea
   }
 }
 
+/** The name a reference in a sheet with script modules starts from, `@ns` or the `ns` of `$.ns`, its binding, and the step after it. */
+function moduleHead(node: Reference, frame: Frame | null, e: Lane): { name: string; binding: BindingHit; stepIndex: 0 | 1 } | undefined {
+  const { base, steps: [first] } = node;
+  if (e.s.moduleReferenceValues === undefined || isValueSlotArray(base) || base.type !== 'Lookup') {
+    return undefined;
+  }
+  const member = base.kind === 'entry';
+  const name = member ? first?.type === 'LookupStep' && first.name : base.kind === 'var' && base.name;
+  if (typeof name !== 'string') {
+    return undefined;
+  }
+  const binding = resolveVarRef(frame, name, member ? 'live' : base.scope, e, node) ?? (member ? resolveVarRef(frame, name, 'scoped', e, node) : undefined);
+  return binding === undefined || isValueSlotArray(binding.value) ? undefined : { name, binding, stepIndex: member ? 1 : 0 };
+}
+
+/** The module function or form that `steps` of `node`, all of them unless it reads on into what the call returns, call. */
 function moduleReferenceCall(
   node: Reference,
   frame: Frame | null,
-  e: Lane
+  e: Lane,
+  steps = node.steps
 ): ModuleMemberCall | undefined {
-  const moduleValues = e.s.moduleReferenceValues;
-  if (moduleValues === undefined || isValueSlotArray(node.base) || node.base.type !== 'Lookup') {
+  const head = moduleHead(node, frame, e);
+  const importedPath = head && e.s.moduleReferenceValues?.get(head.binding.value);
+  if (head === undefined || importedPath === undefined) {
     return undefined;
   }
-  let name: string;
-  let stepIndex: number;
-  let resolved: BindingHit | undefined;
-  if (node.base.kind === 'var' && typeof node.base.name === 'string') {
-    name = node.base.name;
-    stepIndex = 0;
-    resolved = resolveVarRef(frame, node.base.name, node.base.scope, e, node);
-  } else if (node.base.kind === 'entry' && node.steps.length > 0) {
-    const namespaceStep = node.steps[0]!;
-    if (namespaceStep.type !== 'LookupStep' || typeof namespaceStep.name !== 'string') {
-      return undefined;
-    }
-    name = namespaceStep.name;
-    stepIndex = 1;
-    resolved = resolveVarRef(frame, name, 'live', e, node)
-      ?? resolveVarRef(frame, name, 'scoped', e, node);
-  } else {
-    return undefined;
-  }
-  if (!resolved || isValueSlotArray(resolved.value)) {
-    return undefined;
-  }
-
-  const importedPath = moduleValues.get(resolved.value);
-  if (importedPath === undefined) {
-    return undefined;
-  }
+  let { name, stepIndex } = head;
   if (importedPath !== null) {
-    if (node.steps.length !== 1 || node.steps[0]?.type !== 'Call') {
+    if (steps.length !== 1 || steps[0]?.type !== 'Call') {
       return undefined;
     }
     const fn = lookupModuleFunction(frame, importedPath);
-    return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn, form: undefined };
+    return fn === undefined ? undefined : { name: importedPath, call: steps[0], fn, form: undefined };
   }
 
   /* A form is Less's, so only its reference (`@ns.if(…)`) calls one. */
-  const form = node.base.kind === 'var' ? moduleFormCall(name, node.steps, resolved.value, e.s) : undefined;
-  if (form !== undefined || node.steps.length - stepIndex < 2) {
+  const form = stepIndex === 0 ? moduleFormCall(name, steps, head.binding.value, e.s) : undefined;
+  if (form !== undefined || steps.length - stepIndex < 2) {
     return form;
   }
-  const call = node.steps[node.steps.length - 1]!;
+  const call = steps[steps.length - 1]!;
   if (call.type !== 'Call') {
     return undefined;
   }
-  for (; stepIndex < node.steps.length - 1; stepIndex++) {
-    const step = node.steps[stepIndex]!;
+  for (; stepIndex < steps.length - 1; stepIndex++) {
+    const step = steps[stepIndex]!;
     if (step.type !== 'LookupStep' || step.kind !== 'member' || typeof step.name !== 'string') {
       return undefined;
     }
@@ -7909,9 +7893,10 @@ const resolveUncalled = (node: Reference, frame: Frame | null, e: Lane): Referen
 function evalModuleReferenceCall(
   node: Reference,
   frame: Frame | null,
-  e: Lane
+  e: Lane,
+  steps = node.steps
 ): MaybePromise<EvalValue> | undefined {
-  const selected = moduleReferenceCall(node, frame, e);
+  const selected = moduleReferenceCall(node, frame, e, steps);
   if (selected === undefined) {
     return undefined;
   }
@@ -7920,8 +7905,15 @@ function evalModuleReferenceCall(
     return literal(node.raw);
   }
   return selected.fn === undefined
-    ? (node.steps.length > 2 ? undefined : evalIntrospection(call, frame, e)) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
+    ? (steps.length > 2 ? undefined : evalIntrospection(call, frame, e)) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
     : dispatchCall(call, frame, deriveLane(e, 'call'), e.ev, selected.fn, 'imported');
+}
+
+/** What the call a reference reads into (`@ns.fn(…)[key]`) returns, and the step after it, when it calls a script module's function. */
+function moduleCallResult(node: Reference, frame: Frame | null, e: Lane): { value: ValueNode; evaluated: ValueGroup; stepIndex: number } | undefined {
+  const stepIndex = e.s.moduleReferenceValues === undefined ? 0 : node.steps.findIndex(step => step.type === 'Call') + 1;
+  const result = stepIndex === 0 ? undefined : evalModuleReferenceCall(node, frame, e, node.steps.slice(0, stepIndex));
+  return result === undefined ? undefined : { value: EVALUATED_BINDING, evaluated: structural(e, force(settled(result, 'member lookup', node, e))), stepIndex };
 }
 
 /**
@@ -20587,20 +20579,8 @@ function validateModuleConfig(
   });
   if (rejections && rejections.length > 0) {
     const first = rejections[0]!;
-    throw moduleConfigRejected(node, first.message, first.name, e);
+    throw moduleConfigRejected(node, first.message, first.name, e.s);
   }
-}
-
-function moduleConfigRejected(node: StyleImport, message: string, name: string, e: Lane): JessError {
-  return new JessError({
-    code: 'eval/module-config-rejected',
-    phase: 'eval',
-    node,
-    ...callSiteLocation(node, e.s),
-    summary: message,
-    reason: message,
-    meta: { reason: message, name }
-  });
 }
 
 /**
@@ -20720,7 +20700,7 @@ function publishComposedModule(
       node,
       `@compose "${specifier}" cannot derive a namespace from its path; add an explicit "as <name>".`,
       specifier,
-      e
+      e.s
     );
   }
   const block = anonymousMixin(bodyFrame.statements!);
@@ -20865,7 +20845,7 @@ function activateComposeEdge(
           node,
           `Module "${specifier}" is already configured with a different set of values; a module can only be configured once.`,
           specifier,
-          e
+          e.s
         );
       }
       if (recorded === null) {
@@ -20881,7 +20861,7 @@ function activateComposeEdge(
         const activated = e.moduleActivations?.get(key);
         configuresPlanned = !planned && activated !== undefined && !e.loadedImports?.has(key) && plannedAhead(activated, e);
         if (e.loadedImports?.has(key) || (activated !== undefined && !configuresPlanned)) {
-          throw alreadyLoadedUnconfigured(node, specifier, e);
+          throw alreadyLoadedUnconfigured(node, specifier, e.s);
         }
         (e.moduleConfigs ??= new Map()).set(key, authoredConfig);
       }
@@ -20895,7 +20875,7 @@ function activateComposeEdge(
       if (!planned) {
         for (const edge of e.composeActivations?.keys() ?? []) {
           if (edge.config === recorded) {
-            throw alreadyLoadedUnconfigured(edge, specifier, e);
+            throw alreadyLoadedUnconfigured(edge, specifier, e.s);
           }
         }
       }
@@ -20945,15 +20925,6 @@ function plannedAhead(frame: Frame, e: Emit): boolean {
     }
   }
   return false;
-}
-
-function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane): JessError {
-  return moduleConfigRejected(
-    node,
-    `Module "${specifier}" was already loaded without configuration; only the first import of a module can configure it with "set".`,
-    specifier,
-    e
-  );
 }
 
 /**
@@ -21070,7 +21041,7 @@ function expandStyleImport(
                   node,
                   `Module "${request.specifier}" was already loaded by @import, which folds it into the importing scope; it cannot also be composed as an isolated module.`,
                   request.specifier,
-                  e
+                  e.s
                 );
               }
 
