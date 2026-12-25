@@ -80,6 +80,10 @@ describe('Less @expose variables (A4)', () => {
     await expect(render(`@use "#less";\n@c: 1 2 3;\n.x { v: ${call}; }`)).resolves.toContain(`v: ${printed};`);
   });
 
+  it.each(['@less.rgb(@x/2 0 0)', '@less.hsl(@x/2 50% 50%)', '@less.rgb(#abc / 50%)', '@less.rgb(1 2)', '@less.rgb(red 2 3)', '@less.rgb(1 2 3 4)'])('rejects what is no color written with spaces: %s', async (call) => {
+    await expect(render(`@use "#less";\n@x: 200;\n.x { v: ${call}; }`)).rejects.toThrow(/Invalid arguments/);
+  });
+
   it.each(['@less.rgb(5)', '@less.rgb(foo)', '@less.hsl(red)'])('refuses what is no color: %s', async (call) => {
     await expect(render(`@use "#less";\n.x { v: ${call}; }`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
   });

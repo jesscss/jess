@@ -101,25 +101,30 @@ export function declineSlots(items: readonly ValueGroup[], slot: (value: ValueGr
   throw new FunctionDeclined(written, written.some((value, index) => value !== items[index]));
 }
 
+/** `3 / 50%`, the last channel and the alpha of a color written with spaces. */
+const slashPair = (value: ValueGroup | undefined): readonly ValueGroup[] =>
+  value === undefined ? [] : !isValueGroupArray(value) && value.type === 'List' && value.sep === '/' ? value.value : [value];
+
+/** What only the browser can read in a color written with spaces: `from red r g b`, `none`, `var(--c)`. */
+const forBrowser = (value: ValueGroup): boolean =>
+  isDeferredSlot(value) || (!isValueGroupArray(value) && value.type === 'Keyword' && /^(?:from|none)$/i.test(textOf(value)));
+
 /**
  * The channels and alpha of a color written with spaces, the call's one argument:
- * `rgb(1 2 3 / 50%)`. Undefined for any other call. What only the browser can read
- * there (`from red r g b`, `none`, `var(--c)`) makes the call CSS as written.
+ * `rgb(1 2 3 / 50%)`. One with a part only the browser can read is CSS as written.
+ * Undefined for any other call, one with a `/` before its last channel included.
  */
 export function spacedSlots(items: readonly ValueGroup[]): readonly ValueGroup[] | undefined {
   const only = items[0];
-  if (items.length !== 1 || only === undefined || !(isValueGroupArray(only) || only.type === 'List' || isDeferredSlot(only))) {
+  if (items.length !== 1 || only === undefined) {
     return undefined;
   }
-
-  /* `1 2 3 / 50%` is `1`, `2` and the pair `3 / 50%`. */
-  const slots = isValueGroupArray(only)
-    ? only.flatMap(part => !isValueGroupArray(part) && part.type === 'List' && part.sep === '/' ? part.value : [part])
-    : [];
-  if (!isValueGroupArray(only) || only.length !== 3 || slots.length > 4 || !slots.every(isDimension)) {
+  const parts = isValueGroupArray(only) ? only : [only];
+  const slots = [...parts.slice(0, -1), ...slashPair(parts.at(-1))];
+  if (slots.some(forBrowser)) {
     throw new FunctionDeclined(items);
   }
-  return slots;
+  return parts.length === 3 && slots.length <= 4 && slots.every(isDimension) ? slots : undefined;
 }
 
 /** A value on 0–1: a percentage of 1, or a number as written. */
