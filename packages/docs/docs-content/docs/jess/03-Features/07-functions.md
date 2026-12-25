@@ -18,6 +18,12 @@ contract.
 
 Import a function, then call its explicit `$` binding:
 
+```js title="functions.js"
+import { dimension } from '@jesscss/core';
+
+export const double = size => dimension(size.number * 2, size.unit);
+```
+
 ```less
 @-from './functions.js' import (double);
 
@@ -26,8 +32,8 @@ Import a function, then call its explicit `$` binding:
 }
 ```
 
-The function receives and returns typed values. A dimension keeps its unit, so
-the example emits:
+The function receives and returns [nodes](/docs/language/javascript-functions), here a
+size with its number and unit, so the example emits:
 
 ```css
 .box {

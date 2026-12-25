@@ -1,0 +1,208 @@
+---
+title: Writing functions in JavaScript
+sidebar_label: JavaScript functions
+audiences:
+  - jess
+  - less
+  - sass
+origin: shared
+slug: /language/javascript-functions
+facing_paths:
+  less: features/javascript-functions
+---
+import AudienceGate from '@theme/AudienceGate';
+
+You can write a function in a JavaScript or TypeScript file and call it from a stylesheet.
+It receives **nodes**, the values of your stylesheet as small objects, and makes new ones
+with functions such as `dimension()` and `color()` from `@jesscss/core`.
+
+```js title="sizes.js"
+import { dimension } from '@jesscss/core';
+
+export const double = size => dimension(size.number * 2, size.unit);
+```
+
+<AudienceGate include={['less']}>
+
+```less
+@use "./sizes.js";
+
+.card {
+  width: @sizes.double(10px);
+}
+```
+
+</AudienceGate>
+
+<AudienceGate include={['jess']}>
+
+```jess
+@-use "./sizes.js";
+
+.card {
+  width: $sizes.double(10px);
+}
+```
+
+</AudienceGate>
+
+```css
+.card {
+  width: 20px;
+}
+```
+
+The same file works from `.less`, `.scss` and `.jess`. A function gets the same nodes from each.
+
+Scripts need the `@jesscss/plugin-js` package and [Deno](https://deno.com), and run in Deno's
+sandbox:
+
+```bash
+npm install --save-dev @jesscss/plugin-js
+```
+
+You do not have to install `@jesscss/core`: a script's import of it always gets the compiler's
+own copy. Install it as a development dependency if you want its types in your editor.
+
+## What a function receives
+
+Each argument is a node. Its `type` says what it is, and its other fields are named for what
+they hold:
+
+| In the stylesheet | `type` | Fields |
+|---|---|---|
+| `10px`, `50%`, `1.5` | `Dimension` | `number`, and `unit`, which is `''` when there is none |
+| `#cc0000`, `red` | `Color` | `rgb`, an array of three numbers from 0 to 255, and `alpha`, from 0 to 1 |
+| `"Arial"` | `Quoted` | `value`, the text without its quotes, and `quote` |
+| `auto` | `Keyword` | `value` |
+| `true` | `Bool` | `value` |
+| `1px 2px` and `1px, 2px` | `List` | `value`, an array of nodes, and `sep`, such as `' '` or `','` |
+
+`value` is always the whole content, so a node that holds more than one thing, such as a size,
+has no `value`.
+
+Any node can be written into text, and gives its CSS:
+
+```js
+export const inset = size => `calc(100% - ${size})`;   // calc(100% - 10px)
+```
+
+That also works for the nodes not in the table, such as a `url()` or a `calc()`.
+
+<AudienceGate include={['less']}>
+
+A `{ … }` block or a map arrives as its text, not as something you can read by key. Pass the
+values you need instead.
+
+</AudienceGate>
+
+<AudienceGate include={['jess']}>
+
+A map is a `Collection`. Its `entries` is an array of objects with a `key` and a `value`, which
+are nodes.
+
+</AudienceGate>
+
+`size + 1` joins text, as it does for any object in JavaScript. Write `size.number + 1`.
+
+## What a function can return
+
+- **A node.**
+- **Text.** `'20px'` is a size you can calculate with, and `'#c00'` and `'red'` are colors. Text
+  with several values, such as `'1px 2px'`, prints as it is. Return a `list()` if the stylesheet
+  has to read its parts.
+- **A number**, `true` or `false`.
+- **`null` or nothing.** The declaration is left out.
+
+Anything else is an error, including a plain array or object. Use `list()` or `collection()`.
+
+## Making nodes
+
+| Call | Gives |
+|---|---|
+| `dimension(4, 'px')` | `4px`. Leave out the unit for a plain number. |
+| `color([255, 0, 0])` | `#ff0000`. Give an alpha as the second argument: `color([255, 0, 0], 0.5)`. |
+| `quoted('Arial')` | `"Arial"`. Give another quote as the second argument. |
+| `keyword('auto')` | `auto` |
+| `list([a, b])` | `a, b`. Give another separator as the second argument: `list([a, b], ' ')`. |
+| `collection([{ key, value }])` | A map. Each `key` and `value` is a node. |
+
+What a list or a map holds must be nodes too:
+
+```js title="scales.js"
+import { collection, dimension, keyword, list } from '@jesscss/core';
+
+export const pads = size => list([size, dimension(size.number * 2, size.unit)], ' ');
+
+export const scale = base => collection([
+  { key: keyword('sm'), value: base },
+  { key: keyword('lg'), value: dimension(base.number * 2, base.unit) }
+]);
+```
+
+<AudienceGate include={['less']}>
+
+```less
+@use "./scales.js";
+
+.card {
+  padding: @scales.pads(4px);      // 4px 8px
+  gap: @scales.scale(4px)[lg];     // 8px
+}
+```
+
+</AudienceGate>
+
+<AudienceGate include={['jess']}>
+
+```jess
+@-use "./scales.js";
+
+.card {
+  padding: $scales.pads(4px);      // 4px 8px
+}
+```
+
+</AudienceGate>
+
+## Math and comparisons
+
+`operate()` does math as a stylesheet does it, units included, and `compare()` compares two
+values:
+
+```js
+import { compare, operate } from '@jesscss/core';
+
+export const add = (a, b) => operate('+', a, b);               // 1in and 96px give 2in
+export const larger = (a, b) => (compare('>', a, b) ? a : b);
+```
+
+## TypeScript
+
+The nodes have types with the names in the table:
+
+```ts title="sizes.ts"
+import { dimension, type Dimension } from '@jesscss/core';
+
+export const double = (size: Dimension): Dimension => dimension(size.number * 2, size.unit);
+```
+
+## In the browser
+
+<AudienceGate include={['less']}>
+
+Give a function a variable you [`@expose`](../features/expose#your-own-functions), and it becomes part of
+the page's script: `set()` calls it again with the same kind of node.
+
+Functions for the older [`@plugin`](../features/plugins) are different: they get Less 4's own objects, such
+as `tree.Dimension`, with `size.value` for the number. When you move one to `@use`, change
+`size.value` to `size.number`, and `new tree.Dimension(4, 'px')` to `dimension(4, 'px')`.
+
+</AudienceGate>
+
+<AudienceGate include={['jess']}>
+
+Give a function a variable you [`@-expose`](/docs/Features/exports), and it becomes part of the
+page's script: `set()` calls it again with the same kind of node.
+
+</AudienceGate>

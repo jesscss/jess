@@ -60,6 +60,7 @@ export default {
             'features/modules-and-imports',
             'features/modern-mode',
             'features/use',
+            'features/javascript-functions',
             'features/compose',
             'features/expose',
             'features/maps',

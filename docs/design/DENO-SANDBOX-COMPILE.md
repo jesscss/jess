@@ -138,8 +138,9 @@ imported into the host process. A global `jess` therefore needs
   as a `JessError`.
 - **What runs inside.** The Deno side imports the same compiler package the
   host uses, from where it is installed, and renders with the script runtime
-  in-process. A plugin call is a function call: the compiler's values become
-  the Less 4 tree nodes a plugin reads, and its result becomes a compiler
+  in-process. A call of a `@use`d function is a function call over the
+  compiler's own nodes (ledger A23). So is a `@plugin` function's, but there the
+  compiler's values become the Less 4 tree nodes a plugin reads, and its result becomes a compiler
   value, each converted once (`toNativeLessValue` / `fromNativeLessValue`
   in `@jesscss/plugin-less-compat`), with no wire format in between.
 - **Plugins load once.** A script loads once per Deno process and loads again

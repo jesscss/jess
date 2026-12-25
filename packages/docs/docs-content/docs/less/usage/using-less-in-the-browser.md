@@ -208,7 +208,7 @@ adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such
 `@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a
 word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
 numbers adds about 5 KB, or 7 KB with math in the condition. One that calls your own
-function adds 9 to 14 KB. No parser or compiler is included.
+function adds 10 to 15 KB. No parser or compiler is included.
 
 ## Without a bundler
 

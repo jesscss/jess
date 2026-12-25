@@ -7,8 +7,9 @@
  * whether to allocate straight into old space (pretenuring), from where scavenges happen
  * to fall during warm-up, so identical processes split into a fast and a slow parse and
  * any change in bundle layout re-rolls it. A `new` call has no allocation site. Each
- * constructor's `prototype` is `Object.prototype`, so a node is still a plain object
+ * AST constructor's `prototype` is `Object.prototype`, so a node is still a plain object
  * (DESIGN-DECISIONS C3): same prototype, same `constructor`, same keys in the same order.
+ * The value constructors share `valueNode` instead, which marks a node and prints it (A23).
  * A constructor's map is never the map of a literal or a spread with the same keys, so a
  * node of a type built here is never copied with `{ ...node }`: rebuild it through its
  * constructor. Plain JavaScript because TypeScript cannot declare a function constructor

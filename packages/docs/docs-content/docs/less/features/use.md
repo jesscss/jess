@@ -73,10 +73,10 @@ The same goes for the strings a JavaScript module exports.
 A module's exports become members with the same names:
 
 ```js title="sizes.js"
+import { dimension } from '@jesscss/core';
+
 export const gap = '3px';
-export function double(size) {
-  return `${size.value * 2}px`;
-}
+export const double = size => dimension(size.number * 2, size.unit);
 ```
 
 ```less
@@ -95,9 +95,7 @@ export function double(size) {
 }
 ```
 
-A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
-
-It can return a number, a string, or one of the values it was given.
+A function receives nodes, not plain numbers: `10px` arrives as an object whose `number` is `10` and whose `unit` is `px`. It returns text, a number, or a node made with a function such as `dimension()`. [Writing functions in JavaScript](./javascript-functions.mdx) lists them all.
 
 This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 
