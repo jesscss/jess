@@ -70,7 +70,7 @@ function answerAlone(this: PluginContext, property: string | null, { moduleId }:
  * else `vars` from `@jesscss/fns/runtime`, which recomputes what depends on them
  * (docs/architecture/core/spec/R8-browser-runtime.md).
  */
-export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule>(context: HotUpdate<M>): Promise<M[]> } {
+export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule<M>>(context: HotUpdate<M>): Promise<M[]> } {
   const styles = new Stylesheets(options.config);
   const vue = new VueStyles(styles);
   const scripts = new PageScripts();

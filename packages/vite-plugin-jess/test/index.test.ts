@@ -547,6 +547,23 @@ describe('vite-plugin-jess', () => {
       });
     });
 
+    it('updates a stylesheet and a Vue block that read an edited file, without a reload', async () => {
+      await inProject([
+        ['main.js', `import './a.less';\nimport './App.vue';\n`],
+        ['a.less', '@import "./tokens.less";\n.a { color: @ink; }\n'],
+        ['App.vue', '<template><p>x</p></template>\n<style lang="less">\n@import "./tokens.less";\n.v { color: @ink; }\n</style>\n'],
+        ['tokens.less', '@ink: red;\n']
+      ], async (root) => {
+        const block = '/App.vue?vue&type=style&index=0&lang.less';
+        await inDev(root, ['/main.js', `\0jess:${root}/a.less.js`, '/a.less.css', '/App.vue', block], async (server) => {
+          const updated = await edited(server, `${root}/tokens.less`, '@ink: blue;\n');
+          expect(updated).toHaveLength(2);
+          expect(updated).toEqual(expect.arrayContaining(['/a.less.css', expect.stringMatching(/^\/App\.vue\?vue&type=style/)]));
+          expect((await server.transformRequest(block))?.code).toContain('blue');
+        });
+      });
+    });
+
     it('shows an error in place, and the fix', async () => {
       await inProject([
         ['main.js', `import './plain.less';\n`],

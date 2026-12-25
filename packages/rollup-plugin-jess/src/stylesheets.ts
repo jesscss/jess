@@ -77,10 +77,10 @@ export class Stylesheets {
     return { current, result };
   }
 
-  /** Drops each render that read `file`, and each that failed, which a new file may fix. */
+  /** Drops each render that read `file`, or may be reading it now, and each that failed, which a new file may fix. */
   changed(file: string): void {
     for (const [sheet, { nested, flat }] of this.#renders) {
-      if ([nested, flat].some(result => result !== undefined && (result.errors.length > 0 || result.loadedUrls.some(url => path.resolve(url) === path.resolve(file))))) {
+      if ((nested ?? flat) === undefined || [nested, flat].some(result => result !== undefined && (result.errors.length > 0 || result.loadedUrls.some(url => path.resolve(url) === path.resolve(file))))) {
         this.#renders.delete(sheet);
       }
     }

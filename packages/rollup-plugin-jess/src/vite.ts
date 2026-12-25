@@ -11,7 +11,7 @@ export type ViteConfig = {
 };
 
 /** The parts of Vite's module node and hot-update context this plugin reads. */
-export type HotModule = { readonly id: string | null; readonly importers: ReadonlySet<{ readonly id: string | null }> };
+export type HotModule<M> = { readonly id: string | null; readonly importers: ReadonlySet<M> };
 export type HotUpdate<M> = {
   readonly file: string;
   readonly modules: readonly M[];
@@ -31,7 +31,7 @@ export function wantsMaps({ command, css, dev }: ViteConfig): boolean {
  * (its importers hold its `set`), so it updates, through whatever imports it, only
  * when more than its CSS changed.
  */
-export async function hotModules<M extends HotModule>({ file, modules, server }: HotUpdate<M>, sheetOf: (id: string) => string | undefined, moduleChanged: (sheet: string) => Promise<boolean>): Promise<M[]> {
+export async function hotModules<M extends HotModule<M>>({ file, modules, server }: HotUpdate<M>, sheetOf: (id: string) => string | undefined, moduleChanged: (sheet: string) => Promise<boolean>): Promise<M[]> {
   const readers = modules.flatMap(({ importers }) => [...importers]).flatMap(({ id }) => sheetOf(id ?? '') ?? []);
   const own = new Set<string | null>();
   const updated: M[] = [];
@@ -44,6 +44,14 @@ export async function hotModules<M extends HotModule>({ file, modules, server }:
     }
   }
 
-  /* Vite's entry for the file itself is imported by whatever watches it: these stylesheets, or also a `?inline`. */
-  return [...updated, ...modules.filter(({ id, importers }) => own.size === 0 || (id ?? file) !== file || [...importers].some(importer => !own.has(importer.id)))];
+  /*
+   * Vite's entry for the file itself is imported by whatever watches it: these
+   * stylesheets, and maybe a Vue style block. Where nothing else does, the blocks
+   * update in its place: on Vite 5 and 6 an update of the entry climbs through
+   * these to a page reload.
+   */
+  return [...updated, ...modules.flatMap((module) => {
+    const others = [...module.importers].filter(({ id }) => !own.has(id));
+    return own.size > 0 && (module.id ?? file) === file && others.every(({ id }) => /[?&]type=style\b/.test(id ?? '')) ? others : [module];
+  })];
 }
