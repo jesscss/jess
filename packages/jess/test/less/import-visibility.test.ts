@@ -99,4 +99,28 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     await expect(render(sheet)).resolves.toBe(css);
     await expect(render('@import "case";')).resolves.toBe(css);
   });
+
+  it.each([
+    ['a mixin that reads a $ variable of its sheet', '.scss', '$x: 1; @mixin m() { n: $x; } .r { @include m; }', '.r { n: 1; }'],
+    ['the same, under a name the importer has', '.scss', '$x: 1; @mixin m() { n: $x; } .r { @include m; }', '.r { n: 1; }', '@x: 9; '],
+    ['a mixin that calls a function of its sheet', '.scss', '@function f() { @return 1; } @mixin m() { n: f(); } .r { @include m; }', '.r { n: 1; }'],
+    ['a mixin that calls a module of its sheet', '.scss', '@use "sass:math"; @mixin m() { n: math.div(4, 2); } .r { @include m; }', '.r { n: 2; }'],
+    ['a variable made from one a mixin leaked', '.less', '.set() { @t: 1; } .set(); @v: @t + 1; .r { a: @v; }', '.r { a: 2; }'],
+    ['a mixin that reads a JSON module of its sheet', '.less', '@use "./data.json"; .m() { n: @data.k; } .r { .m(); }', '.r { n: 1; }']
+  ])('a sheet with a media query keeps what it declares for itself: %s', async (_case, extension, sheet, css, before = '') => {
+    writeFileSync(join(dir, 'data.json'), '{ "k": 1 }');
+    writeFileSync(join(dir, `own${extension}`), sheet);
+    await expect(render(`${before}@import "own${extension}" screen;`)).resolves.toBe(`@media screen { ${css} }`);
+  });
+
+  it('a rule that imports a sheet places it again when its own sheet is placed in another block', async () => {
+    writeFileSync(join(dir, 't.less'), '.t { a: b; }');
+    writeFileSync(join(dir, 'rule.less'), '.r { @import "t"; }');
+    expect((await render('@import "rule" screen; @import "rule";')).split('a: b;')).toHaveLength(3);
+  });
+
+  it.each(['@import "other.scss";', '@import (reference) "other.scss";', '@import "other.scss" screen;'])('an if() calls its own language\'s functions whatever is imported first: %s', async (statement) => {
+    writeFileSync(join(dir, 'other.scss'), '$b: 0; @if true { $b: 1; }');
+    await expect(render(`${statement} if((iscolor(red)), { .q { a: b; } }, { .r { a: b; } });`)).resolves.toBe('.q { a: b; }');
+  });
 });

@@ -1082,7 +1082,7 @@ export interface Frame {
 
   outputPrelude: string | undefined;
 
-  importContext: string | undefined;
+  importContext: object | string | undefined;
 
   /** Evaluated declaration visibility for Less `$property` accessors. */
   propertyTimeline: PropertyDeclarationFact[] | null | undefined;
@@ -2394,8 +2394,7 @@ function controlFlowOf(frame: Frame): readonly RankedControlFlow[] {
 }
 
 /** Publish one definition only when execution reaches it through an active `$if` arm. */
-function publishSelectedMixinDefinition(within: Frame, definition: MixinDefinition): void {
-  const frame = importingFrame(within);
+function publishSelectedMixinDefinition(frame: Frame, definition: MixinDefinition): void {
   const selected = frame.activation?.selectedIfBodies; // no selected arm: skip building the meta index
   if (!selected) {
     return;
@@ -15075,7 +15074,8 @@ function runBranches(
 
 /**
  * Build a frame's selected declaration index: the first time, by deciding its
- * control flow ({@link preselectControlFlow}); after an imported fact has
+ * control flow ({@link preselectControlFlow}) as the document that wrote the frame, since
+ * an imported sheet's read may be the first; after an imported fact has
  * joined the frame, by rebuilding the stacks around the decisions already made.
  * Called only for a frame with a direct `$if`/`if()`/`$while` whose index is
  * not built. Without an evaluation context nothing can be decided yet, so the
@@ -15086,7 +15086,7 @@ function selectControlFlow(frame: Frame, e: Lane | undefined): void {
   if (activation?.preselectedIfs !== undefined) {
     selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
   } else if (e !== undefined) {
-    preselectControlFlow(frame, e);
+    withSourceOwner(e, frameOwner(frame, e), () => preselectControlFlow(frame, e));
   }
 }
 
@@ -15177,11 +15177,9 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
  * {@link preselectControlFlow} made for it, else its condition evaluated now,
  * with the selected arm published into this activation's scoped index.
  */
-function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
-  const frame = importingFrame(within);
-
+function selectIfBody(node: If, frame: Frame, e: Lane): Statement[] | null {
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
-  const unlowered = unloweredCall(node, within, e);
+  const unlowered = unloweredCall(node, frame, e);
   if (unlowered !== null) {
     return [unlowered];
   }
@@ -15192,7 +15190,7 @@ function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
   if (decided !== undefined) {
     return decided;
   }
-  const body = selectedIfBody(node, within, e);
+  const body = selectedIfBody(node, frame, e);
   if (!body) {
     return null;
   }
@@ -15937,6 +15935,9 @@ function activateRuleFrame(rule: Ruleset, frame: Frame, e: Lane, sourceOwner?: o
   let childFrame: Frame;
   if (priorPlacement?.parent === frame) {
     childFrame = priorPlacement;
+
+    /* The sheet that holds the rule may now be placed in another block. */
+    childFrame.importContext = undefined;
   } else {
     childFrame = makeFrame(frame, rule.rules, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
     childFrame.sourceOwner = sourceOwner === undefined ? sourceOwnerForBody(rule.rules, frame, e) : sourceOwner;
@@ -21059,15 +21060,10 @@ function expandStyleImport(
   }
   if (importDocument) {
     const planned = e.plannedImportDocuments;
-    const plannedImport = planned?.has(node)
-      ? (() => {
-          const loaded = planned.get(node)!;
-          if (!e.s.preparedImportsOwnedByCaller) {
-            planned.delete(node);
-          }
-          return loaded;
-        })()
-      : null;
+    const plannedImport = planned?.get(node);
+    if (!e.s.preparedImportsOwnedByCaller) {
+      planned?.delete(node);
+    }
     const request = plannedImport?.request ?? {
       node,
       specifier: importSpecifier(node, frame, e),
@@ -21116,7 +21112,8 @@ function expandStyleImport(
           configured = activation.config === null ? undefined : snapshotModuleConfig(activation, e);
           bindComposedLiveMembers(node, frame, activation.frame);
         }
-        const bodyFrame = activation?.frame ?? frame;
+        const into = importingFrame(frame);
+        const bodyFrame = activation?.frame ?? into;
         const emitOnceKey = !importsOnce(request.options) || e.multipleImportDepth !== 0
           ? undefined
           : activation === undefined ? loaded.key : activation.emitOnceKey;
@@ -21159,7 +21156,6 @@ function expandStyleImport(
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }
-        const into = importingFrame(frame);
         const publishChildren = mapMaybe(configured, () => isCompose || e.prepublishedImportFacts?.has(node) === true
           || e.prepublishedModuleImports?.get(into)?.has(node) === true
           ? undefined
@@ -21227,13 +21223,10 @@ function expandStyleImport(
               placement = e.importPlacement;
             }
           }
-          let boundary = dyn?.boundary ?? null;
-          if (dyn !== null && isCompose) {
-            boundary = composedModuleBoundary(dyn.moduleBoundaries, loaded.key, boundary);
-          }
-          if (dyn !== null && ownReference) {
-            boundary = planned?.boundary ?? { parents: [boundary] };
-          }
+          const outer = dyn !== null && isCompose
+            ? composedModuleBoundary(dyn.moduleBoundaries, loaded.key, dyn.boundary)
+            : dyn?.boundary ?? null;
+          const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer] } : outer;
 
           /*
            * An imported document executes IN the importing frame, so a `@plugin`
@@ -21264,7 +21257,13 @@ function expandStyleImport(
           const reference = e.referenceImportDepth > 0 || importHasOption(request.options, 'reference');
           e.multipleImportDepth += Number(multiple);
           e.referenceImportDepth += Number(reference);
+
+          /* The sheet runs in the importing frame, but its output lands in a block that wraps the import. */
+          const scope = importScopeOf(into);
+          const context = scope.importContext;
+          scope.importContext = into === frame ? context : importContextKey(frame);
           return afterSettled(() => inDocument(e, loaded.withinDocument, emitWithPlugins), () => {
+            scope.importContext = context;
             e.multipleImportDepth -= Number(multiple);
             e.referenceImportDepth -= Number(reference);
           });
