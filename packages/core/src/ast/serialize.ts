@@ -2697,6 +2697,7 @@ function publishImportedDocumentFacts(
       publishImportedVariableDeclaration(frame, child, importedFactRank(site, index));
       continue;
     }
+    e.s.importsPlugin ||= child.type === 'Plugin';
     if (child.type === 'If' || child.type === 'While') {
       if (!prepublish || claimPrepublishedImportFact(e, child)) {
         publishImportedControlFlow(frame, child, importedFactRank(site, index) ?? [UNRANKED_SITE, index]);
@@ -3545,60 +3546,61 @@ function resolveVarRef(frame: Frame | null, name: string, lookup: 'live' | 'scop
 }
 
 /**
- * Whether any {@link Lookup} or function call in a value satisfies `test`. An indirect
+ * Whether any {@link Lookup} in a value satisfies `test` (called with `context`,
+ * so a caller passes a static predicate and allocates no closure). An indirect
  * `@@x` also recurses into the node that NAMES its target.
  */
-function callValueHas(value: CallValue, test: (node: FunctionCall | Lookup) => boolean): boolean {
+function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C) => boolean, context: C): boolean {
   if (isValueSlotArray(value)) {
-    return value.some(item => callValueHas(item, test));
+    return value.some(item => callValueHasLookup(item, test, context));
   }
   if (value.type === 'MixinCall') {
-    return value.args.some(arg => callValueHas(arg.value, test));
+    return value.args.some(arg => callValueHasLookup(arg.value, test, context));
   }
   switch (value.type) {
     case 'Lookup':
-      return test(value) || (typeof value.name !== 'string' && callValueHas(value.name, test));
+      return test(value, context) || (typeof value.name !== 'string' && callValueHasLookup(value.name, test, context));
     case 'Url':
-      return callValueHas(value.value, test);
+      return callValueHasLookup(value.value, test, context);
     case 'Sequence':
-      return value.parts.some(part => callValueHas(part, test));
+      return value.parts.some(part => callValueHasLookup(part, test, context));
     case 'List':
-      return value.value.some(part => callValueHas(part, test));
+      return value.value.some(part => callValueHasLookup(part, test, context));
     case 'Branch':
-      return callValueHas(value.condition, test)
-        || callValueHas(value.value, test);
+      return callValueHasLookup(value.condition, test, context)
+        || callValueHasLookup(value.value, test, context);
     case 'Important':
-      return callValueHas(value.value, test);
+      return callValueHasLookup(value.value, test, context);
     case 'Operation':
-      return callValueHas(value.left, test)
-        || callValueHas(value.right, test);
+      return callValueHasLookup(value.left, test, context)
+        || callValueHasLookup(value.right, test, context);
     case 'FunctionCall':
-      return test(value) || value.args.some(arg => callValueHas(arg.value, test));
+      return value.args.some(arg => callValueHasLookup(arg.value, test, context));
     case 'Block':
-      return callValueHas(value.value, test);
+      return callValueHasLookup(value.value, test, context);
     case 'Interpolation':
-      return value.parts.some(part => 'ref' in part && callValueHas(part.ref, test));
+      return value.parts.some(part => 'ref' in part && callValueHasLookup(part.ref, test, context));
     case 'Quoted':
-      return value.interp !== null && callValueHas(value.interp, test);
+      return value.interp !== null && callValueHasLookup(value.interp, test, context);
     case 'Reference':
-      return callValueHas(value.base, test)
+      return callValueHasLookup(value.base, test, context)
         || value.steps.some((step) => {
           if (step.type === 'Call') {
-            return step.args.some(arg => callValueHas(arg.value, test));
+            return step.args.some(arg => callValueHasLookup(arg.value, test, context));
           }
           return step.type === 'LookupStep' && typeof step.name !== 'string'
             && typeof step.name !== 'number'
-            && callValueHas(step.name, test);
+            && callValueHasLookup(step.name, test, context);
         });
     case 'Range':
-      return callValueHas(value.start, test)
-        || callValueHas(value.end, test)
-        || (value.step !== null && callValueHas(value.step, test));
+      return callValueHasLookup(value.start, test, context)
+        || callValueHasLookup(value.end, test, context)
+        || (value.step !== null && callValueHasLookup(value.step, test, context));
     case 'IfValue':
       /* Arm VALUES only, the same reach a `Condition` gets here: a guard tree is
        * not a value slot, so a self-reference inside one is out of this walk's
        * domain in both nodes alike. */
-      return value.branches.some(branch => callValueHas(branch.value, test));
+      return value.branches.some(branch => callValueHasLookup(branch.value, test, context));
     default:
       return false;
   }
@@ -3612,55 +3614,37 @@ function callValueHas(value: CallValue, test: (node: FunctionCall | Lookup) => b
 const readsInOrder = (node: Lookup): boolean =>
   node.kind === 'prop' || (node.kind === 'var' && node.scope === 'live');
 
-/** Whether a condition holds anything `test` accepts; a type check (`iscolor(…)`) is tested as the call it is written as. */
-function guardHas(guard: GuardNode, test: (node: Pick<FunctionCall, 'type' | 'name'> | Lookup) => boolean): boolean {
+/** Whether a condition reads any binding {@link readsInOrder}. */
+function guardReadsInOrder(guard: GuardNode): boolean {
   switch (guard.g) {
     case 'and':
     case 'or':
-      return guardHas(guard.left, test) || guardHas(guard.right, test);
+      return guardReadsInOrder(guard.left) || guardReadsInOrder(guard.right);
     case 'not':
-      return guardHas(guard.inner, test);
+      return guardReadsInOrder(guard.inner);
     case 'cmp':
     case 'match':
-      return callValueHas(guard.left, test) || callValueHas(guard.right, test);
+      return callValueHasLookup(guard.left, readsInOrder, undefined) || callValueHasLookup(guard.right, readsInOrder, undefined);
     case 'truth':
     case 'css':
-      return callValueHas(guard.value, test);
+      return callValueHasLookup(guard.value, readsInOrder, undefined);
     case 'call':
-      return test({ type: 'FunctionCall', name: guard.name }) || guard.args.some(arg => callValueHas(arg, test));
+      return guard.args.some(arg => callValueHasLookup(arg, readsInOrder, undefined));
     case 'default':
       return false;
   }
 }
 
-/** Whether a call of `name` in `frame` finds a function now, rather than being written out as text. */
-function findsFunction(name: string, frame: Frame, e: Lane): boolean {
-  const lname = name.toLowerCase();
-  return e.s.lambdaFunctionNames?.has(name) === true
-    ? resolveVarRef(frame, name, 'live', e) !== undefined
-    : e.ev?.has(lname) === true || e.s.scopedFunctionNames?.has(lname) === true || isMathFunctionName(lname)
-      || lname === 'isdefined' || lname === 'isruleset' || lname === 'default';
-}
+/** {@link guardReadsInOrder} per `if()`/`$if`, a fact of its source decided once. */
+const ifReadsInOrderCache = new WeakMap<If, boolean>();
 
-/**
- * Whether an `if()`/`$if` in `frame` can be decided only when execution reaches it: a
- * condition reads a binding {@link readsInOrder}, or calls, itself or through a variable
- * it reads, a function nothing defines yet. A `@plugin` or `@function` still to run may
- * define it, or it is a built-in of an imported sheet's own language.
- */
-function decidedInOrder(node: If, frame: Frame, e: Lane): boolean {
-  const seen = new Set<unknown>();
-  const waitsIn = (scope: Frame) => (value: Pick<FunctionCall, 'type' | 'name'> | Lookup): boolean => {
-    if (value.type === 'FunctionCall') {
-      return !findsFunction(value.name, scope, e);
-    }
-    if (readsInOrder(value)) {
-      return true;
-    }
-    const bound = value.kind === 'var' && typeof value.name === 'string' ? resolveBinding(value, scope, e) : undefined;
-    return bound !== undefined && !seen.has(bound.value) && seen.add(bound.value) === seen && callValueHas(bound.value, waitsIn(bound.frame));
-  };
-  return node.branches.some(({ guard }) => guard !== null && guardHas(guard, waitsIn(frame)));
+function ifReadsInOrder(node: If): boolean {
+  let reads = ifReadsInOrderCache.get(node);
+  if (reads === undefined) {
+    reads = node.branches.some(branch => branch.guard !== null && guardReadsInOrder(branch.guard));
+    ifReadsInOrderCache.set(node, reads);
+  }
+  return reads;
 }
 
 /**
@@ -4451,6 +4435,9 @@ interface EvalSession extends BindingOrderState {
    * decided by the ordinary lexical walk, never by membership here.
    */
   lambdaFunctionNames: Set<string> | undefined;
+
+  /** Whether an imported sheet has a `@plugin`. */
+  importsPlugin: boolean;
 
   /** Render-local invalidation token for cached scoped-function parent links. */
   fnScopeVersion: number | undefined;
@@ -11168,6 +11155,7 @@ function scratchEmit(e: Lane): Emit {
       propNames: e.s.propNames,
       scopedFunctionNames: e.s.scopedFunctionNames, // [plugin/P1] preserve the registered-name gate
       lambdaFunctionNames: e.s.lambdaFunctionNames, // [lambda-fn] preserve the user-`@function` gate
+      importsPlugin: e.s.importsPlugin,
       fnScopeVersion: e.s.fnScopeVersion,
       io: e.s.io, // [io] preserve the file-read capability
       moduleFns: e.s.moduleFns,
@@ -14258,6 +14246,7 @@ function createRenderSession(
       propNames: new Set(), // [property-interp] interpolated-name re-entrancy guard
       scopedFunctionNames: scopedFunctionNames(rootFns), // absent idle ⇒ fn-dispatch walk skipped
       lambdaFunctionNames: new Set(), // [lambda-fn] empty idle ⇒ user-`@function` lookup skipped
+      importsPlugin: false,
       fnScopeVersion: 0,
       io: options?.io, // [io] per-render file-read capability for the IO built-ins
       moduleFns: undefined,
@@ -15106,6 +15095,17 @@ const armDeclares = (body: readonly Statement[]): boolean =>
   body.some(statement => statement.type === 'VariableDeclaration' || statement.type === 'While' || statement.type === 'If');
 
 /**
+ * Whether the `if()`s an `@import` folded into `frame` are decided with the frame's own
+ * ({@link preselectControlFlow}), not when their sheet runs. Only between Less sheets of
+ * one policy: another language's functions exist once its sheet runs, and its variables
+ * are live. Nor beside a `@plugin`, whose functions a condition would read as text.
+ */
+function importedIfsJoin(frame: Frame, e: Lane): boolean {
+  return isLessDocument(e) && e.s.context?.mixedPolicies !== true && !e.s.importsPlugin
+    && frame.statements?.some(statement => statement.type === 'Plugin') !== true;
+}
+
+/**
  * Decide a frame's direct control flow before its first scoped read or its
  * first control statement, whichever execution reaches first (ledger N15,
  * ruling J2): a selected arm's declarations are inline declarations at the
@@ -15125,7 +15125,8 @@ const armDeclares = (body: readonly Statement[]): boolean =>
  * execution reaches them, so a condition always sees exactly the arms before
  * it. Such a statement is one whose condition reads a binding
  * {@link readsInOrder}, or names one that exists only once execution has made
- * it — a variable a mixin call leaks into the frame.
+ * it — a variable a mixin call leaks into the frame. An imported sheet's `if()` that
+ * waits holds back only the imported ones after it.
  *
  * The conditions run on a statement-level context: whatever read triggered
  * this may be mid-way through another value (an optional probe, a `calc()` or
@@ -15140,22 +15141,26 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
   activation.preselectedIfs = decided;
   selectDeclIndex(frame, activation.selectedIfBodies ?? EMPTY_SELECTED_IF_BODIES);
   let ctx: Lane | undefined;
-  for (const { node: statement } of controlFlowOf(frame)) {
-    if (statement.type !== 'If' || unloweredCall(statement, frame, e) !== null) {
+  let joins = importedIfsJoin(frame, e);
+  for (const { node: statement, rank } of controlFlowOf(frame)) {
+    const imported = rank.length > 1;
+    if (statement.type !== 'If' || (imported && !joins) || unloweredCall(statement, frame, e) !== null) {
       continue;
     }
-    if (decidedInOrder(statement, frame, e)) {
-      return;
-    }
-    ctx ??= deriveLane(e, 'statement');
-    let body: Statement[] | null;
+    let body: Statement[] | null | undefined;
     try {
-      body = selectedIfBody(statement, frame, ctx);
+      body = ifReadsInOrder(statement) ? undefined : selectedIfBody(statement, frame, ctx ??= deriveLane(e, 'statement'));
     } catch (error) {
-      if (error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed')) {
+      if (!(error instanceof JessError) || (error.code !== 'resolve/name-not-found' && error.code !== 'resolve/namespace-shadowed')) {
+        throw error;
+      }
+    }
+    if (body === undefined) {
+      if (!imported) {
         return;
       }
-      throw error;
+      joins = false;
+      continue;
     }
     decided.set(statement, body);
     if (body !== null) {
@@ -15176,7 +15181,7 @@ function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
   const frame = importingFrame(within);
 
   /* [P36] Not lowered where built-ins are not ambient: the body is the ordinary call statement. */
-  const unlowered = unloweredCall(node, frame, e);
+  const unlowered = unloweredCall(node, within, e);
   if (unlowered !== null) {
     return [unlowered];
   }
@@ -15187,7 +15192,7 @@ function selectIfBody(node: If, within: Frame, e: Lane): Statement[] | null {
   if (decided !== undefined) {
     return decided;
   }
-  const body = selectedIfBody(node, frame, e);
+  const body = selectedIfBody(node, within, e);
   if (!body) {
     return null;
   }

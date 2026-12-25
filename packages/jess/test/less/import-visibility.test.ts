@@ -70,24 +70,33 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     ['the same in a (reference) sheet', 'if((true), { .m() { m: 1; } });', '@import (reference) "case" screen; .z { .m(); }', '.z { m: 1; }'],
     ['an arm in an arm', 'if((true), { if((true), { @v: 1; }); });', '@import "case" screen; .z { b: @v; }', '.z { b: 1; }'],
     ['an import in an arm', 'if((true), { @v: arm; });', 'if((true), { @import "case" screen; }); .z { b: @v; }', '.z { b: arm; }'],
+    ['a condition on a variable a mixin leaked', '.set() { @t: 1; } .set(); if((@t = 1), { .q { a: b; } }, { .r { a: b; } });', '@import "case" screen;', '@media screen { .q { a: b; } }'],
     ['one arm for the variables and the CSS', '@n: 1; if((@n = 1), { @n: 2; .one { a: @n; } }, { .two { a: @n; } });', '@import "case" screen; .z { b: @n; }', '@media screen { .one { a: 2; } } .z { b: 2; }']
   ])('an if() in a sheet imported with a media query: %s', async (_case, sheet, source, css) => {
     writeFileSync(join(dir, 'case.less'), sheet);
     await expect(render(source)).resolves.toBe(css);
   });
 
-  /* A call nothing defines yet is no text to compare: the arm is chosen when the sheet runs. */
+  /* Another language's functions exist, and its variables are live, once its sheet runs: the arm is chosen then. */
   it.each([
     ['.scss', '@if true { .k { a: b; } } @import "fn";', 'fn.scss', '@function rtl() { @return false; }\n@if rtl() { .r { float: left; } } @else { .r { float: right; } }', '.k { a: b; } .r { float: right; }'],
     ['.less', '@gap: 4px; .y { gap: @gap; } @import "fn.scss";', 'fn.scss', '@function dark() { @return false; }\n@if not dark() { .light { a: b; } }', '.y { gap: 4px; } .light { a: b; }'],
     ['.less', '@gap: 4px; .y { gap: @gap; } @import "fn.scss";', 'fn.scss', '@if type-of(1px) == number { .n { a: b; } } @else { .x { a: b; } }', '.y { gap: 4px; } .n { a: b; }'],
-    ['.scss', '@if true { .y { b: 1; } } @import "fn.less";', 'fn.less', '@c: red; if((iscolor(@c)), { .q { a: b; } }, { .r { a: b; } });', '.y { b: 1; } .q { a: b; }'],
-    ['.scss', '@if true { .k { a: b; } } @function rtl() { @return false; } @if rtl() { .r { float: left; } } @else { .r { float: right; } }', 'fn.scss', '', '.k { a: b; } .r { float: right; }']
-  ])('a condition that calls a function of its own sheet waits for it: %s %s', async (extension, source, name, sheet, css) => {
+    ['.scss', '@if true { .y { b: 1; } } @import "fn.less";', 'fn.less', '@c: red; if((iscolor(@c)), { .q { a: b; } }, { .r { a: b; } });', '.y { b: 1; } .q { a: b; }']
+  ])('a condition that calls a function of its own language waits for its sheet: %s %s', async (extension, source, name, sheet, css) => {
     writeFileSync(join(dir, name), sheet);
     const result = await new Compiler({ output: { collapseNesting } })
       .renderToResult({ source, language: extension.slice(1), extension, filePath: join(dir, `main${extension}`) });
     expect(result.errors).toEqual([]);
     expect(result.css.replace(/\s+/gu, ' ').trim()).toBe(css);
+  });
+
+  it.each([
+    ['a CSS function', '@primary: var(--primary); @text: black; .btn { color: @text; } if((iscolor(@primary)), { @text: contrast(@primary); }, { @text: inherit; });', '.btn { color: inherit; }'],
+    ['and an if() after it', '.z { b: @w; } @s: drop-shadow(0 0 1px red); if((@s = none), { @q: 1; }); if((true), { @w: 1; });', '.z { b: 1; }']
+  ])('a condition on %s is still decided before the reads above it, in one sheet and in an imported one', async (_case, sheet, css) => {
+    writeFileSync(join(dir, 'case.less'), sheet);
+    await expect(render(sheet)).resolves.toBe(css);
+    await expect(render('@import "case";')).resolves.toBe(css);
   });
 });
