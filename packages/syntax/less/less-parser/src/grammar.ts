@@ -946,11 +946,13 @@ const productOperator = leaf(
  * same policy in place; a `noTrivia`-compatible adjacency feature would retire
  * it (tracked as G34 in DESIGN-DECISIONS.md).
  *
+ * The first `-` of a `--@{…}` name is no operator either.
+ *
  * `leaf()` keeps the operator a single flat child — its value is exactly the
  * sign — so `lessMathRun` still reads an alternating operand/operator stream
  * and no CST arity moves.
  */
-const sumOperatorChar = noTrivia(regex(/[-+](?![0-9.@(])|(?<![ \t\n\r\f])[-+](?=[0-9.@(])/));
+const sumOperatorChar = noTrivia(regex(/[-+](?![0-9.@(]|-@\{)|(?<![ \t\n\r\f])[-+](?=[0-9.@(])/));
 const sumOperator = leaf(
   noTrivia(sequence(optionalMathGap, sumOperatorChar, optionalMathGap)),
   children => children[1] as string
@@ -1316,6 +1318,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const InterpolatedValue = node(
     'InterpolatedValue',
     noTrivia(sequence(
+      optional(hyphen),
       g.Interpolation,
       interpolatedValueTails
     )),
@@ -2624,7 +2627,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const MathUnary = node(
     'MathUnary',
     sequence(
-      optional(noTrivia(regex(/-(?=[(@])/))),
+      optional(noTrivia(choice(
+        { gate: state => contextOf(state) !== 'var-fallback', combinator: regex(/-(?=[(@])/) },
+        /* A `-@{…}` in a `var()` fallback is a name. */
+        regex(/-(?=\(|@(?!\{))/)
+      ))),
       g.Value
     ),
     children => children.length === 1

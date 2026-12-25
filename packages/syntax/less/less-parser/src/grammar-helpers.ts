@@ -631,7 +631,7 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   return parts;
 }
 
-/** An identifier, or the one interpolation its glued `@{…}` makes of it. */
+/* An identifier, or the one interpolation its glued `@{…}` makes of it. */
 function identifierFrom(children: readonly unknown[]): Keyword | Interpolation {
   return children.some(isInterpolationFact)
     ? interpolation(interpolationPartsFrom(children, true))
@@ -650,7 +650,7 @@ function lessMathOutsideParens(state: unknown, operator: string): boolean {
   return computesBare(mathModeOf(state), operator);
 }
 
-/**
+/*
  * Does Less's `math:` policy compute THIS operator with no enclosing
  * math context (§12.6b)?
  *
@@ -729,7 +729,7 @@ function isDelimPiece(child: unknown): boolean {
   return isValueNode(child) && child.type === 'Any';
 }
 
-/**
+/*
  * The zero-width marker `adjacentComponentBoundary` leaves between two adjacent
  * component values: its `leaf` fact, which reaches a reducer with its span.
  */
@@ -737,7 +737,7 @@ function isAdjacentComponentBoundary(child: unknown): boolean {
   return isSpannedToken(child) && has(child.value, 'kind') && child.value.kind === 'adjacent-component';
 }
 
-/** Shared value-term reduction for grammar branches that keep comments in
+/* Shared value-term reduction for grammar branches that keep comments in
  * Parseman's trivia log rather than as semantic `Comment` value nodes. */
 function valuePieceReducerWithTrivia(
   children: readonly unknown[],
