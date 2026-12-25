@@ -1,3 +1,11 @@
+import * as path from 'node:path';
+
+/** A file as a key names it: from the working directory, with `/`, so it is the same on every machine; by its name on another Windows drive. */
+export const portablePath = (file: string): string => {
+  const relative = file && path.relative(process.cwd(), file);
+  return (path.isAbsolute(relative) ? path.basename(relative) : relative).replaceAll(path.sep, '/');
+};
+
 /**
  * A short key for `text`: `length` characters of `0-9a-z`, at most six. The same
  * text gives the same key on every machine and in every run (32-bit FNV-1a over

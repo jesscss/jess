@@ -50,9 +50,10 @@ to `createVars` as `hex` unless names are on, and `vars()` throws on a given
 value there with a bare word in any item, which needs no name table. That
 covers `none` and `currentcolor` too, which the runtime cannot tell from a name
 without the table; function text (`oklch(…)`, `var(…)`) falls through to the
-reader's own error. An `rgb()` or `hsl()` is one too, except on a page whose
+reader's own error. An `rgb()` or `hsl()` is refused by the check too, except on a page whose
 stylesheet itself gives an exposed variable it reads as one: there the module
-picks the reader's `…OrCall` form, which reads both (0.9 KB more). The message:
+picks the reader's `…OrCall` form, which reads both (0.9 KB more), in the two forms CSS
+has: all commas, or spaces and a `/` before the alpha (`color-call.ts`). The message:
 `` `brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names. ``
 Pinned in `packages/vite-plugin-jess/test/index.test.ts`.
 
@@ -72,7 +73,7 @@ the bundle only when names are on, or when a function's own body reads names
 (`iscolor`).
 
 As built, names are on when `colorNames: true` is set, or when the compile's
-`ExportRuntimeData.names` is set (`readsNames` in `export-reads.ts`). It is set
+`ExportRuntimeData.names` is set (`readsNames` in `exposed-declare.ts`). It is set
 in two cases:
 - a colour export's own value is a name (the ruling). The compile records this
   from the value itself (`ExportRuntimeData.ownNames`), not from its CSS text,
@@ -107,6 +108,41 @@ counterpart are represented internally as that counterpart (`darken()` as
 relative color syntax), resolved when inputs are known and written as CSS when
 not. The runtime uses that task's per-function classification (CSS-expressible
 or needs JS) to decide what ships in the bundle.
+
+## How an exposed variable is followed
+
+One system follows it (owner 2026-12-24, on the two there were: *"ZERO special
+cases. this should be one depencency tracking system, the difference is that some
+values only have one dependency"*). It has four parts, all in
+`packages/core/src/ast/exposed.ts`:
+
+- **The table.** Beside each value that depends on an exposed variable the compile
+  keeps how it was made (`Made`): the step (a read, a call, math, text, an `if()`'s
+  pick), the values it was made from, and how to run the step again over others. The
+  value itself is the plain compile-time one, so everything that reads it (a
+  function, a comparison, a mixin) works as with nothing exposed.
+- **`combine`**, the one way a value is made from others. It runs the step, and
+  records it when a part depends on an exposed variable. `respell` is `combine` of
+  one part, `read` records a read of a variable, and `choose` the pick of an `if()`.
+  A stylesheet that exposes nothing pays one check.
+- **`written`**, the one writer, for a property's value. A read is
+  `var(--name, value)`. A step CSS has a value for is that step run again over what
+  its parts are written as (`calc()`, a function's CSS form). Any other step is
+  `var(--generated, value)`, and the page runs it.
+- **`refuse`**, the one error, `eval/expose-not-a-value`, at the read, where
+  something other than a property's value is made from an exposed variable.
+
+`exposed-page.ts` turns a step into what the page runs (`pageOf`, `recipeOf`): the
+functions the compile ran, over the exposed variables, in the same order. So a
+variable built from another (`@link: @brand`), an `if()`, text, math and an author's
+own function need nothing of their own. `exposed-test.ts` writes what is still open
+in an `if()`'s condition, `exposed-units.ts` keeps the unit each form reads, and
+`exposed-declare.ts` says which variables are exposed.
+`packages/rollup-plugin-jess/src/page-code.ts` writes the steps as JavaScript.
+
+The proof is `packages/rollup-plugin-jess/test/random-sheets.test.ts`: it writes
+random stylesheets, calls `set()`, and compares each declaration of the page with a
+compile of the same values.
 
 ## Slices
 
@@ -167,7 +203,7 @@ or needs JS) to decide what ships in the bundle.
   percentage's ratio, which holds the ratio each read sees). The model is an
   exported JavaScript `let`: one variable, assigned any number of times. An
   assignment of the variable is one made in the frame its `@expose` binds in,
-  whatever writes it there (`exposed-assignments.ts` `writeCell` and
+  whatever writes it there (`exposed-declare.ts` `writeCell` and
   `writeReassign`, called from `serialize.ts` `activateVariableDeclaration`); a
   nested `$brand: blue;` declares a new variable, which stays its own value. A
   read inside the variable's own value (`$size := $($size * 2)`) computes that
@@ -194,71 +230,61 @@ or needs JS) to decide what ships in the bundle.
   frame it was bound in, so a nested shadow, or another call of the mixin, is not
   the exposed variable. A composed module's exposed variable is read as its member (`@tokens.brand`).
 - **When it binds.** The names resolve once the frame is complete: at the first
-  read of one of them, or at the end of the render (`export-reads.ts`
+  read of one of them, or at the end of the render (`exposed-declare.ts`
   `declareExpose`, `settle`). The render activates the root's `@expose`s before
   it starts and the import planner a top-level file's, so a read written before
   the `@expose` or the `@import` is an exposed variable read too.
 - **`(reference)` imports** (owner 2026-11-02): an `@expose` in a
   `(reference)`-imported file does nothing, with no message. The importer can
   still expose that file's variables by naming them in its own `@expose`.
-- **Value reads.** A read while a declaration value is written evaluates the
-  call `var(--name, <compile-time value bytes>)`, the same `FunctionCall` an
-  author writes, in both evaluators (`export-reads.ts` `exportChecked`, called
-  from `serialize.ts` `resolveVarRef`). So it is kept in `calc()`,
-  `color-mix()`, `rgb(from …)` and any call written as-is, and math on it
-  outside a calculation is the existing `eval/invalid-operand`. A lone
-  `@{name}` is such a read.
-- **Computed-function inputs.** A function Jess computes (`@less.length(@l)`)
-  reads the exposed variable's value, not the `var()` call (`exportInput`); slice 2 says
-  what it writes.
-- **Other reads.** Any other read that resolves to the exposed variable raises
-  `eval/expose-not-a-value`: selectors, at-rule preludes (`@media`,
-  `@supports`), guards and the condition of an `if()` that picks a `{ … }`
-  block, strings, urls, text spliced around the
-  read (`@{n}px`, read as a string's splice is) and loop iterables. The guard
-  sits in `resolveVarRef`, which every variable read goes through, so a new
-  read path is rejected by default; a probe that reads no value opts out with
-  `READS_EXPORT`.
+- **Value reads.** A read in a property's value writes
+  `var(--name, <compile-time value bytes>)`, the same `FunctionCall` an
+  author writes. So it is kept in `calc()`, `color-mix()`, `rgb(from …)` and any call
+  written as-is. A lone `@{name}` is such a read, in a custom property too.
+- **Other reads.** What is not a property's value cannot follow an exposed variable, so a
+  value there that depends on one raises `eval/expose-not-a-value`: a selector, a
+  property's name, an at-rule's prelude, the path of an `@import`, a guard, an `if()`
+  that picks a `{ … }` block, a descriptor and what a loop goes over. The error is at
+  the read, whichever variable, argument or text it came through.
   `isdefined()` is not a read, in a value or in a guard: it asks whether the
   name is bound and never evaluates it.
-- **Error location.** A read reached with no reader node, and a ref inside an
-  interpolation (which the parser gives no span), reports line 1 column 1.
 - **Cost.** A document with no exposed variable pays one check (an `undefined`
   `runtime`) per variable lookup.
 
 ## Slice 2 contract (as built)
 
-- **Mixin arguments.** An argument that reads an exposed variable binds the `var()`: the
-  parameter's snapshot is `var(--brand, #c00)`, so a CSS value in the mixin
-  writes it, alone or in a list (`.m(@w 2px)` → `margin: var(--w, 8px) 2px`),
-  and a default (`.m(@c: @brand)`) does the same. The snapshot is kept as the
-  exposed read (`export-reads.ts` `exportArgument`, carried to the snapshot by
-  `keepArgumentSyntax`), so a guard, selector or other non-value read of the
-  parameter raises `eval/expose-not-a-value` as a direct read does. The probes
-  that classify an argument before binding it (`substituteClosureVarArgs`,
-  `classifyMixinValuePart`, `resolveDefault`, `lookupBinding`) read the
-  binding, not the value (`READS_EXPORT`).
+- **Mixin arguments.** An argument is its value with how it was made, so a parameter
+  follows the exposed variable as the argument would: alone, in a list
+  (`.m(@w 2px)` → `margin: var(--w, 8px) 2px`), as a default (`.m(@c: @brand)`) or in a
+  rest. A guard, selector or other non-value read of the parameter raises
+  `eval/expose-not-a-value` as a direct read does.
 - **Computed functions (ladder rung 4).** A call of an imported function
-  (`@less.lightness(@brand)`) whose argument is an exposed variable (directly, through
-  an alias, through a mixin argument, or as a nested computed call) computes on
-  the compile-time value and writes `var(--<name>-<function>-<keys>, <result>)`:
+  (`@less.lightness(@brand)`) with an argument that depends on an exposed variable
+  computes on the compile-time value and writes `var(--<name>-<function>-<keys>, <result>)`:
   `var(--brand-lightness-gg8qx-13wg, 40%)`. The fallback is the value the call has with nothing
-  exposed. Bound as a mixin argument, the generated value is an exposed variable read like
-  a direct one: a guard, selector or string reading the parameter raises, and
-  a computed function reading it recomputes through the argument as written
-  (`.m(@less.darken(@brand, 10%))` then `@less.iscolor(@c)` records both calls). The recipe is recorded (`exportCall`): an exposed variable, an argument's
+  exposed. What the page runs is recorded: an exposed variable, an argument's
   compile-time CSS, or `{ fn: { module, name }, args }` naming the module the
-  stylesheet imports and the exposed variable it calls. Text built from an
-  exposed variable is `{ join, quote? }`, its parts in order (`export-text.ts`).
-  Math on one inside a condition, a branch or text, and a list that holds one,
+  stylesheet imports and the function it calls. Text built from an
+  exposed variable is `{ join, quote? }`, its parts in order.
+  Math inside what the page computes, and a list the page makes again,
   are calls of `@jesscss/fns/runtime`'s own small functions (`plus`, `spaced`, …;
-  `export-math.ts`, `export-list.ts`). The
-  generated `var()` keeps working in `calc()` and in a call written as-is.
+  `page-math.ts`). The generated `var()` keeps working in `calc()` and in a call written as-is.
+- **An author's JavaScript function** (owner 2026-12-24: *"the function would be part
+  of the bundle... so a set() would pass through it again just like during compile"*)
+  is a call like any other. The generated module imports the file the compile loaded. The
+  compile and the page make its arguments, and read its result, with one module,
+  `@jesscss/plugin-less-compat`'s `convert.ts` (the page's entry is
+  `@jesscss/plugin-less-compat/page`), split by kind of value (a length, a colour, a
+  string, …): a page takes the kinds the stylesheet gives its functions, and another kind given to
+  `set()` throws. A result may be of any kind the recipe says it reads. An async function
+  is `eval/expose-not-a-value` at the read, and a script that imports a module only Node or Deno has
+  (`node:*`, `npm:`, `jsr:`) is a build error naming the script and the stylesheet, unless
+  the bundler puts a browser module in its place.
 - **Generated names** (owner 2026-12-24: *"each stylesheet gets a random key
   that's a hash of its relative file path... this is so its stable across
   compiles, for hot reloading and such... this key is combined with a key per var
   replacement... both of these keys can be relatively small"*). A name is
-  `--<name>-<function>-<sheet>-<recipe>` (`export-reads.ts` `derivedName`).
+  `--<name>-<function>-<sheet>-<recipe>` (`exposed-page.ts` `derivedName`).
   The sheet's key (`context.ts` `generateId`, `Context.id`) is five characters
   hashed from the entry file's path relative to the working directory, with `/`
   separators; a file outside it keeps its `../` path, one on another Windows
@@ -267,18 +293,19 @@ or needs JS) to decide what ships in the bundle.
   from their own roots share one when their relative paths are the same: a recipe
   that is the same in both is then one property. The recipe's key is four
   characters hashed from the recipe, so an edit elsewhere in the file renames
-  nothing; one recipe is one property in a stylesheet, and a key another recipe or
+  nothing (an author's own function is named there by its file, relative like the
+  sheet's); one recipe is one property in a stylesheet, and a key another recipe or
   an exposed variable already took is hashed again. Neither depends on the output
   mode, and the page ships no hashing.
 - **`if()`** (owner 2026-12-24: *"@less.if compiles to `var(--foo,
   {compiled-value})`, and `if` gets bundled and the runtime sets `--foo`"*). A
   value-position `if()` whose condition reads an exposed variable writes
   `var(--theme-if-…, <the taken branch>)` and records `{ if }`
-  (`export-if.ts` `exportIf`): what the page runs to decide each branch, and its
+  (`exposed.ts` `choose`): what the page runs to decide each branch, and its
   value, which is CSS text where the `if()` is a value and a recipe where it is
   the input of a computed function. The compile knows the operator and every
   operand but the exposed one, so it reduces each condition to what is still open
-  (`export-test.ts` `exportTest`), always by asking its own `evalGuard`: equality
+  (`exposed-test.ts`), always by asking its own `evalGuard`: equality
   with a word is the spellings that `evalGuard` calls equal, with a colour also its
   names, those equal in both letter cases, and any hex of it, with a number `compareNumber`, a type check one
   predicate, and a part that reads no exposed variable its answer. Only two exposed
@@ -287,30 +314,27 @@ or needs JS) to decide what ships in the bundle.
   recipe. A condition that is itself a
   value (`@less.boolean(@theme = dark)`, `.jess` `$($theme == dark)`) is one of
   `true` and `false`, where its own value is used: all of a computation, or an
-  argument of a computed call. In a call written out (`foo((@theme = dark))`, an
-  `if()` without its `@less.`) or in math a read is `eval/expose-not-a-value`. The
+  argument of a computed call, as it is in a call written out
+  (`foo((@theme = dark))` is `foo(var(--theme-boolean-…, true))`). The
   recipe is made only when deciding the `if()` read an
   exposed variable. Then every branch and every operand is evaluated, and one that
   fails is the compile's error, at its own position. A branch keeps the
   `var()` or form it would write alone. An `if()` with no `else` writes
   `var(--x, )` and the runtime sets a space, which is an empty value: setting a
-  property to nothing would remove it. A read inside math, a list or a call written
-  out in an operand is `eval/expose-not-a-value`, as in a computed function's
-  argument, and so is a comparison with a function the page's reader refuses
+  property to nothing would remove it. A read inside a call written
+  out in an operand (`foo(@g) = foo(1px)`) is `eval/expose-not-a-value`, and so is a comparison with a function the page's reader refuses
   (`@image = url(a.png)`), and so are branches of which only some are `!important`. A CSS `if()`
   (`media()`, `style()`, `supports()`) is not decided here.
   Known gaps, where the page does not do what a compile of the same value does: a
-  value or a default the page's reader takes as a function (`rgb(…)` given,
-  `oklch(…)` or `url(…)` as a default) raises; a default colour whose channels are not
-  whole bytes is read as the hex it prints as; units that only `strict` or `preserve`
-  rejects (`6em >= 10px`) are not equal rather than an error; a `/` list and an escape
-  are read as plain text; and an export that is another's read (`@b: @a`) does not
-  follow `@a` in a recipe.
-- **What cannot be followed** raises `eval/expose-not-a-value`: an argument
-  that holds the exposed variable inside a larger value (`@a: @w 2; length(@a)`, or a
-  mixin argument `@w 2` a function reads), a function that has no import to name
-  (a plugin's, a user function), and a computed result read outside a CSS value
-  (a guard).
+  value the page's reader takes as a function (`rgb(…)` given to a page whose
+  stylesheet writes none) raises; units that only `strict` or `preserve`
+  rejects (`6em >= 10px`) are not equal rather than an error; and a `/` list and an escape
+  are read as plain text.
+- **What the page cannot compute** raises `eval/expose-not-a-value` too: a list a
+  function reads that also holds a CSS function (`@a: @w var(--x); length(@a)`), a
+  comparison with one, a `@plugin` function, an async function, a file
+  `data-uri()` or `image-size()` reads, an address a URL option rewrites, and an `if()` of whose
+  branches only some are `!important`.
 - **A function with a CSS form takes that form**
   (`docs/design/CSS-NATIVE-BUILTINS.md` §3.4a, rungs 2–3): an exposed variable
   in an argument the form takes prints the form over its `var()`,
@@ -318,7 +342,7 @@ or needs JS) to decide what ships in the bundle.
   recomputes it, and the function is in no recipe. Built for Less `lighten`
   `darken` `saturate` `desaturate` `spin` `greyscale` `fade` `fadein` `fadeout`,
   `mix` `tint` `shade` `average`, `contrast`, two-slot `rgb` `rgba`, and the hue, S, V
-  and alpha of `hsv` `hsva`; the one seam is `exportCall`. A weight is a form's while its value is one
+  and alpha of `hsv` `hsva`: the function runs over the `var()` (`exposed.ts` `formOf`), and an error that says CSS has no such value leaves it to the page. A weight is a form's while its value is one
   `color-mix()` holds, and a call with no form over what only the browser knows
   (`@less.mix(@a, @b, 150%)`) takes rung 4. The form or the recipe is chosen by the
   default: `@less.mix(red, blue, @w)` with `@w: 25%` prints the form. The runtime
@@ -349,47 +373,37 @@ or needs JS) to decide what ships in the bundle.
   `@less.fade(var(--x), @a)` with `@a: .25` is
   `rgb(from var(--x) r g b / calc(var(--a, 0.25) / 100))`, and with `@a: 25%`
   `rgb(from var(--x) r g b / calc(var(--a, 0.25) * 100%))` (slice 3, *Percentages*).
-- **Math outside a calculation** on an exposed variable stays `eval/invalid-operand`
-  until that task writes operators on an unknown operand as `calc()` (its slice 5).
+- **Math** is `calc()` over the `var()`, and a relative colour with one colour only the
+  browser knows (V39). Of two such colours CSS has no maths, so the page computes it.
 - **Runtime data.** `SerializeResult.runtime` and `RenderResult.runtime` (absent
   when nothing is exposed): `exports` (every exposed name), `keys` (each exposed
   name by its JavaScript key, R8-11; the generated module reads it rather than
   re-deriving the key), `defaults` (the
-  compile-time value of each exposed variable a recipe reads, as the runtime reads it:
+  compile-time value of each exposed variable a recipe reads, but one built from
+  others, which is in `own` as how it is computed; as the runtime reads it:
   `emitValue`, not the output modes, so compressed CSS may spell it shorter; a colour
   written as a function, `rgb(200, 0, 0)`, as the hex it prints as, since the runtime
   reads no function, so its channels are whole bytes there), `units`
   (the unit of each export a CSS form reads, `''` for a number; slice 3, *Units*) and
   `derived` (each generated property's recipe). JSON, so it crosses the sandbox
   route.
-- **Cost.** A document with no exposed variable pays one check per variable read and per
-  computed call, and two calls per mixin argument bound
-  (`exportArgumentStart` / `exportArgumentEnd`, each one check).
+- **Cost.** A document with no exposed variable pays one check where a value is made
+  or read.
 
 ## Slice 3 contract (as built)
 
-- **`createRuntime({ keys, defaults, units, derived })`** (`packages/fns/src/runtime.ts`)
-  returns `vars(values)` and `set(values, target?)`. Values are given by
+- **`createVars(spec)`** (`packages/fns/src/runtime.ts`) returns `vars(values)`; the
+  module writes `set` over it. Values are given by
   JavaScript key (`brandColor` for `@brand-color`); a key the stylesheet does
-  not expose raises. A derived recipe is an
-  export (`{ export }`), an argument's compile-time CSS (a string) or
-  `[compute, args]`, as the generated module writes it. `compute` takes the
-  computed arguments alone: `call(fn)` over an imported defined function, which
-  passes the runtime's context and refuses a promise; a built-in's body called
-  directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls"); or `color(…)` for
-  a literal colour. On a page with an `if()` the module writes each recipe
-  as JavaScript over the exports' texts (`conditional.ts`): the branches, `and`, `or`
-  and `not` are JavaScript's own, a word's equality is a text test, and any other
-  condition imports the one function of the compiler's comparison it needs. An
-  operand is read only where the condition gets to it. Whole pages, minified as
-  an iife (2026-12-24): a word 1.3 KB, a colour 1.9 KB, a type 3.6 KB (`iscolor` 6.4 KB,
-  with the colour names), a unitless number 4.8 KB, a length 5.7 KB, `lightness()` against a
-  percentage 5.5 KB, two exposed variables 12.5 KB, of which reading the page's values
-  is 0.5 KB; an exposed value alone is 0.5 KB. A derived property whose own call is a body marked `bytes`
-  is written `(a) => body(...a).bytes`, giving its text; `emit` writes any other
-  result, and `createRuntime` defaults it to `emitValue`. The generated module
-  calls `createVars`, passes `emit` only when some property needs it, and
-  passes `units` and `ratios` only when its check reads them.
+  not expose raises. Each generated property is a JavaScript expression over the exposed
+  variables' texts and values, and the names it reads (`page-code.ts`): a call of the function
+  the compile ran, `call(fn, args)` where it takes checked arguments, its body directly
+  where the arguments prove their kinds (DESIGN-DECISIONS-NOTES.md, "Direct body
+  calls"), or JavaScript's own `and`, `or`, `not` and `?:` for an `if()`. A word's equality is a text
+  test, and any other condition imports the one function of the compiler's comparison it
+  needs. An operand is read only where the condition gets to it. A variable built from
+  others is an expression too, run when it is not given. Page sizes:
+  `docs/perf/BENCHMARKS.md` §10.
 - **`vars(values)`** is pure: `--<name>` for each export given, and each
   derived property that reads one of them, computed with the function the
   compile ran on the given values and the compile-time value of every export
@@ -397,16 +411,15 @@ or needs JS) to decide what ships in the bundle.
 - **`set(values, target)`** writes `vars(values)` on `target`'s inline style,
   `document.documentElement` by default, except that a derived property that reads
   several exports is computed from what `target` holds of each export not given,
-  then from its compile-time value (`currentVars`). What it holds is its computed
+  then from its compile-time value (`heldVars`). What it holds is its computed
   style, so inherited values count (its inline style for a detached element, which
   has no computed one), and a `%` export's ratio is read back as a percentage.
   Exports only a branch of an `if()` reads count here, as the branch's
   `var(--brand, …)` resolves on the element the property is written on; `vars()` does
   not count them. An export that is read and not given is not written, so `target`
   goes on inheriting it. A derived property already on an inner element is not
-  recomputed when an outer one is set. The generated module lists those properties
-  with their exports (`severalReads`); a page with none writes `vars(values)`, bundles
-  none of this and never reads the computed style. `set` writes only a value the style does not
+  recomputed when an outer one is set. A page with no such property never reads the
+  computed style. `set` writes only a value the style does not
   already hold, read from the style itself (`writeVars` in `@jesscss/patch-css`). It writes
   at once, without per-frame batching: the browser recomputes style once per
   frame anyway, so batching gains only when the page reads layout between
@@ -473,7 +486,7 @@ or needs JS) to decide what ships in the bundle.
   value keeps `calc(50% / 1%)`, so `calc(@a / 1%)` is
   `calc(var(--a, 0.5) * 100% / 1%)` (both `auto` on `z-index`, Chrome 156). Whether an export is a ratio is
   decided by its compile-time value alone, never by what reads it (`ratioOfHeld`,
-  `packages/core/src/ast/export-reads.ts`): every exposed export whose value is a
+  `packages/core/src/ast/exposed-units.ts`): every exposed export whose value is a
   percentage is one, read by a form, as written, only by a recipe or not at all,
   and `ratios` in the runtime data lists it. An export that is another one's read
   is the same type: `@b: @a` of a `%` `@a` is a ratio too, its fallback that one's
@@ -501,10 +514,8 @@ or needs JS) to decide what ships in the bundle.
 - **Modules.** The compiler writes each recipe's module as the runtime module
   imports it: a plugin's private path through its new `packageModule` hook
   (`#less` → `@jesscss/fns/less/runtime`, `ProvidedModules.packageOf`); a package
-  spelling as written. A script's own function (`@use "./fns.js"` or a package's
-  that `define` did not make) over an exposed variable is an error at the call
-  (`module-values.ts` `bindModuleFunction`): it takes the values the compile's
-  sandbox makes for it, whose classes no page has.
+  spelling as written; an author's own script as the file the compile loaded
+  (`packages/compiler/src/runtime-modules.ts`).
 
 ## Slice 4 contract (as built)
 
@@ -560,10 +571,10 @@ or needs JS) to decide what ships in the bundle.
   keys, check units and write, and nothing else; a page that imports only
   `vars` drops the writer. `hold` is the least check the exports need: none when
   no CSS form reads one, `checkUnit` when one does, `holdRatio` when one is a `%`. Otherwise `vars` comes from
-  `createVars({ keys, defaults, units, derived })` and `set` writes what it
+  `createVars(spec)` and `set` writes what it
   returns, again as two exports, so a page that imports only `vars` drops the
   writer here too. `createVars` builds on the same `exposedVars` and imports each recipe function by name from its
-  module (`@jesscss/fns/less`). Imports resolve from the stylesheet, then from
+  module (`@jesscss/fns/less/runtime`). Imports resolve from the stylesheet, then from
   the plugin, which depends on `@jesscss/fns` and `@jesscss/patch-css`.
 - **Diagnostics** go through Rollup once: errors as `this.error`, warnings as
   `this.warn`, each with its file, line and column.
@@ -638,7 +649,7 @@ or needs JS) to decide what ships in the bundle.
   last declaration wins (R8-12); a file that only redeclares an exposed variable,
   or only exposes one it imports, does not clash. The JavaScript runtime keys
   an exposed variable by its name with dash-case turned to camelCase, letter case
-  otherwise kept (`export-reads.ts` `exportKey`: `Brand` stays `Brand`), so two
+  otherwise kept (`exposed-declare.ts` `exportKey`: `Brand` stays `Brand`), so two
   names with one key (`brand-color`, `brandColor`) raise
   `eval/expose-key-conflict`, naming both. An exposed variable name
   is the author's, so it has no key. An authored custom property in
@@ -664,11 +675,6 @@ or needs JS) to decide what ships in the bundle.
 - **Module configuration and the warning.** A `@-compose … with { $brand: blue; }`
   value seeds the module's variable without an assignment, so a later
   `$brand: green;` in the module does not warn `eval/expose-reassigned`.
-
-- **Custom-property values.** `--x: @{brand}` raises: a custom property's
-  value is not written as a checked CSS value, though a `var()` is valid there.
-  (`--x: @brand` is written verbatim, as today.) Should the lone splice be the
-  `var()`?
 
 ## API direction (proposal; slices 3–4 build `vars`/`set`)
 

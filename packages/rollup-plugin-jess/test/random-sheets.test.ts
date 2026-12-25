@@ -10,6 +10,13 @@ import { sheet } from './random-sheets.js';
 /*
  * `SHEETS=20000 FROM=1 OUT=file` checks more, and writes what it found: what
  * differs only as a browser would compute it is for a browser to compare.
+ *
+ * Accepted, as it takes unusual input and changes at most a shade or a quote:
+ * - a string that holds its own unescaped quote (`""a b" of 2"`), read back as another string;
+ * - a colour computed twice, one step off in a channel, as the first result is read back rounded,
+ *   and an equality with such a colour;
+ * - white written as `#fff` in one and `#ffffff` in the other.
+ * In Chrome, also: `round()` of a half (0.25 to one decimal), and a white computed out of range.
  */
 const SHEETS = Number(process.env['SHEETS'] ?? 60);
 const FROM = Number(process.env['FROM'] ?? 1);

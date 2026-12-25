@@ -136,6 +136,8 @@ The first call leaves this on `<html>`:
 - **Calculated values follow.** Most calculations are written as CSS, so the
   browser does them. One that CSS cannot express, like `lightness()` above, is
   recalculated by `set()` with the same function the compiler used.
+- **Your own functions follow too.** A function from your JavaScript file is part of the
+  page's script, and `set()` [calls it again](../features/expose#your-own-functions).
 - **Conditions follow too.** `@less.if((@theme = dark), white, black)` switches when `set()` changes `theme`,
   decided as the compiler decides it.
 - **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
@@ -174,7 +176,8 @@ one that recalculates `lightness()` adds about 3 KB. One that puts text together
 adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such as
 `@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a
 word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
-numbers adds about 5 KB, or 6.5 KB with math in the condition. No parser or compiler is included.
+numbers adds about 5 KB, or 7 KB with math in the condition. One that calls your own
+function adds 9 to 14 KB. No parser or compiler is included.
 
 ## Without a bundler
 

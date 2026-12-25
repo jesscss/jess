@@ -90,11 +90,13 @@ export function double(size) {
 
 A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
 
-This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles, never in the browser:
+This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 
 ```bash
 npm install --save-dev @jesscss/plugin-js
 ```
+
+A function also runs in the browser when you give it a variable you [`@expose`](./expose#your-own-functions), so that its result follows the variable.
 
 `@use` replaces [`@plugin`](./plugins), which is deprecated.
 

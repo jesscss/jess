@@ -1,3 +1,7 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { Compiler } from 'jess';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, element, exposing, follows, page, pageElements, plain, resolved, compiled, type Values } from './page.js';
 
@@ -65,6 +69,24 @@ describe('an author function over an exposed variable', () => {
     const { vars, css } = await page('@compose "./parts/box.less";', 'less', files);
     expect(resolved(css, {})).toBe('.a {\n  v: 5px;\n  w: 8px;\n}\n');
     expect(resolved(css, vars({ gap: '9px' }))).toBe('.a {\n  v: 10px;\n  w: 18px;\n}\n');
+  });
+
+  it('has the same generated name on every machine', async () => {
+    const compiler = new Compiler();
+    const names = [];
+    for (const home of ['one', 'two/deeper']) {
+      const directory = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jess-names-')), home);
+      fs.mkdirSync(directory, { recursive: true });
+      fs.writeFileSync(path.join(directory, 'own.js'), 'export const double = size => `${size.value * 2}px`;\n');
+      const cwd = vi.spyOn(process, 'cwd').mockReturnValue(directory);
+      const { css } = await compiler.renderToResult({ filePath: path.join(directory, 'theme.less'), source: exposing({ gap: '4px' }, own('.a { v: @own.double(@gap); }')), language: 'less' });
+      cwd.mockRestore();
+      fs.rmSync(directory, { recursive: true });
+      names.push(/--gap-double-\w+-\w+/.exec(css)?.[0]);
+    }
+    compiler.dispose();
+    expect(names[0]).toBeDefined();
+    expect(names[1]).toBe(names[0]);
   });
 
   it('bundles only the kinds of value its functions are given', async () => {

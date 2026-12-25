@@ -1,5 +1,6 @@
 import { isThenable, observed } from '@jesscss/awaitable-pipe';
-import { hashKey } from '../hash-key.js';
+import { isAbsolute } from 'node:path';
+import { hashKey, portablePath } from '../hash-key.js';
 import { HEX } from './color.js';
 import { isColorCall } from './color-call.js';
 import { namedColor } from './color-names.js';
@@ -90,7 +91,7 @@ const newNotes = (of: ValueGroup): Notes => ({ of, colors: new Set(), ownNames: 
 
 const RUNTIME = '@jesscss/fns/runtime';
 const IN_LARGER_ARGUMENT = 'inside a larger argument of a function Jess computes, which the runtime cannot follow';
-const IN_LARGER_OPERAND = 'inside math, a list or a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
+const IN_LARGER_OPERAND = 'inside a CSS function an `if()` condition or branch computes with, which the runtime cannot follow';
 const UNFOLLOWED = 'inside text the runtime cannot put together again';
 const REWRITTEN = 'in an address `rootpath`, `rewriteUrls` or `urlArgs` changes, which the runtime cannot do';
 
@@ -476,7 +477,10 @@ export function derivedName(e: ExposedLane<unknown>, v: EvalValue, recipe: Expor
     return known;
   }
   const base = `--${firstOf(e, v)}-${called.slice(called.lastIndexOf('.') + 1)}-${e.s.context?.id ?? hashKey('', 5)}`;
-  for (let text = key; ; text += ' ') {
+
+  /* An author's own function is named by its file, which is somewhere else on each machine. */
+  const portable = (key: string, value: unknown): unknown => key === 'module' && typeof value === 'string' && isAbsolute(value) ? portablePath(value) : value;
+  for (let text = key.includes('"caller"') ? JSON.stringify(recipe, portable) : key; ; text += ' ') {
     const name = `${base}-${hashKey(text, 4)}`;
     if (!runtime!.exports.has(name.slice(2)) && !runtime!.taken.has(name)) {
       runtime!.taken.add(name);
