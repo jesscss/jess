@@ -205,6 +205,13 @@ function interpreterExternal(patterns: readonly (string | RegExp)[]) {
     && patterns.some(pattern => typeof pattern === 'string' ? pattern === id : pattern.test(id));
 }
 
+/*
+ * A grammar's documentation stays in its source. Shipped, it was 5% of the Less
+ * table and 21% of its interpreter twin, and counted against the size gate, so
+ * comments were being cut to fit.
+ */
+const SHIPPED_COMMENTS = { legal: true, annotation: true, jsdoc: false };
+
 /**
  * One single-entry build per grammar variant, so no variant can pull another,
  * plus the same entry built again without `plugins` (the parseman macro) as
@@ -239,6 +246,7 @@ export function grammarVariantBuilds(options: {
       outputOptions(outputOptions: Record<string, unknown>, format: string) {
         const next = {
           ...outputOptions,
+          comments: SHIPPED_COMMENTS,
           chunkFileNames: nestSharedChunks(outputOptions.chunkFileNames as never),
           ...shared.length > 0
             ? { paths: sharedPaths(shared, format === 'cjs' ? '.cjs' : '.js') }
@@ -259,6 +267,7 @@ export function grammarVariantBuilds(options: {
       outputOptions(outputOptions: Record<string, unknown>, format: string) {
         const next = {
           ...outputOptions,
+          comments: SHIPPED_COMMENTS,
           chunkFileNames: nestSharedChunks(outputOptions.chunkFileNames as never),
           paths: interpreterPaths(shared, format === 'cjs' ? '.cjs' : '.js')
         };
