@@ -24,12 +24,12 @@ const read = <T extends V.ValueGroup>(value: T | string | number): T | V.Value =
   typeof value === 'string' ? V.sniffLiteral(value) : typeof value === 'number' ? V.dimension(value) : value;
 
 export function dimension(...args: Parameters<typeof V.dimension>): V.Dimension {
-  need(Number.isFinite(args[0]) && (args[1] === undefined || typeof args[1] === 'string'), 'dimension() takes a number and a unit: dimension(4, \'px\').');
+  need(typeof args[0] === 'number' && (args[1] === undefined || typeof args[1] === 'string'), 'dimension() takes a number and a unit: dimension(4, \'px\').');
   return V.dimension(...args);
 }
 
 export function color(rgb: readonly number[], alpha?: number, format?: number, opts?: Parameters<typeof V.color>[3]): V.Color {
-  need(isNumbers(rgb) && (alpha === undefined || Number.isFinite(alpha)), 'color() takes an array of red, green and blue, and an alpha: color([255, 0, 0], 0.5).');
+  need(isNumbers(rgb) && (alpha === undefined || typeof alpha === 'number'), 'color() takes an array of red, green and blue, and an alpha: color([255, 0, 0], 0.5).');
   const [r = 0, g = 0, b = 0] = rgb;
   return V.color([r, g, b], alpha, format, opts);
 }
