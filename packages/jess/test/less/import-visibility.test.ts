@@ -62,6 +62,11 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     expect(css.split('.lib').length).toBe(2);
   });
 
+  it('extends a repeated import\'s rules once, where they are written', async () => {
+    await expect(render('each(1 2, { @import "lib"; .f-@{value}:extend(.lib) { z: @c; } });'))
+      .resolves.toBe('.lib, .f-1, .f-2 { a: red; } .f-1 { z: red; } .f-2 { z: red; }');
+  });
+
   it('does not let a repeated import outrank what its scope already reads', async () => {
     await expect(render('@import "lib"; @c: blue; each(1, { @import "lib"; .z { b: @c; } });')).resolves.toBe('.lib { a: blue; } .z { b: blue; }');
     await expect(render('@import "lib"; @c: blue; @import "lib"; .z { b: @c; }')).resolves.toBe('.lib { a: blue; } .z { b: blue; }');
