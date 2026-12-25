@@ -21,7 +21,7 @@ function lessParenListFrom(children: readonly unknown[], rawChildren: readonly u
   return commaListWithComments(items, fields, triviaLog, state, isLessValueSlotValue);
 }
 
-/* A `(…)` group. It may have `;` parts, as css's does. */
+/* A `(…)` group. In a `var()` fallback it may have `;` parts, as css's does. */
 export function lessParenBlock(children: readonly unknown[], rawChildren: readonly unknown[], fields: FieldMap | undefined, triviaLog: readonly number[], state: unknown): Block {
   const at = children.findIndex(child => isLessTerminalText(child, ';'));
   const head = at < 0 ? children : children.slice(0, at);

@@ -86,7 +86,6 @@ const VALUES: ReadonlyArray<readonly [value: string, css: string]> = [
   ['var(--x, [@w * 2])', 'var(--x, [8px])'],
   ['var(--x, foo({a: @w}, b))', 'var(--x, foo({a: 4px}, b))'],
   ['var(--x, (@w * 2; b))', 'var(--x, (8px; b))'],
-  ['foo((@w * 2; b))', 'foo((8px; b))'],
   ['var(--x,)', 'var(--x, )'],
   ['var(--@{p}-color)', 'var(--my-color)'],
   ['var(--@{p}-color, blue)', 'var(--my-color, blue)'],
@@ -155,7 +154,7 @@ describe('a var() fallback holding what no other Less value may is written as au
   for (const fallback of [
     '{a: b}', '{}', '{ }', '{a, b}', '{ a, b }', '{a; b: c;}', '{ .a { color: red } }', '{a.b}', '{a > b}', '{a = b}', '{!important}', '{@media screen { a: b }}',
     '{a: "}"}', '{\\}}', 'a {b}c', '({a})', '(a, {b})', '({a}, {b; c})',
-    '(a; b)', '(;)', '(a;)', '(a, b; c)',
+    '(a; b)', '(;)', '(a;)', '(a, b; c)', '()', '(, a)',
     '[]', '[a: b]', '[a, b]', '[@media]', '([a: b])',
     'foo(/img)', 'foo({a, b})', 'foo({a: b})', 'foo({})', 'foo(@media)', 'foo(!important)', 'foo([a: b])', 'foo((a; b))', 'foo(a {b})', 'foo(bar({a; b}))',
     '//b', 'a //b', '{//b}', '(* a)', '* a', '1 + * 2'
@@ -176,6 +175,11 @@ describe('a var() fallback holding what no other Less value may is written as au
       await expect(declared(`var(--x, ${fallback})`)).rejects.toThrow('Missing closing');
     });
   }
+
+  /* A mixin argument loses its parens, so there a `;` would end the declaration. */
+  it('leaves a (a; b) group outside a fallback an error', async () => {
+    await expect(compile('.m(@v) { a: @v; } .y { .m((1; 2)); }')).rejects.toThrow();
+  });
 
   for (const fallback of ['a.b', 'a:b', '1 > 2', 'foo(a.b)', '(a.b)']) {
     it(`${fallback} is punctuation no CSS value takes, an error`, async () => {

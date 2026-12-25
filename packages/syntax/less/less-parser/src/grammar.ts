@@ -2426,7 +2426,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /* One item, or in a `var()` fallback one that starts as no Less value does (`(/img)`, `({a})`). */
   const parenItem = noTrivia(choice(
     parenTerms,
-    { gate: state => contextOf(state) === 'var-fallback', combinator: g.VarFallbackTerm }
+    { gate: state => contextOf(state) === 'var-fallback', combinator: g.VarFallbackItem }
   ));
   /**
    * The items after a paren group's first, each behind `commaSeparator`:
@@ -2440,7 +2440,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * it with an empty slot.
    */
   const parenListRest = parser({ trivia: whitespace }, many(sequence(commaSeparator, optional(parenItem))));
-  /** A typed at-keyword (`@media`) in a `var()` fallback: text, never a variable. */
+  /* A typed at-keyword (`@media`) in a `var()` fallback: text, never a variable. */
   const fallbackAtKeyword = node(
     'PunctuationValue',
     g.CustomValueAtKeyword,
@@ -2448,7 +2448,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   /* What a `{…}` or `[…]` in a `var()` fallback holds: values, and what is written between them. */
   const fallbackGroupParts = many(choice(regex(/[,;]|[ \t\n\r\f]+|\/\//), blockComment, g.valuePiece));
-  /**
+  /*
    * A `{…}` or `[…]` in a `var()` fallback, which takes any balanced content
    * (css-variables-1 §3): written as authored, as css's `VarFallbackBrace` and
    * `VarFallbackBracket` are, with the Less values in it evaluated.
@@ -2471,10 +2471,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(
       openParen,
       optionalWhitespace,
-      optional(parenItem),
-      parenListRest,
+      optional(sequence(parenItem, parenListRest)),
       optionalWhitespace,
-      many(parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback)))),
+      many(choice({
+        gate: state => contextOf(state) === 'var-fallback',
+        combinator: parser({ trivia: varFallbackTrivia }, sequence(semicolon, optional(g.VarFallback)))
+      })),
       closeParen
     )),
     (children, fields, span, rawChildren, triviaLog, state) => withSourceSpan(
@@ -2684,7 +2686,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => tokenAny(children)
   );
 
-  /** What a `var()` fallback holds at any depth that no Less value starts with (`/img`, `!b`): the delim it is in a CSS value. */
+  /* What a `var()` fallback holds at any depth that no Less value starts with (`/img`, `!b`): the delim it is in a CSS value. */
   const fallbackDelim = node(
     'PunctuationValue',
     regex(/\/(?!\*)|[!#$&*+.:<>@]|[=~|^?]+/),
