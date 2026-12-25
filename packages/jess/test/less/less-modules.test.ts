@@ -440,6 +440,9 @@ describe('Less @compose stylesheet modules', () => {
     ['a module loops over a map it is configured with', '@mine: { sm: 4px; lg: 8px; };\n@compose "./m.less" with { @sizes: @mine; }', [['m.less', '@use "#less";\n@sizes: { md: 6px; };\n@less.each(@sizes, { .p-@{key} { padding: @value; } });']], '.p-sm { padding: 4px; } .p-lg { padding: 8px; }'],
     ['a list it is configured with keeps its items', '@mine: 1px, 2px;\n@compose "./m.less" with { @l: @mine; }', [['m.less', '@use "#less";\n@l: 0;\n.a { n: @less.length(@l); x: @less.extract(@l, 2); }']], '.a { n: 2; x: 2px; }'],
     ['an importer loops over a map from `as *`', '@use "#less";\n@compose "./m.less" as *;\n@less.each(@sizes, { .p-@{key} { padding: @value; } });', [['m.less', '@sizes: { md: 6px; };']], '.p-md { padding: 6px; }'],
+    ['a map of the same name configures an `as *` module', '@sizes: { a: 5px; };\n@compose "./m.less" as * with { @sizes: @sizes; }', [['m.less', '@sizes: { a: 1px; };\n.q { w: @sizes[a]; }']], '.q { w: 5px; }'],
+    ['a member mixin sees nothing of its caller', '@dark: true;\n@compose "./m.less" as t;\n@compose "./m.less" as *;\n.a { @t.r(); }\n.b { .r(); }', [['m.less', '.r() when (isdefined(@dark)) { d: 1; }\n.r() when (default()) { l: 1; }']], '.a { l: 1; } .b { l: 1; }'],
+    ['a member mixin sees its own caller in the module', '@compose "./m.less" as t;\n.a { @t.outer(); }', [['m.less', '.inner() { v: @p; }\n.outer() { @p: 1; .inner(); }']], '.a { v: 1; }'],
     ['a map is a mixin argument through a name and `as *`', '@compose "./m.less" as t;\n@compose "./m.less" as *;\n.m(@x) { w: @x[md]; }\n.a { .m(@t.sizes); }\n.b { .m(@sizes); }', [['m.less', '@sizes: { md: 6px; };']], '.a { w: 6px; } .b { w: 6px; }']
   ])('%s', async (_name, entry, files, expected) => {
     const { css, errors } = await render(entry, files);

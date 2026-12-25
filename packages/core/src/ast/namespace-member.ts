@@ -411,9 +411,13 @@ export function isOwnMember(module: Frame, member: MixinDefinition | Ruleset): b
  * namespace is a mixin call, which is a statement (ledger A8, R6 §D.3). So a
  * call on one of its members outside a statement is an error, never a silently
  * dropped call — unless the member is a value lambda (a block yielding
- * `result:`, which is what a dialect function lowers to).
+ * `result:`, which is what a dialect function lowers to). A `symbol` that is
+ * neither a `value` nor one of the module's `mixins` is reported as undefined, elsewhere.
  */
-export function rejectComposedMemberCall(node: Reference, value: CallValue | undefined, symbol: string): void {
+export function rejectComposedMemberCall(node: Reference, value: CallValue | undefined, symbol: string, mixins: ReadonlyMap<string, unknown> | undefined, s: NamespaceSession): void {
+  if (value === undefined && mixins?.has(`.${symbol}`) !== true && mixins?.has(`#${symbol}`) !== true) {
+    return;
+  }
   if (value !== undefined && !isValueSlotArray(value) && value.type === 'AnonymousMixin'
     && lambdaResultValue(value.rules) !== undefined) {
     return;
@@ -426,6 +430,7 @@ export function rejectComposedMemberCall(node: Reference, value: CallValue | und
     code: 'eval/invalid-function',
     phase: 'eval',
     node,
+    ...callSiteLocation(node, s),
     summary: 'Invalid function call',
     reason,
     meta: { name: symbol, reason }

@@ -8,9 +8,11 @@ describe('a map as a mixin argument', () => {
     ['an alias', '@alias', '@x[a]'],
     ['a member', '@maps[@md]', '@x[a]'],
     ['an alias of a member', '@md', '@x[a]'],
-    ['a member by a computed name', '@maps[@@key]', '@x[a]']
+    ['a member by a computed name', '@maps[@@key]', '@x[a]'],
+    ['a member that is a variable', '@maps[@named]', '@x[a]'],
+    ['a member that is a mixin call', '@maps[@made]', '@x[a]']
   ])('through %s', async (_name, argument, read) => {
-    const source = `@s: { a: 1px; };\n@alias: @s;\n@maps: { @md: { a: 1px; } };\n@md: @maps[@md];\n@key: md;
+    const source = `@s: { a: 1px; };\n@alias: @s;\n@maps: { @md: { a: 1px; }; @named: @s; @made: .made(); };\n.made() { a: 1px; }\n@md: @maps[@md];\n@key: md;
 .m(@x) { read: ${read}; @x(); each(@x, { @{key}-each: @value; }); }
 .default(@x: ${argument}) { read: ${read}; }
 .a { .m(${argument}); }

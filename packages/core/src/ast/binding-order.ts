@@ -214,17 +214,27 @@ export interface LiveReadLane {
   readonly s: BindingOrderState;
 }
 
+/** The frame of the document or composed module `f` is in. */
+function outermost(f: Frame): Frame {
+  let frame = f;
+  while (frame.parent !== null) {
+    frame = frame.parent;
+  }
+  return frame;
+}
+
 /**
  * [R16/R19/R20] The hermetic caller-read gate, the one place a NAME read (a
  * variable or a mixin) decides whether it may continue from `f` into its
  * `fallback`: a `callerFallback` frame's fallback is the ambient call site (mixin
  * body / detached ruleset / value-lambda / dispatch overlay), and a read reaches
- * it only under `allowCallerScope` (the legacy Less two-pass read). Reads WITHOUT
+ * it only under `allowCallerScope` (the legacy Less two-pass read), and never
+ * across a `@compose`, whose module and importer see none of each other's names. Reads WITHOUT
  * a `Lane` (the `lookupVarIn`/path/chain walks) keep traversing, and so does
  * `parentExcludes` (R8), so member access and namespace descent are untouched.
  */
 export function readsCaller(f: Frame, e: { readonly allowCallerScope: boolean } | undefined): boolean {
-  return e === undefined || e.allowCallerScope || f.callerFallback !== true;
+  return e === undefined || f.callerFallback !== true || (e.allowCallerScope && outermost(f) === outermost(f.fallback!));
 }
 
 /**

@@ -1612,11 +1612,9 @@ function scopedFunctionNames(fns: ReadonlyMap<string, Fn> | null): Set<string> |
   return fns === null ? undefined : new Set(fns.keys());
 }
 
-const isScssSource = (e: Lane): boolean => e.s.context?.sourceContext?.plugin?.supportedExtensions?.includes('.scss') === true;
-
 function addModuleFunction(frame: Frame, fn: Fn, e: Lane): void {
   (activationOf(frame).moduleFns ??= new Map()).set(fn.name.toLowerCase(), fn);
-  if (isScssSource(e)) {
+  if (e.s.context?.sourceContext?.plugin?.sassModuleMembers === true) {
     addScopedFns(frame, [fn], e);
     (e.s.moduleFns ??= new Set()).add(fn);
   }
@@ -7760,8 +7758,8 @@ function resolveReferenceResult(
       if (matched && map.byVar.get(matched.name) === matched) {
         matched = activatedVarMember(map.activation, matched.name, e);
       }
-      if (!statementCall && node.steps[stepIndex + 1]?.type === 'Call' && (matched !== undefined || ['.', '#'].some(mark => frameOrderedMixins(map.activation!, e)?.byName.has(mark + missingSymbol)))) {
-        rejectComposedMemberCall(node, matched?.value, missingSymbol);
+      if (!statementCall && node.steps[stepIndex + 1]?.type === 'Call') {
+        rejectComposedMemberCall(node, matched?.value, missingSymbol, frameOrderedMixins(map.activation, e)?.byName, e.s);
       }
     }
     if (!matched) {
@@ -7815,13 +7813,13 @@ function isCalleeAlias(value: ValueSlot | MixinCall): value is Lookup | Referenc
  * the call whose activation yielded a value on the way is kept, the last one
  * the chain passes winning ({@link ReferenceResult}).
  */
-function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): ReferenceResult {
+function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane, read: (node: Reference, frame: Frame | null, e: Lane) => ReferenceResult | null = referenceBinding): ReferenceResult {
   const frame = from.frame;
   exclude(e.excluded, alias, frame);
   try {
     /* The alias is read where the binding that holds it was made. */
     const next = inBindingOrder(e.s, from.at, () => alias.type === 'Reference'
-      ? referenceBinding(alias, frame, e)
+      ? read(alias, frame, e)
       : resolveVarRef(frame, literalName(alias), alias.scope, e, alias));
     if (!next) {
       return from;
@@ -7834,7 +7832,7 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane): Re
       call: ('call' in next ? next.call : null) ?? from.call,
       at: next.at
     };
-    return isCalleeAlias(next.value) ? calleeOf(next.value, reached, e) : reached;
+    return isCalleeAlias(next.value) ? calleeOf(next.value, reached, e, read) : reached;
   } finally {
     release(e.excluded, alias, frame);
   }
@@ -7991,20 +7989,23 @@ function resolveBinding(node: Lookup, frame: Frame | null, e: Lane): BindingHit 
  * else `hit` itself.
  */
 function bindingByReference(hit: BindingHit | undefined, e: Lane): BindingHit | undefined {
-  const held = hit === undefined || isValueSlotArray(hit.value)
-    ? undefined
-    : hit.value.type === 'Reference'
-      ? memberByReference(hit.value, hit.frame, e)
-      : hit.value.type === 'Lookup' && hit.value.kind === 'var' ? bindingByReference(resolveBinding(hit.value, hit.frame, e), e) : undefined;
-  return held !== undefined && bindsByReference(held.value) ? held : hit;
+  if (hit === undefined || bindsByReference(hit.value) || !isCalleeAlias(hit.value)) {
+    return hit;
+  }
+  const { value, frame, evaluated, at } = calleeOf(hit.value, { ...hit, sourceOwner: null, call: null }, e, memberRead);
+  return frame !== null && bindsByReference(value) ? { value, frame, evaluated, at, cell: null } : hit;
 }
 
-/** The ruleset a read of members alone reaches (`@sizes[@md]`), where it is bound. */
-function memberByReference(node: Reference, frame: Frame | null, e: Lane): BindingHit | undefined {
-  const reached = node.steps.some(step => step.type === 'Call') ? null : resolveUncalled(node, frame, e);
-  return reached?.frame && !isMixinCallValue(reached.value) && isValueBlockBinding(reached.value)
-    ? { value: reached.value, frame: reached.frame, evaluated: null, at: reached.at, cell: null }
-    : undefined;
+/** What a reference that calls nothing reads. */
+const memberRead = (node: Reference, frame: Frame | null, e: Lane): ReferenceResult | null =>
+  node.steps.some(step => step.type === 'Call') || moduleReferenceCall(node, frame, e) !== undefined ? null : resolveReferenceResult(node, frame, e);
+
+/** What an authored value takes by reference, when it is a variable or a member read ({@link bindingByReference}). */
+function takenByReference(value: ValueSlot | MixinCall, frame: Frame, e: Lane): BindingHit | undefined {
+  const held = bindingByReference(isCalleeAlias(value) && value.type === 'Lookup'
+    ? resolveBinding(value, frame, e)
+    : { value, frame, evaluated: null, at: 0, cell: null }, e);
+  return held !== undefined && held.value !== value && bindsByReference(held.value) ? held : undefined;
 }
 
 /**
@@ -18847,7 +18848,7 @@ function dispatch(
 
     /* A literal ruleset default is bound where it was written, this overlay, as a variable's ruleset is where it is declared (ledger R16). */
     const hit: BindingHit | undefined = lookup === undefined
-      ? !isValueSlotArray(v) && v.type === 'Reference' ? memberByReference(v, overlay, e) : !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
+      ? !isValueSlotArray(v) && v.type === 'Reference' ? takenByReference(v, overlay, e) : !isValueSlotArray(v) && isValueBlock(v) ? { value: v, frame: overlay, evaluated: null, at: 0, cell: null } : undefined
       : bindingByReference(varHit(overlay, lookupName!, lookup.scope, e), e);
     const hitValue = hit?.value;
     if (hitValue !== undefined && bindsByReference(hitValue)) {
@@ -19220,7 +19221,7 @@ function substituteClosureVarArgs(
       ? bindingByReference(trackValue
           ? varHit(frame, value.name, value.scope, e)
           : lookupVarIn(frame, value.name), e)
-      : !isValueSlotArray(value) && value.type === 'Reference' ? memberByReference(value, frame, e) : undefined;
+      : !isValueSlotArray(value) && value.type === 'Reference' ? takenByReference(value, frame, e) : undefined;
     const spreadCarriesValue = spreadValueBindings?.has(value) === true;
     if (trackValue && !isMixinCallValue(value) && !spreadCarriesValue && (directVariable || directHit === undefined)) {
       const mode = directVariable
@@ -20638,33 +20639,26 @@ function moduleFrame(
 ): Frame {
   const frame = makeFrame(null, statements, collectMixins(statements), collectDeclIndex(statements), null);
   frame.sourceOwner = null;
-  if (config !== null) {
-    seedModuleConfig(frame, config.bindings, importerFrame);
-  }
+  config?.bindings.forEach(binding => seedModuleConfig(frame, binding, importerFrame));
   return frame;
 }
 
-/** Seed configuration bindings into both of a module frame's binding stores ({@link moduleFrame}). */
-function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[], importerFrame: Frame): void {
+/** Seed a configuration binding, whose value `valueFrame` holds, into both of a module frame's binding stores ({@link moduleFrame}). */
+function seedModuleConfig(frame: Frame, binding: VariableDeclaration, valueFrame: Frame): void {
   scopedWrite(frame);
-  const reassign = frame.reassign ??= new Map();
-  const cells = frame.cells ??= new Map();
-  const bindingValueFrames = activationOf(frame).bindingValueFrames ??= new Map();
-  for (const binding of bindings) {
-    reassign.set(binding.name, binding);
-    cells.set(binding.name, {
-      declaration: binding,
-      value: binding.value,
-      valueFrame: importerFrame,
-      evaluated: null,
-      prev: null,
-      at: nextBindingOrder(),
-      owner: frame,
-      read: null,
-      readsSelf: null
-    });
-    bindingValueFrames.set(binding.value, importerFrame);
-  }
+  (frame.reassign ??= new Map()).set(binding.name, binding);
+  (frame.cells ??= new Map()).set(binding.name, {
+    declaration: binding,
+    value: binding.value,
+    valueFrame,
+    evaluated: null,
+    prev: null,
+    at: nextBindingOrder(),
+    owner: frame,
+    read: null,
+    readsSelf: null
+  });
+  (activationOf(frame).bindingValueFrames ??= new Map()).set(binding.value, valueFrame);
 }
 
 /**
@@ -20678,18 +20672,15 @@ function seedModuleConfig(frame: Frame, bindings: readonly VariableDeclaration[]
  * read where it stands.
  */
 function snapshotModuleConfig(frame: Frame, { bindings, importerFrame }: ModuleConfigSource, e: Lane): MaybePromise<void> {
-  const values = bindings.map((binding): MaybePromise<CallValue> => {
-    const value = binding.value;
-    const held = isCalleeAlias(value) ? calleeOf(value, { value, frame: importerFrame, evaluated: null, sourceOwner: null, call: null, at: 0 }, e).value : value;
-    return bindsByReference(held) || isMixinCallValue(value) || isTypedCallValue(value)
-      ? value
-      : resolveAuthoredMixinValue(value, importerFrame, e, () => {});
-  });
-  return combineAll(values, (resolved) => {
-    seedModuleConfig(frame, bindings.map((binding, index) => resolved[index] === binding.value
-      ? binding
-      : variableDeclaration(binding.name, resolved[index]!, binding.write)), importerFrame);
-  });
+  const held = bindings.map(({ value }) => takenByReference(value, importerFrame, e));
+  const values = bindings.map(({ value }, index): MaybePromise<CallValue> => held[index]?.value ?? (bindsByReference(value) || isMixinCallValue(value) || isTypedCallValue(value)
+    ? value
+    : resolveAuthoredMixinValue(value, importerFrame, e, () => {})));
+  return combineAll(values, resolved => bindings.forEach((binding, index) => seedModuleConfig(
+    frame,
+    resolved[index] === binding.value ? binding : variableDeclaration(binding.name, resolved[index]!, binding.write),
+    held[index]?.frame ?? importerFrame
+  )));
 }
 
 /**
@@ -20751,8 +20742,12 @@ function publishComposedModule(
 function publishStarMembers(importerFrame: Frame, bodyFrame: Frame, rank: SourceRank | null, e: Lane): void {
   const homes = activationOf(importerFrame).mixinHomes ??= new Map();
 
-  /* ponytail: in SCSS an assignment to an `as *` variable is one to the module's, which a mixin run here sees; a write into the module replaces this. */
-  const home = isScssSource(e) ? importerFrame : bodyFrame;
+  /* ponytail: an assignment to a Sass module's `as *` variable is one to the module's, which a mixin run here sees; a write into the module replaces this. */
+  const sass = e.s.context?.sourceContext?.plugin?.sassModuleMembers === true;
+  const home = sass ? importerFrame : bodyFrame;
+  const isMember = (member: MixinDefinition | Ruleset): boolean => sass
+    ? bodyFrame.activation?.mixinHomes?.has(member) !== true
+    : isOwnMember(bodyFrame, member);
   let index = 0;
   for (const name of composedVariableMembers(bodyFrame, e.s)) {
     const member = variableDeclaration(name, variableReference(name, memberLookup(bodyFrame, name)), { mode: 'declare' });
@@ -20760,7 +20755,7 @@ function publishStarMembers(importerFrame: Frame, bodyFrame: Frame, rank: Source
     (activationOf(importerFrame).bindingValueFrames ??= new Map()).set(member.value, bodyFrame);
   }
   for (const rule of factsInSourceOrder(bodyFrame.activation?.importedRules, bodyFrame.activation?.importedRuleSites, bodyFrame.statements!)) {
-    if (rule.type === 'Ruleset' && isOwnMember(bodyFrame, rule)) {
+    if (rule.type === 'Ruleset' && isMember(rule)) {
       publishImportedRuleset(importerFrame, rule, importedFactRank(rank, index++));
       homes.set(rule, home);
     }
@@ -20769,7 +20764,7 @@ function publishStarMembers(importerFrame: Frame, bodyFrame: Frame, rank: Source
   /* Its mixins, a plain rule's zero-argument one included, run in the module, as `@ns.name()` does. */
   for (const name of new Set([...frameOrderedMixins(bodyFrame, e)?.byName.keys() ?? [], ...bodyFrame.mixins?.keys() ?? []])) {
     for (const definition of frameCandidatesInOrder(bodyFrame, name, e)) {
-      if (isOwnMember(bodyFrame, definition)) {
+      if (isMember(definition)) {
         publishImportedMixinDefinition(importerFrame, definition, definition.ruleMixin !== true, importedFactRank(rank, index++));
         homes.set(definition, home);
       }
@@ -20921,7 +20916,9 @@ function activateComposeEdge(
     }
   } else if (configuresPlanned) {
     validateModuleConfig(node, specifier, authoredConfig!, children, e);
-    seedModuleConfig(frame, authoredConfig!.bindings, importerFrame);
+    for (const binding of authoredConfig!.bindings) {
+      seedModuleConfig(frame, binding, importerFrame);
+    }
   }
   if (node.namespace !== '*') {
     publishComposedModule(node, importerFrame, frame, specifier, rank, e);
