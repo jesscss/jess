@@ -3429,10 +3429,9 @@ describe('Less AST grammar facts', () => {
 
   it('constructs static import options, url targets, and recursively balanced tails directly', () => {
     /*
-     * A pure media query on a legacy compile-time `@import` desugars to a
-     * `@media` wrapper (owner 2026-09-02), but a `supports(...)`/`layer`
-     * condition has no wrapping and still rejects. This tail carries a
-     * `supports(...)` condition, so it is a parse error rather than a wrap. The
+     * A compile-time `@import`'s conditions desugar to blocks around it, in the
+     * order CSS gives them. This one writes `supports(...)` after its media
+     * query, so it is a parse error rather than a wrap. The
      * query grammar is the CSS base's, which keeps a general-enclosed term's
      * authored bytes from the parse input, so the state carries the source.
      */

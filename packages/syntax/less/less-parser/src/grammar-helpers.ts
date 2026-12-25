@@ -24,12 +24,12 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, isAnonymousMixin, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, any, atRuleBlock, isAnonymousMixin, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, AtRuleBlock, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, List, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
 import { functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
-import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
+import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessImportPostludeError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
@@ -691,30 +691,74 @@ function hasField(fields: FieldMap | undefined, name: string): boolean {
   return fields?.[name] !== undefined;
 }
 
-/**
- * Whether a typed import media list holds a `supports()` or `layer()` term. CSS
- * places those conditions before the list (`[ layer ]? [ supports() ]?
- * <media-query-list>`), so one written after it is a misplaced condition, not a
- * query a compile-time import could wrap in `@media`. Reads the list's own terms
- * — clause, then term — never its bytes.
- */
-function queryListHasImportCondition(value: ValueNode): boolean {
-  const clauses = value.type === 'List' ? value.value : [value];
-  for (const clause of clauses) {
-    if (!('type' in clause)) {
-      continue;
-    }
-    const terms = clause.type === 'Sequence' ? clause.parts : [clause];
-    for (const term of terms) {
-      if (term.type === 'FunctionCall') {
-        const name = term.name.toLowerCase();
-        if (name === 'supports' || name === 'layer') {
-          return true;
-        }
-      }
-    }
+/** `layer(…)` or `supports(…)` of an `@import`: a function name and the text in its parens. */
+const importConditionFrom = (children: readonly unknown[], _fields: unknown, span: Span, _rawChildren: unknown, _triviaLog: unknown, state: unknown): FunctionCall | Block =>
+  generalEnclosedGroup(withFunctionScope(funcCall(functionNameFromOpener(children[0]), children.filter(isValueNode)), functionScopeOf(state)), span, state);
+
+/** Where a part of an `@import` postlude goes: `layer`, then `supports()`, then the media query list (css-cascade-5 §2). */
+const importConditionRank = (part: unknown): number => {
+  const name = has(part, 'name') ? part.name : has(part, 'value') ? part.value : has(part, 'src') ? part.src : part;
+  const word = typeof name === 'string' ? name.toLowerCase() : '';
+  return word === 'layer' ? 0 : word === 'supports' ? 1 : 2;
+};
+
+/** The postlude of an `@import`: its parts, each a value, with what is written between them, and where it starts. */
+interface ImportTail {
+  readonly fact: 'importTail';
+  readonly parts: readonly ValueNode[];
+  readonly start: number;
+}
+
+const NO_IMPORT_TAIL: ImportTail = { fact: 'importTail', parts: [], start: NO_SPAN };
+
+const isImportTail = (value: unknown): value is ImportTail => factOf(value) === 'importTail';
+
+const isImportOptions = (value: unknown): value is List => isNodeType(value, 'List');
+
+function importTailFrom(children: readonly unknown[], _fields: unknown, span: Span, _rawChildren: unknown, triviaLog: readonly number[], state: unknown): ImportTail {
+  const parts = children.filter(child => child !== null).map(keywordOrValue);
+  if (parts.length === 0) {
+    return NO_IMPORT_TAIL;
   }
-  return false;
+  return {
+    fact: 'importTail',
+    parts: withValueLayout(parts, valueRunSeparators(children, triviaLog, state, child => child === null ? 'other' : 'piece')),
+    start: span.start
+  };
+}
+
+/** The target among the children of an import directive. */
+function importTargetOf(children: readonly unknown[]): Quoted | Url | Interpolation {
+  return children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child))
+    ?? lost('Less grammar produced no import target.');
+}
+
+/** The prelude of an import that stays CSS: its target, then its postlude. */
+function importPrelude(target: ValueNode, parts: readonly ValueNode[]): ValueNode {
+  return parts.length === 0 ? target : withValueLayout(spaced([target, ...parts]), [' ', ...valueLayoutOf(parts) ?? []]);
+}
+
+/**
+ * A compile-time import under its postlude, a block for each part around the
+ * loaded sheet: `@import "a" layer(x) supports(b: c) print` is
+ * `@media print { @supports (b: c) { @layer x { … } } }`.
+ */
+function wrapImport(statement: StyleImport, tail: readonly ValueNode[], span: Span): AtRuleBlock | StyleImport {
+  let last = -1;
+  return tail.reduce<AtRuleBlock | StyleImport>((inner, part) => {
+    const rank = importConditionRank(part);
+    // Text no media query reads (`screen layer`), or a `layer` or `supports()` in the list, is one written out of order.
+    const clauses: readonly unknown[] = part.type === 'List' ? part.value : [part];
+    if (rank <= last || isAny(part) || clauses.some(clause => has(clause, 'parts') && Array.isArray(clause.parts) && clause.parts.some(term => importConditionRank(term) < 2))) {
+      throw new LessImportPostludeError(span.start, span.end);
+    }
+    last = rank;
+    const content = part.type === 'FunctionCall' ? part.args[0]?.value : undefined;
+    const prelude = isValueNode(content) ? content : null;
+    return withSourceSpan(rank === 0
+      ? atRuleBlock('@layer', prelude, [inner])
+      : rank === 1 && prelude !== null ? atRuleBlock('@supports', block(prelude), [inner]) : atRuleBlock('@media', part, [inner]), span);
+  }, statement);
 }
 
 /** A delim piece: the `Any` a `PunctuationValue` builds (ledger N18). */
@@ -2607,7 +2651,14 @@ export {
   callWithLayout,
   combinatorTailReducer,
   selectorBranchFactFrom,
-  queryListHasImportCondition,
+  NO_IMPORT_TAIL,
+  importConditionFrom,
+  importPrelude,
+  importTailFrom,
+  importTargetOf,
+  isImportOptions,
+  isImportTail,
+  wrapImport,
   customPartsFromChildren,
   customValueFromParts,
   trimCustomValueEnd,

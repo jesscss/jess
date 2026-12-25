@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeLessRegistry } from '@jesscss/fns';
 import { buildEvaluator } from '../../../../core/src/ast/evaluator.js';
 import { serialize } from '../../../../core/src/ast/serialize.js';
-import { LessBareVariableInterpolationError, LessImportPostludeError, parse } from '@jesscss/less-parser';
+import { LessBareVariableInterpolationError, parse } from '@jesscss/less-parser';
 
 /*
  * A bare `@a` where only interpolation is valid is a diagnostic whose fix is
@@ -58,7 +58,7 @@ describe('the bare-variable diagnostic advises a form that parses', () => {
     );
   });
 
-  it('still rejects a supports() condition on a compile-time import when it interpolates', () => {
-    expect(() => parse('@import "x.less" supports(@{a}: grid);')).toThrow(LessImportPostludeError);
+  it('parses the advised form on a compile-time import too', () => {
+    expect(() => parse('@import "x.less" supports(@{a}: grid);')).not.toThrow();
   });
 });

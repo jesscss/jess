@@ -20196,7 +20196,7 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
  * hoisted one, and is written where it stands, as before. `query` is what a
- * {@link mediaImportStayingCss} import carries.
+ * {@link conditionedCssImport} import carries.
  */
 function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
   const slots = e.hoistedCssImports?.get(node);
@@ -20357,7 +20357,7 @@ function emitImportPrelude(
     if (index === 1 && between !== null) {
       putValueBoundaryTrivia(e, between, ' ');
     } else {
-      put(e, authoredSpace(separators?.[index - 1]));
+      put(e, e.compress === true ? ' ' : authoredSpace(separators?.[index - 1]));
     }
     putImportTail(prelude.parts[index]!, frame, e);
   }
@@ -20423,11 +20423,10 @@ function emitAtRuleStatementRaw(
      * "UTF-@{Eight}"`); a bare-`@var` / static prelude is a verbatim `Any`.
      *
      * Rendered through the query-prelude writer, not the plain value writer: a
-     * CSS-terminal `@import` keeps its target and media/layer tail TYPED, and a
      * media feature `(min-width: @w)` is a `Block` around an `Operation` whose
      * delimiters and `: ` are structure rather than bytes.
      */
-    if (importTarget?.type === 'Quoted' && transformedImport !== null && transformedImport !== importTarget.value) {
+    if (importTarget !== null) {
       put(e, ' ');
       emitImportPrelude(node.prelude, importTarget, transformedImport, frame, e);
     } else {
@@ -22018,12 +22017,15 @@ function expandAtRuleBlock(
    * The prelude resolves BEFORE any byte is written, so the rewind marks below
    * still bracket exactly this at-rule's output.
    */
-  return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(mediaImportStayingCss(node, frame, e), (cssImport) => {
+  return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(conditionedCssImport(node, frame, e), (cssImport) => {
     if (cssImport !== null) {
-      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, prelude)) {
-        emitCssImportAtRule(cssImport, frame, e, prelude);
-      }
-      return;
+      return e.referenceImportDepth !== 0
+        ? undefined
+        : mapMaybe(importPostlude(node, prelude, frame, e), (postlude) => {
+            if (!writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, postlude)) {
+              emitCssImportAtRule(cssImport, frame, e, postlude);
+            }
+          });
     }
     const bodyFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules), null);
     bodyFrame.outputOf = node;
@@ -22064,20 +22066,30 @@ function inAtRuleScope(node: AtRuleBlock, e: Emit, write: () => MaybePromise<voi
   return withDynamicPlacement(dyn, dyn.pathRules.length, scope, dyn.boundary, write);
 }
 
+/** The postlude of a CSS `@import` from the blocks that stand for it, whose outer one's prelude is `prelude`: `layer(x) supports(a: b) screen`. */
+function importPostlude(node: AtRuleBlock, prelude: string, frame: Frame, e: Emit): MaybePromise<string> {
+  const name = node.name.slice(1);
+  const own = name === 'layer' && prelude !== '' ? `layer(${prelude})` : name === 'media' ? prelude : name + prelude;
+  const inner = node.rules[0]!;
+  return inner.type !== 'AtRuleBlock'
+    ? own
+    : mapMaybe(atRulePreludeBytes(inner, frame, e), rest => mapMaybe(importPostlude(inner, rest, frame, e), before => `${before} ${own}`));
+}
+
 /**
- * The import a `@media` block wraps, when that import stays a CSS terminal. The
- * Less grammar desugars `@import "x" q;` into `@media q { @import "x"; }` so a
- * LOADED document renders inside the query (ledger A10). An import nothing loads
- * — an unclaimed URL — is a real CSS `@import`, which carries its query
- * verbatim (A10): `@import "x" q;`, since CSS ignores an `@import` inside
- * `@media`. Null for any other block, or when the import loads. The answer is
- * the request `expandStyleImport` then consumes, so nothing is asked twice.
+ * The import a block stands for the postlude of, when that import stays a CSS terminal. The
+ * Less grammar desugars `@import "x" q;` into `@media q { @import "x"; }`, and `layer` and
+ * `supports()` likewise, so a LOADED document renders inside them (ledger A10). An import
+ * nothing loads — an unclaimed URL — is a real CSS `@import`, which carries its postlude
+ * (A10): `@import "x" q;`, since CSS ignores an `@import` inside `@media`. Null for any other
+ * block, or when the import loads. The answer is the request `expandStyleImport` then
+ * consumes, so nothing is asked twice.
  */
-function mediaImportStayingCss(node: AtRuleBlock, frame: Frame, e: Emit): MaybePromise<StyleImport | null> {
-  const child = node.rules.length === 1 ? node.rules[0]! : null;
+function conditionedCssImport(node: AtRuleBlock, frame: Frame, e: Emit): MaybePromise<StyleImport | null> {
+  const child = wrappedImport(node) ?? (node.name.toLowerCase() === '@media' && node.rules.length === 1 ? node.rules[0]! : null);
   const importDocument = e.importDocument;
   if (child?.type !== 'StyleImport' || child.mode !== 'import' || importDocument === undefined
-    || node.name.toLowerCase() !== '@media' || e.s.context?.options.processImports === false) {
+    || e.s.context?.options.processImports === false) {
     return null;
   }
   const planned = e.plannedImportDocuments?.get(child);

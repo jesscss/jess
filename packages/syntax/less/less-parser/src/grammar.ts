@@ -29,16 +29,23 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
-import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessImportPostludeError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
+import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
   appendInterpolationLiteral,
   combinatorTailReducer,
   selectorBranchFactFrom,
-  queryListHasImportCondition,
+  NO_IMPORT_TAIL,
+  importConditionFrom,
+  importPrelude,
+  importTailFrom,
+  importTargetOf,
+  isImportOptions,
+  isImportTail,
+  wrapImport,
   customPartsFromChildren,
   customValueFromParts,
   trimCustomValueEnd,
@@ -367,9 +374,7 @@ type LessRules = {
   ImportOptions: Combinator<List>;
   ImportTarget: Combinator<Quoted | Url | Interpolation>;
   ImportTail: Combinator<unknown>;
-  ImportTailText: Combinator<unknown>;
-  ImportTailGroup: Combinator<unknown>;
-  ImportTailParen: Combinator<unknown>;
+  ImportCondition: Combinator<FunctionCall | Block>;
   whitespace: Combinator<unknown>;
   blockBody: Combinator<unknown>;
   BareVariableInterpolation: Combinator<string>;
@@ -719,11 +724,8 @@ const staticDataUrlText = regex(/data:(?:[^"'()\\\x00-\x08\x0B\x0E-\x1F\x7F]|\\(
 // that production also recognizes `//` comments, while `url(//cdn.example)`
 // is an ordinary URL payload.
 const urlFunctionOpen = token(noTrivia(regex(/url\(/i)));
-const staticTailText = regex(/[^()\[\]{};@'"]+/);
-const importLayerOrSupports = keywords(
-  ['layer', 'supports'],
-  { caseInsensitive: true, boundary: IDENT_BOUNDARY }
-);
+const importLayer = keywords(['layer'], { caseInsensitive: true, boundary: IDENT_BOUNDARY });
+const importConditionOpen = token(noTrivia(regex(/(?:layer|supports)\(/i)));
 const importOption = keywords(
   ['reference', 'optional', 'once', 'multiple', 'inline', 'css', 'less'],
   { caseInsensitive: true, boundary: IDENT_BOUNDARY }
@@ -1415,40 +1417,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ImportOptions',
     sequence(
       openParen,
-      oneOrMoreSep(
-        field('option', g.ImportOption),
-        comma
-      ),
+      oneOrMoreSep(g.ImportOption, comma),
       closeParen
     ),
-    (_children, fields) => {
-      const options = requireFields(fields, 'option').map((option) => {
-        const value = option.value;
-        if (!isAny(value)) {
-          throw new TypeError('Less grammar produced a non-static import option.');
-        }
-        return value;
-      });
-      return list(options, ',');
-    }
+    children => list(children.filter(isAny), ',')
   );
-  /*
-   * Inside a `layer(…)`/`supports(…)` group a variable interpolates as
-   * `@{name}`, as in any at-rule prelude; a bare `@name` is the prelude
-   * diagnostic, whose advice therefore parses here (jess#319). Outside a group
-   * the tail is a media-query list or one complete `@{…}`.
-   */
-  const ImportTailParen = noTrivia(sequence(
-    openParen,
-    many(choice(staticTailText, g.Quoted, g.ImportTailGroup, g.VariableInterpolation, g.BareVariableInterpolation)),
-    closeParen
-  ));
-  const ImportTailGroup = g.ImportTailParen;
-  const ImportTailText = noTrivia(oneOrMore(choice(
-    staticTailText,
-    g.Quoted,
-    g.ImportTailGroup
-  )));
   const quotedOrUrlTarget = choice(g.EscapedQuoted, g.Quoted, UrlTarget);
   /**
    * Keep the import target as the original typed grammar child. The enclosing
@@ -1458,36 +1431,28 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const ImportTarget = node(
     'ImportTarget',
     quotedOrUrlTarget,
-    (children) => {
-      const target = children.find(child => isQuoted(child) || isUrl(child) || isInterp(child));
-      if (target === undefined) {
-        throw new TypeError('Less import target lost its typed value.');
-      }
-      return target;
-    }
+    importTargetOf
   );
-  /*
-   * A CSS import postlude is `[ layer | layer(…) ]? [ supports(…) ]?
-   * <media-query-list>`. A postlude that is only a media-query list goes through
-   * the same query grammar as `@media`, so `@import url(x) (min-width: 2*3px)`
-   * and `@media (min-width: 2*3px)` are one value (ledger P35: no media-query
-   * exception to the division rule). A `layer`/`supports` postlude stays
-   * authored text; the list must run to the terminating `;`.
+  /** `layer(…)` or `supports(…)` after an import target. */
+  const ImportCondition = node(
+    'Enclosed',
+    sequence(importConditionOpen, g.AtRulePrelude, closeParen),
+    importConditionFrom
+  );
+  /**
+   * A CSS import postlude: `[ layer | layer(…) ]? [ supports(…) ]?
+   * <media-query-list>` (css-cascade-5 §2). The list goes through the same query
+   * grammar as `@media`, so `@import url(x) (min-width: 2*3px)` and
+   * `@media (min-width: 2*3px)` are one value (ledger P35: no media-query
+   * exception to the division rule); it must run to the terminating `;`.
    */
   const ImportTail = node(
     'ImportTail',
-    choice(
-      sequence(not(importLayerOrSupports), g.QueryPrelude, peek(semicolon)),
-      g.AtRuleInterpolation,
-      g.ImportTailText
+    sequence(
+      many(choice(g.ImportCondition, importLayer)),
+      choice(sequence(g.QueryPrelude, peek(semicolon)), g.AtRulePrelude)
     ),
-    (children) => {
-      if (!children.some(isInterpolationFact)) {
-        return children.length === 1 ? children[0] : children;
-      }
-      // Text with `@{…}` in it is one typed interpolation, literal runs and refs.
-      return enclosedInterpolationFromChildren(children.map(child => isInterpolationFact(child) ? child : staticText(child)));
-    }
+    importTailFrom
   );
   /**
    * There are TWO import nodes and this reducer picks between them. A plain CSS
@@ -1504,15 +1469,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * Root boundary trivia is projected later from Parseman's sparse root index;
    * this reducer stays on its original children/fields/span ABI.
    *
-   * A postlude on the COMPILE-TIME branch is handled by KEYWORD and TAIL KIND.
-   * The legacy `@import`/`@-import` form carrying a MEDIA QUERY is desugared —
-   * as Less 4.x does — into a `@media <query>` wrapper around the spliced
-   * `StyleImport`, so the loaded document renders inside the media block. A
-   * `supports(...)`/`layer` condition, and every non-`@import` compile-time form
-   * (`@-compose`), still reject the postlude here: only a media query has a
-   * wrapping desugaring, and `@compose` admits none. The tail stays TYPED on the
-   * wrapping `@media`; `StyleImport` remains postlude-free (nodes.ts §StyleImport).
-   * See docs/architecture/core/DESIGN-DECISIONS.md (owner-ruled 2026-09-02).
+   * A compile-time import's postlude becomes blocks around it (ledger A10), so
+   * `StyleImport` itself has none. `@-import` and `@compose` take no postlude.
    */
   /**
    * `@compose "m" [ (with|set) { @x: red; … } ]` — the v5 module form (spec R6
@@ -1533,11 +1491,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(choice(lessWord('with'), lessWord('set')), openBrace, many(g.VarDeclaration), closeBrace),
     (children) => {
       const kind = requireToken(children[0]).value === 'set' ? 'set' : 'with';
-      const bindings = children.filter(
-        (child): child is VariableDeclaration =>
-          typeof child === 'object' && child !== null && 'type' in child && child.type === 'VariableDeclaration'
-      );
-      return { kind, bindings };
+      return { kind, bindings: children.filter(isVarDeclaration) };
     }
   );
   /**
@@ -1559,10 +1513,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ComposeStatement',
     sequence(composeKeyword, g.ImportTarget, optional(g.ComposeStatementNamespace), optional(g.ComposeStatementConfig), optionalSemicolon),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
-      const target = children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child));
-      if (target === undefined) {
-        throw new TypeError('Less grammar produced no @compose target.');
-      }
+      const target = importTargetOf(children);
       closeAmbientFunctions(state);
       const namespace = children.find((child): child is string => typeof child === 'string') ?? null;
       const config = children.find(
@@ -1647,76 +1598,26 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ImportStatement = node(
     'ImportStatement',
-    sequence(importKeyword, optional(g.ImportOptions), g.ImportTarget, optional(field('tail', g.ImportTail)), semicolon),
-    (children, fields, span) => {
-      // Every accepted import fact is a grammar child or a field capture. In
-      // particular, the opaque tail is reconstructed from terminal values only
-      // after the recursive grammar has closed every delimiter.
+    sequence(importKeyword, optional(g.ImportOptions), g.ImportTarget, choice(semicolon, sequence(g.ImportTail, semicolon))),
+    (children, _fields, span) => {
       const keyword = requireToken(children[0]);
-      const options = children.find((child): child is List => typeof child === 'object' && child !== null && 'type' in child && child.type === 'List') ?? null;
-      const target = children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child));
-      if (target === undefined) {
-        throw new TypeError('Less grammar produced no import target.');
-      }
-      const tailField = fields?.tail;
-      // The variable-bearing query feature and a complete `@{…}` tail are
-      // structural values. Mixed text and interpolation stays rejected until
-      // the import tail has a typed segment model; do not flatten it back into
-      // opaque source bytes.
-      const tailValue = tailField === undefined ? undefined : requireField(fields, 'tail').value;
-      const tail = tailValue === undefined ? null : isValueNode(tailValue) ? tailValue : any(staticText(tailValue));
-      const lowered = keyword.value.toLowerCase();
+      const options = children.find(isImportOptions) ?? null;
+      const target = importTargetOf(children);
+      const tail = children.find(isImportTail) ?? NO_IMPORT_TAIL;
       // `@-import` never detects a CSS import. Only `(css)` asks for one, and
       // then the rest parses and emits as a plain CSS `@import`; without it a
       // CSS postlude is an error rather than a silent `@media` wrapper.
-      const isSourceImport = lowered === '@-import';
-      if (isSourceImport && tail !== null && !importOptionWords(options).includes('css')) {
+      const isSourceImport = keyword.value.toLowerCase() === '@-import';
+      if (isSourceImport && tail.parts.length > 0 && !importOptionWords(options).includes('css')) {
         throw new LessSourceImportSyntaxError(span.start, span.end);
       }
       if (importIsCompileTime(keyword.value, target, options)) {
-        if (tail !== null) {
-          // Only the legacy `@import` form desugars a media tail into
-          // a `@media` wrapper; `@-compose` and any `supports(...)`/`layer` tail
-          // still reject. A CSS import postlude is `[ layer | layer(…) ]? [
-          // supports(…) ]? <media-query-list>`; only the trailing media-query-
-          // list has a `@media` desugaring. A pure media-query-list never spells
-          // the `supports`/`layer` keyword, so a text tail carrying either is a
-          // supports/layer condition (or a malformed mix) and is rejected. A
-          // typed media-query list (`QueryPrelude`) is checked for a
-          // `supports()`/`layer()` term written after the query, a misplaced
-          // condition; an interpolated tail is checked on its literal parts.
-          // `@-import` rejected every tail above, so this is always a bare
-          // `@import`; the `!isLegacyImport` guard is defensive against a future
-          // keyword (a compile-time `@-compose` admits no media wrap).
-          const isLegacyImport = lowered === '@import';
-          // ponytail: substring test over the text tail and an interpolated
-          // tail's literal parts, NOT a regex — grammars forbid regex literals
-          // outside `regex()` — so it also fires inside a word (`player`).
-          // Upgrade path: a typed `ImportTail` split (media-query vs
-          // supports/layer), the same gap the tail comment above records; then
-          // this branches on `.type`. A typed Block tail bypasses it.
-          const tailTemplate = isInterp(tail) ? tail : isQuoted(tail) ? tail.interp : null;
-          const tailText = isAny(tail)
-            ? tail.src.toLowerCase()
-            : tailTemplate !== null ? tailTemplate.parts.map(part => 'lit' in part ? part.lit : '').join('').toLowerCase() : '';
-          const tailHasSupportsOrLayer = tailText.includes('supports') || tailText.includes('layer') || queryListHasImportCondition(tail);
-          if (!isLegacyImport || tailHasSupportsOrLayer) {
-            throw new LessImportPostludeError(span.start, span.end);
-          }
-          return withSourceSpan(
-            atRuleBlock('@media', tail, [withSourceSpan(styleImport(keyword.value, target, { options, mode: 'import' }), span)]),
-            span
-          );
-        }
-        return withSourceSpan(styleImport(keyword.value, target, { options, mode: 'import' }), span);
+        return wrapImport(withSourceSpan(styleImport(keyword.value, target, { options, mode: 'import' }), span), tail.parts, span);
       }
       return withImportSourceSpan(
         withImportTailStart(
-          atRuleStatement(
-            isSourceImport ? '@import' : keyword.value,
-            tail === null ? target : spaced([target, tail])
-          ),
-          tailField === undefined || Array.isArray(tailField) ? NO_SPAN : tailField.span.start
+          atRuleStatement(isSourceImport ? '@import' : keyword.value, importPrelude(target, tail.parts)),
+          tail.start
         ),
         span.start,
         span.end
@@ -6222,9 +6123,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ImportOptions,
     ImportTarget,
     ImportTail,
-    ImportTailText,
-    ImportTailGroup,
-    ImportTailParen,
+    ImportCondition,
     blockBody,
     BareVariableInterpolation,
     terminalValuePiece,

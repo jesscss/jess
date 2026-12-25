@@ -1429,14 +1429,16 @@ describe('public Less parse()', () => {
       ]
     });
 
-    /*
-     * A `supports(...)`/`layer` tail is NOT a media query and has no wrapping
-     * desugaring, so a compile-time import still rejects it outright.
-     */
-    expect(() => parse('@import (less) "theme.less" supports(display: grid);'))
-      .toThrow(LessImportPostludeError);
-    expect(() => parse('@import (less) "theme.less" layer;'))
-      .toThrow(LessImportPostludeError);
+    const loaded = [{ type: 'StyleImport', name: '@import', mode: 'import' }];
+    expect(parse('@import (less) "theme.less" layer;')).toMatchObject({
+      rules: [{ type: 'AtRuleBlock', name: '@layer', prelude: null, rules: loaded }]
+    });
+    expect(parse('@import (less) "theme.less" layer(a.b) supports(display: grid) print;')).toMatchObject({
+      rules: [{
+        name: '@media',
+        rules: [{ name: '@supports', prelude: { type: 'Block' }, rules: [{ name: '@layer', rules: loaded }] }]
+      }]
+    });
   });
 
   /*
@@ -1706,11 +1708,8 @@ describe('public Less parse()', () => {
       ]
     });
 
-    /*
-     * A supports()/layer condition on the same compile-time import has no media
-     * wrapping and is still rejected outright.
-     */
-    expect(() => parse('@import (inline) url("x.css") supports(display: flex);'))
+    /* The conditions have one order (css-cascade-5 §2), so there is one nesting of blocks. */
+    expect(() => parse('@import (inline) url("x.css") screen supports(display: flex);'))
       .toThrow(LessImportPostludeError);
   });
 

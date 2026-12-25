@@ -1,9 +1,7 @@
 /**
- * import-media-query.test.ts — a MEDIA QUERY on a compile-time legacy `@import`
- * desugars to a `@media <query>` wrapper around the loaded document (owner ruling
- * 2026-09-02, restoring lessc 4.x behavior). A `supports(...)`/`layer` condition,
- * and every non-`@import` compile-time form, still reject the postlude at parse
- * time — only a media query has a wrapping desugaring.
+ * import-media-query.test.ts — the conditions of a compile-time `@import`
+ * (`layer`, `supports()`, a media query) desugar to blocks around the loaded
+ * document (ledger A10). `@-import` still rejects them at parse time.
  *
  * A postlude also remains valid on a plain CSS `@import`, where it stays in the
  * at-rule prelude and is emitted verbatim.
@@ -62,16 +60,53 @@ describe('a media query on a compile-time @import wraps the loaded document in @
     );
   });
 
-  it('still rejects a supports() condition on a compile-time @import', async () => {
+  const render = async (source: string, output = {}) => {
+    const result = await new Compiler({ output, compile: { plugins: [lessPlugin()] } }).renderToResult({
+      source, extension: '.less', filePath: path.join(fixtures, 'entry.less')
+    });
+    return result.errors[0]?.code ?? result.css;
+  };
+  const compressed = (source: string) => render(source, { compress: true });
+
+  it.each([
+    ['supports(display: grid)', '@supports(display:grid){body{width:100%}}'],
+    ['supports(not (display: grid))', '@supports(not (display:grid)){body{width:100%}}'],
+    ['layer', '@layer{body{width:100%}}'],
+    ['layer(base.reset)', '@layer base.reset{body{width:100%}}'],
+    ['layer(base) screen, print', '@media screen,print{@layer base{body{width:100%}}}'],
+    ['supports(--a: { b: c })', '@supports(--a:{ b:c }){body{width:100%}}'],
+    ['layer(base) supports(display: grid) screen', '@media screen{@supports(display:grid){@layer base{body{width:100%}}}}'],
+    ['layer(@{n}) supports(@{p}: grid) @{q}', '@media screen{@supports(display: grid){@layer base{body{width:100%}}}}']
+  ])('puts the loaded sheet inside the blocks %s stands for', async (conditions, css) => {
+    expect((await compressed(`@n: base; @p: display; @q: screen; @import "imported" ${conditions};`)).trim()).toBe(css);
+  });
+
+  it('reads a condition in a file', async () => {
     const result = await mkCompiler().renderToResult(path.join(fixtures, 'supports-main.less'));
 
-    expect(result.css.trim()).toBe('');
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]).toMatchObject({
-      code: 'parse/import-postlude-on-compile-time-import',
-      phase: 'parse',
-      message: 'A compile-time @import cannot carry a layer or supports condition.'
-    });
+    expect(result.errors).toHaveLength(0);
+    expect(result.css.trim()).toBe('@supports (display: grid) {\n  body {\n    width: 100%;\n  }\n}');
+  });
+
+  it('leaves the sheet\'s variables and mixins visible outside the layer', async () => {
+    expect(await compressed('@import "members" layer(x); .a { color: @c; .m(); }')).toBe('.a{color:red;margin:0}');
+  });
+
+  it('takes a layer on an inline import, and writes nothing for a reference', async () => {
+    expect((await compressed('@import (inline) "raw.txt" layer(x);')).replace(/\s+/g, ' ')).toContain('@layer x{.raw { color: red; }');
+    expect(await compressed('@import (reference) "imported" layer(x);')).toBe('');
+  });
+
+  it('keeps every condition, and the comments between them, on an import that stays CSS', async () => {
+    const conditions = 'layer(x) /* c */ supports(display:grid)\n  screen';
+    expect(await render(`@import "a.css" ${conditions};`)).toBe(`@import "a.css" ${conditions};\n`);
+    expect(await render('@import "https://a.test/b" layer(x) supports(display: grid) screen;'))
+      .toBe('@import "https://a.test/b" layer(x) supports(display: grid) screen;\n');
+    expect(await render('@import "https://a.test/b" layer;')).toBe('@import "https://a.test/b" layer;\n');
+  });
+
+  it.each(['screen layer(x)', 'screen layer', 'supports(a: b) layer', 'layer(x) layer(y)', 'screen, print supports(a: b)', '[min-width: 600px]'])('rejects %s, which is no layer, supports() and media query in that order', async (conditions) => {
+    expect(await render(`@import "imported" ${conditions};`)).toBe('parse/import-postlude-on-compile-time-import');
   });
 
   /* A postlude on a plain CSS `@import` is still valid, and still emitted. */

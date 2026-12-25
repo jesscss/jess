@@ -263,9 +263,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'parse/import-postlude-on-compile-time-import',
     {
-      summary: 'A compile-time @import cannot carry a layer or supports condition',
-      reason: 'A layer or supports condition on a compile-time @import is not supported.',
-      fix: 'Wrap the import in an explicit @media/@layer/@supports block.'
+      summary: 'An @import condition cannot apply to the stylesheet it loads',
+      reason: 'The conditions after the @import are out of order, or the language takes none on an import it loads.',
+      fix: 'Write layer, then supports(), then the media query, or wrap the import in explicit blocks.'
     }
   ],
   [
