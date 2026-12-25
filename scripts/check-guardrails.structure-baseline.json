@@ -334,7 +334,7 @@
     "statements": 48
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts": {
-    "statements": 1044
+    "statements": 1042
   },
   "packages/syntax/less/less-parser/src/grammar-helpers.ts#valueCallFromChildren": {
     "params": 6

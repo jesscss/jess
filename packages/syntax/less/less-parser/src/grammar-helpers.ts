@@ -729,11 +729,6 @@ function isAdjacentComponentBoundary(child: unknown): boolean {
   return isSpannedToken(child) && has(child.value, 'kind') && child.value.kind === 'adjacent-component';
 }
 
-/** A value piece: a value node, or the bare `-` / `%` / `//` a value may hold. */
-function isValuePiece(child: unknown): boolean {
-  return isValueNode(child) || ['-', '%', '//'].includes(lessTerminalText(child) ?? '');
-}
-
 /** A structural value child stays as-is; a grammar terminal becomes a keyword. */
 function keywordOrValue(child: unknown): ValueNode {
   return isValueNode(child) ? child : keyword(requireTerminalText(child));
@@ -2635,7 +2630,7 @@ export {
   triviaTextAtInsertIndex,
   has,
   isMathOperand,
-  isValuePiece,
+  lessTerminalText,
   lost,
   lessValueSlot,
   variableNameText,

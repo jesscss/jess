@@ -12,7 +12,7 @@
  */
 import { any, isNodeType, isValueSlotArray, spaced, valueLayoutOf, withValueLayout } from '@jesscss/core/ast';
 import type { Sequence, ValueNode, ValueSlot } from '@jesscss/core/ast';
-import { isAdjacentComponentBoundary, isValuePiece, keywordOrValue } from './grammar-helpers.js';
+import { isAdjacentComponentBoundary, isValueNode, keywordOrValue, lessTerminalText } from './grammar-helpers.js';
 import { contextOf } from './parse-state.js';
 import { valueRunSeparators } from './trivia-layout.js';
 
@@ -89,6 +89,12 @@ export function isComparisonOperator(child: unknown): boolean {
     ? child
     : typeof child === 'object' && child !== null && !('type' in child) && 'value' in child && typeof child.value === 'string' ? child.value : '';
   return text.startsWith('<') || text.startsWith('>') || text.startsWith('=');
+}
+
+/** A value node, or a bare `-`, `%` or `//`. */
+function isValuePiece(child: unknown): boolean {
+  const text = lessTerminalText(child);
+  return text === '-' || text === '%' || text === '//' || isValueNode(child);
 }
 
 /** Shared value-term reduction for grammar branches that keep comments in
