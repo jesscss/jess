@@ -78,8 +78,10 @@ The rule is simple: **literal in, literal out; computed in, canonical out.**
 The same principle extends to CSS constructs that *look* like Less functions but
 are valid CSS. An un-operated `rgb(50%, 0, 0)` is emitted verbatim as written,
 rather than being evaluated by the Less `rgb()` function. The Less function only
-runs when the value is operated on, or when its arguments are non-CSS Less forms
-(they contain a Less variable/expression, or a historical Less-only syntax).
+runs when the value is operated on, or when its arguments are a historical
+Less-only syntax (`rgba(#fff, .5)`). Less variables, math and calls in its
+arguments are evaluated and the call stays CSS: `rgb(@a * 2, 0, 0)` with
+`@a: 10` is `rgb(20, 0, 0)`.
 
 ```less
 .d {

@@ -88,7 +88,7 @@ Built packages: Jess 2.0.0-alpha.38, Less 5.0.0-beta.1. Ledger = `docs/architect
 | `contrast()` over an unknown | V40 (`DESIGN-DECISIONS.md:219`) "Exact form (Recommended)" | two forms | WORKS |  |
 | Blend functions and channel readers over plain `var()` | `CSS-NATIVE-BUILTINS.md` :71 "none — no CSS form" | `multiply(var(--b),#eee)` | WORKS | Legacy writes the call out (browsers drop it), modern errors. `unresolvedBuiltins` can warn. |
 | A known CSS maths call as a function argument in modern mode | V38 (`DESIGN-DECISIONS.md:217`) "resolved when values were known"; `CSS-NATIVE-BUILTINS.md` known gaps | `@use "#less"; @a:min(1px,2px); .a{b:@less.ceil(@a)}` | WORKS | One whose units only a page can compare (`min(1%, 2vw)`) is still an error. |
-| Space-separated `@less.hsl(120 50% 50%)`, `@less.rgb(1 0 0)`, `@less.hsl(var(--hsl))` | `CSS-NATIVE-BUILTINS.md` known gaps | each | PARTIAL | Errors. Plain `hsl(…)` as an argument works. |
+| Space-separated `@less.hsl(120 50% 50%)`, `@less.rgb(1 0 0)`, `@less.hsl(var(--hsl))` | `CSS-NATIVE-BUILTINS.md` known gaps | each | PARTIAL | `@less.hsl(120 50% 50%)` and `@less.rgb(1 0 0)` work since 2026-12-24. `@less.hsl(var(--hsl))` is still an error. |
 | `fade(#333, ~"var(--a)")` | `CSS-NATIVE-BUILTINS.md` known gaps | run | PARTIAL | Written as `fade(#333, var(--a))`, invalid. Unescaped works. |
 | Filter functions vs colour functions | V38 (`DESIGN-DECISIONS.md:217`) | `filter: contrast(2) saturate(1.5)` | WORKS |  |
 | NaN and infinity never printed; rounding; arity; clamp | V7 (`DESIGN-DECISIONS.md:186`); V8 (`DESIGN-DECISIONS.md:187`); V9 (`DESIGN-DECISIONS.md:188`); V14 (`DESIGN-DECISIONS.md:193`) | each | WORKS |  |
@@ -100,8 +100,8 @@ Built packages: Jess 2.0.0-alpha.38, Less 5.0.0-beta.1. Ledger = `docs/architect
 | Keyword or string maths is an error | V36 (`DESIGN-DECISIONS.md:215`) "for .less, all of those are errors" | `@w:auto; @w + 10px` | WORKS |  |
 | Paren handling in calls, guards, conditions | V34 (`DESIGN-DECISIONS.md:213`); V35 (`DESIGN-DECISIONS.md:214`); J16 (`DESIGN-DECISIONS.md:112`); J20 (`DESIGN-DECISIONS.md:116`); P42 (`DESIGN-DECISIONS.md:409`) | four maths modes | WORKS |  |
 | **Interpolation and values** | | | | |
-| Dashed name built in a value: `--@{p}-color` | P56 (`DESIGN-DECISIONS.md:423`) and G36 (`DESIGN-DECISIONS.md:429`): value names take `@{…}`; P2 (`DESIGN-DECISIONS.md:369`) | `transition-property: --@{p}-color`, `--x-@{p}`, `foo(--@{p})` | WRONG | A space is inserted: `-- ant-color`, `--x- ant`. `x-@{p}` works. |
-| `var(--@{prefix}-color)` | P56 (`DESIGN-DECISIONS.md:423`); P45 (`DESIGN-DECISIONS.md:412`) "let's really staple that principle down" (well-formed shapes parse) | `.a{color:var(--@{p}-color)}` | MISSING | Parse error. `~"var(--@{p}-color)"` works; declaring `--@{p}-color` works. |
+| Dashed name built in a value: `--@{p}-color` | P56 (`DESIGN-DECISIONS.md:423`) and G36 (`DESIGN-DECISIONS.md:429`): value names take `@{…}`; P2 (`DESIGN-DECISIONS.md:369`) | `transition-property: --@{p}-color`, `--x-@{p}`, `foo(--@{p})` | WORKS | Fixed 2026-12-24. Pinned in `packages/jess/test/less/css-function-arguments.test.ts`. |
+| `var(--@{prefix}-color)` | P56 (`DESIGN-DECISIONS.md:423`); P45 (`DESIGN-DECISIONS.md:412`) "let's really staple that principle down" (well-formed shapes parse) | `.a{color:var(--@{p}-color)}` | WORKS | Fixed 2026-12-24. Pinned in `packages/jess/test/less/css-function-arguments.test.ts`. |
 | `@{…}` in names, selectors, properties, urls, preludes; `@@name` | P21 (`DESIGN-DECISIONS.md:386`); P56 (`DESIGN-DECISIONS.md:423`); N14 (`DESIGN-DECISIONS.md:359`) | each | WORKS |  |
 | Selector list in an escaped string, flattened output | X7 (`DESIGN-DECISIONS.md:157`) (known gap: "held as its composed text"); `features/variables.md:78` | `@s: ~".a, .b"; @{s}{.c{x:1}}` with `collapseNesting: "native"` | WRONG | `.a, .b .c`: `.a` is styled instead of `.a .c`. `selector(.a, .b)` is right, nested output is right. |
 | `selector()` capture | P49 (`DESIGN-DECISIONS.md:416`) "Yes let's do it" | use as selector, `length()`, `each()`, extend, lists | WORKS |  |
@@ -137,7 +137,7 @@ Built packages: Jess 2.0.0-alpha.38, Less 5.0.0-beta.1. Ledger = `docs/architect
 | Inline `if()` branches, `each()`, `range()`, guards | J2 (`DESIGN-DECISIONS.md:78`); J3 (`DESIGN-DECISIONS.md:79`); J4 (`DESIGN-DECISIONS.md:80`) | each | WORKS |  |
 | `@d()` followed by a line with no semicolon | P52 (`DESIGN-DECISIONS.md:419`) (open) | `.x{@d() e:f}` | QUESTION | Written out as `@d () e:f;` with no message. |
 
-Counts: WORKS 64, PARTIAL 23, QUESTION 17, WRONG 8, MISSING 7, REMOVED 6
+Counts: WORKS 66, PARTIAL 23, QUESTION 17, WRONG 7, MISSING 6, REMOVED 6
 
 ## Skipped ledger rows
 
