@@ -157,6 +157,12 @@ describe('Less @compose stylesheet modules', () => {
     ].join('\n'));
   });
 
+  it('`with` takes a variable that holds a map', async () => {
+    const { css, errors } = await render('@compose "./theme.less" as t with { @spacing: @mine; }\n@mine: { compact: 1px; normal: 2px; }\n.b { a: @t.spacing.compact; b: @t.spacing[normal]; }');
+    expect(errors).toEqual([]);
+    expect(css).toContain('.b {\n  a: 1px;\n  b: 2px;\n}');
+  });
+
   it('evaluates a configuration value in the importer scope', async () => {
     const { css } = await render('@brand: green;\n@compose "./theme.less" with { @primary: @brand; }\n.a { c: @theme.primary; }');
     expect(css).toBe('.theme-base {\n  color: green;\n  border-color: #004d00;\n}\n.a {\n  c: green;\n}\n');
@@ -221,6 +227,54 @@ describe('Less @compose stylesheet modules', () => {
     const { css, errors } = await render('@compose "./elevate.less" as *;\n.a { .lift(3px); }', [elevate]);
     expect(errors).toEqual([]);
     expect(css).toBe('.a {\n  box-shadow: 0 3px 0 black;\n}\n');
+  });
+
+  const LIBRARY: SourceFile = ['lib.less', [
+    '@use "#less";',
+    '@base: #c00; @gap: 2px;',
+    '.btn { color: @base; &:hover { left: @gap; } }',
+    '#mx(@x) { mx: @x; w: @gap; }',
+    '#lib { @in: 7px; .in() { in: @in; c: @less.darken(@base, 10%); } .deep { .er() { er: @in; } } }',
+    '.dark() { d: @less.darken(@base, 10%); }',
+    '@tag: 1; .tag { tagged: yes; }'
+  ].join('\n')];
+
+  /** The body of the entry's own `.z`, on one line. */
+  const zBody = async (source: string, files: readonly SourceFile[] = [LIBRARY]): Promise<string> => {
+    const { css, errors } = await render(source, files);
+    return errors[0] ?? css.slice(css.indexOf('.z {')).replace(/\s+/g, ' ').trim();
+  };
+
+  it.each([
+    ['a class rule', '@t.btn();', '.btn();', 'color: #c00; &:hover { left: 2px; }'],
+    ['an id mixin', '@t.mx(4px);', '#mx(4px);', 'mx: 4px; w: 2px;'],
+    ['a mixin in an id rule', '@t.lib.in();', '#lib.in();', 'in: 7px; c: #990000;'],
+    ['a deeper mixin', '@t.lib.deep.er();', '#lib.deep.er();', 'er: 7px;'],
+    ['a mixin that uses the module\'s own imports', '@t.dark();', '.dark();', 'd: #990000;'],
+    ['a class rule beside a variable of its name', '@t.tag();', '.tag();', 'tagged: yes;']
+  ])('calls %s through a namespace and `as *`', async (_name, namespaced, bare, body) => {
+    await expect(zBody(`@compose "./lib.less" as t;\n.z { ${namespaced} }`)).resolves.toBe(`.z { ${body} }`);
+    await expect(zBody(`@compose "./lib.less" as *;\n@base: blue; @gap: 90px;\n.z { ${bare} }`)).resolves.toBe(`.z { ${body} }`);
+  });
+
+  it('`as *` exposes the sheets a module imports, in an imported file too', async () => {
+    const files: SourceFile[] = [
+      ['index.less', '@import "./parts";'],
+      ['parts.less', '@gap: 5px; .card { pad: @gap; } #ns { .m() { m: @gap; } }'],
+      ['page.less', '@compose "./index.less" as *;\n.z { .card(); #ns.m(); a: @gap; }']
+    ];
+    const body = '.z { pad: 5px; m: 5px; a: 5px; }';
+    await expect(zBody(files[2]![1], files)).resolves.toBe(body);
+    await expect(zBody('@import "./page";', files)).resolves.toBe(body);
+    await expect(zBody('@compose "./index.less" as * with { @gap: 9px; }\n.z { .card(); a: @gap; }', files)).resolves.toBe('.z { pad: 9px; a: 9px; }');
+  });
+
+  it('keeps what a module composed itself out of its namespace and `as *`', async () => {
+    const files: SourceFile[] = [LIBRARY, ['outer.less', '@compose "./lib.less" as *;\n.mine { m: @gap; }']];
+    await expect(zBody('@compose "./outer.less" as o;\n.z { @o.mine(); }', files)).resolves.toBe('.z { m: 2px; }');
+    await expect(zBody('@compose "./outer.less" as o;\n.z { @o.btn(); }', files)).resolves.toBe('"btn" is undefined in "@o".');
+    await expect(zBody('@compose "./outer.less" as o;\n.z { @o.dark(); }', files)).resolves.toBe('"dark" is undefined in "@o".');
+    await expect(zBody('@compose "./outer.less" as *;\n.z { .btn(); }', files)).resolves.toBe('".btn()" is undefined in this scope.');
   });
 
   it('reports a failed member mixin call at its call site', async () => {
@@ -375,6 +429,30 @@ describe('Less @compose stylesheet modules', () => {
     const { css, errors } = await render('@import "./partial.less";\n.a { each(@tokens, { k-@{key}: @value; }); }', files);
     expect(errors).toEqual([]);
     expect(css).toBe('.a {\n  k-a: 5;\n  k-b: 3;\n}\n');
+  });
+
+  it.each<[name: string, entry: string, files: SourceFile[], expected: string]>([
+    ['a member call reads its arguments where it is written', '@size: 20px;\n@compose "./m.less" as t;\n.z { @w: 3px; @t.box(@size); @t.box(@w); @t.box(@t.size); }', [['m.less', '@size: 1px;\n.box(@s) { width+: @s; }']], '.z { width: 20px, 3px, 1px; }'],
+    ['a member call leaks to its caller what a bare one does', '@compose "./m.less" as t;\n.z { @t.leak(); a: @leaked; }', [['m.less', '.leak() { @leaked: 9px; }']], '.z { a: 9px; }'],
+    ['a member call runs only the module\'s own rule', '@compose "./m.less" as t;\n.z { @t.n(); }', [['m.less', '@compose "./n.less" as *;\n.n() { own: 1; }'], ['n.less', '.n() { n: 3px; }']], '.z { own: 1; }'],
+    ['`as *` does not pass on a namespace of the module', '@theme: { primary: green; };\n@compose "./m.less" as *;\n.z { a: @theme.primary; }', [['m.less', '@compose "./dep.less" as theme;\n.b() { b: @theme.primary; }'], ['dep.less', '@primary: blue;']], '.z { a: green; }'],
+    ['a name reaches a variable of a sheet the module imports', '@compose "./index.less" as t;\n.z { a: @t.gap; }', [['index.less', '@import "./sizes.less";'], ['sizes.less', '@gap: 1px;']], '.z { a: 1px; }'],
+    ['a module loops over a map it is configured with', '@mine: { sm: 4px; lg: 8px; };\n@compose "./m.less" with { @sizes: @mine; }', [['m.less', '@use "#less";\n@sizes: { md: 6px; };\n@less.each(@sizes, { .p-@{key} { padding: @value; } });']], '.p-sm { padding: 4px; } .p-lg { padding: 8px; }'],
+    ['a list it is configured with keeps its items', '@mine: 1px, 2px;\n@compose "./m.less" with { @l: @mine; }', [['m.less', '@use "#less";\n@l: 0;\n.a { n: @less.length(@l); x: @less.extract(@l, 2); }']], '.a { n: 2; x: 2px; }'],
+    ['an importer loops over a map from `as *`', '@use "#less";\n@compose "./m.less" as *;\n@less.each(@sizes, { .p-@{key} { padding: @value; } });', [['m.less', '@sizes: { md: 6px; };']], '.p-md { padding: 6px; }'],
+    ['a map of the same name configures an `as *` module', '@sizes: { a: 5px; };\n@compose "./m.less" as * with { @sizes: @sizes; }', [['m.less', '@sizes: { a: 1px; };\n.q { w: @sizes[a]; }']], '.q { w: 5px; }'],
+    ['a member mixin sees nothing of its caller', '@dark: true;\n@compose "./m.less" as t;\n@compose "./m.less" as *;\n.a { @t.r(); }\n.b { .r(); }', [['m.less', '.r() when (isdefined(@dark)) { d: 1; }\n.r() when (default()) { l: 1; }']], '.a { l: 1; } .b { l: 1; }'],
+    ['a member mixin sees its own caller in the module', '@compose "./m.less" as t;\n.a { @t.outer(); }', [['m.less', '.inner() { v: @p; }\n.outer() { @p: 1; .inner(); }']], '.a { v: 1; }'],
+    ['a map is a mixin argument through a name and `as *`', '@compose "./m.less" as t;\n@compose "./m.less" as *;\n.m(@x) { w: @x[md]; }\n.a { .m(@t.sizes); }\n.b { .m(@sizes); }', [['m.less', '@sizes: { md: 6px; };']], '.a { w: 6px; } .b { w: 6px; }']
+  ])('%s', async (_name, entry, files, expected) => {
+    const { css, errors } = await render(entry, files);
+    expect(errors).toEqual([]);
+    expect(css.replace(/\s+/g, ' ').trim()).toBe(expected);
+  });
+
+  it('says a class rule of a module is no value', async () => {
+    expect((await render('@compose "./m.less" as t;\n.z { a: @t.btn(); }', [['m.less', '.btn { a: 1; }']])).errors[0])
+      .toContain('"btn" cannot be called as a value');
   });
 
   it('reports an unknown member', async () => {
