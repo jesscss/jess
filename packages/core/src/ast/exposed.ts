@@ -8,7 +8,7 @@ import { writeCall } from './evaluator.js';
 import { defaultText, withWarningsMuted, type ExposedDeclarations } from './exposed-declare.js';
 import { derivedName, exactValue, pageOf, takenOf, type ExportRecipe, type Notes } from './exposed-page.js';
 import type { Deciding } from './exposed-test.js';
-import { noteRatio, ratioOfHeld, recordUnits } from './exposed-units.js';
+import { noteForm, recordUnits } from './exposed-units.js';
 import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
@@ -352,15 +352,8 @@ function readCss(e: ExposedLane<unknown>, { how, parts: [own] }: Made): ValueGro
   }
   const { name } = how;
   const held = css(e, own);
-  const ratio = ratioOfHeld(lone(held));
-  if (ratio === undefined || runtime.asWritten.has(name)) {
-    if (ratio === undefined) {
-      runtime.written.add(name);
-    }
-    return variable(e, `--${name}`, held, own);
-  }
-  noteRatio(runtime, name);
-  return mathOnDeferred('*', variable(e, `--${name}`, ratio, ONE), makeDimension(100, '%'));
+  const ratio = noteForm(runtime, name, lone(own), lone(held));
+  return ratio === undefined ? variable(e, `--${name}`, held, own) : mathOnDeferred('*', variable(e, `--${name}`, ratio, ONE), makeDimension(100, '%'));
 }
 
 /** A step CSS expresses: the step again over its written parts. Undefined where CSS has no such value. */
@@ -551,7 +544,9 @@ function record(e: ExposedLane<unknown>, v: EvalValue): void {
   if (made?.css !== undefined && (isFn(how) || isMath(how))) {
     const [left, right] = isFn(how) ? [] : parts.map(part => typeof part === 'string' ? undefined : knownUnit(lone(css(e, part))));
     const mixes = left !== right && left !== undefined && right !== undefined && (how === '+' || how === '-' || how === '%');
-    recordUnits(e, parts.flatMap(part => readsWritten(x, part)), made, isFn(how) || mixes);
+    if (isFn(how) || mixes) {
+      recordUnits(e, parts.flatMap(part => readsWritten(x, part)), made);
+    }
   }
 }
 
@@ -584,6 +579,10 @@ function recordNotes(e: ExposedLane<unknown>, notes: Notes): void {
   runtime.indirect ||= notes.indirect;
   runtime.literalNames ||= notes.literalNames;
 }
+
+/** What the custom property of `name` holds, whose last value is `value`. */
+export const recordForm = (e: ExposedLane<unknown>, name: string, value: ValueGroup): void =>
+  void noteForm(e.s.exports.runtime!, name, lone(value), lone(css(e, value)));
 
 /** An exposed variable's own value, for a page that reads it: its CSS, or how it is computed from other exposed variables. */
 export function recordValue(e: ExposedLane<unknown>, name: string, value: ValueGroup, last = false): void {

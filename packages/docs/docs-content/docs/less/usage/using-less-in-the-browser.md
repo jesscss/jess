@@ -165,21 +165,28 @@ set({ brand: '#08f' });              // both follow
 ```
 
 - A stylesheet that loads later, with a lazy route, catches up with what `set()`
-  has already changed.
+  has already changed. A value it cannot use is reported in the console, and the
+  rest catches up.
 - If one stylesheet cannot use a value, `set()` throws and nothing changes. A
   stylesheet with no calculated value has no script to ask: only its own `set()`
   checks the unit its math needs.
-- This adds about 0.5 KB, and only when two stylesheets of the build expose the
+- This adds about 0.6 KB, and only when two stylesheets of the build expose the
   same variable and one of them has a calculated value.
-- Stylesheets built separately do not know of each other.
+- Two bundles built separately, such as a prebuilt component library and your
+  app's own stylesheets, do not update each other's calculated values. Build them
+  together, or call `set()` from both.
+- If a stylesheet declares the variable again with another kind of value (`50%` in
+  the theme, `10px` in the stylesheet), it no longer agrees with the others on what
+  `set()` gives. Use the same kind of value everywhere.
 
 ## `vars(values)`
 
 `vars()` returns the custom properties for the values you pass and touches
 nothing. It does not read the page: a variable you leave out has the value it has
 in the stylesheet, so pass every variable that differs from it. It includes the
-calculated values of every loaded stylesheet that exposes the same variable. Use
-it where a framework owns the element, or on a server:
+calculated values of every loaded stylesheet that exposes the same variable; on a
+server, those are the stylesheets loaded there. Use it where a framework owns the
+element, or on a server:
 
 ```jsx
 import { vars } from './theme.less';

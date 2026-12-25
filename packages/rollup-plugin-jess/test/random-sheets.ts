@@ -11,6 +11,12 @@ export interface Sheet {
   readonly values: Values;
   readonly body: string;
 
+  /** The body's declarations among the stylesheets of one page, one to three of them. */
+  readonly bodies: readonly string[];
+
+  /** By variable declared with a unit, what a bare `0` given for it is. */
+  readonly zeros: Values;
+
   /** What is given in turn, each on the root or on an element in it. */
   readonly steps: ReadonlyArray<{ readonly given: Values; readonly child: boolean }>;
 }
@@ -210,10 +216,12 @@ export function sheet(seed: number, own = false): Sheet {
   }
 
   const steps = Array.from({ length: 2 + below(3) }, (_each, i) => {
-    const given = Object.fromEntries(variables.filter(() => random() < 0.45).map(({ name, kind }) => [name, literal(kind)]));
+    const given = Object.fromEntries(variables.filter(() => random() < 0.45).map(({ name, kind }) => [name, (kind === 'length' || kind === 'percent') && random() < 0.1 ? '0' : literal(kind)]));
     return { given: Object.keys(given).length === 0 ? { v0: literal(variables[0]!.kind) } : given, child: i > 0 && random() < 0.4 };
   });
 
   /* A root's `set()` cannot reach a value set on an element in it, so each element is given its own last. */
-  return { values, body: `${[...locals, ...mixins].join('\n')}\n.a {\n  ${lines.join('\n  ')}\n}`, steps: [...steps.filter(each => !each.child), ...steps.filter(each => each.child)] };
+  const bodyOf = (some: readonly string[]): string => `${[...locals, ...mixins].join('\n')}\n.a {\n  ${some.join('\n  ')}\n}`;
+  const among = 1 + seed % 3;
+  return { values, body: bodyOf(lines), bodies: Array.from({ length: among }, (_each, i) => bodyOf(lines.filter((_line, at) => at % among === i))), zeros: Object.fromEntries(variables.flatMap(({ name, kind }) => kind === 'length' ? [[name, '0px']] : kind === 'percent' ? [[name, '0%']] : [])), steps: [...steps.filter(each => !each.child), ...steps.filter(each => each.child)] };
 }

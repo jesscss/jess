@@ -197,7 +197,7 @@ compile of the same values.
   value it sees. A Less `@brand` read and a converted `$^brand` read see the
   last declaration, so their fallback is its value. `set()` / `vars()` set the
   variable's value, which every read follows, and the runtime's default for it
-  is its final value (`exportFinalDefaults`). Without `set()`, the CSS is what
+  is its final value (`exportFinals`). Without `set()`, the CSS is what
   the stylesheet compiles to without the expose, apart from the stand-ins
   above (the `var()`, and the `calc()` around one in math or for a
   percentage's ratio, which holds the ratio each read sees). The model is an
@@ -387,7 +387,7 @@ compile of the same values.
   written as a function, `rgb(200, 0, 0)`, as the hex it prints as, since the runtime
   reads no function, so its channels are whole bytes there), `units`
   (the unit of each export a CSS form reads, `''` for a number; slice 3, *Units*),
-  `zeros` (the unit of each export math reads that takes any; the same), `sheet` (the
+  `zeros` (the unit of each export declared with one; the same), `sheet` (the
   stylesheet's key) and `derived` (each generated property's recipe). JSON, so it crosses the sandbox
   route.
 - **Cost.** A document with no exposed variable pays one check where a value is made
@@ -433,16 +433,20 @@ compile of the same values.
   writes it, so `vars()` and `set()` of any stylesheet compute the generated
   properties of every stylesheet on the page that exposes a variable given
   (`everySheet` in `@jesscss/patch-css`). A module with a generated property adds
-  itself, by the stylesheet's key, so a hot reload replaces it (`share`). One loaded
+  itself, by the stylesheet's key, so a hot reload replaces it (`share`). What the
+  variable's own property holds is the same from each, as its declaration decides it
+  (*Units*, *Percentages*), never what a stylesheet does with it; one that declares it
+  again with another kind of value (an importer's override) has its own. One loaded
   after a `set()` computes from what each element with an inline custom property
-  holds; an element in a shadow tree or in no document yet is reached by the next
+  holds, all but a value it refuses, which it reports; an element in a shadow tree or in no document yet is reached by the next
   `set()` on it. All is computed before any is written, so a value one refuses changes
   nothing. What is kept is each stylesheet's functions, never a value, so requests a
   server answers share nothing. A module that computes nothing is not asked, so its
   units are checked only by its own `set()`. A module asks
   `import.meta.jessAlone`, which the plugin answers in a bundle (`resolveImportMeta`):
   true where no other stylesheet of the build exposes one of its variables, and a
-  minifier drops the rest, about 0.5 KB.
+  minifier drops the rest, about 0.6 KB. Bundles built apart (a prebuilt library beside
+  the app) each hold their own stylesheets and recompute no other's.
 - **Nothing.** A generated property computed to nothing (an `if()` with no `else`, a
   function that returns `""`, `null` or `undefined`) is set to a space (`createVars`):
   an empty string would remove the property, and its fallback, the compiled value,
@@ -464,8 +468,10 @@ compile of the same values.
   different units??"*, then *"ok then do it"*.
 - **Units.** The compile records the unit where it writes a read (`exposed-units.ts`
   `recordUnits`): the read's own value has it, and one of no known unit takes the
-  form's. A bare `0` is given that unit (`unitZero`): `calc(0 + 10px)` is no length. An
-  export a CSS form reads takes, from JavaScript, only its default's
+  form's. A bare `0` given for an export whose declared value has a unit takes that
+  unit, whatever reads it (`noteForm`, `unitZero`): `calc(0 + 10px)` is no length. What
+  is computed from a value given is computed from what its property holds
+  (`givenAsHeld`), as it is after the next `set()`. An export a CSS form reads takes, from JavaScript, only its default's
   unit (a number for a number): the form divides by that unit, so another one
   means something else there. `vars()` throws a `TypeError` naming the unit it
   expects (`@a: 5px` read by `@less.unit(@a, em)` refuses `2em`; `@a: .5` read by
@@ -513,8 +519,8 @@ compile of the same values.
   output means the same whether Jess or the browser computes it, and the known
   value keeps `calc(50% / 1%)`, so `calc(@a / 1%)` is
   `calc(var(--a, 0.5) * 100% / 1%)` (both `auto` on `z-index`, Chrome 156). Whether an export is a ratio is
-  decided by its compile-time value alone, never by what reads it (`ratioOfHeld`,
-  `packages/core/src/ast/exposed-units.ts`): every exposed export whose value is a
+  decided by its compile-time value alone, never by what reads it (`noteForm`,
+  `packages/core/src/ast/exposed-units.ts`; `exportFinals` evaluates one nothing read): every exposed export whose value is a
   percentage is one, read by a form, as written, only by a recipe or not at all,
   and `ratios` in the runtime data lists it. An export that is another one's read
   is the same type: `@b: @a` of a `%` `@a` is a ratio too, its fallback that one's
@@ -598,7 +604,7 @@ compile of the same values.
   `exposedVars(spec, values, hold)` and `writeVars` in `@jesscss/patch-css`, which map
   keys, check units and write, and nothing else; a page that imports only
   `vars` drops the writer. `hold` is the least check the exports need: none when
-  no CSS form reads one, `checkUnit` when one does, `holdRatio` when one is a `%`. Otherwise `vars` comes from
+  no CSS form reads one, `unitZero` when one has a unit, `checkUnit` when a form reads one, `holdRatio` when one is a `%`. Otherwise `vars` comes from
   `createVars(spec)` and `set` writes what it
   returns, again as two exports, so a page that imports only `vars` drops the
   writer here too. `createVars` builds on the same `exposedVars` and imports each recipe function by name from its

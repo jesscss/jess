@@ -26,35 +26,42 @@ export function ratioOfHeld(held: ValueGroup | undefined): Value | undefined {
   return isDimension(held) ? (held.unit === '%' ? makeDimension(ratioOf(held.number, 100)) : undefined) : cancelPercent(held, 100);
 }
 
-/** `name` holds its ratio, and the runtime takes only a percentage for it. */
-export function noteRatio(runtime: ExportRuntime, name: string): void {
-  if (runtime.asWritten.has(name)) {
-    return;
+/**
+ * What the custom property of `name` holds, from `value`, which it is declared
+ * as, and the CSS that is `held` as: a percentage's ratio, which is returned, or
+ * the value as written, a bare `0` given for it in the unit it has. No read
+ * decides it, as another stylesheet of the page may read the variable otherwise.
+ */
+export function noteForm({ asWritten, ratios, units, zeros, written }: ExportRuntime, name: string, value: ValueGroup, held: ValueGroup): Value | undefined {
+  const ratio = ratioOfHeld(held);
+  if (ratio === undefined) {
+    written.add(name);
+  } else if (!asWritten.has(name)) {
+    ratios.add(name);
+    units.set(name, '%');
+    return ratio;
   }
-  runtime.ratios.add(name);
-  runtime.units.set(name, '%');
+  if (isDimension(value)) {
+    zeros.set(name, value.unit);
+  }
+  return undefined;
 }
 
 /**
  * The unit CSS reads each exposed variable of a step in, from `reads`, which
  * the step was made from (docs/architecture/core/spec/R8-browser-runtime.md,
- * *Units*). `exact`, a function's form or math that gave a number a unit, is
- * right only in the unit the compile saw, as CSS converts `2em` over `/ 1px`,
- * where Less reads it as 2: the runtime takes no other. Other math takes any
- * unit, but no bare `0`, which CSS adds to no length: the runtime gives it the
- * unit. A variable whose value has no known unit (`@a: var(--y)`) is read in
- * the unit its slot in the form is ({@link slotOf}), two being `eval/expose-unit-conflict`.
+ * *Units*). A function's form, and math that gave a number a unit, is right
+ * only in the unit the compile saw, as CSS converts `2em` over `/ 1px`, where
+ * Less reads it as 2: the runtime takes no other. A variable whose value has no
+ * known unit (`@a: var(--y)`) is read in the unit its slot in the form is
+ * ({@link slotOf}), two being `eval/expose-unit-conflict`.
  */
-export function recordUnits(e: ExposedLane<unknown>, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, { node, called, css }: Pick<Made, 'node' | 'called' | 'css'>, exact: boolean): void {
-  const { ratios, units, zeros, slots } = e.s.exports.runtime!;
+export function recordUnits(e: ExposedLane<unknown>, reads: ReadonlyArray<{ name: string; value: ValueGroup }>, { node, called, css }: Pick<Made, 'node' | 'called' | 'css'>): void {
+  const { ratios, units, slots } = e.s.exports.runtime!;
   for (const { name, value } of reads) {
     const known = isDimension(value) ? value.unit : undefined;
-    const unit = known ?? (exact && css !== undefined ? slotOf(css, `--${name}`) : undefined);
+    const unit = known ?? (css === undefined ? undefined : slotOf(css, `--${name}`));
     if (unit === undefined || ratios.has(name)) {
-      continue;
-    }
-    if (!exact) {
-      zeros.set(name, unit);
       continue;
     }
     const had = units.get(name);

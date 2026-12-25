@@ -1,4 +1,4 @@
-import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
+import { isThenable, mapMaybe, serialForEach, tryStep, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Context } from '../context.js';
 import { ERR, WARN } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
@@ -7,9 +7,8 @@ import { isColorCall } from './color-call.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import { hashKey } from '../hash-key.js';
 import { exclude, release, type Exclusion } from './exclusion.js';
-import { OUTSIDE_VALUE, PARTS, recordValue, rejectRead, structural, type ExposedLane, type ExposedState } from './exposed.js';
+import { OUTSIDE_VALUE, PARTS, recordForm, recordValue, rejectRead, structural, type ExposedLane, type ExposedState } from './exposed.js';
 import type { ExportColor, ExportRecipe } from './exposed-page.js';
-import { noteRatio } from './exposed-units.js';
 import { isValueBlock, type CallValue, type Statement, type VariableDeclaration, type VariableExpose } from './nodes.js';
 import { scopedWrite } from './path-heads.js';
 import type { BindingCell, Frame } from './serialize.js';
@@ -36,10 +35,10 @@ export interface ExportRuntime {
   /** The unit of each export a CSS form reads, `%` for each percentage export: the only one the runtime takes for it (`exposed-units.ts`). */
   readonly units: Map<string, string>;
 
-  /** The unit of each export CSS math reads, which the runtime gives a bare `0` (`exposed-units.ts`). */
+  /** The unit of each export declared with one, which the runtime gives a bare `0` (`exposed-units.ts` `noteForm`). */
   readonly zeros: Map<string, string>;
 
-  /** Each export whose custom property holds its ratio, `50%` as `0.5`: one whose compile-time value is a percentage (`ratioOfHeld`). */
+  /** Each export whose custom property holds its ratio, `50%` as `0.5`: one declared as a percentage (`exposed-units.ts` `noteForm`). */
   readonly ratios: Set<string>;
 
   /**
@@ -49,7 +48,7 @@ export interface ExportRuntime {
    */
   readonly asWritten: ReadonlySet<string>;
 
-  /** Each export a read saw holding a value that is not a percentage. */
+  /** Each export that held a value that is not a percentage. */
   readonly written: Set<string>;
 
   /** How the page computes each exposed variable that a recipe reads and that is built from others, by its name. */
@@ -96,7 +95,7 @@ export interface ExportRuntimeData {
   readonly defaults: Readonly<Record<string, string>>;
   readonly units: Readonly<Record<string, string>>;
 
-  /** The unit the runtime gives a bare `0` for each other export CSS math reads. */
+  /** The unit the runtime gives a bare `0` for each other export declared with one. */
   readonly zeros: Readonly<Record<string, string>>;
   readonly ratios: readonly string[];
   readonly derived: Readonly<Record<string, ExportRecipe>>;
@@ -131,7 +130,6 @@ export const sheetKey = (context: Context | undefined): string => context?.id ??
 
 /** A render's `runtime` result field: none when nothing is exported. */
 export function runtimeData({ exports: x, context }: { readonly exports: ExposedDeclarations<unknown>; readonly context: Context | undefined }): { runtime?: ExportRuntimeData } {
-  settle(x);
   const runtime = x.runtime;
   return runtime === undefined
     ? {}
@@ -174,7 +172,7 @@ export interface ExposedDeclarations<F> {
   /** By name, the assignments of an exposed variable, each in a file of its own, then `null` once a second one in one file has warned. */
   readonly assignedIn: Map<string, VariableDeclaration[] | null>;
 
-  /** By name, an exposed variable's latest assignment: its final value once the render ends ({@link exportFinalDefaults}). */
+  /** By name, an exposed variable's latest assignment: its final value once the render ends ({@link exportFinals}). */
   readonly last: Map<string, ExposedWrite<F>>;
 
   /** By name, how many reads of an exposed variable are evaluating its value ({@link excluding}): a read of it there reads the value it reaches. */
@@ -326,9 +324,6 @@ export function settle<F>(x: ExposedDeclarations<F>): void {
       x.bound.set(name, bound ?? { value: hit.value, frame: hit.frame, site, keyword: node.spelling.keyword });
       x.keys.set(key, keyed ?? { name, site, keyword: node.spelling.keyword });
       runtime.exports.add(name);
-      if (!isValueSlotArray(hit.value) && hit.value.type === 'Dimension' && hit.value.unit === '%') {
-        noteRatio(runtime, name);
-      }
       x.bindings.set(hit.value, { name, value: hit.value, frame: hit.frame });
     }
   }
@@ -431,21 +426,33 @@ const colorsAsHex = (v: ValueGroup): ValueGroup =>
       : v.type === 'Color' && v.bytes.includes('(') && !isColorCall(v.bytes) ? makeColorRgb(v.rgb, v.alpha, HEX) : v;
 
 /**
- * Each exposed variable assigned more than once has its last value as the
- * page's own, the value it holds once the stylesheet is compiled, though a read
- * before a later assignment saw an earlier one (owner 2026-11-19, ledger A22).
- * `evaluate` evaluates a value in its frame.
+ * What each exposed variable holds once the stylesheet is compiled: what its
+ * custom property does ({@link noteForm}), whether a read wrote it or not, and,
+ * assigned more than once, its last value as the page's own, though a read before
+ * a later assignment saw an earlier one (owner 2026-11-19, ledger A22).
+ * `evaluate` evaluates a value in its frame. One that fails, or holds no CSS
+ * value, is no error where nothing reads it (ledger A4).
  */
-export function exportFinalDefaults<F>(e: ExposedLane<F>, evaluate: (value: CallValue, frame: F) => MaybePromise<ValueGroup>): MaybePromise<void> {
-  const x = e.s.exports;
-  const runtime = x.runtime;
-  const finals: Array<MaybePromise<void>> = [];
-  for (const [name, last] of runtime === undefined ? [] : x.last) {
-    if (x.assigned.get(name) === null && (runtime!.defaults.has(name) || runtime!.own.has(name))) {
-      finals.push(mapMaybe(evaluate(last.value, last.frame), value => recordValue(e, name, value, true)));
+export function exportFinals<F>(e: ExposedLane<F>, evaluate: (value: CallValue, frame: F) => MaybePromise<ValueGroup>): MaybePromise<void> {
+  const { exports: x, context } = e.s;
+  settle(x);
+  const { runtime } = x;
+  return serialForEach([...x.bound], ([name, bound]) => {
+    const { value, frame } = x.last.get(name) ?? bound;
+    const again = x.assigned.get(name) === null;
+    if (!again && (runtime!.ratios.has(name) || runtime!.written.has(name))) {
+      return;
     }
-  }
-  return finals.some(isThenable) ? Promise.all(finals).then(() => undefined) : undefined;
+    const final = (): MaybePromise<ValueGroup> => mapMaybe(evaluate(value, frame), (last) => {
+      recordForm(e, name, last);
+      return last;
+    });
+    if (again && (runtime!.defaults.has(name) || runtime!.own.has(name))) {
+      return mapMaybe(final(), last => recordValue(e, name, last, true));
+    }
+    const errors = context?.errors.length;
+    return mapMaybe(tryStep(() => withWarningsMuted(context, final))(), () => void context?.errors.splice(errors!));
+  });
 }
 
 /**

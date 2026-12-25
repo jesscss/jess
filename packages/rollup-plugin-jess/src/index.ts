@@ -180,7 +180,7 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
 
     const { own, derived, several, spec: rest } = pageCode(runtime, colorNames, local);
 
-    /* The least check the exports need: none when no CSS math reads one. */
+    /* The least check the exports need: none when no export has a unit. */
     const byName = new Map(Object.entries(runtime.keys).map(([key, name]) => [name, key]));
     const keyed = (values: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(values).map(([name, value]) => [byName.get(name) ?? name, value]));
     const ratios = runtime.ratios.map(name => byName.get(name) ?? name);
@@ -206,7 +206,7 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
       );
     } else {
       const more = [
-        ...hold === undefined ? [] : [`hold: ${local('@jesscss/patch-css', hold)}`],
+        ...hold === undefined ? [] : [`hold: ${local('@jesscss/patch-css', hold)}`, `asHeld: ${local('@jesscss/fns/runtime', 'givenAsHeld')}`],
 
         /* A value computed from several variables reads the others from the page. */
         ...several ? [`held: ${local('@jesscss/fns/runtime', 'heldOn')}`] : [],
@@ -219,8 +219,7 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
       lines.push(
         ...own,
         `const spec = ${JSON.stringify({ defaults: keyed(runtime.defaults), ...spec }).slice(0, -1)}${more}${rest}, derived: { ${derived.join(', ')} } };`,
-        'const own = createVars(spec);',
-        `export const vars = import.meta.${ALONE} ? own : share(own, ${JSON.stringify(runtime.sheet)}, spec.keys${ratios.length === 0 ? '' : ', spec.stands'});`,
+        `export const vars = import.meta.${ALONE} ? createVars(spec) : share(createVars, spec, ${JSON.stringify(runtime.sheet)});`,
         set
       );
     }

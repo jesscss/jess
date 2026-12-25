@@ -34,6 +34,9 @@ export interface RuntimeSpec extends ExposedSpec {
   /** The check a given value takes: the least the page's variables need, so a page bundles no other. */
   readonly hold?: Hold<ExposedSpec>;
 
+  /** The text of each variable given, where `hold` may change it: {@link givenAsHeld}. */
+  readonly asHeld?: (spec: RuntimeSpec, given: ExportValues, out: Texts) => Texts;
+
   /** Runs each computed value over the variables' own values, where one reads them: {@link valuesBy} the reader the page needs. */
   readonly values?: (texts: Texts, defaults: Texts, given: ExportValues) => (compute: Derived[0], reads: readonly string[]) => string;
 
@@ -79,6 +82,12 @@ export function call(fn: Fn, args: ValueGroup[]): ValueGroup {
 /** The page's, in a browser. */
 declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['style'], 'getPropertyValue'>;
 
+/** What each variable `given` has as its text once its custom property, of `out`, holds it: what is computed from it now is what the next `set()` computes. */
+export const givenAsHeld = (spec: RuntimeSpec, given: ExportValues, out: Texts): Texts =>
+  Object.fromEntries(Object.keys(given).map(key => [key, textOf(spec, key, out[`--${spec.keys[key]!}`]!)]));
+
+const textOf = ({ stands }: RuntimeSpec, key: string, held: string): string => stands?.(key, held) ?? held;
+
 /**
  * The custom properties `given` sets: each variable given, and each computed
  * one that depends on it, from `given`, what `target` holds of the others, and
@@ -86,9 +95,9 @@ declare const getComputedStyle: (element: StyleTarget) => Pick<StyleTarget['styl
  * or Vue `style` object.
  */
 export const createVars = (spec: RuntimeSpec): Vars => (given, target) => {
-  const { defaults, derived, hold, held, values } = spec;
+  const { asHeld, defaults, derived, hold, held, values } = spec;
   const out = exposedVars(spec, given, hold);
-  const texts: Record<string, string> = { ...defaults, ...given };
+  const texts: Record<string, string> = { ...defaults, ...given, ...asHeld?.(spec, given, out) };
   const run = values?.(texts, defaults, given) ?? (compute => compute(texts, undefined!));
   for (const [property, [compute, reads, named = []]] of Object.entries(derived)) {
     if ((target ? [...reads, ...named] : reads).some(key => key in given)) {
@@ -118,7 +127,7 @@ export const valuesBy = (read?: Reader, hex: readonly string[] = []): NonNullabl
     try {
       return compute(texts, value);
     } catch (error) {
-      const from = reads.filter(key => key in given).map(key => `\`${key}\` received \`${given[key]!}\``).join(', ');
+      const from = reads.flatMap(key => key in given ? `\`${key}\` received \`${given[key]!}\`` : []).join(', ');
       const message = error instanceof Error ? error.message : String(error);
       throw new TypeError(`${from}${message[0] === ',' ? '' : ': '}${message}`);
     }
@@ -126,14 +135,14 @@ export const valuesBy = (read?: Reader, hex: readonly string[] = []): NonNullabl
 };
 
 /** What `target` holds of each of `reads` that is not given, set on it or inherited. A detached element has no computed style, so its own is read. */
-export function heldOn({ keys, stands }: RuntimeSpec, reads: readonly string[], given: ExportValues, target: StyleTarget): Texts {
+export function heldOn(spec: RuntimeSpec, reads: readonly string[], given: ExportValues, target: StyleTarget): Texts {
   const texts: Record<string, string> = {};
   for (const key of reads) {
     if (!(key in given)) {
-      const name = `--${keys[key]!}`;
+      const name = `--${spec.keys[key]!}`;
       const text = (getComputedStyle(target).getPropertyValue(name) || target.style.getPropertyValue(name)).trim();
       if (text) {
-        texts[key] = stands?.(key, text) ?? text;
+        texts[key] = textOf(spec, key, text);
       }
     }
   }
@@ -198,46 +207,34 @@ type Listed = (items: readonly ValueGroup[], sep: ',' | '/') => ValueGroup;
  * function but `rgb()` and `hsl()` on a page that takes them ({@link orCall}).
  */
 function parseValue(text: string, read: Literal, list: Listed): ValueGroup {
-  const listed = (part: string, sep: ',' | '/', of: (item: string) => ValueGroup): ValueGroup => {
-    const items = split(part, sep).map(of);
-    return items.length === 1 ? items[0]! : list(items, sep);
-  };
-  return listed(text, ',', (item) => {
-    const words = split(item, ' ').map(word => listed(word, '/', read));
-    return words.length === 1 ? words[0]! : words;
-  });
+  const lone = (items: ValueGroup[], sep?: ',' | '/'): ValueGroup => items.length === 1 ? items[0]! : sep ? list(items, sep) : items;
+  let words: Value[][] = [];
+  let glued = false;
+  const groups = [words];
+  for (const word of text.match(WORDS) ?? []) {
+    if (word === ',') {
+      groups.push(words = []);
+    } else if (word === '/') {
+      glued = true;
+    } else if (glued && words.length > 0) {
+      words.at(-1)!.push(read(word));
+      glued = false;
+    } else {
+      words.push([read(word)]);
+      glued = false;
+    }
+  }
+  return lone(groups.filter(group => group.length > 0).map(group => lone(group.map(items => lone(items, '/')))), ',');
 }
+
+/** A `,`, a `/`, or a word, whose quotes and parentheses, one inside another, hold any text. */
+const WORDS = /(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:[^()]|\([^()]*\))*\)|[^\s,/])+|[,/]/gs;
 
 function readWord<T>(word: string, literal: (word: string) => T): T {
   if (word.includes('(') && word[0] !== '"' && word[0] !== '\'') {
     throw new TypeError(`The runtime computes from CSS literals (#c00, 8px, red); "${word}" is a function.`);
   }
   return literal(word);
-}
-
-/** `text` split at each `separator` outside parentheses and quotes; `' '` splits at any whitespace run that is not beside a `/`. */
-function split(text: string, separator: ',' | ' ' | '/'): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (quote !== '') {
-      quote = c === quote && text[i - 1] !== '\\' ? '' : quote;
-    } else if (c === '"' || c === '\'') {
-      quote = c;
-    } else if (c === '(') {
-      depth++;
-    } else if (c === ')') {
-      depth--;
-    } else if (depth === 0 && (separator === ' ' ? /\s/.test(c) && !/^\s*\//.test(text.slice(i)) && !/\/\s*$/.test(text.slice(0, i)) : c === separator)) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(text.slice(start));
-  return parts.map(part => part.trim()).filter(part => part);
 }
 
 /*

@@ -5,7 +5,7 @@ import type { ExportColor, ExportRecipe, ExportRuntimeData, Fn, ValueGroup } fro
 import { define, makeDimension } from '@jesscss/core/value';
 import * as less from '@jesscss/fns/less/runtime';
 import { holdRatio, writeVars } from '@jesscss/patch-css';
-import { call, color, createVars, emitValue, readNamed, readUnnamed, valuesBy, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
+import { call, color, createVars, emitValue, givenAsHeld, percentHeld, readNamed, readUnnamed, valuesBy, type Derived, type Reader, type ReadValue, type Vars } from '@jesscss/fns/runtime';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -53,6 +53,8 @@ function varsOf({ runtime }: { readonly runtime?: ExportRuntimeData }, read: Rea
     loose: Object.keys(keyed(zeros)),
     ratios: ratios.map(keyOf),
     hold: holdRatio,
+    asHeld: givenAsHeld,
+    stands: percentHeld(ratios.map(keyOf)),
     values: valuesBy(read),
     derived: Object.fromEntries(Object.entries(derived).map(([name, recipe]): [string, Derived] => [name, [(_texts, value) => emitValue(compute(recipe, value)), reads(recipe)]]))
   });

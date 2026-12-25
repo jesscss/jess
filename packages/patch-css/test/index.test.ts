@@ -103,11 +103,11 @@ describe('two stylesheets of one variable', () => {
     }
     return given.brand === undefined ? {} : { '--brand': given.brand, [property]: `of ${given.brand}` };
   };
-  const keys = { brand: 'brand' };
+  const spec = { keys: { brand: 'brand' }, derived: {} };
 
   it('computes each one\'s values, whichever is given one, and what one refuses changes nothing', () => {
-    const one = share(sheet('--one'), 'one', keys);
-    const two = share(sheet('--two', 'red'), 'two', keys);
+    const one = share(() => sheet('--one'), spec, 'one');
+    const two = share(() => sheet('--two', 'red'), spec, 'two');
     const all = { '--brand': '#fff', '--one': 'of #fff', '--two': 'of #fff' };
     expect(one({ brand: '#fff' })).toEqual(all);
     expect(two({ brand: '#fff' })).toEqual(all);
@@ -117,16 +117,15 @@ describe('two stylesheets of one variable', () => {
     expect(el.writes).toEqual([]);
 
     /* A hot reload runs the stylesheet again. */
-    share(sheet('--two-again'), 'two', keys);
+    share(() => sheet('--two-again'), spec, 'two');
     expect(one({ brand: '#fff' })).toEqual({ '--brand': '#fff', '--one': 'of #fff', '--two-again': 'of #fff' });
   });
 
-  it('keeps the unit one stylesheet gives a zero, whichever is given it', () => {
-    const px: Vars = given => ({ '--gap': unitZero({ units: { gap: 'px' } }, 'gap', given.gap!) });
-    const raw: Vars = given => ({ '--gap': given.gap! });
-    const one = share(px, 'px', { gap: 'gap' });
-    const two = share(raw, 'raw', { gap: 'gap' });
-    expect(one({ gap: '0' })).toEqual({ '--gap': '0px' });
-    expect(two({ gap: '0' })).toEqual({ '--gap': '0px' });
+  it('holds the variable as the stylesheet given it does, where another declares it otherwise', () => {
+    const px: Vars = given => ({ '--brand': unitZero({ units: { brand: 'px' } }, 'brand', given.brand!) });
+    const raw: Vars = given => ({ '--brand': given.brand! });
+    const [one, two] = [share(() => px, spec, 'one'), share(() => raw, spec, 'two')];
+    expect(one({ brand: '0' })).toEqual({ '--brand': '0px' });
+    expect(two({ brand: '0' })).toEqual({ '--brand': '0' });
   });
 });

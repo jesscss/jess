@@ -388,7 +388,7 @@ describe('Less @expose variables (A4)', () => {
       keys: { brand: 'brand', gap: 'gap' },
       defaults: { brand: '#c00' },
       units: {},
-      zeros: {},
+      zeros: { gap: 'px' },
       ratios: [],
       sheet: expect.stringMatching(/^\w{5}$/),
       derived: {

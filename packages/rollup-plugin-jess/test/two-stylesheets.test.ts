@@ -93,6 +93,41 @@ describe('two stylesheets of one theme on a page', () => {
     end();
   });
 
+  /* What a stylesheet does with a variable does not say what its custom property holds: its declaration does. */
+  it.each<readonly [string, Values, Values, Values, Values]>([
+    ['a computed value the same as the one given', { gap: '10px' }, { gap: '20px' }, { a: '.a { v: @gap; }', b: '.b { v: @less.extract(@gap 2px, 1); }' }, { a: 'v: 20px', b: 'v: 20px' }],
+    ['a percentage that is another variable', { col: '@w', w: '50%' }, { col: '60%' }, { a: '.a { v: @col; }', b: '.b { v: @w; }' }, { a: 'v: calc(0.6 * 100%)', b: 'v: calc(0.5 * 100%)' }],
+    ['a computed percentage', { w: '(100% / 2)' }, { w: '70%' }, { a: '.a { v: @w; }', b: '.b { v: @less.extract(@w 2px, 1); }' }, { a: 'v: calc(0.7 * 100%)', b: 'v: 70%' }],
+    ['a sum of percentages', { w: '(40% + 10%)' }, { w: '70%' }, { a: '.a { v: @w; }', b: '.b { v: 1; }' }, { a: 'v: calc(0.7 * 100%)', b: 'v: 1' }],
+    ['a percentage a function makes', { w: '@less.percentage(0.5)' }, { w: '70%' }, { a: '.a { v: @w; }', b: '.b { v: @less.if((@w > 60%), wide, thin); }' }, { a: 'v: calc(0.7 * 100%)', b: 'v: wide' }],
+    ['a bare zero one computes with', { gap: '4px' }, { gap: '0' }, { a: '.a { v: (@gap + 1px); }', b: '.b { v: @gap; }' }, { a: 'v: calc(0px + 1px)', b: 'v: 0px' }]
+  ])('agree on %s', async (_name, declared, given, bodies, written) => {
+    const { css, load, end } = await build(bodies, declared);
+    const loaded = await Promise.all(Object.keys(bodies).map(load));
+    for (const one of loaded) {
+      const { root } = pageElements();
+      one.set(given);
+      expect(one.vars(given)).toEqual(loaded[0]!.vars(given));
+      for (const [name, declaration] of Object.entries(written)) {
+        expect(resolved(css[name]!, computed(root)), name).toContain(declaration);
+      }
+    }
+    end();
+  });
+
+  it('are in step when one loaded late refuses a value, but for what is made from that', async () => {
+    const { css, load, end } = await build({ c: '.c { v: @brand; w: (@gap * 2); }', d: '.d { v: @less.lightness(@brand); w: @less.if((@gap > 5px), wide, thin); }' }, values);
+    const { root } = pageElements();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = await load('c');
+    c.set({ brand: 'nocolour', gap: '9px' });
+    await load('d');
+    expect(resolved(css.d!, computed(root))).toBe('.d {\n  v: 40%;\n  w: wide;\n}\n');
+    expect(errors.mock.calls.map(String)).toEqual([expect.stringContaining('`brand` received `nocolour`')]);
+    errors.mockRestore();
+    end();
+  });
+
   it('hold nothing of a page, so a server gives each request its own', async () => {
     const { load, end } = await build({ c: sheets.c, d: sheets.d }, values);
     const [c, d] = [await load('c'), await load('d')];
@@ -108,8 +143,8 @@ describe('two stylesheets of one theme on a page', () => {
     const none = await build({ plain: sheets.plain, other: '.o { v: @brand; }' }, values);
 
     /* A minifier drops the branch not taken (the byte ceilings in vite-plugin-jess's tests). */
-    expect(alone.code).toMatch(/const vars = true \? own : /);
-    expect(both.code.match(/const vars(?:\$\d)? = false \? own/g)).toHaveLength(2);
+    expect(alone.code).toMatch(/const vars = true \? createVars\(spec\) : /);
+    expect(both.code.match(/const vars(?:\$\d)? = false \? createVars/g)).toHaveLength(2);
     expect(none.code).not.toContain('querySelectorAll');
     [alone, both, none].forEach(({ end }) => {
       end();

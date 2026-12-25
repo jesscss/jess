@@ -217,7 +217,7 @@ import { namedColor } from './color-names.js';
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
-import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinalDefaults, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
+import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { cssImportKey, sameModuleConfig } from './import-identity.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
@@ -14631,8 +14631,8 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
     const emitBody = (): SerializeReturn => {
       emitLeadingDocumentBlockComments(e);
 
-      /* [A22] An exposed variable assigned more than once has its last value as the runtime's default. */
-      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinalDefaults(e, (value, frame) => withExcluded(e, value, frame, 0, () => isMixinCallValue(value) ? NULL : evalTypedSlot(value, frame, followedLane(e))))), finish);
+      /* [A22] What each exposed variable holds in the end is what the runtime starts from. */
+      return mapMaybe(mapMaybe(emitDocumentStatements(root.rules, rootFrame, e, importDocument), () => exportFinals(e, (value, frame) => withExcluded(e, value, frame, 0, () => isMixinCallValue(value) ? NULL : evalTypedSlot(value, frame, followedLane(e))))), finish);
     };
     return emitBody();
   };

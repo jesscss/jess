@@ -236,7 +236,7 @@ It is also an error to pass it to a mixin that does one of these with it.
 **Values**
 - In `+` and `-`, a number without a unit takes the unit of the other side, as it does in all Less math: `(@gap + 1)` is `calc(var(--gap, 10px) + 1px)`.
 - The structure is fixed when you compile. `set()` changes values, not which rules or properties exist.
-- When a calculation depends on the variable's unit, `set()` accepts only that unit: a variable that started as `10px` cannot become `1em` there, and `set()` throws. A plain `0` is fine.
+- When a calculation depends on the variable's unit, `set()` accepts only that unit: a variable that started as `10px` cannot become `1em` there, and `set()` throws. A plain `0` is fine: it takes the unit the variable was declared with, so `0` for `@gap: 10px` is `0px`.
 - A color that `set()` has to calculate with must be a hex color, or a plain `rgb()` or `hsl()` when your stylesheet writes one of its exposed colors that way. See [Browser Usage](../usage/using-less-in-the-browser#setvalues-element).
 - Exposing a variable that is declared twice gives a warning. The last value is the one `set()` replaces.
 

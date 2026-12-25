@@ -23,7 +23,7 @@ export interface ExposedSpec {
    */
   readonly units: Readonly<Record<string, string>>;
 
-  /** The keys of `units` that take any unit: only a bare `0`, which CSS adds to no length, is given its unit. */
+  /** The keys of `units` that take any unit: only a bare `0`, which CSS adds to no length, is given the declared value's. */
   readonly loose?: readonly string[];
 
   /** The key of each `%` export, held as its ratio, `50%` as `--a: 0.5`, which every read multiplies back. */
@@ -54,7 +54,7 @@ export const ratioOf = (n: number, by: number): number => Number((n / by).toPrec
 /** What the custom property holds for a value given for `key`: the value, checked, or what it stands for. */
 export type Hold<S> = (spec: S, key: string, value: string) => string;
 
-/** `value`, a bare `0` in the unit CSS math reads it in: `calc(0 + 10px)` is no length. */
+/** `value`, a bare `0` in the unit its variable is declared in: `calc(0 + 10px)` is no length. */
 export const unitZero = ({ units }: Pick<ExposedSpec, 'units'>, key: string, value: string): string =>
   value.trim() === '0' ? `0${units[key] ?? ''}` : value;
 
@@ -82,7 +82,7 @@ export function holdRatio(spec: ExposedSpec, key: string, value: string): string
  * The custom property of each export `given`, by `--name`, holding what `hold`
  * makes of its value. Throws for a key the stylesheet does not expose. A
  * stylesheet passes the least `hold` it needs, so a page bundles only that:
- * none when no CSS math reads an export, {@link unitZero} when some does,
+ * none when no export has a unit, {@link unitZero} when one has,
  * {@link checkUnit} when a form does, {@link holdRatio} for a `%` export.
  */
 export function exposedVars<S extends Pick<ExposedSpec, 'keys'>>(spec: S, given: ExportValues, hold?: Hold<S>): Record<string, string> {
@@ -108,48 +108,64 @@ export type Vars = (given: ExportValues, target?: StyleTarget) => Record<string,
  */
 let sheets: Record<string, readonly [own: Vars, keys: ExposedSpec['keys']]> | undefined;
 
-/** What `own` makes of `given`, and every other stylesheet on the page of the variables it exposes too. Throws before anything is written. */
+/**
+ * What `own` makes of `given`, and every other stylesheet on the page of the
+ * variables it exposes too. A variable's own property is the same from each, as
+ * its declaration decides what it holds; two that declare it otherwise have
+ * `own`'s. Throws before anything is written.
+ */
 export function everySheet(own: Vars, given: ExportValues, target?: StyleTarget): Record<string, string> {
-  const out = own(given, target);
+  let out = own(given, target);
   if (sheets) {
     for (const [other, keys] of Object.values(sheets)) {
       if (other !== own) {
-        for (const [property, value] of Object.entries(other(Object.fromEntries(Object.entries(given).filter(([key]) => key in keys)), target))) {
-          /* A stylesheet whose math needs the unit makes `0px` of `0`; one that needs none leaves it. */
-          if (!Object.values(given).includes(value)) {
-            out[property] = value;
-          }
-        }
+        out = { ...other(Object.fromEntries(Object.entries(given).filter(([key]) => key in keys)), target), ...out };
       }
     }
   }
   return out;
 }
 
+/** A stylesheet with computed values: what `make` makes its {@link Vars} from. */
+export interface SharedSpec extends Pick<ExposedSpec, 'keys'> {
+  /** Each computed value, by its custom property. */
+  readonly derived: Readonly<Record<string, unknown>>;
+
+  /** What a custom property's text stands for. */
+  readonly stands?: (key: string, text: string) => string;
+}
+
 /**
- * {@link everySheet} of a stylesheet with a computed value, which `sheet`, its
+ * {@link everySheet} of a stylesheet with computed values, which `sheet`, its
  * key, adds to the page, in place of the one a hot reload ran before it.
- * Loaded after a `set()`, a lazy route's say, it computes from what each
- * element holds; `stands` is what a custom property's text stands for.
+ * Loaded after a `set()`, a lazy route's say, it computes from what each element
+ * holds. What it refuses there is reported and left, each value by itself.
  * ponytail: an element in a shadow tree, or in no document yet, is not found;
  * the next `set()` on it reaches it.
  */
-export function share(own: Vars, sheet: string, keys: ExposedSpec['keys'], stands?: (key: string, text: string) => string): Vars {
+export function share<S extends SharedSpec>(make: (spec: S) => Vars, spec: S, sheet: string): Vars {
+  const own = make(spec);
+  const { keys, derived, stands } = spec;
   sheets ??= {};
   sheets[sheet] = [own, keys];
   if (typeof document !== 'undefined') {
+    const parts = [{}, ...Object.entries(derived).map(([property, value]) => ({ [property]: value }))].map(part => make({ ...spec, derived: part }));
     for (const element of document.querySelectorAll('[style*="--"]')) {
-      const given: Record<string, string> = {};
       for (const [key, name] of Object.entries(keys)) {
         const text = element.style.getPropertyValue(`--${name}`).trim();
         if (text) {
-          given[key] = stands?.(key, text) ?? text;
+          const given = { [key]: stands?.(key, text) ?? text };
+          for (const part of parts) {
+            try {
+              writeVars(part, given, element);
+            } catch (error) {
+              console.error(error);
+              if (part === parts[0]) {
+                break;
+              }
+            }
+          }
         }
-      }
-      try {
-        writeVars(own, given, element);
-      } catch (error) {
-        console.error(error);
       }
     }
   }
