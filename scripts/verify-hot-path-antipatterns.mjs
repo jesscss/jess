@@ -116,6 +116,16 @@ const EXCEPTIONS = [
       + 'It is not source text. A parsed token holds at most one leading `&`, so it is one test and one slice: O(1) per `&`-bearing root branch token. '
       + 'Delete when the parser gives a selector `&` term and its name suffix as separate parts.'
   })),
+  ...[
+    ['call.raw.charCodeAt(depth)', 'insideParens counts the parens inParens wrote around a call, at most the few an author nested, once per grouped call that a callable reads.'],
+    ['call.raw.slice(depth, -depth)', 'insideParens takes off the parens inParens wrote around a call, once per grouped call that a callable reads.'],
+    ['v.raw.slice(1)', 'negated takes the glued `-` off a call\'s text where it takes it off the call\'s name, once per negated call.']
+  ].map(([snippet, reason]) => ({
+    file: 'packages/core/src/ast/value-operate.ts',
+    rule: 'no-source-text-rescan',
+    snippet,
+    reason: `The receiver is an evaluated call\'s printed text, which the evaluator wrote, not source text: no parsed node holds it. ${reason}`
+  })),
   {
     file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-loop-invariant-accessor',

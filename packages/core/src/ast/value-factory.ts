@@ -73,7 +73,7 @@ export const colorRawRgb = colorSourceRgb;
 
 export function makeDimension(number: number, unit = ''): Dimension {
   const n: Mutable<Dimension> = new DimensionValueNode(number, unit, '');
-  n.bytes = serializeDimension(n);
+  n.raw = serializeDimension(n);
   return n;
 }
 
@@ -98,7 +98,7 @@ export function makeCompoundDimension(
   if (preserved !== undefined) {
     n.preserved = preserved;
   }
-  n.bytes = serializeDimension(n);
+  n.raw = serializeDimension(n);
   return n;
 }
 
@@ -106,24 +106,25 @@ export function makeCompoundDimension(
 export function makeSpelledDimension(d: Dimension, preserved: string): Dimension {
   const n: Mutable<Dimension> = copyNode(d);
   n.preserved = preserved;
-  n.bytes = '';
-  n.bytes = serializeDimension(n);
+  n.raw = '';
+  n.raw = serializeDimension(n);
   return n;
 }
 
-/** Build a color from an RGB source. `src` (verbatim spelling) is optional. */
+/** Build a color from an RGB source. `raw`, the author's spelling, is optional. */
 export function makeColorRgb(
   rgb: readonly [number, number, number],
   alpha = 1,
   format: number = HEX,
-  opts?: { modernSyntax?: boolean; src?: string; rgbPct?: readonly (number | undefined)[]; alphaPct?: number }
+  opts?: { modernSyntax?: boolean; raw?: string; rgbPct?: readonly (number | undefined)[]; alphaPct?: number }
 ): Color {
   const c: Mutable<Color> = new ColorValueNode(rgb, alpha, format, '');
   if (opts?.modernSyntax) {
     c.modernSyntax = true;
   }
-  if (opts?.src !== undefined) {
-    c.src = opts.src;
+  if (opts?.raw !== undefined) {
+    c.authored = true;
+    c.raw = opts.raw;
   }
   if (opts?.rgbPct !== undefined) {
     c.rgbPct = opts.rgbPct;
@@ -131,7 +132,7 @@ export function makeColorRgb(
   if (opts?.alphaPct !== undefined) {
     c.alphaPct = opts.alphaPct;
   }
-  c.bytes = serializeColor(c);
+  c.raw = serializeColor(c);
   return c;
 }
 
@@ -144,11 +145,12 @@ export function makeColorHsl(
   hsl: readonly [number, number, number],
   alpha = 1,
   format: number = HSL,
-  opts?: { modernSyntax?: boolean; hueUnit?: string; alphaPct?: number; src?: string }
+  opts?: { modernSyntax?: boolean; hueUnit?: string; alphaPct?: number; raw?: string }
 ): Color {
   const c: Mutable<Color> = new HslColorValueNode(hslToRgb(hsl[0], hsl[1], hsl[2]), alpha, hsl, format, '');
-  if (opts?.src !== undefined) {
-    c.src = opts.src;
+  if (opts?.raw !== undefined) {
+    c.authored = true;
+    c.raw = opts.raw;
   }
   if (opts?.modernSyntax) {
     c.modernSyntax = true;
@@ -159,13 +161,13 @@ export function makeColorHsl(
   if (opts?.alphaPct !== undefined) {
     c.alphaPct = opts.alphaPct;
   }
-  c.bytes = serializeColor(c);
+  c.raw = serializeColor(c);
   return c;
 }
 
 export function makeQuoted(value: string, quote = '"', escaped = false): Quoted {
   const q: Mutable<Quoted> = new QuotedValueNode(value, quote, escaped, '');
-  q.bytes = serializeQuoted(q);
+  q.raw = serializeQuoted(q);
   return q;
 }
 
@@ -191,7 +193,7 @@ export const makeFunctionCall = (name: string, args: ValueGroup, bytes: string):
   new FunctionCallValueNode(name, args, callResult(name), false, bytes);
 
 /** `call` as a keyword: how a reader that does not ask for its structure reads a call written out as-is, or arithmetic. */
-export const callKeyword = (call: FunctionCall | Arithmetic): Keyword => new KeywordValueNode(call.bytes, call.bytes, 0);
+export const callKeyword = (call: FunctionCall | Arithmetic): Keyword => new KeywordValueNode(call.raw, call.raw, 0);
 
 /** Arithmetic spelled `bytes` ({@link Arithmetic}). */
 export const makeArithmetic = (op: string, left: EvalValue, right: EvalValue, kept: boolean, bytes: string): Arithmetic =>
@@ -204,7 +206,7 @@ export const makeWrittenMath = (written: Operation, left: EvalValue, right: Eval
 /** One side of arithmetic as a value: a number written in a math function is the number it is, its text never read. */
 export function arithmeticOperand(math: Arithmetic, side: 'left' | 'right'): EvalValue {
   const node = math.written?.[side];
-  return node?.type === 'Dimension' ? new DimensionValueNode(node.number, node.unit, node.src) : math[side];
+  return node?.type === 'Dimension' ? new DimensionValueNode(node.number, node.unit, node.raw) : math[side];
 }
 
 /** The `rgb()` the compile wrote for colour maths only the browser knows, spelled `bytes`, `args` the maths it carries (`colour-math.ts`). */
@@ -247,7 +249,7 @@ export function makeList(
   selector = false
 ): List {
   const l: Mutable<List> = new ListValueNode(value, sep, selector, '');
-  l.bytes = serializeValue(l);
+  l.raw = serializeValue(l);
   return l;
 }
 
@@ -260,7 +262,7 @@ export function makeList(
  */
 export function makeCollection(entries: readonly CollectionEntry[]): Collection {
   const c: Mutable<Collection> = new CollectionValueNode(entries, '');
-  c.bytes = serializeValue(c);
+  c.raw = serializeValue(c);
   return c;
 }
 
@@ -274,6 +276,6 @@ export function makeBlock(
   if (escaped) {
     block.escaped = true;
   }
-  block.bytes = serializeValue(block);
+  block.raw = serializeValue(block);
   return block;
 }

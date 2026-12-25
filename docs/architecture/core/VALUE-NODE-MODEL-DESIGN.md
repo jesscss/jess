@@ -8,6 +8,11 @@ sites are blocked on. Sequel to `UNIFIED-NODE-MODEL-SPEC.md` (which deferred the
 literal reshape) and `VALUE-LITERAL-TAG-SPEC.md` (which this doc RETIRES — the tag
 becomes the node `type`).
 
+**Superseded in part (2026-12-25, ledger A23):** a literal's text field is `raw` on
+parsed nodes and evaluated values alike, not `src` and `bytes`, and `Keyword` and
+`Any` have `value` as well. Read `raw` for both names below. §1.1's `src`-against-`bytes`
+test no longer exists; the `VALUE_NODE` mark (`node-ctors.js`) tells the two apart.
+
 Goes straight to adversarial review then implementation. Corners left genuinely
 open are marked **OPEN(owner)**; everything else is decided.
 

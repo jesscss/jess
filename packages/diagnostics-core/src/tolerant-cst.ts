@@ -2993,7 +2993,7 @@ function typedCollectionKey(node: CssCstNode): StaticCollectionKey | null {
       return parts.length === 2 ? key(dimension(Number(parts[0]), parts[1])) : null;
     case 'Color': {
       const { rgb, alpha } = parseHex(text);
-      return key(color(rgb, alpha, HEX, { src: text }));
+      return key(color(rgb, alpha, HEX, { raw: text }));
     }
     case 'Quoted': {
       /* A string keyed by its content; an escape would need decoding, so it is not static. */

@@ -8,7 +8,7 @@ describe('argb()', () => {
   it('returns ARGB hex with alpha prefixed', () => {
     const colorNode = color([255, 0, 0], 0.5, RGB);
     const result = invoke(argb, colorNode);
-    expect(result).toMatchObject({ type: 'Color', bytes: '#80ff0000' });
+    expect(result).toMatchObject({ type: 'Color', raw: '#80ff0000' });
   });
 
   it('uses the canonical implementation registered for Less', () => {

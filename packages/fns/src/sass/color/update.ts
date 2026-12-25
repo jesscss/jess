@@ -94,14 +94,14 @@ const PARAMS = [
 ] as const;
 
 const describe = (v: ValueGroup): string =>
-  isValueGroupArray(v) ? v.map(describe).join(' ') : v.type === 'Null' ? 'null' : v.bytes;
+  isValueGroupArray(v) ? v.map(describe).join(' ') : v.type === 'Null' ? 'null' : v.raw;
 
 /** The argument as a number, one only the browser knows or not, or Dart Sass's type error. `none` is a gap: there are no missing channels. */
 function numberArg(op: Op, name: string, v: ValueGroup): Dimension | FunctionCall {
   if (!isValueGroupArray(v) && (v.type === 'Dimension' || (v.type === 'FunctionCall' && isUnknownNumber(v)))) {
     return v;
   }
-  if (op === 'change' && !isValueGroupArray(v) && v.type === 'Keyword' && v.bytes === 'none') {
+  if (op === 'change' && !isValueGroupArray(v) && v.type === 'Keyword' && v.raw === 'none') {
     throw new TypeError(`$${name}: a missing ("none") channel is not supported.`);
   }
   throw new TypeError(op === 'change'
@@ -115,15 +115,15 @@ function spaceArg(v: ValueGroup): Space {
     throw new TypeError(`$space: ${describe(v)} is not a string.`);
   }
   if (v.type === 'Quoted') {
-    throw new TypeError(`$space: Expected ${v.bytes} to be an unquoted string.`);
+    throw new TypeError(`$space: Expected ${v.raw} to be an unquoted string.`);
   }
-  const name = v.bytes.toLowerCase();
+  const name = v.raw.toLowerCase();
   if (name === 'rgb' || name === 'hsl' || name === 'hwb') {
     return name;
   }
   throw new TypeError(UNSUPPORTED_SPACES.has(name)
     ? `$space: The ${name} color space is not supported yet.`
-    : `$space: Unknown color space "${v.bytes}".`);
+    : `$space: Unknown color space "${v.raw}".`);
 }
 
 /** The space a call's channels belong to, as Dart Sass reads it for a legacy colour; `null` for alpha only. */
@@ -139,10 +139,10 @@ function sniffSpace(given: readonly Channel[]): Space | null {
 /** A `scale` argument: a `%` within -100% and 100%, as a fraction. */
 function scaleFactor(name: string, d: Dimension): number {
   if (d.unit !== '%') {
-    throw new TypeError(`$${name}: Expected ${d.bytes} to have unit "%".`);
+    throw new TypeError(`$${name}: Expected ${d.raw} to have unit "%".`);
   }
   if (d.number < -100 || d.number > 100) {
-    throw new RangeError(`$${name}: Expected ${d.bytes} to be within -100% and 100%.`);
+    throw new RangeError(`$${name}: Expected ${d.raw} to be within -100% and 100%.`);
   }
   return d.number / 100;
 }
@@ -157,7 +157,7 @@ function channelAmount(name: Channel, d: Dimension): number {
   const info = INFO[name];
   if (info.space === 'rgb') {
     if (d.unit !== '' && d.unit !== '%') {
-      throw new TypeError(`$${name}: Expected ${d.bytes} to have unit "%" or no units.`);
+      throw new TypeError(`$${name}: Expected ${d.raw} to have unit "%" or no units.`);
     }
     return percentOf(d, 255);
   }
@@ -179,7 +179,7 @@ function scaledSlot(keyword: string, factor: number, max: number): FormSlot {
 function unknownScale(name: string, keyword: string, max: number, amount: FunctionCall): FormSlot {
   const unit = knownUnit(amount);
   if (unit !== undefined && unit !== '%') {
-    throw new TypeError(`$${name}: Expected ${amount.bytes} to have unit "%".`);
+    throw new TypeError(`$${name}: Expected ${amount.raw} to have unit "%".`);
   }
   return channelForm(forms.channelScaled, keyword, dimension(max), shareOf(amount));
 }
@@ -195,7 +195,7 @@ function unknownSlot(op: Op, name: Channel, amount: FunctionCall): FormSlot {
   }
   const unit = knownUnit(amount);
   if (space === 'rgb' && unit === '%') {
-    throw new TypeError(`$${name}: ${amount.bytes} has no form as a percentage of an rgb channel.`);
+    throw new TypeError(`$${name}: ${amount.raw} has no form as a percentage of an rgb channel.`);
   }
   const deferred = space !== 'rgb' && space !== 'polar' && (unit === undefined || unit === '%');
   const n = deferred ? amount : asNumber(amount, unit);
@@ -244,7 +244,7 @@ function alphaSlot(op: Op, amount: Dimension | FunctionCall): FormSlot {
   const percent = amount.unit === '%';
   const value = percent ? amount.number / 100 : amount.number;
   if (value < 0 || value > 1) {
-    throw new RangeError(`$alpha: Expected ${amount.bytes} to be within 0${percent ? '%' : ''} and ${percent ? '100%' : '1'}.`);
+    throw new RangeError(`$alpha: Expected ${amount.raw} to be within 0${percent ? '%' : ''} and ${percent ? '100%' : '1'}.`);
   }
   return dimension(value);
 }
@@ -292,7 +292,7 @@ function update(op: Op, args: readonly (ValueGroup | undefined)[]): FormCall | C
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- `given` holds the channels passed.
     const amount = numberArg(op, name, args[CHANNELS.indexOf(name) + 2] as ValueGroup);
     if (name === 'hue' && op === 'adjust' && spaceValue !== undefined && color.type === 'Color' && huePowerless(working, color)) {
-      throw new TypeError(`$hue: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: ${color.bytes}).`);
+      throw new TypeError(`$hue: Because the CSS working group is still deciding on the best behavior, Sass doesn't currently support modifying missing channels (color: ${color.raw}).`);
     }
     slots[INFO[name].slot] = channelSlot(op, name, amount);
   }

@@ -27,7 +27,7 @@ export function unitText(value: Dimension): string {
 /** Dart Sass `assertNoUnits`: `$name: Expected 1px to have no units.` */
 export function assertNoUnits(value: Dimension, name: string): Dimension {
   if (!isUnitlessDimension(value)) {
-    throw new TypeError(`$${name}: Expected ${value.bytes} to have no units.`);
+    throw new TypeError(`$${name}: Expected ${value.raw} to have no units.`);
   }
   return value;
 }
@@ -44,7 +44,7 @@ export function assertAngle(value: Dimension, name: string): Dimension {
     || (denominator.length === 0 && numerator.length === 1 && groupOf(numerator[0]!) === ANGLE)) {
     return value;
   }
-  throw new TypeError(`$${name}: Expected ${value.bytes} to have an angle unit (deg, grad, rad, turn).`);
+  throw new TypeError(`$${name}: Expected ${value.raw} to have an angle unit (deg, grad, rad, turn).`);
 }
 
 /**
@@ -55,13 +55,13 @@ export function assertAngle(value: Dimension, name: string): Dimension {
 export function convertToMatch(value: Dimension, other: Dimension, name: string, otherName: string): number {
   const unitless = isUnitlessDimension(value);
   if (unitless !== isUnitlessDimension(other)) {
-    throw new TypeError(`${name}: ${value.bytes} and ${otherName}: ${other.bytes} have incompatible units (one has units and the other doesn't).`);
+    throw new TypeError(`${name}: ${value.raw} and ${otherName}: ${other.raw} have incompatible units (one has units and the other doesn't).`);
   }
   if (unitless) {
     return value.number;
   }
   if (!compatibleUnits(value, other)) {
-    throw new TypeError(`${name}: ${value.bytes} and ${otherName}: ${other.bytes} have incompatible units.`);
+    throw new TypeError(`${name}: ${value.raw} and ${otherName}: ${other.raw} have incompatible units.`);
   }
   return convertNumber(value, other);
 }

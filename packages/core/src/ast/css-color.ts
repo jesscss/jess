@@ -92,8 +92,8 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
     channels === undefined
       ? written
       : isRgb
-        ? makeColorRgb([channels[0], channels[1], channels[2]], channels[3], RGB, { modernSyntax: modern, src: written.bytes })
-        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, { modernSyntax: modern, src: written.bytes });
+        ? makeColorRgb([channels[0], channels[1], channels[2]], channels[3], RGB, { modernSyntax: modern, raw: written.raw })
+        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, { modernSyntax: modern, raw: written.raw });
   if (node.args.length > 1) {
     const read = bind(UNBOUND);
     return mapMaybe(channelsOf(node.args.map(arg => arg.value), (arg, i) => isDimension(vals[i]) ? vals[i] : read(arg), isRgb ? legacyRgba : legacyHsla), channels => spelled(channels, false));
@@ -104,7 +104,7 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
     return written;
   }
   const first = nodes[0]!;
-  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.src.toLowerCase() === 'from';
+  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.raw.toLowerCase() === 'from';
   const value = relative && isValueGroupArray(slot) ? slot[1] : undefined;
   const origin = value === undefined || isValueGroupArray(value) ? undefined : value.type === 'Color' ? value : value.type === 'Keyword' ? namedColor(value.value) : undefined;
   const computed = (from: OriginColor | undefined): MaybePromise<Color | WrittenCall> =>
@@ -129,7 +129,7 @@ export const isComputedColorCall = (node: FunctionCall): boolean => isCssColorCa
  */
 function resolveColorMix(node: FunctionCall, vals: readonly ValueGroup[], bind: ChannelBinder, written: WrittenCall): MaybePromise<Color | WrittenCall> {
   const spelled = (out: Rgba | undefined): Color | WrittenCall =>
-    out === undefined ? written : makeColorRgb([out[0], out[1], out[2]], out[3], RGB, { modernSyntax: true, src: written.bytes });
+    out === undefined ? written : makeColorRgb([out[0], out[1], out[2]], out[3], RGB, { modernSyntax: true, raw: written.raw });
   const known = authoredMix(vals.slice(1));
   return known !== undefined ? spelled(known) : mapMaybe(channelsOf([node.args[1]!.value, node.args[2]!.value], bind(UNBOUND), authoredMix), spelled);
 }
@@ -283,7 +283,7 @@ export function formChannels(node: FunctionCall, params?: AnonymousMixin['params
     return undefined;
   }
   const first = nodes[0]!;
-  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.src === 'from';
+  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.raw === 'from';
   const { slots, slashed } = colorSlots(node, nodes, relative);
   const indexes = new Map<unknown, number>(params?.map((param, index) => [param.name, index]));
   const parameters = slots.map(slot => isValueSlotArray(slot) || slot.type !== 'Lookup' ? undefined : indexes.get(slot.name));

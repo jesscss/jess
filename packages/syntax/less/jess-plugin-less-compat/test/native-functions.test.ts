@@ -74,7 +74,7 @@ describe('AST-v2 native function boundary', () => {
     const child: Value = {
       type: 'Keyword',
       value: 'child',
-      get bytes() {
+      get raw() {
         bytesReads++;
         return 'child';
       }
@@ -90,7 +90,7 @@ describe('AST-v2 native function boundary', () => {
   });
 
   it('caches lazy child wrappers when a Less plugin reads a sequence arg repeatedly', async () => {
-    const child: Value = { type: 'Keyword', value: 'child', bytes: 'child' };
+    const child: Value = { type: 'Keyword', value: 'child', raw: 'child' };
     const bridge = new LessApiBridge();
     const fn = bridge.addFunction('probe', (arg) => {
       expect(hasNativeValue(arg)).toBe(true);

@@ -18,7 +18,7 @@ describe('ValueEvaluator function-call boundary', () => {
     const evaluator = buildEvaluator(createFnRegistry());
 
     expect(evaluator.call('css-fn', args, { unitMode: 'preserve' }))
-      .toMatchObject({ bytes: 'css-fn(one, two)' });
+      .toMatchObject({ raw: 'css-fn(one, two)' });
   });
 
   /*
@@ -34,13 +34,13 @@ describe('ValueEvaluator function-call boundary', () => {
     const evaluator = buildEvaluator(registry);
 
     expect(evaluator.call('builtin', args, { unitMode: 'preserve' }))
-      .toMatchObject({ bytes: 'computed' });
+      .toMatchObject({ raw: 'computed' });
     expect(get).toHaveBeenCalledTimes(1);
 
     get.mockClear();
     body.mockClear();
     expect(evaluator.call('builtin', args, { unitMode: 'preserve' }, null, undefined, undefined, false))
-      .toMatchObject({ bytes: 'builtin(one, two)' });
+      .toMatchObject({ raw: 'builtin(one, two)' });
     expect(get).not.toHaveBeenCalled();
     expect(body).not.toHaveBeenCalled();
   });
@@ -55,7 +55,7 @@ describe('ValueEvaluator function-call boundary', () => {
     }));
     const evaluator = buildEvaluator(registry);
     expect(evaluator.call('fails', args, { unitMode: 'preserve' }))
-      .toMatchObject({ bytes: 'fails(one, two)' });
+      .toMatchObject({ raw: 'fails(one, two)' });
     expect(() => evaluator.call('fails', args, { unitMode: 'preserve', functionMode: 'error' }))
       .toThrow('registered failure');
   });
@@ -71,7 +71,7 @@ describe('ValueEvaluator function-call boundary', () => {
     const evaluator = buildEvaluator(registry);
 
     await expect(Promise.resolve(evaluator.call('async-fails', args, { unitMode: 'preserve' })))
-      .resolves.toMatchObject({ bytes: 'async-fails(one, two)' });
+      .resolves.toMatchObject({ raw: 'async-fails(one, two)' });
     await expect(Promise.resolve(evaluator.call('async-fails', args, { unitMode: 'preserve', functionMode: 'error' })))
       .rejects.toThrow('async registered failure');
   });
@@ -87,7 +87,7 @@ describe('ValueEvaluator function-call boundary', () => {
     }) };
 
     expect(evaluator.call('scoped', args, { unitMode: 'preserve' }, scope, undefined, scoped))
-      .toMatchObject({ bytes: 'selected' });
+      .toMatchObject({ raw: 'selected' });
     expect(scope.lookup).not.toHaveBeenCalled();
   });
 
@@ -104,12 +104,12 @@ describe('ValueEvaluator function-call boundary', () => {
     const evaluator = buildEvaluator(registry);
     const slash = makeList([makeDimension(10, 'px'), makeDimension(2)], '/');
 
-    expect(evaluator.call('pair', makeList([slash, slash], ','), { unitMode: 'preserve' })).toMatchObject({ bytes: 'ok' });
+    expect(evaluator.call('pair', makeList([slash, slash], ','), { unitMode: 'preserve' })).toMatchObject({ raw: 'ok' });
     expect(seen).toEqual(['Dimension', 'List']);
 
     /* A slash list that is not all numbers is not a number: the call is written out. */
     const words = makeList([makeDimension(12, 'px'), makeKeyword('normal')], '/');
     expect(evaluator.call('pair', makeList([words, words], ','), { unitMode: 'preserve' }))
-      .toMatchObject({ bytes: 'pair(12px / normal, 12px / normal)' });
+      .toMatchObject({ raw: 'pair(12px / normal, 12px / normal)' });
   });
 });

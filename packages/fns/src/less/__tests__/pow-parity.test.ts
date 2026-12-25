@@ -23,7 +23,7 @@ function legacyPowOracle(
   return {
     number: result.number,
     unit: result.unit,
-    bytes: result.bytes
+    raw: result.raw
   };
 }
 
@@ -44,7 +44,7 @@ describe('Less pow canonical cutover', () => {
         type: 'Dimension',
         number: expected.number,
         unit: expected.unit,
-        bytes: expected.bytes
+        raw: expected.raw
       });
     }
   });

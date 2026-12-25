@@ -19,6 +19,6 @@ export const argb: Fn = /* @__PURE__ */ define('argb', {
     const [r, g, b] = colorRgbRounded(given);
     const a = Math.round(given.alpha * 255);
     const src = `#${hex2(a)}${hex2(r)}${hex2(g)}${hex2(b)}`;
-    return color(colorRawRgb(given), given.alpha, HEX, { src });
+    return color(colorRawRgb(given), given.alpha, HEX, { raw: src });
   }
 });

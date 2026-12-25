@@ -88,13 +88,13 @@ export function colorFromSrc(src: string): Value {
 /**
  * A colour as its author spelled it, a hex or a name, with its channels; the
  * browser runtime builds a recipe's colour name with it too (R8 spec). Its
- * bytes are its spelling, as `serializeColor` writes a colour with a `src`, so
+ * bytes are its spelling, as `serializeColor` writes an `authored` colour, so
  * it is built without the serializer: a runtime page that reads a hex bundles
  * no colour writer.
  */
 export function spelledColor(src: string, rgb: readonly [number, number, number], alpha: number): Color {
   const c: Mutable<Color> = new ColorValueNode(rgb, alpha, HEX, src);
-  c.src = src;
+  c.authored = true;
   return c;
 }
 

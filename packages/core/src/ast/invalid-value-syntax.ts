@@ -130,7 +130,7 @@ export function invalidValueSyntaxIn(value: ValueSlot, kept?: ValueCheckLane['s'
        * A mixin argument's snapshot holds evaluated bytes, not a parsed delim:
        * it answers from what its evaluation kept (`kept`), never by its text.
        */
-      return kept?.snapshotValues?.has(value) === true ? kept.invalidArguments.get(value) : invalidValuePunctuation(value.src);
+      return kept?.snapshotValues?.has(value) === true ? kept.invalidArguments.get(value) : invalidValuePunctuation(value.raw);
     case 'FunctionCall': {
       let found: InvalidValueSyntax | undefined;
       for (let i = nameArguments(value.name); i < value.args.length; i++) {
@@ -177,8 +177,8 @@ export function invalidValueSyntaxIn(value: ValueSlot, kept?: ValueCheckLane['s'
 }
 
 function isProgid(item: ValueSlot, next: ValueSlot | undefined): boolean {
-  return !isValueSlotArray(item) && item.type === 'Keyword' && item.src.length === 6 && item.src.toLowerCase() === 'progid'
-    && next !== undefined && !isValueSlotArray(next) && next.type === 'Any' && next.src === ':';
+  return !isValueSlotArray(item) && item.type === 'Keyword' && item.raw.length === 6 && item.raw.toLowerCase() === 'progid'
+    && next !== undefined && !isValueSlotArray(next) && next.type === 'Any' && next.raw === ':';
 }
 
 /*
@@ -195,7 +195,7 @@ function branchValueOf(arg: ValueSlot): ValueSlot | undefined {
   }
   for (let i = 1; i < arg.length; i++) {
     const item = arg[i]!;
-    if (!isValueSlotArray(item) && item.type === 'Any' && item.src === ':') {
+    if (!isValueSlotArray(item) && item.type === 'Any' && item.raw === ':') {
       return arg.slice(i + 1);
     }
   }
@@ -208,10 +208,10 @@ function nameValueArgument(arg: ValueSlot): InvalidValueSyntax | undefined {
   }
   const name = arg[0]!;
   const delim = arg[1]!;
-  if (isValueSlotArray(name) || name.type !== 'Keyword' || isValueSlotArray(delim) || delim.type !== 'Any' || delim.src !== '=') {
+  if (isValueSlotArray(name) || name.type !== 'Keyword' || isValueSlotArray(delim) || delim.type !== 'Any' || delim.raw !== '=') {
     return undefined;
   }
-  return nameValueIeSyntax(name.src);
+  return nameValueIeSyntax(name.raw);
 }
 
 /** The error for a finding, at the place `args` names. */

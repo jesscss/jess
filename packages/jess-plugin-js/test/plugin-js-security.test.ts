@@ -600,7 +600,7 @@ describe('@jesscss/plugin-js security', () => {
     const helperValueWithPrimitivesResult = await registered(loaded, 'helpervaluewithprimitives')();
     expect(helperValueWithPrimitivesResult.type).toBe('List');
     expect(helperValueWithPrimitivesResult.sep).toBe('/');
-    expect(helperValueWithPrimitivesResult.value.map((item: { bytes: string }) => item.bytes)).toEqual(['raw', '2', 'true']);
+    expect(helperValueWithPrimitivesResult.value.map((item: { raw: string }) => item.raw)).toEqual(['raw', '2', 'true']);
   });
 
   it('bridges an escaped string as an escaped tree.Quoted, both ways, and raw text as tree.Anonymous', async () => {
@@ -653,8 +653,8 @@ describe('@jesscss/plugin-js security', () => {
     const plugin = jsPlugin({ jsReadRoot: root, runtimeApi: 'less' }) as JsPlugin;
     plugins.push(plugin);
     const loaded = await sandboxed(plugin).importLessPlugin(modulePath);
-    expect((await registered(loaded, 'keyword')()).bytes).toBe('kw');
-    expect((await registered(loaded, 'expression')()).map((item: { bytes: string }) => item.bytes)).toEqual(['1px', 'solid']);
+    expect((await registered(loaded, 'keyword')()).raw).toBe('kw');
+    expect((await registered(loaded, 'expression')()).map((item: { raw: string }) => item.raw)).toEqual(['1px', 'solid']);
 
     /* An at-rule is no value, so it is the A12 tree-API non-goal, refused like the hooks. */
     await expect(registered(loaded, 'atrule')()).rejects.toMatchObject({ code: 'plugin/unsupported-feature', message: expect.stringContaining('tree.AtRule') });

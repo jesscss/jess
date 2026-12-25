@@ -47,7 +47,7 @@ describe('alpha arithmetic is exact in base 10', () => {
       c = call(fadeinFn, c, pct(10));
     }
     expect(c.alpha).toBe(0.3);
-    expect(c.bytes).toBe('rgba(255, 0, 0, 0.3)');
+    expect(c.raw).toBe('rgba(255, 0, 0, 0.3)');
   });
 
   it('fadeout by 0.1% seven times leaves exactly 0.993', () => {

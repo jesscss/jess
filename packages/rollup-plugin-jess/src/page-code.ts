@@ -167,8 +167,8 @@ class Writer {
    */
   private readonly bodyOf = (recipe: ExportCall) => this.reader.hexOnly || recipe.body?.any === true ? recipe.body : undefined;
 
-  /** Whether a call gives one node, whose text is its `bytes`, so a page whose values all are bundles no value writer. */
-  private readonly bytes = (recipe: ExportCall): boolean => this.bodyOf(recipe)?.bytes === true;
+  /** Whether a call gives one node, whose text is its `raw`, so a page whose values all are bundles no value writer. */
+  private readonly isOneNode = (recipe: ExportCall): boolean => this.bodyOf(recipe)?.raw === true;
 
   private readonly call = (recipe: ExportCall, result: 'value' | 'text' = 'value'): string => {
     const body = this.bodyOf(recipe);
@@ -196,8 +196,8 @@ class Writer {
           : 'if' in recipe
             ? this.branches(recipe, this.css)
             : 'color' in recipe || 'written' in recipe
-              ? JSON.stringify('color' in recipe ? recipe.color : recipe.written.bytes)
-              : recipe.fn.script === true ? this.call(recipe, 'text') : this.bytes(recipe) ? `${this.call(recipe)}.bytes` : `${this.use('emitValue')}(${this.value(recipe)})`;
+              ? JSON.stringify('color' in recipe ? recipe.color : recipe.written.raw)
+              : recipe.fn.script === true ? this.call(recipe, 'text') : this.isOneNode(recipe) ? `${this.call(recipe)}.raw` : `${this.use('emitValue')}(${this.value(recipe)})`;
 
   /** A recipe as text built from it writes it: a string's content. */
   private readonly content = (recipe: ExportArg): string => {
@@ -213,7 +213,7 @@ class Writer {
       ? this.joined({ join: recipe.join })
       : 'if' in recipe
         ? this.branches(recipe, this.content)
-        : 'fn' in recipe && !this.bytes(recipe) ? `${this.use('content')}(${this.call(recipe)})` : this.css(recipe);
+        : 'fn' in recipe && !this.isOneNode(recipe) ? `${this.use('content')}(${this.call(recipe)})` : this.css(recipe);
   };
 
   /** Text put together from its parts. */
@@ -227,7 +227,7 @@ class Writer {
 
   /** Text as a value: a string, or unquoted text, which is no literal it may spell. */
   private readonly textValue = ({ join, quote, escaped = '' }: ExportText): string =>
-    quote === undefined ? `({ type: 'Any', bytes: ${this.joined({ join })}, escapedQuote: ${JSON.stringify(escaped)}, groups: 0 })` : `${this.use('quotedText')}(${this.joined({ join })}, ${JSON.stringify(quote)})`;
+    quote === undefined ? `({ type: 'Any', raw: ${this.joined({ join })}, escapedQuote: ${JSON.stringify(escaped)}, groups: 0 })` : `${this.use('quotedText')}(${this.joined({ join })}, ${JSON.stringify(quote)})`;
 
   /** A value a call takes. */
   private readonly value = (arg: ExportArg): string =>
@@ -246,7 +246,7 @@ class Writer {
       return given(JSON.stringify(arg));
     }
     if ('text' in arg) {
-      return JSON.stringify({ type: 'Any', bytes: arg.text, escapedQuote: '', groups: 0 });
+      return JSON.stringify({ type: 'Any', raw: arg.text, escapedQuote: '', groups: 0 });
     }
     return 'export' in arg
       ? Object.hasOwn(this.runtime.own, arg.export) ? `(${this.member(arg.export)} === undefined ? ${this.valueOf(arg.export)} : ${given(this.member(arg.export))})` : given(this.member(arg.export))
@@ -267,15 +267,15 @@ class Writer {
         }
         return `(${tests.filter(each => each !== '').join(' || ')})`;
       }
-      case 'node': return `${JSON.stringify(test.in)}.includes(((v) => \`\${v.type} \${v.bytes}\`)(${this.operand(test.value)}))`;
+      case 'node': return `${JSON.stringify(test.in)}.includes(((v) => \`\${v.type} \${v.raw}\`)(${this.operand(test.value)}))`;
       case 'number': {
-        const than = JSON.stringify({ type: 'Dimension', number: test.number, unit: test.unit, bytes: test.bytes });
+        const than = JSON.stringify({ type: 'Dimension', number: test.number, unit: test.unit, raw: test.raw });
         const measure = test.unit === '' ? '' : `, ${this.use('numericGround')}`;
         const compare = (value: string): string => test.op === '==' ? `${this.use('equalNumber')}(${value}, ${than}${measure})` : `${this.use('compareNumber')}(${JSON.stringify(test.op)}, ${value}, ${than}${measure})`;
         const value = this.operand(test.value);
 
         /* Only what a function computes can be math kept for its units, which no comparison is true of. */
-        return typeof test.value === 'string' || !('fn' in test.value) || this.bytes(test.value) ? compare(value) : `((v) => !${this.use('holdsKeptOperation')}(v) && ${compare('v')})(${value})`;
+        return typeof test.value === 'string' || !('fn' in test.value) || this.isOneNode(test.value) ? compare(value) : `((v) => !${this.use('holdsKeptOperation')}(v) && ${compare('v')})(${value})`;
       }
       case 'bool': return typeof test.value !== 'string' && 'fn' in test.value ? `(${this.css(test.value)} === 'true')` : '';
       case 'is': return `${this.use('typeIs')}(${this.operand(test.value)}, ${this.use(test.type)}${test.unit === undefined ? '' : `, ${JSON.stringify(test.unit)}`})`;

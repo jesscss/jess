@@ -18,7 +18,7 @@ export const ieHexStr: Fn = define('ie-hex-str', {
   body: (c, excess) => {
     noExcess(excess, 1);
     const given = requireColor(c);
-    return color(colorRawRgb(given), given.alpha, HEX, { src: ieHexString(given) });
+    return color(colorRawRgb(given), given.alpha, HEX, { raw: ieHexString(given) });
   }
 });
 

@@ -25,8 +25,8 @@ describe('svg-gradient()', () => {
     );
 
     expect(result.type).toBe('Keyword');
-    expect(result.bytes.startsWith('url(\'data:image/svg+xml,')).toBe(true);
-    const svg = decodeURIComponent(result.bytes.slice('url(\'data:image/svg+xml,'.length, -2));
+    expect(result.raw.startsWith('url(\'data:image/svg+xml,')).toBe(true);
+    const svg = decodeURIComponent(result.raw.slice('url(\'data:image/svg+xml,'.length, -2));
     expect(svg).toContain('stop-color="#ff0000"');
     expect(svg).toContain('stop-color="#0000ff"');
   });
@@ -39,7 +39,7 @@ describe('svg-gradient()', () => {
     );
 
     expect(result.type).toBe('Keyword');
-    const svg = decodeURIComponent(result.bytes.slice('url(\'data:image/svg+xml,'.length, -2));
+    const svg = decodeURIComponent(result.raw.slice('url(\'data:image/svg+xml,'.length, -2));
     expect(svg).toContain('stop-color="#000000"');
     expect(svg).toContain('stop-color="#ffffff"');
   });

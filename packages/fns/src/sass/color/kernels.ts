@@ -62,7 +62,7 @@ export function percentAmount(value: Value, max = 100): number {
    * read as 10%, emitting a `function-units` deprecation rather than an error.
    */
   if (d.number < 0 || d.number > max) {
-    throw new RangeError(`$amount: Expected ${d.bytes} to be within 0% and ${max}%.`);
+    throw new RangeError(`$amount: Expected ${d.raw} to be within 0% and ${max}%.`);
   }
   return d.number / 100;
 }
@@ -76,7 +76,7 @@ export function percentAmount(value: Value, max = 100): number {
 export function weightAmount(value: Value): number {
   const d = requireDimension(value);
   if (d.number < 0 || d.number > 100) {
-    throw new RangeError(`$weight: Expected ${d.bytes} to be within 0% and 100%.`);
+    throw new RangeError(`$weight: Expected ${d.raw} to be within 0% and 100%.`);
   }
   return d.number / 100;
 }
@@ -90,7 +90,7 @@ export function weightAmount(value: Value): number {
 export function fractionAmount(value: Value): number {
   const d = requireDimension(value);
   if (d.unit !== '' || d.number < 0 || d.number > 1) {
-    throw new RangeError(`$amount: Expected ${d.bytes} to be within 0 and 1.`);
+    throw new RangeError(`$amount: Expected ${d.raw} to be within 0 and 1.`);
   }
   return d.number;
 }
@@ -154,7 +154,7 @@ export function requireValue(v: ValueGroup | undefined): Value {
 export function alphaOf(v: ValueGroup | undefined): number {
   const d = requireDimension(requireValue(v));
   if (d.unit !== '' && d.unit !== '%') {
-    throw new TypeError(`$alpha: Expected ${d.bytes} to have no units.`);
+    throw new TypeError(`$alpha: Expected ${d.raw} to have no units.`);
   }
   return clamp01(percentOf(d, 1));
 }

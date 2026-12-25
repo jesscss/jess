@@ -38,7 +38,7 @@ const battery: ReadonlyArray<readonly [source: string, text: string]> = [
 describe('a `//` in a prelude', () => {
   it.each(battery)('%j', (source, text) => {
     const statement = parse(`@foo (a) z ${source} c;`).rules[0];
-    expect(statement).toMatchObject({ type: 'AtRuleStatement', prelude: { src: `(a) z ${text} c` } });
+    expect(statement).toMatchObject({ type: 'AtRuleStatement', prelude: { raw: `(a) z ${text} c` } });
   });
 
   it.each(['(c//d)', '[c//d]', 'fn(//a)', 'image-url(//a/b)', 'xurl(//a)', '-url(//a)', '_url(//a)', 'a-url(//a)', '\\url(//a)'])(

@@ -13,5 +13,5 @@ export const lightnessOf = (c: Color): Dimension => dimension(colorLightness(c) 
 export const lightness: Fn = /* @__PURE__ */ define('lightness', {
   params: [{ type: 'Color', check: checkColor }],
   body: lightnessOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', bytes: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', raw: true }
 });

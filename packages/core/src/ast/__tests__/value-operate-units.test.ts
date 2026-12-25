@@ -25,7 +25,7 @@ const LOOSE: EvalModes = { unitMode: 'loose' };
 const STRICT: EvalModes = { unitMode: 'strict' };
 
 const dim = (n: number, u = ''): Value => makeDimension(n, u);
-const bytesOf = (op: string, a: Value, b: Value, m = PRESERVE) => operate(op, a, b, m).bytes;
+const bytesOf = (op: string, a: Value, b: Value, m = PRESERVE) => operate(op, a, b, m).raw;
 
 describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7; digits per DD F6)', () => {
   it('division of incompatible units: loose folds to the LHS unit, preserve keeps the ratio as calc (V18)', () => {
@@ -102,7 +102,7 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
   it('an unexpressible intermediate still cancels back to an expressible unit', () => {
     // `1px * 1px` is an area with no CSS unit; `/ 1px` returns it to a length.
     const area = operate('*', dim(1, 'px'), dim(1, 'px'), PRESERVE);
-    expect(area.bytes).toBe('calc(1px * 1px)');
+    expect(area.raw).toBe('calc(1px * 1px)');
     expect(bytesOf('/', area, dim(1, 'px'))).toBe('1px');
   });
 
@@ -186,7 +186,7 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
 
   it('strict defers non-singular validation until final materialization', () => {
     const compound = operate('*', dim(2, 'px'), dim(3, 's'), STRICT);
-    expect(compound.bytes).toBe('6px');
+    expect(compound.raw).toBe('6px');
     expect(() => validateFinalUnits(compound, STRICT)).toThrow(/Multiple units/);
   });
 
@@ -195,11 +195,11 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
     const second = operate('/', first, dim(1, 'px'), STRICT);
     const third = operate('*', second, dim(3, 'em'), STRICT);
     const final = operate('*', third, dim(1, 'px'), STRICT);
-    expect(final.bytes).toBe('6px');
+    expect(final.raw).toBe('6px');
     expect(() => validateFinalUnits(final, STRICT)).not.toThrow();
 
     const unitless = operate('/', dim(1, 'px'), dim(1, 'px'), STRICT);
-    expect(unitless.bytes).toBe('1');
+    expect(unitless.raw).toBe('1');
     expect(() => validateFinalUnits(unitless, STRICT)).not.toThrow();
   });
 
@@ -259,8 +259,8 @@ describe('a unitless number ± a dimension with a unit', () => {
 
   it('an authored paren group keeps its parens around math kept as written, and only there', () => {
     const grouped = groupAsWritten(operate('+', makeKeyword('foo'), dim(1), PRESERVE));
-    expect(grouped.bytes).toBe('(foo + 1)');
-    expect(operate('*', grouped, dim(2), PRESERVE).bytes).toBe('(foo + 1) * 2');
+    expect(grouped.raw).toBe('(foo + 1)');
+    expect(operate('*', grouped, dim(2), PRESERVE).raw).toBe('(foo + 1) * 2');
 
     // A computed value is one value the parens no longer delimit.
     const computed = dim(7, 'px');
@@ -270,10 +270,10 @@ describe('a unitless number ± a dimension with a unit', () => {
   it('kept math chains as one calc() by precedence, never nesting one', () => {
     const kept = operate('+', dim(1, 'px'), dim(3, 'em'), PRESERVE);
     const scaled = operate('*', kept, dim(2), PRESERVE);
-    expect(scaled.bytes).toBe('calc((1px + 3em) * 2)');
-    expect(operate('-', dim(10, 'px'), kept, PRESERVE).bytes).toBe('calc(10px - (1px + 3em))');
-    expect(operate('+', kept, dim(1, 'px'), PRESERVE).bytes).toBe('calc(1px + 3em + 1px)');
-    expect(operate('-', kept, dim(2, 'px'), PRESERVE).bytes).toBe('calc(1px + 3em - 2px)');
+    expect(scaled.raw).toBe('calc((1px + 3em) * 2)');
+    expect(operate('-', dim(10, 'px'), kept, PRESERVE).raw).toBe('calc(10px - (1px + 3em))');
+    expect(operate('+', kept, dim(1, 'px'), PRESERVE).raw).toBe('calc(1px + 3em + 1px)');
+    expect(operate('-', kept, dim(2, 'px'), PRESERVE).raw).toBe('calc(1px + 3em - 2px)');
 
     // The chain stays one clash, so the boundary still warns about it.
     expect(preservedUnitClashes.has(scaled)).toBe(true);
@@ -282,10 +282,10 @@ describe('a unitless number ± a dimension with a unit', () => {
   it('an authored paren group becomes the calc() parens, and a second one stays inside', () => {
     const kept = operate('+', dim(1, 'px'), dim(3, 'em'), PRESERVE);
     const grouped = groupAsWritten(kept);
-    expect(grouped.bytes).toBe('calc(1px + 3em)');
-    expect(groupAsWritten(grouped).bytes).toBe('calc((1px + 3em))');
+    expect(grouped.raw).toBe('calc(1px + 3em)');
+    expect(groupAsWritten(grouped).raw).toBe('calc((1px + 3em))');
 
     // The group keeps the author's precedence: `((1px + 3em) + 1px)`.
-    expect(operate('+', grouped, dim(1, 'px'), PRESERVE).bytes).toBe('calc((1px + 3em) + 1px)');
+    expect(operate('+', grouped, dim(1, 'px'), PRESERVE).raw).toBe('calc((1px + 3em) + 1px)');
   });
 });

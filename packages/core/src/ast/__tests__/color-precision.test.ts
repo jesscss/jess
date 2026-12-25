@@ -58,6 +58,6 @@ describe('an HSL-sourced colour carries its real rgb channels', () => {
   it('derives rgb from hsl at construction', () => {
     const c = makeColorHsl([45, 1, 0.5], 1, HEX);
     expect(c.rgb).toEqual([255, 191.25, 0]);
-    expect(c.bytes).toBe('#ffbf00');
+    expect(c.raw).toBe('#ffbf00');
   });
 });

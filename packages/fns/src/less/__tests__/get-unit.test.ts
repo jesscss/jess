@@ -6,11 +6,11 @@ import { getUnit } from '../get-unit.js';
 describe('get-unit()', () => {
   it('returns a keyword Any node containing the unit', () => {
     const result = invoke(getUnit, dimension(12, 'vh'));
-    expect(result).toMatchObject({ type: 'Keyword', value: 'vh', bytes: 'vh' });
+    expect(result).toMatchObject({ type: 'Keyword', value: 'vh', raw: 'vh' });
   });
 
   it('returns empty unit for unitless values', () => {
     const result = invoke(getUnit, dimension(12, ''));
-    expect(result).toMatchObject({ type: 'Keyword', value: '', bytes: '' });
+    expect(result).toMatchObject({ type: 'Keyword', value: '', raw: '' });
   });
 });

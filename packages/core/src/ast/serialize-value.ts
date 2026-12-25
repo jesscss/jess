@@ -94,6 +94,6 @@ export function serializeValue(v: ValueGroup): string {
     case 'Collection': return serializeEntries(v.entries);
 
     /* Any other is made with its text. */
-    default: return v.bytes;
+    default: return v.raw;
   }
 }

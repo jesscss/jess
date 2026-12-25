@@ -21,7 +21,7 @@ const shapes = {
   'ColorRgb(node)': Object.keys(v.color([1, 2, 3], 1, 0, { node: 'red' })),
   ColorHsl: Object.keys(v.hslColor([1, 0.5, 0.5], 1, 0)),
   Collection: Object.keys(v.collection([])),
-  'Block(not escaped)': Object.keys(v.block({ type: 'Keyword', value: 'a', bytes: 'a' }, 'square'))
+  'Block(not escaped)': Object.keys(v.block({ type: 'Keyword', value: 'a', raw: 'a' }, 'square'))
 };
 for (const [k, keys] of Object.entries(shapes)) {
   console.log(`${k.padEnd(28)} n=${String(keys.length).padStart(2)}  ${keys.join(',')}`);

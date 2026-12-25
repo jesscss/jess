@@ -37,7 +37,7 @@ export function readColorCall(call: string): Color {
   const color: Mutable<Color> = rgb
     ? new ColorValueNode([clamp(a, 255), clamp(b, 255), clamp(c, 255)], clamp(alpha, 1), RGB, call)
     : new HslColorValueNode(hslToRgb(...hsl), clamp(alpha, 1), hsl, HSL, call);
-  color.src = call;
+  color.authored = true;
   if (!call.includes(',')) {
     color.modernSyntax = true;
   }

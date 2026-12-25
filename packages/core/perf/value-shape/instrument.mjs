@@ -45,12 +45,12 @@ function vf(name: string, combo: string): void {
 );
 
 s = s.replace(
-  '  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, bytes: \'\' };',
-  '  vf(\'dimension\', \'plain\');\n  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, bytes: \'\' };'
+  '  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, raw: \'\' };',
+  '  vf(\'dimension\', \'plain\');\n  const n: Mutable<Dimension> = { type: \'Dimension\', number, unit, raw: \'\' };'
 );
 s = s.replace(
-  '  const n: Mutable<Dimension> = {\n    type: \'Dimension\', number, unit, numerator, denominator, backupUnit, bytes: \'\'',
-  '  vf(\'makeCompoundDimension\', backupUnit !== undefined ? \'backupUnit\' : \'-\');\n  const n: Mutable<Dimension> = {\n    type: \'Dimension\', number, unit, numerator, denominator, backupUnit, bytes: \'\''
+  '  const n: Mutable<Dimension> = {\n    type: \'Dimension\', number, unit, numerator, denominator, backupUnit, raw: \'\'',
+  '  vf(\'makeCompoundDimension\', backupUnit !== undefined ? \'backupUnit\' : \'-\');\n  const n: Mutable<Dimension> = {\n    type: \'Dimension\', number, unit, numerator, denominator, backupUnit, raw: \'\''
 );
 s = s.replace(
   '  const c: Mutable<Color> = {\n    type: \'Color\', rgb, alpha, hsl: undefined, format,',
@@ -74,8 +74,8 @@ s = s.replace(
     type: 'Color', rgb: [0, 0, 0], alpha, hsl, format,`
 );
 s = s.replace(
-  '  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, bytes: \'\' };',
-  '  vf(\'block\', escaped ? \'escaped\' : \'-\');\n  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, bytes: \'\' };'
+  '  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, raw: \'\' };',
+  '  vf(\'block\', escaped ? \'escaped\' : \'-\');\n  const block: Mutable<Block> = { type: \'Block\', inner, delimiter, escaped, raw: \'\' };'
 );
 
 const n = (s.match(/vf\('/g) ?? []).length;

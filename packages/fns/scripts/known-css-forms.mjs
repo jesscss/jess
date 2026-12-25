@@ -22,7 +22,7 @@ const FUNCTIONS = {
 function math(value) {
   switch (value.type) {
     case 'Keyword':
-      return value.src;
+      return value.raw;
     case 'Dimension':
       return String(value.number);
     case 'Lookup':
@@ -53,7 +53,7 @@ const NAMED = { white: 255, black: 0 };
 /** One side of a `color-mix()`, a parameter or a colour the form names, and its weight. */
 function mixSide(side) {
   const [color, weight] = Array.isArray(side) ? side : [side];
-  const channel = NAMED[color.src];
+  const channel = NAMED[color.raw];
   if (color.type !== 'Lookup' && channel === undefined) {
     throw new BrowserOnly();
   }

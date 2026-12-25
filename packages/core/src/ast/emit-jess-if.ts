@@ -70,9 +70,9 @@ function cssTest(value: ValueSlot, p: IfSpeller): string {
   }
   switch (value.type) {
     case 'Any':
-      return value.src.includes('${') || value.src.includes('$[') || value.src.includes('$(')
+      return value.raw.includes('${') || value.raw.includes('$[') || value.raw.includes('$(')
         ? p.gap('Any', 'a CSS test holding `${`, `$[` or `$(`, which `.jess` reads as a `$` form')
-        : value.src;
+        : value.raw;
     case 'Interpolation':
       return isLiteralTemplate(value) ? value.parts.map(part => ('lit' in part ? part.lit : '')).join('') : p.template(value);
     case 'Operation':

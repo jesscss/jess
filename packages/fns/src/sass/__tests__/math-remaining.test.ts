@@ -85,7 +85,7 @@ describe('sass:math — percentage', () => {
   });
 
   it('spec core_functions/math/percentage.hrx § large', () => {
-    expect(call(percentage, dimension(123.456))).toMatchObject({ bytes: '12345.6%' });
+    expect(call(percentage, dimension(123.456))).toMatchObject({ raw: '12345.6%' });
   });
 
   it('spec core_functions/math/percentage.hrx § integer', () => {

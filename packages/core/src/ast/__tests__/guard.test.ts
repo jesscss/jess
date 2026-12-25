@@ -33,7 +33,7 @@ describe('evalGuard', () => {
     expect(evalGuard({ g: 'truth', value, parens: 0 }, {
       resolveTyped(slot) {
         expect(slot).toBe(value);
-        return { type: 'Keyword', value: 'true', bytes: 'true' };
+        return { type: 'Keyword', value: 'true', raw: 'true' };
       },
       ev: null,
       modes: {},
@@ -45,7 +45,7 @@ describe('evalGuard', () => {
 
 describe('typeCheck', () => {
   it('recognizes only the structural URL value in guard position', () => {
-    expect(typeCheck('isurl', [{ type: 'Url', bytes: 'url("x")' }])).toBe(true);
-    expect(typeCheck('isurl', [{ type: 'Keyword', value: 'url("x")', bytes: 'url("x")' }])).toBe(false);
+    expect(typeCheck('isurl', [{ type: 'Url', raw: 'url("x")' }])).toBe(true);
+    expect(typeCheck('isurl', [{ type: 'Keyword', value: 'url("x")', raw: 'url("x")' }])).toBe(false);
   });
 });

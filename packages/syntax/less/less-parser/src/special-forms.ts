@@ -49,12 +49,12 @@ function writtenRun(value: ValueSlot): readonly ValueNode[] {
 
 // The word `and`, `or` or `not` a part of a run is, in lowercase, or ''.
 function wordOf(part: ValueNode): 'and' | 'or' | 'not' | '' {
-  const word = part.type === 'Keyword' ? part.src.toLowerCase() : '';
+  const word = part.type === 'Keyword' ? part.raw.toLowerCase() : '';
   return word === 'and' || word === 'or' || word === 'not' ? word : '';
 }
 
 function isComparison(part: ValueNode | undefined): part is Any {
-  return part?.type === 'Any' && isComparisonOperator(part.src);
+  return part?.type === 'Any' && isComparisonOperator(part.raw);
 }
 
 // A call lowered to a condition: `and(…)`, `or(…)`, `not(…)`, `boolean(…)`.
@@ -82,7 +82,7 @@ function formArgument(value: ValueSlot): ValueSlot | undefined {
     const word = wordOf(part);
     if (word !== '') {
       // `and` and `or` follow an operand, and `not` opens a term.
-      if (part.type !== 'Keyword' || word !== part.src || (word === 'not' ? last !== undefined && !isLessParenLogical(last) : !operand)) {
+      if (part.type !== 'Keyword' || word !== part.raw || (word === 'not' ? last !== undefined && !isLessParenLogical(last) : !operand)) {
         return undefined;
       }
       children.push(word === 'not' ? { value: word } : parenLogicalFrom(word, [word], { start: NO_SPAN, end: NO_SPAN }));
@@ -92,7 +92,7 @@ function formArgument(value: ValueSlot): ValueSlot | undefined {
       if (vague || !operand) {
         return undefined;
       }
-      children.push({ value: part.src });
+      children.push({ value: part.raw });
     } else if (operand) {
       if (isConditionCall(part)) {
         return undefined;

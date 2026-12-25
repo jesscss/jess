@@ -67,8 +67,8 @@ export function scssSourceText(value: unknown): string {
   if (typeof value === 'string') {
     return value;
   }
-  if (typeof value === 'object' && value !== null && 'src' in value && typeof value.src === 'string') {
-    return value.src;
+  if (typeof value === 'object' && value !== null && 'raw' in value && typeof value.raw === 'string') {
+    return value.raw;
   }
   return requireToken(value).value;
 }
@@ -193,8 +193,8 @@ export function isColor(value: unknown): value is Color {
     && value !== null
     && 'type' in value
     && value.type === 'Color'
-    && 'src' in value
-    && typeof value.src === 'string';
+    && 'raw' in value
+    && typeof value.raw === 'string';
 }
 
 export function isDimension(value: unknown): value is Dimension {
@@ -206,8 +206,8 @@ export function isDimension(value: unknown): value is Dimension {
     && typeof value.number === 'number'
     && 'unit' in value
     && typeof value.unit === 'string'
-    && 'src' in value
-    && typeof value.src === 'string';
+    && 'raw' in value
+    && typeof value.raw === 'string';
 }
 
 export function isFunctionCall(value: unknown): value is FunctionCall {
@@ -356,7 +356,7 @@ export function isScssValue(value: unknown): value is ValueNode {
     case 'Interpolation':
       return isInterpolation(value);
     case 'Any':
-      return 'src' in value && typeof value.src === 'string';
+      return 'raw' in value && typeof value.raw === 'string';
     case 'Url':
       return 'value' in value && isScssValue(value.value);
     case 'Sequence':
@@ -370,7 +370,7 @@ export function isScssValue(value: unknown): value is ValueNode {
       return 'left' in value && 'right' in value && isScssValue(value.left) && isScssValue(value.right);
     case 'Keyword':
     case 'Null':
-      return 'src' in value && typeof value.src === 'string';
+      return 'raw' in value && typeof value.raw === 'string';
     case 'Collection':
     case 'NestedPropertyBlock':
       return 'entries' in value && Array.isArray(value.entries);
@@ -383,7 +383,7 @@ export function isScssValue(value: unknown): value is ValueNode {
     case 'Branch':
       return 'condition' in value && 'value' in value && isScssValueSlotValue(value.condition) && isScssValueSlotValue(value.value);
     case 'Condition':
-      return 'guard' in value && isGuardNodeOf(value.guard, isScssValue) && 'src' in value && typeof value.src === 'string';
+      return 'guard' in value && isGuardNodeOf(value.guard, isScssValue) && 'raw' in value && typeof value.raw === 'string';
     default:
       return false;
   }
@@ -443,9 +443,9 @@ export function referenceKeyRaw(node: ValueNode): string {
     return typeof node.name === 'string' ? `$${node.name}` : node.raw;
   }
   if (node.type === 'Quoted') {
-    return node.src;
+    return node.raw;
   }
-  return 'src' in node && typeof node.src === 'string' ? node.src : '';
+  return 'raw' in node && typeof node.raw === 'string' ? node.raw : '';
 }
 
 /** The `.jess` spelling of one `@content(…)` argument, used to build the lowered
@@ -656,7 +656,7 @@ export function reportRecovered(error: ScssRecoveredError, state: unknown): void
  */
 export function leadingSeparatorValue(children: readonly unknown[], span: { readonly start: number; readonly end: number }, state: unknown): ValueSlot {
   const operator = any(requireToken(children[0]).value);
-  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.src, operator), state);
+  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
   return [operator, customValueFromChildren(children.slice(1))];
 }
 
@@ -852,7 +852,7 @@ function lowerCssIf(groups: readonly ArgumentGroup[], name: string): IfValue | u
 }
 
 function isElse(condition: ValueSlot): boolean {
-  return !isValueSlotArray(condition) && condition.type === 'Keyword' && condition.src.length === 4 && condition.src.toLowerCase() === 'else';
+  return !isValueSlotArray(condition) && condition.type === 'Keyword' && condition.raw.length === 4 && condition.raw.toLowerCase() === 'else';
 }
 
 /**
@@ -1041,10 +1041,10 @@ export function scssConditionSource(value: ValueSlot): string {
   }
   const node = requireValue(value);
   switch (node.type) {
-    case 'Keyword': case 'Null': case 'Color': case 'Quoted': case 'Any': case 'Dimension': return node.src;
+    case 'Keyword': case 'Null': case 'Color': case 'Quoted': case 'Any': case 'Dimension': return node.raw;
     case 'Lookup': return node.raw;
     case 'Reference': return node.raw;
-    case 'Condition': return node.src;
+    case 'Condition': return node.raw;
 
     /*
      * The operand of an OUTER `not` when the inner one already lowered: `not

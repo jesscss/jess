@@ -33,7 +33,7 @@ import { argb as lessArgb } from '../../less/argb.js';
 
 const ctx: FnCtx = {
   modes: { unitMode: 'preserve' },
-  stringify: v => (isValueGroupArray(v) ? '' : v.bytes)
+  stringify: v => (isValueGroupArray(v) ? '' : v.raw)
 };
 
 function call(fn: Fn, ...args: Value[]): Value {
@@ -103,7 +103,7 @@ describe('ie-hex-str is NOT Less’s argb', () => {
     expect(ieHexString(half)).toBe('#80FF0000');
 
     // lessc 4.8: argb(rgba(255,0,0,0.5)) → #80ff0000
-    expect(colorNode(call(lessArgb, half)).src).toBe('#80ff0000');
+    expect(colorNode(call(lessArgb, half)).raw).toBe('#80ff0000');
     expect(ieHexStr).not.toBe(lessArgb);
     expect(ieHexStr.name).toBe('ie-hex-str');
   });
@@ -111,16 +111,16 @@ describe('ie-hex-str is NOT Less’s argb', () => {
   it('emits the colour carrying that exact hex spelling', () => {
     const out = colorNode(call(ieHexStr, half));
     expect(out.format).toBe(HEX);
-    expect(out.src).toBe('#80FF0000');
+    expect(out.raw).toBe('#80FF0000');
   });
 });
 
 describe('grayscale / adjust-hue are pure renames — but still Sass-owned', () => {
   it('compute what greyscale / spin compute', () => {
-    const maroon = color([136, 0, 0], 1, HEX, { src: '#800' });
-    expect(colorNode(call(grayscale, maroon)).bytes).toBe(colorNode(call(lessGreyscale, maroon)).bytes);
-    expect(colorNode(call(adjustHue, maroon, num(45))).bytes)
-      .toBe(colorNode(call(lessSpin, maroon, num(45))).bytes);
+    const maroon = color([136, 0, 0], 1, HEX, { raw: '#800' });
+    expect(colorNode(call(grayscale, maroon)).raw).toBe(colorNode(call(lessGreyscale, maroon)).raw);
+    expect(colorNode(call(adjustHue, maroon, num(45))).raw)
+      .toBe(colorNode(call(lessSpin, maroon, num(45))).raw);
   });
 
   it('are nonetheless separate callables under the Sass names', () => {

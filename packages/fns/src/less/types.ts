@@ -30,21 +30,21 @@ export const isEmOf = (value: ValueGroup): Bool => bool(isDimUnit(value, 'em'));
 const iscolor: Fn = /* @__PURE__ */ define('iscolor', {
   params: [{ type: 'any', check: checkAny }],
   body: isColorOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isColorOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isColorOf', raw: true, bool: true }
 });
 
 /** Less `isnumber()` — true for an already-materialized dimension or a built-in's numeric form (Q10). */
 const isnumber: Fn = /* @__PURE__ */ define('isnumber', {
   params: [{ type: 'any', check: checkAny }],
   body: isNumberOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isNumberOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isNumberOf', raw: true, bool: true }
 });
 
 /** Less `isstring()` — true for a quoted value. */
 const isstring: Fn = /* @__PURE__ */ define('isstring', {
   params: [{ type: 'any', check: checkAny }],
   body: isStringOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isStringOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isStringOf', raw: true, bool: true }
 });
 
 /** Less `iskeyword()` — true for a bare keyword or a call written out: a named-color keyword
@@ -52,42 +52,42 @@ const isstring: Fn = /* @__PURE__ */ define('isstring', {
 const iskeyword: Fn = /* @__PURE__ */ define('iskeyword', {
   params: [{ type: 'any', check: checkAny }],
   body: isKeywordOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isKeywordOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isKeywordOf', raw: true, bool: true }
 });
 
 /** Less `isurl()` — true only for a parser-owned `url(...)` value. */
 const isurl: Fn = /* @__PURE__ */ define('isurl', {
   params: [{ type: 'any', check: checkAny }],
   body: isUrlOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isUrlOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isUrlOf', raw: true, bool: true }
 });
 
 /** Less `isunit()` — true for a dimension with a case-insensitive matching unit. */
 const isunit: Fn = /* @__PURE__ */ define('isunit', {
   params: [{ type: 'any', check: checkAny }, { type: 'any', check: checkAny }],
   body: isUnitOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isUnitOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isUnitOf', raw: true, bool: true }
 });
 
 /** Less `ispixel()` — `isunit(value, px)`. */
 const ispixel: Fn = /* @__PURE__ */ define('ispixel', {
   params: [{ type: 'any', check: checkAny }],
   body: isPixelOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isPixelOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isPixelOf', raw: true, bool: true }
 });
 
 /** Less `ispercentage()` — `isunit(value, %)`. */
 const ispercentage: Fn = /* @__PURE__ */ define('ispercentage', {
   params: [{ type: 'any', check: checkAny }],
   body: isPercentageOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isPercentageOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isPercentageOf', raw: true, bool: true }
 });
 
 /** Less `isem()` — `isunit(value, em)`. */
 const isem: Fn = /* @__PURE__ */ define('isem', {
   params: [{ type: 'any', check: checkAny }],
   body: isEmOf,
-  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isEmOf', bytes: true, bool: true }
+  bodyExport: { module: '@jesscss/fns/less/bodies', name: 'isEmOf', raw: true, bool: true }
 });
 
 function unitText(value: ValueGroup): string {
@@ -100,7 +100,7 @@ function unitText(value: ValueGroup): string {
   if (value.type === 'Quoted') {
     return value.value;
   }
-  return value.bytes;
+  return value.raw;
 }
 
 function isDimUnit(value: ValueGroup, unit: string): boolean {

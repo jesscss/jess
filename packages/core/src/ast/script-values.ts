@@ -20,9 +20,9 @@ const isSeparator = (value: unknown): value is ListSeparator => value === ',' ||
 /** A list written from its items' own text, so a page bundles no writer for what none of them is. */
 const listOf = (items: readonly ValueGroup[], sep: ListSeparator = ','): List => new ListValueNode(items, sep, false, joinGroup(items, sepGlue(sep), emitValue));
 
-const withItems = (list: List, items: readonly ValueGroup[]): List => new ListValueNode(items, list.sep, list.selector, list.bytes);
+const withItems = (list: List, items: readonly ValueGroup[]): List => new ListValueNode(items, list.sep, list.selector, list.raw);
 
-const withContent = (block: Block, content: ValueGroup): Block => Object.assign(new BlockValueNode(content, block.delimiter, block.bytes), block.escaped && { escaped: true });
+const withContent = (block: Block, content: ValueGroup): Block => Object.assign(new BlockValueNode(content, block.delimiter, block.raw), block.escaped && { escaped: true });
 
 const asIs = (value: Value): Value => value;
 
@@ -43,13 +43,13 @@ export function scriptArgument(value: ValueGroup, read: (value: Value) => Value)
   }
   if (value.type === 'Collection') {
     const entries = value.entries.map(entry => Object.freeze({ ...entry, key: scriptArgument(entry.key, asIs), value: item(entry.value) }));
-    return Object.freeze(new CollectionValueNode(Object.freeze(entries), value.bytes));
+    return Object.freeze(new CollectionValueNode(Object.freeze(entries), value.raw));
   }
   if (value.type === 'Block') {
     return Object.freeze(withContent(value, item(value.value)));
   }
   const made: boolean = isMade(value);
-  const node = read(made ? value : value.type === 'Any' ? makeAny(value.bytes, value.escapedQuote, value.groups) : asValueNode(value));
+  const node = read(made ? value : value.type === 'Any' ? makeAny(value.raw, value.escapedQuote, value.groups) : asValueNode(value));
   if (node.type === 'Color') {
     Object.freeze(node.rgb);
   }
@@ -87,7 +87,7 @@ export function scriptResult(value: unknown, name: string, read: (text: string) 
 
 /** `node` by its `type` and that type's fields, when they are what the type holds; `item` reads what a list or map holds. */
 function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGroup): ValueGroup | false {
-  const { type, value, sep = ',', entries, number, unit = '', rgb, alpha = 1, quote = '"', escaped = false, bytes } = node;
+  const { type, value, sep = ',', entries, number, unit = '', rgb, alpha = 1, quote = '"', escaped = false, raw } = node;
   if (Array.isArray(value) && type === 'List' && isSeparator(sep)) {
     const items = value.map(item);
     return sep === ' ' ? items : isMade(node) && node.type === type && value.every(isObject) ? withItems(node, items) : listOf(items, sep);
@@ -116,12 +116,12 @@ function nodeOf(node: Record<string, unknown>, item: (value: unknown) => ValueGr
   }
   if (isChannels(rgb) && isNumber(alpha) && type === 'Color') {
     const color: { -readonly [K in keyof Color]: Color[K] } = new ColorValueNode(rgb, alpha, HEX, '');
-    color.bytes = toHex(color);
+    color.raw = toHex(color);
     return color;
   }
 
   /* The rest are read as their text. */
-  return typeof bytes === 'string' && /^(?:Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(bytes);
+  return typeof raw === 'string' && /^(?:Url|FunctionCall|Arithmetic|Block)$/.test(String(type)) && makeAny(raw);
 }
 
 const isNumber = (value: unknown): value is number => Number.isFinite(value);

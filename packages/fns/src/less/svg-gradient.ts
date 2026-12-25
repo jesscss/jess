@@ -60,7 +60,7 @@ const svgGradient: Fn = /* @__PURE__ */ define('svg-gradient', {
       } else if (isValueGroupArray(position) || position.type !== 'Dimension') {
         throw new TypeError(STOPS_ERROR);
       }
-      const offset = position?.bytes ?? (i === 0 ? '0%' : '100%');
+      const offset = position?.raw ?? (i === 0 ? '0%' : '100%');
       const opacity = color.alpha < 1 ? ` stop-opacity="${color.alpha}"` : '';
       svg += `<stop offset="${offset}" stop-color="${colorHex(color)}"${opacity}/>`;
     }

@@ -36,8 +36,8 @@ export const rgbSpelled = ([r, g, b, alpha]: Rgba, input: Color | undefined, for
     : makeColorRgb([r, g, b], alpha, alpha < 1 ? translucentHex(input) : input.format, { modernSyntax: input.modernSyntax === true });
 
 /** A translucent result's format from a colour without its own: hex only from a hex with an alpha digit. */
-function translucentHex({ format, src }: Color): number {
-  const hexDigits = typeof src === 'string' && src.startsWith('#') ? src.length - 1 : 0;
+function translucentHex({ format, authored, raw }: Color): number {
+  const hexDigits = authored && raw.startsWith('#') ? raw.length - 1 : 0;
   return format === HEX && (hexDigits === 4 || hexDigits === 8) ? HEX : RGB;
 }
 

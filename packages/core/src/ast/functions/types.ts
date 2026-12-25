@@ -256,19 +256,19 @@ export type Fn = ((args: readonly ValueGroup[], ctx: FnCtx) => MaybePromise<Valu
 };
 
 /**
- * Where a built-in's body is exported. `bytes` when the body's declared result
- * is one node that is not `Any`, whose text is its `bytes` (what `emitValue`
+ * Where a built-in's body is exported. `raw` when the body's declared result
+ * is one node that is not `Any`, whose text is its `raw` (what `emitValue`
  * writes for it), so a generated runtime module writes that text without the
  * value writer (DESIGN-DECISIONS-NOTES.md, "Direct body calls"). `bool` when
  * that result is a boolean, so a condition reads it without a comparison.
  */
 export interface BodyOrigin extends FnOrigin {
-  readonly bytes?: true;
+  readonly raw?: true;
   readonly bool?: true;
 }
 
-/** A body's {@link BodyOrigin}, which may say `bytes` only when the body's declared result `R` is one node that is not `Any`, and `bool` only when it is a boolean. */
-export type BodyExport<R> = FnOrigin & { readonly bytes?: [R] extends [Exclude<Value, Any>] ? true : never; readonly bool?: [R] extends [Bool] ? true : never };
+/** A body's {@link BodyOrigin}, which may say `raw` only when the body's declared result `R` is one node that is not `Any`, and `bool` only when it is a boolean. */
+export type BodyExport<R> = FnOrigin & { readonly raw?: [R] extends [Exclude<Value, Any>] ? true : never; readonly bool?: [R] extends [Bool] ? true : never };
 
 /** Where an imported function comes from: the module as the stylesheet names it, and the export. */
 export interface FnOrigin {

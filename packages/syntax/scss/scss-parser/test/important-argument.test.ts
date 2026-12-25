@@ -15,7 +15,7 @@ describe('`!important` as a call argument', () => {
   it('is a value of the call, and leaves the declaration its own marker', () => {
     expect(parse('.a { x: f(!important); y: z !important; }')).toMatchObject({
       rules: [{ rules: [
-        { name: 'x', important: false, value: { type: 'FunctionCall', args: [{ value: { type: 'Any', src: '!important' } }] } },
+        { name: 'x', important: false, value: { type: 'FunctionCall', args: [{ value: { type: 'Any', value: '!important', raw: '!important' } }] } },
         { name: 'y', important: true }
       ] }]
     });

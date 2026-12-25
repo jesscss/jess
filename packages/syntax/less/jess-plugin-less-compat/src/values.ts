@@ -13,7 +13,7 @@ export { checkedResult } from './convert.js';
  */
 
 const isCompilerValue = (value: unknown): value is Value =>
-  isRecord(value) && typeof value.type === 'string' && typeof value.bytes === 'string';
+  isRecord(value) && typeof value.type === 'string' && typeof value.raw === 'string';
 
 /**
  * Whether what a plugin returned as a compiler value has the fields the compiler
@@ -23,7 +23,7 @@ const isWellFormed = (value: unknown): boolean => {
   if (Array.isArray(value)) {
     return Array.from<unknown>(value).every(isWellFormed);
   }
-  if (!isRecord(value) || typeof value.bytes !== 'string') {
+  if (!isRecord(value) || typeof value.raw !== 'string') {
     return false;
   }
   switch (value.type) {
@@ -102,7 +102,7 @@ const readingWith = (refuse: Reading['refuse']): Reading => {
     refuse,
     standsFor(node) {
       if (isCompilerValue(node)) {
-        return node.type === 'Dimension' && !Number.isFinite(node.number) ? dimension(finite(node.number)) : isWellFormed(node) ? node : sniffLiteral(node.bytes);
+        return node.type === 'Dimension' && !Number.isFinite(node.number) ? dimension(finite(node.number)) : isWellFormed(node) ? node : sniffLiteral(node.raw);
       }
       const { type, value, rgb } = node;
       const carried = carriedValues.get(node);
