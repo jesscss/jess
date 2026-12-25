@@ -724,15 +724,15 @@ importers:
 
   packages/rollup-plugin-jess:
     dependencies:
+      '@jesscss/core':
+        specifier: workspace:*
+        version: link:../core
       '@jesscss/fns':
         specifier: workspace:*
         version: link:../fns
       '@jesscss/patch-css':
         specifier: workspace:*
         version: link:../patch-css
-      '@jesscss/plugin-less-compat':
-        specifier: workspace:*
-        version: link:../syntax/less/jess-plugin-less-compat
       jess:
         specifier: workspace:*
         version: link:../jess

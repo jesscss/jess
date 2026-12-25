@@ -1737,7 +1737,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           // this branches on `.type`. A typed Block tail bypasses it.
           const tailTemplate = isInterp(tail) ? tail : isQuoted(tail) ? tail.interp : null;
           const tailText = isAny(tail)
-            ? tail.src.toLowerCase()
+            ? tail.raw.toLowerCase()
             : tailTemplate !== null ? tailTemplate.parts.map(part => 'lit' in part ? part.lit : '').join('').toLowerCase() : '';
           const tailHasSupportsOrLayer = tailText.includes('supports') || tailText.includes('layer') || queryListHasImportCondition(tail);
           if (!isLegacyImport || tailHasSupportsOrLayer) {
@@ -1896,7 +1896,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(regex(/[/*](?![*/])/), g.CustomValue),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
       const operator = any(requireTerminalText(children[0]));
-      reportRecovered(new LessLeadingSeparatorValueError(span.start, span.end, operator.src, operator), state);
+      reportRecovered(new LessLeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
       return [operator, requireValueNode(children[1])];
     }
   );

@@ -37,7 +37,7 @@ export function styleImportText(node: StyleImport, speller: ImportSpeller): stri
     return gap('StyleImport', 'module import semantics (`as`/`with`/forward) outside `@-compose`/`@-export`');
   }
   if (node.options !== null) {
-    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'src' in o ? String(o.src).trim() : '?')).join(', ');
+    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'raw' in o ? String(o.raw).trim() : '?')).join(', ');
     return gap('StyleImport', `import option \`(${words})\`: \`@-import\` takes no option clause (\`@-reference\` parses only as an inert at-rule)`);
   }
   const target = importTarget(node, node.name !== '@-import', speller);
@@ -58,7 +58,7 @@ function importTarget(node: StyleImport, fromLess: boolean, speller: ImportSpell
     return speller.gap('StyleImport', 'an interpolated or escaped import target: `.jess` imports take a plain quoted path');
   }
   const quote = target.type === 'Quoted' ? target.quote : '"';
-  const path = target.type === 'Quoted' ? target.value : target.src;
+  const path = target.type === 'Quoted' ? target.value : target.raw;
   const relative = !fromLess || path.startsWith('./') || path.startsWith('../') || path.startsWith('/')
     || /^[a-z][a-z0-9+.-]*:/iu.test(path);
   const converted = speller.importPath(path, node);

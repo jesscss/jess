@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeAny, makeColorRgb, makeDimension, makeKeyword, makeList, makeQuoted, RGB } from '@jesscss/core';
+import { any, color, dimension, keyword, list, quoted, RGB } from '@jesscss/core';
 import jsPlugin, { JsPlugin, sanitizeSpawnEnv } from '../src/index.js';
 import { trustedFnsRealPath } from '../src/trust.js';
 import { sandboxed } from './engine/sandboxed.js';
@@ -471,92 +471,94 @@ describe('@jesscss/plugin-js security', () => {
 
   it('bridges Jess values into Deno-side Less-compatible classes', async () => {
     const root = makeTmpDir('jess-js-root-');
-    const modulePath = path.join(root, 'bridge-test.ts');
+    const modulePath = path.join(root, 'bridge-test.js');
     fs.writeFileSync(
       modulePath,
       [
-        'const tree = (globalThis as any).less.tree;',
-        'export function bumpDimension(value: unknown) {',
-        '  if (!(value instanceof tree.Dimension)) {',
-        '    return "NOT_DIMENSION";',
+        'registerPlugin({',
+        '  install: function(less, _manager, functions) {',
+        '    const tree = less.tree;',
+        '    functions.add("bumpDimension", function(value) {',
+        '      if (!(value instanceof tree.Dimension)) {',
+        '        return "NOT_DIMENSION";',
+        '      }',
+        '      return new tree.Dimension(value.value + 1, value.unit);',
+        '    });',
+        '    functions.add("fade", function(color) {',
+        '      if (!(color instanceof tree.Color)) {',
+        '        return "NOT_COLOR";',
+        '      }',
+        '      return new tree.Color(color.rgb, 0.25);',
+        '    });',
+        '    functions.add("quote", function(value) {',
+        '      if (!(value instanceof tree.Quoted)) {',
+        '        return "NOT_QUOTED";',
+        '      }',
+        '      return new tree.Quoted("\'", "ok", false);',
+        '    });',
+        '    functions.add("firstDimension", function(value) {',
+        '      if (!(value instanceof tree.Value)) {',
+        '        return "NOT_VALUE";',
+        '      }',
+        '      const first = value.value[0];',
+        '      if (!(first instanceof tree.Dimension)) {',
+        '        return "NOT_DIMENSION_IN_VALUE";',
+        '      }',
+        '      return new tree.Value([new tree.Dimension(first.value + 2, first.unit)], value.separator);',
+        '    });',
+        '    functions.add("expressionLength", function(value) {',
+        '      if (!(value instanceof tree.Expression)) {',
+        '        return "NOT_EXPRESSION";',
+        '      }',
+        '      return new tree.Expression([new tree.Dimension(value.value.length, "")]);',
+        '    });',
+        '    functions.add("helperDimension", function() {',
+        '      const value = less.dimension(9, "rem");',
+        '      if (!(value instanceof tree.Dimension)) {',
+        '        return "NOT_HELPER_DIMENSION";',
+        '      }',
+        '      return value;',
+        '    });',
+        '    functions.add("helperValue", function(value) {',
+        '      const out = less.value([value.value[0]], "/");',
+        '      if (!(out instanceof tree.Value)) {',
+        '        return "NOT_HELPER_VALUE";',
+        '      }',
+        '      return out;',
+        '    });',
+        '    functions.add("helperValueWithPrimitives", function() {',
+        '      const out = less.value(["raw", 2, true], "/");',
+        '      if (!(out instanceof tree.Value)) {',
+        '        return "NOT_HELPER_VALUE_PRIMITIVES";',
+        '      }',
+        '      return out;',
+        '    });',
         '  }',
-        '  const dim = value as any;',
-        '  return new tree.Dimension(dim.value + 1, dim.unit);',
-        '}',
-        'export function fade(color: unknown) {',
-        '  if (!(color instanceof tree.Color)) {',
-        '    return "NOT_COLOR";',
-        '  }',
-        '  const c = color as any;',
-        '  return new tree.Color(c.rgb, 0.25);',
-        '}',
-        'export function quote(value: unknown) {',
-        '  if (!(value instanceof tree.Quoted)) {',
-        '    return "NOT_QUOTED";',
-        '  }',
-        '  return new tree.Quoted("\'", "ok", false);',
-        '}',
-        'export function firstDimension(value: unknown) {',
-        '  if (!(value instanceof tree.Value)) {',
-        '    return "NOT_VALUE";',
-        '  }',
-        '  const first = (value as any).value[0];',
-        '  if (!(first instanceof tree.Dimension)) {',
-        '    return "NOT_DIMENSION_IN_VALUE";',
-        '  }',
-        '  return new tree.Value([new tree.Dimension(first.value + 2, first.unit)], (value as any).separator);',
-        '}',
-        'export function expressionLength(value: unknown) {',
-        '  if (!(value instanceof tree.Expression)) {',
-        '    return "NOT_EXPRESSION";',
-        '  }',
-        '  return new tree.Expression([new tree.Dimension((value as any).value.length, "")]);',
-        '}',
-        'export function helperDimension() {',
-        '  const value = (globalThis as any).less.dimension(9, "rem");',
-        '  if (!(value instanceof tree.Dimension)) {',
-        '    return "NOT_HELPER_DIMENSION";',
-        '  }',
-        '  return value;',
-        '}',
-        'export function helperValue(value: unknown) {',
-        '  const out = (globalThis as any).less.value([(value as any).value[0]], "/");',
-        '  if (!(out instanceof tree.Value)) {',
-        '    return "NOT_HELPER_VALUE";',
-        '  }',
-        '  return out;',
-        '}',
-        'export function helperValueWithPrimitives() {',
-        '  const out = (globalThis as any).less.value(["raw", 2, true], "/");',
-        '  if (!(out instanceof tree.Value)) {',
-        '    return "NOT_HELPER_VALUE_PRIMITIVES";',
-        '  }',
-        '  return out;',
-        '}'
+        '});'
       ].join('\n'),
       'utf8'
     );
     const plugin = jsPlugin({ jsReadRoot: root, runtimeApi: 'less' }) as JsPlugin;
     plugins.push(plugin);
-    const mod = await sandboxed(plugin).import(modulePath);
-    const dimensionResult = await mod.bumpDimension(makeDimension(4, 'px'));
+    const loaded = await sandboxed(plugin).importLessPlugin(modulePath);
+    const dimensionResult = await registered(loaded, 'bumpdimension')(dimension(4, 'px'));
     expect(dimensionResult.type).toBe('Dimension');
     expect(dimensionResult.number).toBe(5);
     expect(dimensionResult.unit).toBe('px');
 
-    const colorResult = await mod.fade(makeColorRgb([10, 20, 30], 0.75, RGB));
+    const colorResult = await registered(loaded, 'fade')(color([10, 20, 30], 0.75, RGB));
     expect(colorResult.type).toBe('Color');
     expect(colorResult.rgb).toEqual([10, 20, 30]);
     expect(colorResult.alpha).toBe(0.25);
 
-    const quotedResult = await mod.quote(makeQuoted('hello', '"', false));
+    const quotedResult = await registered(loaded, 'quote')(quoted('hello'));
     expect(quotedResult.type).toBe('Quoted');
     expect(quotedResult.value).toBe('ok');
     expect(quotedResult.quote).toBe('\'');
 
-    const listResult = await mod.firstDimension(makeList([
-      makeDimension(1, 'em'),
-      makeKeyword('ignored')
+    const listResult = await registered(loaded, 'firstdimension')(list([
+      dimension(1, 'em'),
+      keyword('ignored')
     ], '/'));
     expect(listResult.type).toBe('List');
     expect(listResult.sep).toBe('/');
@@ -568,7 +570,7 @@ describe('@jesscss/plugin-js security', () => {
     expect(listFirst.number).toBe(3);
     expect(listFirst.unit).toBe('em');
 
-    const sequenceResult = await mod.expressionLength([makeKeyword('a'), makeKeyword('b')]);
+    const sequenceResult = await registered(loaded, 'expressionlength')([[keyword('a'), keyword('b')]]);
     expect(Array.isArray(sequenceResult)).toBe(true);
     const sequenceFirst = Array.isArray(sequenceResult) ? sequenceResult[0] : undefined;
     expect(sequenceFirst?.type).toBe('Dimension');
@@ -577,13 +579,13 @@ describe('@jesscss/plugin-js security', () => {
     }
     expect(sequenceFirst.number).toBe(2);
 
-    const helperDimensionResult = await mod.helperDimension();
+    const helperDimensionResult = await registered(loaded, 'helperdimension')();
     expect(helperDimensionResult.type).toBe('Dimension');
     expect(helperDimensionResult.number).toBe(9);
     expect(helperDimensionResult.unit).toBe('rem');
 
-    const helperValueResult = await mod.helperValue(makeList([
-      makeDimension(6, 'vw')
+    const helperValueResult = await registered(loaded, 'helpervalue')(list([
+      dimension(6, 'vw')
     ], '/'));
     expect(helperValueResult.type).toBe('List');
     expect(helperValueResult.sep).toBe('/');
@@ -595,59 +597,67 @@ describe('@jesscss/plugin-js security', () => {
     expect(helperValueFirst.number).toBe(6);
     expect(helperValueFirst.unit).toBe('vw');
 
-    const helperValueWithPrimitivesResult = await mod.helperValueWithPrimitives();
+    const helperValueWithPrimitivesResult = await registered(loaded, 'helpervaluewithprimitives')();
     expect(helperValueWithPrimitivesResult.type).toBe('List');
     expect(helperValueWithPrimitivesResult.sep).toBe('/');
-    expect(helperValueWithPrimitivesResult.value.map((item: { bytes: string }) => item.bytes)).toEqual(['raw', '2', 'true']);
+    expect(helperValueWithPrimitivesResult.value.map((item: { raw: string }) => item.raw)).toEqual(['raw', '2', 'true']);
   });
 
   it('bridges an escaped string as an escaped tree.Quoted, both ways, and raw text as tree.Anonymous', async () => {
     const root = makeTmpDir('jess-js-root-');
-    const modulePath = path.join(root, 'escaped.ts');
+    const modulePath = path.join(root, 'escaped.js');
     fs.writeFileSync(
       modulePath,
       [
-        'const tree = (globalThis as any).less.tree;',
-        'export function describe(value: any) {',
-        '  return value instanceof tree.Quoted',
-        '    ? `Quoted(${value.quote}${value.value}${value.quote}, escaped=${value.escaped})`',
-        '    : `${value.type}(${value.value})`;',
-        '}',
-        'export function escaped() {',
-        '  return new tree.Quoted(\'"\', "text", true);',
-        '}'
+        'registerPlugin({',
+        '  install: function(less, _manager, functions) {',
+        '    const tree = less.tree;',
+        '    functions.add("describe", function(value) {',
+        '      return value instanceof tree.Quoted',
+        '        ? `Quoted(${value.quote}${value.value}${value.quote}, escaped=${value.escaped})`',
+        '        : `${value.type}(${value.value})`;',
+        '    });',
+        '    functions.add("escaped", function() {',
+        '      return new tree.Quoted(\'"\', "text", true);',
+        '    });',
+        '  }',
+        '});'
       ].join('\n'),
       'utf8'
     );
     const plugin = jsPlugin({ jsReadRoot: root, runtimeApi: 'less' }) as JsPlugin;
     plugins.push(plugin);
-    const mod = await sandboxed(plugin).import(modulePath);
-    await expect(mod.describe(makeAny('x', '\''))).resolves.toBe('Quoted(\'x\', escaped=true)');
-    await expect(mod.describe(makeAny('z'))).resolves.toBe('Anonymous(z)');
-    expect(await mod.escaped()).toEqual(makeAny('text', '"'));
+    const loaded = await sandboxed(plugin).importLessPlugin(modulePath);
+    await expect(registered(loaded, 'describe')(any('x', '\''))).resolves.toBe('Quoted(\'x\', escaped=true)');
+    await expect(registered(loaded, 'describe')(any('z'))).resolves.toBe('Anonymous(z)');
+    expect(await registered(loaded, 'escaped')()).toEqual(any('text', '"'));
   });
 
   it('exposes each tree constructor as a lowercase less.* factory, as Less 4.x does', async () => {
     const root = makeTmpDir('jess-js-root-');
-    const modulePath = path.join(root, 'factories.ts');
+    const modulePath = path.join(root, 'factories.js');
     fs.writeFileSync(
       modulePath,
       [
-        'const less = (globalThis as any).less;',
-        'export function keyword() { return less.keyword("kw"); }',
-        'export function expression() { return less.expression([less.dimension(1, "px"), less.keyword("solid")]); }',
-        'export function atrule() { return less.atrule("@charset", "\\"utf-8\\""); }'
+        'registerPlugin({',
+        '  install: function(less, _manager, functions) {',
+        '    const tree = less.tree;',
+        '    functions.add("keyword", function() { return less.keyword("kw"); });',
+        '    functions.add("expression", function() { return less.expression([less.dimension(1, "px"), less.keyword("solid")]); });',
+        '    functions.add("atrule", function() { return less.atrule("@charset", "\\"utf-8\\""); });',
+        '  }',
+        '});'
       ].join('\n'),
       'utf8'
     );
     const plugin = jsPlugin({ jsReadRoot: root, runtimeApi: 'less' }) as JsPlugin;
     plugins.push(plugin);
-    const mod = await sandboxed(plugin).import(modulePath);
-    expect((await mod.keyword()).bytes).toBe('kw');
-    expect((await mod.expression()).map((item: { bytes: string }) => item.bytes)).toEqual(['1px', 'solid']);
+    const loaded = await sandboxed(plugin).importLessPlugin(modulePath);
+    expect((await registered(loaded, 'keyword')()).raw).toBe('kw');
+    expect((await registered(loaded, 'expression')()).map((item: { raw: string }) => item.raw)).toEqual(['1px', 'solid']);
 
     /* An at-rule is no value, so it is the A12 tree-API non-goal, refused like the hooks. */
-    await expect(mod.atrule()).rejects.toMatchObject({ code: 'plugin/unsupported-feature', message: expect.stringContaining('tree.AtRule') });
+    await expect(registered(loaded, 'atrule')()).rejects.toMatchObject({ code: 'plugin/unsupported-feature', message: expect.stringContaining('tree.AtRule') });
   });
 
   it('loads legacy Less @plugin wrapper files in Deno with injected variables', async () => {
@@ -677,7 +687,7 @@ describe('@jesscss/plugin-js security', () => {
     const loaded = await sandboxed(plugin).importLessPlugin(modulePath);
     expect(Object.keys(loaded.functions).sort()).toEqual(['probeprocess', 'triple']);
 
-    await expect(registered(loaded, 'triple')(makeDimension(2, 'px'))).resolves.toMatchObject({ type: 'Dimension', number: 6, unit: 'px' });
+    await expect(registered(loaded, 'triple')(dimension(2, 'px'))).resolves.toMatchObject({ type: 'Dimension', number: 6, unit: 'px' });
     await expect(registered(loaded, 'probeprocess')()).resolves.toBe('DENIED');
   });
 

@@ -61,8 +61,8 @@ describe('Less: branch arguments are dispatched on the first argument (P38)', ()
         type: 'List',
         sep: ';',
         value: [
-          { type: 'Branch', condition: { type: 'FunctionCall', name: 'style' }, value: { src: 'a' } },
-          { type: 'Branch', condition: { src: 'else' }, value: { src: 'b' } },
+          { type: 'Branch', condition: { type: 'FunctionCall', name: 'style' }, value: { raw: 'a' } },
+          { type: 'Branch', condition: { raw: 'else' }, value: { raw: 'b' } },
           []
         ]
       }
@@ -76,9 +76,9 @@ describe('Less: branch arguments are dispatched on the first argument (P38)', ()
         condition: {
           type: 'FunctionCall',
           name: 'media',
-          args: [{ value: { type: 'Operation', operator: '>', left: { src: 'width' } } }]
+          args: [{ value: { type: 'Operation', operator: '>', left: { raw: 'width' } } }]
         },
-        value: { src: '1' }
+        value: { raw: '1' }
       }
     }]);
   });
@@ -89,13 +89,13 @@ describe('Less: branch arguments are dispatched on the first argument (P38)', ()
         type: 'List',
         sep: ';',
         value: [
-          { type: 'Branch', condition: { type: 'Condition' }, value: { src: 'x' } },
+          { type: 'Branch', condition: { type: 'Condition' }, value: { raw: 'x' } },
           {
             type: 'Branch',
             condition: { type: 'FunctionCall', name: 'supports', args: [{ value: { type: 'Operation', operator: ':' } }] },
-            value: { src: 'y' }
+            value: { raw: 'y' }
           },
-          { type: 'Branch', condition: { type: 'Condition' }, value: { src: 'z' } }
+          { type: 'Branch', condition: { type: 'Condition' }, value: { raw: 'z' } }
         ]
       }
     }]);
@@ -103,7 +103,7 @@ describe('Less: branch arguments are dispatched on the first argument (P38)', ()
 
   it('a supports() declaration with a colon and no value is general-enclosed', () => {
     expect(firstArgument('a { b: supports(display:); }')).toMatchObject([{
-      value: { type: 'Sequence', parts: [{ type: 'Keyword', src: 'display' }, { type: 'Any', src: ':' }] }
+      value: { type: 'Sequence', parts: [{ type: 'Keyword', value: 'display', raw: 'display' }, { type: 'Any', value: ':', raw: ':' }] }
     }]);
   });
 
@@ -113,17 +113,17 @@ describe('Less: branch arguments are dispatched on the first argument (P38)', ()
 
   it('a Less keyword argument stays a keyword argument', () => {
     expect(firstArgument('a { b: darken(@color: red, 10%); }')).toMatchObject([
-      { name: 'color', value: { src: 'red' } },
-      { value: { src: '10%' } }
+      { name: 'color', value: { raw: 'red' } },
+      { value: { raw: '10%' } }
     ]);
   });
 
   it('an escaped colon in a first argument is not a branch colon', () => {
-    expect(firstArgument('a { b: foo(a\\:b); }')).toMatchObject([{ value: { src: 'a\\:b' } }]);
+    expect(firstArgument('a { b: foo(a\\:b); }')).toMatchObject([{ value: { raw: 'a\\:b' } }]);
   });
 
   it('a `;` without the colon shape still separates arguments', () => {
-    expect(firstArgument('a { b: foo(a; b); }')).toMatchObject([{ value: { src: 'a' } }, { value: { src: 'b' } }]);
+    expect(firstArgument('a { b: foo(a; b); }')).toMatchObject([{ value: { raw: 'a' } }, { value: { raw: 'b' } }]);
   });
 });
 
@@ -153,7 +153,7 @@ describe('Less: a `{` in a function argument is a declaration list (P37)', () =>
 
   it('a branch value may be a detached ruleset', () => {
     expect(firstArgument('a { b: if(c: { v: 1; }); }')).toMatchObject([{
-      value: { type: 'Branch', condition: { src: 'c' }, value: { type: 'AnonymousMixin' } }
+      value: { type: 'Branch', condition: { raw: 'c' }, value: { type: 'AnonymousMixin' } }
     }]);
   });
 });

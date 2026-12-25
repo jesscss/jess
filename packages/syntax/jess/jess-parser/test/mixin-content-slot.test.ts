@@ -41,10 +41,10 @@ const render = async (source: string): Promise<string> =>
 describe('jess mixin-call content slot — grammar', () => {
   it('puts the block on MixinCall.content, not in the argument list', () => {
     const call = nestedCall(parse('.a { $>m(1px): { color: red; } }'));
-    expect(shape(call.args)).toEqual([{ value: { type: 'Dimension', number: 1, unit: 'px', src: '1px' }, spread: false }]);
+    expect(shape(call.args)).toEqual([{ value: { type: 'Dimension', number: 1, unit: 'px', raw: '1px' }, spread: false }]);
     expect(shape(call.content)).toEqual({
       type: 'AnonymousMixin',
-      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' }, merge: null, important: false }]
+      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' }, merge: null, important: false }]
     });
   });
 

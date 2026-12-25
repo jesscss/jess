@@ -32,7 +32,7 @@ export type ExportTest =
   | { readonly g: 'not'; readonly inner: ExportTest }
   | { readonly g: 'text'; readonly value: { readonly export: string }; readonly in: readonly string[]; readonly color?: NamedColor & { readonly names: readonly string[] } }
   | { readonly g: 'node'; readonly value: ExportArg; readonly in: readonly string[] }
-  | { readonly g: 'number'; readonly op: string; readonly value: ExportArg; readonly number: number; readonly unit: string; readonly bytes: string }
+  | { readonly g: 'number'; readonly op: string; readonly value: ExportArg; readonly number: number; readonly unit: string; readonly raw: string }
   | { readonly g: 'bool'; readonly value: ExportArg }
   | { readonly g: 'is'; readonly type: TypeTest; readonly value: ExportArg; readonly unit?: string }
   | { readonly g: 'cmp' | 'match'; readonly op: string; readonly left: TestArg; readonly right: TestArg }
@@ -138,13 +138,13 @@ function againstLiteral(g: 'cmp' | 'match', op: string, arg: ExportArg, literal:
   }
   if (literal.type === 'Null' && equality) {
     /* `null` is a number's zero too. */
-    return 'export' in arg ? either({ g: 'text', value: arg, in: ['null'] }, holds(makeDimension(0)) && { g: 'number', op: '=', value: arg, number: 0, unit: '', bytes: '0' }) : undefined;
+    return 'export' in arg ? either({ g: 'text', value: arg, in: ['null'] }, holds(makeDimension(0)) && { g: 'number', op: '=', value: arg, number: 0, unit: '', raw: '0' }) : undefined;
   }
   if (equality && literal.type !== 'Dimension') {
     return textTest(arg, literal, holds);
   }
   return literal.type === 'Dimension' && isPlain(literal) && (op === '=' || op === '==' || (g === 'cmp' && FLIPPED.has(op)))
-    ? { g: 'number', op, value: arg, number: literal.number, unit: literal.unit, bytes: literal.bytes }
+    ? { g: 'number', op, value: arg, number: literal.number, unit: literal.unit, raw: literal.raw }
     : undefined;
 }
 
@@ -163,8 +163,8 @@ const UNQUOTED = /^[^\s,()"'\\]+$/;
  * can equal the word is it, bare or quoted; `holds` picks among those.
  */
 function textTest(value: Exclude<ExportArg, string>, literal: Value, holds: (value: ValueGroup) => boolean): ExportTest | boolean | undefined {
-  const color = literal.type === 'Color' ? literal : literal.type === 'Keyword' ? namedColor(literal.text) : undefined;
-  const word = literal.type === 'Quoted' ? literal.value : literal.bytes;
+  const color = literal.type === 'Color' ? literal : literal.type === 'Keyword' ? namedColor(literal.value) : undefined;
+  const word = literal.type === 'Quoted' ? literal.value : literal.raw;
   const bare = (literal.type === 'Any' ? UNQUOTED : WORD).test(word);
   if (color === undefined ? word !== '' && !bare : /["'\\]/.test(word)) {
     return undefined;
@@ -173,7 +173,7 @@ function textTest(value: Exclude<ExportArg, string>, literal: Value, holds: (val
   if (!('export' in value)) {
     /* A function gives a node, so its kind counts too: only these spell a word, and a list never equals one. */
     const nodes = [makeBool(word === 'true'), makeKeyword(word), makeAny(word), makeQuoted(word, '"', true), makeQuoted(word, '"', false), makeQuoted(word, '\'', false)];
-    return color === undefined && WORD.test(word) && word !== 'null' ? { g: 'node', value, in: nodes.filter(node => node.bytes.includes(word) && holds(node)).map(node => `${node.type} ${node.bytes}`) } : undefined;
+    return color === undefined && WORD.test(word) && word !== 'null' ? { g: 'node', value, in: nodes.filter(node => node.raw.includes(word) && holds(node)).map(node => `${node.type} ${node.raw}`) } : undefined;
   }
   return color === undefined
     ? spelled.length > 0 && { g: 'text', value, in: spelled }
@@ -217,7 +217,7 @@ function typeTest(name: string, args: readonly Operand[]): ExportTest {
     return { g: 'is', type, value: subject.arg() };
   }
   const literal = unit?.value;
-  const wanted = UNITS[name] ?? (name !== 'isunit' || unit?.reads === true || (literal !== undefined && isValueGroupArray(literal)) ? undefined : literal === undefined ? '' : literal.type === 'Quoted' ? literal.value : literal.bytes);
+  const wanted = UNITS[name] ?? (name !== 'isunit' || unit?.reads === true || (literal !== undefined && isValueGroupArray(literal)) ? undefined : literal === undefined ? '' : literal.type === 'Quoted' ? literal.value : literal.raw);
   return subject?.reads === true && wanted !== undefined
     ? { g: 'is', type: 'hasUnit', value: subject.arg(), unit: wanted }
     : { g: 'call', name, args: args.map(({ arg }) => arg()) };

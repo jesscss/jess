@@ -59,7 +59,7 @@ describe('Less constructs discovered outside the parser suites', () => {
      * correct side asserted here means a "fix" that regresses Less fails too.
      */
     expect(firstRule(source)).toMatchObject({
-      rules: [{ type: 'Declaration', name: 'b', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', src: 'c' } } }]
+      rules: [{ type: 'Declaration', name: 'b', value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', value: 'c', raw: 'c' } } }]
     });
   });
 
@@ -74,7 +74,7 @@ describe('Less constructs discovered outside the parser suites', () => {
         value: {
           type: 'FunctionCall',
           name: 'var',
-          args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'Keyword', src: 'e' } }]
+          args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Keyword', value: 'e', raw: 'e' } }]
         }
       }]
     });
@@ -87,7 +87,7 @@ describe('Less constructs discovered outside the parser suites', () => {
      * `color` outright; that is pinned in the SCSS suite.
      */
     expect(firstRule('a{*color:red}')).toMatchObject({
-      rules: [{ type: 'Declaration', name: '*color', value: { src: 'red' } }]
+      rules: [{ type: 'Declaration', name: '*color', value: { raw: 'red' } }]
     });
   });
 
@@ -216,7 +216,7 @@ describe('Less constructs discovered outside the parser suites', () => {
       type: 'FunctionCall',
       name: 'foo',
       args: [
-        { name: undefined, spread: false, value: { type: 'Any', src: 'bar' } }
+        { name: undefined, spread: false, value: { type: 'Any', value: 'bar', raw: 'bar' } }
       ]
     });
 
@@ -249,7 +249,7 @@ describe('Less constructs discovered outside the parser suites', () => {
      */
     const sheet = parse(source);
     expect(sheet.rules[0]).toMatchObject({
-      rules: [{ value: [{ type: 'Keyword' }, { type: 'Any', src: '.' }, { type: member }] }]
+      rules: [{ value: [{ type: 'Keyword' }, { type: 'Any', value: '.', raw: '.' }, { type: member }] }]
     });
     await expect((async () => await serialize(sheet, { context: new Context({}) }))()).rejects.toMatchObject({
       code: 'css/invalid-value-punctuation'
@@ -298,7 +298,7 @@ describe('Less constructs discovered outside the parser suites', () => {
     expect(declaration?.type === 'Declaration' ? declaration.value : null).toMatchObject({
       type: 'FunctionCall',
       name: 'f',
-      args: [{ name: undefined, value: { type: 'Branch', condition: { src: 'name' }, value: { src: '1' } } }]
+      args: [{ name: undefined, value: { type: 'Branch', condition: { raw: 'name' }, value: { raw: '1' } } }]
     });
   });
 });

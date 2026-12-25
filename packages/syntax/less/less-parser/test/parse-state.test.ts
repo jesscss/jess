@@ -38,7 +38,7 @@ describe('Less parse state', () => {
     expect(rule).toMatchObject({
       rules: [
         { value: { name: 'var', args: [{}, { value: { type: 'Lookup', name: 'gap' } }] } },
-        { value: { name: 'var', args: [{}, { value: { type: 'Any', src: '@media' } }] } }
+        { value: { name: 'var', args: [{}, { value: { type: 'Any', value: '@media', raw: '@media' } }] } }
       ]
     });
   });

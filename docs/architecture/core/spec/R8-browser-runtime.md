@@ -54,7 +54,7 @@ reader's own error. An `rgb()` or `hsl()` is refused by the check too, except on
 stylesheet itself gives an exposed variable it reads as one: there the module
 picks the reader's `…OrCall` form, which reads both (0.9 KB more), in the two forms CSS
 has: all commas, or spaces and a `/` before the alpha (`color-call.ts`). The message:
-`` `brand` received `blue`, which is not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names. ``
+`` `brand` received `blue`: not a hex colour; set `colorNames: true` in the Jess plugin options to accept colour names. ``
 Pinned in `packages/vite-plugin-jess/test/index.test.ts`.
 
 The binder still reads a colour name passed to a parameter checked as a

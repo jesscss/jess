@@ -8,7 +8,7 @@ import { parseHex } from './literal-tag.js';
 import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, readsIn, rebuilt, refuse, TEXT_URL, type Choice, type ExposedLane, type ExposedState, type Made } from './exposed.js';
 import { sheetKey } from './exposed-declare.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
-import type { BodyOrigin, Fn, FnOrigin, ParamSpec, ScriptCaller } from './functions/types.js';
+import type { BodyOrigin, Fn, FnOrigin, ParamSpec } from './functions/types.js';
 import type { ValueSlot } from './nodes.js';
 import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
 import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
@@ -20,10 +20,9 @@ import { makeQuoted, withFields } from './value-factory.js';
  * arguments. `body` is set when each argument's kind is proven at build time,
  * one colour for each parameter that takes only a colour, so a page whose reader
  * reads each export as a colour may call the body directly (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
- * It is `any` when each parameter takes any value, so any page may. `kinds`: of
- * a script's function, what its arguments may be ({@link kindsOf}).
+ * It is `any` when each parameter takes any value, so any page may.
  */
-export type ExportRecipe = ExportLeaf | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody; readonly kinds?: readonly string[] } | ExportIf | ExportText;
+export type ExportRecipe = ExportLeaf | { readonly fn: FnOrigin; readonly args: readonly ExportArg[]; readonly body?: ExportBody } | ExportIf | ExportText;
 
 interface ExportLeaf {
   readonly export: string;
@@ -155,7 +154,7 @@ const grouped = (v: EvalValue): ValueGroup => typeof v === 'string' ? makeQuoted
 /** What a condition compares an exposed variable with, which the page reads: it reads no function. */
 function compared(e: ExposedLane<unknown>, parts: readonly EvalValue[], v: ValueGroup, notes: Notes): TestArg {
   if (!isValueGroupArray(v) && v.type === 'Any') {
-    return { text: v.bytes };
+    return { text: v.raw };
   }
   const arg = literal(e, v, false, IN_LARGER_OPERAND, notes);
   if (typeof arg === 'string' && !isColorCall(arg) && arg.replace(/"[^"]*"|'[^']*'/g, '').includes('(')) {
@@ -185,9 +184,9 @@ function literal(e: ExposedLane<unknown>, v: ValueGroup, color: boolean, where: 
 
 /** A colour no author wrote so, whose text does not say all a function reads of it: its exact channels, its hue, and the format a result takes. */
 const computedColor = (v: ValueGroup): ExportColor | undefined =>
-  isValueGroupArray(v) || v.type !== 'Color' || (v.src !== undefined && (v.format === HEX ? isSpelled(v, v.src) : isColorCall(v.src)))
+  isValueGroupArray(v) || v.type !== 'Color' || (v.authored && (v.format === HEX ? isSpelled(v, v.raw) : isColorCall(v.raw)))
     ? undefined
-    : { color: v.bytes, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
+    : { color: v.raw, rgb: v.rgb, alpha: v.alpha, format: v.format, hsl: v.hsl };
 
 /** Whether a hex or a name says a colour's channels: a script's function may return one it was given with others. */
 function isSpelled({ rgb, alpha }: Color, src: string): boolean {
@@ -198,7 +197,7 @@ function isSpelled({ rgb, alpha }: Color, src: string): boolean {
 /** A value the page does not read back from its text: unquoted text, a computed colour. */
 export function exactValue(v: ValueGroup): ExportRecipe | ExportColor | undefined {
   const value = lone(v);
-  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.bytes], ...unquotedFrom(value) } : computedColor(value);
+  return !isValueGroupArray(value) && value.type === 'Any' ? { join: [value.raw], ...unquotedFrom(value) } : computedColor(value);
 }
 
 /** The quote unquoted text was written in (`~"…"`), which a script's function reads. */
@@ -238,18 +237,17 @@ function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made
   const { origin, bodyExport: body } = fn;
   if (pending) {
     /* Of Less's own functions, only those that read a file wait. */
-    refuse(e, v, origin?.caller === undefined ? 'as the name of a file to read, which a page cannot do' : 'as the input of an async function, which a page cannot wait for');
+    refuse(e, v, origin?.script !== true ? 'as the name of a file to read, which a page cannot do' : 'as the input of an async function, which a page cannot wait for');
   }
   if (origin === undefined) {
     refuse(e, v, 'as the input of a function a page cannot run');
   }
-  const { caller } = origin;
   const rest = fn.params.find(param => param.rest === true);
   const args = parts.map((part, index): ExportArg => {
     const param = fn.params[index] ?? rest;
 
     /* A script's function reads a colour name as a colour, whatever its parameter. */
-    const color = caller !== undefined || takesColor(param);
+    const color = origin.script === true || takesColor(param);
     if (color) {
       markColors(e, part, notes);
     }
@@ -257,9 +255,9 @@ function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made
     notes.indirect ||= !takesOnlyColor(param) && passesExport(arg);
     return arg;
   });
-  if (caller !== undefined) {
-    const kinds = new Set(parts.flatMap(part => kindsOf(e.s.exports, part, caller)));
-    return { fn: origin, args, kinds: Object.keys(caller.kinds).filter(kind => kinds.has(kind)) };
+  if (origin.script === true) {
+    notes.literalNames ||= parts.some(part => mayBeWord(e.s.exports, part));
+    return { fn: origin, args };
   }
   return body !== undefined && args.length === fn.params.length && fn.params.every(takesAny)
     ? { fn: origin, args, body: { ...body, any: true } }
@@ -267,30 +265,18 @@ function callOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, pending }: Made
 }
 
 /**
- * The kinds of value `v` may be in a page: a literal's own, a variable's as the
- * stylesheet gives it, each branch's of an `if()`, a function's own and those it
- * is given, and any for a script's.
+ * Whether `v`, which a script's function is given, may be a word in a page: as
+ * the stylesheet gives it, or in what it is made from, any of a script's. The
+ * page then reads one as the compile does, a colour's name as that colour.
  */
-function kindsOf(x: ExposedState<unknown>, v: EvalValue, caller: ScriptCaller): readonly string[] {
+function mayBeWord(x: ExposedState<unknown>, v: EvalValue): boolean {
   const value = lone(grouped(v));
   const { how, parts = [] } = x.made.get(value) ?? {};
-  const kindsIn = (items: readonly EvalValue[]): readonly string[] => items.flatMap(item => kindsOf(x, item, caller));
-  if (isFn(how) && how.origin?.caller !== undefined) {
-    return Object.keys(caller.kinds);
-  }
-  if (isChoice(how)) {
-    return kindsIn(parts.slice(how.slots.length));
-  }
-
-  /* Unquoted text (`~"dark"`) given again from a script is a word. */
-  const given = isRead(how) && !isValueGroupArray(value) && value.type === 'Any' ? ['Keyword'] : [];
-  return [...given, ...kindsIn(parts), ...isValueGroupArray(value) ? ['Group', ...kindsIn(value)] : value.type === 'List' ? ['List', ...kindsIn(value.value)] : [kindOf(value, caller)]];
+  return (isFn(how) && how.origin?.script === true) || holdsWord(value) || parts.some(part => mayBeWord(x, part));
 }
 
-const kindOf = (value: Value, { kinds }: ScriptCaller): string =>
-  value.type === 'Bool' || value.type === 'Arithmetic' || value.type === 'FunctionCall'
-    ? 'Keyword'
-    : value.type === 'Keyword' && namedColor(value.text) !== undefined ? 'Color' : value.type in kinds ? value.type : 'Text';
+const holdsWord = (v: ValueGroup): boolean =>
+  isValueGroupArray(v) ? v.some(holdsWord) : v.type === 'List' ? holdsWord(v.value) : v.type === 'Keyword' || v.type === 'Bool' || v.type === 'Any';
 
 /** Each exposed variable that reaches a colour parameter through `v` and whose value holds a colour is a colour one (R8-13; owner, 2026-11-13). */
 function markColors(e: ExposedLane<unknown>, v: EvalValue, notes: Notes): void {
@@ -308,7 +294,7 @@ const holdsColor = (v: ValueGroup): boolean =>
     ? v.some(holdsColor)
     : v.type === 'List'
       ? holdsColor(v.value)
-      : v.type === 'Color' || (v.type === 'Keyword' && namedColor(v.text) !== undefined);
+      : v.type === 'Color' || (v.type === 'Keyword' && namedColor(v.value) !== undefined);
 
 /** Whether a value spells a colour name in any of its items: what the runtime would have to read back as a colour. */
 const spellsColorName = (v: ValueGroup): boolean =>
@@ -317,7 +303,7 @@ const spellsColorName = (v: ValueGroup): boolean =>
     : v.type === 'List'
       ? spellsColorName(v.value)
       : v.type === 'Keyword'
-        ? namedColor(v.text) !== undefined
+        ? namedColor(v.value) !== undefined
         : v.type === 'Color' && namedColor(emitValue(v)) !== undefined;
 
 /** Whether each argument is one colour for a parameter that takes only one: an export the runtime reads as a colour, or a colour the recipe writes. */
@@ -395,13 +381,13 @@ function mathOf(e: ExposedLane<unknown>, v: ValueGroup, { how, parts }: Made, wh
     return arg;
   });
   const fn = { module: RUNTIME, name: found[0] };
-  return { fn, args, body: { ...fn, any: true, bytes: true } };
+  return { fn, args, body: { ...fn, any: true, raw: true } };
 }
 
 function isRunBy(run: PageMath, left: ValueGroup, right: ValueGroup, v: ValueGroup): boolean {
   try {
     const result = run(left, right);
-    return !isValueGroupArray(result) && !isValueGroupArray(v) && result.type === v.type && result.bytes === v.bytes;
+    return !isValueGroupArray(result) && !isValueGroupArray(v) && result.type === v.type && result.raw === v.raw;
   } catch {
     return false;
   }
@@ -429,7 +415,7 @@ function textOf(e: ExposedLane<unknown>, v: ValueGroup, { parts, again, how }: M
       return depends(x, part) ? rebuilt(part, mark) : part;
     }
     const at = marked.push(part) - 1;
-    return withFields(makeQuoted(`${UNQUOTED}${at}${END}`, '"', false), { bytes: `${WHOLE}${at}${END}` });
+    return withFields(makeQuoted(`${UNQUOTED}${at}${END}`, '"', false), { raw: `${WHOLE}${at}${END}` });
   };
   const out = again(mark);
   if (isThenable(out)) {
@@ -493,7 +479,7 @@ export function derivedName(e: ExposedLane<unknown>, v: EvalValue, recipe: Expor
 
   /* An author's own function is named by its file, which is somewhere else on each machine. */
   const portable = (key: string, value: unknown): unknown => key === 'module' && typeof value === 'string' && isAbsolute(value) ? portablePath(value) : value;
-  for (let text = key.includes('"caller"') ? JSON.stringify(recipe, portable) : key; ; text += ' ') {
+  for (let text = key.includes('"script"') ? JSON.stringify(recipe, portable) : key; ; text += ' ') {
     const name = `${base}-${hashKey(text, 4)}`;
     if (!runtime!.exports.has(name.slice(2)) && !runtime!.taken.has(name)) {
       runtime!.taken.add(name);

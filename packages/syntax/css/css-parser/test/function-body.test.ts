@@ -116,7 +116,7 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
   ])('parses %s as a run', (_name, css, delim) => {
     expect(declarationValue(css)).toMatchObject({
       type: 'FunctionCall',
-      args: [{ value: expect.arrayContaining([expect.objectContaining({ type: 'Any', src: delim })]) }]
+      args: [{ value: expect.arrayContaining([expect.objectContaining({ type: 'Any', value: delim, raw: delim })]) }]
     });
   });
 
@@ -129,7 +129,7 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
           type: 'Sequence',
           parts: [
             { type: 'Dimension' },
-            { type: 'Any', src: '<' },
+            { type: 'Any', value: '<', raw: '<' },
             { type: 'FunctionCall', name: 'foo' }
           ]
         }
@@ -155,14 +155,14 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
                   value: {
                     type: 'Operation',
                     operator: ':',
-                    left: { type: 'Keyword', src: '--scheme' },
-                    right: { type: 'Any', src: 'dark' }
+                    left: { type: 'Keyword', value: '--scheme', raw: '--scheme' },
+                    right: { type: 'Any', value: 'dark', raw: 'dark' }
                   }
                 }]
               },
-              value: { type: 'Keyword', src: 'white' }
+              value: { type: 'Keyword', value: 'white', raw: 'white' }
             },
-            { type: 'Branch', condition: { type: 'Keyword', src: 'else' }, value: { type: 'Keyword', src: 'black' } }
+            { type: 'Branch', condition: { type: 'Keyword', value: 'else', raw: 'else' }, value: { type: 'Keyword', value: 'black', raw: 'black' } }
           ]
         }
       }]
@@ -181,7 +181,7 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
               condition: {
                 type: 'FunctionCall',
                 name: 'media',
-                args: [{ value: { type: 'Operation', operator: '>', left: { src: 'width' }, right: { src: '600px' } } }]
+                args: [{ value: { type: 'Operation', operator: '>', left: { raw: 'width' }, right: { raw: '600px' } } }]
               }
             },
             {
@@ -189,7 +189,7 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
               condition: {
                 type: 'FunctionCall',
                 name: 'supports',
-                args: [{ value: { type: 'Operation', operator: ':', left: { src: 'display' }, right: { src: 'grid' } } }]
+                args: [{ value: { type: 'Operation', operator: ':', left: { raw: 'display' }, right: { raw: 'grid' } } }]
               }
             }
           ]
@@ -213,12 +213,12 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
     expect(declarationValue('media(a, b)')).toMatchObject({
       type: 'FunctionCall',
       name: 'media',
-      args: [{ value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'a' }, { type: 'Keyword', src: 'b' }] } }]
+      args: [{ value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'a', raw: 'a' }, { type: 'Keyword', value: 'b', raw: 'b' }] } }]
     });
     expect(declarationValue('supports(a b c)')).toMatchObject({
       type: 'FunctionCall',
       name: 'supports',
-      args: [{ value: { type: 'Sequence', parts: [{ src: 'a' }, { src: 'b' }, { src: 'c' }] } }]
+      args: [{ value: { type: 'Sequence', parts: [{ raw: 'a' }, { raw: 'b' }, { raw: 'c' }] } }]
     });
   });
 
@@ -241,8 +241,8 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
           type: 'List',
           sep: ';',
           value: [
-            { type: 'Branch', condition: { type: 'FunctionCall', name: 'media' }, value: { src: 'a' } },
-            { type: 'Branch', condition: { src: 'else' }, value: { src: 'b' } }
+            { type: 'Branch', condition: { type: 'FunctionCall', name: 'media' }, value: { raw: 'a' } },
+            { type: 'Branch', condition: { raw: 'else' }, value: { raw: 'b' } }
           ]
         }
       }]
@@ -251,7 +251,7 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
 
   it('keeps a single branch as the one argument', () => {
     expect(declarationValue('if(else: 1px)')).toMatchObject({
-      args: [{ value: { type: 'Branch', condition: { src: 'else' }, value: { src: '1px' } } }]
+      args: [{ value: { type: 'Branch', condition: { raw: 'else' }, value: { raw: '1px' } } }]
     });
   });
 
@@ -264,13 +264,13 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
   it('keeps a comma-only call as a flat argument vector', () => {
     expect(declarationValue('foo(a, b)')).toMatchObject({
       type: 'FunctionCall',
-      args: [{ value: { type: 'Keyword', src: 'a' } }, { value: { type: 'Keyword', src: 'b' } }]
+      args: [{ value: { type: 'Keyword', value: 'a', raw: 'a' } }, { value: { type: 'Keyword', value: 'b', raw: 'b' } }]
     });
   });
 
   it('keeps comma groups inside `;` groups as comma Lists', () => {
     expect(declarationValue('foo(a, b; c)')).toMatchObject({
-      args: [{ value: { type: 'List', sep: ';', value: [{ type: 'List', sep: ',' }, { src: 'c' }] } }]
+      args: [{ value: { type: 'List', sep: ';', value: [{ type: 'List', sep: ',' }, { raw: 'c' }] } }]
     });
   });
 
@@ -280,13 +280,13 @@ describe('CSS function bodies: branches, `;` groups, `{}` arguments, dashed func
       name: '--max-plus-x',
       args: [
         { value: { type: 'Block', delimiter: 'curly', value: { type: 'List', sep: ',' } } },
-        { value: { type: 'Dimension', src: '3px' } }
+        { value: { type: 'Dimension', raw: '3px' } }
       ]
     });
   });
 
   it('keeps a bare dashed ident a value, not a call', () => {
-    expect(declarationValue('--x')).toMatchObject({ type: 'Keyword', src: '--x' });
+    expect(declarationValue('--x')).toMatchObject({ type: 'Keyword', value: '--x', raw: '--x' });
   });
 
   it('does not admit a {}-block as a top-level declaration value', () => {

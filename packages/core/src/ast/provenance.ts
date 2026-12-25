@@ -577,9 +577,9 @@ function hasTopLevelSlash(value: object): boolean {
     if (
       typeof part === 'object'
       && part !== null
-      && 'src' in part
-      && typeof part.src === 'string'
-      && part.src.trim() === '/'
+      && 'raw' in part
+      && typeof part.raw === 'string'
+      && part.raw.trim() === '/'
     ) {
       return true;
     }

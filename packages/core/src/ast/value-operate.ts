@@ -14,7 +14,7 @@
 import { ratioOf } from '@jesscss/patch-css';
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
-import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
+import { DEFAULT_MODES, DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
 import { isMathFunctionName } from './math-functions.js';
 import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
@@ -56,7 +56,7 @@ const colorOperate = (a: Color | Dimension, b: Color | Dimension, op: string): C
 
 /** A number as compressed output spells it, in kept math (docs/design/CSS-NATIVE-BUILTINS.md §3.5). */
 export const spelledCompressed = (v: Value): Value =>
-  v.type === 'Dimension' && v.preserved === undefined ? withFields(v, { bytes: compressDimensionBytes(v.bytes) }) : v;
+  v.type === 'Dimension' && v.preserved === undefined ? withFields(v, { raw: compressDimensionBytes(v.raw) }) : v;
 
 /* ------------------------------------------------------ unit multiset */
 
@@ -283,11 +283,11 @@ export function findFinalValue(value: ValueGroup, test: (value: Value) => boolea
 function dimensionOperate(a: Dimension, b: Dimension, op: string, modes: EvalModes, sassUnits: boolean): Dimension | null {
   const isStrict = modes.unitMode === 'strict';
   if (b.number === 0 && op === '/') {
-    throw new DivisionByZeroError(`${a.bytes} / ${b.bytes}`);
+    throw new DivisionByZeroError(`${a.raw} / ${b.raw}`);
   }
 
   /* A colour channel's math is read, never written out ({@link ColorChannels}). */
-  if (a.unit === '' && b.unit === '' && (a.bytes === '' || b.bytes === '')) {
+  if (a.unit === '' && b.unit === '' && (a.raw === '' || b.raw === '')) {
     return new DimensionValueNode(calculate(a.number, op, b.number), '', '') as Dimension;
   }
 
@@ -366,8 +366,8 @@ const sameMultiset = (u: UnitSet, bu: UnitSet): boolean =>
   unitMultisetKey(u.num, u.den) === unitMultisetKey(bu.num, bu.den);
 
 function preservedSpelling(a: Dimension, op: string, b: Dimension): string {
-  const right = b.preserved !== undefined && op === '/' ? `(${b.preserved})` : b.preserved ?? b.bytes;
-  return `${a.preserved ?? a.bytes} ${op} ${right}`;
+  const right = b.preserved !== undefined && op === '/' ? `(${b.preserved})` : b.preserved ?? b.raw;
+  return `${a.preserved ?? a.raw} ${op} ${right}`;
 }
 
 /* -------------------------------------------------------- calc guards */
@@ -396,7 +396,7 @@ export const calcInner = (bytes: string): string | null => {
 
 /** The inside of a `calc()` a value spells: a keyword's bytes, or a call named `calc`. */
 export const writtenCalcInner = (v: Value): string | null =>
-  v.type === 'Keyword' || (v.type === 'FunctionCall' && v.name.toLowerCase() === 'calc') ? calcInner(v.bytes) : null;
+  v.type === 'Keyword' || (v.type === 'FunctionCall' && v.name.toLowerCase() === 'calc') ? calcInner(v.raw) : null;
 
 /**
  * The values `operate` produced for an operation `preserve` kept unevaluated:
@@ -438,22 +438,22 @@ const keptAsWritten = new WeakMap<Value, string>();
  */
 export function groupText(v: Any | Keyword | FunctionCall): Value {
   if (v.type === 'Any') {
-    const grouped = makeAny(v.bytes, v.escapedQuote, v.groups + 1);
+    const grouped = makeAny(v.raw, v.escapedQuote, v.groups + 1);
     return keptAsWritten.has(v) ? keepAsWritten(grouped) : grouped;
   }
-  return makeGroupedKeyword(v.bytes, v.type === 'FunctionCall' ? 1 : v.groups + 1);
+  return makeGroupedKeyword(v.raw, v.type === 'FunctionCall' ? 1 : v.groups + 1);
 }
 
 /** `value` spelled `bytes`, the parens written around it. A call in parens is the same call, read as itself (J16). */
-export const inParens = (value: Value, bytes: string): Value => withFields(value, { bytes });
+export const inParens = (value: Value, bytes: string): Value => withFields(value, { raw: bytes });
 
 /** A call spelled as it is inside the parens {@link inParens} wrote around it, which is what a callable reads (J16). */
 export function insideParens(call: FunctionCall): FunctionCall {
   let depth = 0;
-  while (call.bytes.charCodeAt(depth) === 40 /* ( */) {
+  while (call.raw.charCodeAt(depth) === 40 /* ( */) {
     depth++;
   }
-  return depth === 0 ? call : keepAsWritten(withFields(call, { bytes: call.bytes.slice(depth, -depth) }));
+  return depth === 0 ? call : keepAsWritten(withFields(call, { raw: call.raw.slice(depth, -depth) }));
 }
 
 /**
@@ -529,7 +529,7 @@ const arithmeticOf = (call: FunctionCall): Arithmetic | undefined =>
  * `calc()`'s own parens: `(1px + 1em - 2px)` is `calc(1px + 1em - 2px)`,
  * `((1px + 1em) / 2)` is `calc((1px + 1em) / 2)`. Only a call pays the read.
  */
-export const keptMathOf = (v: Value): string | undefined => keptMath(v)?.bytes;
+export const keptMathOf = (v: Value): string | undefined => keptMath(v)?.raw;
 
 /** {@link keptArithmetic}, or the one call a built-in's form holds in its `calc()` (`convert(var(--a), px)` is `calc(var(--a))`). */
 function keptMath(v: Value): Arithmetic | FunctionCall | undefined {
@@ -555,7 +555,7 @@ export function writtenCalc(v: Value): Value {
   if (math === undefined) {
     return keepAsWritten(v);
   }
-  return keepAsWritten(carriedClash(makeCalc(withFields(math, { kept: false }), calcBytes(math.bytes, math.op)), v, v));
+  return keepAsWritten(carriedClash(makeCalc(withFields(math, { kept: false }), calcBytes(math.raw, math.op)), v, v));
 }
 
 /** `v`, marked as written out as-is rather than computed (see {@link keptAsWritten}); a call is self-delimiting. */
@@ -599,7 +599,7 @@ export function operandAsWritten(v: Value, op: string, isRight: boolean, bytes =
   if (kept !== undefined && !inMath) {
     return bytes;
   }
-  const spelled = kept?.bytes ?? mathText(v, bytes);
+  const spelled = kept?.raw ?? mathText(v, bytes);
   const inner = v.type === 'Arithmetic' ? v.op : kept === undefined ? keptAsWritten.get(v) : kept.type === 'Arithmetic' ? kept.op : '';
   if (!inner) {
     return spelled;
@@ -628,13 +628,13 @@ function composedKeyword(bytes: string, left: Value, right: Value, asWritten: st
  */
 export function groupAsWritten(v: Value): Value {
   if (v.type === 'Arithmetic') {
-    return carriedClash(makeArithmetic('', v, v, v.kept, `(${v.bytes})`), v, v);
+    return carriedClash(makeArithmetic('', v, v, v.kept, `(${v.raw})`), v, v);
   }
   if (v.type === 'FunctionCall') {
     const math = arithmeticOf(v);
-    return math?.kept === true ? calcOf(`(${math.bytes})`, '', v, v, true) : keptAsWritten.has(v) ? keepAsWritten(inParens(v, `(${v.bytes})`)) : v;
+    return math?.kept === true ? calcOf(`(${math.raw})`, '', v, v, true) : keptAsWritten.has(v) ? keepAsWritten(inParens(v, `(${v.raw})`)) : v;
   }
-  return v.type === 'Keyword' && keptAsWritten.has(v) ? composedKeyword(`(${v.bytes})`, v, v, '') : v;
+  return v.type === 'Keyword' && keptAsWritten.has(v) ? composedKeyword(`(${v.raw})`, v, v, '') : v;
 }
 
 /**
@@ -661,7 +661,7 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
       if (coerceNamedColorKeyword(v) !== v) {
         return scss ? 'color' : null;
       }
-      if (calcInner(v.bytes) !== null) {
+      if (calcInner(v.raw) !== null) {
         return null;
       }
       return !keptAsWritten.has(v) ? 'keyword' : keptAsWritten.get(v) === '' ? 'function call' : null;
@@ -672,7 +672,7 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
     case 'Quoted':
       return 'string';
     case 'Any':
-      return v.bytes !== '' && (sass || v.escapedQuote !== '') ? 'string' : keptAsWritten.has(v) ? 'keyword' : null;
+      return v.raw !== '' && (sass || v.escapedQuote !== '') ? 'string' : keptAsWritten.has(v) ? 'keyword' : null;
     case 'Url':
       return sass ? 'string' : 'function call';
     case 'Bool':
@@ -701,7 +701,7 @@ export function quotedText(text: string, quote: string): Quoted {
 
 /** A lone interpolation of kept math in a string is that string's text: only an escaped string is the value it spells. */
 export const keptInString = (content: ValueGroup, node: { readonly escaped: boolean; readonly quote: string }): ValueGroup =>
-  !node.escaped && !isValueGroupArray(content) && content.type === 'FunctionCall' ? quotedText(content.bytes, node.quote) : content;
+  !node.escaped && !isValueGroupArray(content) && content.type === 'FunctionCall' ? quotedText(content.raw, node.quote) : content;
 
 /** The bytes of {@link quotedText}, for the bytes lane. */
 export function quotedBytes(text: string, quote: string): string {
@@ -838,7 +838,7 @@ export function negated(v: Value): Value {
     return v;
   }
   const name = v.name.slice(1);
-  return isNegatable(name) ? negatedMath(withFields(v, { name, bytes: v.bytes.slice(1) })) : v;
+  return isNegatable(name) ? negatedMath(withFields(v, { name, raw: v.raw.slice(1) })) : v;
 }
 
 /** Whether a glued minus on a call of `name` (`-var(--x)`, `-abs(…)`) is a number only the browser knows, negated. */
@@ -965,10 +965,10 @@ function mathSpelling(v: Value, op: string, isRight: boolean): string {
       if (body === undefined || isValueGroupArray(body) || (body.type !== 'Arithmetic' && body.type !== 'FunctionCall' && body.type !== 'Dimension')) {
         return `(${inner})`;
       }
-      return body.type === 'Arithmetic' && isAdditive(body.op) ? `(${body.bytes})` : body.type === 'Arithmetic' ? operandAsWritten(body, op, isRight, body.bytes, true) : body.bytes;
+      return body.type === 'Arithmetic' && isAdditive(body.op) ? `(${body.raw})` : body.type === 'Arithmetic' ? operandAsWritten(body, op, isRight, body.raw, true) : body.raw;
     }
   }
-  return operandAsWritten(v, op, isRight, v.bytes, true);
+  return operandAsWritten(v, op, isRight, v.raw, true);
 }
 
 /**
@@ -1007,7 +1007,7 @@ const writtenOperand = (v: Value, op: string, isRight: boolean, inMath: boolean)
  * as written), and any other operation — inside a `$( … )` or a variable that a
  * `calc()` reads — answers `unitMode` exactly as it does anywhere else.
  */
-export function operate(op: string, left: Value, right: Value, modes: EvalModes, sassUnits = false): Value {
+export function operate(op: string, left: Value, right: Value, modes: EvalModes = DEFAULT_MODES, sassUnits = false): Value {
   if (left.type === 'Dimension' && right.type === 'Dimension') {
     return dimensionOperate(left, right, op, modes, sassUnits) ?? keptClash(op, left, right, modes.compress);
   }
@@ -1031,7 +1031,7 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes,
   if (right.type === 'Null') {
     return left;
   }
-  if ((left.type === 'Any' && left.bytes === '') || (right.type === 'Any' && right.bytes === '')) {
+  if ((left.type === 'Any' && left.raw === '') || (right.type === 'Any' && right.raw === '')) {
     throw new EmptyOperandError(`An operand of "${op}" is empty — a function returned nothing — so there is nothing to operate on.`);
   }
 

@@ -114,11 +114,11 @@ export function emitCompressed(v: EvalValue): string {
   }
   switch (v.type) {
     case 'Dimension':
-      return compressDimensionBytes(v.bytes);
+      return compressDimensionBytes(v.raw);
     case 'Color': {
       /* A color still spelled by its NAME is a named-color keyword: verbatim. */
-      if (v.src !== undefined && v.src.charCodeAt(0) !== 35 /* # */) {
-        return v.src;
+      if (v.authored && v.raw.charCodeAt(0) !== 35 /* # */) {
+        return v.raw;
       }
       if (v.format === HEX) {
         const [r, g, b] = colorRgb(v);
@@ -137,7 +137,7 @@ export function emitCompressed(v: EvalValue): string {
     case 'Any':
       return writtenText(v);
     default:
-      return v.bytes;
+      return v.raw;
   }
 }
 

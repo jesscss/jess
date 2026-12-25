@@ -7,7 +7,7 @@
  * relation is the classification this port acts on. That is what this file pins.
  */
 import { describe, expect, it } from 'vitest';
-import { makeColorHsl, makeList, HSL, isValueGroupArray } from '@jesscss/core';
+import { hslColor, list, HSL, isValueGroupArray } from '@jesscss/core';
 import type { Dimension, Fn, FnCtx, ValueGroup, Value } from '@jesscss/core';
 import { hue } from '../color/hue.js';
 import { saturation } from '../color/saturation.js';
@@ -19,7 +19,7 @@ import { lightness as lessLightness } from '../../less/lightness.js';
 
 const ctx: FnCtx = {
   modes: { unitMode: 'preserve' },
-  stringify: v => (isValueGroupArray(v) ? '' : v.bytes)
+  stringify: v => (isValueGroupArray(v) ? '' : v.raw)
 };
 
 function call(fn: Fn, ...args: Value[]): Dimension {
@@ -30,8 +30,8 @@ function call(fn: Fn, ...args: Value[]): Dimension {
   return result;
 }
 
-const green = makeColorHsl([120, 0.5, 0.5], 1, HSL);
-const translucent = makeColorHsl([120, 0.5, 0.5], 0.4, HSL);
+const green = hslColor([120, 0.5, 0.5], 1, HSL);
+const translucent = hslColor([120, 0.5, 0.5], 0.4, HSL);
 
 describe('sass:color hsl channel readers vs Less', () => {
   it('hue() DIVERGES from Less: Sass returns degrees, Less a unitless number', () => {

@@ -27,7 +27,7 @@ function redType(node: unknown, depth = 0): string | undefined {
   const type = record.type;
   if (
     (type === 'Keyword' || type === 'Color')
-    && (record.src === 'red' || record.value === 'red' || record.text === 'red')
+    && (record.raw === 'red' || record.value === 'red' || record.text === 'red')
   ) {
     return type;
   }

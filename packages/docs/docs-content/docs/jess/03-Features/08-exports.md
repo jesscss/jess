@@ -138,6 +138,8 @@ The first call leaves this on `<html>`:
 - **Calculated values follow.** Most calculations are written as CSS, so the
   browser does them. One that CSS cannot express, like `lightness()` above, is
   recalculated by `set()` with the same function the compiler used.
+- **Your own functions follow too.** A [JavaScript function](/docs/language/javascript-functions)
+  given an exposed variable is part of the page's script, and `set()` calls it again.
 - **Conditions follow too.** `if($($theme == dark): white; else: black)` switches when `set()` changes `theme`,
   decided as the compiler decides it.
 - **Values are strings of CSS**, such as `'#08f'` or `'4px'`. A color that
@@ -174,7 +176,8 @@ way to change those from a custom property.
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.4 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. No parser or compiler is
+one that recalculates `lightness()` adds about 3 KB. One that calls your own function
+adds 9 to 16 KB. No parser or compiler is
 included.
 
 ## The default export

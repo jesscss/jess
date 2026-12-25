@@ -257,9 +257,12 @@ and [Legacy and modern mode](../features/modern-mode) for what `@use` changes in
 
 </AudienceGate>
 
+[Writing functions in JavaScript](./javascript-functions) covers what a function receives
+and returns.
+
 JSON modules are data-only and need no script runtime. Strings, numbers,
-booleans, arrays, nested objects, and `null` become stylesheet values. Cyclic
-objects and unsupported export values are errors.
+booleans, arrays, nested objects, and `null` become stylesheet values, and so do the ones a
+script exports. Cyclic objects and unsupported export values are errors.
 
 Local and package JavaScript or TypeScript modules require the optional
 `@jesscss/plugin-js` package. It runs scripts in its Deno sandbox; use

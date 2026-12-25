@@ -122,7 +122,7 @@ function slotOf(v: EvalValue, property: string, over?: string, operand = false):
   }
   if (v.name === 'var') {
     const [name] = groupItems(v.args);
-    return name !== undefined && !isValueGroupArray(name) && name.type === 'Keyword' && name.text === property ? over ?? (operand ? '' : undefined) : undefined;
+    return name !== undefined && !isValueGroupArray(name) && name.type === 'Keyword' && name.value === property ? over ?? (operand ? '' : undefined) : undefined;
   }
   const slot = slotUnit(v.name, v.args);
   return slotOf(v.args, property, slot ?? over, operand || slot !== undefined);

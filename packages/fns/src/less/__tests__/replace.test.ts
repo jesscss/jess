@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import {
   emitValue,
   isValueGroupArray,
-  makeAny,
-  makeKeyword,
-  makeList,
-  makeQuoted
+  any,
+  keyword,
+  list,
+  quoted
 } from '@jesscss/core';
 import type { Fn, FnCtx, List, ValueGroup } from '@jesscss/core';
 import replace from '../replace.js';
@@ -46,9 +46,9 @@ describe('replace()', () => {
   it('replaces in quoted input and preserves quote style', async () => {
     const result = quotedValue(await call(
       replace,
-      makeQuoted('hello', '\'', false),
-      makeQuoted('l', '"', false),
-      makeQuoted('x', '"', false)
+      quoted('hello', '\'', false),
+      quoted('l'),
+      quoted('x')
     ));
     expect(result.value).toBe('hexlo');
     expect(result.quote).toBe('\'');
@@ -57,39 +57,39 @@ describe('replace()', () => {
   it('replaces with flags and returns a keyword for non-quoted input', async () => {
     const result = await call(
       replace,
-      makeKeyword('Hello'),
-      makeQuoted('h', '"', false),
-      makeQuoted('x', '"', false),
-      makeQuoted('i', '"', false)
+      keyword('Hello'),
+      quoted('h'),
+      quoted('x'),
+      quoted('i')
     );
     expect(isValueGroupArray(result)).toBe(false);
     if (isValueGroupArray(result) || result.type !== 'Keyword') {
       throw new TypeError('Expected a keyword value.');
     }
-    expect(result.text).toBe('xello');
+    expect(result.value).toBe('xello');
   });
 
   it('serializes non-quoted replacement values', async () => {
     const result = await call(
       replace,
-      makeKeyword('alpha-beta'),
-      makeQuoted('-', '"', false),
-      makeKeyword('_')
+      keyword('alpha-beta'),
+      quoted('-'),
+      keyword('_')
     );
     expect(isValueGroupArray(result)).toBe(false);
     if (isValueGroupArray(result) || result.type !== 'Keyword') {
       throw new TypeError('Expected a keyword value.');
     }
-    expect(result.text).toBe('alpha_beta');
+    expect(result.value).toBe('alpha_beta');
   });
 
   it('keeps an escaped string escaped, with its quote (ledger V3)', async () => {
     const result = await call(
       replace,
-      makeAny('alpha-beta', '\''),
-      makeQuoted('-', '"', false),
-      makeQuoted('_', '"', false)
+      any('alpha-beta', '\''),
+      quoted('-'),
+      quoted('_')
     );
-    expect(result).toEqual(makeAny('alpha_beta', '\''));
+    expect(result).toEqual(any('alpha_beta', '\''));
   });
 });

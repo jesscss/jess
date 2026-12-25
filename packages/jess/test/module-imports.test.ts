@@ -41,11 +41,35 @@ describe('public module imports', () => {
     );
   });
 
-  it('takes a list or an object a JavaScript function returns, wherever a value goes', async () => {
+  it('gives a map back as it was, and takes a key added to it', async () => {
     const directory = tempProject();
     write(directory, 'f.js', [
-      'export const steps = () => ["4px", "8px"];',
-      'export const sizes = () => ({ sm: "4px", deep: { lg: "12px" } });',
+      'import { collection, dimension, keyword } from "@jesscss/core";',
+      'export const same = map => map;',
+      'export const add = map => collection([...map.entries, { key: keyword("z"), value: dimension(1) }]);',
+      'export const first = map => `${map.entries[0].value}`;'
+    ].join('\n'));
+    const scss = write(directory, 'entry.scss', [
+      '@use "sass:map";',
+      '@use "./f.js";',
+      '$m: ("in": ("pad": 4px 8px));',
+      '.x { a: map.get(f.same($m), "in", "pad"); b: map.get(f.add($m), "in", "pad"); c: map.keys(f.add($m)); d: f.first(map.get($m, "in")); }'
+    ].join('\n'));
+    const jess = write(directory, 'entry.jess', '@-use "./f.js" as f;\n$m: #{ pad: 4px 8px; };\n.x { a: $f.add($m)[pad]; }');
+    const compiler = new Compiler();
+    await expect(compiler.render(scss)).resolves.toBe('.x {\n  a: 4px 8px;\n  b: 4px 8px;\n  c: "in", z;\n  d: 4px 8px;\n}\n');
+    await expect(compiler.render(jess)).resolves.toBe('.x {\n  a: 4px 8px;\n}\n');
+  });
+
+  it('takes a node a JavaScript function returns, wherever a value goes', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'import { collection, color, dimension, keyword, list } from "@jesscss/core";',
+      'const map = entries => collection(Object.entries(entries).map(([key, value]) => ({ key: keyword(key), value })));',
+      'export const steps = () => list([dimension(4, "px"), dimension(8, "px")]);',
+      'export const sizes = () => map({ sm: dimension(4, "px"), deep: map({ lg: dimension(12, "px") }) });',
+      'export const double = size => dimension(size.number * 2, size.unit);',
+      'export const red = () => color([255, 0, 0]);',
       'export const name = () => "wide";',
       'export const count = () => 3;'
     ].join('\n'));
@@ -56,6 +80,7 @@ describe('public module imports', () => {
       '@name: @f.name();',
       '.m(@a, @b) { a: @a; b: @b; }',
       '.list { a: @f.steps(); b: @less.extract(@f.steps(), 2); c: (@f.steps()[1] * 2); d: @less.length(@f.steps()); }',
+      '.node { a: @f.double(3px); b: @f.red(); }',
       '.object { a: @f.sizes()[sm]; b: @f.sizes().deep.lg; c: @sizes[sm]; d: @sizes.deep.lg; }',
       '.each { @less.each(@f.steps(), { v@{index}: @value; }); }',
       '.spread { .m(@f.steps()...); }',
@@ -65,6 +90,7 @@ describe('public module imports', () => {
 
     await expect(new Compiler().render(entry)).resolves.toBe([
       '.list {', '  a: 4px, 8px;', '  b: 8px;', '  c: 8px;', '  d: 2;', '}',
+      '.node {', '  a: 6px;', '  b: #ff0000;', '}',
       '.object {', '  a: 4px;', '  b: 12px;', '  c: 4px;', '  d: 12px;', '}',
       '.each {', '  v1: 4px;', '  v2: 8px;', '}',
       '.spread {', '  a: 4px;', '  b: 8px;', '}',
@@ -77,10 +103,10 @@ describe('public module imports', () => {
     const directory = tempProject();
     write(directory, 'f.js', [
       'let calls = 0;',
-      'export const steps = () => ["4px", "8px"];',
+      'import { dimension, list } from "@jesscss/core";',
+      'export const steps = () => list([dimension(4, "px"), dimension(8, "px")], ",");',
       'export const gaps = ["2px", "3px"];',
-      'export const holed = () => [, "3px"];',
-      'export const next = () => ({ a: ++calls, b: ++calls });'
+      'export const next = () => list([dimension(++calls), dimension(++calls)], ",");'
     ].join('\n'));
     const entry = write(directory, 'entry.less', [
       '@use "#less";',
@@ -93,24 +119,77 @@ describe('public module imports', () => {
       '@spaced: @spaces;',
       '@next: @f.next();',
       '.second(@list) { v: @list[2]; }',
-      '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; e: @f.holed()[2]; }',
+      '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; }',
       '.default(@list: 1px, 2px; @z: 1) { v: @list[2]; }',
       '.renamed(@list) { @own: @list; v: @own[2]; }',
       '.passed { .second(@f.steps()); .second(@alias); .second(url(a.png), url(b.png);); .second(@list: 1px, 2px;); .default(); .renamed(@commas); }',
-      '.once { a: @next[a]; b: @next[b]; c: @next[a]; }'
+      '.once { a: @next[1]; b: @next[2]; c: @next[1]; }'
     ].join('\n'));
 
     await expect(new Compiler().render(entry)).resolves.toBe([
-      '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '  e: 3px;', '}',
+      '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '}',
       '.passed {', '  v: 8px;', '  v: 2px;', '  v: url(b.png);', '  v: 2px;', '  v: 2px;', '  v: 2px;', '}',
       '.once {', '  a: 1;', '  b: 2;', '  c: 1;', '}', ''
     ].join('\n'));
   });
 
+  /* A node is the same shape whichever language calls the function (owner 2026-12-25). */
+  it.each([
+    ['less', '@use "./f.js";\n.a { a: @f.see(3px, #fff, "q", word); b: @f.see(1px 2px); c: @f.see((1px, 2px)); d: @f.sum(1px, 2px); }'],
+    ['scss', '@use "./f.js";\n.a { a: f.see(3px, #fff, "q", word); b: f.see(1px 2px); c: f.see((1px, 2px)); d: f.sum(1px, 2px); }'],
+    ['jess', '@-use "./f.js";\n.a { a: $f.see(3px, #fff, "q", word); b: $f.see(1px 2px); d: $f.sum(1px, 2px); }']
+  ])('gives a function the nodes the constructors make, from .%s', async (language, source) => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'import { compare, keyword, operate } from "@jesscss/core";',
+      'const fields = node => ({ Dimension: [node.number, node.unit], Color: node.rgb, Quoted: [node.value, node.quote], Keyword: [node.value], List: [node.value?.length, `[${node.sep}]`] })[node.type];',
+      'export const see = (...nodes) => keyword(nodes.map(node => `${node.type}:${fields(node)}:${node}`).join(" | "));',
+      'export const sum = (a, b) => compare("<", a, b) ? operate("+", a, b) : a;'
+    ].join('\n'));
+
+    await expect(new Compiler().render(write(directory, `entry.${language}`, source))).resolves.toBe([
+      '.a {',
+      '  a: Dimension:3,px:3px | Color:255,255,255:#fff | Quoted:q,":"q" | Keyword:word:word;',
+      '  b: List:2,[ ]:1px 2px;',
+      ...language === 'jess' ? [] : ['  c: List:2,[,]:1px, 2px;'],
+      '  d: 3px;',
+      '}',
+      ''
+    ].join('\n'));
+  });
+
+  /* Owner 2026-12-25: a returned array is a list, and an object is a node when it conforms to a node's type. */
+  it('takes an array, and an object a function writes or copies, by what they hold, and leaves text whole', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'export const steps = size => [size, "8px", { ...size, number: size.number * 3 }, 2];',
+      'export const hand = () => ({ type: "Dimension", number: 4, unit: "px" });',
+      'export const text = () => "1px 2px";'
+    ].join('\n'));
+    const entry = write(directory, 'entry.less', '@use "./f.js";\n@use "#less";\n.a { a: @f.steps(4px); b: @f.steps(4px)[3]; c: (@f.steps(4px)[2] + 1px); d: @less.length(@f.steps(4px)); e: @f.text(); f: @less.length(@f.text()); g: (@f.hand() * 2); }');
+
+    await expect(new Compiler().render(entry)).resolves.toBe('.a {\n  a: 4px, 8px, 12px, 2;\n  b: 12px;\n  c: 9px;\n  d: 4;\n  e: 1px 2px;\n  f: 1;\n  g: 8px;\n}\n');
+  });
+
+  it.each([
+    ['({ sm: "4px" })', 'an object whose `type` is `undefined`'],
+    ['["4px", { type: "button" }]', 'an object whose `type` is `button`'],
+    ['Promise.resolve({ type: "Dimension" })', 'an object whose `type` is `Dimension`']
+  ])('refuses an object that is no node: %s', async (value, what) => {
+    const directory = tempProject();
+    write(directory, 'f.js', `export const made = () => (${value});`);
+    const entry = write(directory, 'entry.less', '@use "./f.js";\n.a { v: @f.made(); }');
+
+    await expect(new Compiler().render(entry)).rejects.toMatchObject({
+      code: 'eval/invalid-function',
+      reason: expect.stringContaining(`f.made() returned ${what}, which is not a valid node.`)
+    });
+  });
+
   it.each(['@steps[3]', '@one[1]'])('says a position no list has is undefined: %s', async (value) => {
     const directory = tempProject();
-    write(directory, 'f.js', 'export const steps = () => ["4px", "8px"];\nexport const one = () => 4;');
-    const entry = write(directory, 'entry.less', `@use "./f.js";\n@steps: @f.steps();\n@one: @f.one();\n.a { v: ${value}; }`);
+    write(directory, 'f.js', 'export const steps = ["4px", "8px"];\nexport const one = () => 4;');
+    const entry = write(directory, 'entry.less', `@use "./f.js";\n@steps: @f.steps;\n@one: @f.one();\n.a { v: ${value}; }`);
 
     await expect(new Compiler().render(entry)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
   });
@@ -156,7 +235,7 @@ describe('public module imports', () => {
 
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {
     const directory = tempProject();
-    write(directory, 'functions.js', 'export const inc = (value) => value + 1;');
+    write(directory, 'functions.js', 'export const inc = value => value.number + 1;');
     const jessEntry = write(directory, 'entry.jess', [
       '@-from "./functions.js" import (inc as next);',
       '.jess { explicit: $next(2); css: next(2); }'

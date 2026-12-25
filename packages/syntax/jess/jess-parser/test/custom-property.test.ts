@@ -44,7 +44,7 @@ describe('Jess custom properties', () => {
   for (const [label, source, expected, important = false] of ACCEPTED) {
     it(`accepts ${label}`, () => {
       expect(parse(source)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: expected }, important }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: expected, raw: expected }, important }] }]
       });
     });
   }
@@ -52,7 +52,7 @@ describe('Jess custom properties', () => {
   for (const name of NAMES) {
     it(`accepts the custom-property name \`${name}\``, () => {
       expect(parse(`a { ${name}: red; }`)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', src: 'red' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', value: 'red', raw: 'red' } }] }]
       });
     });
   }
@@ -83,8 +83,8 @@ describe('Jess custom properties', () => {
   it('keeps a custom-property value verbatim rather than evaluating it', () => {
     expect(parse('a { --x: 1px+2px; --y: $notavariable; }')).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--x', value: { type: 'Any', src: '1px+2px' } },
-        { type: 'Declaration', name: '--y', value: { type: 'Any', src: '$notavariable' } }
+        { type: 'Declaration', name: '--x', value: { type: 'Any', value: '1px+2px', raw: '1px+2px' } },
+        { type: 'Declaration', name: '--y', value: { type: 'Any', value: '$notavariable', raw: '$notavariable' } }
       ] }]
     });
   });
@@ -123,8 +123,8 @@ describe('Jess custom properties', () => {
   ])('keeps an empty var() fallback: %j', (source, expected) => {
     expect(parse(source)).toMatchObject({
       rules: [{ rules: [{ value: { type: 'FunctionCall', name: 'var', args: [
-        { value: { type: 'Keyword', src: '--x' } },
-        { value: { type: 'Any', src: '' } }
+        { value: { type: 'Keyword', value: '--x', raw: '--x' } },
+        { value: { type: 'Any', value: '', raw: '' } }
       ] } }] }]
     });
     expect(serialize(parse(source)).css).toBe(expected);
@@ -139,10 +139,10 @@ describe('Jess custom properties', () => {
 
     expect(document).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--a', value: { type: 'Any', src: 'redblue' } },
-        { type: 'Declaration', name: '--b', value: { type: 'Any', src: 'f(ab)' } },
-        { type: 'Declaration', name: '--c', value: { type: 'Any', src: '[ab]' } },
-        { type: 'Declaration', name: '--d', value: { type: 'Any', src: '{ x: 1 }' } }
+        { type: 'Declaration', name: '--a', value: { type: 'Any', value: 'redblue', raw: 'redblue' } },
+        { type: 'Declaration', name: '--b', value: { type: 'Any', value: 'f(ab)', raw: 'f(ab)' } },
+        { type: 'Declaration', name: '--c', value: { type: 'Any', value: '[ab]', raw: '[ab]' } },
+        { type: 'Declaration', name: '--d', value: { type: 'Any', value: '{ x: 1 }', raw: '{ x: 1 }' } }
       ] }]
     });
     expect(comments).toEqual(expect.arrayContaining(['/* c */', '/* inner */', '/* square */', '/* curly */']));
@@ -181,7 +181,7 @@ describe('Jess custom properties', () => {
   it('reads a `//` that opens a custom-property value as value text', () => {
     expect(parse('a { --x: //b; c: d; }')).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--x', value: { type: 'Any', src: '//b' } },
+        { type: 'Declaration', name: '--x', value: { type: 'Any', value: '//b', raw: '//b' } },
         { type: 'Declaration', name: 'c' }
       ] }]
     });

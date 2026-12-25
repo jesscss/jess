@@ -27,8 +27,8 @@ function packageRecipe(recipe: ExportRecipe, plugins: readonly PluginInterface[]
   if ('join' in recipe) {
     return { ...recipe, join: recipe.join.map(part => typeof part === 'string' ? part : 'unquote' in part ? { unquote: packageRecipe(part.unquote, plugins) } : packageRecipe(part, plugins)) };
   }
-  const { module, name, caller } = recipe.fn;
-  if (caller !== undefined) {
+  const { module, name, script } = recipe.fn;
+  if (script === true) {
     return { ...recipe, args: recipe.args.map(packageArg) };
   }
   const provided = plugins.reduce<string | undefined>((found, plugin) => found ?? plugin.packageModule?.(module), undefined);

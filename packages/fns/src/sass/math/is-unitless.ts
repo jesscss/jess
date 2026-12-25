@@ -1,4 +1,4 @@
-import { makeBool, define, checkDimension } from '@jesscss/core/value';
+import { bool, define, checkDimension } from '@jesscss/core/value';
 import { isUnitlessDimension } from './units.js';
 
 /**
@@ -13,13 +13,13 @@ import { isUnitlessDimension } from './units.js';
  */
 const isUnitless = define('is-unitless', {
   params: [{ name: 'number', type: 'Dimension', check: checkDimension }] as const,
-  body: number => makeBool(isUnitlessDimension(number))
+  body: number => bool(isUnitlessDimension(number))
 });
 
 /** The deprecated global spelling of {@link isUnitless}. Same body, Sass's global name. */
 const unitless = define('unitless', {
   params: [{ name: 'number', type: 'Dimension', check: checkDimension }] as const,
-  body: number => makeBool(isUnitlessDimension(number))
+  body: number => bool(isUnitlessDimension(number))
 });
 
 export { isUnitless, unitless };

@@ -138,8 +138,9 @@ imported into the host process. A global `jess` therefore needs
   as a `JessError`.
 - **What runs inside.** The Deno side imports the same compiler package the
   host uses, from where it is installed, and renders with the script runtime
-  in-process. A plugin call is a function call: the compiler's values become
-  the Less 4 tree nodes a plugin reads, and its result becomes a compiler
+  in-process. A call of a `@use`d function is a function call over the
+  compiler's own nodes (ledger A23). So is a `@plugin` function's, but there the
+  compiler's values become the Less 4 tree nodes a plugin reads, and its result becomes a compiler
   value, each converted once (`toNativeLessValue` / `fromNativeLessValue`
   in `@jesscss/plugin-less-compat`), with no wire format in between.
 - **Plugins load once.** A script loads once per Deno process and loads again
@@ -258,7 +259,9 @@ with `DENO_CACHE_DB_MODE=memory` in the engine's environment.
   `package.json` alone resolves imports the same with or without the flag.
 
   The flag covers npm packages only, and Deno still reads the other settings in
-  those configs. A `deno.json` `imports` map above the install still applies to
+  those configs. The engine's own import map, which gives a script the compiler's
+  `@jesscss/core`, takes the names of the `deno.json` `imports` above the install,
+  which it would otherwise replace, so that map still applies to
   `@use` scripts, within the read set. Under `allowHttp`, which is opt-in, a
   remote import still has Deno write `deno.lock` beside a `package.json` or
   `deno.json` above the install, and `vendor/` if the `deno.json` asks for it,

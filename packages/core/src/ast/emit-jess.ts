@@ -31,7 +31,7 @@
  *     around the `Expression` (the `Expression` rule's own reduction);
  *   - a mixin-call namespace path prints with `>` (the only `.jess` path
  *     combinator; core reads only each segment's selector);
- *   - `Lookup.raw` / `Reference.raw` / `Condition.src` are verbatim fallback
+ *   - `Lookup.raw` / `Reference.raw` / `Condition.raw` are verbatim fallback
  *     spellings, recomputed by the `.jess` reducer from what is printed.
  */
 import type {
@@ -471,7 +471,7 @@ class JessPrinter {
       ? this.propertyName(node.name)
       : this.template(node.name, 'name');
     const custom = isCustomPropertyName(node.name);
-    if (!custom && !isSlotArray(node.value) && node.value.type === 'Any' && node.value.src === '') {
+    if (!custom && !isSlotArray(node.value) && node.value.type === 'Any' && node.value.raw === '') {
       gap('Declaration', 'an empty declaration value (`margin: ;`): the `.jess` `Declaration` rule requires a value');
     }
     let value: string;
@@ -516,7 +516,7 @@ class JessPrinter {
           src = run.src;
         }
       }
-      return src === undefined ? value.src : src.slice(start, end);
+      return src === undefined ? value.raw : src.slice(start, end);
     }
     return this.value(value, At.Value);
   }
@@ -748,16 +748,16 @@ class JessPrinter {
   node(node: ValueNode, at: At, indent: string): string {
     switch (node.type) {
       case 'Keyword':
-        if (node.src === '/') {
+        if (node.raw === '/') {
           return gap('Keyword', 'a `/` value atom: in `.jess` a slash is a list separator — the division rule owns it (P34/P35 not landed)');
         }
-        if (node.src === 'null') {
+        if (node.raw === 'null') {
           return gap('Keyword', '`null` is a `.jess` literal, not an identifier');
         }
-        return node.src;
+        return node.raw;
       case 'Dimension':
       case 'Color':
-        return node.src;
+        return node.raw;
       case 'Null':
         return 'null';
       case 'Quoted': {
@@ -771,15 +771,15 @@ class JessPrinter {
             ? 'an `.scss` string built with `+` that takes its quoting from a value known at evaluation: `.jess` strings have their own quotes'
             : 'a string holding `${`/`$(`/`$[`, which `.jess` reads as interpolation');
         }
-        return node.interp === null ? node.src : this.quotedTemplate(node, node.interp, text);
+        return node.interp === null ? node.raw : this.quotedTemplate(node, node.interp, text);
       }
       case 'Any':
-        if (node.src.includes('$')) {
+        if (node.raw.includes('$')) {
           return gap('Any', 'opaque bytes containing `$`, which `.jess` reads as a sigil');
         }
-        return node.src;
+        return node.raw;
       case 'Url':
-        if (node.value.type === 'Any' && /[ \t\n\r\f]/u.test(node.value.src)) {
+        if (node.value.type === 'Any' && /[ \t\n\r\f]/u.test(node.value.raw)) {
           return gap('Url', 'an unquoted `url()` body containing whitespace: `UnquotedUrlText` admits none');
         }
         return `url(${node.value.type === 'Interpolation' ? this.template(node.value, 'string') : this.value(node.value, at)})`;
@@ -944,7 +944,7 @@ class JessPrinter {
         return gap('LookupStep', 'numeric member step');
       }
       if (name.type === 'Keyword') {
-        return `[${name.src}]`;
+        return `[${name.raw}]`;
       }
       if (name.type === 'Quoted') {
         return `[${this.value(name, At.Value)}]`;

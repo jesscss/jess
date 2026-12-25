@@ -52,5 +52,5 @@ export function componentRun(
 
 function isOperatorDelim(value: ValueSlot | undefined): boolean {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Any'
-    && (value.src === '+' || value.src === '-' || value.src === '*');
+    && (value.raw === '+' || value.raw === '-' || value.raw === '*');
 }

@@ -9,7 +9,7 @@ export const MEMBER_CALL = /^[_a-zA-Z][-_a-zA-Z0-9]*\.[_a-zA-Z][-_a-zA-Z0-9]*$/u
  * A `sass:selector` namespace adds its `parse` call name to `selectorParse`.
  */
 export function moduleImportText(node: ModuleImport, selectorParse: Set<string>): string {
-  const path = node.path.src;
+  const path = node.path.raw;
   if (node.mode === 'use' && node.path.value === '#sass/selector' && node.namespace !== '*') {
     selectorParse.add(`${node.namespace ?? 'selector'}.parse`);
   }

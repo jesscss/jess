@@ -62,12 +62,12 @@ describe('rollup-plugin-jess', () => {
 
   it('calls a body directly only for a recipe whose arguments the page proves colours', () => {
     const fn = { module: '@jesscss/fns/less', name: 'lightness' };
-    const body = { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', bytes: true as const };
+    const body = { module: '@jesscss/fns/less/bodies', name: 'lightnessOf', raw: true as const };
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
     const runtime = { exports: ['brand'], keys: { brand: 'brand' }, defaults: { brand: '#c00' }, units: {}, zeros: {}, sheet: 'theme', ratios: [], colors: ['brand'], names: false, ownNames: false, direct: true, own: {}, derived: { '--brand-lightness': { fn, args: [{ export: 'brand' }], body } } };
     const hex = moduleCode('', runtime);
     expect(hex).toContain('import { lightnessOf as f0 } from "@jesscss/fns/less/bodies";');
-    expect(hex).toContain('[(a, v) => f0(v("brand")).bytes, ["brand"]]');
+    expect(hex).toContain('[(a, v) => f0(v("brand")).raw, ["brand"]]');
     expect(hex).not.toContain('emitValue');
 
     /* A body whose result is not marked as one node keeps the value writer. */
@@ -81,7 +81,7 @@ describe('rollup-plugin-jess', () => {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- custom property names
     const nested = moduleCode('', { ...runtime, derived: { '--brand-luma': { fn: outer, args: [{ export: 'brand' }, { fn, args: [{ export: 'brand' }], body }] } } });
     expect(nested).toContain('[(a, v) => f0(f2(f3, [v("brand"), f1(v("brand"))])), ["brand"]]');
-    expect(nested).not.toContain('.bytes');
+    expect(nested).not.toContain('.raw');
 
     /* A page that reads colour names may be given a keyword, so its call keeps the defined function, which checks it. */
     const names = moduleCode('', { ...runtime, names: true });

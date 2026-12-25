@@ -1,4 +1,4 @@
-import { NoCssForm, colorRawRgb, groupItems, holdsNone, isValueGroupArray, makeDimension, mulExact, percentToFraction, subExact, checkKinds, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup, optional } from '@jesscss/core/value';
+import { NoCssForm, colorRawRgb, groupItems, holdsNone, isValueGroupArray, dimension, mulExact, percentToFraction, subExact, checkKinds, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup, optional } from '@jesscss/core/value';
 import { asNumber, formMath, isDimension, knownUnit, type FormCall } from '@jesscss/core/form';
 import { fitsAny } from './color-ctor-helper.js';
 import { shareOf } from './color-form.js';
@@ -18,7 +18,7 @@ export const isKnown = (value: ValueGroup): value is Color => isColor(value) && 
 
 /** A weight as `color-mix()` writes it. */
 export const percentOf = (weight: Weight): Weight =>
-  weight.type !== 'Dimension' || weight.unit === '%' ? weight : makeDimension(weight.number, '%');
+  weight.type !== 'Dimension' || weight.unit === '%' ? weight : dimension(weight.number, '%');
 
 /**
  * The relative form of a mix `color-mix()` cannot hold (§3.4a, rung 3), exact
@@ -28,23 +28,23 @@ export const percentOf = (weight: Weight): Weight =>
 export function mixOver(color: ValueGroup, weight: number, known: Color): FormCall {
   const share = mulExact(Math.min(Math.max(known.alpha, 0), 1), percentToFraction(subExact(100, weight)));
   const [r, g, b] = colorRawRgb(known);
-  const premultiplied = (channel: number): Dimension => makeDimension(mulExact(Math.min(Math.max(channel, 0), 255), share));
-  return [forms.mixOver, color, makeDimension(percentToFraction(weight)), premultiplied(r), premultiplied(g), premultiplied(b), makeDimension(share)];
+  const premultiplied = (channel: number): Dimension => dimension(mulExact(Math.min(Math.max(channel, 0), 255), share));
+  return [forms.mixOver, color, dimension(percentToFraction(weight)), premultiplied(r), premultiplied(g), premultiplied(b), dimension(share)];
 }
 
 /** {@link mixOver} over a weight only the browser knows, in a known unit: `share` of `color`, `rest` of `known`. Exact for every weight, which `color-mix()` is not. */
 function mixOverDeferred(color: ValueGroup, share: ValueGroup, rest: ValueGroup, known: Color): FormCall {
   const opacity = Math.min(Math.max(known.alpha, 0), 1);
   const [r, g, b] = colorRawRgb(known);
-  const premultiplied = (channel: number): ValueGroup => formMath('*', makeDimension(mulExact(Math.min(Math.max(channel, 0), 255), opacity)), rest);
-  return [forms.mixOver, color, share, premultiplied(r), premultiplied(g), premultiplied(b), formMath('*', makeDimension(opacity), rest)];
+  const premultiplied = (channel: number): ValueGroup => formMath('*', dimension(mulExact(Math.min(Math.max(channel, 0), 255), opacity)), rest);
+  return [forms.mixOver, color, share, premultiplied(r), premultiplied(g), premultiplied(b), formMath('*', dimension(opacity), rest)];
 }
 
-const restOf = (share: ValueGroup): ValueGroup => formMath('-', makeDimension(1), share);
+const restOf = (share: ValueGroup): ValueGroup => formMath('-', dimension(1), share);
 
 /** A mix toward a colour the form names (`white`, `black`), `amount` of it. */
 export function towardKnown(form: FormCall[0], color: ValueGroup, amount: Weight | undefined, other: () => Color): FormCall {
-  const weight = amount ?? makeDimension(50, '%');
+  const weight = amount ?? dimension(50, '%');
   if (weight.type !== 'Dimension' && knownUnit(weight) !== undefined) {
     const share = shareOf(weight);
     return mixOverDeferred(color, restOf(share), share, other());
@@ -60,7 +60,7 @@ function heldWeight(weight: WrittenCall, unit: string): ValueGroup {
   if (isDimension(held) && !inRange(held.number)) {
     throw new NoCssForm(`mix: no CSS form holds a weight of ${held.number}% between two colours only the browser knows`);
   }
-  return unit === '%' ? weight : formMath('*', asNumber(weight, unit), makeDimension(1, '%'));
+  return unit === '%' ? weight : formMath('*', asNumber(weight, unit), dimension(1, '%'));
 }
 
 /** `mix(a, b, weight)`'s form: `color-mix()`, or the relative form over the colour not known, or none when neither is. */
