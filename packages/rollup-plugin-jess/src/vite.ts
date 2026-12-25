@@ -11,7 +11,7 @@ export type ViteConfig = {
 };
 
 /** The parts of Vite's module node and hot-update context this plugin reads. */
-export type HotModule = { readonly id: string | null; readonly importers: ReadonlySet<{ readonly id: string | null }> };
+export type HotModule<M> = { readonly id: string | null; readonly importers: ReadonlySet<M> };
 export type HotUpdate<M> = {
   readonly file: string;
   readonly modules: readonly M[];
@@ -25,21 +25,33 @@ export function wantsMaps({ command, css, dev }: ViteConfig): boolean {
 }
 
 /**
- * What an edit to a stylesheet updates. A CSS id is no file, so Vite's watcher
- * can't reach it: the edit updates it too. Vite swaps that CSS in place. The
- * stylesheet's JS module can't be swapped (its importers hold its `set`), so it
- * updates, through whatever imports it, only when more than its CSS changed.
+ * What an edit to `file` updates: each stylesheet it is, or that read it when it
+ * compiled. A CSS id is no file, so Vite's watcher can't reach it: the edit updates
+ * it too. Vite swaps that CSS in place. The stylesheet's JS module can't be swapped
+ * (its importers hold its `set`), so it updates, through whatever imports it, only
+ * when more than its CSS changed.
  */
-export async function hotModules<M extends HotModule>({ file, modules, server }: HotUpdate<M>, moduleChanged: () => Promise<boolean>): Promise<M[]> {
-  const css = server.moduleGraph.getModuleById(cssId(file));
-  if (css === undefined) {
-    return [...modules];
-  }
-  if (MODULES.test(file) || await moduleChanged()) {
-    return [...modules, css];
+export async function hotModules<M extends HotModule<M>>({ file, modules, server }: HotUpdate<M>, sheetOf: (id: string) => string | undefined, moduleChanged: (sheet: string) => Promise<boolean>): Promise<M[]> {
+  const readers = modules.flatMap(({ importers }) => [...importers]).flatMap(({ id }) => sheetOf(id ?? '') ?? []);
+  const own = new Set<string | null>();
+  const updated: M[] = [];
+  for (const sheet of new Set([file, ...readers])) {
+    const css = server.moduleGraph.getModuleById(cssId(sheet));
+    if (css !== undefined) {
+      const js = server.moduleGraph.getModuleById(`${MODULE}${sheet}.js`);
+      own.add(css.id).add(js?.id ?? null);
+      updated.push(css, ...js !== undefined && (MODULES.test(sheet) || await moduleChanged(sheet)) ? [js] : []);
+    }
   }
 
-  /* Vite's entry for the file itself is imported by whatever watches it: these two, or also a `?inline`. */
-  const own = [css.id, `${MODULE}${file}.js`];
-  return [css, ...modules.filter(({ id, importers }) => (id ?? file) !== file || [...importers].some(importer => !own.includes(importer.id)))];
+  /*
+   * Vite's entry for the file itself is imported by whatever watches it: these
+   * stylesheets, and maybe a Vue style block. Where nothing else does, the blocks
+   * update in its place: on Vite 5 and 6 an update of the entry climbs through
+   * these to a page reload.
+   */
+  return [...updated, ...modules.flatMap((module) => {
+    const others = [...module.importers].filter(({ id }) => !own.has(id));
+    return own.size > 0 && (module.id ?? file) === file && others.every(({ id }) => /[?&]type=style\b/.test(id ?? '')) ? others : [module];
+  })];
 }

@@ -70,7 +70,7 @@ function answerAlone(this: PluginContext, property: string | null, { moduleId }:
  * else `vars` from `@jesscss/fns/runtime`, which recomputes what depends on them
  * (docs/architecture/core/spec/R8-browser-runtime.md).
  */
-export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule>(context: HotUpdate<M>): Promise<M[]> } {
+export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule<M>>(context: HotUpdate<M>): Promise<M[]> } {
   const styles = new Stylesheets(options.config);
   const vue = new VueStyles(styles);
   const scripts = new PageScripts();
@@ -89,10 +89,14 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       styles.viteMaps = wantsMaps(config);
     },
 
+    watchChange(file) {
+      styles.changed(file);
+    },
+
     handleHotUpdate(update) {
-      return hotModules(update, async () => {
-        const result = await styles.current(update.file);
-        return result.errors.length === 0 && moduleOf(update.file, { ...result, css: '' }) !== served.get(update.file);
+      return hotModules(update, id => styles.sheetOf(id), async (sheet) => {
+        const result = await styles.current(sheet);
+        return result.errors.length === 0 && moduleOf(sheet, { ...result, css: '' }) !== served.get(sheet);
       });
     },
 
