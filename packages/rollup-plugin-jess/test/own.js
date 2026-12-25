@@ -13,3 +13,7 @@ export const word = value => `${value}`.toUpperCase();
 export const item = (list, at) => list.value[at.value];
 export const count = list => list.value.length;
 export const same = value => value;
+
+/** A list and an object. */
+export const steps = size => [size, `${size.value * 2}${size.unit}`];
+export const sizes = size => ({ sm: size, lg: { x: `${size.value * 4}${size.unit}` } });

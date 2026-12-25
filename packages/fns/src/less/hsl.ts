@@ -1,7 +1,7 @@
 import type { Color, ValueGroup, Fn } from '@jesscss/core/value';
-import { colorHsl, makeColorHsl, HSL, define, checkAny, optional } from '@jesscss/core/value';
+import { colorHsl, FunctionDeclined, makeColorHsl, makeDimension, HSL, define, checkAny, optional } from '@jesscss/core/value';
 import { clamp01, fitsAny, isColor, normalizeHue, percentOf } from './color-ctor-helper.js';
-import { ALPHA_ARG, channelSlot, declineSlots, declineSpaced, HUE_UNITS, hueSlot, isDeferredSlot, percentSlot } from './color-form.js';
+import { ALPHA_ARG, channelSlot, declineSlots, HUE_UNITS, hueSlot, isDeferredSlot, percentSlot, spacedSlots } from './color-form.js';
 import { requireDimension } from '../shared/math/math-helper.js';
 
 /** A slot of `hsl()` as CSS holds it; the comma syntax has no number for saturation and lightness (css-color-4 §7). */
@@ -50,7 +50,20 @@ export function makeHsl(items: readonly ValueGroup[], modernSyntax: boolean): Co
     const a = items[1] !== undefined ? clamp01(percentOf(requireDimension(items[1]), 1)) : c.alpha;
     return makeColorHsl(colorHsl(c), a, HSL, modernSyntax);
   }
-  declineSpaced(items);
+  const spaced = spacedSlots(items);
+  if (spaced !== undefined) {
+    /* The spaced syntax writes a percentage without its sign too, and the browser reads one outside 0–100 (css-color-4 §7). */
+    return makeHsl(spaced.map((slot, index) => {
+      const { number, unit } = requireDimension(slot);
+      if (index !== 1 && index !== 2) {
+        return slot;
+      }
+      if (number < 0 || number > 100) {
+        throw new FunctionDeclined(items);
+      }
+      return unit === '' ? makeDimension(number, '%') : slot;
+    }), true);
+  }
   throw new Error('Invalid arguments for hsl function');
 }
 

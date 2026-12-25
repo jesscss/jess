@@ -51,6 +51,7 @@ import { isCustomPropertyName } from './serialize.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { WHITESPACE, runSeparator } from './emit-jess-run.js';
 import { MEMBER_CALL, moduleImportText, selectorParseCall, unquoteLiteral } from './emit-jess-module.js';
+import type { CssImport } from '../import-targets.js';
 import { NO_PRELUDE, preludeImports, styleImportText, type ImportSpeller } from './emit-jess-import.js';
 import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf } from './provenance.js';
 import type { Trivia } from '../types/index.js';
@@ -76,7 +77,7 @@ export interface EmitJessOptions {
    * statements and a `'dropped'` one not at all. The converter's fact (it saw
    * the render); throwing {@link NoJessSpelling} records a gap for the import.
    */
-  readonly preludeImport?: (node: AtRuleStatement) => 'first' | 'dropped' | null;
+  readonly preludeImport?: (node: CssImport) => 'first' | 'dropped' | null;
 
   /**
    * The function module a converted file's calls resolved against, and the
@@ -248,7 +249,7 @@ class JessPrinter {
   body(rules: readonly Statement[], where: Body, indent: string, start: number, end: number): string {
     let out = '';
     let cursor = start;
-    let prologue = where === 'root';
+    let prologue = this.#prologue = where === 'root';
     const prelude = where === 'root'
       ? preludeImports(rules, this.#preludeImport, rule => this.statement(rule, indent), error => this.record(error))
       : NO_PRELUDE;
@@ -1113,13 +1114,17 @@ class JessPrinter {
         continue;
       }
       const ref = part.ref;
-      const plain = !part.unquote && (ref.type === 'Keyword' || ref.type === 'Any' || ref.type === 'Dimension');
 
       /* A string holds plain text as it is and splices an expression as `$( … )`, SCSS `#{&}` and `#{ns.$name}` included. */
-      if (where === 'string' && (plain || ref.type === 'Expression' || ref.type === 'Reference' || (ref.type === 'Lookup' && ref.kind === 'parent'))) {
+      if (where === 'string' && (
+        ref.type === 'Expression'
+        || ref.type === 'Reference'
+        || (ref.type === 'Lookup' && ref.kind === 'parent')
+        || (!part.unquote && (ref.type === 'Keyword' || ref.type === 'Any' || ref.type === 'Dimension'))
+      )) {
         out += ref.type === 'Expression'
           ? this.expression(ref, At.Value)
-          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : plain ? this.node(ref, At.Value, '') : '$(&)';
+          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : ref.type === 'Lookup' ? '$(&)' : this.node(ref, At.Value, '');
         continue;
       }
       if (ref.type !== 'Lookup' || ref.kind !== 'var' || typeof ref.name !== 'string') {

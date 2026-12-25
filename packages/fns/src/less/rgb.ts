@@ -2,7 +2,7 @@ import { defineForm, type FormCall } from '@jesscss/core/form';
 import type { Color, Dimension, FnCtx, FunctionCall, ValueGroup, Fn } from '@jesscss/core/value';
 import { colorRawRgb, isValueGroupArray, makeColorRgb, RGB, define, checkKinds, optional } from '@jesscss/core/value';
 import { fitsAny, isColor, percentOf } from './color-ctor-helper.js';
-import { ALPHA_ARG, alphaOf, COLOR_ARG, declineSlots, declineSpaced, isDeferredSlot, rgbSlot } from './color-form.js';
+import { ALPHA_ARG, alphaOf, COLOR_ARG, declineSlots, isDeferredSlot, rgbSlot, spacedSlots } from './color-form.js';
 import { fade as form } from './css-forms.generated.js';
 import { requireDimension } from '../shared/math/math-helper.js';
 
@@ -41,7 +41,10 @@ export function makeRgb(items: readonly ValueGroup[], modernSyntax: boolean): Co
   if (items.length < 3 && isColor(first)) {
     return makeColorRgb(colorRawRgb(first), first.alpha, RGB, { modernSyntax });
   }
-  declineSpaced(items);
+  const spaced = spacedSlots(items);
+  if (spaced !== undefined) {
+    return makeRgb(spaced, true);
+  }
   throw new Error('Invalid arguments for rgb function');
 }
 

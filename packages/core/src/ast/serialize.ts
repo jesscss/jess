@@ -166,7 +166,7 @@ import type {
 } from './nodes.js';
 
 // [atrule] block + statement at-rule node types
-import { isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
+import { isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
 
 // typed synchronous value evaluator seam + boundary-clean value domain.
 import {
@@ -221,7 +221,8 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
-import { cssImportKey, sameModuleConfig } from './import-identity.js';
+import { sameModuleConfig } from './import-identity.js';
+import { CssImportOrder, cssImportTarget, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -236,7 +237,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -293,6 +294,7 @@ import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, document
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
+import type { CssImport } from '../import-targets.js';
 import { DocumentContext, documentTriviaOf } from '../document-context.js';
 import type { ModuleConfigRejection } from '../plugin.js';
 import { rerouteForPlacedPlugins } from '../plugin-reroute.js';
@@ -7108,6 +7110,10 @@ function excludesOnly(e: Lane, base: Binding, frame: Frame | null): boolean {
   return e.excluded.size === 0 || (e.excluded.size === 1 && e.excluded.get(base) === frame);
 }
 
+/** A list as written, the one `;` ends as an argument or a default (`.m(1px, 2px;)`) included. */
+const isAuthoredList = (value: Binding): value is readonly ValueSlot[] | List | Sequence | Block =>
+  isValueSlotArray(value) || value.type === 'List' || value.type === 'Sequence' || (value.type === 'Block' && value.escaped === true);
+
 function resolveBaseDeclMap(
   base: Binding,
   frame: Frame | null,
@@ -7115,13 +7121,18 @@ function resolveBaseDeclMap(
   evaluated: ValueGroup | null = null,
   at = 0
 ): DeclMap | null {
+  /* A list is read by position, the one an evaluated binding, a mixin argument's snapshot or an alias (`@l: @k;`) holds included. */
+  const listed = evaluated ?? (isAuthoredList(base)
+    ? settled(evalTypedSlot(base, frame, followedLane(e), true), 'member lookup', base, e)
+    : base.type === 'Any' ? carriedValue(base, frame, e) : undefined);
+  if (listed !== undefined && (isValueGroupArray(listed) || listed.type === 'List')) {
+    return valueCollectionToDeclMap(
+      makeCollection(groupItems(structural(e, listed)).map((value, index) => ({ key: makeDimension(index + 1), value }))),
+      frame
+    );
+  }
   if (isValueSlotArray(base)) {
     return null;
-  }
-  if (evaluated !== null) {
-    return isCollection(evaluated)
-      ? memoPureDeclMap(evaluated, frame, e, () => valueCollectionToDeclMap(evaluated, frame), e.excluded.size === 0)
-      : readBaseDeclMap(base, frame, e);
   }
 
   /*
@@ -7129,7 +7140,11 @@ function resolveBaseDeclMap(
    * it is, as a variable's value is while a read evaluates it: a member that
    * reads back to the base reaches an earlier binding of its name, or none.
    */
-  return following(base, frame, e, readBaseDeclMap, at);
+  return evaluated === null
+    ? following(base, frame, e, readBaseDeclMap, at)
+    : isCollection(evaluated)
+      ? memoPureDeclMap(evaluated, frame, e, () => valueCollectionToDeclMap(evaluated, frame), e.excluded.size === 0)
+      : readBaseDeclMap(base, frame, e);
 }
 
 /** {@link resolveBaseDeclMap} of the value `reached`, which the call `node` yields: a runaway in it is reported at `node`. */
@@ -7143,7 +7158,15 @@ function expandingDeclMap(node: Reference, reached: Pick<ReachedValue, 'value' |
 
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
+  /* A part of an exposed variable's value is not followed, through an alias of it or a member that holds it either. */
+  const held = base.type === 'Lookup' && base.kind === 'var'
+    ? resolveVarRef(frame, literalName(base), base.scope, e, base)
+    : undefined;
   if (base.type === 'Reference') {
+    if (moduleReferenceCall(base, frame, e) !== undefined) {
+      /* A script's function is called once for a binding (ledger R1). */
+      return memoPureDeclMap(base, frame, e, () => resolveBaseDeclMap(EVALUATED_BINDING, frame, e, moduleCallResult(base, frame, e)?.evaluated), excludesOnly(e, base, frame));
+    }
     const resolved = referenceBinding(base, frame, e);
     return resolved === null
       ? null
@@ -7228,9 +7251,9 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
    * as the map (the same reconstruction the `each(.mixin(), …)` iterable uses —
    * `forItemsFromMixinCall`).
    */
-  const held = base.type === 'Lookup' && base.kind === 'var' ? lookupVarIn(frame, literalName(base), e) : undefined;
-  return held !== undefined && (isMixinCallValue(held.value) || isCalleeAlias(held.value))
-    ? resolveBaseDeclMap(held.value, held.frame, e, null, held.at)
+  return held !== undefined && (held.evaluated !== null || isMixinCallValue(held.value) || isCalleeAlias(held.value) || isAuthoredList(held.value)
+    || (held.value.type === 'Any' && carriedValue(held.value, held.frame, e) !== undefined))
+    ? resolveBaseDeclMap(held.value, held.frame, e, held.evaluated, held.at)
     : null;
 }
 
@@ -7467,26 +7490,14 @@ function resolveReferenceResult(
   let call: RecursiveCall | null = null;
   let at = 0;
   let stepIndex = 0;
+  const called = moduleCallResult(node, frame, e);
 
-  if (
-    e.s.moduleReferenceValues !== undefined
-    && !isValueSlotArray(value)
-    && value.type === 'Lookup'
-    && value.kind === 'entry'
-    && node.steps.length > 0
-  ) {
-    const namespaceStep = node.steps[0]!;
-    if (namespaceStep.type === 'LookupStep' && typeof namespaceStep.name === 'string') {
-      const binding = resolveVarRef(frame, namespaceStep.name, 'live', e, node)
-        ?? resolveVarRef(frame, namespaceStep.name, 'scoped', e, node);
-      if (
-        binding !== undefined
-        && !isValueSlotArray(binding.value)
-        && e.s.moduleReferenceValues.get(binding.value) === null
-      ) {
-        ({ value, frame: valueFrame, evaluated, at } = binding);
-        stepIndex = 1;
-      }
+  if (called !== undefined && called.stepIndex < node.steps.length) {
+    ({ value, evaluated, stepIndex } = called);
+  } else if (!isValueSlotArray(value) && value.type === 'Lookup' && value.kind === 'entry') {
+    const head = moduleHead(node, frame, e);
+    if (head !== undefined && e.s.moduleReferenceValues?.get(head.binding.value) === null) {
+      ({ binding: { value, frame: valueFrame, evaluated, at }, stepIndex } = head);
     }
   }
   if (stepIndex === 0 && !isValueSlotArray(value) && value.type === 'Lookup' && value.kind === 'var') {
@@ -7689,7 +7700,7 @@ function resolveReferenceResult(
             meta: { where: 'collection member key' }
           });
         }
-        looseValueKey = evaluatedKey;
+        looseValueKey = unread(e, evaluatedKey);
         looseKind = step.kind === 'member' ? 'member' : step.kind === 'prop' ? 'prop' : 'var';
         let key: string | undefined;
         if (!isValueGroupArray(evaluatedKey) && evaluatedKey.type === 'Dimension') {
@@ -7837,61 +7848,53 @@ function calleeOf(alias: Lookup | Reference, from: ReferenceResult, e: Lane, rea
   }
 }
 
+/** The name a reference in a sheet with script modules starts from, `@ns` or the `ns` of `$.ns`, its binding, and the step after it. */
+function moduleHead(node: Reference, frame: Frame | null, e: Lane): { name: string; binding: BindingHit; stepIndex: 0 | 1 } | undefined {
+  const { base, steps: [first] } = node;
+  if (e.s.moduleReferenceValues === undefined || isValueSlotArray(base) || base.type !== 'Lookup') {
+    return undefined;
+  }
+  const member = base.kind === 'entry';
+  const name = member ? first?.type === 'LookupStep' && first.name : base.kind === 'var' && base.name;
+  if (typeof name !== 'string') {
+    return undefined;
+  }
+  const binding = resolveVarRef(frame, name, member ? 'live' : base.scope, e, node) ?? (member ? resolveVarRef(frame, name, 'scoped', e, node) : undefined);
+  return binding === undefined || isValueSlotArray(binding.value) ? undefined : { name, binding, stepIndex: member ? 1 : 0 };
+}
+
+/** The module function or form that `steps` of `node`, all of them unless it reads on into what the call returns, call. */
 function moduleReferenceCall(
   node: Reference,
   frame: Frame | null,
-  e: Lane
+  e: Lane,
+  steps = node.steps
 ): ModuleMemberCall | undefined {
-  const moduleValues = e.s.moduleReferenceValues;
-  if (moduleValues === undefined || isValueSlotArray(node.base) || node.base.type !== 'Lookup') {
+  const head = moduleHead(node, frame, e);
+  const importedPath = head && e.s.moduleReferenceValues?.get(head.binding.value);
+  if (head === undefined || importedPath === undefined) {
     return undefined;
   }
-  let name: string;
-  let stepIndex: number;
-  let resolved: BindingHit | undefined;
-  if (node.base.kind === 'var' && typeof node.base.name === 'string') {
-    name = node.base.name;
-    stepIndex = 0;
-    resolved = resolveVarRef(frame, node.base.name, node.base.scope, e, node);
-  } else if (node.base.kind === 'entry' && node.steps.length > 0) {
-    const namespaceStep = node.steps[0]!;
-    if (namespaceStep.type !== 'LookupStep' || typeof namespaceStep.name !== 'string') {
-      return undefined;
-    }
-    name = namespaceStep.name;
-    stepIndex = 1;
-    resolved = resolveVarRef(frame, name, 'live', e, node)
-      ?? resolveVarRef(frame, name, 'scoped', e, node);
-  } else {
-    return undefined;
-  }
-  if (!resolved || isValueSlotArray(resolved.value)) {
-    return undefined;
-  }
-
-  const importedPath = moduleValues.get(resolved.value);
-  if (importedPath === undefined) {
-    return undefined;
-  }
+  let { name, stepIndex } = head;
   if (importedPath !== null) {
-    if (node.steps.length !== 1 || node.steps[0]?.type !== 'Call') {
+    if (steps.length !== 1 || steps[0]?.type !== 'Call') {
       return undefined;
     }
     const fn = lookupModuleFunction(frame, importedPath);
-    return fn === undefined ? undefined : { name: importedPath, call: node.steps[0], fn, form: undefined };
+    return fn === undefined ? undefined : { name: importedPath, call: steps[0], fn, form: undefined };
   }
 
   /* A form is Less's, so only its reference (`@ns.if(…)`) calls one. */
-  const form = node.base.kind === 'var' ? moduleFormCall(name, node.steps, resolved.value, e.s) : undefined;
-  if (form !== undefined || node.steps.length - stepIndex < 2) {
+  const form = stepIndex === 0 ? moduleFormCall(name, steps, head.binding.value, e.s) : undefined;
+  if (form !== undefined || steps.length - stepIndex < 2) {
     return form;
   }
-  const call = node.steps[node.steps.length - 1]!;
+  const call = steps[steps.length - 1]!;
   if (call.type !== 'Call') {
     return undefined;
   }
-  for (; stepIndex < node.steps.length - 1; stepIndex++) {
-    const step = node.steps[stepIndex]!;
+  for (; stepIndex < steps.length - 1; stepIndex++) {
+    const step = steps[stepIndex]!;
     if (step.type !== 'LookupStep' || step.kind !== 'member' || typeof step.name !== 'string') {
       return undefined;
     }
@@ -7908,9 +7911,10 @@ const resolveUncalled = (node: Reference, frame: Frame | null, e: Lane): Referen
 function evalModuleReferenceCall(
   node: Reference,
   frame: Frame | null,
-  e: Lane
+  e: Lane,
+  steps = node.steps
 ): MaybePromise<EvalValue> | undefined {
-  const selected = moduleReferenceCall(node, frame, e);
+  const selected = moduleReferenceCall(node, frame, e, steps);
   if (selected === undefined) {
     return undefined;
   }
@@ -7919,8 +7923,15 @@ function evalModuleReferenceCall(
     return literal(node.raw);
   }
   return selected.fn === undefined
-    ? (node.steps.length > 2 ? undefined : evalIntrospection(call, frame, e)) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
+    ? (steps.length > 2 ? undefined : evalIntrospection(call, frame, e)) ?? rejectModuleCall(node, selected, `expected \`${selected.form}\``, e.s)
     : dispatchCall(call, frame, deriveLane(e, 'call'), e.ev, selected.fn, 'imported');
+}
+
+/** What the call a reference reads into (`@ns.fn(…)[key]`) returns, and the step after it, when it calls a script module's function. */
+function moduleCallResult(node: Reference, frame: Frame | null, e: Lane): { value: ValueNode; evaluated: ValueGroup; stepIndex: number } | undefined {
+  const stepIndex = e.s.moduleReferenceValues === undefined ? 0 : node.steps.findIndex(step => step.type === 'Call') + 1;
+  const result = stepIndex === 0 ? undefined : evalModuleReferenceCall(node, frame, e, node.steps.slice(0, stepIndex));
+  return result === undefined ? undefined : { value: EVALUATED_BINDING, evaluated: structural(e, force(settled(result, 'member lookup', node, e))), stepIndex };
 }
 
 /**
@@ -8918,9 +8929,9 @@ function boundSourceTracker(
         const evaluated = spreadValue ?? evaluatedValue!(value, mode);
         return mapMaybe(evaluated, (group) => {
           const members = isValueGroupArray(group)
-            ? group
+            ? structural(e, group)
             : group.type === 'List'
-              ? group.value
+              ? structural(e, group).value
               : null;
           if (members === null) {
             return [snapshotPreparedMixinValue(
@@ -11186,7 +11197,7 @@ interface Emit extends Lane {
    * writes each import into its chunk where it reaches it, so its condition
    * reads the variables declared before it.
    */
-  hoistedCssImports: Map<AtRuleStatement, number[]> | null;
+  hoistedCssImports: Map<CssImport, number[]> | null;
 
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
@@ -13731,18 +13742,10 @@ type ImportPlannerInput = {
 
   /**
    * `undefined` means this planner invocation did not own CSS-import placement;
-   * `null` means it did and found no terminal. A non-null chain is already in
-   * final document order and carries the source scope needed by URL transforms.
+   * its order is final document order.
    */
-  cssImports: CssImportPlan | null | undefined;
+  cssImports: CssImportOrder | undefined;
 };
-
-interface CssImportPlan {
-  head: number;
-  tail: number;
-  nodes: Array<AtRuleStatement | null> | null;
-  next: number[] | null;
-}
 
 const IMPORT_PLAN_PREPARE = 0;
 const IMPORT_PLAN_RENDER_EXPLICIT = 1;
@@ -13750,21 +13753,6 @@ const IMPORT_PLAN_RENDER_CONTEXT = 2;
 type ImportPlanMode = typeof IMPORT_PLAN_PREPARE
   | typeof IMPORT_PLAN_RENDER_EXPLICIT
   | typeof IMPORT_PLAN_RENDER_CONTEXT;
-
-function appendCssImportPlan(plan: CssImportPlan, node: AtRuleStatement | null): number {
-  const nodes = plan.nodes ??= [];
-  const next = plan.next ??= [];
-  const index = nodes.length;
-  nodes.push(node);
-  next.push(-1);
-  if (plan.tail === -1) {
-    plan.head = index;
-  } else {
-    next[plan.tail] = index;
-  }
-  plan.tail = index;
-  return index;
-}
 
 function planImportedFacts(
   root: Stylesheet,
@@ -13874,14 +13862,8 @@ function planImportedFacts(
     }
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
-  const cssImports: CssImportPlan | null = collectCssImports
-    ? {
-        head: -1,
-        tail: -1,
-        nodes: null,
-        next: null
-      }
-    : null;
+
+  const order = new CssImportOrder();
   const visit = async (
     statements: readonly Statement[],
     scope: Frame,
@@ -13937,9 +13919,8 @@ function planImportedFacts(
   ): Promise<void> => {
     const deferred: StyleImport[] = [];
     const deferredSites: number[] = [];
-    let deferredAnchors: number[] | null = null;
-    let firstCssImportKey: string | null = null;
-    let furtherCssImportKeys: Set<string> | null = null;
+    const deferredPlaces: CssImport[][] = [];
+    const cssImportKeys: string[] = [];
     const visitImport = async (st: StyleImport, importCssPlan: CssImportPlan | null, at: number): Promise<void> => {
       /* A `@compose` is written at the top level of a stylesheet ({@link composeNotTopLevel}). */
       if (st.mode === 'compose' && importScope !== '' && typeof importScope === 'string') {
@@ -13958,6 +13939,9 @@ function planImportedFacts(
       const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
       if (prepared === undefined) {
         e.plannedImportDocuments?.set(st, { request, loaded });
+      }
+      if (loaded === undefined) {
+        order.take(st, importCssPlan);
       }
       if (loaded === undefined || 'inline' in loaded || loaded.document === null) {
         return;
@@ -14028,10 +14012,7 @@ function planImportedFacts(
         ? site
         : site === null ? publishRank : [...publishRank, ...site];
       if (!isCompose) {
-        const published = publishImportedDocumentFacts(loaded.document.rules, scope, e, false, site);
-        if (isThenable(published)) {
-          await published;
-        }
+        await publishImportedDocumentFacts(loaded.document.rules, scope, e, false, site);
 
         /*
          * The document's facts are claimed render-wide, so a document reached
@@ -14041,10 +14022,7 @@ function planImportedFacts(
         const intoDocument = publishFrame === prepublishFrame;
         if (publishFrame !== null
           && (intoDocument ? claimPrepublishedImportFact(e, st) : claimModulePrepublishedImport(e, publishFrame, st))) {
-          const prepublished = publishImportedDocumentFacts(loaded.document.rules, publishFrame, e, intoDocument, publishSite);
-          if (isThenable(prepublished)) {
-            await prepublished;
-          }
+          await publishImportedDocumentFacts(loaded.document.rules, publishFrame, e, intoDocument, publishSite);
         }
       }
       const childFrame = makeFrame(isCompose ? null : scope, loaded.document.rules, collectMixins(loaded.document.rules), collectDeclIndex(loaded.document.rules), null);
@@ -14143,27 +14121,12 @@ function planImportedFacts(
     };
     for (let at = 0; at < statements.length; at++) {
       const st = statements[at]!;
+      if (cssPlan !== null) {
+        order.read(st, cssPlan, cssImportKeys);
+      }
       if (st.type === 'VariableDeclaration' || (st.type === 'VariableExpose' && atRules.length === 0 && publishFrame !== null && !hidden)) {
         /* [A20] A top-level sheet's `@expose` binds where its facts publish, before any output reads it; a `(reference)` sheet's does nothing. */
         activateVariableDeclaration(st, st.type === 'VariableDeclaration' ? scope : publishFrame ?? scope, e, statements);
-      } else if (st.type === 'AtRuleStatement' && cssPlan !== null) {
-        const target = cssImportTarget(st);
-        if (target !== null) {
-          const key = cssImportKey(st, target);
-          let duplicate = false;
-          if (key !== null) {
-            duplicate = key === firstCssImportKey || furtherCssImportKeys?.has(key) === true;
-            if (firstCssImportKey === null) {
-              firstCssImportKey = key;
-            } else if (!duplicate) {
-              (furtherCssImportKeys ??= new Set()).add(key);
-            }
-          }
-          (e.hoistedCssImports ??= new Map()).set(st, e.hoistedCssImports.get(st) ?? []);
-          if (!duplicate) {
-            appendCssImportPlan(cssPlan, st);
-          }
-        }
       } else if (st.type === 'StyleImport') {
         try {
           await visitImport(st, cssPlan, at).then(() => e.composeActivations?.get(st)?.publishStar());
@@ -14173,10 +14136,8 @@ function planImportedFacts(
           }
           deferred.push(st);
           deferredSites.push(at);
-          if (cssPlan !== null) {
-            const anchor = appendCssImportPlan(cssPlan, null);
-            (deferredAnchors ??= []).push(anchor);
-          }
+          deferredPlaces.push([]);
+          cssPlan?.push(deferredPlaces[deferredPlaces.length - 1]!);
         }
       } else if (st.type === 'ModuleImport' && e.s.context) {
         const { module } = await e.s.context.getModule(st.path.value).catch(moduleLoadFailed(st, e));
@@ -14192,27 +14153,21 @@ function planImportedFacts(
         const context = typeof importScope === 'string' && bodyHasPlannedImport(st.rules)
           ? importScope + '\n' + st.name + ' ' + await atRulePreludeBytes(st, scope, e)
           : st;
+        const wrapped = wrappedImport(st);
         await visit(st.rules, scope, null, withinDocument, multipleImportDepth, plansExtend ? [...atRules, st] : atRules,
-          ...wrappedImport(st) === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
+          ...wrapped === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
           boundary, hidden, placement, context);
+        if (wrapped !== null && cssPlan !== null) {
+          order.takeWrapped(wrapped, cssPlan, e.plannedImportDocuments?.get(wrapped));
+        }
       }
     }
     for (let index = 0; index < deferred.length; index++) {
       const pending = deferred[index]!;
-      const anchor = deferredAnchors?.[index] ?? -1;
-      const previousTail = cssImports?.tail ?? -1;
+      const plan: CssImportPlan | null = cssPlan && [];
       try {
-        await visitImport(pending, anchor === -1 ? null : cssImports, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
-        if (anchor !== -1 && cssImports !== null && cssImports.tail !== previousTail && previousTail !== anchor) {
-          const next = cssImports!.next!;
-          const after = next[anchor]!;
-          const insertedHead = next[previousTail]!;
-          const insertedTail = cssImports.tail;
-          next[previousTail] = -1;
-          next[anchor] = insertedHead;
-          next[insertedTail] = after;
-          cssImports.tail = previousTail;
-        }
+        await visitImport(pending, plan, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
+        deferredPlaces[index]!.push(...plan?.flat() ?? []);
       } catch (error) {
         if (error instanceof ImportPathNotReady) {
           if (deferUnreadyImports) {
@@ -14256,19 +14211,11 @@ function planImportedFacts(
       }
     }
   };
-  return visit(root.rules, frame, cssImports, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
+  return visit(root.rules, frame, collectCssImports ? order.plan : null, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
     if (plansExtend && !graphHasExtend && probesPlacedImports) {
       await probePlacedImports();
     }
-    let plannedCssImports: CssImportPlan | null | undefined;
-    if (cssImports === null) {
-      plannedCssImports = undefined;
-    } else if (e.hoistedCssImports === null) {
-      plannedCssImports = null;
-    } else {
-      plannedCssImports = cssImports;
-    }
-    return { root, overlay, imports: overlay, extendClass, cssImports: plannedCssImports };
+    return { root, overlay, imports: overlay, extendClass, cssImports: collectCssImports ? order : undefined };
   });
 }
 
@@ -18523,24 +18470,14 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
     return base.parts.map(value => ({ value, key: null }));
   }
   if (base.type === 'Any' || base.type === 'Keyword') {
-    /*
-     * A snapshot that kept the value it was evaluated to (a mixin argument,
-     * ledger O3) iterates that value's items in every output mode, as the same
-     * value reaching `each()` directly does — a url-bearing list included, which
-     * keeps its value beside the snapshot as `mixinUrlBindings` (V15).
-     */
-    const carried = base.type !== 'Any'
-      ? undefined
-      : snapshotOf(base, baseFrame, e, 'value') ?? snapshotOf(base, baseFrame, e, 'url') ?? e.s.compressedBindings?.get(base);
-    if (carried !== undefined) {
-      return { evaluatedItems: groupItems(structural(e, carried)) };
-    }
+    /* A mixin argument iterates its value's items in every output mode, as the same value reaching `each()` directly does. */
+    const carried = base.type === 'Any' ? carriedValue(base, baseFrame, e) : undefined;
 
     /*
      * Anything else is one value: a list reaches here as the List or Sequence the
      * parser built, so an opaque value's bytes are never split to find items.
      */
-    return [{ value: base, key: null }];
+    return carried === undefined ? [{ value: base, key: null }] : { evaluatedItems: groupItems(structural(e, carried)) };
   }
 
   /*
@@ -18551,6 +18488,10 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
   return mapMaybe(isMixinReference(base) ? readMixinReference(e, node, base) : evalTypedSlot(base, baseFrame, followedLane(e), true), v =>
     isCollection(v) ? structural(e, v) : { evaluatedItems: groupItems(structural(e, v)) });
 }
+
+/** The value a mixin argument's snapshot was evaluated to (ledger O3), a url-bearing list's beside it as `mixinUrlBindings` (V15). */
+const carriedValue = (node: Any, frame: Frame | null, e: Lane): ValueGroup | undefined =>
+  snapshotOf(node, frame, e, 'value') ?? snapshotOf(node, frame, e, 'url') ?? e.s.compressedBindings?.get(node);
 
 function forRangeItems(node: Range, frame: Frame | null, e: Emit): ForItem[] {
   const start = evalTyped(node.start, frame, e);
@@ -20153,11 +20094,6 @@ const SYNC_LEAF_FLUSH = 'nested at-rule buffered into a synchronous declaration 
 /* ------------------------------------------------------------ [atrule] emit */
 
 /** A statement at-rule: `@name prelude;` with prelude bytes kept literal. */
-/** [charset] `@charset` is a document-prelude construct, not an inline at-rule. */
-function isCharset(node: AtRuleStatement): boolean {
-  return node.name.toLowerCase() === '@charset';
-}
-
 /**
  * [charset] The output's one `@charset`: its written bytes, and the chunk at the top of
  * the output that holds them.
@@ -20232,50 +20168,22 @@ function hoistCharsets(rules: readonly Statement[], frame: Frame, e: Emit, file:
  * own, a duplicate reserving none ({@link Emit.hoistedCssImports}). The render
  * walk writes each where it reaches it ({@link writeHoistedCssImport}).
  */
-function reserveHoistedCssImports(rules: Statement[], plan: CssImportPlan | null | undefined, e: Emit): void {
-  if (plan !== undefined) {
-    if (plan === null) {
-      return;
-    }
-    const nodes = plan.nodes!;
-    const links = plan.next!;
-    for (let index = plan.head; index !== -1; index = links[index]!) {
-      const node = nodes[index]!;
-      if (node !== null) {
-        e.hoistedCssImports!.get(node)!.push(e.chunks.length);
-        put(e, '');
-      }
-    }
+function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | null | undefined, e: Emit): void {
+  if (planned === null || e.s.context?.options.processImports === false) {
     return;
   }
-  if (e.s.context?.options.processImports === false) {
-    return;
+  const order = planned ?? new CssImportOrder();
+  if (planned === undefined) {
+    const keys: string[] = [];
+    for (const child of rules) {
+      order.read(child, order.plan, keys);
+    }
   }
-  const seen = new Set<string>();
-  let hoisted: Map<AtRuleStatement, number[]> | null = null;
-  for (const child of rules) {
-    if (child.type !== 'AtRuleStatement') {
-      continue;
-    }
-    const target = cssImportTarget(child);
-    if (target === null) {
-      continue;
-    }
-    const key = cssImportKey(child, target);
-
-    /* The same node can stand twice in a built tree: it keeps the chunks it has. */
-    const slots = (hoisted ??= new Map()).get(child) ?? [];
-    hoisted.set(child, slots);
-    if (key !== null) {
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-    }
-    slots.push(e.chunks.length);
+  for (const node of order.plan.flat()) {
+    order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
-  e.hoistedCssImports = hoisted;
+  e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
 
 /**
@@ -20286,9 +20194,10 @@ function reserveHoistedCssImports(rules: Statement[], plan: CssImportPlan | null
  * condition reads what is declared before it (`$bp: 600px; @import "a.css"
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
- * hoisted one, and is written where it stands, as before.
+ * hoisted one, and is written where it stands, as before. `query` is what a
+ * {@link mediaImportStayingCss} import carries.
  */
-function writeHoistedCssImport(node: AtRuleStatement, root: boolean, frame: Frame, e: Emit): boolean {
+function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
   const slots = e.hoistedCssImports?.get(node);
   if (slots === undefined || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
     return false;
@@ -20296,12 +20205,16 @@ function writeHoistedCssImport(node: AtRuleStatement, root: boolean, frame: Fram
   const slot = slots.shift();
 
   /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot) ?? slot === undefined) {
+  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
     return true;
   }
   const from = e.chunks.length;
   const marked = e.positions?.length ?? 0;
-  emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node)!, e.s));
+  if (node.type === 'StyleImport') {
+    emitCssImportAtRule(node, frame, e, query);
+  } else {
+    emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node), e.s));
+  }
   e.chunks[slot] = e.chunks.splice(from).join('');
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
     e.positions![index]!.start = slot;
@@ -20390,28 +20303,6 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
   if (!e.hoistMode && staysNested(node.name)) {
     noteLeaf(e, start, DECLARATION);
   }
-}
-
-/**
- * A CSS import target is parser-classified syntax, not an opaque prelude.
- * Return the typed direct quote or `url(...)` without inspecting target bytes;
- * their distinct transformation policies remain owned by typed evaluation.
- */
-function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
-  if ((node.name !== '@import'
-    && (node.name.length !== 7
-      || node.name.charCodeAt(0) !== 64
-      || (node.name.charCodeAt(1) | 32) !== 105
-      || (node.name.charCodeAt(2) | 32) !== 109
-      || (node.name.charCodeAt(3) | 32) !== 112
-      || (node.name.charCodeAt(4) | 32) !== 111
-      || (node.name.charCodeAt(5) | 32) !== 114
-      || (node.name.charCodeAt(6) | 32) !== 116))
-    || node.prelude === null) {
-    return null;
-  }
-  const target = node.prelude.type === 'Sequence' ? node.prelude.parts[0] : node.prelude;
-  return target !== undefined && (isStaticQuoted(target) || target.type === 'Url') ? target : null;
 }
 
 /**
@@ -20586,20 +20477,8 @@ function validateModuleConfig(
   });
   if (rejections && rejections.length > 0) {
     const first = rejections[0]!;
-    throw moduleConfigRejected(node, first.message, first.name, e);
+    throw moduleConfigRejected(node, first.message, first.name, e.s);
   }
-}
-
-function moduleConfigRejected(node: StyleImport, message: string, name: string, e: Lane): JessError {
-  return new JessError({
-    code: 'eval/module-config-rejected',
-    phase: 'eval',
-    node,
-    ...callSiteLocation(node, e.s),
-    summary: message,
-    reason: message,
-    meta: { reason: message, name }
-  });
 }
 
 /**
@@ -20719,7 +20598,7 @@ function publishComposedModule(
       node,
       `@compose "${specifier}" cannot derive a namespace from its path; add an explicit "as <name>".`,
       specifier,
-      e
+      e.s
     );
   }
   const block = anonymousMixin(bodyFrame.statements!);
@@ -20864,7 +20743,7 @@ function activateComposeEdge(
           node,
           `Module "${specifier}" is already configured with a different set of values; a module can only be configured once.`,
           specifier,
-          e
+          e.s
         );
       }
       if (recorded === null) {
@@ -20880,7 +20759,7 @@ function activateComposeEdge(
         const activated = e.moduleActivations?.get(key);
         configuresPlanned = !planned && activated !== undefined && !e.loadedImports?.has(key) && plannedAhead(activated, e);
         if (e.loadedImports?.has(key) || (activated !== undefined && !configuresPlanned)) {
-          throw alreadyLoadedUnconfigured(node, specifier, e);
+          throw alreadyLoadedUnconfigured(node, specifier, e.s);
         }
         (e.moduleConfigs ??= new Map()).set(key, authoredConfig);
       }
@@ -20894,7 +20773,7 @@ function activateComposeEdge(
       if (!planned) {
         for (const edge of e.composeActivations?.keys() ?? []) {
           if (edge.config === recorded) {
-            throw alreadyLoadedUnconfigured(edge, specifier, e);
+            throw alreadyLoadedUnconfigured(edge, specifier, e.s);
           }
         }
       }
@@ -20944,15 +20823,6 @@ function plannedAhead(frame: Frame, e: Emit): boolean {
     }
   }
   return false;
-}
-
-function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, e: Lane): JessError {
-  return moduleConfigRejected(
-    node,
-    `Module "${specifier}" was already loaded without configuration; only the first import of a module can configure it with "set".`,
-    specifier,
-    e
-  );
 }
 
 /**
@@ -21069,7 +20939,7 @@ function expandStyleImport(
                   node,
                   `Module "${request.specifier}" was already loaded by @import, which folds it into the importing scope; it cannot also be composed as an isolated module.`,
                   request.specifier,
-                  e
+                  e.s
                 );
               }
 
@@ -21207,7 +21077,7 @@ function expandStyleImport(
           });
         });
       }
-      if (e.referenceImportDepth === 0) {
+      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(node, !inRule && e.depth === 0, frame, e)) {
         return emitCssImportAtRule(node, frame, e);
       }
     });
@@ -22149,7 +22019,7 @@ function expandAtRuleBlock(
    */
   return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(mediaImportStayingCss(node, frame, e), (cssImport) => {
     if (cssImport !== null) {
-      if (e.referenceImportDepth === 0) {
+      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, prelude)) {
         emitCssImportAtRule(cssImport, frame, e, prelude);
       }
       return;

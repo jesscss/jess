@@ -181,8 +181,8 @@ describe('Compiler.convertToJess', () => {
   /*
    * The output prelude takes the CSS `@import`s of the entry and of every file it
    * imports (ledger N9); a `.jess` CSS `@import` is written where it stands, so
-   * the entry's are written first, and an imported file's, or a Less import left
-   * a CSS `@import` after a rule, is a gap.
+   * the entry's are written first, a web address among them, and an imported file's
+   * is a gap.
    */
   it('writes the entry\'s prelude CSS imports first and reports the ones `.jess` cannot place', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
@@ -193,13 +193,33 @@ describe('Compiler.convertToJess', () => {
     try {
       const { files, errors } = await compiler.convertToJess(path.join(dir, 'a.less'));
       expect(errors).toEqual([]);
-      expect(files.map(file => ('jess' in file ? file.jess : file.gaps.map(gap => gap.nodeType)))).toEqual([['StyleImport'], ['AtRuleStatement']]);
+      expect(files.map(file => ('jess' in file ? file.jess : file.gaps.map(gap => gap.nodeType)))).toEqual([
+        '@import "x.css";\n@import url("https://fonts.example/css");\n@-import "./t.jess";\n.a {\n  w: 1;\n}\n',
+        ['AtRuleStatement']
+      ]);
 
       fs.writeFileSync(path.join(dir, 'a.less'), '@import "theme.less";\n@import "x.css";\n@import "x.css";\n.a { w: 1; }\n');
       fs.writeFileSync(path.join(dir, 'theme.less'), '.t { x: 1; }\n');
       const converted = await compiler.convertToJess(path.join(dir, 'a.less'));
       const [entry] = converted.files;
       expect(entry && 'jess' in entry ? entry.jess : entry).toBe('@import "x.css";\n@-import "./theme.jess";\n.a {\n  w: 1;\n}\n');
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it.each([
+    ['a web font', '@import "https://fonts.example/css";\n.t { x: 1; }\n', '@import "https://fonts.example/css";\n.t {\n  x: 1;\n}\n'],
+    ['the order of the layers', '@layer reset, base;\n', '@layer reset, base;\n']
+  ])('writes an import that did not move where it stands: %s first in an imported file', async (_name, sheet, jess) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 't.less'), sheet);
+    fs.writeFileSync(path.join(dir, 'a.less'), '@import "t.less";\n.a { w: 1; }\n');
+
+    const compiler = new Compiler();
+    try {
+      const { files } = await compiler.convertToJess(path.join(dir, 'a.less'));
+      expect(files.map(file => ('jess' in file ? file.jess : file.gaps))).toEqual(['@-import "./t.jess";\n.a {\n  w: 1;\n}\n', jess]);
     } finally {
       compiler.dispose();
     }

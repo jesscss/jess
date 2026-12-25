@@ -380,10 +380,15 @@ describe('Less modern mode (P36)', () => {
     it.each([
       ['no import', '@expose x;\n@x: 1;\na { b: @less.if((true), 1, 2); }'],
       ['no import, a statement', '@expose x;\n@x: 1;\na { @less.each(1 2, { b: c; }); }'],
-      ['a variable of that name', '@use "#less";\n.m(@less) { b: @less.if((true), 1, 2); }\na { .m(3); }'],
-      ['a further lookup', '@use "#less";\na { b: @less.if((true), { x: y })[x]; }']
+      ['a variable of that name', '@use "#less";\n.m(@less) { b: @less.if((true), 1, 2); }\na { .m(3); }']
     ])('is no form with %s', async (_what, source) => {
       await expect(less(source)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
+    });
+
+    it('says how the form is written when its result is looked into', async () => {
+      await expect(less('@use "#less";\na { b: @less.if((true), { x: y })[x]; }')).rejects.toMatchObject({
+        code: 'eval/invalid-function', reason: expect.stringContaining('expected `if(condition, value, value)`')
+      });
     });
 
     it('reads the member itself where @less is a map or another module', async () => {

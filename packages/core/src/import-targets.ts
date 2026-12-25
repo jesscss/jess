@@ -1,6 +1,9 @@
 import type { StyleImport, Stylesheet } from './ast/nodes.js';
 import type { AtRuleStatement } from './ast/at-rule.js';
 
+/** A statement that can stay a CSS `@import`: one the parser read as such, or an import nothing loaded. */
+export type CssImport = AtRuleStatement | StyleImport;
+
 /**
  * What each import a render evaluated resolved to: import → resolved path → the
  * document it loaded, or `null` when it stays a CSS `@import` as written; and
@@ -12,8 +15,11 @@ import type { AtRuleStatement } from './ast/at-rule.js';
 export class ImportTargets extends Map<StyleImport, Map<string, Stylesheet | null>> {
   readonly skipped = new Set<StyleImport>();
 
-  /** A CSS `@import` the render moved into the output prelude: `true` written there, `false` dropped as a duplicate. */
-  readonly hoisted = new Map<AtRuleStatement, boolean>();
+  /** A CSS `@import` the output prelude took: `true` written there, `false` dropped as a duplicate. */
+  readonly hoisted = new Map<CssImport, boolean>();
+
+  /** Whether one of them was written ahead of output that came before it. */
+  moved = false;
 
   skip(node: StyleImport): void {
     this.skipped.add(node);
@@ -27,8 +33,9 @@ export class ImportTargets extends Map<StyleImport, Map<string, Stylesheet | nul
     resolved.set(target, document);
   }
 
-  /** Records a CSS `@import` the prelude reached, at its first placement; whether it was dropped (`slot` is `undefined`). */
-  hoist(node: AtRuleStatement, slot: number | undefined): boolean {
+  /** Records a CSS `@import` the prelude took, at its first placement, `chunks` the output so far; whether it was dropped (`slot` is `undefined`). */
+  hoist(node: CssImport, slot: number | undefined, chunks: readonly string[]): boolean {
+    this.moved ||= slot !== undefined && chunks.slice(slot).some(chunk => chunk !== '');
     if (!this.hoisted.has(node)) {
       this.hoisted.set(node, slot !== undefined);
     }

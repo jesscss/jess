@@ -93,7 +93,11 @@ describe('what a page refuses', () => {
   it.each([
     ['@sizes: { sm: 4px }; @expose sizes; .a { v: @sizes[sm]; }'],
     ['@l: 1px 2px; @expose l; .m(@x, @y) { v: @x @y; } .a { .m(@l...); }'],
-    ['@l: 1px 2px; @expose l; .a { @less.each(@l, { v-@{index}: @value; }); }']
+    ['@l: 1px 2px; @expose l; .a { @less.each(@l, { v-@{index}: @value; }); }'],
+    ['@l: 1px, 2px; @expose l; @k: @l; .a { v: @k[1]; }'],
+    ['@l: 1px, 2px; @expose l; @m: { a: @l; }; .a { v: @m[a][1]; }'],
+    ['@l: 1px, 2px; @expose l; @k: @l, 9px; .a { v: @k[1][1]; }'],
+    ['@sizes: { sm: 4px }; @expose sizes; @k: @sizes; .a { v: @k[sm]; }']
   ])('says a map or a list is read for its parts: %s', async (source) => {
     await expect(compiled(`@use "#less";\n${source}`, 'less')).rejects.toMatchObject({ reason: expect.stringContaining('`set()` could change which are there') });
   });

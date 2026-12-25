@@ -171,9 +171,10 @@ export function double(size) {
 set({ gap: '12px' });   // the card is 24px wide
 ```
 
-It gets the same objects as when you compile, so it needs no changes. Two things are different from a function that only runs when you compile:
+It gets the same objects as when you compile, so it needs no changes. Three things are different from a function that only runs when you compile:
 
 - It must be able to run in a browser. An `async` function is an error, and so is a file that imports something only Node or Deno has, such as `node:fs`.
+- You cannot read a part of a list or an object it returns, as with `@sizes.pads(@gap)[lg]`. Return that one value instead, or take a list's item with `@less.extract()`.
 - It gets the kind of value your stylesheet gives it. If `@gap` is a length, `set({ gap: 'red' })` throws.
 
 Your functions add their own size to the page, and the objects they get add 9 to 14 KB (4 to 6 KB compressed).

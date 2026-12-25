@@ -37,10 +37,10 @@ Wrong CSS with no error comes first.
 - [ ] **R** `$prop` gives a different value in nested and flattened output: still in an at-rule that holds an `if()`, and in a rule written before an `@import` in the same rule
 - [x] **R** `-webkit-calc()` gets a second `calc()` inside it
 - [x] **R** `isdefined(@map[nope])` is true
-- [ ] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
+- [x] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
 - [x] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
 - [ ] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
-- [ ] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a function that returns a list or an object fails
+- [x] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a function that returns a list or an object fails. Open and rare: an `async` function's result read for a part or in a name is an error
 - [ ] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
 
 ### Mixins, scope and extend
@@ -51,7 +51,7 @@ Wrong CSS with no error comes first.
 - [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
 - [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
 - [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
-- [ ] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`
+- [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
 - [ ] **R** `@d()` with no `;` is written into the CSS
 - [ ] `&()`, `&(-1)` and root placement `&(<)` are parse errors; the owner chose `&(<)`
 
@@ -64,7 +64,7 @@ Wrong CSS with no error comes first.
 - [x] **R** `@import url(@u)` (jesscss/jess#755)
 - [x] **R** `@import (inline, optional)` of a missing file
 - [ ] **R** Other extensions read as Less; `@compose "x.css"`
-- [ ] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it
+- [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
 - [ ] **R** `"@{t.gap}"` in a string prints as written

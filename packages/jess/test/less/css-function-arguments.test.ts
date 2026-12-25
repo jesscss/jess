@@ -220,22 +220,3 @@ describe('a var() fallback holding what no other Less value may is written as au
     });
   }
 });
-
-describe('a space-separated colour called through its module', () => {
-  for (const [value, css] of [
-    ['@less.hsl(120 50% 50%)', 'hsl(120 50% 50%)'],
-    ['@less.hsla(120 50% 50% / .5)', 'hsla(120 50% 50% / 0.5)'],
-    ['@less.rgb(1 0 0)', 'rgb(1 0 0)'],
-    ['@less.rgba(1 0 0 / 50%)', 'rgba(1 0 0 / 50%)'],
-    ['@less.rgb(from red r g b)', 'rgb(from red r g b)'],
-    ['@less.fade(@less.hsl(120 50% 50%), 50%)', 'rgb(64 191 64 / 0.5)']
-  ] as const) {
-    it(`${value} is ${css}`, async () => {
-      await expect(compile(`@use "#less";\n.y { a: ${value}; }`)).resolves.toBe(`.y {\n  a: ${css};\n}\n`);
-    });
-  }
-
-  it('is an error where the function has no such CSS form', async () => {
-    await expect(compile('@use "#less";\n.y { a: @less.hsv(120 50% 50%); }')).rejects.toThrow();
-  });
-});
