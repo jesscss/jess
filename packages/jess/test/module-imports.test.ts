@@ -73,6 +73,46 @@ describe('public module imports', () => {
     ].join('\n'));
   });
 
+  it('reads a list by position wherever it is held, and calls a function once for a variable', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'let calls = 0;',
+      'export const steps = () => ["4px", "8px"];',
+      'export const gaps = ["2px", "3px"];',
+      'export const holed = () => [, "3px"];',
+      'export const next = () => ({ a: ++calls, b: ++calls });'
+    ].join('\n'));
+    const entry = write(directory, 'entry.less', [
+      '@use "#less";',
+      '@use "./f.js";',
+      '@steps: @f.steps();',
+      '@gaps: @f.gaps;',
+      '@commas: 1px, 2px;',
+      '@alias: @commas;',
+      '@spaces: 1px 2px;',
+      '@spaced: @spaces;',
+      '@next: @f.next();',
+      '.second(@list) { v: @list[2]; }',
+      '.held { a: @steps[1]; b: @gaps[2]; c: @alias[2]; d: @spaced[2]; e: @f.holed()[2]; }',
+      '.passed { .second(@f.steps()); .second(@alias); .second(url(a.png), url(b.png);); }',
+      '.once { a: @next[a]; b: @next[b]; c: @next[a]; }'
+    ].join('\n'));
+
+    await expect(new Compiler().render(entry)).resolves.toBe([
+      '.held {', '  a: 4px;', '  b: 3px;', '  c: 2px;', '  d: 2px;', '  e: 3px;', '}',
+      '.passed {', '  v: 8px;', '  v: 2px;', '  v: url(b.png);', '}',
+      '.once {', '  a: 1;', '  b: 2;', '  c: 1;', '}', ''
+    ].join('\n'));
+  });
+
+  it.each(['@steps[3]', '@one[1]'])('says a position no list has is undefined: %s', async (value) => {
+    const directory = tempProject();
+    write(directory, 'f.js', 'export const steps = () => ["4px", "8px"];\nexport const one = () => 4;');
+    const entry = write(directory, 'entry.less', `@use "./f.js";\n@steps: @f.steps();\n@one: @f.one();\n.a { v: ${value}; }`);
+
+    await expect(new Compiler().render(entry)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
+  });
+
   it('calculates with the sizes and hex colours a JSON file or a JavaScript module spells as strings', async () => {
     const directory = tempProject();
     write(directory, 'tokens.json', JSON.stringify({ brand: '#c00', size: { sm: '4px', half: '.50rem' }, steps: ['8px', '12px'], font: 'Arial, sans-serif', shade: 'rgb(0 0 0 / 50%)' }));

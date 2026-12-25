@@ -185,9 +185,6 @@
   "packages/core/src/ast/serialize.ts#referenceCallFrame": {
     "params": 6
   },
-  "packages/core/src/ast/serialize.ts#forItems": {
-    "statements": 46
-  },
   "packages/core/src/ast/serialize.ts#dispatch": {
     "statements": 67,
     "params": 6

@@ -54,7 +54,7 @@ describe.skipIf(!built)('an author function over an exposed variable', () => {
     await follows(own(`.a { v: ${value}; }`), values, given);
   });
 
-  it.each(['@own.steps(@gap)[2]', '@own.sizes(@gap)[sm]', '@r[sm]; @r: @own.sizes(@gap)'])('says a list or an object it returns is read for its parts: %s', async (value) => {
+  it.each(['@own.steps(@gap)[2]', '@l[1]; @l: @own.steps(@gap)', '1; .m(@own.steps(@gap)); .m(@l...) { w: @l; }', '@own.sizes(@gap)[sm]', '@r[sm]; @r: @own.sizes(@gap)'])('says a list or an object it returns is read for its parts: %s', async (value) => {
     await expect(compiled(exposing({ gap: '4px' }, own(`.a { v: ${value}; }`)), 'less')).rejects.toMatchObject({ reason: expect.stringContaining('read for its parts') });
   });
 

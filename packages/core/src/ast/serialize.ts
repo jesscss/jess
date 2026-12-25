@@ -7109,6 +7109,8 @@ function excludesOnly(e: Lane, base: Binding, frame: Frame | null): boolean {
   return e.excluded.size === 0 || (e.excluded.size === 1 && e.excluded.get(base) === frame);
 }
 
+const isAuthoredList = (value: Binding): value is readonly ValueSlot[] | List | Sequence => isValueSlotArray(value) || value.type === 'List' || value.type === 'Sequence';
+
 function resolveBaseDeclMap(
   base: Binding,
   frame: Frame | null,
@@ -7116,13 +7118,18 @@ function resolveBaseDeclMap(
   evaluated: ValueGroup | null = null,
   at = 0
 ): DeclMap | null {
+  /* A list is read by position, the one an evaluated binding, a mixin argument's snapshot or an alias (`@l: @k;`) holds included. */
+  const listed = evaluated ?? (isAuthoredList(base)
+    ? settled(evalTypedSlot(base, frame, followedLane(e), true), 'member lookup', base, e)
+    : base.type === 'Any' ? carriedValue(base, frame, e) : undefined);
+  if (listed !== undefined && (isValueGroupArray(listed) || listed.type === 'List')) {
+    return valueCollectionToDeclMap(
+      makeCollection(groupItems(structural(e, listed)).map((value, index) => ({ key: makeDimension(index + 1), value }))),
+      frame
+    );
+  }
   if (isValueSlotArray(base)) {
     return null;
-  }
-  if (evaluated !== null) {
-    return isCollection(evaluated)
-      ? memoPureDeclMap(evaluated, frame, e, () => valueCollectionToDeclMap(evaluated, frame), e.excluded.size === 0)
-      : readBaseDeclMap(base, frame, e);
   }
 
   /*
@@ -7130,7 +7137,11 @@ function resolveBaseDeclMap(
    * it is, as a variable's value is while a read evaluates it: a member that
    * reads back to the base reaches an earlier binding of its name, or none.
    */
-  return following(base, frame, e, readBaseDeclMap, at);
+  return evaluated === null
+    ? following(base, frame, e, readBaseDeclMap, at)
+    : isCollection(evaluated)
+      ? memoPureDeclMap(evaluated, frame, e, () => valueCollectionToDeclMap(evaluated, frame), e.excluded.size === 0)
+      : readBaseDeclMap(base, frame, e);
 }
 
 /** {@link resolveBaseDeclMap} of the value `reached`, which the call `node` yields: a runaway in it is reported at `node`. */
@@ -7145,9 +7156,9 @@ function expandingDeclMap(node: Reference, reached: Pick<ReachedValue, 'value' |
 /** {@link resolveBaseDeclMap} of a base that is not already evaluated. */
 function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Frame | null, e: Lane): DeclMap | null {
   if (base.type === 'Reference') {
-    const called = moduleCallResult(base, frame, e);
-    if (called?.stepIndex === base.steps.length) {
-      return resolveBaseDeclMap(called.value, frame, e, called.evaluated);
+    if (moduleReferenceCall(base, frame, e) !== undefined) {
+      /* A script's function is called once for a binding (ledger R1). */
+      return memoPureDeclMap(base, frame, e, () => resolveBaseDeclMap(EVALUATED_BINDING, frame, e, moduleCallResult(base, frame, e)?.evaluated), excludesOnly(e, base, frame));
     }
     const resolved = referenceBinding(base, frame, e);
     return resolved === null
@@ -7234,8 +7245,8 @@ function readBaseDeclMap(base: Exclude<Binding, readonly ValueSlot[]>, frame: Fr
    * `forItemsFromMixinCall`).
    */
   const held = base.type === 'Lookup' && base.kind === 'var' ? lookupVarIn(frame, literalName(base), e) : undefined;
-  return held !== undefined && (isMixinCallValue(held.value) || isCalleeAlias(held.value))
-    ? resolveBaseDeclMap(held.value, held.frame, e, null, held.at)
+  return held !== undefined && (held.evaluated !== null || isMixinCallValue(held.value) || isCalleeAlias(held.value) || isAuthoredList(held.value))
+    ? resolveBaseDeclMap(held.value, held.frame, e, held.evaluated, held.at)
     : null;
 }
 
@@ -8914,9 +8925,9 @@ function boundSourceTracker(
         const evaluated = spreadValue ?? evaluatedValue!(value, mode);
         return mapMaybe(evaluated, (group) => {
           const members = isValueGroupArray(group)
-            ? group
+            ? structural(e, group)
             : group.type === 'List'
-              ? group.value
+              ? structural(e, group).value
               : null;
           if (members === null) {
             return [snapshotPreparedMixinValue(
@@ -18516,24 +18527,14 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
     return base.parts.map(value => ({ value, key: null }));
   }
   if (base.type === 'Any' || base.type === 'Keyword') {
-    /*
-     * A snapshot that kept the value it was evaluated to (a mixin argument,
-     * ledger O3) iterates that value's items in every output mode, as the same
-     * value reaching `each()` directly does — a url-bearing list included, which
-     * keeps its value beside the snapshot as `mixinUrlBindings` (V15).
-     */
-    const carried = base.type !== 'Any'
-      ? undefined
-      : snapshotOf(base, baseFrame, e, 'value') ?? snapshotOf(base, baseFrame, e, 'url') ?? e.s.compressedBindings?.get(base);
-    if (carried !== undefined) {
-      return { evaluatedItems: groupItems(structural(e, carried)) };
-    }
+    /* A mixin argument iterates its value's items in every output mode, as the same value reaching `each()` directly does. */
+    const carried = base.type === 'Any' ? carriedValue(base, baseFrame, e) : undefined;
 
     /*
      * Anything else is one value: a list reaches here as the List or Sequence the
      * parser built, so an opaque value's bytes are never split to find items.
      */
-    return [{ value: base, key: null }];
+    return carried === undefined ? [{ value: base, key: null }] : { evaluatedItems: groupItems(structural(e, carried)) };
   }
 
   /*
@@ -18544,6 +18545,10 @@ function forItems(node: ValueSlot | MixinCall, frame: Frame | null, e: Emit): Ma
   return mapMaybe(isMixinReference(base) ? readMixinReference(e, node, base) : evalTypedSlot(base, baseFrame, followedLane(e), true), v =>
     isCollection(v) ? structural(e, v) : { evaluatedItems: groupItems(structural(e, v)) });
 }
+
+/** The value a mixin argument's snapshot was evaluated to (ledger O3), a url-bearing list's beside it as `mixinUrlBindings` (V15). */
+const carriedValue = (node: Any, frame: Frame | null, e: Lane): ValueGroup | undefined =>
+  snapshotOf(node, frame, e, 'value') ?? snapshotOf(node, frame, e, 'url') ?? e.s.compressedBindings?.get(node);
 
 function forRangeItems(node: Range, frame: Frame | null, e: Emit): ForItem[] {
   const start = evalTyped(node.start, frame, e);

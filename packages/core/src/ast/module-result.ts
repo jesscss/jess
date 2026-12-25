@@ -15,7 +15,7 @@ export function moduleFunctionResult(value: unknown, name: string, read: (text: 
   }
   const item = (part: unknown): ValueGroup => moduleFunctionResult(part, name, read, made);
   if (Array.isArray(value)) {
-    return makeList(value.map(item));
+    return makeList(Array.from(value, item));
   }
   if (typeof value === 'number') {
     return makeDimension(value);
