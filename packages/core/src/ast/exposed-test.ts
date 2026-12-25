@@ -3,7 +3,7 @@ import { namedColor, namesOf, type NamedColor } from './color-names.js';
 import type { ExportArg, ExportIf } from './exposed-page.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type GuardEvalDeps } from './guard.js';
-import { sniffUnnamed } from './literal-tag.js';
+import { coerceNumberWord, sniffUnnamed } from './literal-tag.js';
 import type { ValueSlot } from './nodes.js';
 import { isValueGroupArray, type Dimension, type Value, type ValueGroup } from './value-eval.js';
 import { makeAny, makeBool, makeDimension, makeKeyword, makeQuoted } from './value-factory.js';
@@ -123,11 +123,12 @@ const FLIPPED: ReadonlyMap<string, string> = new Map([['<', '>'], ['>', '<'], ['
 const EQUALITY: ReadonlySet<string> = new Set(['=', '==', SASS_EQUAL]);
 
 /** An exposed `arg` compared with a value the compile knows; `holds` is the compiler's answer for another value of it. Undefined when only the whole comparison decides it. */
-function againstLiteral(g: 'cmp' | 'match', op: string, arg: ExportArg, literal: ValueGroup, holds: (value: ValueGroup) => boolean): ExportTest | boolean | undefined {
+function againstLiteral(g: 'cmp' | 'match', op: string, arg: ExportArg, given: ValueGroup, holds: (value: ValueGroup) => boolean): ExportTest | boolean | undefined {
   const equality = EQUALITY.has(op);
-  if (typeof arg === 'string' || isValueGroupArray(literal)) {
+  if (typeof arg === 'string' || isValueGroupArray(given)) {
     return undefined;
   }
+  const literal = g === 'cmp' && op !== '==' && op !== SASS_EQUAL ? coerceNumberWord(given) : given;
   if ('if' in arg && equality) {
     return pickedTest(arg, holds);
   }

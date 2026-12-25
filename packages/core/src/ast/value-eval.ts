@@ -159,6 +159,9 @@ export interface Keyword {
 
   /** The paren groups written around it where it is text ({@link Any.groups}); `0` otherwise. */
   readonly groups: number;
+
+  /** The number a script's text spells, which `coerceNumberWord` reads it as. Not set on a word a stylesheet wrote or made. */
+  readonly number?: number;
 }
 
 /**

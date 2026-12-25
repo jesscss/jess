@@ -250,6 +250,35 @@ describe('public module imports', () => {
     }
   });
 
+  it('keeps such text a name everywhere else, and never reads a string a stylesheet made as a number', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "weight": "500", "list": ["500", "600"], "nums": [500, 600], "one": "1" }');
+    write(directory, 's.js', 'const scale = { 500: "red" };\nexport const look = key => scale[key.value];');
+    const compiler = new Compiler();
+    const value = async (extension: string, text: string) => {
+      const css = await compiler.render(write(directory, `entry.${extension}`, text));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+    const less = (text: string) => value('less', `@use "#less";\n@use "./j.json";\n@use "./s.js";\n@expose gap, brand;\n@gap: 4px;\n@brand: #c00;\n.a { v: ${text}; }`);
+    const scss = (text: string) => value('scss', `@use "./j.json" as j;\n@use "sass:string";\n.a { v: ${text}; }`);
+    const jess = (test: string) => value('jess', `@-use "./j.json" as j;\n$if (${test}) { .a { v: yes; } } $else { .a { v: no; } }`);
+
+    await expect(less('@s.look(@j.weight)')).resolves.toBe('red');
+    await expect(less('@less.if((@j.list = @j.nums), yes, no)')).resolves.toBe('no');
+    await expect(less('(@gap + @j.weight)')).resolves.toBe('calc(var(--gap, 4px) + 500px)');
+    const plain = await less('(@brand + 1)');
+    await expect(less('(@brand + @j.one)')).resolves.toBe(plain);
+    const test = await less('@less.if((@gap > 1), yes, no)');
+    await expect(less('@less.if((@gap > @j.one), yes, no)')).resolves.toBe(test);
+    await expect(scss('j.$weight + "px"')).resolves.toBe('500px');
+    await expect(scss('j.$weight + 1')).resolves.toBe('501');
+    await expect(scss('j.$weight == 500')).resolves.toBe('false');
+    await expect(scss('string.unquote("500") * 2')).rejects.toThrow();
+    await expect(jess('$j.list == $j.nums')).resolves.toBe('no');
+    await expect(jess('$j.weight == 500')).resolves.toBe('no');
+    await expect(jess('$j.weight = 500')).resolves.toBe('yes');
+  });
+
   it('gives a function math over text and numbers, and says how to call a constructor given the wrong thing', async () => {
     const directory = tempProject();
     write(directory, 'f.js', [

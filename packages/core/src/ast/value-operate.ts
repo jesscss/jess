@@ -21,7 +21,7 @@ import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { colorWith } from './color-operate.js';
 import { copyNode, makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
-import { coerceNamedColorKeyword } from './literal-tag.js';
+import { coerceNamedColorKeyword, coerceNumberWord } from './literal-tag.js';
 import { convertValue, convertible, foldUnit, unitMultisetKey } from './value-units.js';
 
 /* --------------------------------------------------------- arithmetic */
@@ -658,9 +658,8 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
   }
   switch (v.type) {
     case 'Keyword':
-      const read = coerceNamedColorKeyword(v);
-      if (read !== v) {
-        return scss && read.type === 'Color' ? 'color' : null;
+      if (coerceNamedColorKeyword(v) !== v) {
+        return scss ? 'color' : null;
       }
       if (calcInner(v.raw) !== null) {
         return null;
@@ -770,7 +769,7 @@ const isDeferredOperand = (v: ValueGroup): boolean =>
   !isValueGroupArray(v) && v.type === 'FunctionCall' && writtenCalcInner(v) === null;
 
 const isColourOperand = (v: ValueGroup): boolean =>
-  !isValueGroupArray(v) && (v.type === 'Color' || (v.type === 'Keyword' && coerceNamedColorKeyword(v).type === 'Color'));
+  !isValueGroupArray(v) && (v.type === 'Color' || (v.type === 'Keyword' && coerceNamedColorKeyword(v) !== v));
 
 /**
  * A side {@link isColourOnDeferred} needs one of: a colour, a keyword that may name
@@ -1046,8 +1045,8 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes 
    * Coercion runs before the calc/keyword guards so the color operand reaches
    * `colorOperate` instead of being preserved as bytes. See DESIGN-DECISIONS V13.
    */
-  left = coerceNamedColorKeyword(left);
-  right = coerceNamedColorKeyword(right);
+  left = coerceNumberWord(coerceNamedColorKeyword(left));
+  right = coerceNumberWord(coerceNamedColorKeyword(right));
   if (left.type === 'Dimension' && right.type === 'Dimension') {
     return operate(op, left, right, modes, sassUnits);
   }

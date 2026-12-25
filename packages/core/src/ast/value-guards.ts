@@ -16,7 +16,7 @@ import {
 import { DimensionValueNode } from './node-ctors.js';
 import { unify, unitMultisetKey } from './value-units.js';
 import { namedColor } from './color-names.js';
-import { coerceNumberKeyword } from './literal-tag.js';
+import { coerceNumberWord } from './literal-tag.js';
 import type { UnitMode } from '../types/modes.js';
 
 /**
@@ -413,9 +413,6 @@ function compareNodes(
   return primCompare(a.raw, b.raw);
 }
 
-/** `v` compared with a number: text from JSON or a script that spells one is that number, except to Sass's `==`, which text and a number never are. */
-const besideNumber = (v: Value, sassEquality: boolean): Value => v.type === 'Keyword' && !sassEquality ? coerceNumberKeyword(v) : v;
-
 function compareGroups(
   a: ValueGroup,
   b: ValueGroup,
@@ -434,9 +431,9 @@ function compareGroups(
     return 0;
   }
   const compared = b.type === 'Dimension'
-    ? compareToNumber(besideNumber(a, sassEquality), b, unitMode, numericGround)
+    ? compareToNumber(a, b, unitMode, numericGround)
     : a.type === 'Dimension'
-      ? negate(compareToNumber(besideNumber(b, sassEquality), a, unitMode, numericGround))
+      ? negate(compareToNumber(b, a, unitMode, numericGround))
       : compareNodes(a, b, unitMode, sassEquality);
   return sassEquality && compared === 0 && isNumericPair(a, b) && !sameType(a, b)
     ? undefined
@@ -756,7 +753,14 @@ export function compare(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  return answer(op, grounded(op, compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL), left, right), left, right);
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, grounded(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b), a, b);
+}
+
+/** `v` compared with `other`: text from JSON or a script that spells a number is that number beside one. A type-equal comparison, `==`, never reads it so, nor is a list's item read. */
+function besideNumber(op: string, v: ValueGroup, other: ValueGroup): ValueGroup {
+  return op !== '==' && op !== SASS_EQUAL && !isValueGroupArray(v) && !isValueGroupArray(other) && v.type === 'Keyword' && other.type === 'Dimension' ? coerceNumberWord(v) : v;
 }
 
 /**

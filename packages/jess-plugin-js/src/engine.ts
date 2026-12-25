@@ -483,7 +483,7 @@ export const engineFailure = (result: {
 /** The engine's own `@jesscss/core`, the ES module whichever build this one is. */
 const CORE_URL = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@jesscss/core')), 'index.js')).href;
 
-type DenoConfig = { readonly imports?: Record<string, string>; readonly importMap?: string };
+type DenoConfig = { readonly imports?: Record<string, string>; readonly scopes?: object; readonly importMap?: string };
 
 /** JSON with comments and trailing commas, which Deno reads in both of its config files. */
 const readJsonc = (file: string): DenoConfig => JSON.parse(
@@ -505,7 +505,9 @@ const configImports = (script: string): Record<string, string> => {
     if (file !== undefined) {
       try {
         const config: DenoConfig = readJsonc(file);
-        const from = config.importMap === undefined ? file : path.resolve(dir, config.importMap);
+
+        /* Deno reads a separate map only where the config has no names of its own. */
+        const from = config.importMap === undefined || config.imports !== undefined || config.scopes !== undefined ? file : path.resolve(dir, config.importMap);
         const { imports = {} } = from === file ? config : readJsonc(from);
         const base = pathToFileURL(from);
         const at = (name: string) => /^\.{0,2}\//.test(name) ? new URL(name, base).href : name;

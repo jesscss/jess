@@ -220,6 +220,8 @@ describe('@jesscss/plugin-js worker lifetime', () => {
     expect(Object.entries(jsonc.imports).slice(0, -1)).toEqual([['a', 'https://x.dev/a.js'], ['tk', 'npm:tokens@1'], ['tk/', 'npm:/tokens@1/'], ['file:///abs/', jsonc.at('abs/')]]);
     const mapped = importsOf(['deno.json', '{ "importMap": "./map.json" }'], ['map.json', '{ "imports": { "b": "./b.js" } }']);
     expect(mapped.imports).toMatchObject({ b: mapped.at('b.js') });
+    const both = importsOf(['deno.json', '{ "imports": { "a": "./a.js" }, "importMap": "./missing.json" }']);
+    expect(both.imports).toMatchObject({ a: both.at('a.js') });
   });
 
   it('fails startup at once when the worker exits before it is ready', async () => {
