@@ -130,7 +130,8 @@ Each value is keyed by the variable's name with dash-case turned to camelCase:
 `@brand-color` is `brandColor`.
 
 Values are CSS literals (`#08f`, `8px`, `red`). The runtime recomputes each
-derived value with the same function the compile ran.
+derived value with the same function the compile ran, an author's own from
+`@use "./fns.js"` included, so such a file may not import a Node or Deno module.
 
 A value that a computed value reads as a colour, or that holds a colour (`@list: #f00 #00f` read through `extract()`), is a hex colour (`#08f`). A
 colour name (`red`) throws a `TypeError`, unless the stylesheet itself writes a

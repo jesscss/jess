@@ -19,12 +19,11 @@ import { keyword, type AnonymousMixin } from './nodes.js';
 import { evalFormChannel, evalFormResult, formActivation, formChannelLane, formLane, type BindingCell, type FormActivation } from './serialize.js';
 import { createFnRegistry, defineFunction, withCheck } from './value-dispatch.js';
 import { bindDirect } from './define.js';
-import { HEX, RGB } from './color.js';
+import { hslSpelled, mixSpelled, rgbSpelled } from './known-form.js';
 import { isValueGroupArray, type Color, type Dimension, type Value, type ValueGroup } from './value-eval.js';
 import { DimensionValueNode } from './node-ctors.js';
-import { makeColorHsl, makeColorRgb, makeDimension, withFields } from './value-factory.js';
-import { insideParens, keepAsWritten } from './value-operate.js';
-import { negated } from './math-operand.js';
+import { makeDimension, withFields } from './value-factory.js';
+import { insideParens, keepAsWritten, negated } from './value-operate.js';
 
 /**
  * A channel of a relative colour's form that reads the origin: a small form over
@@ -63,32 +62,9 @@ function newLane(compress: boolean): FormLane {
   return { lane, channels, channelLane: formChannelLane(lane, channels) };
 }
 
-/**
- * The one place a resolved form's result takes its spelling (V10). A relative
- * `hsl()` keeps its input's format, in legacy syntax whatever its input's (Q14,
- * not yet ruled). A `color-mix()` keeps its input's format, or the one its
- * built-in names once translucent, in legacy syntax (Q14). A built-in that names
- * a format has it, in legacy syntax. Any other keeps its input's format and syntax until the result is translucent,
- * when a hex that had no alpha digit of its own turns to `rgb()`.
- */
-function spelled(channels: FormChannels, out: Hsla | Rgba, input: Color | Dimension, format: number | undefined): Color {
-  if (channels.space === 'hsl' && input.type === 'Color') {
-    return makeColorHsl([out[0], out[1], out[2]], out[3], out[3] < 1 && input.alpha >= 1 && input.format === HEX ? RGB : input.format);
-  }
-  if (channels.space === 'mix' && input.type === 'Color') {
-    return makeColorRgb([out[0], out[1], out[2]], out[3], out[3] < 1 ? format ?? input.format : input.format);
-  }
-  if (format !== undefined || input.type !== 'Color') {
-    return makeColorRgb([out[0], out[1], out[2]], out[3], format ?? RGB);
-  }
-  return makeColorRgb([out[0], out[1], out[2]], out[3], out[3] < 1 ? translucentHex(input) : input.format, { modernSyntax: input.modernSyntax === true });
-}
-
-/** A translucent result's format from a colour without its own: hex only from a hex with an alpha digit. */
-function translucentHex({ format, src }: Color): number {
-  const hexDigits = typeof src === 'string' && src.startsWith('#') ? src.length - 1 : 0;
-  return format === HEX && (hexDigits === 4 || hexDigits === 8) ? HEX : RGB;
-}
+/** The one place a resolved form's result takes its spelling (V10): {@link hslSpelled}, {@link mixSpelled} or {@link rgbSpelled}. */
+const spelled = (channels: FormChannels, out: Hsla | Rgba, input: Color | Dimension, format: number | undefined): Color =>
+  input.type !== 'Color' ? rgbSpelled(out, undefined, format) : channels.space === 'hsl' ? hslSpelled(out, input) : channels.space === 'mix' ? mixSpelled(out, input, format) : rgbSpelled(out, input, format);
 
 /** The input a form computes from: the colour a relative form reads, or the first channel of an absolute one. */
 const knownInput = (channels: FormChannels, input: Value): Color | Dimension | undefined =>

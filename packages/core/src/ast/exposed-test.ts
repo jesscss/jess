@@ -1,6 +1,6 @@
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import { namedColor, namesOf, type NamedColor } from './color-names.js';
-import type { ExportArg, ExportIf } from './export-reads.js';
+import type { ExportArg, ExportIf } from './exposed-page.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type GuardEvalDeps } from './guard.js';
 import { sniffUnnamed } from './literal-tag.js';
@@ -64,7 +64,7 @@ export type Operand =
   | { readonly value: ValueGroup; readonly reads: false; readonly arg: () => TestArg };
 
 /** What decides a condition at compile time, its errors `located`. */
-interface Deciding {
+export interface Deciding {
   readonly deps: GuardEvalDeps;
   readonly located: (run: () => MaybePromise<boolean>) => MaybePromise<boolean>;
 }

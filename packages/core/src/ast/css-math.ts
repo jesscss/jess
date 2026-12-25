@@ -9,13 +9,12 @@
  *
  * HARD MODULE BOUNDARY: the value domain.
  */
-import { negated } from './math-operand.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { round } from './round.js';
 import { emitValue, isValueGroupArray, type Arithmetic, type Dimension, type EvalValue, type ValueGroup } from './value-eval.js';
 import { makeDimension, makeFunctionCall, makeList } from './value-factory.js';
 import { groupItems } from './value-list.js';
-import { mathOnDeferred, writtenCalcInner } from './value-operate.js';
+import { mathOnDeferred, negated, writtenCalcInner } from './value-operate.js';
 import { foldUnit, groupOf } from './value-units.js';
 
 /** A number a form reads, spelled only if something prints it. */
@@ -121,7 +120,8 @@ export function aroundUnit(name: string, args: readonly ValueGroup[], unit: stri
 const keyword = (value: ValueGroup | undefined): string | undefined =>
   value !== undefined && !isValueGroupArray(value) && value.type === 'Keyword' ? value.text : undefined;
 
-function toStep(value: number, step: number): number {
+/** `value` to the nearest multiple of `step`, a power of ten at or below 1 in base 10. */
+export function toStep(value: number, step: number): number {
   const places = -Math.round(Math.log10(Math.abs(step)));
   return step > 0 && step <= 1 && 10 ** -places === step ? round(value, places) : Number((round(value / step) * step).toPrecision(15));
 }

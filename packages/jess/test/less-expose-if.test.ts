@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Compiler } from '../src/index.js';
 import { unkeyed, unkeyedNames } from './unkeyed.js';
@@ -70,6 +73,11 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['boolean() in a call written out', 'less', '.a { v: foo(@less.boolean(@theme = dark)); }', 'v: foo(var(--theme-boolean, false));'],
     ['a .jess computation', 'jess', '.a { v: $($theme == dark); }', 'v: var(--theme-boolean, false);'],
     ['a .jess computation in a call written out', 'jess', '.a { v: foo($($theme == dark)); }', 'v: foo(var(--theme-boolean, false));'],
+    ['a call written out, such as an if() without its module', 'less', '.a { v: if((@theme = dark), 1, 2); }', 'v: if(var(--theme-boolean, false), 1, 2);'],
+    ['a written boolean()', 'less', '.a { v: boolean(@theme = dark); }', 'v: boolean(var(--theme-boolean, false));'],
+    ['a list in an unknown function', 'less', '.a { v: foo(1 (@theme = dark)); }', 'v: foo(1 var(--theme-boolean, false));'],
+    ['a written call in math', 'less', '.a { v: (foo(@theme = dark) + 1); }', 'v: calc(foo(var(--theme-boolean, false)) + 1);'],
+    ['a variable a written call reads', 'less', '@e: (@theme = dark);\n.a { v: foo(@e); }', 'v: foo(var(--theme-boolean, false));'],
     ['the input of a computed call', 'less', '.a { v: @less.length((@theme = dark)); }', 'v: var(--theme-length, 1);']
   ])('is a var() of a condition whose own value is used: %s', async (_where, language, body, printed) => {
     const { css, errors } = await compile(language === 'less' ? exposing({ theme: 'light' }, body) : `@-expose theme;\n$theme: light;\n${body}`, language);
@@ -77,15 +85,15 @@ describe('an if() whose condition reads an exposed variable', () => {
     expect(unkeyed(css)).toContain(printed);
   });
 
-  it('gives the runtime a colour function as a hex, and prints it as written', async () => {
-    const { css, runtime } = await compile(exposing({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) b' }, '.a { v: @less.if((@theme = dark) and (@brand = red), 1, 2) @less.length(@list) @brand; }'));
-    expect(runtime!.defaults).toEqual({ theme: 'light', brand: '#c80000', list: 'a, #cc0000 b' });
+  it('gives the runtime a colour function as written, as a hex when the runtime does not read it, and prints it as written', async () => {
+    const { css, runtime } = await compile(exposing({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) hsl(0turn 100% 40%)' }, '.a { v: @less.if((@theme = dark) and (@brand = red), 1, 2) @less.length(@list) @brand; }'));
+    expect(runtime!.defaults).toEqual({ theme: 'light', brand: 'rgb(200, 0, 0)', list: 'a, hsl(0, 100%, 40%) #cc0000' });
     expect(css).toContain('var(--brand, rgb(200, 0, 0));');
   });
 
-  it('sets a space for a missing else, as a property set to nothing is removed', async () => {
+  it('writes nothing for a missing else, for which the page sets a space', async () => {
     const { runtime } = await compile(exposing({ theme: 'dark' }, '.a { v: @less.if((@theme = dark), white); }'));
-    expect(unkeyedNames(runtime!.derived)).toMatchObject({ '--theme-if': { if: [[{}, 'white'], [null, ' ']] } });
+    expect(unkeyedNames(runtime!.derived)).toMatchObject({ '--theme-if': { if: [[{}, 'white'], [null, '']] } });
   });
 
   it('is the taken branch when its condition reads no exposed variable', async () => {
@@ -128,19 +136,35 @@ describe('an if() whose condition reads an exposed variable', () => {
     ['an if() of blocks', '.a { @less.if((@theme = dark), { a: b; }, { c: d; }); }', 'outside a CSS value'],
     ['a selector', '@s: @less.if((@theme = dark), a, b);\n.x-@{s} { a: b; }', 'outside a CSS value'],
     ['a media query', '@s: @less.if((@theme = dark), 1px, 2px);\n@media (min-width: @s) { .a { a: b; } }', 'outside a CSS value'],
-    ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'outside a CSS value'],
+    ['an each() list', '@less.each(@less.if((@theme = dark), 1 2, 3), { .a { v: @value; } });', 'read for its parts'],
     ['a value inside a written call the condition compares', '.a { v: @less.if((foo(@theme) = dark), 1, 2); }', 'an `if()` condition or branch computes with'],
-    ['a condition a call written out holds, such as an if() without its module', '.a { v: if((@theme = dark), 1, 2); }', 'outside a CSS value'],
-    ['a condition a written boolean() holds', '.a { v: boolean(@theme = dark); }', 'outside a CSS value'],
-    ['a condition an unknown function holds', '.a { v: foo(1 (@theme = dark)); }', 'outside a CSS value'],
-    ['a condition a written call in math holds', '.a { v: (foo(@theme = dark) + 1); }', 'outside a CSS value'],
-    ['a condition a variable carries into a written call', '@e: (@theme = dark);\n.a { v: foo(@e); }', 'outside a CSS value'],
-    ['a condition a computed call holds inside a written one', '.a { v: @less.length(foo((@theme = dark))); }', 'inside a larger argument'],
+    ['a condition written out', '@e: (@theme = dark);\n.a { v: @e; }', 'outside a CSS value'],
     ['a comparison with a function, which the page cannot read', '.a { v: @less.if((@theme = foo(1)), 1, 2); }', 'a comparison with `foo(1)`'],
     ['a pick between !important and not', '@i: red !important;\n.a { v: @less.if((@theme = dark), @i, blue); }', 'one that is not']
   ])('rejects a read in %s', async (_where, body, reason) => {
     const { errors } = await compile(exposing({ theme: 'light' }, body));
     expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason) }]);
+  });
+});
+
+describe('an error of an exposed variable', () => {
+  const outside = 'outside a CSS value';
+  it.each([
+    ['the name in `@@x`', 'dark', '.a {\n  v: @@x; }', outside, 5, 6],
+    ['a string a selector reads', 'dark', '@s: "x @{x}";\n.a-@{s} { a: b; }', outside, 4, 8],
+    ['a map a member is read from', '{ a: 1 }', '.a { v: @x[a]; }', 'read for its parts', 4, 9],
+    ['the file an @import names', 'less-expose', '@import "@{x}.less";', outside, 4, 10],
+    ['the file data-uri() reads', '"less-expose-if"', '.a { v: @less.data-uri("./@{x}.test.ts"); }', 'as the name of a file to read, which a page cannot do', 4, 27]
+  ])('points at the read in %s', async (_where, x, body, reason, line, column) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'less-expose-'));
+    fs.writeFileSync(path.join(directory, 'less-expose.less'), '.b { c: d; }');
+    fs.writeFileSync(path.join(directory, 'less-expose-if.test.ts'), '');
+    try {
+      const { errors } = await compile(exposing({ x }, body), 'less', path.join(directory, 'theme.less'));
+      expect(errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining(reason), line, column }]);
+    } finally {
+      fs.rmSync(directory, { recursive: true });
+    }
   });
 });
 

@@ -8,7 +8,7 @@ import type { PluginHost, ValueEvaluator } from './ast/value-eval.js';
 import { FunctionMode, MathMode, UnitMode, UnresolvedBuiltinsMode } from './types/modes.js';
 import { attachDocumentFacts, DocumentContext, documentTriviaOf } from './document-context.js';
 import * as path from 'node:path';
-import { hashKey } from './hash-key.js';
+import { hashKey, portablePath } from './hash-key.js';
 import { readFile } from 'node:fs/promises';
 import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, toDiagnostic, ERR } from './jess-error.js';
 import { NO_SPAN, recordNodeOwner, sourceStartOf, triviaMapOf } from './ast/provenance.js';
@@ -414,10 +414,7 @@ function isAsyncDocumentWork<T>(value: T | Promise<T>): value is Promise<T> {
  *
  * @todo - Append file (module) hash after class name
  */
-export const generateId = (filePath = ''): string => {
-  const relative = filePath && path.relative(process.cwd(), filePath);
-  return hashKey((path.isAbsolute(relative) ? path.basename(relative) : relative).replaceAll(path.sep, '/'), 5);
-};
+export const generateId = (filePath = ''): string => hashKey(portablePath(filePath), 5);
 
 /**
  * This is the context object used for evaluation.

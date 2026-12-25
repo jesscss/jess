@@ -1,7 +1,7 @@
 import { defineFunction, makeDimension, checkDimension } from '@jesscss/core/value';
 
 /** `abs(value)` — the shared Less/Sass value-domain implementation. */
-export const abs = defineFunction('abs', {
+export const abs = /* @__PURE__ */ defineFunction('abs', {
   cssFunction: true,
 
   /* CSS's abs() takes any number, length or angle, as this one does. */

@@ -23,7 +23,7 @@ async function compiled(source: string, language: Language) {
 /** The CSS, runtime and error codes of a compile, whose generated names have no key, as the key is the file's. */
 async function outcome(source: string, language: Language) {
   const { css, runtime, errors } = await compiled(source, language);
-  return { css: unkeyed(css), runtime: unkeyedNames(runtime), errors: errors.map(error => error.code) };
+  return { css: unkeyed(css), runtime: unkeyedNames({ ...runtime, sheet: undefined }), errors: errors.map(error => error.code) };
 }
 
 const LESS_FUNCTIONS = jessFunctions();
