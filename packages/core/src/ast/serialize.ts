@@ -21230,6 +21230,7 @@ function expandStyleImport(
           if (dyn !== null && ownReference) {
             boundary = planned?.boundary ?? { parents: [boundary] };
           }
+
           /*
            * An imported document executes IN the importing frame, so a `@plugin`
            * it declares registers its functions THERE — exactly like Less, where a
