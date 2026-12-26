@@ -274,6 +274,7 @@ export class LessMissingSemicolonError extends SyntaxError {
   readonly code = 'parse/syntax-error' as const;
   readonly offset: number;
   readonly endOffset: number;
+  readonly expected = ['";"'];
   readonly reason = 'A call such as `@rules()` or `@theme.lift()` ends with `;` when another statement follows it.';
   readonly fix = 'Add a `;` after the call.';
 

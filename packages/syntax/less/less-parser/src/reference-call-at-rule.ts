@@ -3,11 +3,12 @@
  * an at-rule: the head's bytes start the prelude and the rest continues it.
  */
 import type { FieldMap, Span } from 'parseman';
-import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
+import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, For, If, Interpolation, Reference, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, variableReference, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
+import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, referenceWithTails, requireSupportedVariableName, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
-import { dropBareVariables, isImportedModule, MissingSemicolon, rejectBareVariable, reportRecovered } from './parse-state.js';
+import { statementFormFrom } from './special-forms.js';
+import { dropBareVariables, endedCall, isImportedModule, MissingSemicolon, rejectBareVariable, reportRecovered } from './parse-state.js';
 
 type BlockTail = {
   readonly rules: Statement[];
@@ -62,6 +63,10 @@ function rejectBareVariableIn(value: unknown, head: Span): void {
   Object.values(value).forEach(item => rejectBareVariableIn(item, head));
 }
 
+/** The variable a call names, unescaped; a name no variable can have is an error. */
+const callNameFrom = (name: unknown, span: Span): string =>
+  requireSupportedVariableName(name, span.start, span.start + variableNameText(name).length + 1);
+
 /**
  * What `ReferenceCallOrAtRule` read past its head, as an at-rule, or `null` when
  * the head stayed a call. The name is its token's bytes, as for any generic
@@ -97,6 +102,7 @@ export function atRuleAfterReferenceCall(
     text += end !== -1 && piece.span.start > end ? ` ${piece.value}` : piece.value;
     end = piece.span.end;
   }
+  callNameFrom(children[1], span);
   const name = variableNameText(children[1]);
   const member = children[2];
 
@@ -115,6 +121,16 @@ export function atRuleAfterReferenceCall(
     reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
   }
   return atRule;
+}
+
+/** A statement call of a variable or a member, or the loop or choice it spells. */
+export function callStatementFrom(children: readonly unknown[], span: Span, state: unknown): Reference | For | If {
+  const name = callNameFrom(children[1], span);
+  return endedCall(
+    statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact), children.includes(true)), span)),
+    children,
+    state
+  );
 }
 
 /**
@@ -138,12 +154,6 @@ export function genericAtRuleFrom(
   return atRuleWithBody(requireToken(children[0]).value, prelude, body, span);
 }
 
-function opensAsCall(prelude: ValueNode): boolean {
-  const first = isInterpolation(prelude) ? prelude.parts[0] : undefined;
-  const text = isAny(prelude) ? prelude.raw : first !== undefined && 'lit' in first ? first.lit : '';
-  return text.startsWith('.') || text.startsWith('(') || text.startsWith('[');
-}
-
 function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, span: Span): AtRuleBlock | UnknownAtRuleBlock | AtRuleStatement {
   if (isOpaqueTail(body)) {
     if (prelude !== null && !isAny(prelude) && !isInterpolation(prelude)) {
@@ -153,7 +163,7 @@ function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, 
   }
   if (!isBlockTail(body)) {
     /* A statement's own span would write it as authored. Its prelude's says where `@less.each(…)` or `@rules()`, no at-rule, is. */
-    return atRuleStatement(name, prelude !== null && opensAsCall(prelude) ? withSourceSpan(prelude, span) : prelude);
+    return atRuleStatement(name, prelude !== null && (isInterpolation(prelude) || (isAny(prelude) && '.(['.includes(prelude.raw[0] ?? ' '))) ? withSourceSpan(prelude, span) : prelude);
   }
   const atRule = atRuleBlock(name, prelude, body.rules, body.extensions);
   return withSourceSpan(body.bodySpan === undefined ? atRule : withBodySpan(atRule, body.bodySpan), span);

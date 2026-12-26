@@ -329,13 +329,14 @@ describe('Less `@name (…)` is a call before `;`, `}` or the end of input', () 
   });
 
   it.each([
-    ['@d()\n@media (a) { b: c }', 'MediaContainerBlock'],
-    ['@d()\n@x: 1;', 'VarDeclaration'],
+    ['@d()\n@media (a) { b: c }', 'AtRuleBlock'],
+    ['@t.lift(1, { b: c })\n@media (a) { b: c }', 'AtRuleBlock'],
+    ['@d()\n@x: 1;', 'VariableDeclaration'],
     ['@d()\n@b();', 'Reference'],
     ['@d()\n@e;', 'AtRuleStatement'],
-    ['@d()\n@import "q";', 'ImportStatement'],
+    ['@d()\n@import "q";', 'StyleImport'],
     ['@d()\n@charset "utf-8";', 'AtRuleStatement'],
-    ['@d()\n@plugin "q";', 'PluginDirective'],
+    ['@d()\n@plugin "q";', 'Plugin'],
     ['@d() /* c */ @b();', 'Reference'],
     ['@d() // c\n@b();', 'Reference']
   ])('ends at an at-keyword, where its missing `;` is reported and the next statement still read: %j', (source, type) => {
@@ -343,7 +344,7 @@ describe('Less `@name (…)` is a call before `;`, `}` or the end of input', () 
     const { document, errors } = safeParse('x.less', source);
     expect(errors).toEqual([expect.objectContaining({ code: 'parse/syntax-error', message: 'Missing semicolon.' })]);
     expect(document?.rules.map(rule => rule.type)).toEqual(['Reference', type]);
-    expect(document?.rules[0]).toMatchObject({ raw: '@d()' });
+    expect(document?.rules[0]).toMatchObject({ raw: expect.stringMatching(/^@[^]*\)$/) });
   });
 });
 
