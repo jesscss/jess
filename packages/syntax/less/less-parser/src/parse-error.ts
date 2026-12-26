@@ -269,6 +269,27 @@ export class LessUnresolvedPreludeInterpolationError extends SyntaxError {
   }
 }
 
+/** A call such as `@rules()` or `@theme.lift()` that another statement follows, with no `;` between them. */
+export class LessMissingSemicolonError extends SyntaxError {
+  readonly code = 'parse/syntax-error' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly expected = ['";"'];
+  readonly reason = 'A call such as `@rules()` or `@theme.lift()` ends with `;` when another statement follows it.';
+  readonly fix = 'Add a `;` after the call.';
+
+  /** The call the parse kept; a report whose call is not in the accepted tree is dropped. */
+  readonly recoveredValue: object;
+
+  constructor(offset: number, recoveredValue: object) {
+    super('Missing semicolon.');
+    this.name = 'LessMissingSemicolonError';
+    this.offset = offset;
+    this.endOffset = offset + 1;
+    this.recoveredValue = recoveredValue;
+  }
+}
+
 /** Ungrouped Less mixin guards are recognized so diagnostics can point at the guard. */
 export class LessUnparenthesizedMixinGuardError extends SyntaxError {
   readonly code = 'parse/unparenthesized-mixin-guard' as const;
@@ -413,7 +434,8 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
  */
 export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
-  | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError | InvalidRulePreludeError;
+  | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
+  | LessMissingSemicolonError | InvalidRulePreludeError;
 
 /**
  * `@-import` is the dashed spelling of a Less import. Unlike bare `@import`, it

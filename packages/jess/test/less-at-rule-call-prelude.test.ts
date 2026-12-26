@@ -87,19 +87,64 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
     expect(await render('@d: { c: d; }; .a { @d() }')).toBe('.a {\n  c: d;\n}\n');
   });
 
-  it('ends a call at an at-keyword', async () => {
-    const detached = '@d: { c: d; }; @b: { e: f; }; ';
-    expect(await render(`${detached}.a { @d()\n@b(); }`)).toBe('.a {\n  c: d;\n  e: f;\n}\n');
-    expect(await render(`${detached}.a { @d()\n@x: 1; g: @x; }`)).toBe('.a {\n  c: d;\n  g: 1;\n}\n');
-    expect(await render(`${detached}.a { @d()\n@media (a) { g: h; } }`)).toBe('.a {\n  c: d;\n  @media (a) {\n    g: h;\n  }\n}\n');
+  /* Owner 2026-12-26: "if lift() doesn't have a semi-colon then yes that's an error". */
+  it('refuses a call that is missing its `;` before an at-keyword', async () => {
+    const detached = '@d: { c: d; }; @b: { e: f; };\n';
+    for (const next of ['@b();', '@x: 1; g: @x;', '@media (a) { g: h; }', '@d();']) {
+      await expect(render(`${detached}.a { @d()\n${next} }`), next).rejects.toMatchObject({ code: 'parse/syntax-error', message: expect.stringContaining('Missing semicolon'), line: 3, column: 1 });
+      expect(await render(`${detached}.a { @d();\n${next} }`)).toContain('c: d;');
+    }
+    await expect(render(`${detached}@keyframes x { @d()\n to { c: d } }`)).rejects.toMatchObject({ message: expect.stringContaining('Missing semicolon') });
+    await expect(render(`${detached}.a { @d() !important\n color: red; }`)).rejects.toMatchObject({ message: expect.stringContaining('Missing semicolon') });
   });
 
-  /* Owner 2026-12-26: "if lift() doesn't have a semi-colon then yes that's an error". */
-  it('refuses a call that is missing its `;`, where the name holds a ruleset or a mixin call', async () => {
-    for (const source of ['@d: { c: d; };\n.a { @d()\n  color: red\n}', '@d: { c: d; };\n.a { @d ( )\n  color: red;\n}', '@d: { c: d; };\n@d()\n.b { c: d; }', '.m() { c: d; }\n@d: .m();\n.a { @d()\n .b { c: d; } }']) {
-      const line = source.startsWith('.m') ? 3 : 2;
-      await expect(render(source), source).rejects.toMatchObject({ code: 'eval/invalid-function', line, reason: '"@d" could not be evaluated: expected a call that ends with `;`' });
+  it.each([
+    ['a ruleset', '@d: { c: d; };', '@d()'],
+    ['a spaced call', '@d: { c: d; };', '@d ( )'],
+    ['a comment in the call', '@d: { c: d; };', '@d( /* q */ )'],
+    ['a mixin call', '.m() { c: d; } @d: .m();', '@d()'],
+    ['a variable that names one', '@e: { c: d; }; @d: @e;', '@d()'],
+    ['a choice of two', '@d: if(true, { a: b }, { c: d });', '@d()'],
+    ['a member of a map', '@d: { @k: { c: d } };', '@d[@k]()']
+  ])('refuses a call that is missing its `;`, where the name holds %s', async (_what, vars, call) => {
+    for (const next of ['color: red;', '.b { c: d; }', 'background: url("@{x}.png");', '@{x}: d;']) {
+      await expect(render(`${vars} @x: y;\n.a {\n  b: c;\n  ${call}\n  ${next}\n}`), next).rejects.toMatchObject({
+        code: 'eval/invalid-function', line: 4, column: 3, reason: '"@d" could not be evaluated: expected a call that ends with `;`'
+      });
     }
+  });
+
+  /* Owner 2026-12-26: "it's only missing if another independent statement follows, just like CSS". */
+  /* Owner 2026-12-26: "during compile, it's first error"; with `breakOnError: false`, as in an editor, the rest is checked too. */
+  it('stops a compile at the missing `;`, and with `breakOnError: false` checks the rest', async () => {
+    const source = '@d: { c: d; };\n.a { @d()\n@media (a) { g: h; } }\n.b { w: @nope; }';
+    const errorsWith = async (breakOnError?: boolean) => {
+      const { errors } = await new Compiler({ plugins: [lessPlugin()] }).renderToResult(
+        { source, filePath: '/virtual/a.less', language: 'less' },
+        { breakOnError, suppressWarnings: true }
+      );
+      return errors.map(({ line, column, message }) => ({ line, column, message }));
+    };
+    const missing = { line: 3, column: 1, message: 'Missing semicolon.' };
+
+    expect(await errorsWith()).toEqual([missing]);
+    expect(await errorsWith(false)).toEqual([missing, expect.objectContaining({ line: 4 })]);
+  });
+
+  it('needs no `;` after a call that is last in its block or in the file', async () => {
+    const vars = '@d: { c: d; }; @m: { @k: { c: d } }; @s: { from { c: d } };\n';
+    for (const call of ['@d()', '@d()\n', '@d() /* q */ ', '@d() // q\n', '@m[@k]()', '@d();']) {
+      expect(await render(`${vars}.a { ${call}}`), call).toMatch(/^\.a \{\n {2}c: d;/);
+      expect(await render(`${vars}.a { @media (a) { ${call}} }`), call).toContain('c: d;');
+      expect(await render(`${vars}.b { e: f; }\n${call}`), call).toContain('c: d;');
+    }
+    expect(await render(`${vars}.a { @d() !important }`)).toContain('c: d !important;');
+    expect(await render(`${vars}@keyframes x { @s() }`)).toContain('from {');
+  });
+
+  it('keeps an unknown at-rule whose name is no variable', async () => {
+    expect(await render('@foo() screen;')).toBe('@foo () screen;\n');
+    expect(await render('@d: 1; .a { @foo (a) b; }')).toContain('@foo (a) b;');
   });
 
   it('reads anything else after the head as its prelude, with or without `;`', async () => {

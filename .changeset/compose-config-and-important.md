@@ -8,6 +8,6 @@
 
 `!important` after a composed mixin call (`@theme.lift() !important;`) or a detached ruleset call (`@rules() !important;`) marks everything the call writes.
 
-`@{theme.gap}` reads a member of a composed module wherever `@{…}` works: in a string, a selector, a property name, a custom property or an at-rule.
+`@{theme.gap}` reads a member of a composed module in a string, a selector, a property name, a custom property or an at-rule.
 
-`@rules()` without its `;`, followed by more on the next line, is now an error. It used to be written into the CSS.
+A call such as `@rules()` or `@theme.lift()` with no `;` is now an error, unless it is last in its block. What followed it used to be written into the CSS as part of an at-rule, or, before another at-rule, the call ran.
