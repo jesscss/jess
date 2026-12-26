@@ -12208,7 +12208,7 @@ function declarationHeadTriviaText(node: Declaration, e: Emit): string {
   return text;
 }
 
-const CSS_WHITESPACE = ' \t\n\r\f';
+const CSS_WHITESPACE = new Set(' \t\n\r\f');
 
 function cursorAfterLiteralWithTrivia(source: string, start: number, end: number, lit: string): number | null {
   let cursor = start;
@@ -12221,7 +12221,7 @@ function cursorAfterLiteralWithTrivia(source: string, start: number, end: number
       cursor = close + 2;
 
       /* The value drops the space after a comment that opens it. */
-      while (i === 0 && cursor < end && source[cursor] !== lit[0] && CSS_WHITESPACE.includes(source[cursor]!)) {
+      while (i === 0 && cursor < end && source[cursor] !== lit[0] && CSS_WHITESPACE.has(source[cursor]!)) {
         cursor += 1;
       }
     }
