@@ -47,6 +47,31 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     await expect(render(source)).resolves.toBe(css);
   });
 
+  /* The second one prints nothing, as import-once has it (ledger J14), and still gives its scope the names. */
+  it.each([
+    ['a ruleset of the same selector', '.a { @import "lib"; b: @c; } .a { @import "lib"; .m(); c: @c; }', ['b: red;', 'm: 1; c: red;']],
+    ['an at-rule block of the same prelude', '@media screen { @import "lib"; .p { b: @c; } } @media screen { @import "lib"; .q { .m(); c: @c; } }', ['.p { b: red; }', '.q { m: 1; c: red; }']],
+    ['a loop\'s next turn', 'each(1 2, { @import "lib"; .f-@{value} { b: @c; .m(); @r(); } });', ['.f-1 { b: red; m: 1; dr: 1; }', '.f-2 { b: red; m: 1; dr: 1; }']],
+    ['a mixin called again', '.k(@p) { @import "lib"; b@{p}: @c; } .z { .k(1); .k(2); }', ['b1: red;', 'b2: red;']],
+    ['what the sheet itself imports', 'each(1 2, { @import "nested"; .f-@{value} { b: @c; } });', ['.f-1 { b: red; }', '.f-2 { b: red; }']]
+  ])('gives the names of a sheet imported again to %s', async (_case, source, parts) => {
+    const css = await render(source);
+    for (const part of parts) {
+      expect(css).toContain(part);
+    }
+    expect(css.split('.lib').length).toBe(2);
+  });
+
+  it('extends a repeated import\'s rules once, where they are written', async () => {
+    await expect(render('each(1 2, { @import "lib"; .f-@{value}:extend(.lib) { z: @c; } });'))
+      .resolves.toBe('.lib, .f-1, .f-2 { a: red; } .f-1 { z: red; } .f-2 { z: red; }');
+  });
+
+  it('does not let a repeated import outrank what its scope already reads', async () => {
+    await expect(render('@import "lib"; @c: blue; each(1, { @import "lib"; .z { b: @c; } });')).resolves.toBe('.lib { a: blue; } .z { b: blue; }');
+    await expect(render('@import "lib"; @c: blue; @import "lib"; .z { b: @c; }')).resolves.toBe('.lib { a: blue; } .z { b: blue; }');
+  });
+
   it('keeps an authored @media block a scope of its own', async () => {
     await expect(render('@media screen { @import "lib"; } .z { b: @c; }')).resolves.toBe('error: "@c" is undefined in this scope.');
     await expect(render('@media screen { @import "lib"; .z { b: @c; .m(); } }'))

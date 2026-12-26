@@ -442,7 +442,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 892,
+      "line": 897,
       "const": "ampersandAppendPayload",
       "construct": "regex(/(?!nil\\))[-_a-zA-Z0-9\\u0080-\\uffff]+/)",
       "resolved": "3c725c120fcfab32",
@@ -452,7 +452,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1303,
+      "line": 1308,
       "const": "ExpressionAtom",
       "construct": "not(typeNamespace)",
       "resolved": "58007c357d727833",
@@ -462,7 +462,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1498,
+      "line": 1503,
       "const": "ExpressionLogical",
       "construct": "attempt(g.ExpressionAnd)",
       "resolved": "c064c7f3a9b75054",
@@ -472,7 +472,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1499,
+      "line": 1504,
       "const": "ExpressionLogical",
       "construct": "attempt(g.ExpressionOr)",
       "resolved": "f1d6c19d15b71213",
@@ -482,7 +482,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2034,
+      "line": 2040,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -492,7 +492,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2037,
+      "line": 2043,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -502,7 +502,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2111,
+      "line": 2117,
       "const": "interpolatedSimpleAhead",
       "construct": "peek(regex(/[.#]?[-_a-zA-Z0-9\\u0080-\\uffff]*\\$\\{/))",
       "resolved": "7dbce3bc9a30a129",
@@ -512,7 +512,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2242,
+      "line": 2248,
       "const": "NthChildArgument",
       "construct": "not(noTrivia(nthOf))",
       "resolved": "7088def9ac4b30e1",
@@ -523,7 +523,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2295,
+      "line": 2301,
       "const": "NthTypeArgument",
       "construct": "not(parser({ trivia: whitespace }, nthOf))",
       "resolved": "79a67b8c001c3fb4",
@@ -534,7 +534,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2622,
+      "line": 2628,
       "const": "SelectorCapture",
       "construct": "InvalidSelectorCaptureArgument",
       "resolved": "6e3da445df5252e2",
@@ -545,7 +545,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3408,
+      "line": 3414,
       "const": "InterpolatedValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -555,7 +555,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3929,
+      "line": 3935,
       "const": "DollarBraceValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -565,7 +565,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4336,
+      "line": 4342,
       "const": "containerName",
       "construct": "not(g.QueryFunctionOpen)",
       "resolved": "57ea0e5a73219aab",
@@ -576,7 +576,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4753,
+      "line": 4759,
       "const": "combinator",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -586,7 +586,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4764,
+      "line": 4770,
       "const": "SupportsCondition",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -596,7 +596,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5097,
+      "line": 5105,
       "const": "assignHead",
       "construct": "not(reservedVarHead)",
       "resolved": "0b31ec94f4afd027",
@@ -607,7 +607,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5188,
+      "line": 5196,
       "const": "interpolatedPropertyAhead",
       "construct": "peek(regex(/[^{};:]*\\$\\{/))",
       "resolved": "7e63569506d5836e",
@@ -617,7 +617,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 6009,
+      "line": 6017,
       "const": "IfGuard",
       "construct": "attempt(g.IfGuardCompare)",
       "resolved": "dea95e65c8e837f0",
@@ -627,7 +627,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 754,
+      "line": 752,
       "const": "staticDataUrlText",
       "construct": "regex(/data:(?:[^\"'()\\\\\\x00-\\x08\\x0B\\x0E-\\x1F\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}[ \\t\\n\\r\\f]?|[^\\n\\r\\f]))+?(?=[ \\t\\n\\r\\f]*\\))/i)",
       "resolved": "64be9389f42eacd4",
@@ -637,7 +637,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 871,
+      "line": 866,
       "const": "lessSupportedVariableName",
       "construct": "lessSupportedVariableName",
       "why": "rule name `lessSupportedVariableName`",
@@ -646,7 +646,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 872,
+      "line": 867,
       "const": "lessUnsupportedNumericVariableName",
       "construct": "lessUnsupportedNumericVariableName",
       "why": "rule name `lessUnsupportedNumericVariableName`",
@@ -655,7 +655,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 878,
+      "line": 873,
       "const": "lessDashVariableName",
       "construct": "lessDashVariableName",
       "why": "rule name `lessDashVariableName`",
@@ -664,7 +664,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 882,
+      "line": 877,
       "const": "lessVariableName",
       "construct": "lessVariableName",
       "why": "rule name `lessVariableName`",
@@ -673,7 +673,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1017,
+      "line": 1012,
       "const": "lessDimensionUnit",
       "construct": "lessDimensionUnit",
       "why": "rule name `lessDimensionUnit`",
@@ -682,7 +682,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1040,
+      "line": 1035,
       "const": "lessOwnAtKeyword",
       "construct": "lessOwnAtKeyword",
       "why": "rule name `lessOwnAtKeyword`",
@@ -691,7 +691,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1065,
+      "line": 1060,
       "const": "syntaxTypeOpen",
       "construct": "regex(/<(?=-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*>)/)",
       "resolved": "0e7433a09e4636a3",
@@ -701,7 +701,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1152,
+      "line": 1147,
       "const": "lessWord",
       "construct": "lessWord",
       "why": "rule name `lessWord`",
@@ -710,7 +710,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1153,
+      "line": 1148,
       "const": "lessCaseWord",
       "construct": "lessCaseWord",
       "why": "rule name `lessCaseWord`",
@@ -719,7 +719,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1414,
+      "line": 1409,
       "const": "plainUrlArgument",
       "construct": "field('body', choice(g.EscapedQuoted, g.Quoted, staticDataUrlText, staticUrlText))",
       "resolved": "3d99dd22505b641c",
@@ -730,7 +730,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1438,
+      "line": 1433,
       "const": "UrlInterpolation",
       "construct": "staticUrlText",
       "resolved": "e904a69713183236",
@@ -740,7 +740,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1439,
+      "line": 1434,
       "const": "UrlInterpolation",
       "construct": "staticUrlText",
       "resolved": "e904a69713183236",
@@ -750,27 +750,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1483,
-      "const": "ImportTailParen",
-      "construct": "staticTailText",
-      "resolved": "884b0d6df850866d",
-      "why": "this arm starts by reading past one token: `regex(/[^()\\[\\]{};@'\"]+/)`",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "lookahead",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1488,
-      "const": "ImportTailText",
-      "construct": "staticTailText",
-      "resolved": "884b0d6df850866d",
-      "why": "this arm starts by reading past one token: `regex(/[^()\\[\\]{};@'\"]+/)`",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "lookahead",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1811,
+      "line": 1705,
       "const": "inlineJavaScriptFollowingDeclaration",
       "construct": "peek(choice(closeBrace, sequence(choice(variableName, g.PunctuationMapKeyToken, sequence(choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationProp…",
       "resolved": "4dfaf0e83e0eedf1",
@@ -781,7 +761,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1915,
+      "line": 1809,
       "const": "MixinReferenceValue",
       "construct": "not(regex(/#[0-9a-fA-F]+[ \\t\\n\\r\\f]*[;}!]/))",
       "resolved": "153861d1e1f7e19f",
@@ -791,7 +771,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2106,
+      "line": 2000,
       "const": "functionConditionNotAhead",
       "construct": "peek(choice(parser({ trivia: functionTrivia }, sequence(functionConditionNot, openParen)), noTrivia(sequence(functionConditionNot, whitespaceRun, regex(/[^,;)]…",
       "resolved": "de0771b8baf63dd5",
@@ -802,7 +782,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2116,
+      "line": 2010,
       "const": "keywordArgumentKey",
       "construct": "regex(/@[-_a-zA-Z\\u0080-\\uffff][-\\w\\u0080-\\uffff]*(?=[ \\t\\n\\r\\f]*:(?!:))/)",
       "resolved": "f11e009f72f3c432",
@@ -812,7 +792,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2389,
+      "line": 2283,
       "const": "BacktickJavaScript",
       "construct": "{ gate: state => contextOf(state) === 'at-rule-javascript', combinator: atRuleInlineJavaScriptBody }",
       "resolved": "1cfd36174147dc2a",
@@ -823,7 +803,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2769,
+      "line": 2662,
       "const": "combinator",
       "construct": "not(syntaxTypeOpen)",
       "resolved": "157fb6080ac90af4",
@@ -833,7 +813,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2785,
+      "line": 2678,
       "const": "valueTriviaBoundary",
       "construct": "not(valueRunEndAhead)",
       "resolved": "67a6d33cddcca2c9",
@@ -844,7 +824,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3168,
+      "line": 3061,
       "const": "interpolatedPropertyAhead",
       "construct": "peek(regex(/[^:;{}]*[@$]\\{/))",
       "resolved": "5f96cccf796d5635",
@@ -854,7 +834,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3426,
+      "line": 3319,
       "const": "ReferenceTailFromDelimiter",
       "construct": "choice(literal('[]'), openBracket, dot, openParen)",
       "resolved": "50aadf2bd07d9b26",
@@ -865,7 +845,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3610,
+      "line": 3503,
       "const": "MixinGuardOperand",
       "construct": "mixinGuardDefaultOperand",
       "resolved": "88d09d40a9f2d506",
@@ -875,7 +855,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3649,
+      "line": 3542,
       "const": "unparenthesizedMixinGuard",
       "construct": "sequence(optional(lessCaseWord('not')), choice(mixinGuardDefaultOperand, g.Call), optional(sequence(mixinGuardOperator, g.MixinGuardOperand)))",
       "resolved": "b4bd8e3f68b3887a",
@@ -886,7 +866,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3651,
+      "line": 3544,
       "const": "unparenthesizedMixinGuard",
       "construct": "mixinGuardDefaultOperand",
       "resolved": "88d09d40a9f2d506",
@@ -896,7 +876,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3781,
+      "line": 3674,
       "const": "rulesetNotDeclaration",
       "construct": "not(regex(/[-\\w]+[ \\t]*:[ \\t\\n\\r\\f]/))",
       "resolved": "d8a53b22591bbad7",
@@ -906,7 +886,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3888,
+      "line": 3781,
       "const": "CallArgumentValue",
       "construct": "attempt(g.FlatMixinCall)",
       "resolved": "2335b25771b2a9d1",
@@ -917,7 +897,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3976,
+      "line": 3869,
       "const": "enclosedRaw",
       "construct": "enclosedText",
       "resolved": "4d87586bf3fdbcc3",
@@ -927,7 +907,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3989,
+      "line": 3882,
       "const": "enclosedContentItems",
       "construct": "enclosedRaw",
       "resolved": "aa60bac2a3f11be6",
@@ -937,7 +917,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 4254,
+      "line": 4147,
       "const": "MediaTypeTerm",
       "construct": "attempt(g.MixinReferenceChain)",
       "resolved": "33cd9d2e2b6c1582",
@@ -947,7 +927,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 4382,
+      "line": 4275,
       "const": "ContainerName",
       "construct": "not(g.QueryFunctionOpen)",
       "resolved": "57ea0e5a73219aab",
@@ -958,7 +938,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5235,
+      "line": 5128,
       "const": "capturedArgument",
       "construct": "InvalidSelectorCaptureArgument",
       "resolved": "39f9cab33a2a4231",
@@ -969,7 +949,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5357,
+      "line": 5250,
       "const": "pseudo",
       "construct": "pseudoOpen",
       "resolved": "15e28a9c2e0c4f7d",
@@ -980,7 +960,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5380,
+      "line": 5273,
       "const": "staticPseudoDispatch",
       "construct": "pseudoOpen",
       "resolved": "15e28a9c2e0c4f7d",
@@ -991,7 +971,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5678,
+      "line": 5571,
       "const": "extendAllFlagAhead",
       "construct": "regex(/[ \\t\\n\\r\\f]*!?all(?=[ \\t\\n\\r\\f]*(?:,|\\)))/i)",
       "resolved": "4c82090aa268fdb8",
@@ -1001,7 +981,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5696,
+      "line": 5589,
       "const": "ExtendComplex",
       "construct": "not(extendAllFlagAhead)",
       "resolved": "09f891154e9019d7",
@@ -1012,7 +992,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5707,
+      "line": 5600,
       "const": "ExtendTargetComplex",
       "construct": "not(extendAllFlagAhead)",
       "resolved": "09f891154e9019d7",
@@ -1022,7 +1002,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5841,
+      "line": 5734,
       "const": "RulesetWithExtends",
       "construct": "attempt(selectorListWithExtends, { contain: true })",
       "resolved": "9449e17e8238ce93",
@@ -1033,7 +1013,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5854,
+      "line": 5747,
       "const": "NestedRulesetWithExtends",
       "construct": "attempt(relativeSelectorListWithExtends, { contain: true })",
       "resolved": "42b956db9179c934",
@@ -1044,7 +1024,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5906,
+      "line": 5799,
       "const": "MixinStatementTail",
       "construct": "attempt(MixinDefinitionContinuation)",
       "resolved": "fbb30aed2a826260",
@@ -1511,7 +1491,6 @@
       "Quoted",
       "LiteralQuoted",
       "StyleImportConfig",
-      "StyleImport",
       "ModuleSpecifier",
       "ModuleImport",
       "ExpressionQuoted",
@@ -1686,9 +1665,6 @@
       "UrlTarget",
       "ImportOption",
       "ImportOptions",
-      "ImportTailParen",
-      "ImportTailText",
-      "ImportTail",
       "ImportStatement",
       "LeadingSeparatorValue",
       "ValueBlockDeclaration",

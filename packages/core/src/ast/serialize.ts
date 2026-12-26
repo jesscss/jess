@@ -166,7 +166,7 @@ import type {
 } from './nodes.js';
 
 // [atrule] block + statement at-rule node types
-import { isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
+import { atRuleStatement, isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
 
 // typed synchronous value evaluator seam + boundary-clean value domain.
 import {
@@ -221,8 +221,8 @@ import { channelFunction, channelMath, channelOf, formChannels, isComputedColorC
 import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
-import { sameModuleConfig } from './import-identity.js';
-import { CssImportOrder, cssImportTarget, type CssImportPlan } from './css-import-order.js';
+import { holdsNames, sameModuleConfig } from './import-identity.js';
+import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -237,7 +237,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -11152,6 +11152,9 @@ interface Emit extends Lane {
    */
   prepublishedModuleImports: Map<Frame, Set<Statement>> | null;
 
+  /** The frames that have the names of each sheet the walk imported ({@link holdsNames}). */
+  sheetHolders: Map<string, Set<Frame>> | null;
+
   /**
    * [module config] Per module IDENTITY (`loaded.key`) `set` configuration, so a
    * later plain `@compose`/`@use` of the same module inherits it and a conflicting
@@ -11305,6 +11308,7 @@ function scratchEmit(e: Lane): Emit {
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
+    sheetHolders: null,
     moduleConfigs: null,
     multipleImportDepth: 0,
     referenceImportDepth: 0,
@@ -13940,7 +13944,7 @@ function planImportedFacts(
       if (prepared === undefined) {
         e.plannedImportDocuments?.set(st, { request, loaded });
       }
-      if (loaded === undefined) {
+      if (loaded === undefined && importCssPlan !== null) {
         order.take(st, importCssPlan);
       }
       if (loaded === undefined || 'inline' in loaded || loaded.document === null) {
@@ -14158,7 +14162,7 @@ function planImportedFacts(
           ...wrapped === null ? [null, null, null] as const : [publishFrame, publishRank, rank && [...rank, at]] as const,
           boundary, hidden, placement, context);
         if (wrapped !== null && cssPlan !== null) {
-          order.takeWrapped(wrapped, cssPlan, e.plannedImportDocuments?.get(wrapped));
+          order.takeWrapped(st, wrapped, cssPlan, e.plannedImportDocuments?.get(wrapped));
         }
       }
     }
@@ -14331,6 +14335,7 @@ function createRenderSession(
     moduleActivations: null,
     composeActivations: null,
     prepublishedModuleImports: null,
+    sheetHolders: null,
     moduleConfigs: null,
     multipleImportDepth: 0,
     referenceImportDepth: 0,
@@ -15051,8 +15056,9 @@ function runBranches(
   }
   if (node.type === 'If') {
     const body = selectIfBody(node, frame, e);
-    return body ? emitBody(body) : undefined;
+    return body ? emitBody(withoutCompose(body, e.s)) : undefined;
   }
+  withoutCompose(node.rules, e.s);
 
   /*
    * The body's declarations are in this frame's index BEFORE the first
@@ -20195,7 +20201,8 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
  * hoisted one, and is written where it stands, as before. `query` is what a
- * {@link mediaImportStayingCss} import carries.
+ * {@link conditionedCssImport} import carries. An `@layer` block is written as the
+ * statement that names its layer ({@link importedLayer}).
  */
 function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
   const slots = e.hoistedCssImports?.get(node);
@@ -20212,6 +20219,8 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   const marked = e.positions?.length ?? 0;
   if (node.type === 'StyleImport') {
     emitCssImportAtRule(node, frame, e, query);
+  } else if (node.type === 'AtRuleBlock') {
+    emitAtRuleStatementRaw(atRuleStatement('@layer', node.prelude), frame, e, null);
   } else {
     emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node), e.s));
   }
@@ -20278,6 +20287,13 @@ function emitDiagnosticDirective(node: AtRuleStatement, frame: Frame, e: Emit): 
   );
 }
 
+/** Warns of a CSS `@import` written inside a rule or an at-rule block, where CSS ignores it (css-cascade-5 §2). */
+function warnNestedImport(node: CssImport, frame: Frame, e: Emit): void {
+  if (importScopeOf(frame).outputOf !== undefined) {
+    e.s.context?.warnAtNode('css/nested-import', 'eval', node, {});
+  }
+}
+
 function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void {
   /*
    * [diagnostic] An SCSS `@debug`/`@warn`/`@error` is not CSS output: report (or
@@ -20299,6 +20315,9 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
   rejectUnreadCall(node, frame, resolveVarRef, e);
   const target = e.s.context === undefined ? null : checkedImportTarget(node, cssImportTarget(node), e.s);
   const start = e.chunks.length;
+  if (target !== null) {
+    warnNestedImport(node, frame, e);
+  }
   emitAtRuleStatementRaw(node, frame, e, target);
   if (!e.hoistMode && staysNested(node.name)) {
     noteLeaf(e, start, DECLARATION);
@@ -20356,7 +20375,7 @@ function emitImportPrelude(
     if (index === 1 && between !== null) {
       putValueBoundaryTrivia(e, between, ' ');
     } else {
-      put(e, authoredSpace(separators?.[index - 1]));
+      put(e, e.compress === true ? ' ' : authoredSpace(separators?.[index - 1]));
     }
     putImportTail(prelude.parts[index]!, frame, e);
   }
@@ -20422,11 +20441,10 @@ function emitAtRuleStatementRaw(
      * "UTF-@{Eight}"`); a bare-`@var` / static prelude is a verbatim `Any`.
      *
      * Rendered through the query-prelude writer, not the plain value writer: a
-     * CSS-terminal `@import` keeps its target and media/layer tail TYPED, and a
      * media feature `(min-width: @w)` is a `Block` around an `Operation` whose
      * delimiters and `: ` are structure rather than bytes.
      */
-    if (importTarget?.type === 'Quoted' && transformedImport !== null && transformedImport !== importTarget.value) {
+    if (importTarget !== null) {
       put(e, ' ');
       emitImportPrelude(node.prelude, importTarget, transformedImport, frame, e);
     } else {
@@ -20857,6 +20875,39 @@ interface ImportSite {
 }
 
 /**
+ * An import that places no CSS, since its output context has the sheet
+ * ({@link importIsNoOp}), still gives `frame` the sheet's names, and those of the sheets
+ * it imports, when `frame` reads through none that has them: a second `.a { @import "t"; }`,
+ * a loop's next iteration, a mixin called again.
+ */
+function publishRepeatedSheet(
+  loaded: ImportDocumentTree,
+  frame: Frame,
+  site: SourceRank | null,
+  e: Emit,
+  importDocument: NonNullable<SerializeOptions['importDocument']>
+): MaybePromise<void> {
+  if (loaded.key === undefined || loaded.document === null || !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame)) {
+    return;
+  }
+  const { rules } = loaded.document;
+  return mapMaybe(publishImportedDocumentFacts(rules, frame, e, false, site), () =>
+    inDocument(e, loaded.withinDocument, () => serialForEach(rules, (rule, index) => {
+      if (rule.type === 'VariableDeclaration') {
+        activateVariableDeclaration(rule, frame, e, rules);
+      }
+      const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+      if (node === null || node.mode === 'compose') {
+        return;
+      }
+      const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
+      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested
+        ? undefined
+        : publishRepeatedSheet(nested, frame, importedFactRank(site, index), e, importDocument));
+    })));
+}
+
+/**
  * Emit a typed import. With a driver-supplied document capability, a loaded
  * canonical document executes at this exact source-order point in `frame`.
  * Core deliberately knows neither paths nor parser plugins; a declined request
@@ -20912,6 +20963,8 @@ function expandStyleImport(
          */
         const children = loaded.document?.rules ?? [];
         const isCompose = node.mode === 'compose';
+        const into = importingFrame(frame);
+        const published = e.prepublishedImportFacts?.has(node) === true || e.prepublishedModuleImports?.get(into)?.has(node) === true;
         let activation: ComposeActivation | undefined;
         let configured: MaybePromise<void> = undefined;
         if (isCompose) {
@@ -20961,17 +21014,18 @@ function expandStyleImport(
 
           /* A sheet composed as a module is not also folded in by `@import`. */
           const composed = emitOnceKey !== undefined ? e.loadedImports?.get(loaded.key) : undefined;
-          if ((composed !== undefined && composed !== null)
-            || importIsNoOp(e.importScopes ??= new Map(), e.importsExpanding ??= new Set(), importContextKey(importScopeOf(frame)), loaded.key, node, request.options, e.multipleImportDepth !== 0)) {
+          if (composed !== undefined && composed !== null) {
             return;
           }
+          if (importIsNoOp(e.importScopes ??= new Map(), e.importsExpanding ??= new Set(), importContextKey(importScopeOf(frame)), loaded.key, node, request.options, e.multipleImportDepth !== 0)) {
+            return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
+          }
+          holdsNames(e.sheetHolders ??= new Map(), loaded.key, into);
           if (emitOnceKey !== undefined && composed === undefined) {
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }
-        const into = importingFrame(frame);
-        const publishChildren = mapMaybe(configured, () => isCompose || e.prepublishedImportFacts?.has(node) === true
-          || e.prepublishedModuleImports?.get(into)?.has(node) === true
+        const publishChildren = mapMaybe(configured, () => isCompose || published
           ? undefined
           : publishImportedDocumentFacts(children, into, e, false, importSiteRank(into, node)));
 
@@ -21124,6 +21178,7 @@ function importSpecifier(node: StyleImport, frame: Frame, e: Emit): string {
  */
 function emitCssImportAtRule(node: StyleImport, frame: Frame, e: Emit, mediaQuery = ''): void {
   const start = e.chunks.length;
+  warnNestedImport(node, frame, e);
   if (e.depth > 0) {
     put(e, INDENT.repeat(e.depth));
   }
@@ -22017,12 +22072,19 @@ function expandAtRuleBlock(
    * The prelude resolves BEFORE any byte is written, so the rewind marks below
    * still bracket exactly this at-rule's output.
    */
-  return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(mediaImportStayingCss(node, frame, e), (cssImport) => {
+  return mapMaybe(atRulePreludeBytes(node, frame, e), prelude => mapMaybe(conditionedCssImport(node, frame, e), (cssImport) => {
     if (cssImport !== null) {
-      if (e.referenceImportDepth === 0 && !writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, prelude)) {
-        emitCssImportAtRule(cssImport, frame, e, prelude);
-      }
-      return;
+      return e.referenceImportDepth !== 0
+        ? undefined
+        : mapMaybe(importPostlude(node, prelude, inner => atRulePreludeBytes(inner, frame, e)), (postlude) => {
+            if (!writeHoistedCssImport(cssImport, at.composed === null && e.depth === 0, frame, e, postlude)) {
+              emitCssImportAtRule(cssImport, frame, e, postlude);
+            }
+          });
+    }
+    const layer = e.hoistedCssImports === null ? null : importedLayer(node);
+    if (layer !== null) {
+      writeHoistedCssImport(layer, at.composed === null && e.depth === 0, frame, e);
     }
     const bodyFrame = makeFrame(frame, node.rules, collectMixins(node.rules), collectDeclIndex(node.rules), null);
     bodyFrame.outputOf = node;
@@ -22064,19 +22126,19 @@ function inAtRuleScope(node: AtRuleBlock, e: Emit, write: () => MaybePromise<voi
 }
 
 /**
- * The import a `@media` block wraps, when that import stays a CSS terminal. The
- * Less grammar desugars `@import "x" q;` into `@media q { @import "x"; }` so a
- * LOADED document renders inside the query (ledger A10). An import nothing loads
- * — an unclaimed URL — is a real CSS `@import`, which carries its query
- * verbatim (A10): `@import "x" q;`, since CSS ignores an `@import` inside
- * `@media`. Null for any other block, or when the import loads. The answer is
- * the request `expandStyleImport` then consumes, so nothing is asked twice.
+ * The import a block stands for the postlude of, when that import stays a CSS terminal. The
+ * Less grammar desugars `@import "x" q;` into `@media q { @import "x"; }`, and `layer` and
+ * `supports()` likewise, so a LOADED document renders inside them (ledger A10). An import
+ * nothing loads — an unclaimed URL — is a real CSS `@import`, which carries its postlude
+ * (A10): `@import "x" q;`, since CSS ignores an `@import` inside `@media`. Null for any other
+ * block, or when the import loads. The answer is the request `expandStyleImport` then
+ * consumes, so nothing is asked twice.
  */
-function mediaImportStayingCss(node: AtRuleBlock, frame: Frame, e: Emit): MaybePromise<StyleImport | null> {
-  const child = node.rules.length === 1 ? node.rules[0]! : null;
+function conditionedCssImport(node: AtRuleBlock, frame: Frame, e: Emit): MaybePromise<StyleImport | null> {
+  const child = wrappedImport(node) ?? (node.name.toLowerCase() === '@media' && node.rules.length === 1 ? node.rules[0]! : null);
   const importDocument = e.importDocument;
   if (child?.type !== 'StyleImport' || child.mode !== 'import' || importDocument === undefined
-    || node.name.toLowerCase() !== '@media' || e.s.context?.options.processImports === false) {
+    || e.s.context?.options.processImports === false) {
     return null;
   }
   const planned = e.plannedImportDocuments?.get(child);

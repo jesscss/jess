@@ -337,6 +337,7 @@ describe('Less @compose stylesheet modules', () => {
       ['@media screen { @compose "./theme.less"; }', 'entry.less', 1, 17],
       ['.m() { @compose "./theme.less"; } .x { .m(); }', 'entry.less', 1, 8],
       ['& when (true) { @compose "./theme.less"; }', 'entry.less', 1, 17],
+      ['@use "#less";\n@less.if(true, { @compose "./theme.less"; });', 'entry.less', 2, 18],
       ['@d: { @compose "./theme.less"; }; @d();', 'entry.less', 1, 7],
       ['.wrap { @import "./composes.less"; }', 'composes.less', 1, 1],
       ['@media print { @import "./composes.less"; }', 'composes.less', 1, 1]

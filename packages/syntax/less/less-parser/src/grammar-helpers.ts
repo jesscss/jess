@@ -696,32 +696,6 @@ function hasField(fields: FieldMap | undefined, name: string): boolean {
 }
 
 /**
- * Whether a typed import media list holds a `supports()` or `layer()` term. CSS
- * places those conditions before the list (`[ layer ]? [ supports() ]?
- * <media-query-list>`), so one written after it is a misplaced condition, not a
- * query a compile-time import could wrap in `@media`. Reads the list's own terms
- * — clause, then term — never its bytes.
- */
-function queryListHasImportCondition(value: ValueNode): boolean {
-  const clauses = value.type === 'List' ? value.value : [value];
-  for (const clause of clauses) {
-    if (!('type' in clause)) {
-      continue;
-    }
-    const terms = clause.type === 'Sequence' ? clause.parts : [clause];
-    for (const term of terms) {
-      if (term.type === 'FunctionCall') {
-        const name = term.name.toLowerCase();
-        if (name === 'supports' || name === 'layer') {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-/**
  * The zero-width marker `adjacentComponentBoundary` leaves between two adjacent
  * component values: its `leaf` fact, which reaches a reducer with its span.
  */
@@ -2510,8 +2484,10 @@ export {
   callArgumentSource,
   combinatorTailReducer,
   selectorBranchFactFrom,
-  queryListHasImportCondition,
   customValueFrom,
+  factOf,
+  has,
+  lost,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
   foldMixinGuards,
@@ -2638,10 +2614,8 @@ export {
   staticText,
   staticTextWithTriviaGaps,
   triviaTextAtInsertIndex,
-  has,
   isMathOperand,
   lessTerminalText,
-  lost,
   lessValueSlot,
   variableNameText,
   variableValueSlot

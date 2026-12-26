@@ -26,12 +26,14 @@
   "packages/syntax/less/less-parser/src/grammar.ts": [
     "throw new LessUnsupportedVariableNameError(span.start, span.end, '-');",
     "throw new LessSourceImportSyntaxError(span.start, span.end);",
-    "throw new LessImportPostludeError(span.start, span.end);",
     "throw new LessUncalledMixinReferenceError(span.start, span.end, name);",
     "throw new LessInlineJavaScriptError(span.start, span.end);",
     "throw new LessUnparenthesizedMixinGuardError(span.start, span.end);",
     "throw new LessUnsupportedMixinNameError(span.start, span.end);",
     "throw new LessDynamicCharsetError(span.start, span.end);"
+  ],
+  "packages/syntax/less/less-parser/src/import-tail.ts": [
+    "throw new LessImportPostludeError(span.start, span.end);"
   ],
   "packages/syntax/less/less-parser/src/parse-state.ts": [
     "throw new LessBareVariableInterpolationError(start, end, name);",

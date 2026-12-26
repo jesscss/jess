@@ -39,8 +39,8 @@ const bootstrap = resolve(here, '../../../jess/node_modules/bootstrap-less-port/
  * most, not for the ones a static estimate ranks first. Against the estimate, marginal
  * instructions per parse fell 4% on `benchmark.less`, 3% on Bootstrap and 2% on the Less
  * test data, which is not in the corpus, and `lib/grammar/ast.js` lost 10 kB. A larger
- * `assemblyBudget` (0.56, 0.6) added bytes and no speed; this one is the smallest that
- * keeps the 75 precompiled functions the artifact check requires (0.57 gives 74).
+ * `assemblyBudget` (0.6) added bytes and no speed. Against parseman's default, this one
+ * costs 16 kB and saves 0.5% of the instructions per parse of `benchmark.less`.
  */
 const ASSEMBLY = {
   assemblyBudget: 0.585,

@@ -1,16 +1,16 @@
 {
   "format": 1,
   "harness": "e542b69ede393b0c90021c7c5710e3eab01a86f451fbd7124158f26e3721c0f0",
-  "entries": 897,
+  "entries": 898,
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "f6cbad92d6db86be29dbdaeaa07cf253b802337d7f6020f5746e4e91bfcf990c",
-      "threw": 103
+      "aggregate": "2cfc3d5cef339671903f2c1428fcb2ab49831097b9ac223e764152280496462a",
+      "threw": 102
     },
     {
       "name": "cst",
-      "aggregate": "230f6fa94842473cf127e0caa1129610f36c706c65c66071d07c5776e1414992",
+      "aggregate": "f3415b1ca605b6d1449299925a1c1cbb8fb41866065890bed9d3d7653bd12c35",
       "threw": 0
     }
   ],
@@ -1648,16 +1648,16 @@
       "cst": "16088a2fb4e87eeb"
     },
     "node_modules/@less/test-data/tests-unit/layer/layer.css": {
-      "ast": "59f15db3facfc5bd",
-      "cst": "f5a42bff3657e664"
+      "ast": "1574eedb2f70af9e",
+      "cst": "5c0c787bd6ba67e1"
     },
     "node_modules/@less/test-data/tests-unit/layer/layer.less": {
-      "ast": "9a357b249d4a84e0",
-      "cst": "0e44cbfe0c4a2d77"
+      "ast": "e96d6af2845b0ecb",
+      "cst": "eab7bb3592cda2c8"
     },
     "node_modules/@less/test-data/tests-unit/layer/legacy/layer.css": {
-      "ast": "651d6403e379ba64",
-      "cst": "61bcb59f37f3f0f9"
+      "ast": "4f4619af77f949cd",
+      "cst": "397018f6837f3a6d"
     },
     "node_modules/@less/test-data/tests-unit/lazy-eval/lazy-eval.css": {
       "ast": "695eddff7337a8a5",
@@ -3059,9 +3059,13 @@
       "ast": "daf6da1ed5cbc2e0",
       "cst": "eee6c098a7a7e19f"
     },
+    "packages/jess/test/less/fixtures/import-media-query/members.less": {
+      "ast": "bbee667ae25acd0b",
+      "cst": "37774f994b2f11b2"
+    },
     "packages/jess/test/less/fixtures/import-media-query/supports-main.less": {
-      "ast": "acccdd281513f865",
-      "cst": "313845cde2862aa7"
+      "ast": "781f41ca27f1cd8d",
+      "cst": "ab03b80a60332c6f"
     },
     "packages/jess/test/less/fixtures/merge-fallback-important.css": {
       "ast": "f1b48cf3ae96745f",
@@ -3120,8 +3124,8 @@
       "cst": "fc76212f540d9a36"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-import-namespace.css": {
-      "ast": "47fedaa1df3b659a",
-      "cst": "9996a3c27b41831d"
+      "ast": "354278ff5a6cee6b",
+      "cst": "68cf7af3fc4b0d06"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css": {
       "ast": "4ad2f1ef78f599ee",
@@ -3606,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner OK 2026-12-26 for these 10 entries (a var() fallback is stored as values, and lists of what the parser expected moved with it): \"Ohh ok you mean a more accurate AST. Of course, update it\""
+  "authority": "owner OK 2026-12-26 for 10 entries (a var() fallback is stored as values, and lists of what the parser expected moved with it): \"Ohh ok you mean a more accurate AST. Of course, update it\"; owner OK 2026-12-25 for 6 entries (import conditions are stored as blocks): \"Yes update this\""
 }

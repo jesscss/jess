@@ -61,46 +61,46 @@
     },
     "less": {
       "source": "packages/syntax/less/less-parser/src/grammar.ts",
-      "sourceBytes": 276933,
+      "sourceBytes": 271147,
       "artifacts": {
         "lib/grammar/ast.js": {
-          "bytes": 540092,
-          "ratio": 1.95,
+          "bytes": 540007,
+          "ratio": 1.99,
           "assemblyFunctions": 75
         },
         "lib/grammar/ast/positions.js": {
-          "bytes": 410546,
-          "ratio": 1.48,
+          "bytes": 410454,
+          "ratio": 1.51,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst.js": {
-          "bytes": 415845,
-          "ratio": 1.5,
+          "bytes": 415757,
+          "ratio": 1.53,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst/positions.js": {
-          "bytes": 410857,
-          "ratio": 1.48,
+          "bytes": 410766,
+          "ratio": 1.51,
           "assemblyFunctions": 0
         },
         "lib/grammar/interpreter/ast.js": {
-          "bytes": 220170,
-          "ratio": 0.8,
+          "bytes": 219784,
+          "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/ast/positions.js": {
-          "bytes": 220192,
-          "ratio": 0.8,
+          "bytes": 219806,
+          "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst.js": {
-          "bytes": 220176,
-          "ratio": 0.8,
+          "bytes": 219790,
+          "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst/positions.js": {
-          "bytes": 220198,
-          "ratio": 0.8,
+          "bytes": 219812,
+          "ratio": 0.81,
           "assemblyFunctions": null
         }
       }
@@ -153,46 +153,46 @@
     },
     "jess": {
       "source": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "sourceBytes": 224940,
+      "sourceBytes": 224800,
       "tablesOnly": "Built with assemblyBudget 0 (packages/syntax/jess/jess-parser/tsdown.config.ts): under selective assembly every budget measured parses at the same speed and each step up costs import time. https://github.com/jesscss/jess/issues/508",
       "artifacts": {
         "lib/grammar/ast.js": {
-          "bytes": 307498,
+          "bytes": 307277,
           "ratio": 1.37,
           "assemblyFunctions": 0
         },
         "lib/grammar/ast/positions.js": {
-          "bytes": 306868,
+          "bytes": 306643,
           "ratio": 1.36,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst.js": {
-          "bytes": 307797,
+          "bytes": 307573,
           "ratio": 1.37,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst/positions.js": {
-          "bytes": 307185,
+          "bytes": 306960,
           "ratio": 1.37,
           "assemblyFunctions": 0
         },
         "lib/grammar/interpreter/ast.js": {
-          "bytes": 124786,
+          "bytes": 124512,
           "ratio": 0.55,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/ast/positions.js": {
-          "bytes": 124805,
+          "bytes": 124531,
           "ratio": 0.55,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst.js": {
-          "bytes": 124792,
+          "bytes": 124518,
           "ratio": 0.55,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst/positions.js": {
-          "bytes": 124811,
+          "bytes": 124537,
           "ratio": 0.55,
           "assemblyFunctions": null
         }

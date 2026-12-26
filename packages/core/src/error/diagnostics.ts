@@ -958,7 +958,7 @@ export const ERR = {
       ...args
     });
   },
-  composeNotTopLevel(args: Common) {
+  composeNotTopLevel(args: Common & { meta: { keyword: string; importKeyword: string } }) {
     return makeJessError({
       code: 'compose/not-top-level',
       phase: 'import',

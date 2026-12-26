@@ -591,11 +591,6 @@ const KNOWN = new Map<string, Known>([
     outcome: 'cannot-express',
     reason: 'List: a list laid out across lines or around comments: the `.jess` `Value` rule keeps no separator layout (+1 more)'
   }],
-  ['all-less:tests-config/strict-imports/strict-imports.less', {
-    cause: 'cannot-express',
-    outcome: 'cannot-express',
-    reason: 'StyleImport: an import inside a block: `.jess` imports are `Stylesheet`-level statements'
-  }],
   ['all-less:tests-config/units/loose/loose.less', {
     cause: 'p35',
     outcome: 'p35',
@@ -724,7 +719,7 @@ const KNOWN = new Map<string, Known>([
   ['all-less:tests-unit/import/import-inline.less', {
     cause: 'cannot-express',
     outcome: 'cannot-express',
-    reason: 'StyleImport: an import inside a block: `.jess` imports are `Stylesheet`-level statements (+1 more)'
+    reason: 'StyleImport: import option `(inline)`: `@-import` takes no option clause (`@-reference` parses only as an inert at-rule) (+1 more)'
   }],
   ['all-less:tests-unit/import/import-interpolation.less', {
     cause: 'cannot-express',
@@ -764,7 +759,7 @@ const KNOWN = new Map<string, Known>([
   ['all-less:tests-unit/layer/layer.less', {
     cause: 'cannot-express',
     outcome: 'cannot-express',
-    reason: 'StyleImport: an import inside a block: `.jess` imports are `Stylesheet`-level statements (+2 more)'
+    reason: 'Interpolation: a scoped (Less `@{name}`) read spliced into a name: `.jess` `${name}` reads the live store only'
   }],
   ['all-less:tests-unit/lookup-interpolation/lookup-interpolation.less', {
     cause: 'cannot-express',

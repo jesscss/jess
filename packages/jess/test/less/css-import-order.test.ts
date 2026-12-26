@@ -42,9 +42,23 @@ describe.each([['nested', false], ['flattened', true]])('%s output', (_name, col
     ['an imported sheet', '@import "x.css"; @import "fonts"; @import "y.css";', `@import "x.css"; ${FONT}; ${FONT} tv; @import "y.css"; .w { k: 1; }`],
     ['an imported sheet found late', '@import "x.css"; @import "@{f}"; @import "late"; @import "y.css";', `@import "x.css"; ${FONT}; ${FONT} tv; @import "https://l.com/1"; @import "y.css"; .w { k: 1; }`],
     ['a sheet in a query keeps its own', '@import "fonts" print; @import "x.css";', `@import "x.css"; @media print { .w { k: 1; } ${FONT}; ${FONT} tv; }`],
+    ['a layer a file goes in, named before it', `@import "rule" layer(r); @import "x.css" layer(f); @import "rule" layer(a);`, '@layer r; @import "x.css" layer(f); @layer r { .r { k: 1; } } @layer a { .r { k: 1; } }'],
+    ['a layer named once, after a rule and in a query', `.z { a: b; } @import "rule" layer(r) screen; @import "media" layer(r); ${FONT};`, `@layer r; ${FONT}; .z { a: b; } @media screen { @layer r { .r { k: 1; } } } @layer r { @media print { .p { k: 1; } } @media tv { .r { k: 1; } } }`],
+    ['a layer with no CSS import after it', '@import "rule" layer(r);', '@layer r { .r { k: 1; } }'],
+    ['a layer of a reference import', '@import (reference) "rule" layer(r); @import "x.css";', '@import "x.css";'],
+    ['a web address alone in a block', '@media print { @import "https://f.com/a"; }', `${FONT} print;`],
     ['a sheet imported for reference has none', '@import (reference) "fonts"; @import "x.css";', '@import "x.css";']
   ])('writes CSS imports in order: %s', async (_what, source, expected) => {
     await expect(render(source)).resolves.toBe(expected);
+  });
+
+  it('warns about a CSS import browsers ignore, inside a block or a file imported into one', async () => {
+    const warned = async (source: string) => (await new Compiler({ output: { collapseNesting } })
+      .renderToResult({ source, language: 'less', extension: '.less', filePath: join(dir, 'main.less') })).warnings.map(warning => warning.code);
+    for (const source of ['.a { @import "x.css"; }', '@media print { .a { b: c; } @import "x.css"; }', '@import "late" layer(base);']) {
+      expect(await warned(source), source).toContain('css/nested-import');
+    }
+    expect(await warned(`${FONT} layer(f); .z { a: b; } @import "late"; @import "rule" layer(r); @import (reference) "fonts" print;`)).toEqual([]);
   });
 
   it.each([

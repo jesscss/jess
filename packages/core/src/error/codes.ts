@@ -77,6 +77,7 @@ export type JessErrorCode =
   | 'eval/unresolved-builtin'
   | 'eval/url-option-skipped'
   | 'eval/charset-not-utf8'
+  | 'css/nested-import'
   | 'eval/incomparable-operands'
   | 'eval/empty-operand'
   | 'eval/empty-list-value'
@@ -263,9 +264,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'parse/import-postlude-on-compile-time-import',
     {
-      summary: 'A compile-time @import cannot carry a layer or supports condition',
-      reason: 'A layer or supports condition on a compile-time @import is not supported.',
-      fix: 'Wrap the import in an explicit @media/@layer/@supports block.'
+      summary: 'An @import condition cannot apply to the stylesheet it loads',
+      reason: 'The conditions after the @import are out of order, or the language takes none on an import it loads.',
+      fix: 'Write layer, then supports(), then the media query, or wrap the import in explicit blocks.'
     }
   ],
   [
@@ -377,9 +378,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'compose/not-top-level',
     {
-      summary: '@compose is only allowed at the top level of a stylesheet',
-      reason: 'A @compose is written inside a ruleset, at-rule, mixin, guard or loop body; a module is composed by the stylesheet, at its top level.',
-      fix: 'Move the @compose to the top level of the stylesheet, or use @import to bring the sheet into this block.'
+      summary: '${keyword} is only allowed at the top level of a stylesheet',
+      reason: 'It is written inside a ruleset, at-rule, mixin, guard or loop body, or in a file imported into one; a module is composed by the stylesheet, at its top level.',
+      fix: 'Move it to the top level of the stylesheet, or use ${importKeyword} to bring the sheet into this block. If its file is imported into a block, import that file at the top level.'
     }
   ],
   [
@@ -647,6 +648,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: '${charset} in ${file} is dropped: the output is UTF-8',
       reason: 'A stylesheet declares one encoding, read from its first bytes, and Jess writes its output as UTF-8, so a @charset naming another encoding would make every non-ASCII character read wrongly.',
       fix: 'Save ${file} as UTF-8 and remove its @charset, or change it to @charset "UTF-8".'
+    }
+  ],
+  [
+    'css/nested-import',
+    {
+      summary: 'Browsers ignore an @import inside a block',
+      reason: 'CSS reads @import only at the top of a stylesheet. This one stays a CSS @import and is written inside a rule or at-rule, or in a file imported into one, so nothing loads.',
+      fix: 'Write the @import at the top level of the main stylesheet, with any layer(), supports() or media query after its URL.'
     }
   ],
   [
