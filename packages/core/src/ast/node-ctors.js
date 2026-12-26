@@ -594,6 +594,13 @@ export function ReferenceCallNode(args) {
 }
 ReferenceCallNode.prototype = Object.prototype;
 
+export function ImportantReferenceCallNode(args, important) {
+  this.type = 'Call';
+  this.args = args;
+  this.important = important;
+}
+ImportantReferenceCallNode.prototype = Object.prototype;
+
 /* The `null` literal, an `@expose` name, a namespaced-call path segment, and a block-less at-rule. */
 export function NullNode(raw) {
   this.type = 'Null';
@@ -849,7 +856,7 @@ const allShapes = () => shapes ??= shapesOf([
   IndexedLookupStepNode, ImportantNode, OperationNode, FunctionCallNode, EscapedBlockNode, BlockNode, BranchNode,
   ExpressionNode, ConditionNode, IfValueNode, VariableDeclarationNode, VariableExposeNode, MixinDefinitionNode,
   MixinCallNode, ApplyNode, StyleImportNode, ModuleImportNode, StylesheetNode, AtRuleBlockNode, UnknownAtRuleBlockNode,
-  PluginNode, RulesetNode, RulesetExtendNode, RulesetGuardNode, RulesetExtendGuardNode, ReferenceCallNode, NullNode, AtRuleStatementNode,
+  PluginNode, RulesetNode, RulesetExtendNode, RulesetGuardNode, RulesetExtendGuardNode, ReferenceCallNode, ImportantReferenceCallNode, NullNode, AtRuleStatementNode,
   DimensionValueNode, CompoundDimensionValueNode, ColorValueNode, HslColorValueNode, QuotedValueNode, KeywordValueNode, FunctionCallValueNode, ArithmeticValueNode,
   AnyValueNode, UrlValueNode, BoolValueNode, NullValueNode, ListValueNode, CollectionValueNode, BlockValueNode
 ]);

@@ -18086,6 +18086,11 @@ function expandReferenceCall(
   if (step?.type !== 'Call') {
     return;
   }
+  if (step.important) {
+    const placement = splicePlacement(at, inline, undefined);
+    placement.important = true;
+    at = placement;
+  }
 
   /* `@less.e('…');`: an imported function's call is the statement its ambient call is (ledger P37). */
   const imported = moduleReferenceCall(call, frame, e);

@@ -1518,10 +1518,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ['@-compose', '@compose'],
     { caseInsensitive: true, boundary: IDENT_BOUNDARY }
   );
-  /** The typed `with`/`set` configuration block attached to one compose edge. */
+  /**
+   * The typed `with`/`set` configuration block attached to one compose edge. A map
+   * (`@sizes: { … }`) is a value here as it is anywhere. The keyword decides: a block
+   * that does not read is an error, never a ruleset whose selector is `with`.
+   */
   const ComposeStatementConfig = node<StyleImportConfig>(
     'StyleImportConfig',
-    sequence(choice(lessWord('with'), lessWord('set')), openBrace, many(g.VarDeclaration), closeBrace),
+    dispatch(
+      choice(lessWord('with'), lessWord('set')),
+      otherwise(sequence(routedToken, openBrace, many(choice(g.ValueBlockDeclaration, g.VarDeclaration, semicolon)), closeBrace))
+    ),
     (children) => {
       const kind = requireToken(children[0]).value === 'set' ? 'set' : 'with';
       return { kind, bindings: children.filter(isVarDeclaration) };
@@ -4821,9 +4828,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * `;`, `}` or the end of input leaves a call. An at-keyword leaves a call too:
    * a new statement starts there, so `@d()` then `@media (a) { … }` is two
    * statements. A `{` makes the head an at-rule's prelude. Anything else continues
-   * that prelude, which ends at `;`, `{`, `}` or the end of input. A `!` ends the
-   * head too, so `@d() !important;` stays the error it was. A name with a statement of
-   * its own goes to `ReferenceCall` ahead of this rule, so `(…)` after it stays a call.
+   * that prelude, which ends at `;`, `{`, `}` or the end of input. `!important`
+   * marks the call, as it does a mixin call; any other `!` is an error. A name with a
+   * statement of its own goes to `ReferenceCall` ahead of this rule, so `(…)` after it
+   * stays a call.
    *
    * Arguments a call cannot read, as in `@foo (a > b) { … }`, fail the head and
    * reach `AtRuleBlock` as they always did. The node keeps the `VarCall` label a
@@ -4835,6 +4843,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       referenceCallHead,
       optional(choice(
         semicolon,
+        sequence(g.Important, optionalSemicolon),
         sequence(
           not(regex(/@(?!\{)|[}!]|$/)),
           withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
@@ -4845,7 +4854,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     (children, _fields, span, rawChildren, _triviaLog, state) => {
       const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
       return atRuleAfterReferenceCall(children, rawChildren, span, state)
-        ?? statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span));
+        ?? statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact), children.includes(true)), span));
     }
   );
   /**

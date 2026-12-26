@@ -642,6 +642,9 @@ class JessPrinter {
     if (base.scope !== 'live') {
       return gap('Reference', 'call on a scoped (Less `@name`) binding: `.jess` `$name()` reads the live store only');
     }
+    if (step.important) {
+      return gap('Reference', '`!important` on a call: the `.jess` call has no importance marker');
+    }
     if (step.args.length > 0) {
       return gap('Reference', 'arguments on a variable call: `ReferenceCall` takes none');
     }

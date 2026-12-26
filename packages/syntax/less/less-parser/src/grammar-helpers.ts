@@ -406,7 +406,8 @@ function referenceCallTailFact(children: readonly unknown[]): ReferenceTailFact 
   return { step: referenceCall(args), src: `(${args.map(callArgumentSource).join(', ')})` };
 }
 
-function referenceWithTails(base: ValueNode | MixinCall, baseRaw: string, tails: readonly unknown[]): Reference {
+/** The chain a base and its tails read as; `important` marks its last call. */
+function referenceWithTails(base: ValueNode | MixinCall, baseRaw: string, tails: readonly unknown[], important = false): Reference {
   const steps: ReferenceStep[] = [];
   let raw = baseRaw;
   for (const child of tails) {
@@ -415,7 +416,7 @@ function referenceWithTails(base: ValueNode | MixinCall, baseRaw: string, tails:
     }
     const tail = requireReferenceTailFact(child);
     raw += tail.src;
-    steps.push(tail.step);
+    steps.push(important && child === tails.at(-1) && tail.step.type === 'Call' ? referenceCall(tail.step.args, true) : tail.step);
   }
   return reference(base, steps, raw);
 }

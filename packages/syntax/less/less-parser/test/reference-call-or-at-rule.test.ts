@@ -347,7 +347,13 @@ describe('Less `@name (…)` is a call before `;`, `}` or the end of input', () 
 });
 
 describe('a `!` after the head', () => {
-  it.each(['.a { @d() !important; }', '.a { @d() ! important; }', '@d() !important;'])('stays a parse error: %s', (source) => {
+  it.each(['@d() !important;', '@d() ! important', '@t.lift(1px)[@r]() !important;'])('marks the last call: %s', (source) => {
+    const call = first(source);
+    expect(call).toMatchObject({ type: 'Reference' });
+    expect('steps' in call && call.steps.map(step => 'important' in step)).toEqual(source.startsWith('@t') ? [false, false, false, true] : [true]);
+  });
+
+  it.each(['.a { @d() !default; }', '@d() !;'])('is an error before anything but `important`: %s', (source) => {
     expect(() => parse(source)).toThrow();
   });
 

@@ -80,7 +80,7 @@ export function atRuleAfterReferenceCall(
     at++;
   }
   const next = children[at];
-  if (next === undefined || isLessTerminalText(next, ';') || (next === null && children[at + 1] === undefined)) {
+  if (next === undefined || next === true || isLessTerminalText(next, ';') || (next === null && children[at + 1] === undefined)) {
     return null;
   }
   const raw = rawChildren[at];
