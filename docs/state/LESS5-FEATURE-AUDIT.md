@@ -117,7 +117,7 @@ Wrong CSS with no error comes first.
 The owner approved these for the beta
 ([notes](../architecture/core/DESIGN-DECISIONS-NOTES.md#less-5-beta-scope-a10-a12-n13)).
 
-- [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
+- [x] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
 - [x] `@import "x.less" layer(x)` and `supports(…)`
 - [x] **R** Colours and sizes from a JSON file work in functions and maths
 - [x] Variables and mixins of `@import "lib" screen` are visible outside the media query

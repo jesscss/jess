@@ -15,6 +15,8 @@ import {
 } from '@jesscss/plugin-less-compat';
 import { renderInEngine, warmEngine } from './engine-runtime.js';
 
+export { answerFromHost } from './engine-runtime.js';
+
 const moduleCache = new Map();
 const lessPluginRuntimeCache = new Map();
 

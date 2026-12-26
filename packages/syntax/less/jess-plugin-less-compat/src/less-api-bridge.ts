@@ -112,13 +112,19 @@ function isLoadedPluginModule(value: unknown): value is LoadedPluginModule {
     && Object.values(value.functions).every(fn => typeof fn === 'function');
 }
 
-type InstallingPlugin = { readonly label: string; readonly manager: { readonly less: NativeLessApi } };
+type InstallingPlugin = { readonly label: string; readonly plugin?: NativeLessPlugin; readonly manager: { readonly less: NativeLessApi } };
 type NativeCall = InstallingPlugin & { readonly name: string; readonly fn: NativeLessFunction };
 
 export class LessApiBridge {
   readonly less: NativeLessApi;
   readonly registry: NativeLessFunctionRegistry;
   readonly globalFns: readonly Fn[];
+
+  /** The configured plugins that added a function: what they do needs the realm functions run in. */
+  readonly functionPlugins = new Set<NativeLessPlugin>();
+
+  /** The configured plugins that added a file manager. */
+  readonly fileManagerPlugins = new Set<NativeLessPlugin>();
 
   /** The file managers the plugins added, the last added last. */
   readonly fileManagers: NativeLessFileManager[] = [];
@@ -176,6 +182,7 @@ export class LessApiBridge {
         fileManagers,
         addFileManager: (fileManager) => {
           fileManagers.push(fileManager);
+          this.fileManagerPlugins.add(plugin);
         },
         getFileManagers: () => fileManagers,
         addPlugins: (more) => {
@@ -201,7 +208,7 @@ export class LessApiBridge {
       };
       previous = manager;
       Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'postProcessors', 'Loader']));
-      this.#installing = { label, manager };
+      this.#installing = { label, plugin, manager };
       try {
         manager.addPlugin(plugin);
       } catch (error) {
@@ -215,6 +222,9 @@ export class LessApiBridge {
   addFunction(name: string, fn: NativeLessFunction): Fn {
     const lowerName = name.toLowerCase();
     this.#registered.set(lowerName, fn);
+    if (this.#installing?.plugin) {
+      this.functionPlugins.add(this.#installing.plugin);
+    }
     const call: NativeCall = { name, fn, ...(this.#installing ?? { label: name, manager: { less: this.less } }) };
     const adapted = defineFunction(lowerName, {
       variadic: true,

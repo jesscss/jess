@@ -682,8 +682,8 @@ export class LessPlugin implements PluginInterface {
   }
 
   /** Claims a name that looks like a URL (`npm://pkg/a.less`) for the file manager that supports it. */
-  canResolveImport(specifier: string, currentDir: string, searchPaths: string[]): boolean {
-    return this.#fileManagerFor(specifier, currentDir, searchPaths) !== undefined;
+  async canResolveImport(specifier: string, currentDir: string, searchPaths: string[]): Promise<boolean> {
+    return await this.#fileManagerFor(specifier, currentDir, searchPaths) !== undefined;
   }
 
   /** Installs `plugins` before the entry is parsed, so what a host set up in `install` is there when the parse fails. */
@@ -767,11 +767,21 @@ export class LessPlugin implements PluginInterface {
     return providedModules.import(absoluteFilePath);
   }
 
-  /** The file manager that loads `name`, as written: the last added one that supports it. */
-  #fileManagerFor(name: string, currentDir: string, paths: string[]): NativeLessFileManager | undefined {
-    return WEB_ADDRESS.test(name) || providedModules.packageOf(name) !== undefined
-      ? undefined
-      : this.#installed?.fileManagers.findLast(manager => manager.supports(name, `${currentDir}/`, { paths, ext: '.less' }, {}));
+  /**
+   * The file manager that loads `name`, as written: the last added one that
+   * supports it. In the script sandbox that is asked of the process the managers
+   * are in, so the answer can be a promise.
+   */
+  async #fileManagerFor(name: string, currentDir: string, paths: string[]): Promise<NativeLessFileManager | undefined> {
+    if (WEB_ADDRESS.test(name) || providedModules.packageOf(name) !== undefined) {
+      return undefined;
+    }
+    for (const manager of this.#installed?.fileManagers.toReversed() ?? []) {
+      if (await manager.supports(name, `${currentDir}/`, { paths, ext: '.less' }, {})) {
+        return manager;
+      }
+    }
+    return undefined;
   }
 
   resolve(filePath: string | string[], currentDir: string, searchPaths: string[]): string[] | Promise<string[]> {
@@ -782,17 +792,20 @@ export class LessPlugin implements PluginInterface {
      * too, already made absolute: only a name that looks like a URL is still as written.
      */
     const name = candidates.at(-1) ?? '';
-    const manager = filePath === this.#expanded || EXTERNAL_IMPORT_SPECIFIER.test(name)
-      ? this.#fileManagerFor(name, currentDir, searchPaths)
-      : undefined;
-    return manager === undefined
-      ? this.#resolveOnDisk(candidates, currentDir, searchPaths)
-      : this.#load(manager, name, currentDir, searchPaths).then(file =>
-          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file]);
+    const asks = this.#installed !== undefined && this.#installed.fileManagers.length > 0
+      && (filePath === this.#expanded || EXTERNAL_IMPORT_SPECIFIER.test(name));
+    return asks
+      ? this.#load(name, currentDir, searchPaths).then(file =>
+          file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file])
+      : this.#resolveOnDisk(candidates, currentDir, searchPaths);
   }
 
-  /** Loads `name` with `manager` and returns its file, made absolute; `undefined` when it is not found. */
-  async #load(manager: NativeLessFileManager, name: string, currentDir: string, paths: string[]): Promise<string | undefined> {
+  /** Loads `name` with the file manager that supports it and returns its file, made absolute; `undefined` when none does or it is not found. */
+  async #load(name: string, currentDir: string, paths: string[]): Promise<string | undefined> {
+    const manager = await this.#fileManagerFor(name, currentDir, paths);
+    if (manager === undefined) {
+      return undefined;
+    }
     try {
       const loaded: unknown = await manager.loadFile(name, `${currentDir}/`, { paths, ext: '.less' }, {});
       if (!isObjectRecord(loaded) || typeof loaded.filename !== 'string' || loaded.contents == null) {
