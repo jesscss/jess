@@ -211,17 +211,30 @@ there would never be asked: it is refused with an error that names the other.
 ### `@plugin` in the stylesheet
 
 A compile that reaches an `@plugin` script runs again, whole, in the Deno sandbox,
-with its options sent as data. A plugin that holds on to anything of its process
-cannot be sent:
+with its options sent as data. Functions need the sandbox; file managers need the
+process they were made in (Vite's holds its resolver, `less-loader`'s its webpack
+context). So each stays with what it needs:
 
-| `plugins` has | A stylesheet with `@plugin` |
+| A plugin in `plugins` | In a stylesheet with `@plugin` |
 |---|---|
-| nothing, or `less-plugin-glob` | works |
-| `less-plugin-npm-import`, or the plugin of Vite or `less-loader` | refused |
+| adds no function | stays in the host process; its file managers answer from there |
+| adds a function | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
 
-The error is the same for each, and says what to do: take `@plugin` out of the
-stylesheet and pass the plugin it names in `plugins` too. In brackets it names what
-could not be sent. The stylesheet needs no `@import` for it, so in Vite's built-in Less
-and in `less-loader` no stylesheet can use `@plugin`. Making that work, by the sandbox
-asking the host for each import or by calling only the functions of `@plugin` in the
-sandbox, is not decided and not built.
+For each import the sandbox asks the host over the pipe it already has
+(`host-file-managers.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
+managers. The answer is the file's name and text, or an error.
+
+**What the host hands over.** Owner, 2026-12-26: *"file loaders should be able to load
+from the sandboxed arena that we've defined"*, and *"you just have to prove that we
+cannot load a protected, say, system file contents"*. A file manager runs in Node and
+can open anything, and a script in the sandbox can send the question itself, with any
+name. So the host checks the file it got, not the name it was asked for: the text goes
+over only when the file is inside the `--allow-read` list of that same process, as
+written or by its real path. Anything else is an error that names the folders. A link
+inside those folders that leads out of them stays readable, as Deno leaves it
+(DENO-SANDBOX-COMPILE.md §8.3). `file-managers.test.ts` holds the proof, for a file
+outside the project and for `/etc/passwd`, by absolute and relative names, in every
+form of `@import`, and for a script that asks for itself.
+
+A file manager that gives a wrong name for its text can still pass text over, as it can
+in any compile: it is code the project chose to run in Node.

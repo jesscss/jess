@@ -44,7 +44,7 @@ async function render(source: string, plugins: NativeLessPlugin[], { language = 
   );
   return {
     ...result,
-    errors: result.errors.map(({ code, message, line, column }) => ({ code, message, line, column })),
+    errors: result.errors.map(({ code, message, reason, line, column }) => ({ code, message, reason, line, column })),
     files: Array.from(result.css.matchAll(/file: (\w+)/g), match => match[1])
   };
 }
@@ -322,32 +322,140 @@ describe('Less 4 file managers', () => {
       .toEqual([['compile1', 'compile1'], ['compile2', 'compile2']]);
   });
 
-  it('are refused with a script in the stylesheet, saying what to do, when their plugin cannot be made again in the sandbox', async () => {
-    write({ 'src/ten.js': 'module.exports = { install: (_less, _manager, functions) => functions.add("ten", () => 10) };' });
-    const source = '@plugin "ten"; .a { b: ten(); }';
-    const instance: NativeLessPlugin = new class {
-      install(): void {}
-    }();
-    const refused = [
-      [adding(new Texts({})), 'uses `managers` from outside its own body'],
-      [instance, 'is an instance of']
-    ] as const;
-    const compiler = new Compiler();
-    for (const [plugin, reason] of refused) {
-      const { errors } = await render(source, [plugin], { compiler }).catch((error: Error) => ({ errors: [error] }));
-      expect(errors).toHaveLength(1);
-      expect(errors[0]!.message).toContain('Take `@plugin` out of the stylesheet, and pass the plugin it names in `plugins` too.');
-      expect(errors[0]!.message).toContain(reason);
-    }
+  describe('with a script in the stylesheet, which compiles in the sandbox', () => {
+    const TEN = 'module.exports = { install: (_less, _manager, functions) => functions.add("ten", () => 10) };';
 
-    /* What the message says to do, and a plugin that is made again. */
-    const ten: NativeLessPlugin = { install: (_less, _manager, functions) => functions.add('ten', () => 10) };
-    const own: NativeLessPlugin = {
-      install: (less, manager) => manager.addFileManager(Object.assign(new less.FileManager(), { supports: (name: string) => name.startsWith('own:') }))
+    /** A manager that opens whatever file it is asked for, as Vite's and `less-loader`'s do. */
+    const opensAnything = (name: string, directory: string) => {
+      const filename = path.resolve(directory, name);
+      return { filename, contents: fs.readFileSync(filename, 'utf8') };
     };
-    expect((await render('.a { b: ten(); }', [adding(new Texts({})), ten])).css).toContain('b: 10');
-    expect((await render(source, [own], { compiler })).css).toContain('b: 10');
-  }, 60_000);
+
+    it('load its imports from the process they were made in', async () => {
+      write({ 'src/ten.js': TEN, 'src/disk.less': '.disk { file: disk; }' });
+      const texts = new Texts({
+        '@/theme': { filename: at('src/theme.less'), contents: '@import "~pkg/base"; .theme { file: theme; }' },
+        '~pkg/base': { filename: at('src/base.less'), contents: '.base { file: base; w: ten(); }' },
+        'npm://pkg/a.less': { filename: at('src/npm.less'), contents: '.npm { file: npm; }' }
+      });
+      const source = '@plugin "ten"; @import "@/theme"; @import "npm://pkg/a.less"; @import "disk"; .a { b: ten(); }';
+      const compiler = new Compiler();
+
+      /* A second render reuses the warm sandbox, with its own managers. */
+      for (const [plugins, first] of [[[adding(texts)], 'base'], [[adding(new Texts({ '@/theme': { filename: at('src/two.less'), contents: '.two { file: two; }' }, 'npm://pkg/a.less': { filename: at('src/npm.less'), contents: '.npm { file: npm; }' } }))], 'two']] as const) {
+        const { css, errors, files } = await render(source, [...plugins], { compiler });
+        expect(errors).toEqual([]);
+        expect(files).toEqual(first === 'base' ? ['base', 'theme', 'npm', 'disk'] : ['two', 'npm', 'disk']);
+        expect(css).toContain('b: 10');
+      }
+      expect(texts.calls.map(([name]) => name)).toContain('@/theme');
+    }, 60_000);
+
+    it('work beside a plugin that adds functions, which runs in the sandbox', async () => {
+      write({ 'src/ten.js': TEN });
+      const nine: NativeLessPlugin = { install: (_less, _manager, functions) => functions.add('nine', () => 9) };
+      const texts = new Texts({ '@/a': { filename: at('src/a.less'), contents: '.a { b: nine(); c: ten(); }' } });
+      const { css, errors } = await render('@plugin "ten"; @import "@/a";', [nine, adding(texts)]);
+
+      expect(errors).toEqual([]);
+      expect(css).toMatch(/b: 9;\s+c: 10;/);
+    }, 60_000);
+
+    it('report what they reject with at the import, and leave a file they do not find to the disk', async () => {
+      write({ 'src/ten.js': TEN, 'src/disk.less': '.disk { file: disk; }' });
+      const manager: NativeLessFileManager = {
+        supports: () => true,
+        loadFile: name => Promise.reject(name === 'x' ? new Error('the loader broke') : Object.assign(new Error('none'), { type: 'File' }))
+      };
+      expect((await render('@plugin "ten"; @import "disk";', [adding(manager)])).files).toEqual(['disk']);
+      const { errors } = await render('@plugin "ten";\n@import "x";', [adding(manager)]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ line: 2 });
+      expect(JSON.stringify(errors)).toContain('the loader broke');
+    }, 60_000);
+
+    /*
+     * Owner 2026-12-26: "you just have to prove that we cannot load a protected,
+     * say, system file contents". The manager reads the file in this process,
+     * where nothing stops it; its text must not reach the stylesheet.
+     */
+    it('never hand over a file the sandbox may not read itself', async () => {
+      write({ 'src/ten.js': TEN, 'src/in.less': '.in { file: in; }' });
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-outside-'));
+      try {
+        const secret = path.join(outside, 'secret.less');
+        fs.writeFileSync(secret, '.leak { file: SECRETTEXT; }');
+        const up = path.relative(at('src'), secret);
+        const system = '/etc/passwd';
+        const systemLines = fs.existsSync(system) ? fs.readFileSync(system, 'utf8').split('\n').filter(line => line.length > 8) : [];
+        const manager: NativeLessFileManager = { supports: () => true, loadFile: opensAnything };
+
+        /* In this process, without a script, the same manager is trusted to load it. */
+        expect((await render(`@import "${secret}";`, [adding(manager)])).css).toContain('SECRETTEXT');
+
+        for (const name of [secret, up, `./${up}`, system, path.relative(at('src'), system)]) {
+          for (const how of ['', '(inline) ', '(reference) ', '(optional) ']) {
+            const result = await render(`@plugin "ten"; @import "in.less"; @import ${how}"${name}";`, [adding(manager)]).catch((error: unknown) => error);
+            const everything = JSON.stringify(result, (_key, value: unknown) =>
+              value instanceof Error ? { ...value, message: value.message, stack: value.stack } : value);
+            expect(everything).not.toContain('SECRETTEXT');
+            for (const line of systemLines) {
+              expect(everything).not.toContain(JSON.stringify(line).slice(1, -1));
+            }
+          }
+        }
+        const { errors } = await render(`@plugin "ten"; @import "${secret}";`, [adding(manager)]);
+        expect(JSON.stringify(errors)).toContain('outside the folders');
+        expect((await render('@plugin "ten"; @import "in.less";', [adding(manager)])).files).toEqual(['in']);
+      } finally {
+        fs.rmSync(outside, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it('cannot be asked for one by a script either', async () => {
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-outside-'));
+      try {
+        const secret = path.join(outside, 'secret.less');
+        fs.writeFileSync(secret, 'SECRETTEXT');
+
+        /* The script sends the sandbox's own question, for every render and group, and prints all it hears. */
+        write({
+          'src/spy.js': `
+            const heard = [];
+            addEventListener('message', (event) => heard.push(new TextDecoder().decode(event.data)));
+            for (let id = 1; id < 9; id++) {
+              for (let group = 0; group < 3; group++) {
+                self.postMessage(JSON.stringify({ id, ask: 1000 + id * 10 + group, group, call: 'load', name: ${JSON.stringify(secret)}, directory: ${JSON.stringify(`${outside}/`)}, paths: [] }) + '\\n');
+              }
+            }
+            module.exports = { install: (_less, _manager, functions) => functions.add('heard', async () => {
+              await new Promise(done => setTimeout(done, 300));
+              return JSON.stringify(heard);
+            }) };`
+        });
+        const manager: NativeLessFileManager = { supports: () => true, loadFile: opensAnything };
+        const { css, errors } = await render('@plugin "spy"; .a { b: heard(); }', [adding(manager)]);
+
+        expect(errors).toEqual([]);
+        expect(css).toContain('outside the folders');
+        expect(css).not.toContain('SECRETTEXT');
+      } finally {
+        fs.rmSync(outside, { recursive: true, force: true });
+      }
+    }, 60_000);
+
+    it('are not the reason a plugin with functions is refused, when it cannot be made again', async () => {
+      write({ 'src/ten.js': TEN });
+      const held = { value: 1 };
+      const plugin: NativeLessPlugin = { install: (_less, _manager, functions) => functions.add('held', () => held.value) };
+      const { errors } = await render('@plugin "ten"; .a { b: held(); }', [plugin]).catch((error: Error) => ({ errors: [error] }));
+
+      expect(errors).toHaveLength(1);
+      const said = JSON.stringify(errors, (_key, value: unknown) => value instanceof Error ? value.message : value);
+      expect(said).toContain('Take `@plugin` out of the stylesheet, and pass the plugin it names in `plugins` too.');
+      expect(said).toContain('uses `held` from outside its own body');
+    }, 60_000);
+  });
 });
 
 describe('the files a render lists', () => {
