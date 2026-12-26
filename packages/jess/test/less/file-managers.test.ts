@@ -427,6 +427,7 @@ describe('Less 4 file managers', () => {
         }
         fs.mkdirSync(inProject('node_modules/@me'), { recursive: true });
         fs.symlinkSync('../../packages/lib', inProject('node_modules/@me/lib'));
+        fs.symlinkSync('packages/lib', inProject('styles'));
         process.chdir(projectFolder);
 
         const isImport = (name: string) => name !== 'ten';
@@ -445,6 +446,8 @@ describe('Less 4 file managers', () => {
         const attempts: Array<[string, NativeLessFileManager]> = [
           [throughLink, reading(joined)],
           [throughLink, reading(joined, file => path.normalize(file))],
+          [`@/${throughLink}`, reading(name => name.replace('@', projectFolder), file => path.normalize(file))],
+          ['styles/../../secret.less', reading(joined, file => path.normalize(file))],
           [`${projectFolder}/node_modules/@me/lib/../../../secret.less`, reading(joined)],
           ['src/deep/up.less', reading(name => name)],
           [secretUrl, { supports: name => name.startsWith('file:'), loadFile: async name => ({ filename: name, contents: fs.readFileSync(fileURLToPath(name), 'utf8') }) }]
@@ -462,8 +465,12 @@ describe('Less 4 file managers', () => {
           }
         }
 
-        /* A linked package is still a place to load from. */
+        /* A linked folder is still a place to load from, and to leave with `..` for another inside. */
         expect((await renderAt('@plugin "ten"; @import "node_modules/@me/lib/x.less";', reading(joined))).css).toContain('file: x');
+        fs.writeFileSync(inProject('packages/lib/up.less'), '@import "../beside";');
+        fs.writeFileSync(inProject('packages/beside.less'), '.b { file: beside; }');
+        const adds: NativeLessFileManager = { supports: isImport, loadFile: async (name, directory) => await reading((file, folder) => `${joined(file, folder).replace(/\.less$/, '')}.less`).loadFile(name, directory, {}, {}) };
+        expect((await renderAt('@plugin "ten"; @import "styles/up.less";', adds)).css).toContain('file: beside');
       } finally {
         process.chdir(home);
         fs.rmSync(outside, { recursive: true, force: true });
@@ -493,6 +500,14 @@ describe('Less 4 file managers', () => {
 
       const failing: NativeLessFileManager = { supports: () => true, loadFile: async () => await Promise.reject({ message: Object.create(null) }) };
       expect((await render('@plugin "ten"; @import "disk";', [adding(failing)])).errors).toHaveLength(1);
+    });
+
+    it('may come with a plugin that adds nothing and works only here, as less-loader\'s does', async () => {
+      write({ 'src/ten.js': TEN });
+      const context = { resolve: () => 'here' };
+      const helper: NativeLessPlugin = { install: (_less, manager) => Object.assign(manager, { webpackLoaderContext: context.resolve() }) };
+      const manager = new Texts({ part: { filename: 'part.less', contents: '.p { file: part; }' } });
+      expect((await render('@plugin "ten"; @import "part"; .a { b: ten(); }', [helper, adding(manager)])).files).toEqual(['part']);
     });
 
     it('leave every plugin without one to the sandbox, as before', async () => {

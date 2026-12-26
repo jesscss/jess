@@ -4,6 +4,7 @@
  * stays there: the sandbox asks for each import, and gets the text of a file only
  * when it may read that file itself.
  */
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LessApiBridge, type LessLoadedFile, type NativeLessFileManager, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
@@ -37,15 +38,54 @@ const errorFields = (error: unknown): Record<string, unknown> => {
 };
 
 /**
- * Whether `file` goes through a link and back out with `..`. The system follows the
- * link first and `path.resolve` does not, so it names two files, and either could be opened.
+ * The file the system opens for `file` read from `folder`. It follows a link before
+ * the `..` after it, which joining paths does not. A last part that is a link stays one.
  */
-const detours = (file: string): boolean => {
-  const folder = file.includes('..') ? realpath(path.dirname(file)) : undefined;
-  return folder !== undefined && folder !== realpath(path.dirname(path.resolve(file)));
+const systemFile = (folder: string, file: string): string => {
+  let at = path.isAbsolute(file) ? path.parse(file).root : folder;
+  for (const part of file.split(path.sep)) {
+    if (part === '..') {
+      at = path.dirname(realpath(at) ?? at);
+    } else if (part !== '' && part !== '.') {
+      at = path.join(at, part);
+    }
+  }
+  return at;
 };
 
-const readingFrom = (folder: string, name: string): string => path.isAbsolute(name) ? name : `${folder}/${name}`;
+/** The file outside the sandbox's folders that `..` after a link makes of `file`, if it does. */
+const detourOutside = (folder: string, file: string, readSet: readonly string[]): string | undefined => {
+  if (!folder.includes('..') && !file.includes('..')) {
+    return undefined;
+  }
+  const opened = systemFile(systemFile('', folder), file);
+  const isDetour = realpath(path.dirname(opened)) !== realpath(path.dirname(path.resolve(folder, file)));
+  return isDetour && !mayRead(opened, readSet) ? opened : undefined;
+};
+
+/** Whether a file exists that `file` names, or names the start of: a file manager can add an extension. */
+const isStartOfFile = (file: string): boolean => {
+  try {
+    return fs.readdirSync(path.dirname(file)).some(entry => entry.startsWith(path.basename(file)));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * `name` with each `folder/..` inside it dropped, so no file manager can go through a
+ * link and back out. The first part stays, since it can be an alias (`@/../theme`).
+ */
+const withoutDetours = (name: string): string => {
+  if (!name.includes('..') || /^[a-z][\w+.-]+:/i.test(name)) {
+    return name;
+  }
+  if (path.isAbsolute(name)) {
+    return path.normalize(name);
+  }
+  const first = name.split('/', 1)[0]!;
+  return first === '.' || first === '..' ? path.normalize(name) : `${first}/${path.normalize(name.slice(first.length + 1))}`;
+};
 
 /** A question as the sandbox may have sent it: a script there can write any message. */
 export const isHostQuestion = (value: object): value is HostQuestion => {
@@ -60,8 +100,9 @@ export class HostFileManagers {
   readonly #groups: Array<{ plugins: readonly NativeLessPlugin[]; bridge: LessApiBridge }> = [];
 
   /**
-   * Installs `plugins` here. One that adds file managers and no function stays;
-   * the sandbox makes the others itself. `group` names the file managers of all.
+   * Installs `plugins` here. Those that add functions are made again in the sandbox,
+   * with those that add nothing, whose state a function may read. The rest stay:
+   * `group` names the file managers of all.
    */
   keep(plugins: readonly NativeLessPlugin[]): { sent: ReadonlySet<NativeLessPlugin>; group: number | undefined } {
     let group = this.#groups.findIndex(known => known.plugins === plugins);
@@ -69,43 +110,52 @@ export class HostFileManagers {
       group = this.#groups.push({ plugins, bridge: new LessApiBridge(plugins) }) - 1;
     }
     const { bridge } = this.#groups[group]!;
-    return { sent: new Set(plugins.filter(plugin => bridge.functionPlugins.has(plugin) || !bridge.fileManagerPlugins.has(plugin))), group: bridge.fileManagers.length > 0 ? group : undefined };
+    const { functionPlugins, fileManagerPlugins, fileManagers } = bridge;
+    const sent = functionPlugins.size === 0
+      ? []
+      : plugins.filter(plugin => functionPlugins.has(plugin) || !fileManagerPlugins.has(plugin));
+    return { sent: new Set(sent), group: fileManagers.length > 0 ? group : undefined };
   }
 
   /**
    * Answers one question, with a file's text only when it is inside `readSet`, the
    * folders the sandbox may read. An error names `roots`, those that are not the compiler's own.
    */
-  async answer({ group, call, name, directory, paths }: HostQuestion, readSet: readonly string[], roots: readonly string[]): Promise<HostAnswer> {
+  async answer({ group, call, name: asked, directory, paths }: HostQuestion, readSet: readonly string[], roots: readonly string[]): Promise<HostAnswer> {
     try {
+      const name = withoutDetours(asked);
       const options = { paths, ext: '.less' };
       const manager = WEB_ADDRESS.test(name) ? undefined : await this.#managerFor(group, name, directory, options);
       if (call === 'supports') {
         return { value: manager !== undefined };
       }
+      const outside = (file: string): Error =>
+        new Error(`"${asked}" is ${file}, outside the folders a stylesheet with \`@plugin\` can read: ${roots.join(', ')}.`);
 
-      /* Asked before the file is opened too: what a file manager gives back can be the shortened name. */
-      const refuseDetours = (files: string[]): void => {
-        if (files.some(detours)) {
-          throw new Error(`"${name}" goes through a linked folder and back out of it with "..", so it can name two files. Write the path without the link.`);
+      /* Where `..` leaves a linked folder, what a file manager gives back can be the shortened name, so this is checked first. */
+      for (const folder of [directory, ...paths]) {
+        const file = detourOutside(folder, name, readSet);
+        if (file !== undefined && isStartOfFile(file)) {
+          throw outside(file);
         }
-      };
-      refuseDetours([directory, ...paths, process.cwd()].map(folder => readingFrom(folder, name)));
+      }
       const loaded: LessLoadedFile | undefined = await manager?.loadFile(name, directory, options, {});
       if (typeof loaded?.filename !== 'string' || loaded.contents == null) {
         return { value: null };
       }
-      const given = /^file:/i.test(loaded.filename) ? fileURLToPath(loaded.filename) : loaded.filename;
+      const given = /^\s*file:/i.test(loaded.filename) ? fileURLToPath(loaded.filename.trim()) : loaded.filename;
 
       /* Less 4's own file manager can give a name relative to the process's folder. */
-      const fromProcess = readingFrom(process.cwd(), given);
-      const files = [readingFrom(directory, given), ...(realpath(fromProcess) === undefined ? [] : [fromProcess])];
-      refuseDetours(files);
-      const outside = files.find(file => !mayRead(path.resolve(file), readSet));
-      if (outside !== undefined) {
-        throw new Error(`"${name}" is ${path.resolve(outside)}, outside the folders a stylesheet with \`@plugin\` can read: ${roots.join(', ')}.`);
+      const filename = path.resolve(directory, given);
+      const readings = fs.existsSync(path.resolve(given)) ? [directory, process.cwd()] : [directory];
+      for (const folder of readings) {
+        const file = path.resolve(folder, given);
+        const refused = mayRead(file, readSet) ? detourOutside(folder, given, readSet) : file;
+        if (refused !== undefined) {
+          throw outside(refused);
+        }
       }
-      return { value: { filename: path.resolve(directory, given), contents: String(loaded.contents) } };
+      return { value: { filename, contents: String(loaded.contents) } };
     } catch (error) {
       return { error: errorFields(error) };
     }

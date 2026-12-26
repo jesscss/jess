@@ -376,12 +376,12 @@ export const encodeEngineValue = (value: unknown, where: string, hosted: HostFil
   throw new EngineOptionError(where, `is an instance of ${name}, which the sandbox cannot make again. Pass a plain object, or a plugin from a factory that records itself with \`recordPluginModule\` from @jesscss/core.`);
 };
 
-const isLessPlugin = (value: unknown): value is NativeLessPlugin =>
-  typeof value === 'object' && value !== null && typeof Reflect.get(value, 'install') === 'function';
-
+/** Whether these are Less plugins: another factory's `plugins` option can hold anything. */
 const hasLessPlugins = (options: unknown): options is { plugins: readonly NativeLessPlugin[] } => {
   const plugins: unknown = typeof options === 'object' && options !== null ? Reflect.get(options, 'plugins') : undefined;
-  return Array.isArray(plugins) && plugins.every(isLessPlugin);
+  return Array.isArray(plugins)
+    && plugins.every(plugin => (typeof plugin === 'object' && plugin !== null) || typeof plugin === 'function')
+    && plugins.some(plugin => typeof Reflect.get(plugin, 'install') === 'function');
 };
 
 /** A plugin factory's arguments, with the file managers of its Less plugins left in this process. */

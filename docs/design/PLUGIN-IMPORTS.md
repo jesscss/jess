@@ -217,8 +217,8 @@ context). So each stays with what it needs:
 
 | A plugin in `plugins` | In a stylesheet with `@plugin` |
 |---|---|
-| adds file managers and no function | stays in the host process; its file managers answer from there |
-| any other | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
+| adds no function | stays in the host process; its file managers answer from there. One that adds nothing goes along when another adds a function, which may read what it set |
+| adds a function | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
 
 For each import the sandbox asks the host over the pipe it already has
 (`host-file-managers.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
@@ -235,7 +235,8 @@ written or by its real path. Anything else is an error that names the folders.
 A name can mean two files, and then neither is handed over unless both are inside:
 
 - `link/../x`: the system follows the link before the `..`, and joining paths does not.
-  Refused, before the file manager is asked as well as after.
+  A `folder/..` inside a name is dropped before a file manager sees it, and both files
+  the rest can mean have to be inside.
 - a relative name in the answer: from the importing folder, or from the process's own
   folder, which Less 4's file manager can mean.
 - a `file:` URL in the answer is the file it names.
