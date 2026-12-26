@@ -38,6 +38,30 @@ When importing a file relative to the current file, prefer `./` for clarity. Les
 
 The following options can be used to override this behavior.
 
+## Layers and conditions
+
+After the file name you can write a cascade layer, a feature query and a media query, each optional and in this order, as in CSS:
+
+```less
+@import "theme" layer(base) supports(display: grid) screen;
+```
+
+If the import is a Less file, its CSS is written inside the matching blocks:
+
+```css
+@media screen {
+  @supports (display: grid) {
+    @layer base {
+      /* the CSS of theme.less */
+    }
+  }
+}
+```
+
+The conditions apply to the CSS only. You can use the file's variables and mixins anywhere in the importing stylesheet. An import that stays CSS keeps its conditions as you wrote them. To use a variable, interpolate it: `layer(@{name})`.
+
+Browsers read `@import` only at the top of a stylesheet. If a file you import with a condition has a CSS `@import` of its own, such as a web font, move that `@import` to your main file. Less warns when it finds one.
+
 ## Import Options
 > Less offers several extensions to the CSS `@import` CSS at-rule to provide more flexibility over what you can do with external files.
 

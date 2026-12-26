@@ -24,11 +24,12 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, isAnonymousMixin, block, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
-import { LESS_NODE_TRIVIA_STRIDE, type ValuePieceKind, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex, valueRunSeparators } from './trivia-layout.js';
-import { functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
+import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
@@ -114,7 +115,7 @@ type RulesetTailFact = {
 };
 /** What a class/id statement's prefix continues into. */
 type ClassIdTailFact = MixinDefinitionFact | MixinCallFact | BareMixinCallFact | RulesetTailFact;
-type CustomValuePart = string | InterpolationFact | ValueNode | readonly CustomValuePart[];
+type CustomValuePart = string | InterpolationFact | readonly unknown[];
 type EnclosedNameFact = { readonly name: string };
 type FunctionConditionFact = {
   readonly guard: MixinGuard;
@@ -559,47 +560,24 @@ function appendInterpolationLiteral(parts: Interpolation['parts'], lit: string):
   }
 }
 
-function appendEnclosedLiteral(parts: Interpolation['parts'], lit: string): void {
-  if (lit.length === 0) {
-    return;
-  }
-  const last = parts.at(-1);
-  if (last !== undefined && 'lit' in last) {
-    last.lit += lit;
-  } else {
-    parts.push({ lit });
-  }
-}
-
+/** One interpolation of nested parts, less the empty ones. */
 function enclosedInterpolationFromChildren(children: readonly unknown[]): Interpolation {
   const parts: Interpolation['parts'] = [];
   const append = (child: unknown): void => {
-    if (child === undefined || child === null || child === false) {
-      return;
-    }
-    if (isInterpolationFact(child)) {
-      parts.push({ ref: child.ref, unquote: true });
+    if (Array.isArray(child)) {
+      child.forEach(append);
     } else if (isInterp(child)) {
-      for (const part of child.parts) {
-        if ('lit' in part) {
-          appendEnclosedLiteral(parts, part.lit);
-        } else {
-          parts.push(part);
-        }
+      child.parts.forEach(part => 'lit' in part ? append(part.lit) : parts.push(part));
+    } else if (isInterpolationFact(child)) {
+      parts.push({ ref: child.ref, unquote: true });
+    } else if (child) {
+      const lit = requireTerminalText(child);
+      if (lit !== '') {
+        appendInterpolationLiteral(parts, lit);
       }
-    } else if (Array.isArray(child)) {
-      for (const nested of child) {
-        append(nested);
-      }
-    } else if (typeof child === 'string') {
-      appendEnclosedLiteral(parts, child);
-    } else {
-      appendEnclosedLiteral(parts, requireToken(child).value);
     }
   };
-  for (const child of children) {
-    append(child);
-  }
+  append(children);
   return interpolation(parts);
 }
 
@@ -611,7 +589,7 @@ function requireInterpolationFact(value: unknown): InterpolationFact {
   return isInterpolationFact(value) ? value : lost('Less grammar produced an invalid interpolation fact.');
 }
 
-/** Fold grammar-owned interpolation facts, bare variable references, and literal
+/** Fold grammar-owned interpolation facts, value nodes, and literal
  * tokens into canonical Interpolation parts.  An optional `leading` literal seeds
  * the run so quote openers stay attached to their following literal segment. */
 function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, leading?: string): Interpolation['parts'] {
@@ -622,13 +600,39 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
   for (const child of children) {
     if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote });
-    } else if (isVarRef(child) || isReference(child)) {
+    } else if (isValueNode(child)) {
       parts.push({ ref: child, unquote });
+    } else if (isFallbackRest(child)) {
+      parts.push(...child.rest);
     } else {
       appendInterpolationLiteral(parts, requireToken(child).value);
     }
   }
   return parts;
+}
+
+/** A name with `@{…}` in it, where a string loses its quotes. */
+function interpolatedName(children: readonly unknown[]): Interpolation {
+  return interpolation(interpolationPartsFrom(children, true));
+}
+
+function interpolatedText(children: readonly unknown[]): Interpolation {
+  return interpolation(interpolationPartsFrom(children, false));
+}
+
+function interpolatedSimple(children: readonly unknown[]): SimpleSelector {
+  return interpolatedSimpleSelector(interpolatedName(children));
+}
+
+/** Text, or the one interpolation an `@{…}` in it makes of it. */
+function textFrom<T>(children: readonly unknown[], make: (text: string) => T): T | Interpolation {
+  return children.some(isInterpolationFact)
+    ? interpolatedName(children)
+    : make(children.map(child => requireToken(child).value).join(''));
+}
+
+function identifierFrom(children: readonly unknown[]): Keyword | Interpolation {
+  return textFrom(children, keyword);
 }
 
 /** Reduce grammar-produced `separator` field captures into their terminal text. */
@@ -692,71 +696,11 @@ function hasField(fields: FieldMap | undefined, name: string): boolean {
 }
 
 /**
- * Whether a typed import media list holds a `supports()` or `layer()` term. CSS
- * places those conditions before the list (`[ layer ]? [ supports() ]?
- * <media-query-list>`), so one written after it is a misplaced condition, not a
- * query a compile-time import could wrap in `@media`. Reads the list's own terms
- * — clause, then term — never its bytes.
- */
-function queryListHasImportCondition(value: ValueNode): boolean {
-  const clauses = value.type === 'List' ? value.value : [value];
-  for (const clause of clauses) {
-    if (!('type' in clause)) {
-      continue;
-    }
-    const terms = clause.type === 'Sequence' ? clause.parts : [clause];
-    for (const term of terms) {
-      if (term.type === 'FunctionCall') {
-        const name = term.name.toLowerCase();
-        if (name === 'supports' || name === 'layer') {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-/** A delim piece: the `Any` a `PunctuationValue` builds (ledger N18). */
-function isDelimPiece(child: unknown): boolean {
-  return isValueNode(child) && child.type === 'Any';
-}
-
-/**
  * The zero-width marker `adjacentComponentBoundary` leaves between two adjacent
  * component values: its `leaf` fact, which reaches a reducer with its span.
  */
 function isAdjacentComponentBoundary(child: unknown): boolean {
   return isSpannedToken(child) && has(child.value, 'kind') && child.value.kind === 'adjacent-component';
-}
-
-/** Shared value-term reduction for grammar branches that keep comments in
- * Parseman's trivia log rather than as semantic `Comment` value nodes. */
-function valuePieceReducerWithTrivia(
-  children: readonly unknown[],
-  triviaLog: readonly number[],
-  state: unknown
-): ValueSlot {
-  const values = children
-    .filter(isValuePiece)
-    .map(child => isValueNode(child) ? child : keyword(requireTerminalText(child)));
-  if (values.length === 1) {
-    return values[0]!;
-  }
-  return withValueLayout(values, valueRunSeparators(children, triviaLog, state, valuePieceKind));
-}
-
-/* What a value run's child is to its layout. */
-function valuePieceKind(child: unknown): ValuePieceKind {
-  if (isValuePiece(child)) {
-    return isDelimPiece(child) ? 'delim' : 'piece';
-  }
-  return isAdjacentComponentBoundary(child) ? 'glue' : 'other';
-}
-
-/** A value piece: a value node, or the bare `-` / `%` a value may hold. */
-function isValuePiece(child: unknown): boolean {
-  return isValueNode(child) || isLessTerminalText(child, '-') || isLessTerminalText(child, '%');
 }
 
 /** A structural value child stays as-is; a grammar terminal becomes a keyword. */
@@ -868,31 +812,18 @@ function lessQueryComparisonOperators(children: readonly unknown[]): string[] {
 }
 
 /** Turn grammar-owned custom-property leaves into a canonical value without a source scan. */
-function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: readonly number[] = []): ValueNode {
-  const interpolationParts: Interpolation['parts'] = [];
-  let hasInterpolation = false;
-  const append = (part: CustomValuePart): void => {
-    if (typeof part === 'string') {
-      appendInterpolationLiteral(interpolationParts, part);
-    } else if (Array.isArray(part)) {
-      for (const nested of part) {
-        append(nested);
-      }
-    } else if (isInterpolationFact(part)) {
-      hasInterpolation = true;
-      interpolationParts.push({ ref: part.ref, unquote: true });
-    } else if (isValueNode(part)) {
-      hasInterpolation = true;
-      interpolationParts.push({ ref: part, unquote: false });
-    } else {
-      lost('Less custom value retained an untyped grammar part.');
-    }
-  };
+function customValueFrom(
+  children: readonly unknown[],
+  _fields: FieldMap | undefined,
+  span: Span,
+  _rawChildren: readonly unknown[],
+  triviaLog: readonly number[]
+): ValueNode {
+  const pieces: unknown[] = children.flat();
   /*
-   * Every gap before a value takes the whitespace that opens it (the declaration
-   * gap after `:`, a `var()` fallback's comma), so only a value that opens with a
-   * block comment (`--x: /* c *&#47; red`) has a first part that opens with edge
-   * whitespace. The comment is trivia, replayed from the value's span; the
+   * The declaration gap after `:` takes the whitespace that opens a value, so
+   * only one that opens with a block comment (`--x: /* c *&#47; red`) has a
+   * first part that opens with edge whitespace. The comment is trivia, replayed from the value's span; the
    * comment-free value drops that edge whitespace (css-syntax-3 §5.5.6). Any
    * other first part keeps its opening code point, U+00A0 included (§4.2).
    *
@@ -900,72 +831,14 @@ function customValueFromParts(parts: readonly CustomValuePart[], triviaLog: read
    * directly after an opening comment; exact §4.2 whitespace there needs the
    * grammar to stop the value's first part after its edge whitespace.
    */
-  const [first, ...rest] = parts;
-  const opensWithComment = lessTriviaEntryCount(triviaLog) > 0 && lessTriviaEntryInsertIndex(triviaLog, 0) === 0;
-  if (typeof first === 'string' && opensWithComment) {
-    const trimmed = first.trimStart();
-    if (trimmed !== '') {
-      append(trimmed);
-    }
-    append(rest);
-  } else {
-    append(parts);
-  }
-  if (hasInterpolation) {
-    return interpolation(interpolationParts);
+  if (pieces.length > 0 && !isInterpolationFact(pieces[0]) && hasTriviaAtInsertIndex(triviaLog, 0)) {
+    const value = requireToken(pieces[0]).value.trimStart();
+    pieces.splice(0, 1, ...(value === '' ? [] : [{ value }]));
   }
   // A custom-property value is verbatim `<declaration-value>` text that is never
   // evaluated (css-syntax-3 §7.2), so even a wholly-quoted value stays `Any`
   // rather than being re-typed as a `Quoted` string.
-  return any(interpolationParts.map(part => 'lit' in part ? part.lit : '').join(''));
-}
-
-/**
- * A `var()` fallback's trailing whitespace belongs to the call's `)` boundary,
- * not to the fallback (css-variables-1 §3 trims a `<declaration-value>`'s edge
- * whitespace). Comments are kept.
- *
- * ponytail: `trimEnd()` also drops a trailing non-CSS space (U+00A0, U+FEFF)
- * before `)`; exact css-syntax-3 §4.2 whitespace needs the grammar to stop the
- * fallback before its edge whitespace, as `CustomValue` does at its leading edge.
- */
-function trimCustomValueEnd(value: ValueNode): ValueNode {
-  if (value.type === 'Any') {
-    const trimmed = value.raw.trimEnd();
-    return trimmed === value.raw ? value : any(trimmed);
-  }
-  if (value.type === 'Interpolation') {
-    const last = value.parts.at(-1);
-    if (last !== undefined && 'lit' in last) {
-      const trimmed = last.lit.trimEnd();
-      if (trimmed !== last.lit) {
-        const parts = value.parts.slice(0, -1);
-        if (trimmed !== '') {
-          parts.push({ lit: trimmed });
-        }
-        return interpolation(parts);
-      }
-    }
-  }
-  return value;
-}
-
-function customPartsFromChildren(children: readonly unknown[]): CustomValuePart[] {
-  const parts: CustomValuePart[] = [];
-  for (const child of children) {
-    if (isInterpolationFact(child)) {
-      parts.push(child);
-    } else if (isValueNode(child)) {
-      parts.push(child);
-    } else if (Array.isArray(child)) {
-      parts.push(customPartsFromChildren(child));
-    } else if (typeof child === 'string') {
-      parts.push(child);
-    } else {
-      parts.push(requireToken(child).value);
-    }
-  }
-  return parts;
+  return withSourceSpan(textFrom(pieces, any), span);
 }
 
 function isValueNode(value: unknown): value is ValueNode {
@@ -1033,21 +906,6 @@ function isLessValueSlotValue(value: unknown): value is ValueSlot {
 function isLessCallArg(value: unknown): value is LessCallArg {
   // A value node that is an argument by itself has no `value` beside a `name`.
   return typeof value === 'object' && value !== null && 'value' in value && 'name' in value;
-}
-
-function callWithLayout(
-  name: string,
-  args: Array<ValueSlot | LessCallArg>,
-  separators: string[],
-  hasTrailingSeparator: boolean,
-  span: SourceSpan,
-  state: unknown
-): FunctionCall {
-  const call = withFunctionScope(funcCall(name, args), functionScopeOf(state));
-  if (separators.length === args.length - 1 || hasTrailingSeparator) {
-    withValueLayout(call.args, separators);
-  }
-  return withSourceSpan(call, span);
 }
 
 /**
@@ -1163,21 +1021,40 @@ function lowerLogicalCallStatement(call: FunctionCall, asCall: FunctionCall | Re
   );
 }
 
-/** A generic call's arguments, as the one argument reader both call lanes share produced them. */
-function callArgumentsFrom(children: readonly unknown[]): Array<ValueSlot | LessCallArg> {
-  return children.slice(1, -1).filter((child): child is ValueSlot | LessCallArg => isLessCallArg(child) || isLessValueSlotValue(child));
-}
-
 /** [P38] `[condition, BranchRest]` is one branch-list argument, which no lane lowers. */
-function branchListCallFrom(name: string, args: Array<ValueSlot | LessCallArg>, span: SourceSpan, state: unknown): FunctionCall | undefined {
+function branchListFrom(args: Array<ValueSlot | LessCallArg>): ValueSlot | undefined {
   const [condition, rest] = args;
-  const branches = args.length === 2 && condition !== undefined && rest !== undefined && !isLessCallArg(rest)
-    ? withFirstBranchCondition(isLessCallArg(condition) ? [] : condition, rest)
-    : undefined;
+  if (args.length !== 2 || isLessCallArg(rest)) {
+    return undefined;
+  }
+  const branches = withFirstBranchCondition(isLessCallArg(condition) ? [] : condition!, rest!);
   if (branches !== undefined && isLessCallArg(condition)) {
     throw new SyntaxError('A keyword argument cannot be a branch condition.');
   }
-  return branches === undefined ? undefined : callWithLayout(name, [branches], [], false, span, state);
+  return branches;
+}
+
+function callFrom<T>(
+  lower: (call: FunctionCall) => T,
+  children: readonly unknown[],
+  span: SourceSpan,
+  { fields, rawChildren, triviaLog }: { fields: FieldMap | undefined; rawChildren: readonly unknown[]; triviaLog: readonly number[] },
+  state: unknown
+): FunctionCall | T {
+  const args = callArgumentsFrom(children, rawChildren, state);
+  const branches = branchListFrom(args);
+  const call = withSourceSpan(
+    withFunctionScope(funcCall(functionNameFromOpener(children[0]), branches === undefined ? args : [branches]), functionScopeOf(state)),
+    span
+  );
+  if (branches !== undefined) {
+    return call;
+  }
+  const separators = functionSeparatorsFromFields(fields, rawChildren, triviaLog, state);
+  if (separators.length === args.length - 1 || hasField(fields, 'trailingSeparator')) {
+    withValueLayout(call.args, separators);
+  }
+  return lower(call);
 }
 
 /** A VALUE-position call: `if()` / `boolean()` / `not()` / `and()` / `or()` lower to what they mean there. */
@@ -1189,11 +1066,7 @@ function valueCallFromChildren(
   triviaLog: readonly number[],
   state: unknown
 ): ValueNode {
-  const name = functionNameFromOpener(children[0]);
-  const args = callArgumentsFrom(children);
-  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCall(callWithLayout(
-    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
-  ));
+  return callFrom(lowerLogicalCall, children, span, { fields, rawChildren, triviaLog }, state);
 }
 
 /**
@@ -1209,11 +1082,7 @@ function statementCallFromChildren(
   triviaLog: readonly number[],
   state: unknown
 ): FunctionCall | If {
-  const name = functionNameFromOpener(children[0]);
-  const args = callArgumentsFrom(children);
-  return branchListCallFrom(name, args, span, state) ?? lowerLogicalCallStatement(callWithLayout(
-    name, args, functionSeparatorsFromFields(fields, rawChildren, triviaLog, state), hasField(fields, 'trailingSeparator'), span, state
-  ));
+  return callFrom(lowerLogicalCallStatement, children, span, { fields, rawChildren, triviaLog }, state);
 }
 
 function requireValueSlot(value: unknown): ValueSlot {
@@ -2241,7 +2110,7 @@ function lessParenFrom(children: readonly unknown[], rawChildren: readonly unkno
     }
   }
   if (!conditional) {
-    return operand === undefined ? [] : groupContent(listed ? lessMathInValue(operand, state) : lessMathInGroup(operand, state));
+    return operand === undefined ? children.find(isValueSlotArray) ?? [] : groupContent(listed ? lessMathInValue(operand, state) : lessMathInGroup(operand, state));
   }
   const ors: unknown[] = [];
   let ands: unknown[] = [];
@@ -2611,16 +2480,14 @@ export {
   NO_EXTENSIONS,
   LESS_NODE_TRIVIA_STRIDE,
   STRUCTURED_PSEUDOS,
-  appendEnclosedLiteral,
   appendInterpolationLiteral,
   callArgumentSource,
-  callWithLayout,
   combinatorTailReducer,
   selectorBranchFactFrom,
-  queryListHasImportCondition,
-  customPartsFromChildren,
-  customValueFromParts,
-  trimCustomValueEnd,
+  customValueFrom,
+  factOf,
+  has,
+  lost,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
   foldMixinGuards,
@@ -2645,6 +2512,10 @@ export {
   hasField,
   hasRulesetTerminator,
   interpolationFactFromChildren,
+  identifierFrom,
+  interpolatedName,
+  interpolatedSimple,
+  interpolatedText,
   interpolationPartsFrom,
   isAny,
   isBodyExtendFact,
@@ -2699,6 +2570,7 @@ export {
   mixinPrefixFromSelectorBranch,
   pseudoNameFromHead,
   queryClauseReducer,
+  functionConditionValue,
   quotedFromChildren,
   lessQueryComparisonOperators,
   rawLeafText,
@@ -2742,7 +2614,8 @@ export {
   staticText,
   staticTextWithTriviaGaps,
   triviaTextAtInsertIndex,
-  valuePieceReducerWithTrivia,
+  isMathOperand,
+  lessTerminalText,
   lessValueSlot,
   variableNameText,
   variableValueSlot

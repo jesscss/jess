@@ -345,13 +345,14 @@ export interface FunctionCall extends SpanSlots, FunctionScopeSlot {
   readonly modern: boolean;
 }
 
-/** CSS color constructors whose authored call is inert until a value consumer demands it (ledger F5). */
+/** CSS color constructors whose call is written as a CSS function until a value consumer demands it (ledger F5). */
 const CSS_COLOR_CONSTRUCTORS = new Set(['rgb', 'rgba', 'hsl', 'hsla']);
 
 /**
  * Whether `node` is a CSS-shaped color constructor call (ledger F5): an
  * rgb-family name with three or more argument slots, which a value position
- * writes out as authored instead of dispatching.
+ * writes out as a CSS function, its arguments evaluated, instead of
+ * dispatching to the Less function of that name.
  *
  * Less overloads the rgb-family names: one- and two-slot calls are color/
  * alpha conveniences (`rgba(#fff)`, `rgba(#fff, .5)`), while malformed

@@ -30,7 +30,7 @@
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import type { FunctionMode, MathMode, UnitMode, UnresolvedBuiltinsMode } from '../types/modes.js';
 import type { Fn, FnCtx, FnIo } from './functions/types.js';
-import type { Operation } from './nodes.js';
+import type { Operation, ValueSlot } from './nodes.js';
 
 /* --------------------------------------------------------- value domain */
 
@@ -886,7 +886,7 @@ export interface PluginHost {
 export interface ArgumentKeyword {
   readonly name: string | undefined;
   readonly sigil: string | undefined;
-  readonly value: object;
+  readonly value: ValueSlot;
 }
 
 /**
@@ -910,7 +910,7 @@ export const writtenArgument = (keyword: ArgumentKeyword, bytes: string, compres
     : `${keyword.sigil ?? ''}${keyword.name}${compress === true ? ':' : ': '}${bytes}`;
 
 /** The keyword of an item a `$list...` stands for: none, and no layout of its own. */
-const SPREAD_ITEM: ArgumentKeyword = { name: undefined, sigil: undefined, value: {} };
+const SPREAD_ITEM: ArgumentKeyword = { name: undefined, sigil: undefined, value: [] };
 
 /** The opening word of a relative colour (`hsl(from red h s l)`), as a value. */
 const opensRelativeColor = (value: ValueGroup): boolean =>

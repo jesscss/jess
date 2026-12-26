@@ -1,4 +1,6 @@
 import type { Statement, StyleImport, ValueNode, VariableDeclaration } from './nodes.js';
+import { atRuleStatement } from './at-rule.js';
+import { importedLayer } from './css-import-order.js';
 import type { CssImport } from '../import-targets.js';
 import { wrappedImport } from './provenance.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
@@ -98,6 +100,10 @@ export function preludeImports(
   for (const rule of rules) {
     try {
       const node = rule.type === 'AtRuleStatement' || rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+      const layer = rule.type === 'AtRuleBlock' ? importedLayer(rule) : null;
+      if (layer !== null && place(layer) === 'first') {
+        leads += print(atRuleStatement('@layer', layer.prelude));
+      }
       const placed = node === null ? null : place(node);
       if (placed !== null) {
         moved.add(rule);

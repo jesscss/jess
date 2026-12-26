@@ -112,6 +112,15 @@ shared scope and warns because names can leak in both directions. Use
 @-import "./legacy.jess";
 ```
 
+It can also be written inside a block, which then holds the imported rules.
+`@-compose` cannot: it belongs at the top level of the stylesheet.
+
+```less
+@media print {
+  @-import "./print.jess";
+}
+```
+
 A bare `@import` in a Jess file is always native CSS and passes through to the
 output:
 

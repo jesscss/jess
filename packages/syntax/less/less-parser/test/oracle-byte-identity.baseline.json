@@ -1,16 +1,16 @@
 {
   "format": 1,
   "harness": "e542b69ede393b0c90021c7c5710e3eab01a86f451fbd7124158f26e3721c0f0",
-  "entries": 897,
+  "entries": 898,
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "ba8673f1c691c8af57295164f6cdfc298fdfbc79b537dc1fd4352abee70d842b",
-      "threw": 103
+      "aggregate": "2cfc3d5cef339671903f2c1428fcb2ab49831097b9ac223e764152280496462a",
+      "threw": 102
     },
     {
       "name": "cst",
-      "aggregate": "a65996fc7fd4157a2eaf54ee38ae488c16fb416eb3db966f5e08a9c24ad8666a",
+      "aggregate": "f3415b1ca605b6d1449299925a1c1cbb8fb41866065890bed9d3d7653bd12c35",
       "threw": 0
     }
   ],
@@ -588,8 +588,8 @@
       "cst": "afe9b688fe5a7665"
     },
     "node_modules/@less/test-data/tests-error/eval/color-func-invalid-color-2.less": {
-      "ast": "594da6f18677bd04",
-      "cst": "ebed4ee45a1a227f"
+      "ast": "705f55cea68dae22",
+      "cst": "103f9f6e0aab5109"
     },
     "node_modules/@less/test-data/tests-error/eval/color-func-invalid-color.less": {
       "ast": "0feaa9cd6f13f46c",
@@ -1648,16 +1648,16 @@
       "cst": "16088a2fb4e87eeb"
     },
     "node_modules/@less/test-data/tests-unit/layer/layer.css": {
-      "ast": "59f15db3facfc5bd",
-      "cst": "f5a42bff3657e664"
+      "ast": "1574eedb2f70af9e",
+      "cst": "5c0c787bd6ba67e1"
     },
     "node_modules/@less/test-data/tests-unit/layer/layer.less": {
-      "ast": "9a357b249d4a84e0",
-      "cst": "0e44cbfe0c4a2d77"
+      "ast": "e96d6af2845b0ecb",
+      "cst": "eab7bb3592cda2c8"
     },
     "node_modules/@less/test-data/tests-unit/layer/legacy/layer.css": {
-      "ast": "651d6403e379ba64",
-      "cst": "61bcb59f37f3f0f9"
+      "ast": "4f4619af77f949cd",
+      "cst": "397018f6837f3a6d"
     },
     "node_modules/@less/test-data/tests-unit/lazy-eval/lazy-eval.css": {
       "ast": "695eddff7337a8a5",
@@ -2045,7 +2045,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/actual.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "dc23ff361b16a5ec"
+      "cst": "42b7d961127ecadd"
     },
     "node_modules/@less/test-data/tests-unit/urls/assets/nested-gradient-with-svg-gradient/mixin-consumer.less": {
       "ast": "7201d0a151d4379a",
@@ -3059,9 +3059,13 @@
       "ast": "daf6da1ed5cbc2e0",
       "cst": "eee6c098a7a7e19f"
     },
+    "packages/jess/test/less/fixtures/import-media-query/members.less": {
+      "ast": "bbee667ae25acd0b",
+      "cst": "37774f994b2f11b2"
+    },
     "packages/jess/test/less/fixtures/import-media-query/supports-main.less": {
-      "ast": "acccdd281513f865",
-      "cst": "313845cde2862aa7"
+      "ast": "781f41ca27f1cd8d",
+      "cst": "ab03b80a60332c6f"
     },
     "packages/jess/test/less/fixtures/merge-fallback-important.css": {
       "ast": "f1b48cf3ae96745f",
@@ -3120,8 +3124,8 @@
       "cst": "fc76212f540d9a36"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-import-namespace.css": {
-      "ast": "47fedaa1df3b659a",
-      "cst": "9996a3c27b41831d"
+      "ast": "354278ff5a6cee6b",
+      "cst": "68cf7af3fc4b0d06"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css": {
       "ast": "4ad2f1ef78f599ee",
@@ -3136,8 +3140,8 @@
       "cst": "2af526623707e577"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/custom-properties.css": {
-      "ast": "50e675261caea798",
-      "cst": "a13f9842bca6b046"
+      "ast": "38ef8a13c9e2fe1c",
+      "cst": "d2f0cc4324f8a77b"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/declarations-edges.css": {
       "ast": "f555b6ed8c67444e",
@@ -3261,11 +3265,11 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-empty.css": {
       "ast": "05875765c152f691",
-      "cst": "cd97aadedfb4378a"
+      "cst": "b6f53ac30f296cd3"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-lone-operator.css": {
       "ast": "05875765c152f691",
-      "cst": "809762479a090165"
+      "cst": "b6f53ac30f296cd3"
     },
     "packages/syntax/css/css-parser/test/css/errors/charset.css": {
       "ast": "733703c285609637",
@@ -3425,15 +3429,15 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/url-interior-whitespace.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-bare-quote.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-open-paren.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-stray-close-bracket.css": {
       "ast": "05ff841cacec261a",
@@ -3548,8 +3552,8 @@
       "cst": "617ee3b3ba44cfca"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-custom-property.css": {
-      "ast": "7172e87cec2b268f",
-      "cst": "b4b3434d5eb9c7ee"
+      "ast": "11d81af9f947e939",
+      "cst": "0398552bc0742c4b"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-math-functions.css": {
       "ast": "10de01d7fb538bff",
@@ -3577,7 +3581,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-rejects.css": {
       "ast": "05875765c152f691",
-      "cst": "1983eba18e94cf00"
+      "cst": "35bf9e5000e0b410"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-sequence.css": {
       "ast": "0c6d80784aa24dc4",
@@ -3606,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner OK 2026-12-25 for these 762 entries (renamed node fields src/bytes to raw, and value added to Any and Keyword; nothing else differs): \"Yes save updated parser output\""
+  "authority": "owner OK 2026-12-26 for 10 entries (a var() fallback is stored as values, and lists of what the parser expected moved with it): \"Ohh ok you mean a more accurate AST. Of course, update it\"; owner OK 2026-12-25 for 6 entries (import conditions are stored as blocks): \"Yes update this\""
 }

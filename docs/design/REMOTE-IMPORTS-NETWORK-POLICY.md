@@ -252,12 +252,12 @@ before). Previously such an import was written out as `@import "…"` — a
 `(reference)` import emitting CSS — or as a verbatim `@compose`/`@-import`
 at-rule, which is not CSS.
 
-A media query on a compile-time `@import` is desugared at parse time into an
-`@media` block around the import (ledger A10), so a **loaded** document renders
-inside the query — on an allowed host too, as a local one does. An import that
-**stays a CSS terminal** is a real CSS `@import`, which carries its media query
-verbatim (A10): the serializer writes the wrapper and its sole import as one
-`@import "…" q;` (`mediaImportStayingCss`), since browsers ignore an `@import`
+A `layer`, `supports()` or media query on a compile-time `@import` is desugared at
+parse time into blocks around the import (ledger A10), so a **loaded** document
+renders inside them — on an allowed host too, as a local one does. An import that
+**stays a CSS terminal** is a real CSS `@import`, which carries its
+conditions verbatim (A10): the serializer writes the wrappers and their sole import as
+one `@import "…" q;` (`conditionedCssImport`), since browsers ignore an `@import`
 inside `@media`. So an extensionless URL off the list keeps its query, with or
 without the plugin. An authored `@media q { @import "…"; }` whose only statement
 is an import that stays CSS is written the same way — the one form CSS can

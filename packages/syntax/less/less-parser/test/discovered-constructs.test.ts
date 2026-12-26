@@ -67,15 +67,14 @@ describe('Less constructs discovered outside the parser suites', () => {
     /*
      * The CSS parser leaks the comment bytes into the argument list as Any
      * nodes; that defect is pinned in the CSS suite. Less is correct. The
-     * fallback is a `<declaration-value>` — the custom-property value (ledger
-     * P2) — so it is literal `Any` text, never a typed keyword.
+     * fallback is an ordinary argument, so it is the typed keyword.
      */
     expect(firstRule('a { b: var(--x, /* c */ e) }')).toMatchObject({
       rules: [{
         value: {
           type: 'FunctionCall',
           name: 'var',
-          args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Any', value: 'e', raw: 'e' } }]
+          args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Keyword', value: 'e', raw: 'e' } }]
         }
       }]
     });

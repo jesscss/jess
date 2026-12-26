@@ -53,6 +53,65 @@ describe('Compiler.convertToJess', () => {
     }
   });
 
+  /* `.jess` reads the commas of a `var()` fallback as part of it, as CSS does. */
+  it.each(['var(--f, "A", sans-serif)', 'var(--x, [a])', 'var(--x, [1px 2px])', 'var(--x, (a; b))'])('writes %s so that it reads back the same', async (value) => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 'a.less'), `.a { w: ${value}; }\n`);
+    const compiler = new Compiler();
+    try {
+      const { files: [file] } = await compiler.convertToJess(path.join(dir, 'a.less'));
+      expect(file).toHaveProperty('jess');
+      fs.writeFileSync(file!.jessPath, 'jess' in file! ? file.jess : '');
+      expect(await compiler.render(path.join(dir, 'a.jess'))).toBe(`.a {\n  w: ${value};\n}\n`);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  /* `@-import` may sit in a block, where a Less import's conditions put it; `@-compose` may not (owner 2026-12-25). */
+  it('writes an import in a block, or with a media query, as an @-import in the block', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 'lib.less'), '@c: red;\n.lib { a: @c; }\n');
+    fs.writeFileSync(path.join(dir, 'print.less'), '.lib { a: b; }\n');
+    const nested = '  @-import "./lib.jess";\n';
+    const compiler = new Compiler();
+    try {
+      for (const [less, jess] of [
+        ['@import "print" screen;', '@media screen {\n  @-import "./print.jess";\n}\n'],
+        ['@import "print" layer(base) supports(a: b) screen;', '@media screen {\n  @supports (a: b) {\n    @layer base {\n      @-import "./print.jess";\n    }\n  }\n}\n'],
+        ['@import "print" layer(base);\n@import "x.css" layer(top);', '@layer base;\n@import "x.css" layer(top);\n@layer base {\n  @-import "./print.jess";\n}\n'],
+        ['@media print { @import "lib"; }', `@media print {\n${nested}}\n`],
+        ['@supports (display: grid) { @import "lib"; }', `@supports (display: grid) {\n${nested}}\n`],
+        ['@layer base { @import "lib"; }', `@layer base {\n${nested}}\n`],
+        ['.a { @import "lib"; b: @c; }', `.a {\n${nested}  b: $^c;\n}\n`],
+        ['.m() { @import "lib"; }\n.a { .m(); }', `.m() {\n${nested}}\n.a {\n  $ > .m();\n}\n`]
+      ] as const) {
+        fs.writeFileSync(path.join(dir, 'a.less'), less);
+        const { files, errors } = await compiler.convertToJess(path.join(dir, 'a.less'), undefined, { overwrite: true });
+        expect(errors, less).toEqual([]);
+        for (const file of files) {
+          expect('gaps' in file ? file.gaps : [], less).toEqual([]);
+          fs.writeFileSync(file.jessPath, 'jess' in file ? file.jess : '');
+        }
+        expect(fs.readFileSync(path.join(dir, 'a.jess'), 'utf8'), less).toBe(jess);
+        const css = await compiler.render(path.join(dir, 'a.jess'));
+        expect(css, less).toContain('.lib');
+        expect(css, less).toBe(await compiler.render(path.join(dir, 'a.less')));
+      }
+
+      /* Less gives `@c` to the importing file, which a `.jess` block would not (ledger N13). */
+      fs.writeFileSync(path.join(dir, 'names.less'), '@import "lib";\n');
+      for (const sheet of ['lib', 'names']) {
+        fs.writeFileSync(path.join(dir, 'a.less'), `@import "${sheet}" screen;\n.a { b: @c; }\n`);
+        const { files } = await compiler.convertToJess(path.join(dir, 'a.less'), undefined, { overwrite: true });
+        expect(files.find(file => file.source.endsWith('a.less')), sheet)
+          .toMatchObject({ gaps: [{ nodeType: 'StyleImport', reason: expect.stringContaining('declares variables or mixins') }] });
+      }
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /* An import the render left a CSS `@import` is written as authored, `url()` and all, not as a `.jess` import. */
   it('writes an import that stays CSS as authored', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));

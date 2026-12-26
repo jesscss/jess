@@ -47,11 +47,7 @@ const DOCS = new URL('../../docs/docs-content/docs/', import.meta.url);
 const GUIDES = ['less/usage/migrating-to-v5.md', 'shared/04-guides/01-migrating-less-4-to-5.mdx'];
 
 /* `<guide> :: <input>` → the ruling the code does not follow yet. Each entry is drift between the guide and the code. */
-const VAR_FALLBACK = 'owner 2026-10-09: "every CSS function should be evaluating args" / "why is var() special??" — a `var()` fallback in an ordinary declaration evaluates its escapes, calls and math (implementation queued)';
-const DRIFT = new Map<string, string>([
-  ['less/usage/migrating-to-v5.md :: .a { a: var(--x, e("red")); }', VAR_FALLBACK],
-  ['less/usage/migrating-to-v5.md :: .a { a: var(--x, (1px + 2px)); }', VAR_FALLBACK]
-]);
+const DRIFT = new Map<string, string>([]);
 
 type CollapseNesting = false | 'native' | 'compact';
 

@@ -16,7 +16,7 @@ import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
 import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
-import type { CallArg, CallValue, FunctionCall, MixinDefinition, Reference, ReferenceCall, Ruleset, StyleImport, ValueNode, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, FunctionCall, MixinDefinition, Reference, ReferenceCall, Ruleset, Statement, StyleImport, ValueNode, ValueSlot } from './nodes.js';
 import { lambdaResultValue } from './value-lambda.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
 import { moduleForm } from './module-values.js';
@@ -446,7 +446,20 @@ export function rejectComposedMemberCall(node: Reference, value: CallValue | und
  * which walks the root and its at-rule blocks, from the at-rule context it is in.
  */
 export function composeNotTopLevel(node: StyleImport, s: NamespaceSession): JessError {
-  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, s) });
+  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, s), meta: { keyword: node.name, importKeyword: node.name.startsWith('@-') ? '@-import' : '@import' } });
+}
+
+/**
+ * A control block's body runs in its container's frame, so no frame tells a `@compose`
+ * in it from one at the top level: the body is asked instead, and returned.
+ */
+export function withoutCompose(rules: Statement[], s: NamespaceSession): Statement[] {
+  for (const rule of rules) {
+    if (rule.type === 'StyleImport' && rule.mode === 'compose') {
+      throw composeNotTopLevel(rule, s);
+    }
+  }
+  return rules;
 }
 
 /** A configuration (`with`, `set`) a composed module cannot take. */
