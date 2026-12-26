@@ -93,8 +93,11 @@ export function isComparisonOperator(child: unknown): boolean {
 
 /** A value node, or a bare `-`, `%` or `//`. */
 function isValuePiece(child: unknown): boolean {
+  if (isValueNode(child)) {
+    return true;
+  }
   const text = lessTerminalText(child);
-  return text === '-' || text === '%' || text === '//' || isValueNode(child);
+  return text === '-' || text === '%' || text === '//';
 }
 
 /** Shared value-term reduction for grammar branches that keep comments in

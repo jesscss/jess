@@ -2865,14 +2865,16 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * the bare value. `choice(<value> !important, <value>)` would share the value
    * first-set, so every value without a priority would be read twice.
    * A comment before the value is trivia it reads first, as `VariableValue` does.
+   * It names its trivia, the one it is always read under, so the compiled rule
+   * tests a character before it scans for some (2% of a parse).
    */
   const ValueListWithPriority = node(
     'ValueListWithPriority',
-    sequence(
+    parser({ trivia: whitespace }, sequence(
       optionalWhitespace,
       g.ValueList,
       optional(sequence(bang, g.ImportantToken))
-    ),
+    )),
     (children) => {
       const value = requireValueSlot(children.find(isLessValueSlotValue));
       return children.some(child => isLessTerminalText(child, '!')) ? important(value) : value;

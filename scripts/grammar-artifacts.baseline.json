@@ -61,45 +61,45 @@
     },
     "less": {
       "source": "packages/syntax/less/less-parser/src/grammar.ts",
-      "sourceBytes": 271147,
+      "sourceBytes": 271324,
       "artifacts": {
         "lib/grammar/ast.js": {
-          "bytes": 540007,
+          "bytes": 540739,
           "ratio": 1.99,
           "assemblyFunctions": 75
         },
         "lib/grammar/ast/positions.js": {
-          "bytes": 410454,
+          "bytes": 410695,
           "ratio": 1.51,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst.js": {
-          "bytes": 415757,
+          "bytes": 415997,
           "ratio": 1.53,
           "assemblyFunctions": 0
         },
         "lib/grammar/cst/positions.js": {
-          "bytes": 410766,
+          "bytes": 411007,
           "ratio": 1.51,
           "assemblyFunctions": 0
         },
         "lib/grammar/interpreter/ast.js": {
-          "bytes": 219784,
+          "bytes": 219832,
           "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/ast/positions.js": {
-          "bytes": 219806,
+          "bytes": 219854,
           "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst.js": {
-          "bytes": 219790,
+          "bytes": 219838,
           "ratio": 0.81,
           "assemblyFunctions": null
         },
         "lib/grammar/interpreter/cst/positions.js": {
-          "bytes": 219812,
+          "bytes": 219860,
           "ratio": 0.81,
           "assemblyFunctions": null
         }
