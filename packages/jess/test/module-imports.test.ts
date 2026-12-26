@@ -233,6 +233,108 @@ describe('public module imports', () => {
     await expect(compiler.render(jess)).resolves.toBe('.a {\n  b: #00f;\n}\n');
   });
 
+  it('reads JSON or exported text that is a number as one where a number is wanted, and never a string a stylesheet wrote', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "n": "4.2", "weight": "500", "two": "2xl" }');
+    write(directory, 's.js', 'export const n = "4.2";');
+    const compiler = new Compiler();
+    const value = async (text: string) => {
+      const css = await compiler.render(write(directory, 'entry.less', `@use "#less";\n@use "./j.json";\n@use "./s.js";\n.a { v: ${text}; }`));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+
+    await expect(value('@less.ceil(@j.n) @less.ceil(@s.n) @less.min(@j.n, 9) @less.rgb(@j.weight, 0, 0)')).resolves.toBe('5 5 4.2 rgb(255, 0, 0)');
+    await expect(value('(@j.n + 1) (@j.n * 2px) @less.if((@j.weight > 400), bold, normal) @j.weight')).resolves.toBe('5.2 8.4px bold 500');
+    for (const text of ['@less.ceil(@j.two)', '(@j.two + 1)', '@less.ceil("4.2")', '@less.ceil(~"4.2")', '(~"4" + 1)']) {
+      await expect(value(text)).rejects.toThrow();
+    }
+  });
+
+  it('gives JSON text that is a number the CSS of that number, in a guard, a loop and an exposed variable', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "text": "500", "number": 500, "keys": { "500": 1, "600": 2 } }');
+    const compiler = new Compiler();
+    const css = (source: string) => compiler.render(write(directory, 'entry.less', `@use "#less";\n@use "./j.json";\n${source}`));
+
+    for (const source of [
+      '.m(@x) when (@x = 500) { a: b; } .y { .m(@W); }',
+      '.x when (@W > 400) { a: b; }',
+      '.loop(@i) when (@i > 499) { .x-@{i} { a: b; } .loop((@i - 1)); } .loop(@W);',
+      '@expose w; @w: @W; .a { v: (@w + 1); }',
+      '@expose w; @w: @W; .a { v: -@w; }',
+      '@expose w; @w: @W; @b: @w; .a { v: (@b * 2px); }',
+      '@expose g, w; @g: 4px; @w: @W; .a { v: (@g + @w); }',
+      '@expose l; @l: @W 2; .a { v: (@less.extract(@l, 1) + 1); }',
+      '@expose w; @w: @W; .a { v: @less.if(((@w + 1) > 3), y, n); }'
+    ]) {
+      const text = await css(source.replaceAll('@W', '@j.text'));
+      expect(text).toContain('{');
+      expect(text).toBe(await css(source.replaceAll('@W', '@j.number')));
+    }
+    await expect(css('@less.each(@j.keys, { .k-@{key} when (@key > 500) { a: @value; } })')).resolves.toBe('.k-600 {\n  a: 2;\n}\n');
+  });
+
+  it('writes a list() of text, numbers and arrays, returned or in a template', async () => {
+    const directory = tempProject();
+    write(directory, 'l.js', 'import { list } from "@jesscss/core";\nexport const flat = () => list(["4px", 8]);\nexport const nested = () => list([["4px", "8px"], "a"]);\nexport const text = () => `${list(["4px", 8], " ")}`;\nexport const spread = size => list([{ ...size, number: 8 }, size]);\nexport const written = () => list([{ type: "Dimension", number: 4, unit: "px" }]);');
+    const compiler = new Compiler();
+
+    await expect(compiler.render(write(directory, 'entry.less', '@use "./l.js";\n.a { a: @l.flat(); b: @l.nested(); c: @l.text(); d: (@l.flat()[1] + 1px); e: @l.spread(4px); f: @l.written(); }')))
+      .resolves.toBe('.a {\n  a: 4px, 8;\n  b: 4px, 8px, a;\n  c: 4px 8;\n  d: 5px;\n  e: 8px, 4px;\n  f: 4px;\n}\n');
+  });
+
+  it('keeps such text a name everywhere else, and never reads a string a stylesheet made as a number', async () => {
+    const directory = tempProject();
+    write(directory, 'j.json', '{ "weight": "500", "list": ["500", "600"], "nums": [500, 600], "one": "1" }');
+    write(directory, 's.js', 'const scale = { 500: "red" };\nexport const look = key => scale[key.value];');
+    const compiler = new Compiler();
+    const value = async (extension: string, text: string) => {
+      const css = await compiler.render(write(directory, `entry.${extension}`, text));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+    const less = (text: string) => value('less', `@use "#less";\n@use "./j.json";\n@use "./s.js";\n@expose gap, brand;\n@gap: 4px;\n@brand: #c00;\n.a { v: ${text}; }`);
+    const scss = (text: string) => value('scss', `@use "./j.json" as j;\n@use "sass:string";\n.a { v: ${text}; }`);
+    const jess = (test: string) => value('jess', `@-use "./j.json" as j;\n$if (${test}) { .a { v: yes; } } $else { .a { v: no; } }`);
+
+    await expect(less('@s.look(@j.weight)')).resolves.toBe('red');
+    await expect(less('@less.if((@j.list = @j.nums), yes, no)')).resolves.toBe('no');
+    await expect(less('(@gap + @j.weight)')).resolves.toBe('calc(var(--gap, 4px) + 500px)');
+    const plain = await less('(@brand + 1)');
+    await expect(less('(@brand + @j.one)')).resolves.toBe(plain);
+    const test = await less('@less.if((@gap > 1), yes, no)');
+    await expect(less('@less.if((@gap > @j.one), yes, no)')).resolves.toBe(test);
+    await expect(scss('j.$weight + "px"')).resolves.toBe('500px');
+    await expect(scss('j.$weight + 1')).resolves.toBe('501');
+    await expect(scss('j.$weight == 500')).resolves.toBe('false');
+    await expect(scss('string.unquote("500") * 2')).rejects.toThrow();
+    await expect(jess('$j.list == $j.nums')).resolves.toBe('no');
+    await expect(jess('$j.weight == 500')).resolves.toBe('no');
+    await expect(jess('$j.weight = 500')).resolves.toBe('yes');
+  });
+
+  it('gives a function math over text and numbers, and says how to call a constructor given the wrong thing', async () => {
+    const directory = tempProject();
+    write(directory, 'f.js', [
+      'import { any, collection, color, compare, dimension, keyword, list, operate, quoted } from "@jesscss/core";',
+      'export const pad = size => operate("+", size, "4px");',
+      'export const next = size => operate("+", size, 1);',
+      'export const big = size => compare(">", size, "5px");',
+      'export const items = () => list(["4px", 8, dimension(12, "px")]);',
+      'const wrong = { name: () => color("red"), hex: () => color("#c00"), three: () => color(255, 0, 0), word: () => keyword(5), text: () => list("a"), sep: () => list([1], ", "), map: () => collection({ sm: "4px" }), size: () => dimension("4", "px"), quote: () => quoted(4), any: () => any() };',
+      'export const message = key => { try { return any(String(wrong[key.value]())); } catch (error) { return error.message.split(" takes ")[0]; } };'
+    ].join('\n'));
+    const compiler = new Compiler();
+    const value = async (text: string) => {
+      const css = await compiler.render(write(directory, 'entry.less', `@use "./f.js";\n.a { v: ${text}; }`));
+      return css.slice(css.indexOf('v: ') + 3, css.indexOf(';'));
+    };
+
+    await expect(value('@f.pad(1px) @f.next(2em) @f.big(9px) @f.big(1px)')).resolves.toBe('5px 3em true false');
+    await expect(value('@f.items()')).resolves.toBe('4px, 8, 12px');
+    await expect(value(['name', 'hex', 'three', 'word', 'text', 'sep', 'map', 'size', 'quote', 'any'].map(key => `@f.message(${key})`).join(' ')))
+      .resolves.toBe('color() color() color() keyword() list() list() collection() dimension() quoted() any()');
+  });
+
   it('calls Jess @-from functions through explicit references and preserves CSS-shaped calls', async () => {
     const directory = tempProject();
     write(directory, 'functions.js', 'export const inc = value => value.number + 1;');

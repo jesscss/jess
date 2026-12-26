@@ -202,8 +202,26 @@ describe('@jesscss/plugin-js worker lifetime', () => {
     fs.writeFileSync(path.join(root, 'deno.json'), '{ "imports": { "tokens": "./lib/tokens.js", "chalk": "npm:chalk" } }');
     const flag = denoRunArgs([root], {}, script).find(arg => arg.startsWith('--import-map='))!;
     const { imports } = JSON.parse(decodeURIComponent(flag.slice(flag.indexOf(',') + 1)));
-    expect(Object.keys(imports)).toEqual(['tokens', 'chalk', '@jesscss/core']);
+    expect(Object.keys(imports)).toEqual(['tokens', 'chalk', 'chalk/', '@jesscss/core']);
     expect(imports).toMatchObject({ tokens: pathToFileURL(path.join(root, 'lib', 'tokens.js')).href, chalk: 'npm:chalk' });
+  });
+
+  it('reads a Deno config as Deno does: comments, trailing commas, a separate import map, and a package\'s own files', () => {
+    const importsOf = (...files: [name: string, text: string][]) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-js-config-'));
+      for (const [name, text] of files) {
+        fs.writeFileSync(path.join(root, name), text);
+      }
+      const flag = denoRunArgs([root], {}, path.join(root, 'worker.js')).find(arg => arg.startsWith('--import-map='))!;
+      const { imports } = JSON.parse(decodeURIComponent(flag.slice(flag.indexOf(',') + 1)));
+      return { imports, at: (name: string) => pathToFileURL(path.join(root, name)).href };
+    };
+    const jsonc = importsOf(['deno.jsonc', '{\n  // names, "quoted" ones too\n  "imports": { "a": "https://x.dev/a.js", /* x */ "tk": "npm:tokens@1", "/abs/": "./abs/", },\n}']);
+    expect(Object.entries(jsonc.imports).slice(0, -1)).toEqual([['a', 'https://x.dev/a.js'], ['tk', 'npm:tokens@1'], ['tk/', 'npm:/tokens@1/'], ['file:///abs/', jsonc.at('abs/')]]);
+    const mapped = importsOf(['deno.json', '{ "importMap": "./map.json" }'], ['map.json', '{ "imports": { "b": "./b.js" } }']);
+    expect(mapped.imports).toMatchObject({ b: mapped.at('b.js') });
+    const both = importsOf(['deno.json', '{ "imports": { "a": "./a.js" }, "importMap": "./missing.json" }']);
+    expect(both.imports).toMatchObject({ a: both.at('a.js') });
   });
 
   it('fails startup at once when the worker exits before it is ready', async () => {

@@ -21,7 +21,7 @@ import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { colorWith } from './color-operate.js';
 import { copyNode, makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
-import { coerceNamedColorKeyword } from './literal-tag.js';
+import { coerceNamedColorKeyword, coerceNumberWord } from './literal-tag.js';
 import { convertValue, convertible, foldUnit, unitMultisetKey } from './value-units.js';
 
 /* --------------------------------------------------------- arithmetic */
@@ -1045,8 +1045,11 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes 
    * Coercion runs before the calc/keyword guards so the color operand reaches
    * `colorOperate` instead of being preserved as bytes. See DESIGN-DECISIONS V13.
    */
-  left = coerceNamedColorKeyword(left);
-  right = coerceNamedColorKeyword(right);
+  left = coerceNumberWord(coerceNamedColorKeyword(left));
+  right = coerceNumberWord(coerceNamedColorKeyword(right));
+  if (left.type === 'Dimension' && right.type === 'Dimension') {
+    return operate(op, left, right, modes, sassUnits);
+  }
 
   const kept = keptMathOf(left) !== undefined || keptMathOf(right) !== undefined;
   if (kept || writtenCalcInner(left) !== null || writtenCalcInner(right) !== null) {

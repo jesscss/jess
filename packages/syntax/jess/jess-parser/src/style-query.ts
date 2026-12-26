@@ -5,17 +5,17 @@ import type { Interpolation } from '@jesscss/core/ast';
 import { JessBareVariableInterpolationError } from './parse-error.js';
 import { reportRecovered } from './grammar-helpers.js';
 
-/** The state inside a prelude's `style()` query, or its feature's value (`styleValue`). */
+/** The parse state inside a `style()` query in a prelude, or, with `styleValue`, inside a feature's value there, which is text ({@link bareDollarFrom}). */
 export function enterStyleQuery(state: unknown, styleValue: boolean): object {
   return typeof state === 'object' && state !== null ? { ...state, styleValue } : { styleValue };
 }
 
-/** Inside a prelude's `style()` query. */
+/** Whether the parse is inside a `style()` query in a prelude ({@link enterStyleQuery}). */
 export function isInStyleQuery(state: unknown): boolean {
   return typeof state === 'object' && state !== null && 'styleValue' in state;
 }
 
-/** A `$` that opens no `${…}`: text in a style feature's value (P38), else an error, kept as text (P45). */
+/** A `$` that opens no `${…}` in a prelude function: an error at it, and the `$` kept as text (P45); text in a style feature's value (P38). */
 export function bareDollarFrom(span: Span, state: unknown): Interpolation {
   const text = any('$');
   if (typeof state === 'object' && state !== null && 'styleValue' in state && state.styleValue === true) {
