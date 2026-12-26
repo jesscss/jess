@@ -230,7 +230,11 @@ export function reportRecovered(error: LessRecoveredError, state: unknown): void
 
 /** Where a call's `;` is missing: the start of what follows it. */
 export class MissingSemicolon {
-  constructor(readonly at: number) {}
+  readonly at: number;
+
+  constructor(at: number) {
+    this.at = at;
+  }
 }
 
 /** The statement a call is, with its missing `;` reported where the grammar found it gone (owner 2026-12-26). */
