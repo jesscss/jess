@@ -4062,6 +4062,15 @@ describe('@layer statement in the document prologue', () => {
   it('still refuses a CSS @import after an ordinary rule', () => {
     expect(() => parse('a { color: red }\n@import "a.css";')).toThrow(JessParseError);
   });
+
+  it.each([
+    '@-import "lib" layer(x);',
+    '@-import "lib" supports(display: grid);',
+    '@-import "lib" screen;',
+    '@-compose "lib" layer(x);'
+  ])('takes no import condition, which is written as a block instead: %s', (source) => {
+    expect(() => parse(source)).toThrow(JessParseError);
+  });
 });
 
 /*
