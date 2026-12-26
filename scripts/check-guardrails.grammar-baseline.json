@@ -1278,10 +1278,10 @@
       "line": 1415,
       "const": "plainUrlArgument",
       "construct": "field('body', choice(g.EscapedQuoted, g.Quoted, staticDataUrlText, staticUrlText))",
-      "resolved": "3d99dd22505b641c",
+      "resolved": "3570f40aa94644cc",
       "why": "this arm starts by reading past one token: `regex(/(?!@(?:-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*|\\{))(?:[^\"'()\\\\ \\t\\n\\f\\r\\x00-\\x08\\x0B\\x0E-\\x1F\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}[ \\t\\n\\r\\f]?|[^\\n\\r\\…`",
       "issue": "jesscss/jess#576",
-      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
+      "changed": "It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. The string rule it reaches by name now reads its body from a shared const. The site reads the same text."
     }
   ],
   "undocumentedRules": {
