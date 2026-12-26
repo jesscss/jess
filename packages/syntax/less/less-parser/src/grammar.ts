@@ -37,6 +37,7 @@ import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError,
 import {
   combinatorTailReducer,
   selectorBranchFactFrom,
+  customStringFrom,
   customValueFrom,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
@@ -1189,7 +1190,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.Interpolation,
     many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
   ));
-  /** A string whose only holes are `@{…}`: in an at-rule's prelude, or an attribute selector. */
+  /** A string whose only holes are `@{…}`: in an at-rule's prelude, an attribute selector or a custom property. */
   const variableHoleString = noTrivia(choice(
     sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote),
     sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote)
@@ -1381,10 +1382,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, atSign, dollar));
   /** A single-quoted string's content, as {@link doubleQuotedContent}. */
   const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, atSign, dollar));
-  const stringBody = choice(
-    noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
-    noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
-  );
   /**
    * A Less string, `"…"` / `'…'`: one `Quoted` whether or not it interpolates
    * (ledger C2 — that it is a string is the parser's fact, not a reading of
@@ -1392,17 +1389,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const Quoted = node(
     'Quoted',
-    stringBody,
+    noTrivia(choice(
+      sequence(doubleQuote, doubleQuotedContent, doubleQuote),
+      sequence(singleQuote, singleQuotedContent, singleQuote)
+    )),
     children => quotedFromChildren(children, false)
   );
   /*
    * Plain (interpolation-free) single/double-quoted body shared by the quoted
    * value, functional-pseudo, and attribute-selector static grammars.
    */
-  const staticQuotedBody = choice(
-    noTrivia(sequence(doubleQuote, many(choice(g.QuotedDoubleText, plainAtSign, dollar)), doubleQuote)),
-    noTrivia(sequence(singleQuote, many(choice(g.QuotedSingleText, plainAtSign, dollar)), singleQuote))
-  );
+  const staticQuotedBody = noTrivia(choice(
+    sequence(doubleQuote, many(choice(g.QuotedDoubleText, plainAtSign, dollar)), doubleQuote),
+    sequence(singleQuote, many(choice(g.QuotedSingleText, plainAtSign, dollar)), singleQuote)
+  ));
   const LiteralQuoted = node(
     'Quoted',
     staticQuotedBody,
@@ -2951,20 +2951,25 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => requireToken(children[0]).value
   );
 
+  /**
+   * A custom property's string. Without a `@{…}` it is text, printed as written
+   * (ledger P2). With one it is a string, so that a value holding a quote is
+   * written in quotes that fit it: `--font: "@{stack}"`.
+   */
+  const CustomString = node('CustomString', variableHoleString, customStringFrom);
   const customEnclosedPart = choice(
-    stringBody,
+    CustomString,
     g.CustomGroup,
     g.CustomValueAtName
   );
+  const customHole = choice(g.Interpolation, BacktickJavaScript);
   const CustomInnerPart: Combinator<CustomValuePart> = choice(
-    g.Interpolation,
-    BacktickJavaScript,
+    customHole,
     g.CustomValueInnerContent,
     customEnclosedPart
   );
   const CustomPart: Combinator<CustomValuePart> = choice(
-    g.Interpolation,
-    BacktickJavaScript,
+    customHole,
     g.CustomValueOuterContent,
     customEnclosedPart
   );
@@ -3348,10 +3353,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     when('.', ReferenceDotTailFromRouted),
     when('(', ReferenceCallTailFromRouted)
   );
-  // The callable value `each(.mixin(), …)` iterates. Keep it narrower than an
-  // ordinary MixinCall: namespace paths, dynamic names, and call-level
+  // A bare mixin call as a mixin's argument (`.x(.m())`). Keep it narrower than
+  // an ordinary MixinCall: namespace paths, dynamic names, and call-level
   // modifiers have no approved binding contract in this direct slice. A
-  // variable's call value is MixinCallValue.
+  // variable's call value is MixinCallValue, and an `each()` iterable is
+  // NamespacedMixinCall.
   const FlatMixinCall = node(
     'MixinCall',
     sequence(
@@ -3362,30 +3368,21 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     children => mixinCall(requireToken(children[0]).value, mixinArgumentsFromChildren(children))
   );
-  // `each()` can iterate the emitted declaration map of an existing static
-  // namespaced MixinCall.  This is intentionally narrower than statement-level
-  // calls: a namespace path is required, and call-level `!important`/`;` forms
-  // are not iterable values.  The resulting `path` is the ordinary MixinCall
-  // path already consumed by `forItemsFromMixinCall` / `expandCall`.
+  /**
+   * The mixin call `each()` loops over the declarations of, bare (`.m()`) or in a
+   * namespace (`#ns.m()`). It is narrower than a statement's call: `!important`
+   * and `;` belong to a statement, and a call with either is no iterable value.
+   * Its `path` is the ordinary `MixinCall` path, which `forItemsFromMixinCall`
+   * and `expandCall` read.
+   */
   const NamespacedMixinCall = node(
     'MixinCall',
     sequence(
       mixinName,
-      oneOrMore(MixinPathTail),
-      openParen,
-      optional(g.MixinArguments),
-      closeParen
+      many(MixinPathTail),
+      mixinArgumentGroup
     ),
-    (children) => {
-      const head = requireToken(children[0]).value;
-      const tails = children.filter(isMixinPathTail);
-      const last = tails.at(-1);
-      if (last === undefined) {
-        throw new TypeError('Less namespaced iterable lost its final mixin name.');
-      }
-      const path: MixinCall['path'] = [mixinPathSegment(' ', head), ...tails.slice(0, -1)];
-      return withMixinPath(mixinCall(last.selector, mixinArgumentsFromChildren(children)), path);
-    }
+    children => mixinReferenceBaseFrom(children).call
   );
   /**
    * A mixin call that is a variable's whole value, flat (`.m()`) or namespaced
@@ -3853,7 +3850,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       routedToken,
       choice(
         g.NamespacedMixinCall,
-        g.FlatMixinCall,
         g.ValueBlock,
         g.ValueList
       ),

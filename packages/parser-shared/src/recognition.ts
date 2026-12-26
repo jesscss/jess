@@ -679,7 +679,5 @@ export const lessSyntax = rules(_g => ({
   CustomPropertyToken: lessCustomProperty,
   CustomValueOuterContent: lessCustomOuterContent,
   CustomValueInnerContent: lessCustomInnerContent,
-  CustomValueAtName: lessCustomAtName,
-  CustomValueSingleQuoted: customSingleQuoted,
-  CustomValueDoubleQuoted: customDoubleQuoted
+  CustomValueAtName: lessCustomAtName
 }));
