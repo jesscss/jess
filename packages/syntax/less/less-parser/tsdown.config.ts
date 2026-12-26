@@ -43,7 +43,7 @@ const bootstrap = resolve(here, '../../../jess/node_modules/bootstrap-less-port/
  * costs 16 kB and saves 0.5% of the instructions per parse of `benchmark.less`.
  */
 const ASSEMBLY = {
-  assemblyBudget: 0.585,
+  assemblyBudget: 0.59,
   assemblyProfile: {
     entry: 'Stylesheet',
     files: [

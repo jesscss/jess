@@ -9448,7 +9448,7 @@ function dispatchCall(
     : dispatch;
 
   /* `@less.hsl(120 50% 50%)` is the CSS colour it declines to, so its consumer reads a colour there too. */
-  const color = demanded && selected === undefined ? node : reach === 'imported' && node.args.length === 1 ? withFields(node, { name: node.name.slice(node.name.lastIndexOf('.') + 1) }) : undefined;
+  const color = demanded && selected === undefined ? node : reach === 'imported' && node.args.length === 1 ? withFields(node, { name: node.name.slice(node.name.indexOf('.') + 1) }) : undefined;
   return combineAll(callArguments(node, alpha, frame, ae, argument), color !== undefined && isComputedColorCall(color)
     ? (vals: ValueGroup[]): MaybePromise<EvalValue> => mapMaybe(watched(vals), out => isLiteral(out) || isValueGroupArray(out) || out.type !== 'FunctionCall' || out.name !== color.name
         ? out
