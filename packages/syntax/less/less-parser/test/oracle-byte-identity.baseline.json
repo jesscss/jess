@@ -5,12 +5,12 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "ba8673f1c691c8af57295164f6cdfc298fdfbc79b537dc1fd4352abee70d842b",
+      "aggregate": "f6cbad92d6db86be29dbdaeaa07cf253b802337d7f6020f5746e4e91bfcf990c",
       "threw": 103
     },
     {
       "name": "cst",
-      "aggregate": "a65996fc7fd4157a2eaf54ee38ae488c16fb416eb3db966f5e08a9c24ad8666a",
+      "aggregate": "230f6fa94842473cf127e0caa1129610f36c706c65c66071d07c5776e1414992",
       "threw": 0
     }
   ],
@@ -588,8 +588,8 @@
       "cst": "afe9b688fe5a7665"
     },
     "node_modules/@less/test-data/tests-error/eval/color-func-invalid-color-2.less": {
-      "ast": "594da6f18677bd04",
-      "cst": "ebed4ee45a1a227f"
+      "ast": "705f55cea68dae22",
+      "cst": "103f9f6e0aab5109"
     },
     "node_modules/@less/test-data/tests-error/eval/color-func-invalid-color.less": {
       "ast": "0feaa9cd6f13f46c",
@@ -2045,7 +2045,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/actual.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "dc23ff361b16a5ec"
+      "cst": "42b7d961127ecadd"
     },
     "node_modules/@less/test-data/tests-unit/urls/assets/nested-gradient-with-svg-gradient/mixin-consumer.less": {
       "ast": "7201d0a151d4379a",
@@ -3136,8 +3136,8 @@
       "cst": "2af526623707e577"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/custom-properties.css": {
-      "ast": "50e675261caea798",
-      "cst": "a13f9842bca6b046"
+      "ast": "38ef8a13c9e2fe1c",
+      "cst": "d2f0cc4324f8a77b"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/declarations-edges.css": {
       "ast": "f555b6ed8c67444e",
@@ -3261,11 +3261,11 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-empty.css": {
       "ast": "05875765c152f691",
-      "cst": "cd97aadedfb4378a"
+      "cst": "b6f53ac30f296cd3"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-lone-operator.css": {
       "ast": "05875765c152f691",
-      "cst": "809762479a090165"
+      "cst": "b6f53ac30f296cd3"
     },
     "packages/syntax/css/css-parser/test/css/errors/charset.css": {
       "ast": "733703c285609637",
@@ -3425,15 +3425,15 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/url-interior-whitespace.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-bare-quote.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-open-paren.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "48f756a57791baf4"
+      "cst": "8846e6ac791c9f37"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-stray-close-bracket.css": {
       "ast": "05ff841cacec261a",
@@ -3548,8 +3548,8 @@
       "cst": "617ee3b3ba44cfca"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-custom-property.css": {
-      "ast": "7172e87cec2b268f",
-      "cst": "b4b3434d5eb9c7ee"
+      "ast": "11d81af9f947e939",
+      "cst": "0398552bc0742c4b"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-math-functions.css": {
       "ast": "10de01d7fb538bff",
@@ -3577,7 +3577,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-rejects.css": {
       "ast": "05875765c152f691",
-      "cst": "1983eba18e94cf00"
+      "cst": "35bf9e5000e0b410"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-sequence.css": {
       "ast": "0c6d80784aa24dc4",
@@ -3606,5 +3606,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner OK 2026-12-25 for these 762 entries (renamed node fields src/bytes to raw, and value added to Any and Keyword; nothing else differs): \"Yes save updated parser output\""
+  "authority": "owner OK 2026-12-26 for these 10 entries (a var() fallback is stored as values, and lists of what the parser expected moved with it): \"Ohh ok you mean a more accurate AST. Of course, update it\""
 }
