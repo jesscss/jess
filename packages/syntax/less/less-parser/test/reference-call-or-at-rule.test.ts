@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sourceStartOf } from '@jesscss/core/ast';
 import type { AtRuleBlock, AtRuleStatement, Interpolation, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
-import { parse } from '../src/index.js';
+import { parse, safeParse } from '../src/index.js';
 
 /**
  * `@name (…)` reads as one head, and the next token decides. `;`, `}`, the end of
@@ -329,25 +329,33 @@ describe('Less `@name (…)` is a call before `;`, `}` or the end of input', () 
   });
 
   it.each([
-    ['@d()\n@media (a) { b: c }', 'MediaContainerBlock'],
-    ['@d()\n@x: 1;', 'VarDeclaration'],
+    ['@d()\n@media (a) { b: c }', 'AtRuleBlock'],
+    ['@t.lift(1, { b: c })\n@media (a) { b: c }', 'AtRuleBlock'],
+    ['@d()\n@x: 1;', 'VariableDeclaration'],
     ['@d()\n@b();', 'Reference'],
     ['@d()\n@e;', 'AtRuleStatement'],
-    ['@d()\n@import "q";', 'ImportStatement'],
+    ['@d()\n@import "q";', 'StyleImport'],
     ['@d()\n@charset "utf-8";', 'AtRuleStatement'],
-    ['@d()\n@plugin "q";', 'PluginDirective'],
+    ['@d()\n@plugin "q";', 'Plugin'],
     ['@d() /* c */ @b();', 'Reference'],
     ['@d() // c\n@b();', 'Reference']
-  ])('ends at an at-keyword, where a new statement starts: %j', (source) => {
-    const { rules } = parse(source);
-    expect(rules).toHaveLength(2);
-    expect(rules[0]).toMatchObject({ type: 'Reference', raw: '@d()' });
-    expect(rules[1]).toBeDefined();
+  ])('ends at an at-keyword, where its missing `;` is reported and the next statement still read: %j', (source, type) => {
+    expect(() => parse(source)).toThrow('Missing semicolon.');
+    const { document, errors } = safeParse('x.less', source);
+    expect(errors).toEqual([expect.objectContaining({ code: 'parse/syntax-error', message: 'Missing semicolon.' })]);
+    expect(document?.rules.map(rule => rule.type)).toEqual(['Reference', type]);
+    expect(document?.rules[0]).toMatchObject({ raw: expect.stringMatching(/^@[^]*\)$/) });
   });
 });
 
 describe('a `!` after the head', () => {
-  it.each(['.a { @d() !important; }', '.a { @d() ! important; }', '@d() !important;'])('stays a parse error: %s', (source) => {
+  it.each(['@d() !important;', '@d() ! important', '@t.lift(1px)[@r]() !important;'])('marks the last call: %s', (source) => {
+    const call = first(source);
+    expect(call).toMatchObject({ type: 'Reference' });
+    expect('steps' in call && call.steps.map(step => 'important' in step)).toEqual(source.startsWith('@t') ? [false, false, false, true] : [true]);
+  });
+
+  it.each(['.a { @d() !default; }', '@d() !;'])('is an error before anything but `important`: %s', (source) => {
     expect(() => parse(source)).toThrow();
   });
 

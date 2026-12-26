@@ -151,6 +151,11 @@ export function valueFormFrom(chain: Reference): ValueNode {
 // loop reads: `@less.each(a, b, {…})` loops over a comma list.
 export function statementFormFrom(chain: Reference): Reference | For | If {
   const { form, args } = formOf(chain);
+
+  // `!important` marks what a call writes; a choice or a loop is no call, so evaluation refuses it.
+  if (chain.steps.some(step => step.type === 'Call' && step.important === true)) {
+    return chain;
+  }
   if (form !== 'each') {
     const call = formCall(chain);
     const lowered = call === undefined ? chain : lowerLogicalCallStatement(call, chain);

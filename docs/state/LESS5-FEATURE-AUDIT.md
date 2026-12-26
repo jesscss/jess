@@ -31,9 +31,9 @@ Wrong CSS with no error comes first.
 
 ### Values and functions
 
-- [ ] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
-- [ ] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
-- [ ] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
+- [x] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
+- [x] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
+- [x] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
 - [ ] **R** `$prop` gives a different value in nested and flattened output: still in an at-rule that holds an `if()`, and in a rule written before an `@import` in the same rule
 - [x] **R** `-webkit-calc()` gets a second `calc()` inside it
 - [x] **R** `isdefined(@map[nope])` is true
@@ -52,14 +52,14 @@ Wrong CSS with no error comes first.
 - [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
 - [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
 - [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
-- [ ] **R** `@d()` with no `;` is written into the CSS
+- [x] **R** `@d()` with no `;` is written into the CSS
 - [ ] `&()`, `&(-1)` and root placement `&(<)` are parse errors; the owner chose `&(<)`
 
 ### Modules and imports
 
-- [ ] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently (a variable that holds a map works)
+- [x] **R** `@compose … with { @sizes: { … }; }`: a map drops the whole block silently (a variable that holds a map works)
 - [x] **R** A plain class (`@t.btn()`) and `#ns` mixins through a named `@compose`
-- [ ] **R** `@t.lift() !important` through a named `@compose`
+- [x] **R** `@t.lift() !important` through a named `@compose`
 - [x] **R** `@compose … as *` where a mixin uses its own `@less.` functions
 - [x] **R** `@import url(@u)` (jesscss/jess#755)
 - [x] **R** `@import (inline, optional)` of a missing file
@@ -67,7 +67,7 @@ Wrong CSS with no error comes first.
 - [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
-- [ ] **R** `"@{t.gap}"` in a string prints as written
+- [x] **R** `"@{t.gap}"` in a string prints as written
 - [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)
 
 ### `@expose`

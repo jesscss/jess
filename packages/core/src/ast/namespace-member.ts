@@ -14,7 +14,7 @@ import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
-import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
+import { isAnonymousMixin, isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
 import type { CallArg, CallValue, FunctionCall, MixinDefinition, Reference, ReferenceCall, Ruleset, Statement, StyleImport, ValueNode, ValueSlot } from './nodes.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -307,16 +307,28 @@ export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, re
  * `@less.each(…)` that the grammar could not read as a call, by its arguments or
  * by what follows them, is an at-rule named `@less`. Where that name is a
  * module's it can only be that call, so it is an error, never CSS (ledger J1).
+ * So is `@rules()` or `@map[@key]()` with no `;`, where the name is a variable: no
+ * CSS at-rule opens with an empty `()` (owner 2026-12-26).
  */
 export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
   const { prelude } = node;
-  if (e.s.namespaceImports === undefined || prelude === null) {
+  if (prelude === null) {
     return;
   }
   const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
   const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.raw : first !== undefined && 'lit' in first ? first.lit : '';
   const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
+  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
+  if (/^(?:\[[^\]]*\]\s*)*\((?:\s|\/\*[^]*?\*\/)*\)/.test(head)) {
+    if (frame !== null && lookup(frame, name, 'scoped', e) !== undefined) {
+      throw ERR.invalidFunction({ node: site, ...callSiteLocation(site, e.s), meta: { name: `@${name}`, reason: 'expected a call that ends with `;`' } });
+    }
+    return;
+  }
+  if (e.s.namespaceImports === undefined) {
+    return;
+  }
   let imported: NamespaceImport | undefined;
 
   /* Out to the root, which holds the module where a variable hides it: such a call would be CSS otherwise. */
@@ -328,7 +340,6 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
     return;
   }
   const form = moduleForm(imported.module, member.toLowerCase());
-  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
   throw ERR.invalidFunction({
     node: site,
     ...callSiteLocation(site, e.s),

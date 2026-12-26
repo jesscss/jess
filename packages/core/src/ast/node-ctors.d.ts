@@ -76,6 +76,7 @@ export declare const RulesetGuardNode: new (selector: R['selector'], rules: R['r
 export declare const RulesetExtendGuardNode: new (selector: R['selector'], rules: R['rules'], extendInstructions: NonNullable<R['extendInstructions']>, guard: NonNullable<R['guard']>, _s: R['_s'], _e: R['_e'], _bs: R['_bs'], _be: R['_be']) => Pick<R, 'type' | 'selector' | 'rules' | 'extendInstructions' | 'guard' | RulesetSpans>;
 export declare const CallArgValue: new<V extends CallValue>(value: V, name: string | undefined, spread: boolean, sigil: string | undefined) => CallArg<V>;
 export declare const ReferenceCallNode: new (args: ReferenceCall['args']) => ReferenceCall;
+export declare const ImportantReferenceCallNode: new (args: ReferenceCall['args'], important: true) => ReferenceCall;
 
 export declare const NullNode: new (raw: Of<Null, 'Null'>['raw']) => Pick<Of<Null, 'Null'>, 'type' | 'raw'>;
 export declare const ExposedNameNode: new (name: ExposedName['name'], _s: ExposedName['_s'], _e: ExposedName['_e']) => Pick<ExposedName, 'name' | '_s' | '_e'>;

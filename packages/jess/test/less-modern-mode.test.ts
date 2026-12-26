@@ -357,12 +357,18 @@ describe('Less modern mode (P36)', () => {
     });
 
     it.each([
-      ['$each(1 2, #(@v) { .a-@{v} { b: c } }) @media print { .q { r: s } }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n@media print {\n  .q {\n    r: s;\n  }\n}\n'],
       ['a { $each(1, { b: c }) }', 'a {\n  b: c;\n}\n'],
       ['a { $if((true), { b: c }) }', 'a {\n  b: c;\n}\n']
-    ])('%s ends at its `)` without a `;`, as the ambient statement does', async (source, expected) => {
+    ])('%s, last in its block, needs no `;`', async (source, expected) => {
       await expect(less(legacy(source))).resolves.toBe(expected);
       await expect(less(`@use "#less";\n${modern(source)}`)).resolves.toBe(expected);
+    });
+
+    /* Owner 2026-12-26: a call's `;` is "only missing if another independent statement follows". */
+    it.each(['@media print { .q { r: s } }', '@x: 1;', '.q { r: s }', 'color: red;'])('needs a `;` before %s', async (next) => {
+      const loop = '@less.each(1 2, { b: c })';
+      await expect(less(`@use "#less";\na { ${loop}\n${next} }`)).rejects.toThrow();
+      await expect(less(`@use "#less";\na { ${loop};\n${next} }`)).resolves.toContain('b: c;');
     });
 
     it('reaches the %() format function as string-format()', async () => {

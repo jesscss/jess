@@ -31,7 +31,7 @@ import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
 import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
-import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
+import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
 import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
@@ -154,8 +154,8 @@ import { lessParenBlock } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
 import { NO_IMPORT_TAIL, importConditionFrom, importPrelude, importTailFrom, importTargetOf, isImportOptions, isImportTail, wrapImport } from './import-tail.js';
 import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
-import { callbackFrom, eachLoop, statementFormFrom, valueFormFrom } from './special-forms.js';
-import { atRuleAfterReferenceCall, atRuleBlockTailFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
+import { callbackFrom, eachLoop, valueFormFrom } from './special-forms.js';
+import { atRuleAfterReferenceCall, atRuleBlockTailFrom, callStatementFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
 import type {
   BodyExtendFact,
   CustomValuePart,
@@ -541,6 +541,12 @@ const openVariableInterpolation = literal('@{');
 /* The token the enclosing `dispatch()` read. */
 const routedToken = routed();
 const optionalSemicolon = optional(semicolon);
+
+/** What stands where a call's `;` is missing: the start of the next statement. */
+const missingSemicolon = node('MissingSemicolon', peek(regex(/[^]/)), (_children, _fields, span) => new MissingSemicolon(span.start));
+
+/** What ends a call of a variable or a member: its `;`, or the end of the block or the input it is last in (owner 2026-12-26). */
+const callEnd = choice(semicolon, peek(regex(/\}|$/)), missingSemicolon);
 const lineComment = regex(/\/\/[^\n\r]*/);
 const blockComment = regex(/\/\*(?:[^*]|\*(?!\/))*\*\//);
 /*
@@ -1321,11 +1327,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       throw new LessUnsupportedVariableNameError(span.start, span.end, '-');
     }
   );
+  const ReferenceDotTail = node(
+    'ReferenceDotTail',
+    sequence(dot, g.VariableNameToken),
+    referenceDotTailFact
+  );
+  /** `@{name}`, with any lookups glued to it: `@{sizes[sm]}`, and a module's member, `@{theme.gap}`. */
   const VariableInterpolation = node(
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      noTrivia(sequence(openVariableInterpolation, lessVariableName, many(InterpolationAccessor), closeBrace))
+      noTrivia(sequence(openVariableInterpolation, lessVariableName, many(choice(InterpolationAccessor, ReferenceDotTail)), closeBrace))
     ),
     interpolationFactFromChildren
   );
@@ -1518,10 +1530,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ['@-compose', '@compose'],
     { caseInsensitive: true, boundary: IDENT_BOUNDARY }
   );
-  /** The typed `with`/`set` configuration block attached to one compose edge. */
+  /**
+   * The typed `with`/`set` configuration block attached to one compose edge. A map
+   * (`@sizes: { … }`) is a value here as it is anywhere. The keyword decides: a block
+   * that does not read is an error, never a ruleset whose selector is `with`.
+   */
   const ComposeStatementConfig = node<StyleImportConfig>(
     'StyleImportConfig',
-    sequence(choice(lessWord('with'), lessWord('set')), openBrace, many(g.VarDeclaration), closeBrace),
+    dispatch(
+      choice(lessWord('with'), lessWord('set')),
+      otherwise(sequence(routedToken, openBrace, many(choice(g.ValueBlockDeclaration, g.VarDeclaration, semicolon)), closeBrace))
+    ),
     (children) => {
       const kind = requireToken(children[0]).value === 'set' ? 'set' : 'with';
       return { kind, bindings: children.filter(isVarDeclaration) };
@@ -3268,11 +3287,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     InterpolationAccessor,
     referenceBracketTailFact
   );
-  const ReferenceDotTail = node(
-    'ReferenceDotTail',
-    sequence(dot, g.VariableNameToken),
-    referenceDotTailFact
-  );
   const ReferenceCallTail = node(
     'ReferenceCallTail',
     mixinArgumentGroup,
@@ -3472,11 +3486,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const ReferenceCall = node(
     'VarCall',
-    sequence(referenceCallHead, optionalSemicolon),
-    (children, _fields, span) => {
-      const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
-      return statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span));
-    }
+    sequence(referenceCallHead, callEnd),
+    (children, _fields, span, _rawChildren, _triviaLog, state) => callStatementFrom(children, span, state)
   );
   const mixinGuardDefaultOperand = node(
     'MixinGuardDefaultOperand',
@@ -4820,12 +4831,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /**
    * `@name (…)`, and any lookups and further calls glued to it, read once as a
    * call head, and the token after it decides, with no second read (ledger P52).
-   * `;`, `}` or the end of input leaves a call. An at-keyword leaves a call too:
-   * a new statement starts there, so `@d()` then `@media (a) { … }` is two
-   * statements. A `{` makes the head an at-rule's prelude. Anything else continues
-   * that prelude, which ends at `;`, `{`, `}` or the end of input. A `!` ends the
-   * head too, so `@d() !important;` stays the error it was. A name with a statement of
-   * its own goes to `ReferenceCall` ahead of this rule, so `(…)` after it stays a call.
+   * `;`, `}` or the end of input leaves a call. An at-keyword starts a new statement,
+   * so the call before it has lost its `;`, which is reported and read as there. A
+   * `{` makes the head an at-rule's prelude. Anything else continues that prelude, which ends at `;`, `{`, `}` or the end of input. `!important`
+   * marks the call, as it does a mixin call; any other `!` is an error. A name with a
+   * statement of its own goes to `ReferenceCall` ahead of this rule, so `(…)` after it
+   * stays a call.
    *
    * Arguments a call cannot read, as in `@foo (a > b) { … }`, fail the head and
    * reach `AtRuleBlock` as they always did. The node keeps the `VarCall` label a
@@ -4837,18 +4848,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       referenceCallHead,
       optional(choice(
         semicolon,
+        sequence(g.Important, callEnd),
         sequence(
           not(regex(/@(?!\{)|[}!]|$/)),
           withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
           optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, semicolon))
-        )
+        ),
+        sequence(peek(literal('@')), missingSemicolon)
       ))
     ),
-    (children, _fields, span, rawChildren, _triviaLog, state) => {
-      const name = requireSupportedVariableName(children[1], span.start, span.start + variableNameText(children[1]).length + 1);
-      return atRuleAfterReferenceCall(children, rawChildren, span, state)
-        ?? statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact)), span));
-    }
+    (children, _fields, span, rawChildren, _triviaLog, state) =>
+      atRuleAfterReferenceCall(children, rawChildren, span, state) ?? callStatementFrom(children, span, state)
   );
   /**
    * `@custom-selector :--name …`: a CSS at-rule whose prelude opens with a colon
