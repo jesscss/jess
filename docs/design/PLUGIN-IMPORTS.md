@@ -217,8 +217,8 @@ context). So each stays with what it needs:
 
 | A plugin in `plugins` | In a stylesheet with `@plugin` |
 |---|---|
-| adds no function | stays in the host process; its file managers answer from there |
-| adds a function | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
+| adds file managers and no function | stays in the host process; its file managers answer from there |
+| any other | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
 
 For each import the sandbox asks the host over the pipe it already has
 (`host-file-managers.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
@@ -230,11 +230,22 @@ cannot load a protected, say, system file contents"*. A file manager runs in Nod
 can open anything, and a script in the sandbox can send the question itself, with any
 name. So the host checks the file it got, not the name it was asked for: the text goes
 over only when the file is inside the `--allow-read` list of that same process, as
-written or by its real path. Anything else is an error that names the folders. A link
+written or by its real path. Anything else is an error that names the folders.
+
+A name can mean two files, and then neither is handed over unless both are inside:
+
+- `link/../x`: the system follows the link before the `..`, and joining paths does not.
+  Refused, before the file manager is asked as well as after.
+- a relative name in the answer: from the importing folder, or from the process's own
+  folder, which Less 4's file manager can mean.
+- a `file:` URL in the answer is the file it names.
+
+A script can still tell from the error whether a file outside exists, not what it holds.
+A message that is not a well-formed question is ignored. A link
 inside those folders that leads out of them stays readable, as Deno leaves it
 (DENO-SANDBOX-COMPILE.md §8.3). `file-managers.test.ts` holds the proof, for a file
-outside the project and for `/etc/passwd`, by absolute and relative names, in every
-form of `@import`, and for a script that asks for itself.
+outside the project and for `/etc/passwd`, by absolute and relative names, through a
+link, a URL and the process's folder, and for a script that asks for itself.
 
 A file manager that gives a wrong name for its text can still pass text over, as it can
 in any compile: it is code the project chose to run in Node.

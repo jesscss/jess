@@ -123,6 +123,9 @@ export class LessApiBridge {
   /** The configured plugins that added a function: what they do needs the realm functions run in. */
   readonly functionPlugins = new Set<NativeLessPlugin>();
 
+  /** The configured plugins that added a file manager. */
+  readonly fileManagerPlugins = new Set<NativeLessPlugin>();
+
   /** The file managers the plugins added, the last added last. */
   readonly fileManagers: NativeLessFileManager[] = [];
   #fns: Fn[] = [];
@@ -179,6 +182,7 @@ export class LessApiBridge {
         fileManagers,
         addFileManager: (fileManager) => {
           fileManagers.push(fileManager);
+          this.fileManagerPlugins.add(plugin);
         },
         getFileManagers: () => fileManagers,
         addPlugins: (more) => {

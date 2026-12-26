@@ -13,7 +13,7 @@ import { JessError } from '@jesscss/core';
 import type { NativeLessPlugin } from '@jesscss/plugin-less-compat';
 import type { HostFileManagers } from './host-file-managers.js';
 
-const realpath = (p: string): string | undefined => {
+export const realpath = (p: string): string | undefined => {
   try {
     return fs.realpathSync.native(p);
   } catch {
@@ -342,7 +342,7 @@ const isPluginModule = (value: unknown): value is { module: string; exportName: 
  * A function is sent as its source and rebuilt in the sandbox (plugin
  * functions are pure). A plugin is sent as the factory that made it (its
  * `pluginModule`), so the engine makes its own; of the Less plugins it was given,
- * those without functions stay here, in `hosted`. Anything else is refused.
+ * those that only add file managers stay here, in `hosted`. Anything else is refused.
  */
 export const encodeEngineValue = (value: unknown, where: string, hosted: HostFileManagers): unknown => {
   if (typeof value === 'function') {
@@ -376,8 +376,13 @@ export const encodeEngineValue = (value: unknown, where: string, hosted: HostFil
   throw new EngineOptionError(where, `is an instance of ${name}, which the sandbox cannot make again. Pass a plain object, or a plugin from a factory that records itself with \`recordPluginModule\` from @jesscss/core.`);
 };
 
-const hasLessPlugins = (options: unknown): options is { plugins: readonly NativeLessPlugin[] } =>
-  typeof options === 'object' && options !== null && Array.isArray(Reflect.get(options, 'plugins'));
+const isLessPlugin = (value: unknown): value is NativeLessPlugin =>
+  typeof value === 'object' && value !== null && typeof Reflect.get(value, 'install') === 'function';
+
+const hasLessPlugins = (options: unknown): options is { plugins: readonly NativeLessPlugin[] } => {
+  const plugins: unknown = typeof options === 'object' && options !== null ? Reflect.get(options, 'plugins') : undefined;
+  return Array.isArray(plugins) && plugins.every(isLessPlugin);
+};
 
 /** A plugin factory's arguments, with the file managers of its Less plugins left in this process. */
 const encodePluginArgs = (args: readonly unknown[], where: string, hosted: HostFileManagers): unknown => {

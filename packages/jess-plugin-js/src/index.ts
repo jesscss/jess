@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { HostFileManagers, type HostAnswer, type HostQuestion } from './host-file-managers.js';
+import { HostFileManagers, isHostQuestion, type HostAnswer, type HostQuestion } from './host-file-managers.js';
 import { trustedFnsRealPath } from './trust.js';
 import {
   encodeEngineValue,
@@ -670,13 +670,15 @@ export class JsPlugin extends AbstractPlugin {
         continue;
       }
       if ('ask' in parsed) {
-        const { ask } = parsed;
         const worker = this.worker;
-        void pending.answer?.(parsed).then((reply) => {
-          if (worker?.stdin.writable) {
-            worker.stdin.write(`${JSON.stringify({ answer: ask, ...reply })}\n`);
-          }
-        });
+        if (pending.answer !== undefined && isHostQuestion(parsed)) {
+          const { ask } = parsed;
+          void pending.answer(parsed).then((reply) => {
+            if (worker?.stdin.writable) {
+              worker.stdin.write(`${JSON.stringify({ answer: ask, ...reply })}\n`);
+            }
+          });
+        }
         continue;
       }
       this.pending.delete(parsed.id);

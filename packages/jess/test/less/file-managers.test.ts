@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Compiler as BareCompiler } from '@jesscss/compiler';
 import lessPlugin from '@jesscss/plugin-less';
 import type { NativeLessFileManager, NativeLessPlugin } from '@jesscss/plugin-less-compat';
@@ -411,6 +412,95 @@ describe('Less 4 file managers', () => {
         fs.rmSync(outside, { recursive: true, force: true });
       }
     }, 120_000);
+
+    it('never hand over a file that a link, the process\'s folder or a URL makes look like another', async () => {
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-outside-'));
+      const projectFolder = path.join(outside, 'proj');
+      const home = process.cwd();
+      const inProject = (name: string) => path.join(projectFolder, name);
+      try {
+        for (const [name, text] of Object.entries({
+          'ten.js': TEN, 'src/deep/up.less': '@import (inline) "../secret.less";', 'package.json': '{}', 'packages/lib/x.less': '.x { file: x; }', '../secret.less': '.leak { file: SECRETTEXT; }'
+        })) {
+          fs.mkdirSync(path.dirname(inProject(name)), { recursive: true });
+          fs.writeFileSync(inProject(name), text);
+        }
+        fs.mkdirSync(inProject('node_modules/@me'), { recursive: true });
+        fs.symlinkSync('../../packages/lib', inProject('node_modules/@me/lib'));
+        process.chdir(projectFolder);
+
+        const isImport = (name: string) => name !== 'ten';
+
+        /* `opened` is what the system is given, `named` what the manager says it read. */
+        const reading = (opened: (name: string, directory: string) => string, named = (file: string) => file): NativeLessFileManager => ({
+          supports: isImport,
+          loadFile: async (name, directory) => {
+            const file = opened(name, directory);
+            return { filename: named(file), contents: fs.readFileSync(file, 'utf8') };
+          }
+        });
+        const joined = (name: string, directory: string) => path.isAbsolute(name) ? name : `${directory}${name}`;
+        const throughLink = 'node_modules/@me/lib/../../../secret.less';
+        const secretUrl = pathToFileURL(path.join(outside, 'secret.less')).href;
+        const attempts: Array<[string, NativeLessFileManager]> = [
+          [throughLink, reading(joined)],
+          [throughLink, reading(joined, file => path.normalize(file))],
+          [`${projectFolder}/node_modules/@me/lib/../../../secret.less`, reading(joined)],
+          ['src/deep/up.less', reading(name => name)],
+          [secretUrl, { supports: name => name.startsWith('file:'), loadFile: async name => ({ filename: name, contents: fs.readFileSync(fileURLToPath(name), 'utf8') }) }]
+        ];
+        const renderAt = async (source: string, manager: NativeLessFileManager) => await new Compiler().renderToResult(
+          { source, filePath: inProject('main.less'), language: 'less' },
+          { compile: { plugins: [lessPlugin({ plugins: [adding(manager)] })] }, suppressWarnings: true }
+        );
+        for (const [name, manager] of attempts) {
+          for (const how of ['', '(inline) ']) {
+            const { css, errors } = await renderAt(`@plugin "ten"; @import ${how}"${name}";`, manager);
+            expect(css + JSON.stringify(errors), `${how}${name}`).not.toContain('SECRETTEXT');
+            expect(errors.map(({ message, reason }) => `${message} ${reason}`), `${how}${name}`)
+              .toEqual(name.startsWith('src') && how !== '' ? [] : [expect.not.stringContaining('"ten"')]);
+          }
+        }
+
+        /* A linked package is still a place to load from. */
+        expect((await renderAt('@plugin "ten"; @import "node_modules/@me/lib/x.less";', reading(joined))).css).toContain('file: x');
+      } finally {
+        process.chdir(home);
+        fs.rmSync(outside, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it('cannot be stopped by a message a script makes up', async () => {
+      write({
+        'src/bad.js': `
+          const deep = '['.repeat(200000) + ']'.repeat(200000);
+          for (let id = 1; id < 9; id++) {
+            self.postMessage('{"id":' + id + ',"ask":' + deep + ',"group":0,"call":"load","name":"a","directory":"/","paths":[]}\\n');
+            self.postMessage(JSON.stringify({ id, ask: 1, group: '__proto__', call: 'load', name: {}, directory: null, paths: 'a' }) + '\\n');
+          }
+          module.exports = { install: (_less, _manager, functions) => functions.add('ten', () => 10) };`
+      });
+      const compiler = new Compiler();
+      await render('@plugin "bad"; .a { b: ten(); }', [], { compiler });
+      write({ 'src/ten.js': TEN });
+      expect((await render('@plugin "ten"; .a { b: ten(); }', [], { compiler })).css).toContain('b: 10');
+    });
+
+    it('may answer `supports` later, and reject with anything', async () => {
+      write({ 'src/ten.js': TEN, 'src/disk.less': '.d { file: disk; }' });
+      const never: NativeLessFileManager = { supports: async () => false, loadFile: async () => ({ filename: 'x.less', contents: '.x { file: wrong; }' }) };
+      expect((await render('@plugin "ten"; @import "disk";', [adding(never)])).files).toEqual(['disk']);
+
+      const failing: NativeLessFileManager = { supports: () => true, loadFile: async () => await Promise.reject({ message: Object.create(null) }) };
+      expect((await render('@plugin "ten"; @import "disk";', [adding(failing)])).errors).toHaveLength(1);
+    });
+
+    it('leave every plugin without one to the sandbox, as before', async () => {
+      write({ 'src/ten.js': TEN });
+      const shares: NativeLessPlugin = { install: (_less, manager) => Object.assign(manager, { shared: 7 }) };
+      const reads: NativeLessPlugin = { install: (_less, manager, functions) => functions.add('shared', () => Number(Reflect.get(manager, 'shared'))) };
+      expect((await render('@plugin "ten"; .a { b: shared(); }', [shares, reads])).css).toContain('b: 7');
+    });
 
     it('cannot be asked for one by a script either', async () => {
       const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-outside-'));
