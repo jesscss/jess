@@ -7063,11 +7063,13 @@ describe('Less AST grammar facts', () => {
       ]
     });
 
+    /* A call in math parses, and evaluation says a mixin is no value. */
     const arithmetic = runRaw(
       lessGrammar.Document,
-      '.wrapper(.something(foo) + 1);'
+      '.wrapper(@v) { a: @v; } .something(@w) { b: @w; } .a { .wrapper(.something(foo) + 1); }'
     );
-    expect(arithmetic.ok && arithmetic.unconsumedFrom === null).toBe(false);
+    expect(arithmetic.ok && arithmetic.unconsumedFrom === null).toBe(true);
+    expect(() => serialize(stylesheet(arithmetic.value))).toThrow('A mixin is not a value');
 
     const lexical = runRaw(
       lessGrammar.Document,

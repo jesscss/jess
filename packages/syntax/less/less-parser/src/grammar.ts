@@ -3420,7 +3420,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       mixinName,
       many(MixinPathTail),
-      optional(mixinArgumentGroup)
+      // Only a lookup follows a name that is not called.
+      choice(mixinArgumentGroup, peek(literal('[')))
     ),
     mixinReferenceBaseFrom
   );
@@ -3454,7 +3455,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'MixinReference',
     sequence(
       MixinReferenceBase,
-      oneOrMore(ReferenceTailFromDelimiter)
+      choice(
+        // A call can be a whole mixin argument (`.x(#ns.m())`), so there it needs no accessor.
+        { gate: state => valueStopOf(state) === 'comparison', combinator: many(ReferenceTailFromDelimiter) },
+        oneOrMore(ReferenceTailFromDelimiter)
+      )
     ),
     (children, _fields, span) => {
       const base = requireMixinReferenceBaseFact(children.find(isMixinReferenceBaseFact));
@@ -3800,7 +3805,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
      * reads `and` / `or` as words).
      */
     choice(
-      attempt(g.FlatMixinCall),
       g.ValueBlock,
       g.NamedCallback,
       withCtx(
@@ -3817,7 +3821,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         const fact = functionConditionTermFrom(children.map((child, at) => at % 2 === 0 ? runOperand(requireValueSlot(child)) : child), rawChildren, state, NO_SPAN, triviaLog);
         return fact.run ?? condition(fact.guard, fact.src);
       }
-      if (isMixinCall(value) || isLessValueSlotValue(value)) {
+      if (isValueNode(value) && value.type === 'Reference' && value.steps.length === 0 && isMixinCall(value.base)) {
+        return value.base;
+      }
+      if (isLessValueSlotValue(value)) {
         return value;
       }
       throw new TypeError('Less call argument must reduce to a value or typed mixin call.');
