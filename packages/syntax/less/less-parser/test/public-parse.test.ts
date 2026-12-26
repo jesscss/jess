@@ -1790,7 +1790,7 @@ describe('public Less parse()', () => {
 
   it('keeps invalid interpolation-shaped quoted import text literal', () => {
     for (const source of [
-      '@import "theme-@{bad.path}.css";',
+      '@import "theme-@{bad.}.css";',
       '@import "theme-@{ x }.css";',
       '@import "theme-@{}.css";'
     ]) {

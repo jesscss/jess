@@ -163,6 +163,19 @@ describe('Less @compose stylesheet modules', () => {
     expect(css).toContain('.b {\n  a: 1px;\n  b: 2px;\n}');
   });
 
+  /* Owner 2026-12-26, of `"@{theme.gap}"`: "yes the dot form should work". */
+  it('reads a member with a dot in every `@{…}`', async () => {
+    const { css, errors } = await render(`@compose "./theme.less" as t with { @primary: red; }
+.a { b: "@{t.primary} @{t.spacing.compact}" ~"@{t.primary}" url("@{t.primary}.png"); --x: a-@{t.primary}-b; --y-@{t.primary}: 1; w-@{t.primary}: 2; }
+.c-@{t.primary} { d: e; }
+@media @{t.primary} { a { f: g; } }
+@keyframes @{t.primary} { from { f: g; } }`);
+    expect(errors).toEqual([]);
+    expect(css).toContain('.a {\n  b: "red 4px" red url("red.png");\n  --x: a-red-b;\n  --y-red: 1;\n  w-red: 2;\n}\n.c-red {\n  d: e;\n}\n@media red {\n  a {\n    f: g;\n  }\n}\n@keyframes red {');
+    expect((await render('.a { b: "@{none.gap}"; }')).errors).toHaveLength(1);
+    expect((await render('@compose "./theme.less" as t;\n.a { b: "@{t.none}"; }')).errors).toHaveLength(1);
+  });
+
   it('`with` and `set` take a map written in place', async () => {
     for (const kind of ['with', 'set']) {
       const { css, errors } = await render(`@compose "./theme.less" as t ${kind} { @spacing: { compact: 1px; normal: 2px; } @primary: red; }\n.b { a: @t.spacing.compact; b: @t.spacing[normal]; c: @t.primary; }`);

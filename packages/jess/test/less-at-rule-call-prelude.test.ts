@@ -94,10 +94,15 @@ describe('Less: an at-rule whose prelude opens with a parenthesised group', () =
     expect(await render(`${detached}.a { @d()\n@media (a) { g: h; } }`)).toBe('.a {\n  c: d;\n  @media (a) {\n    g: h;\n  }\n}\n');
   });
 
+  /* Owner 2026-12-26: "if lift() doesn't have a semi-colon then yes that's an error". */
+  it('refuses a call that is missing its `;`, where the name holds a ruleset or a mixin call', async () => {
+    for (const source of ['@d: { c: d; };\n.a { @d()\n  color: red\n}', '@d: { c: d; };\n.a { @d ( )\n  color: red;\n}', '@d: { c: d; };\n@d()\n.b { c: d; }', '.m() { c: d; }\n@d: .m();\n.a { @d()\n .b { c: d; } }']) {
+      const line = source.startsWith('.m') ? 3 : 2;
+      await expect(render(source), source).rejects.toMatchObject({ code: 'eval/invalid-function', line, reason: '"@d" could not be evaluated: expected a call that ends with `;`' });
+    }
+  });
+
   it('reads anything else after the head as its prelude, with or without `;`', async () => {
-    const atRule = '.a {\n  @d () color: red;\n}\n';
-    expect(await render('@d: { c: d; }; .a { @d()\n  color: red\n}')).toBe(atRule);
-    expect(await render('@d: { c: d; }; .a { @d()\n  color: red;\n}')).toBe(atRule);
     expect(await render('.x { @foo (a) b }')).toBe('.x {\n  @foo (a) b;\n}\n');
   });
 });

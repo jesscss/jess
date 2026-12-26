@@ -146,8 +146,8 @@ function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, 
     return unknownAtRuleBlock(name, prelude !== null && isAny(prelude) ? prelude.raw : prelude, body.rawBody);
   }
   if (!isBlockTail(body)) {
-    /* A statement's own span would write it as authored. Its prelude's says where `@less.each(…)`, no at-rule, is. */
-    return atRuleStatement(name, prelude !== null && isAny(prelude) && prelude.raw.startsWith('.') ? withSourceSpan(prelude, span) : prelude);
+    /* A statement's own span would write it as authored. Its prelude's says where `@less.each(…)` or `@rules()`, no at-rule, is. */
+    return atRuleStatement(name, prelude !== null && isAny(prelude) && (prelude.raw.startsWith('.') || prelude.raw.startsWith('(')) ? withSourceSpan(prelude, span) : prelude);
   }
   const atRule = atRuleBlock(name, prelude, body.rules, body.extensions);
   return withSourceSpan(body.bodySpan === undefined ? atRule : withBodySpan(atRule, body.bodySpan), span);

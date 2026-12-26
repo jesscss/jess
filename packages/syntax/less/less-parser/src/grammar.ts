@@ -1321,11 +1321,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       throw new LessUnsupportedVariableNameError(span.start, span.end, '-');
     }
   );
+  const ReferenceDotTail = node(
+    'ReferenceDotTail',
+    sequence(dot, g.VariableNameToken),
+    referenceDotTailFact
+  );
+  /** `@{name}`, with any lookups glued to it: `@{sizes[sm]}`, and a module's member, `@{theme.gap}`. */
   const VariableInterpolation = node(
     'VariableInterpolation',
     choice(
       UnsupportedDashVariableInterpolation,
-      noTrivia(sequence(openVariableInterpolation, lessVariableName, many(InterpolationAccessor), closeBrace))
+      noTrivia(sequence(openVariableInterpolation, lessVariableName, many(choice(InterpolationAccessor, ReferenceDotTail)), closeBrace))
     ),
     interpolationFactFromChildren
   );
@@ -3274,11 +3280,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ReferenceBracketTail',
     InterpolationAccessor,
     referenceBracketTailFact
-  );
-  const ReferenceDotTail = node(
-    'ReferenceDotTail',
-    sequence(dot, g.VariableNameToken),
-    referenceDotTailFact
   );
   const ReferenceCallTail = node(
     'ReferenceCallTail',

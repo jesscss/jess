@@ -39,7 +39,9 @@ origin: less
 }
 ```
 
-A call on the name runs a mixin of the file. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
+Inside `@{…}`, leave out the first `@`: `"@{theme.primary}"`, `.card-@{theme.primary}`.
+
+A call on the name runs a mixin of the file. End it with `;`: a call that runs into the next line is an error. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
 
 | In `theme.less` | The call |
 |---|---|

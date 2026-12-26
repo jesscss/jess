@@ -369,19 +369,6 @@ function requireInterpolationAccessorFact(value: unknown): InterpolationAccessor
   return isInterpolationAccessorFact(value) ? value : lost('Less grammar produced an invalid accessor fact.');
 }
 
-function referenceWithBracketLookups(base: ValueNode, raw: string, accessors: readonly unknown[]): ValueNode {
-  if (accessors.length === 0) {
-    return base;
-  }
-  const steps: ReferenceStep[] = [];
-  for (const child of accessors) {
-    const accessor = requireInterpolationAccessorFact(child);
-    raw += `[${accessor.src}]`;
-    steps.push(lookupStep(accessor.keyKind, accessor.key));
-  }
-  return reference(base, steps, raw);
-}
-
 /**
  * Fold only already-reduced grammar facts into a public Reference.  In
  * particular, this never re-reads the source to discover chain structure.
@@ -510,16 +497,11 @@ function interpolationFactFromChildren(children: readonly unknown[], _fields: un
   const head = opener === '@{'
     ? requireSupportedVariableName(children[1], span.start, span.end)
     : requireToken(children[1]).value;
-  let src = `${opener}${head}`;
-  for (const child of children.slice(2, -1)) {
-    src += `[${requireInterpolationAccessorFact(child).src}]`;
-  }
-  const ref = withSourceSpan(referenceWithBracketLookups(
-    opener === '@{' ? variableReference(head, 'scoped') : propertyReference(head),
-    `${opener === '@{' ? '@' : '$'}${head}`,
-    children.slice(2, -1)
-  ), span);
-  return { ref, src: `${src}}` };
+  const base = opener === '@{' ? variableReference(head, 'scoped') : propertyReference(head);
+  const raw = `${opener === '@{' ? '@' : '$'}${head}`;
+  const tails = children.slice(2, -1).map(tail => isReferenceTailFact(tail) ? tail : referenceBracketTailFact([tail]));
+  const ref = withSourceSpan(tails.length === 0 ? base : referenceWithTails(base, raw, tails), span);
+  return { ref, src: `${opener}${head}${tails.map(tail => tail.src).join('')}}` };
 }
 
 /**
@@ -2575,7 +2557,6 @@ export {
   quotedFromChildren,
   lessQueryComparisonOperators,
   rawLeafText,
-  referenceWithBracketLookups,
   referenceWithTails,
   requireCombinator,
   requireDeclaration,
