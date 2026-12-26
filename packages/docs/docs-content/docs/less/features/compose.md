@@ -39,7 +39,9 @@ origin: less
 }
 ```
 
-A call on the name runs a mixin of the file. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
+Inside `@{…}`, leave out the first `@`: `"@{theme.primary}"`, `.card-@{theme.primary}`.
+
+A call on the name runs a mixin of the file. End it with `;`: a call that runs into the next line is an error. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
 
 | In `theme.less` | The call |
 |---|---|
@@ -48,6 +50,8 @@ A call on the name runs a mixin of the file. As with `@import`, a plain class or
 | `#grid { .row() { … } }` | `@theme.grid.row();` |
 
 If the file has both `.pad` and `#pad`, the call runs `.pad`.
+
+Put `!important` after the call to mark everything it writes: `@theme.pad(3px) !important;`.
 
 `@-compose` is another spelling of the same thing. A file with `@compose` is in [modern mode](./modern-mode), but the file it loads keeps its own mode.
 
@@ -90,6 +94,17 @@ Every top-level variable in a stylesheet is a default you can replace.
 ```css
 .theme-base {
   color: rebeccapurple;
+}
+```
+
+A value can be a map, too:
+
+```less
+@compose "./theme.less" with {
+  @spacing: {
+    compact: 2px;
+    normal: 4px;
+  }
 }
 ```
 

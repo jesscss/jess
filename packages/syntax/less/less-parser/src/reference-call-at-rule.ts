@@ -3,11 +3,12 @@
  * an at-rule: the head's bytes start the prelude and the rest continues it.
  */
 import type { FieldMap, Span } from 'parseman';
-import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, Interpolation, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
-import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
-import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, requireToken, staticText, variableNameText } from './grammar-helpers.js';
+import type { Any, AtRuleBlock, AtRuleStatement, ExtendInstruction, For, If, Interpolation, Reference, SourceSpan, Statement, UnknownAtRuleBlock, ValueNode } from '@jesscss/core/ast';
+import { any, atRuleBlock, atRuleStatement, bodySpanFromRaw, holdsInterpolationOpener, interpolation, isInterpolation, isSpannedToken, semanticGapText, sourceEndOf, sourceStartOf, unknownAtRuleBlock, variableReference, withBodySpan, withoutLineComments, withSourceSpan } from '@jesscss/core/ast';
+import { isAny, readBody, isLessTerminalText, isReferenceTailFact, isValueNode, isVarRef, referenceWithTails, requireSupportedVariableName, requireToken, staticText, variableNameText } from './grammar-helpers.js';
 import { LessUnresolvedPreludeInterpolationError } from './parse-error.js';
-import { dropBareVariables, isImportedModule, rejectBareVariable, reportRecovered } from './parse-state.js';
+import { statementFormFrom } from './special-forms.js';
+import { dropBareVariables, endedCall, isImportedModule, MissingSemicolon, rejectBareVariable, reportRecovered } from './parse-state.js';
 
 type BlockTail = {
   readonly rules: Statement[];
@@ -62,6 +63,10 @@ function rejectBareVariableIn(value: unknown, head: Span): void {
   Object.values(value).forEach(item => rejectBareVariableIn(item, head));
 }
 
+/** The variable a call names, unescaped; a name no variable can have is an error. */
+const callNameFrom = (name: unknown, span: Span): string =>
+  requireSupportedVariableName(name, span.start, span.start + variableNameText(name).length + 1);
+
 /**
  * What `ReferenceCallOrAtRule` read past its head, as an at-rule, or `null` when
  * the head stayed a call. The name is its token's bytes, as for any generic
@@ -80,7 +85,7 @@ export function atRuleAfterReferenceCall(
     at++;
   }
   const next = children[at];
-  if (next === undefined || isLessTerminalText(next, ';') || (next === null && children[at + 1] === undefined)) {
+  if (next === undefined || next === true || next instanceof MissingSemicolon || isLessTerminalText(next, ';') || (next === null && children[at + 1] === undefined)) {
     return null;
   }
   const raw = rawChildren[at];
@@ -97,6 +102,7 @@ export function atRuleAfterReferenceCall(
     text += end !== -1 && piece.span.start > end ? ` ${piece.value}` : piece.value;
     end = piece.span.end;
   }
+  callNameFrom(children[1], span);
   const name = variableNameText(children[1]);
   const member = children[2];
 
@@ -110,11 +116,24 @@ export function atRuleAfterReferenceCall(
   const head = semanticGapText(withoutLineComments(text));
   const opener = raw.span.start > end ? `${head} ` : head;
   const prelude = isInterpolation(next) ? interpolation([{ lit: opener }, ...next.parts]) : any(isAny(next) ? opener + next.raw : head);
-  const atRule = atRuleWithBody(`@${name}`, prelude, children[at + 1], span);
+  const body = children[at + 1];
+
+  /* With no block it can be a call that lost its `;`: the prelude's span says where. */
+  const atRule = atRuleWithBody(`@${name}`, isBlockTail(body) || isOpaqueTail(body) ? prelude : withSourceSpan(prelude, span), body, span);
   if (!moduleCall && holdsInterpolationOpener(head)) {
     reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
   }
   return atRule;
+}
+
+/** A statement call of a variable or a member, or the loop or choice it spells. */
+export function callStatementFrom(children: readonly unknown[], span: Span, state: unknown): Reference | For | If {
+  const name = callNameFrom(children[1], span);
+  return endedCall(
+    statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact), children.includes(true)), span)),
+    children,
+    state
+  );
 }
 
 /**
