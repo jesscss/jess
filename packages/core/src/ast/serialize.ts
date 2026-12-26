@@ -12216,6 +12216,11 @@ function cursorAfterLiteralWithTrivia(source: string, start: number, end: number
         return null;
       }
       cursor = close + 2;
+
+      /* The value drops the space after a comment that opens it. */
+      while (i === 0 && source[cursor] !== lit[0] && source.charCodeAt(cursor) <= 0x20) {
+        cursor += 1;
+      }
     }
     if (cursor >= end || source[cursor] !== lit[i]) {
       return null;
