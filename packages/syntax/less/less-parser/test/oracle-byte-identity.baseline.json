@@ -10,14 +10,14 @@
     },
     {
       "name": "cst",
-      "aggregate": "f3415b1ca605b6d1449299925a1c1cbb8fb41866065890bed9d3d7653bd12c35",
+      "aggregate": "92797b06118ebc09aa5137d430775727e640326a96a60781949594f691bece93",
       "threw": 0
     }
   ],
   "perEntry": {
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.css": {
       "ast": "35431e59ffec26b1",
-      "cst": "b1be2630ac099235"
+      "cst": "c2be024695e04a72"
     },
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.less": {
       "ast": "37f6b45341a023d6",
@@ -1361,7 +1361,7 @@
     },
     "node_modules/@less/test-data/tests-unit/extract-and-length/extract-and-length.less": {
       "ast": "2a04964ba19a6607",
-      "cst": "2dfe6264bfb30770"
+      "cst": "5e5d6cb8f341fc90"
     },
     "node_modules/@less/test-data/tests-unit/extract-and-length/legacy/extract-and-length.css": {
       "ast": "43b1d2967181eb20",
@@ -3141,7 +3141,7 @@
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/custom-properties.css": {
       "ast": "38ef8a13c9e2fe1c",
-      "cst": "d2f0cc4324f8a77b"
+      "cst": "628c21b2d8374f67"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/declarations-edges.css": {
       "ast": "f555b6ed8c67444e",
@@ -3245,7 +3245,7 @@
     },
     "packages/syntax/css/css-parser/test/css/custom-properties.css": {
       "ast": "6f067c20418bebf5",
-      "cst": "3117d6a6e4d8bc51"
+      "cst": "a878aba0381559b4"
     },
     "packages/syntax/css/css-parser/test/css/decls.css": {
       "ast": "2e7446ab1a29cedf",
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner OK 2026-12-26 for 10 entries (a var() fallback is stored as values, and lists of what the parser expected moved with it): \"Ohh ok you mean a more accurate AST. Of course, update it\"; owner OK 2026-12-25 for 6 entries (import conditions are stored as blocks): \"Yes update this\""
+  "authority": "owner OK 2026-12-26 for these 4 entries (cst only: a string in a custom property is stored in pieces): \"yes is ok to fix parser AST\""
 }

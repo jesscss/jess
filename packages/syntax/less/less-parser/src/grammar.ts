@@ -542,8 +542,8 @@ const openVariableInterpolation = literal('@{');
 const routedToken = routed();
 const optionalSemicolon = optional(semicolon);
 
-/** What stands where a call's `;` is missing: the start of the next statement. */
-const missingSemicolon = node('MissingSemicolon', peek(regex(/[^]/)), (_children, _fields, span) => new MissingSemicolon(span.start));
+/** What stands where a call's `;` is missing: the start of the next statement, which no `!` or `}` is. */
+const missingSemicolon = node('MissingSemicolon', peek(regex(/[^!}]/)), (_children, _fields, span) => new MissingSemicolon(span.start));
 
 /** What ends a call of a variable or a member: its `;`, or the end of the block or the input it is last in (owner 2026-12-26). */
 const callEnd = choice(semicolon, peek(regex(/\}|$/)), missingSemicolon);
@@ -1189,8 +1189,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.Interpolation,
     many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
   ));
-  const interpolatedDoubleQuoted = sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote);
-  const interpolatedSingleQuoted = sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote);
+  /** A string whose only holes are `@{…}`: in an at-rule's prelude, or an attribute selector. */
+  const variableHoleString = noTrivia(choice(
+    sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote),
+    sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote)
+  ));
   const customInnerParts = many(g.CustomInnerPart);
   const interpolatedPseudoTail = many(choice(g.VariableInterpolation, staticPseudoChunk));
   const staticPseudoChunks = many(staticPseudoChunk);
@@ -1378,6 +1381,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const doubleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedDoubleText, atSign, dollar));
   /** A single-quoted string's content, as {@link doubleQuotedContent}. */
   const singleQuotedContent = many(choice(g.VariableInterpolation, g.PropertyInterpolation, g.QuotedSingleText, atSign, dollar));
+  const stringBody = choice(
+    noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
+    noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
+  );
   /**
    * A Less string, `"…"` / `'…'`: one `Quoted` whether or not it interpolates
    * (ledger C2 — that it is a string is the parser's fact, not a reading of
@@ -1385,10 +1392,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const Quoted = node(
     'Quoted',
-    choice(
-      noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
-      noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
-    ),
+    stringBody,
     children => quotedFromChildren(children, false)
   );
   /*
@@ -2947,17 +2951,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => requireToken(children[0]).value
   );
 
-  /** A string in a custom property: its text, and the `@{…}` it may hold, as in any other string. */
-  const CustomString = node(
-    'CustomString',
-    choice(
-      noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
-      noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
-    ),
-    children => children
-  );
   const customEnclosedPart = choice(
-    CustomString,
+    stringBody,
     g.CustomGroup,
     g.CustomValueAtName
   );
@@ -4339,16 +4334,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     choice(
       g.BareVariableInterpolation,
       g.ContainerCondition,
-      // An interpolated name, alone or before a condition, as a static name is.
-      sequence(
-        interpolatedAtRuleName,
-        optional(g.ContainerCondition)
-      ),
-      sequence(
-        g.ContainerName,
-        g.ContainerCondition
-      ),
-      g.ContainerName
+      // A name, alone or before a condition.
+      sequence(choice(interpolatedAtRuleName, g.ContainerName), optional(g.ContainerCondition))
     ),
     children => spacedValues(children)
   );
@@ -4431,7 +4418,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** A `@keyframes` name, which can hold a `@{…}` (`fade-@{side}`). */
   const KeyframesName = node(
     'Keyword',
-    noTrivia(sequence(g.ValueIdentifier, interpolatedValueTails)),
+    noTrivia(sequence(g.IdentToken, interpolatedValueTails)),
     identifierFrom
   );
   /**
@@ -4441,7 +4428,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Keyframes',
     sequence(
       g.KeyframesAtKeyword,
-      field('prelude', choice(interpolatedAtRuleName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, KeyframesName, g.CustomPropertyValue)),
+      field('prelude', choice(interpolatedAtRuleName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, KeyframesName)),
       openBrace,
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
@@ -4501,10 +4488,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** A prelude string: its bytes, and each `@{…}` in it. */
   const AtRulePreludeQuoted = node(
     'AtRulePreludeQuoted',
-    noTrivia(choice(
-      interpolatedDoubleQuoted,
-      interpolatedSingleQuoted
-    )),
+    variableHoleString,
     preludePiecesFrom
   );
   /*
@@ -4877,7 +4861,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
           optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, semicolon))
         ),
-        sequence(peek(literal('@')), missingSemicolon)
+        missingSemicolon
       ))
     ),
     (children, _fields, span, rawChildren, _triviaLog, state) =>
@@ -5384,10 +5368,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const InterpolatedAttributeQuoted = node(
     'InterpolatedAttributeQuoted',
-    choice(
-      noTrivia(interpolatedDoubleQuoted),
-      noTrivia(interpolatedSingleQuoted)
-    ),
+    variableHoleString,
     interpolatedName
   );
   /*

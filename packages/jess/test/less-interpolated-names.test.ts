@@ -16,6 +16,7 @@ describe('`@{…}` in a Less name', () => {
     ['@-webkit-keyframes @{p} { to { a: b } }', '@-webkit-keyframes card { to { a: b; } }'],
     ['@container box-@{p} (width > 1px) { .a { b: c } }', '@container box-card (width > 1px) { .a { b: c; } }'],
     ['@container box (width > 1px) { .a { b: c } }', '@container box (width > 1px) { .a { b: c; } }'],
+    ['@keyframes --fade-@{p} { to { a: b } }', '@keyframes --fade-card { to { a: b; } }'],
     ['@keyframes "fade" { to { a: b } }', '@keyframes "fade" { to { a: b; } }']
   ])('%s', async (source, expected) => {
     expect(await less(`@p: card; ${source}`)).toBe(expected);
