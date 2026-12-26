@@ -307,7 +307,7 @@ export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, re
  * `@less.each(…)` that the grammar could not read as a call, by its arguments or
  * by what follows them, is an at-rule named `@less`. Where that name is a
  * module's it can only be that call, so it is an error, never CSS (ledger J1).
- * So is `@rules()` with no `;`, where `@rules` holds a ruleset or a mixin call: no
+ * So is `@rules()` or `@map[@key]()` with no `;`, where the name is a variable: no
  * CSS at-rule opens with an empty `()` (owner 2026-12-26).
  */
 export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
@@ -320,9 +320,8 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
   const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
   const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
-  if (/^\(\s*\)/.test(head)) {
-    const value = frame === null ? undefined : lookup(frame, name, 'scoped', e)?.value;
-    if (isAnonymousMixin(value) || isMixinCall(value)) {
+  if (/^(?:\[[^\]]*\]\s*)*\((?:\s|\/\*[^]*?\*\/)*\)/.test(head)) {
+    if (frame !== null && lookup(frame, name, 'scoped', e) !== undefined) {
       throw ERR.invalidFunction({ node: site, ...callSiteLocation(site, e.s), meta: { name: `@${name}`, reason: 'expected a call that ends with `;`' } });
     }
     return;

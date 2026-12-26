@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sourceStartOf } from '@jesscss/core/ast';
 import type { AtRuleBlock, AtRuleStatement, Interpolation, Reference, UnknownAtRuleBlock } from '@jesscss/core/ast';
-import { parse } from '../src/index.js';
+import { parse, safeParse } from '../src/index.js';
 
 /**
  * `@name (…)` reads as one head, and the next token decides. `;`, `}`, the end of
@@ -338,11 +338,12 @@ describe('Less `@name (…)` is a call before `;`, `}` or the end of input', () 
     ['@d()\n@plugin "q";', 'PluginDirective'],
     ['@d() /* c */ @b();', 'Reference'],
     ['@d() // c\n@b();', 'Reference']
-  ])('ends at an at-keyword, where a new statement starts: %j', (source) => {
-    const { rules } = parse(source);
-    expect(rules).toHaveLength(2);
-    expect(rules[0]).toMatchObject({ type: 'Reference', raw: '@d()' });
-    expect(rules[1]).toBeDefined();
+  ])('ends at an at-keyword, where its missing `;` is reported and the next statement still read: %j', (source, type) => {
+    expect(() => parse(source)).toThrow('Missing semicolon.');
+    const { document, errors } = safeParse('x.less', source);
+    expect(errors).toEqual([expect.objectContaining({ code: 'parse/syntax-error', message: 'Missing semicolon.' })]);
+    expect(document?.rules.map(rule => rule.type)).toEqual(['Reference', type]);
+    expect(document?.rules[0]).toMatchObject({ raw: '@d()' });
   });
 });
 
