@@ -420,7 +420,8 @@ describe('Less 4 file managers', () => {
       const inProject = (name: string) => path.join(projectFolder, name);
       try {
         for (const [name, text] of Object.entries({
-          'ten.js': TEN, 'src/deep/up.less': '@import (inline) "../secret.less";', 'package.json': '{}', 'packages/lib/x.less': '.x { file: x; }', '../secret.less': '.leak { file: SECRETTEXT; }'
+          'ten.js': TEN, 'src/deep/up.less': '@import (inline) "../secret.less";', 'package.json': '{}', 'packages/lib/x.less': '.x { file: x; }', '../secret.less': '.leak { file: SECRETTEXT; }',
+          '../ext/secret.less': '.leak { file: SECRETTEXT; }', '../ext/in/up.less': '@import (inline) "../secret.less";'
         })) {
           fs.mkdirSync(path.dirname(inProject(name)), { recursive: true });
           fs.writeFileSync(inProject(name), text);
@@ -428,6 +429,7 @@ describe('Less 4 file managers', () => {
         fs.mkdirSync(inProject('node_modules/@me'), { recursive: true });
         fs.symlinkSync('../../packages/lib', inProject('node_modules/@me/lib'));
         fs.symlinkSync('packages/lib', inProject('styles'));
+        fs.symlinkSync('../ext/in', inProject('vendor'));
         process.chdir(projectFolder);
 
         const isImport = (name: string) => name !== 'ten';
@@ -447,7 +449,8 @@ describe('Less 4 file managers', () => {
           [throughLink, reading(joined)],
           [throughLink, reading(joined, file => path.normalize(file))],
           [`@/${throughLink}`, reading(name => name.replace('@', projectFolder), file => path.normalize(file))],
-          ['styles/../../secret.less', reading(joined, file => path.normalize(file))],
+          ['vendor/up.less', reading(joined)],
+          ['vendor/up.less', reading(joined, file => path.normalize(file))],
           [`${projectFolder}/node_modules/@me/lib/../../../secret.less`, reading(joined)],
           ['src/deep/up.less', reading(name => name)],
           [secretUrl, { supports: name => name.startsWith('file:'), loadFile: async name => ({ filename: name, contents: fs.readFileSync(fileURLToPath(name), 'utf8') }) }]
@@ -461,7 +464,7 @@ describe('Less 4 file managers', () => {
             const { css, errors } = await renderAt(`@plugin "ten"; @import ${how}"${name}";`, manager);
             expect(css + JSON.stringify(errors), `${how}${name}`).not.toContain('SECRETTEXT');
             expect(errors.map(({ message, reason }) => `${message} ${reason}`), `${how}${name}`)
-              .toEqual(name.startsWith('src') && how !== '' ? [] : [expect.not.stringContaining('"ten"')]);
+              .toEqual(name.endsWith('/up.less') && how !== '' ? [] : [expect.not.stringContaining('"ten"')]);
           }
         }
 
