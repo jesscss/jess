@@ -167,14 +167,14 @@ describe('Less custom properties', () => {
   });
 
   it('keeps custom-property block comments as trivia and renders them inline', () => {
-    const source = '@n: blue; .x { --a: red/* c */blue; --b: f(a/* inner */b); --c: [a/* square */b]; --d: { x: 1/* curly */ }; --e: red/* var */@{n}; --f: "@{literal}"/* q */@{n}; }';
+    const source = '@n: blue; @literal: green; .x { --a: red/* c */blue; --b: f(a/* inner */b); --c: [a/* square */b]; --d: { x: 1/* curly */ }; --e: red/* var */@{n}; --f: "@{literal}"/* q */@{n}; }';
     const document = parse(source);
     const comments = triviaMapOf(document)
       ?.commentRuns()
       .map(run => source.slice(run.start, run.end));
 
     expect(document).toMatchObject({
-      rules: [{ type: 'VariableDeclaration', name: 'n' }, {
+      rules: [{ type: 'VariableDeclaration', name: 'n' }, { type: 'VariableDeclaration', name: 'literal' }, {
         type: 'Ruleset',
         rules: [
           { type: 'Declaration', name: '--a', value: { type: 'Any', value: 'redblue', raw: 'redblue' } },
@@ -194,7 +194,7 @@ describe('Less custom properties', () => {
       + '  --c: [a/* square */b];\n'
       + '  --d: { x: 1/* curly */ };\n'
       + '  --e: red/* var */blue;\n'
-      + '  --f: "@{literal}"/* q */blue;\n'
+      + '  --f: "green"/* q */blue;\n'
       + '}\n'
     );
   });

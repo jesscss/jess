@@ -307,7 +307,7 @@ type LessRules = {
   /* `style()`, `scroll-state()`, or a function-form general-enclosed routed through its opener. */
   ContainerStyleQuery: Combinator<unknown>;
   ContainerScrollStateQuery: Combinator<FunctionCall>;
-  ContainerName: Combinator<Keyword>;
+  ContainerName: Combinator<Keyword | Interpolation>;
   ContainerCondition: Combinator<ValueNode>;
   /** A `@media`/`@container` body's children, braces and all: its block reads the statements and extends from them. */
   MediaContainerBody: Combinator<readonly unknown[]>;
@@ -1351,6 +1351,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const AtRuleInterpolation = node(
     'AtRuleInterpolation',
     g.VariableInterpolation,
+    interpolatedName
+  );
+  /** A `@keyframes` or `@container` name that starts with a `@{…}` (`@{side}-fade`). */
+  const interpolatedAtRuleName = node(
+    'AtRuleInterpolation',
+    noTrivia(sequence(g.VariableInterpolation, interpolatedValueTails)),
     interpolatedName
   );
   const interpolatedValueTail = choice(g.InterpolatedValueTail, g.Interpolation, { gate: insideFallback, combinator: literal('%') });
@@ -2935,9 +2941,17 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => requireToken(children[0]).value
   );
 
+  /** A string in a custom property: its text, and the `@{…}` it may hold, as in any other string. */
+  const CustomString = node(
+    'CustomString',
+    choice(
+      noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
+      noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
+    ),
+    children => children
+  );
   const customEnclosedPart = choice(
-    g.CustomValueSingleQuoted,
-    g.CustomValueDoubleQuoted,
+    CustomString,
     g.CustomGroup,
     g.CustomValueAtName
   );
@@ -4290,9 +4304,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       )),
       not(g.QueryNot),
       not(g.QueryAndOr),
-      g.IdentToken
+      noTrivia(sequence(g.IdentToken, interpolatedValueTails))
     ),
-    children => keyword(requireToken(children.at(-1)).value)
+    identifierFrom
   );
 
   /* As the css base's `ContainerQueryCondition`: a glued `and(` / `or(` after an atom is one more atom. */
@@ -4324,7 +4338,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.ContainerCondition,
       // An interpolated name, alone or before a condition, as a static name is.
       sequence(
-        g.AtRuleInterpolation,
+        interpolatedAtRuleName,
         optional(g.ContainerCondition)
       ),
       sequence(
@@ -4411,11 +4425,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       );
     }
   );
+  /** A `@keyframes` name, which can hold a `@{…}` (`fade-@{side}`). */
+  const KeyframesName = node(
+    'Keyword',
+    noTrivia(sequence(g.ValueIdentifier, interpolatedValueTails)),
+    identifierFrom
+  );
+  /**
+   * `@keyframes`: its name, then its stops, or a detached-ruleset call that gives them.
+   */
   const Keyframes = node(
     'Keyframes',
     sequence(
       g.KeyframesAtKeyword,
-      field('prelude', choice(g.AtRuleInterpolation, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, g.Keyword, g.CustomPropertyValue)),
+      field('prelude', choice(interpolatedAtRuleName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, KeyframesName, g.CustomPropertyValue)),
       openBrace,
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
