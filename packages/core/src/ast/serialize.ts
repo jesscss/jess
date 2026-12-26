@@ -4983,6 +4983,7 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
+    kept: kept.type === 'FunctionCall',
     meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.raw }
   }));
 }

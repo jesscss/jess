@@ -1,4 +1,5 @@
 ---
+"@jesscss/core": patch
 "@jesscss/less-parser": patch
 ---
 

@@ -263,7 +263,6 @@ type LessRules = {
   MixinInterior: Combinator<MixinInteriorFact>;
   ClassIdSelectorPrefix: Combinator<SelectorBranchFact>;
   SelectorBranchTail: Combinator<SelectorBranchFact>;
-  FlatMixinCall: Combinator<MixinCall>;
   MixinCallArgument: Combinator<Reference>;
   NamespacedMixinCall: Combinator<MixinCall>;
   MixinCallValue: Combinator<MixinCall>;
@@ -3353,21 +3352,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     when('.', ReferenceDotTailFromRouted),
     when('(', ReferenceCallTailFromRouted)
   );
-  // A bare mixin call as a mixin's argument (`.x(.m())`). Keep it narrower than
-  // an ordinary MixinCall: namespace paths, dynamic names, and call-level
-  // modifiers have no approved binding contract in this direct slice. A
-  // variable's call value is MixinCallValue, and an `each()` iterable is
-  // NamespacedMixinCall.
-  const FlatMixinCall = node(
-    'MixinCall',
-    sequence(
-      mixinName,
-      openParen,
-      optional(g.MixinArguments),
-      closeParen
-    ),
-    children => mixinCall(requireToken(children[0]).value, mixinArgumentsFromChildren(children))
-  );
   /**
    * The mixin call `each()` loops over the declarations of, bare (`.m()`) or in a
    * namespace (`#ns.m()`). It is narrower than a statement's call: `!important`
@@ -6035,7 +6019,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     MixinInterior,
     ClassIdSelectorPrefix,
     SelectorBranchTail,
-    FlatMixinCall,
     MixinCallArgument,
     NamespacedMixinCall,
     MixinCallValue,
