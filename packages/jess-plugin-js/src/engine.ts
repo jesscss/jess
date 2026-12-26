@@ -10,8 +10,10 @@ import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JessError } from '@jesscss/core';
+import type { NativeLessPlugin } from '@jesscss/plugin-less-compat';
+import type { HostFileManagers } from './host-file-managers.js';
 
-const realpath = (p: string): string | undefined => {
+export const realpath = (p: string): string | undefined => {
   try {
     return fs.realpathSync.native(p);
   } catch {
@@ -23,6 +25,10 @@ const isInside = (child: string, parent: string): boolean => {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
+
+/** Whether a process started with `--allow-read=<readSet>` may read `file`, as it is written or by its real path. */
+export const mayRead = (file: string, readSet: readonly string[]): boolean =>
+  [file, realpath(file) ?? file].some(spelling => readSet.some(dir => isInside(spelling, dir)));
 
 /** The outermost `node_modules` folder on `realPath`'s ancestor chain, or undefined. */
 const outermostNodeModules = (realPath: string): string | undefined => {
@@ -312,13 +318,12 @@ export class EngineOptionError extends Error {
 }
 
 /**
- * Why a Less plugin passed to a plugin factory (`lessPlugin({ plugins })`) cannot
- * be used, when it cannot be sent: a file manager like the ones of Vite and
- * `less-loader` works in its own process only. `undefined` for any other option.
+ * Why a Less plugin with functions, passed to a plugin factory (`lessPlugin({ plugins })`),
+ * cannot be used when it cannot be sent. `undefined` for any other option.
  */
 const lessPluginRefusal = (where: string): string | undefined => {
   const plugin = /\(arguments\)\[\d+\]\.(plugins\[\d+\])/.exec(where)?.[1];
-  return plugin && `A stylesheet that runs a script (\`@plugin\`) compiles in a sandbox, where the Less plugin at \`${plugin}\` cannot work: it needs the process it was made in. Take \`@plugin\` out of the stylesheet, and pass the plugin it names in \`plugins\` too.`;
+  return plugin && `A stylesheet that runs a script (\`@plugin\`) compiles in a sandbox, where the Less plugin at \`${plugin}\` cannot work: its functions need the process it was made in. Take \`@plugin\` out of the stylesheet, and pass the plugin it names in \`plugins\` too.`;
 };
 
 const isPlainObject = (value: object): boolean => {
@@ -336,9 +341,10 @@ const isPluginModule = (value: unknown): value is { module: string; exportName: 
  * Encodes compiler options as data for the engine. Plain data passes through.
  * A function is sent as its source and rebuilt in the sandbox (plugin
  * functions are pure). A plugin is sent as the factory that made it (its
- * `pluginModule`), so the engine makes its own. Anything else is refused.
+ * `pluginModule`), so the engine makes its own; of the Less plugins it was given,
+ * those that only add file managers stay here, in `hosted`. Anything else is refused.
  */
-export const encodeEngineValue = (value: unknown, where: string): unknown => {
+export const encodeEngineValue = (value: unknown, where: string, hosted: HostFileManagers): unknown => {
   if (typeof value === 'function') {
     return { __jessFn: { source: Function.prototype.toString.call(value), where, refusal: lessPluginRefusal(where) } };
   }
@@ -346,7 +352,7 @@ export const encodeEngineValue = (value: unknown, where: string): unknown => {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item, index) => encodeEngineValue(item, `${where}[${index}]`));
+    return value.map((item, index) => encodeEngineValue(item, `${where}[${index}]`, hosted));
   }
   const identity: unknown = Reflect.get(value, 'pluginModule');
   if (isPluginModule(identity)) {
@@ -354,20 +360,45 @@ export const encodeEngineValue = (value: unknown, where: string): unknown => {
       __jessPlugin: {
         module: identity.module,
         exportName: identity.exportName,
-        args: encodeEngineValue(identity.args, `${where} (arguments)`)
+        args: encodePluginArgs(identity.args, `${where} (arguments)`, hosted)
       }
     };
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      out[key] = encodeEngineValue(item, `${where}.${key}`);
+      out[key] = encodeEngineValue(item, `${where}.${key}`, hosted);
     }
     return out;
   }
   const ctor: unknown = Reflect.get(value, 'constructor');
   const name = typeof ctor === 'function' && ctor.name !== '' ? ctor.name : 'an object';
   throw new EngineOptionError(where, `is an instance of ${name}, which the sandbox cannot make again. Pass a plain object, or a plugin from a factory that records itself with \`recordPluginModule\` from @jesscss/core.`);
+};
+
+/** Whether these are Less plugins: another factory's `plugins` option can hold anything. */
+const hasLessPlugins = (options: unknown): options is { plugins: readonly NativeLessPlugin[] } => {
+  const plugins: unknown = typeof options === 'object' && options !== null ? Reflect.get(options, 'plugins') : undefined;
+  return Array.isArray(plugins)
+    && plugins.every(plugin => (typeof plugin === 'object' && plugin !== null) || typeof plugin === 'function')
+    && plugins.some(plugin => typeof Reflect.get(plugin, 'install') === 'function');
+};
+
+/** A plugin factory's arguments, with the file managers of its Less plugins left in this process. */
+const encodePluginArgs = (args: readonly unknown[], where: string, hosted: HostFileManagers): unknown => {
+  const [options, ...rest] = args;
+  if (!hasLessPlugins(options)) {
+    return encodeEngineValue(args, where, hosted);
+  }
+  const { sent, group } = hosted.keep(options.plugins);
+  const plugins = options.plugins.flatMap((plugin, index) =>
+    sent.has(plugin) ? [encodeEngineValue(plugin, `${where}[0].plugins[${index}]`, hosted)] : []);
+  if (group !== undefined) {
+    plugins.push({ __jessHostFileManagers: group });
+  }
+
+  /* What is encoded is data, which encodes as itself. */
+  return encodeEngineValue([{ ...options, plugins }, ...rest], where, hosted);
 };
 
 /** The `styles.config` settings the host resolved for a render (the compiler's `HostConfigs`). */
@@ -388,14 +419,14 @@ const configFilesOf = (chain: unknown, dir: string): string => {
  * come from, so a file that needs them fails, naming them, instead of
  * rendering without them.
  */
-export const encodeHostConfigs = (configs: HostConfigs | undefined): HostConfigs | undefined => {
+export const encodeHostConfigs = (configs: HostConfigs | undefined, hosted: HostFileManagers): HostConfigs | undefined => {
   if (configs === undefined) {
     return undefined;
   }
   const folders: Record<string, unknown> = {};
   for (const [dir, folder] of Object.entries(configs.folders)) {
     try {
-      folders[dir] = encodeEngineValue(folder, `the styles.config settings of ${dir}`);
+      folders[dir] = encodeEngineValue(folder, `the styles.config settings of ${dir}`, hosted);
     } catch (err) {
       if (!(err instanceof EngineOptionError)) {
         throw err;
@@ -406,7 +437,7 @@ export const encodeHostConfigs = (configs: HostConfigs | undefined): HostConfigs
   const above: Record<string, unknown> = {};
   for (const [dir, chain] of Object.entries(configs.above)) {
     try {
-      above[dir] = encodeEngineValue(chain, `the styles.config settings above ${dir}`);
+      above[dir] = encodeEngineValue(chain, `the styles.config settings above ${dir}`, hosted);
     } catch (err) {
       if (!(err instanceof EngineOptionError)) {
         throw err;
