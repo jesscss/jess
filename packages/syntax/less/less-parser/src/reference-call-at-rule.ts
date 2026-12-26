@@ -116,7 +116,10 @@ export function atRuleAfterReferenceCall(
   const head = semanticGapText(withoutLineComments(text));
   const opener = raw.span.start > end ? `${head} ` : head;
   const prelude = isInterpolation(next) ? interpolation([{ lit: opener }, ...next.parts]) : any(isAny(next) ? opener + next.raw : head);
-  const atRule = atRuleWithBody(`@${name}`, prelude, children[at + 1], span);
+  const body = children[at + 1];
+
+  /* With no block it can be a call that lost its `;`: the prelude's span says where. */
+  const atRule = atRuleWithBody(`@${name}`, isBlockTail(body) || isOpaqueTail(body) ? prelude : withSourceSpan(prelude, span), body, span);
   if (!moduleCall && holdsInterpolationOpener(head)) {
     reportRecovered(new LessUnresolvedPreludeInterpolationError(span.start, end, atRule), state);
   }
@@ -162,8 +165,8 @@ function atRuleWithBody(name: string, prelude: ValueNode | null, body: unknown, 
     return unknownAtRuleBlock(name, prelude !== null && isAny(prelude) ? prelude.raw : prelude, body.rawBody);
   }
   if (!isBlockTail(body)) {
-    /* A statement's own span would write it as authored. Its prelude's says where `@less.each(…)` or `@rules()`, no at-rule, is. */
-    return atRuleStatement(name, prelude !== null && (isInterpolation(prelude) || (isAny(prelude) && '.(['.includes(prelude.raw[0] ?? ' '))) ? withSourceSpan(prelude, span) : prelude);
+    /* A statement's own span would write it as authored. Its prelude's says where `@less.each(…)`, no at-rule, is. */
+    return atRuleStatement(name, prelude !== null && isAny(prelude) && prelude.raw.startsWith('.') ? withSourceSpan(prelude, span) : prelude);
   }
   const atRule = atRuleBlock(name, prelude, body.rules, body.extensions);
   return withSourceSpan(body.bodySpan === undefined ? atRule : withBodySpan(atRule, body.bodySpan), span);
