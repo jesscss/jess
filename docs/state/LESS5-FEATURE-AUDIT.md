@@ -34,7 +34,6 @@ Wrong CSS with no error comes first.
 - [x] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
 - [x] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
 - [x] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
-- [ ] **R** `$prop` gives a different value in nested and flattened output: still in an at-rule that holds an `if()`, and in a rule written before an `@import` in the same rule
 - [x] **R** `-webkit-calc()` gets a second `calc()` inside it
 - [x] **R** `isdefined(@map[nope])` is true
 - [x] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
@@ -153,6 +152,7 @@ in the tables.
 
 - **Extend:** attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
 - **Selectors and at-rules:** `@scope` in flattened output, a declaration after a nested `&` in a flattened `@media`, `.a:not(&)`, `@foo (@{x})`.
+- **`$prop`:** nested and flattened output differ when a nested rule reads it before an `@import` in the same rule and the property is set again after that, and in an at-rule whose `if()` picks a ruleset that sets it.
 - **Values:** a string with an escaped line break, two identical `content: "+"` declarations, division inside a guard comparison, `{…}` around a function argument, `fade(#333, ~"var(--a)")`, `@less.e("a: b")` as a statement, `@less.if()` with maths inside `and`, `d: a*`, and other declarations that are not CSS.
 - **Mixins:** `.m(url(@{b}.png))[@r]`, an `if()` that picks a ruleset and is then read with `[c]`, a captured selector list passed through a variable, the message for `b: .m()`.
 - **Other:** comments in odd places, `image-width()` of a missing file, the message for a missing entry file, `lessc --ie-compat` and `--insecure`, npm 12 and the Deno install script (not run).
