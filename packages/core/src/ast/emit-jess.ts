@@ -178,8 +178,8 @@ const endOf = (node: object): number => {
 };
 
 /**
- * `Parent`: the fused `&suffix` only takes an identifier tail; `&(suffix)` is
- * the explicit append for any other `ampersandAppendPayload`.
+ * `Parent`: the fused `&suffix` only takes an identifier tail; `&("suffix")` appends
+ * any other `quotedParentSuffix`.
  */
 const FUSED_AMPERSAND_TAIL = /^(?:\d+(?:\.\d+)?%|--(?:[-_a-zA-Z0-9\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*|-?(?:[_a-zA-Z\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*)?$/u;
 const APPEND_PAYLOAD = /^[-_a-zA-Z0-9\u0080-\u{10ffff}]+$/u;
@@ -708,9 +708,9 @@ class JessPrinter {
     if (FUSED_AMPERSAND_TAIL.test(tail)) {
       return text;
     }
-    return APPEND_PAYLOAD.test(tail) && tail !== 'nil'
-      ? `&(${tail})`
-      : gap('SimpleSelector', `\`&\` fused with \`${tail}\`: \`Parent\` spells an identifier tail or \`&(…)\``);
+    return APPEND_PAYLOAD.test(tail)
+      ? `&("${tail}")`
+      : gap('SimpleSelector', `\`&\` fused with \`${tail}\`: \`Parent\` spells an identifier tail or \`&("…")\``);
   }
 
   pseudo(node: PseudoSelector): string {
