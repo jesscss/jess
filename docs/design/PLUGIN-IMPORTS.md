@@ -250,3 +250,56 @@ link, a URL and the process's folder, and for a script that asks for itself.
 
 A file manager that gives a wrong name for its text can still pass text over, as it can
 in any compile: it is code the project chose to run in Node.
+
+## Which plugin answers: the design (2026-12-27, not built)
+
+Owner, 2026-12-27, verbatim: *"it's tried with a .less extension AFTER its tried as a
+.txt extension, IF its in the context of a .less file ... so it tries .txt first, then
+.txt.less"*; *"basically, Jess's system would be: 1. Look for a .txt plugin 2. One is
+not found, so ask the "hosting" (caller) plugin if it wants to handle it. If so, great,
+if not error"*; *"So Jess should orchestrate it, not the Less plugin"*; *"it's that the
+import is FROM .less, so it gets the first OPPORTUNITY, then the rest in plugin order"*;
+*"it gets the first opportunity AFTER Jess asks the list for .txt support"*; *"Think
+about this holistically. 2 plugins may handle .txt so it can't change behavior if Less
+was loaded in a different order"*; *"so probably plugin architecture needs to change"*.
+
+### What is wrong now
+
+`Context` picks a plugin in several places, each with its own order:
+
+| Question | Where | Order now | Follows the list position of the importing language |
+|---|---|---|---|
+| Who rewrites the path | `_getPath`, `resolve` | importing plugin, then the list | no |
+| Who supplies the file | `_getPath`, `locate` | the list | **yes** |
+| Who parses it | `findParserPlugin` | the list, by extension; then an extension list written in core | **yes** |
+| Who loads a script module | `getModuleUncached` | the list, by extension | **yes** |
+| Who checks a module's settings | `validateModuleConfig` in `serialize.ts` | the list, by the extension in the *written* name, so none for `@use "./x"` | **yes** |
+
+Core also never says what was written, so the Less plugin inferred it from the last
+path it was handed, and knew an import was its own by remembering a list between calls.
+
+### One order
+
+Every question is asked of the importing document's plugin first, then of the others in
+the order they are listed. Where the importing language is in the list then never
+changes a result. The list orders only the other plugins among themselves, which is the
+user's choice.
+
+### One import, start to finish
+
+`Context` asks; a plugin only answers.
+
+1. **Names.** The importing language gives the names to try: Less `foo.less`, `foo`;
+   and `foo.txt`, `foo.txt.less`. No other plugin is asked: names are the language's.
+2. **Path.** `resolve`, a chain, in the one order. Each is given the import as written
+   and who wrote it (`ImportRequest { specifier, importer }`).
+3. **File.** `locate`, in the one order; the first answer supplies the text. No answer:
+   the disk.
+4. **Parser.** The plugins that claim the extension (`supportedExtensions`), in the one
+   order. None: each is asked whether it takes the file anyway
+   (`parsesUnclaimed(extension, importer)`), in the one order. None: an error.
+5. **Afterwards** the document's plugin is the one that parsed it. Whoever needs it, such
+   as the check of `with (…)` settings, reads it there and does not choose again.
+
+Core holds no list of extensions, and a plugin holds nothing between two calls about
+whose import it is.
