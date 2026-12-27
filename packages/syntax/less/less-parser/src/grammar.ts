@@ -4412,6 +4412,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       );
     }
   );
+  /** A `@keyframes` name. */
   const KeyframesName = node(
     'Keyword',
     nameWithHoles,
