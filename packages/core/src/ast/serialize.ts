@@ -856,8 +856,16 @@ interface OrderedMixinCandidate {
   readonly rank: SourceRank;
 }
 
+/** Whether a read failed because nothing binds its name, which a call or an import still to run may do. */
+function isUnboundName(error: unknown): error is JessError {
+  return error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed');
+}
+
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
+
+  /** A rule's interpolated name did not read yet (`.m(); .b-@{n} {}`, where `.m` gives `@n`), so the rule is not in this index: the next lookup builds it again. */
+  readonly partial: boolean;
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2191,7 +2199,25 @@ function orderedMixinsForStatements(
    * Reused across statements: the key buffer never escapes `addRuleKeys`, so the
    * all-static index build allocates nothing per rule.
    */
-  const scratchKeys: string[] = [];
+  const scratchKeys: Array<string | null> = [];
+  let partial = false;
+
+  /** The name of interpolated branch `c`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
+  const interpolatedKey = (c: SelectorBranch): MaybePromise<string | null> => {
+    const unread = (error: unknown): null => {
+      if (!isUnboundName(error)) {
+        throw error;
+      }
+      partial = true;
+      return null;
+    };
+    try {
+      const key = mapMaybe(resolveSelectorBranch(c, f, e), oneText);
+      return isThenable(key) ? key.then(null, unread) : key;
+    } catch (error) {
+      return unread(error);
+    }
+  };
 
   /*
    * The names this rule answers to as a zero-arg mixin: each selector's canonical
@@ -2202,9 +2228,12 @@ function orderedMixinsForStatements(
    * name in this frame (`.@{a1}` with `@a1: foo` answers to `.foo()`), so a call
    * dispatches on the concrete name the parser could not know statically.
    */
-  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: readonly string[]): void => {
+  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: ReadonlyArray<string | null>): void => {
     let keys: Set<string> | null = null;
     for (const key of resolvedKeys) {
+      if (key === null) {
+        continue;
+      }
       (keys ??= new Set<string>()).add(key);
       const stripped = key.replace(/^[>+~]\s*/u, '');
       if (stripped !== key) {
@@ -2261,7 +2290,7 @@ function orderedMixinsForStatements(
        * allocate: resolve its keys, then continue the fold from the next statement.
        */
       const parts = s.selector.selectors.map(c =>
-        (selectorBranchHasInterp(c) ? mapMaybe(resolveSelectorBranch(c, f, e), oneText) : selectorBranchCanonical(c)));
+        (selectorBranchHasInterp(c) ? interpolatedKey(c) : selectorBranchCanonical(c)));
       let pending = false;
       for (const part of parts) {
         if (isThenable(part)) {
@@ -2288,7 +2317,7 @@ function orderedMixinsForStatements(
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 ? null : { byName }));
+  return mapMaybe(run(0), () => (byName.size === 0 && !partial ? null : { byName, partial }));
 }
 
 /**
@@ -2304,7 +2333,7 @@ function orderedMixinsForStatements(
  */
 function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   const memo = f.orderedMixins;
-  if (memo !== undefined) {
+  if (memo !== undefined && memo?.partial !== true) {
     return memo;
   }
   const st = f.statements;
@@ -2332,7 +2361,7 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
  * After a frame's first build this is a single `!== undefined` check.
  */
 function ensureFrameIndex(f: Frame, e: Lane): MaybePromise<void> {
-  if (f.orderedMixins !== undefined) {
+  if (f.orderedMixins !== undefined && f.orderedMixins?.partial !== true) {
     return undefined;
   }
   const st = f.statements;
@@ -15170,7 +15199,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
     try {
       body = ifReadsInOrder(statement) ? undefined : selectedIfBody(statement, frame, ctx ??= deriveLane(e, 'statement'));
     } catch (error) {
-      if (!(error instanceof JessError) || (error.code !== 'resolve/name-not-found' && error.code !== 'resolve/namespace-shadowed')) {
+      if (!isUnboundName(error)) {
         throw error;
       }
     }
@@ -15237,7 +15266,16 @@ function isSelfComposed(rule: Ruleset, parent: string[], frame: Frame, e: Emit):
   if (rule.extendInstructions !== undefined) {
     return false;
   }
-  const composed = compose(parent, rule.selector, frame, e);
+  let composed;
+  try {
+    composed = compose(parent, rule.selector, frame, e);
+  } catch (error) {
+    /* A name that a call after the rule gives (`.b-@{n} {} .m();`) is read when the rule is written. */
+    if (isUnboundName(error)) {
+      return false;
+    }
+    throw error;
+  }
   if (isThenable(composed)) {
     return false;
   }
@@ -21165,7 +21203,7 @@ function importSpecifier(node: StyleImport, frame: Frame, e: Emit): string {
   } catch (error) {
     if (
       error instanceof ReferenceError
-      || (error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed'))
+      || isUnboundName(error)
     ) {
       throw new ImportPathNotReady(error);
     }
