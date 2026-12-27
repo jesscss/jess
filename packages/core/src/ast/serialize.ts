@@ -226,7 +226,7 @@ import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type Cs
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
-import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
+import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -856,33 +856,23 @@ interface OrderedMixinCandidate {
   readonly rank: SourceRank;
 }
 
-/** A rule's interpolated name that read a variable nothing had bound when the index was built. */
-interface LateName {
-  readonly rule: Ruleset;
-  readonly branch: SelectorBranch;
-  readonly index: number;
-
-  /** What the name starts with, whatever its variables hold (`.b-@{n}` → `.b-`). */
-  readonly start: string;
-}
-
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
 
-  /** Names a call still to run gives (`.m(); .b-@{n} {}`, where `.m` binds `@n`), each read once a call could mean it ({@link readLateNames}); null with none. */
-  late: LateName[] | null;
+  /**
+   * The rules a variable names, each with its place and the names it is filed under. A
+   * call can still bind or rebind the variable (`.m(1); .b-@{n} {} .m(2);`), so each is
+   * settled once ({@link settleName}). Null with none.
+   */
+  readonly interpolated: Map<Ruleset, { readonly place: number; readonly names: ReadonlySet<string> }> | null;
+
+  /** {@link scopedWriteCount} when the names were read. */
+  readonly writes: number;
 }
 
 /** Whether a read failed because nothing binds its name, which a call or an import still to run may do. */
 function isUnboundName(error: unknown): error is JessError {
   return error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed');
-}
-
-/** The text an interpolated branch's name starts with, whatever its variables hold; '' where it starts with one or with a combinator. */
-function nameStart(c: SelectorBranch): string {
-  const first = termTokens(selectorBranchTerms(c)[0]!)[0]!;
-  const lead = first.type === 'SimpleSelector' ? first.interp?.parts[0] : undefined;
-  return first.type === 'SimpleSelector' ? first.text ?? (lead !== undefined && 'lit' in lead ? lead.lit : '') : '';
 }
 
 /** The name of interpolated branch `c` in `f`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
@@ -901,35 +891,48 @@ function interpolatedKey(c: SelectorBranch, f: Frame, e: Lane): MaybePromise<str
   }
 }
 
-/** Reads the late names of `index` that `name` could be, and files each bound one at its rule's place. */
-function readLateNames(index: OrderedMixinIndex, name: string, f: Frame, e: Lane): MaybePromise<void> {
-  const file = (late: LateName, key: string | null): void => {
-    if (key === null) {
-      return;
-    }
-    index.late = index.late!.length === 1 ? null : index.late!.filter(other => other !== late);
-    const stripped = key.replace(/^[>+~]\s*/u, '');
-    for (const answer of stripped === key ? [key] : [key, stripped]) {
-      const list = index.byName.get(answer) ?? [];
-      const at = list.findIndex(({ rank }) => rank[0]! >= late.index);
-      if (at === -1 || list[at]!.rank[0] !== late.index) {
-        list.splice(at === -1 ? list.length : at, 0, { definition: rulesetMixin(late.rule, answer), rank: [late.index] });
-        index.byName.set(answer, list);
-      }
-    }
-  };
-  let waiting: Array<Promise<void>> | undefined;
-  for (const late of index.late ?? []) {
-    if (name.startsWith(late.start)) {
-      const key = interpolatedKey(late.branch, f, e);
-      if (isThenable(key)) {
-        (waiting ??= []).push(key.then(settled => file(late, settled)));
-      } else {
-        file(late, key);
-      }
+/** The names a rule answers to, of its branches' `keys`: each, and without the combinator that leads it. */
+function answeredNames(keys: ReadonlyArray<string | null>): Set<string> {
+  const names = new Set<string>();
+  for (const key of keys) {
+    if (key !== null) {
+      names.add(key).add(key.replace(/^[>+~]\s*/u, ''));
     }
   }
-  return waiting && Promise.all(waiting).then(() => undefined);
+  return names;
+}
+
+/**
+ * Settles the name a variable gives `rule`, as the rule is written or as the mixin
+ * body it stands in ends, whichever is first. It is read again only where a variable
+ * was written since the index read it.
+ */
+function settleName(rule: Ruleset, f: Frame, e: Lane): MaybePromise<void> {
+  if (f.orderedMixins === undefined && (f.activation?.leaked ?? f.activation?.passedOn) !== undefined && rule.selector.selectors.some(selectorBranchHasInterp)) {
+    return mapMaybe(ensureFrameIndex(f, e), () => settleName(rule, f, e));
+  }
+  const index = f.orderedMixins;
+  const filed = index?.interpolated?.get(rule);
+  if (!index || !filed) {
+    return undefined;
+  }
+  index.interpolated!.delete(rule);
+  if (index.writes === scopedWriteCount()) {
+    return undefined;
+  }
+  const { place, names } = filed;
+  return combineAll(rule.selector.selectors.map(c => (selectorBranchHasInterp(c) ? interpolatedKey(c, f, e) : selectorBranchCanonical(c))), (keys) => {
+    const { byName } = index;
+    for (const name of names) {
+      byName.set(name, byName.get(name)!.filter(({ rank }) => rank[0] !== place));
+    }
+    for (const name of answeredNames(keys)) {
+      const list = byName.get(name) ?? [];
+      const after = list.findIndex(({ rank }) => rank[0]! > place);
+      list.splice(after === -1 ? list.length : after, 0, { definition: rulesetMixin(rule, name), rank: [place] });
+      byName.set(name, list);
+    }
+  });
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2264,7 +2267,8 @@ function orderedMixinsForStatements(
    * all-static index build allocates nothing per rule.
    */
   const scratchKeys: Array<string | null> = [];
-  let late: LateName[] | null = null;
+  const writes = scopedWriteCount();
+  let named: Map<Ruleset, { place: number; names: Set<string> }> | null = null;
 
   /*
    * The names this rule answers to as a zero-arg mixin: each selector's canonical
@@ -2275,31 +2279,16 @@ function orderedMixinsForStatements(
    * name in this frame (`.@{a1}` with `@a1: foo` answers to `.foo()`), so a call
    * dispatches on the concrete name the parser could not know statically.
    */
-  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: ReadonlyArray<string | null>): void => {
-    let keys: Set<string> | null = null;
-    for (let at = 0; at < resolvedKeys.length; at++) {
-      const key = resolvedKeys[at] ?? null;
-      if (key === null) {
-        const branch = rule.selector.selectors[at]!;
-        (late ??= []).push({ rule, branch, index, start: nameStart(branch) });
-        continue;
-      }
-      (keys ??= new Set<string>()).add(key);
-      const stripped = key.replace(/^[>+~]\s*/u, '');
-      if (stripped !== key) {
-        keys.add(stripped);
-      }
-    }
-    if (!keys) {
-      return;
-    }
-    for (const key of keys) {
+  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: ReadonlyArray<string | null>): Set<string> => {
+    const names = answeredNames(resolvedKeys);
+    for (const key of names) {
       /*
        * one synthesized candidate per name, interleaved at the rule's source position.
        * [guards] a guarded ruleset called as a zero-arg mixin filters on its guard.
        */
       add(key, rulesetMixin(rule, key), [index]);
     }
+    return names;
   };
 
   /**
@@ -2352,7 +2341,7 @@ function orderedMixinsForStatements(
         const rule = s;
         const at = index;
         return Promise.all(parts).then((resolvedKeys) => {
-          addRuleKeys(rule, at, resolvedKeys);
+          (named ??= new Map()).set(rule, { place: at, names: addRuleKeys(rule, at, resolvedKeys) });
           return run(at + 1);
         });
       }
@@ -2362,12 +2351,12 @@ function orderedMixinsForStatements(
           scratchKeys.push(part);
         }
       }
-      addRuleKeys(s, index, scratchKeys);
+      (named ??= new Map()).set(s, { place: index, names: addRuleKeys(s, index, scratchKeys) });
     }
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 && late === null ? null : { byName, late }));
+  return mapMaybe(run(0), () => (byName.size === 0 && named === null ? null : { byName, interpolated: named, writes }));
 }
 
 /**
@@ -2408,12 +2397,11 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
  * immediately afterwards, visited every frame's fallback where the lookup takes
  * only the nearest, and still covered nothing for the path-descent lane.
  *
- * After a frame's first build this is a single `!== undefined` check, and one
- * for names still to be read ({@link readLateNames}).
+ * After a frame's first build this is a single `!== undefined` check.
  */
-function ensureFrameIndex(f: Frame, e: Lane, name: string): MaybePromise<void> {
+function ensureFrameIndex(f: Frame, e: Lane): MaybePromise<void> {
   if (f.orderedMixins !== undefined) {
-    return f.orderedMixins?.late ? readLateNames(f.orderedMixins, name, f, e) : undefined;
+    return undefined;
   }
   const st = f.statements;
   if (!st) {
@@ -2424,11 +2412,10 @@ function ensureFrameIndex(f: Frame, e: Lane, name: string): MaybePromise<void> {
   if (isThenable(built)) {
     return built.then((index) => {
       f.orderedMixins = index;
-      return index?.late ? readLateNames(index, name, f, e) : undefined;
     });
   }
   f.orderedMixins = built;
-  return built?.late ? readLateNames(built, name, f, e) : undefined;
+  return undefined;
 }
 
 function compareSourceRanks(a: SourceRank, b: SourceRank): number {
@@ -2892,7 +2879,7 @@ function lookupCandidates(
    */
   const walk = (from: Frame | null): MaybePromise<MixinDefinition[]> => {
     for (let f = chainFrame(from, pass, out, e); f; f = chainFrame(f.parent, pass, out, e)) {
-      const ready = ensureFrameIndex(f, e, name);
+      const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
         return ready.then(() => walk(f)); // `f` is this iteration's own binding
       }
@@ -15944,7 +15931,8 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
   }
 
   // [guards] a guarded ruleset emits its block only when the guard is true.
-  return mapMaybe(ruleGuardPasses(rule, frame, e), (passes) => {
+  const settled = settleName(rule, frame, e);
+  return mapMaybe(isThenable(settled) ? settled.then(() => ruleGuardPasses(rule, frame, e)) : ruleGuardPasses(rule, frame, e), (passes) => {
     if (!passes) {
       return;
     }
@@ -17807,12 +17795,14 @@ function expandCall(
           if (isThenable(emitted)) {
             return emitted.then(() => {
               closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-              publishMixinBody(frame, def, callFrame, e);
-              return run(index + 1);
+              return mapMaybe(publishMixinBody(frame, def, callFrame, e), () => run(index + 1));
             });
           }
           closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-          publishMixinBody(frame, def, callFrame, e);
+          const published = publishMixinBody(frame, def, callFrame, e);
+          if (isThenable(published)) {
+            return published.then(() => run(index + 1));
+          }
         }
       };
 
@@ -18020,8 +18010,15 @@ function finishDefaultMixinValues(
  * already-synthesized def+ruleMixin map (explicit MixinDefs and paren-less
  * rulesets, interleaved) rather than re-scanning the body.
  */
-function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
+function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): MaybePromise<void> {
   if (leaksToCaller(callFrame.sourceOwner, e)) {
+    const named = callFrame.orderedMixins?.interpolated;
+    if (named?.size) {
+      const settled = combineAll([...named.keys()].map(rule => settleName(rule, callFrame, e)), () => {});
+      if (isThenable(settled)) {
+        return settled.then(() => publishMixinBody(caller, def, callFrame, e));
+      }
+    }
     const frame = importingFrame(caller);
 
     /* What the body's calls left it, the direct ones last, as they are read first; of each name only the last is read. */

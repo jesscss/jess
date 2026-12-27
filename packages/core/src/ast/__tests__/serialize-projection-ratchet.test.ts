@@ -249,7 +249,7 @@ describe('V19 one-evaluator projection ratchet', () => {
   });
 
   it('does not grow the serializer helper or collection-construction surface', () => {
-    /* The last four read a rule's name that a mixin call gives, for the mixin index; none evaluates a node a second way. */
+    /* The last four settle the name a variable gives a rule, for the mixin index; none evaluates a node a second way. */
     expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(609);
 
     /* The hoisted CSS imports' set became a map to their reserved chunks: one fewer Set for each Map. */

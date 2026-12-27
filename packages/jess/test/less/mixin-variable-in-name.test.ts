@@ -37,6 +37,22 @@ describe('a mixin variable in a selector name', () => {
     expect(await render(source, true)).toBe(flat);
   });
 
+  /* A name is the one the rule is written with, and a mixin body's rules reach its caller under theirs. */
+  it.each([
+    ['one variable names two rules', '.v(@v) { @n: @v; } .v(sm); .@{n} { w: 1 } .v(lg); .@{n} { w: 2 } .x { .sm(); } .y { .lg(); }', '.sm { w: 1; } .lg { w: 2; } .x { w: 1; } .y { w: 2; }'],
+    ['the variable comes from a namespaced call', '#u { .v(@v) { @n: @v; } } #u.v(sm); .b-@{n} { w: 1 } #u.v(lg); .b-@{n} { w: 2 } .x { .b-lg(); }', '.b-sm { w: 1; } .b-lg { w: 2; } .x { w: 2; }'],
+    ['a mixin called twice names a rule in its body', '.v(@v) { @n: @v; } .c(@s) { .v(@s); .btn-@{n} { w: @n } } .c(sm); .c(lg); .x { .btn-sm(); } .y { .btn-lg(); }', '.btn-sm { w: sm; } .btn-lg { w: lg; } .x { w: sm; } .y { w: lg; }']
+  ])('%s', async (_, source, expected) => {
+    expect(await render(source)).toBe(expected);
+    expect(await render(source, true)).toBe(expected);
+  });
+
+  it('a rule a mixin body writes joins a written rule of its name', async () => {
+    const source = '.v(@v) { @n: @v; } .b-q() { f: 1 } .w() { .v(q); .b-@{n} { i: 0 } } .x { .w(); .y { .b-q(); } }';
+    expect(await render(source)).toBe('.x { .b-q { i: 0; } .y { i: 0; f: 1; } }');
+    expect(await render(source, true)).toBe('.x .b-q { i: 0; } .x .y { i: 0; f: 1; }');
+  });
+
   it.each([
     ['is read beside a name an async function gives', '@e: zed(); .m() { @n: q; } .@{e} { a: b } .m(); .b-@{n} { c: d }', '.zed { a: b; } .b-q { c: d; }'],
     ['leaves a name an async function gives in a mixin body', '@e: zed(); .in() { @h: 1; w: @h } .m() { .@{e} { c: d } .in(); } .x { .m(); }', '.x { .zed { c: d; } w: 1; }'],
@@ -46,6 +62,15 @@ describe('a mixin variable in a selector name', () => {
     const compiler = new Compiler({ compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [zed] })] } });
     const css = await compiler.renderString(source, { filePath: '/entry.less', extension: '.less' });
     expect(css.replace(/\s+/g, ' ').trim()).toBe(expected);
+  });
+
+  it.each([
+    ['', '.m() { a: b; } .m(); .@{e}-@{n} { c: d }'],
+    [' in a rule', '.m() { a: b; } .p { .m(); .@{e}-@{n} { c: d } .m(); }']
+  ])('is an error beside an async name where nothing gives the other%s', async (_, source) => {
+    const zed = defineFunction('zed', { variadic: true, params: [], body: async () => keyword('zed') });
+    const compiler = new Compiler({ compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [zed] })] } });
+    await expect(compiler.renderString(`@e: zed(); ${source}`, { filePath: '/entry.less', extension: '.less' })).rejects.toMatchObject({ code: 'resolve/name-not-found' });
   });
 
   it('is an error where nothing gives the name', async () => {
