@@ -226,6 +226,7 @@ import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type Cs
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
+import { walkAuthoredValue } from './traversal.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
@@ -864,7 +865,7 @@ function isUnboundName(error: unknown): error is JessError {
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
 
-  /** How each interpolated name in the frame starts (`.b-@{n}` → `.b-`), or null with none. */
+  /** How each name in the frame that a mixin's variable may change starts (`.b-@{n}` → `.b-`; {@link namedByFile}), or null with none. */
   readonly starts: Set<string> | null;
 
   /** The frame gained a variable since ({@link gainedVariable}), so a name in `starts` may read otherwise now. */
@@ -897,7 +898,36 @@ function answersFor(index: OrderedMixinIndex | null, name: string | undefined): 
 /** The text an interpolated branch's name starts with, whatever its variables hold; '' where it starts with one or with a combinator. */
 function nameStart(c: SelectorBranch): string {
   const first = termTokens(selectorBranchTerms(c)[0]!)[0]!;
-  return first.type === 'SimpleSelector' ? first.text ?? (typeof first.interp?.parts[0] === 'string' ? first.interp.parts[0] : '') : '';
+  const lead = first.type === 'SimpleSelector' ? first.interp?.parts[0] : undefined;
+  return first.type === 'SimpleSelector' ? first.text ?? (lead !== undefined && 'lit' in lead ? lead.lit : '') : '';
+}
+
+/**
+ * Whether interpolated branch `c` reads only variables the file binds, down to plain values
+ * and calls. A mixin's variable ranks below every one of those (ledger R9), so none that
+ * `frame` gains changes the name.
+ */
+function namedByFile(c: SelectorBranch, frame: Frame, e: Lane): boolean {
+  const settledRead = (ref: ValueSlot, at: Frame, within: readonly CallValue[]): boolean => {
+    let bound = true;
+    walkAuthoredValue(ref, {
+      enterNode: (node) => {
+        if (node.type === 'MixinCall') {
+          bound = false;
+        } else if (node.type === 'Lookup') {
+          const hit = node.kind === 'var' && node.scope === 'scoped' && typeof node.name === 'string' ? lookupScopedBinding(at, node.name, e) : undefined;
+          const value = hit?.value;
+          bound &&= value !== undefined && !within.includes(value) && (isValueSlotArray(value) || (value.type !== 'MixinCall' && value.type !== 'AnonymousMixin'))
+            && settledRead(value, hit!.frame, [...within, value]);
+        }
+        return bound ? undefined : 'skip-children';
+      }
+    });
+    return bound;
+  };
+  return selectorBranchTerms(c).every(term => termTokens(term).every(sim => (sim.type === 'PseudoSelector'
+    ? !pseudoHasInterp(sim)
+    : sim.interp?.parts.every(part => 'lit' in part || settledRead(part.ref, frame, [])) ?? true)));
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2236,7 +2266,9 @@ function orderedMixinsForStatements(
 
   /** The name of interpolated branch `c`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
   const interpolatedKey = (c: SelectorBranch): MaybePromise<string | null> => {
-    (starts ??= new Set()).add(nameStart(c));
+    if (!namedByFile(c, f, e)) {
+      (starts ??= new Set()).add(nameStart(c));
+    }
     const unread = (error: unknown): null => {
       if (!isUnboundName(error)) {
         throw error;
@@ -2368,6 +2400,11 @@ function frameOrderedMixins(f: Frame, e: Lane, name?: string): OrderedMixinIndex
   const built = orderedMixinsForStatements(st, f, e);
   if (isThenable(built)) {
     void observed(built);
+
+    /* A name still to await cannot be read again here, so the index from before the frame gained a variable stands. */
+    if (memo != null) {
+      return memo;
+    }
     throw ERR.asyncInSyncPosition({
       node: f.statements?.[0] ?? {},
       meta: { where: 'mixin-index build (an interpolated selector used as a mixin key)' }
@@ -3300,7 +3337,16 @@ function findPathInScope(
          * explicit mixin activation which supplied its parameters.
          */
         const selectorFrame = placement?.parent ?? home;
-        const el = selectorBranchHasInterp(c) ? resolvedBranchAtoms(c, selectorFrame, e) : selectorBranchAtoms(c);
+        let el: string[];
+        try {
+          el = selectorBranchHasInterp(c) ? resolvedBranchAtoms(c, selectorFrame, e) : selectorBranchAtoms(c);
+        } catch (error) {
+          /* A name that a call still to run gives (`#u.m(); .b-@{n} {}`) answers to no path yet. */
+          if (isUnboundName(error)) {
+            continue;
+          }
+          throw error;
+        }
         if (el.length === 0 || !atomsArePrefix(el, remaining)) {
           continue;
         }

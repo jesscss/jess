@@ -27,6 +27,8 @@ describe('a mixin variable in a selector name', () => {
   it.each([
     ['the last of two calls names the rule and the mixin', '.m(@v) { @n: @v; } .p { .m(1); .m(2); .b-@{n} { c: @n } .x { .b-2(); } }', '.p { .b-2 { c: 2; } .x { c: 2; } }', '.p .b-2 { c: 2; } .p .x { c: 2; }'],
     ['a call between, and a name that is all variable', '.m(@v) { @n: @v; } .p { .m(a); .m(b); .@{n} { c: @n } .x { .b(); } }', '.p { .b { c: b; } .x { c: b; } }', '.p .b { c: b; } .p .x { c: b; }'],
+    ['given by a namespaced call', '#u { .m(@v) { @n: @v; } } .p { #u.m(1); .b-@{n} { c: d } }', '.p { .b-1 { c: d; } }', '.p .b-1 { c: d; }'],
+    ['given after a namespaced call', '#u { .f() { i: j; } } .m() { @n: q; } .y { #u.f(); } .m(); .b-@{n} { c: d }', '.y { i: j; } .b-q { c: d; }', '.y { i: j; } .b-q { c: d; }'],
     ['beside an extend of another rule', '.m() { @n: q; } .w { .m(); .a, .b-@{n} { c: d } } .z:extend(.k) {} .k { e: f }', '.w { .a, .b-q { c: d; } } .k, .z { e: f; }', '.w :is(.a, .b-q) { c: d; } .k, .z { e: f; }'],
     ['extended by its name', '.m() { @n: q; } .m(); .b-@{n} { c: d } .z:extend(.b-q) {}', '.b-q, .z { c: d; }', '.b-q, .z { c: d; }'],
     ['with an extend of its own', '.m() { @n: q; } .m(); .b-@{n}:extend(.k) { c: d } .k { e: f }', '.b-q { c: d; } .k, .b-q { e: f; }', '.b-q { c: d; } .k, .b-q { e: f; }']
@@ -35,14 +37,15 @@ describe('a mixin variable in a selector name', () => {
     expect(await render(source, true)).toBe(flat);
   });
 
-  it('is read beside a name an async function gives', async () => {
+  it.each([
+    ['is read beside a name an async function gives', '@e: zed(); .m() { @n: q; } .@{e} { a: b } .m(); .b-@{n} { c: d }', '.zed { a: b; } .b-q { c: d; }'],
+    ['leaves a name an async function gives in a mixin body', '@e: zed(); .in() { @h: 1; w: @h } .m() { .@{e} { c: d } .in(); } .x { .m(); }', '.x { .zed { c: d; } w: 1; }'],
+    ['leaves one that reads a mixin variable and an async function', '.v() { @f: zed(); } .in() { @h: 1; w: @h } .m() { .v(); .@{f} { c: d } .in(); } .x { .m(); }', '.x { .zed { c: d; } w: 1; }']
+  ])('%s', async (_, source, expected) => {
     const zed = defineFunction('zed', { variadic: true, params: [], body: async () => keyword('zed') });
     const compiler = new Compiler({ compile: { plugins: [lessPlugin(), lessCompatPlugin({ functions: [zed] })] } });
-    const css = await compiler.renderString(
-      '@e: zed(); .m() { @n: q; } .@{e} { a: b } .m(); .b-@{n} { c: d }',
-      { filePath: '/entry.less', extension: '.less' }
-    );
-    expect(css.replace(/\s+/g, ' ').trim()).toBe('.zed { a: b; } .b-q { c: d; }');
+    const css = await compiler.renderString(source, { filePath: '/entry.less', extension: '.less' });
+    expect(css.replace(/\s+/g, ' ').trim()).toBe(expected);
   });
 
   it('is an error where nothing gives the name', async () => {

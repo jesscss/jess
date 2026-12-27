@@ -253,7 +253,9 @@ describe('V19 one-evaluator projection ratchet', () => {
 
     /* The hoisted CSS imports' set became a map to their reserved chunks: one fewer Set for each Map. */
     expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(96);
-    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(42);
+
+    /* 43: how a frame's interpolated names start, so that a mixin lookup rebuilds the index only for a name one can spell. */
+    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(43);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);
     expect(occurrences(/const group: Leaf\[\] = \[\]/gu)).toBeLessThanOrEqual(9);
