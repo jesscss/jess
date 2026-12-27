@@ -37,6 +37,7 @@ import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError,
 import {
   combinatorTailReducer,
   selectorBranchFactFrom,
+  customStringFrom,
   customValueFrom,
   enclosedInterpolationFromChildren,
   foldFunctionCondition,
@@ -262,7 +263,6 @@ type LessRules = {
   MixinInterior: Combinator<MixinInteriorFact>;
   ClassIdSelectorPrefix: Combinator<SelectorBranchFact>;
   SelectorBranchTail: Combinator<SelectorBranchFact>;
-  FlatMixinCall: Combinator<MixinCall>;
   MixinCallArgument: Combinator<Reference>;
   NamespacedMixinCall: Combinator<MixinCall>;
   MixinCallValue: Combinator<MixinCall>;
@@ -307,7 +307,7 @@ type LessRules = {
   /* `style()`, `scroll-state()`, or a function-form general-enclosed routed through its opener. */
   ContainerStyleQuery: Combinator<unknown>;
   ContainerScrollStateQuery: Combinator<FunctionCall>;
-  ContainerName: Combinator<Keyword>;
+  ContainerName: Combinator<Keyword | Interpolation>;
   ContainerCondition: Combinator<ValueNode>;
   /** A `@media`/`@container` body's children, braces and all: its block reads the statements and extends from them. */
   MediaContainerBody: Combinator<readonly unknown[]>;
@@ -542,8 +542,8 @@ const openVariableInterpolation = literal('@{');
 const routedToken = routed();
 const optionalSemicolon = optional(semicolon);
 
-/** What stands where a call's `;` is missing: the start of the next statement. */
-const missingSemicolon = node('MissingSemicolon', peek(regex(/[^]/)), (_children, _fields, span) => new MissingSemicolon(span.start));
+/** What stands where a call's `;` is missing: the start of the next statement, which no `!` or `}` is. */
+const missingSemicolon = node('MissingSemicolon', peek(regex(/[^!}]/)), (_children, _fields, span) => new MissingSemicolon(span.start));
 
 /** What ends a call of a variable or a member: its `;`, or the end of the block or the input it is last in (owner 2026-12-26). */
 const callEnd = choice(semicolon, peek(regex(/\}|$/)), missingSemicolon);
@@ -710,6 +710,12 @@ const outerSelectorTrivia = classifiedTrivia({
   lineComment,
   blockComment
 });
+/*
+ * The text of a custom property's string, whose one hole is an `@{…}`. The string ends with
+ * its line (css-syntax-3 §4.3.5): the apostrophe of `--x: it's;` never reaches another.
+ */
+const customDoubleText = regex(/(?:[^"\n\\@]|\\[\s\S])+|@/);
+const customSingleText = regex(/(?:[^'\n\\@]|\\[\s\S])+|@/);
 /*
  * A class or id name may start `--`: `--b` is an ident (css-syntax-3 §4.3.9), so
  * `.--b` is a class selector and `#--b` an id selector (selectors-4 §3.2). A type
@@ -881,6 +887,7 @@ const lessDashVariableName = leaf(
   () => ({ unsupportedVariableName: '-' })
 );
 const lessVariableName = choice(lessUnsupportedNumericVariableName, lessSupportedVariableName, lessDashVariableName);
+const atName = sequence(atSign, lessVariableName);
 const inlineJavaScriptDoubleQuoted = noTrivia(sequence(
   doubleQuote,
   regex(/(?:[^"\\]|\\[\s\S])*/),
@@ -1189,8 +1196,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.Interpolation,
     many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
   ));
-  const interpolatedDoubleQuoted = sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote);
-  const interpolatedSingleQuoted = sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote);
+  /** A string whose only holes are `@{…}`: in an at-rule's prelude or an attribute selector. */
+  const variableHoleString = noTrivia(choice(
+    sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote),
+    sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote)
+  ));
   const customInnerParts = many(g.CustomInnerPart);
   const interpolatedPseudoTail = many(choice(g.VariableInterpolation, staticPseudoChunk));
   const staticPseudoChunks = many(staticPseudoChunk);
@@ -1198,7 +1208,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const variableRead = choice(g.IndirectVariableReference, g.VariableReferenceChain);
   const VariableReference = node(
     'Reference',
-    sequence(atSign, lessVariableName),
+    atName,
     variableChainFrom
   );
   /*
@@ -1359,6 +1369,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.VariableInterpolation,
     interpolatedName
   );
+  /** A `@keyframes` or `@container` name, which can hold a `@{…}` (`fade-@{side}`, `@{side}-fade`). */
+  const nameWithHoles = noTrivia(sequence(choice(g.VariableInterpolation, g.IdentToken), interpolatedValueTails));
   const interpolatedValueTail = choice(g.InterpolatedValueTail, g.Interpolation, { gate: insideFallback, combinator: literal('%') });
   const InterpolatedValue = node(
     'InterpolatedValue',
@@ -1379,20 +1391,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const Quoted = node(
     'Quoted',
-    choice(
-      noTrivia(sequence(doubleQuote, doubleQuotedContent, doubleQuote)),
-      noTrivia(sequence(singleQuote, singleQuotedContent, singleQuote))
-    ),
+    noTrivia(choice(
+      sequence(doubleQuote, doubleQuotedContent, doubleQuote),
+      sequence(singleQuote, singleQuotedContent, singleQuote)
+    )),
     children => quotedFromChildren(children, false)
   );
   /*
    * Plain (interpolation-free) single/double-quoted body shared by the quoted
    * value, functional-pseudo, and attribute-selector static grammars.
    */
-  const staticQuotedBody = choice(
-    noTrivia(sequence(doubleQuote, many(choice(g.QuotedDoubleText, plainAtSign, dollar)), doubleQuote)),
-    noTrivia(sequence(singleQuote, many(choice(g.QuotedSingleText, plainAtSign, dollar)), singleQuote))
-  );
+  const staticQuotedBody = noTrivia(choice(
+    sequence(doubleQuote, many(choice(g.QuotedDoubleText, plainAtSign, dollar)), doubleQuote),
+    sequence(singleQuote, many(choice(g.QuotedSingleText, plainAtSign, dollar)), singleQuote)
+  ));
   const LiteralQuoted = node(
     'Quoted',
     staticQuotedBody,
@@ -1710,7 +1722,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const variableName = node(
     'VariableName',
-    noTrivia(sequence(atSign, lessVariableName)),
+    noTrivia(atName),
     (children, _fields, span) => `@${requireSupportedVariableName(children[1], span.start, span.end)}`
   );
   // Once removed inline JavaScript is unfinished, a later backtick is
@@ -2941,21 +2953,32 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     children => requireToken(children[0]).value
   );
 
+  /**
+   * A custom property's string. Without a `@{…}` it is text, printed as written
+   * (ledger P2). With one it is a string, so that a value holding a quote is
+   * written in quotes that fit it: `--font: "@{stack}"`.
+   */
+  const CustomString = node(
+    'CustomString',
+    noTrivia(choice(
+      sequence(doubleQuote, many(choice(g.VariableInterpolation, customDoubleText)), doubleQuote),
+      sequence(singleQuote, many(choice(g.VariableInterpolation, customSingleText)), singleQuote)
+    )),
+    customStringFrom
+  );
   const customEnclosedPart = choice(
-    g.CustomValueSingleQuoted,
-    g.CustomValueDoubleQuoted,
+    CustomString,
     g.CustomGroup,
     g.CustomValueAtName
   );
+  const customHole = choice(g.Interpolation, BacktickJavaScript);
   const CustomInnerPart: Combinator<CustomValuePart> = choice(
-    g.Interpolation,
-    BacktickJavaScript,
+    customHole,
     g.CustomValueInnerContent,
     customEnclosedPart
   );
   const CustomPart: Combinator<CustomValuePart> = choice(
-    g.Interpolation,
-    BacktickJavaScript,
+    customHole,
     g.CustomValueOuterContent,
     customEnclosedPart
   );
@@ -3339,44 +3362,21 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     when('.', ReferenceDotTailFromRouted),
     when('(', ReferenceCallTailFromRouted)
   );
-  // The callable value `each(.mixin(), …)` iterates. Keep it narrower than an
-  // ordinary MixinCall: namespace paths, dynamic names, and call-level
-  // modifiers have no approved binding contract in this direct slice. A
-  // variable's call value is MixinCallValue.
-  const FlatMixinCall = node(
-    'MixinCall',
-    sequence(
-      mixinName,
-      openParen,
-      optional(g.MixinArguments),
-      closeParen
-    ),
-    children => mixinCall(requireToken(children[0]).value, mixinArgumentsFromChildren(children))
-  );
-  // `each()` can iterate the emitted declaration map of an existing static
-  // namespaced MixinCall.  This is intentionally narrower than statement-level
-  // calls: a namespace path is required, and call-level `!important`/`;` forms
-  // are not iterable values.  The resulting `path` is the ordinary MixinCall
-  // path already consumed by `forItemsFromMixinCall` / `expandCall`.
+  /**
+   * The mixin call `each()` loops over the declarations of, bare (`.m()`) or in a
+   * namespace (`#ns.m()`). It is narrower than a statement's call: `!important`
+   * and `;` belong to a statement, and a call with either is no iterable value.
+   * Its `path` is the ordinary `MixinCall` path, which `forItemsFromMixinCall`
+   * and `expandCall` read.
+   */
   const NamespacedMixinCall = node(
     'MixinCall',
     sequence(
       mixinName,
-      oneOrMore(MixinPathTail),
-      openParen,
-      optional(g.MixinArguments),
-      closeParen
+      many(MixinPathTail),
+      mixinArgumentGroup
     ),
-    (children) => {
-      const head = requireToken(children[0]).value;
-      const tails = children.filter(isMixinPathTail);
-      const last = tails.at(-1);
-      if (last === undefined) {
-        throw new TypeError('Less namespaced iterable lost its final mixin name.');
-      }
-      const path: MixinCall['path'] = [mixinPathSegment(' ', head), ...tails.slice(0, -1)];
-      return withMixinPath(mixinCall(last.selector, mixinArgumentsFromChildren(children)), path);
-    }
+    children => mixinReferenceBaseFrom(children).call
   );
   /**
    * A mixin call that is a variable's whole value, flat (`.m()`) or namespaced
@@ -3411,7 +3411,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       mixinName,
       many(MixinPathTail),
-      optional(mixinArgumentGroup)
+      // Only a lookup follows a name that is not called.
+      choice(mixinArgumentGroup, peek(literal('[')))
     ),
     mixinReferenceBaseFrom
   );
@@ -3445,7 +3446,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'MixinReference',
     sequence(
       MixinReferenceBase,
-      oneOrMore(ReferenceTailFromDelimiter)
+      choice(
+        // A call can be a whole mixin argument (`.x(#ns.m())`), so there it needs no accessor.
+        { gate: state => valueStopOf(state) === 'comparison', combinator: many(ReferenceTailFromDelimiter) },
+        oneOrMore(ReferenceTailFromDelimiter)
+      )
     ),
     (children, _fields, span) => {
       const base = requireMixinReferenceBaseFact(children.find(isMixinReferenceBaseFact));
@@ -3745,7 +3750,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const EachName = node(
     'EachName',
-    sequence(atSign, lessVariableName),
+    atName,
     (children, _fields, span) => requireSupportedVariableName(
       children[1],
       span.start,
@@ -3791,7 +3796,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
      * reads `and` / `or` as words).
      */
     choice(
-      attempt(g.FlatMixinCall),
       g.ValueBlock,
       g.NamedCallback,
       withCtx(
@@ -3808,7 +3812,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         const fact = functionConditionTermFrom(children.map((child, at) => at % 2 === 0 ? runOperand(requireValueSlot(child)) : child), rawChildren, state, NO_SPAN, triviaLog);
         return fact.run ?? condition(fact.guard, fact.src);
       }
-      if (isMixinCall(value) || isLessValueSlotValue(value)) {
+      if (isValueNode(value) && value.type === 'Reference' && value.steps.length === 0 && isMixinCall(value.base)) {
+        return value.base;
+      }
+      if (isLessValueSlotValue(value)) {
         return value;
       }
       throw new TypeError('Less call argument must reduce to a value or typed mixin call.');
@@ -3844,7 +3851,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       routedToken,
       choice(
         g.NamespacedMixinCall,
-        g.FlatMixinCall,
         g.ValueBlock,
         g.ValueList
       ),
@@ -4293,9 +4299,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       )),
       not(g.QueryNot),
       not(g.QueryAndOr),
-      g.IdentToken
+      nameWithHoles
     ),
-    children => keyword(requireToken(children.at(-1)).value)
+    identifierFrom
   );
 
   /* As the css base's `ContainerQueryCondition`: a glued `and(` / `or(` after an atom is one more atom. */
@@ -4325,16 +4331,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     choice(
       g.BareVariableInterpolation,
       g.ContainerCondition,
-      // An interpolated name, alone or before a condition, as a static name is.
-      sequence(
-        g.AtRuleInterpolation,
-        optional(g.ContainerCondition)
-      ),
-      sequence(
-        g.ContainerName,
-        g.ContainerCondition
-      ),
-      g.ContainerName
+      // A name, alone or before a condition.
+      sequence(g.ContainerName, optional(g.ContainerCondition))
     ),
     children => spacedValues(children)
   );
@@ -4414,11 +4412,20 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       );
     }
   );
+  /** A `@keyframes` name. */
+  const KeyframesName = node(
+    'Keyword',
+    nameWithHoles,
+    identifierFrom
+  );
+  /**
+   * `@keyframes`: its name, then its stops, or a detached-ruleset call that gives them.
+   */
   const Keyframes = node(
     'Keyframes',
     sequence(
       g.KeyframesAtKeyword,
-      field('prelude', choice(g.AtRuleInterpolation, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, g.Keyword, g.CustomPropertyValue)),
+      field('prelude', choice(KeyframesName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted)),
       openBrace,
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
@@ -4478,10 +4485,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** A prelude string: its bytes, and each `@{…}` in it. */
   const AtRulePreludeQuoted = node(
     'AtRulePreludeQuoted',
-    noTrivia(choice(
-      interpolatedDoubleQuoted,
-      interpolatedSingleQuoted
-    )),
+    variableHoleString,
     preludePiecesFrom
   );
   /*
@@ -4854,7 +4858,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-rest' as const }), g.AtRulePrelude),
           optional(choice(AtRuleBlockAfterCall, UnknownAtRuleBlockAfterCall, semicolon))
         ),
-        sequence(peek(literal('@')), missingSemicolon)
+        missingSemicolon
       ))
     ),
     (children, _fields, span, rawChildren, _triviaLog, state) =>
@@ -5361,10 +5365,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const InterpolatedAttributeQuoted = node(
     'InterpolatedAttributeQuoted',
-    choice(
-      noTrivia(interpolatedDoubleQuoted),
-      noTrivia(interpolatedSingleQuoted)
-    ),
+    variableHoleString,
     interpolatedName
   );
   /*
@@ -5451,12 +5452,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(g.VariableInterpolation, oneOrMore(g.VariableInterpolation))),
     interpolatedSimple
   );
-  // A bare interpolation may be followed by a glued selector simple, such as
-  // `@{base}.bbb`. Keep that suffix as an interpolation literal segment rather
-  // than recovering a completed selector string after parse.
+  // The name text glued after an interpolation is part of its simple (`@{base}-x`).
+  // A `.b` or `#b` after it is the compound's next simple, as everywhere else.
   const BareInterpolatedSelectorWithSuffix = node(
     'BareInterpolatedSelectorWithSuffix',
-    noTrivia(sequence(g.VariableInterpolation, oneOrMore(choice(interpolatedSelectorTail, staticSimpleSelector)))),
+    noTrivia(sequence(g.VariableInterpolation, interpolatedSelectorTail)),
     interpolatedSimple
   );
   /** An interpolation and the name text and interpolations glued after it: a selector simple after its `.`, `#` or `&`. */
@@ -6028,7 +6028,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     MixinInterior,
     ClassIdSelectorPrefix,
     SelectorBranchTail,
-    FlatMixinCall,
     MixinCallArgument,
     NamespacedMixinCall,
     MixinCallValue,

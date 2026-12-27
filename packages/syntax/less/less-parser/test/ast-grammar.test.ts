@@ -7063,11 +7063,13 @@ describe('Less AST grammar facts', () => {
       ]
     });
 
+    /* A call in math parses, and evaluation says a mixin is no value. */
     const arithmetic = runRaw(
       lessGrammar.Document,
-      '.wrapper(.something(foo) + 1);'
+      '.wrapper(@v) { a: @v; } .something(@w) { b: @w; } .a { .wrapper(.something(foo) + 1); }'
     );
-    expect(arithmetic.ok && arithmetic.unconsumedFrom === null).toBe(false);
+    expect(arithmetic.ok && arithmetic.unconsumedFrom === null).toBe(true);
+    expect(() => serialize(stylesheet(arithmetic.value))).toThrow('A mixin is not a value');
 
     const lexical = runRaw(
       lessGrammar.Document,
@@ -9172,7 +9174,7 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('keeps a bare interpolation with a glued selector suffix as typed interpolation segments', () => {
+  it('reads a class glued after an interpolation as the compound\'s next simple', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@base: ~".foo"; .outer { & @{base}.bbb { color: red; } }'
@@ -9193,23 +9195,18 @@ describe('Less AST grammar facts', () => {
                 selectors: [
                   {
                     value: [{ type: 'SimpleSelector', text: '&' }, ' ', {
-                      type: 'SimpleSelector',
-                      text: null,
-                      interp: {
-                        type: 'Interpolation',
-                        parts: [
-                          {
-                            ref: {
-                              type: 'Lookup', kind: 'var',
-                              name: 'base',
-                              raw: '@base',
-                              scope: 'scoped'
-                            },
-                            unquote: true
-                          },
-                          { lit: '.bbb' }
-                        ]
-                      }
+                      type: 'CompoundSelector',
+                      value: [
+                        {
+                          type: 'SimpleSelector',
+                          text: null,
+                          interp: {
+                            type: 'Interpolation',
+                            parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base', scope: 'scoped' }, unquote: true }]
+                          }
+                        },
+                        { type: 'SimpleSelector', text: '.bbb' }
+                      ]
                     }]
                   }
                 ]

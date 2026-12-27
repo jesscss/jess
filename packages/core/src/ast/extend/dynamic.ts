@@ -701,6 +701,9 @@ function splitBlock(writer: NestedWriter, header: readonly string[], items: read
  */
 export interface DynExtendSlot {
   rule: Ruleset;
+
+  /** The at-rule in `rule` whose declarations the header is over, where the plan gave it one of its own ({@link ExtendResults.bubbleHeaders}). */
+  bubbled: AtRuleBlock | undefined;
   token: object | undefined;
   chunkIndex: number;
   indent: string;
@@ -790,6 +793,9 @@ export interface DynamicExtendState {
   /** The subject recorded for an open rule the nested writer records, or a stand-in for a planned one ({@link nestedSubjectParent}). */
   pathSubjects: Array<PlanSubject | undefined>;
 
+  /** The placement an open rule was written at, the token of its header slots. */
+  pathPlacements: Array<object | undefined>;
+
   /** A rule's own level, however often the walk places it: the one the static plan read
    * for it, else its selector's ({@link selectorLevel}). */
   ownLevels: Map<Ruleset, Level>;
@@ -877,6 +883,7 @@ export function openDynamicPath(
   rooted: boolean,
   header: string[],
   local: boolean,
+  placement: object | undefined,
   resolved: SelectorList | undefined = undefined
 ): number {
   const depth = dyn.pathRules.length;
@@ -906,6 +913,7 @@ export function openDynamicPath(
   dyn.pathMemo.push(undefined);
   dyn.pathSelectors.push(resolved);
   dyn.pathSubjects.push(undefined);
+  dyn.pathPlacements.push(placement);
   return depth;
 }
 
@@ -917,6 +925,7 @@ export function closeDynamicPath(dyn: DynamicExtendState, depth: number): void {
   dyn.pathMemo.length = depth;
   dyn.pathSelectors.length = depth;
   dyn.pathSubjects.length = depth;
+  dyn.pathPlacements.length = depth;
 }
 
 /**
