@@ -864,8 +864,19 @@ function isUnboundName(error: unknown): error is JessError {
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
 
-  /** A rule's interpolated name did not read yet (`.m(); .b-@{n} {}`, where `.m` gives `@n`), so the rule is not in this index: the next lookup builds it again. */
-  readonly partial: boolean;
+  /** It read a rule's interpolated name, or could not yet, so a variable the frame gains drops it ({@link gainedVariable}). */
+  readonly interpolated: boolean;
+}
+
+/**
+ * A call or an import gave `frame` a variable, which a name in its mixin index may read
+ * (`.m(); .b-@{n} {}`, where `.m` gives `@n`): the next lookup builds that index again.
+ * ponytail: whole index, once per call that gives a variable; index the interpolated names apart if a sheet has many of both.
+ */
+function gainedVariable(frame: Frame): void {
+  if (frame.orderedMixins?.interpolated === true) {
+    frame.orderedMixins = undefined;
+  }
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2200,7 +2211,7 @@ function orderedMixinsForStatements(
    * all-static index build allocates nothing per rule.
    */
   const scratchKeys: Array<string | null> = [];
-  let partial = false;
+  let interpolated = false;
 
   /** The name of interpolated branch `c`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
   const interpolatedKey = (c: SelectorBranch): MaybePromise<string | null> => {
@@ -2208,7 +2219,6 @@ function orderedMixinsForStatements(
       if (!isUnboundName(error)) {
         throw error;
       }
-      partial = true;
       return null;
     };
     try {
@@ -2269,14 +2279,7 @@ function orderedMixinsForStatements(
       if (s.type !== 'Ruleset') {
         continue;
       }
-      let interpolated = false;
-      for (const c of s.selector.selectors) {
-        if (selectorBranchHasInterp(c)) {
-          interpolated = true;
-          break;
-        }
-      }
-      if (!interpolated) {
+      if (!s.selector.selectors.some(selectorBranchHasInterp)) {
         scratchKeys.length = 0;
         for (const c of s.selector.selectors) {
           scratchKeys.push(selectorBranchCanonical(c));
@@ -2289,6 +2292,7 @@ function orderedMixinsForStatements(
        * Only an interpolated selector can await, and only then does this rule
        * allocate: resolve its keys, then continue the fold from the next statement.
        */
+      interpolated = true;
       const parts = s.selector.selectors.map(c =>
         (selectorBranchHasInterp(c) ? interpolatedKey(c) : selectorBranchCanonical(c)));
       let pending = false;
@@ -2317,7 +2321,7 @@ function orderedMixinsForStatements(
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 && !partial ? null : { byName, partial }));
+  return mapMaybe(run(0), () => (byName.size === 0 && !interpolated ? null : { byName, interpolated }));
 }
 
 /**
@@ -2333,7 +2337,7 @@ function orderedMixinsForStatements(
  */
 function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   const memo = f.orderedMixins;
-  if (memo !== undefined && memo?.partial !== true) {
+  if (memo !== undefined) {
     return memo;
   }
   const st = f.statements;
@@ -2361,7 +2365,7 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
  * After a frame's first build this is a single `!== undefined` check.
  */
 function ensureFrameIndex(f: Frame, e: Lane): MaybePromise<void> {
-  if (f.orderedMixins !== undefined && f.orderedMixins?.partial !== true) {
+  if (f.orderedMixins !== undefined) {
     return undefined;
   }
   const st = f.statements;
@@ -2591,6 +2595,7 @@ function publishImportedVariableDeclaration(
   rank: SourceRank | null = null
 ): void {
   scopedWrite(frame);
+  gainedVariable(frame);
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
@@ -17985,6 +17990,7 @@ function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame,
 function leakVar(frame: Frame, name: string, leak: LeakedBinding, kind: 'leaked' | 'passedOn' = 'leaked'): void {
   const map = (activationOf(frame)[kind] ??= new Map());
   leakedWrite();
+  gainedVariable(frame);
   const stack = map.get(name);
   if (stack) {
     stack.push(leak);
