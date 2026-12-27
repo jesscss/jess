@@ -44,6 +44,7 @@ export type JessErrorCode =
   | 'resolve/namespace-shadowed'
   | 'import/circular-compose'
   | 'compose/not-top-level'
+  | 'compose/name-taken'
   | 'import/cycle'
   | 'import/not-found'
   | 'import/load-failed'
@@ -381,6 +382,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: '${keyword} is only allowed at the top level of a stylesheet',
       reason: 'It is written inside a ruleset, at-rule, mixin, guard or loop body, or in a file imported into one; a module is composed by the stylesheet, at its top level.',
       fix: 'Move it to the top level of the stylesheet, or use ${importKeyword} to bring the sheet into this block. If its file is imported into a block, import that file at the top level.'
+    }
+  ],
+  [
+    'compose/name-taken',
+    {
+      summary: 'Two modules are named "${name}"',
+      reason: '"${path}" would be read as `${name}`, and "${first}" already is, so only one of them could be read.',
+      fix: 'Give one of them another name with `as`. In Less, `@use` has no `as`: rename that file.'
     }
   ],
   [
