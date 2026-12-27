@@ -724,8 +724,6 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  */
 function solveNested(s: PlanSubject, { raw, list, unseen }: { raw: Branch[]; list: Branch[]; unseen: boolean }, reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
   const alls = reaching.filter(inst => inst.partial);
-  const reachingLevel = (level: Level): PlanInstruction[] => alls
-    .filter(({ target }) => target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, level) : spanHitsLevel(target, level));
 
   /*
    * [fold] each extender RELATIVE to this subject's parent context — a sibling under a
@@ -735,12 +733,26 @@ function solveNested(s: PlanSubject, { raw, list, unseen }: { raw: Branch[]; lis
    */
   const appliedTo = (level: Level): PlanInstruction[] => {
     const applied: PlanInstruction[] = [];
-    const taken = new Set(reachingLevel(level));
+    const taken = new Set<PlanInstruction>();
+    let left = alls;
+    const take = (reached: Level): void => {
+      const before = taken.size;
+      for (const inst of left) {
+        const { target } = inst;
+        if (target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, reached) : spanHitsLevel(target, reached)) {
+          taken.add(inst);
+        }
+      }
+      if (taken.size > before) {
+        left = left.filter(inst => !taken.has(inst));
+      }
+    };
+    take(level);
     for (const inst of taken) {
       const rel = relativizeExtender(inst, s, false);
       applied.push(rel);
-      for (const next of taken.size < alls.length ? reachingLevel(composePath(rel.extenderPath)) : []) {
-        taken.add(next);
+      if (left.length > 0) {
+        take(composePath(rel.extenderPath));
       }
     }
     return applied;

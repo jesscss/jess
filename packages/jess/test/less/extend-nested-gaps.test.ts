@@ -1,7 +1,7 @@
 /**
  * An extender reaches a target the same in nested and flat output (EXTEND-SEMANTICS §7a):
- * through another extender, after an interpolated class name, and in an at-rule a mixin
- * writes.
+ * through another extender, in and after an interpolated class name, and in an at-rule a
+ * mixin writes.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -83,6 +83,42 @@ const rows: [string, string, string, string][] = [
     '@import (reference) "hidden"; .y:extend(.h) {}',
     '@media print { .y { p: 2; } }',
     '@media print { .y { p: 2; } }'
+  ],
+  [
+    'a variable its `@media` declares',
+    '@media print { @infix: ~"-md"; .col@{infix}.active { x: 1 } } .on { &:extend(.active all); }',
+    '@media print { .col-md:is(.active, .on) { x: 1; } }',
+    '@media print { .col-md:is(.active, .on) { x: 1; } }'
+  ],
+  [
+    'a variable its `@media` declares again',
+    '@n: o; @media print { @n: a; .@{n} { x: 1 } } .y:extend(.a) {} .z:extend(.o) {}',
+    '@media print { .a, .y { x: 1; } }',
+    '@media print { .a, .y { x: 1; } }'
+  ],
+  [
+    'an exact extend of part of that name',
+    '@media print { @tag: li; @{tag}.active { x: 1 } } .on:extend(.active) {}',
+    '@media print { li.active { x: 1; } }',
+    '@media print { li.active { x: 1; } }'
+  ],
+  [
+    'an at-rule in a rule a mixin places',
+    '.mx() { @media print { m: 1; } } .out() { .btn { .mx(); } } .out(); .link:extend(.btn) {}',
+    '.btn, .link { @media print { m: 1; } }',
+    '@media print { .btn, .link { m: 1; } }'
+  ],
+  [
+    'an at-rule in a rule a loop places',
+    '.mx() { @media print { m: 1; } } each(a b, { .btn-@{value} { .mx(); } }); .link:extend(.btn-a) {}',
+    '.btn-a, .link { @media print { m: 1; } } .btn-b { @media print { m: 1; } }',
+    '@media print { .btn-a, .link { m: 1; } } @media print { .btn-b { m: 1; } }'
+  ],
+  [
+    'an at-rule a mixin writes, by a written extender and one a mixin places',
+    '.mx() { @media print { m: 1; } } .btn { .mx(); } .link:extend(.btn) {} .m() { &:extend(.btn); } .link2 { .m(); }',
+    '.btn, .link, .link2 { @media print { m: 1; } }',
+    '@media print { .btn, .link, .link2 { m: 1; } }'
   ]
 ];
 

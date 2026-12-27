@@ -13486,10 +13486,12 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
       resolveSelectorInterpForExtend(st.rules, childFrame, e);
     } else if (st.type === 'AtRuleBlock') {
       /*
-       * Mirror the planner: an at-rule block does not open a new subject scope for
-       * the selector run — recurse with the same frame.
+       * The block's body reads its own declarations, in the frame the walk gives it
+       * ({@link expandAtRuleBlock}).
        */
-      resolveSelectorInterpForExtend(st.rules, frame, e);
+      const bodyFrame = makeFrame(frame, st.rules, collectMixins(st.rules), collectDeclIndex(st.rules), null);
+      bodyFrame.outputOf = st;
+      resolveSelectorInterpForExtend(st.rules, bodyFrame, e);
     }
   }
 }
@@ -14493,6 +14495,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
         pathMemo: [],
         pathSelectors: [],
         pathSubjects: [],
+        pathPlacements: [],
         ownLevels: new Map(),
         revealRules: reveal?.rules ?? null,
         revealAncestors: reveal?.ancestors ?? null,
@@ -15510,14 +15513,14 @@ function recordBodyExtends(dyn: DynamicExtendState, instructions: readonly Exten
 
 /** [extend/dynamic] Register the header chunk `flushBlock` just wrote as a rewritable
  * FLAT target slot (keyed per emission by the placement token). */
-function recordDynExtendSlot(e: Emit, rule: Ruleset, frame: Frame, emitted: string[], reserved: boolean): void {
+function recordDynExtendSlot(e: Emit, rule: Ruleset, token: object | undefined, emitted: string[], reserved: boolean): void {
   const dyn = e.dynamicExtend;
   if (!dyn || dyn.pendingHeaderChunk < 0) {
     return;
   }
   dyn.slots.push({
     rule,
-    token: innermostExtendPlacement(frame, e),
+    token,
     chunkIndex: dyn.pendingHeaderChunk,
     indent: dyn.pendingHeaderIndent,
     hoistMode: e.hoistMode,
@@ -15950,7 +15953,7 @@ function flattenResolved(
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
     return withDynamicPlacement(
       dyn,
-      openDynamicPath(dyn, rule, parent === null, headerComposed, false, resolved),
+      openDynamicPath(dyn, rule, parent === null, headerComposed, false, innermostExtendPlacement(frame, e), resolved),
       dyn.scope,
       dyn.boundary,
       () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
@@ -16156,7 +16159,7 @@ function flattenWithHeader(
       return mapMaybe(flushBlock(
         visible, group, e, rule.selector, at.composed, trailingBlockComments, split
       ), () => {
-        recordDynExtendSlot(e, rule, frame, visible, reserved);
+        recordDynExtendSlot(e, rule, innermostExtendPlacement(frame, e), visible, reserved);
         group.length = 0;
       });
     }
@@ -16176,7 +16179,7 @@ function flattenWithHeader(
       return mapMaybe(flushBlock(
         visible, leaves, e, rule.selector, at.composed, trailingBlockComments, split
       ), () => {
-        recordDynExtendSlot(e, rule, frame, visible, reserved);
+        recordDynExtendSlot(e, rule, innermostExtendPlacement(frame, e), visible, reserved);
       });
     }
   };
@@ -22464,8 +22467,8 @@ function emitBubbleBody(
     /*
      * Wrap the direct declarations in the propagated selector context. While the
      * walk records extends, the rule open on its path is the rule the at-rule
-     * bubbled out of: the header is a slot of that rule, which the deferred fold
-     * rewrites as it rewrites the rule's own header.
+     * bubbled out of: the header is a slot of that rule where it was placed, whatever
+     * placed the at-rule, which the deferred fold rewrites as it rewrites the rule's own.
      */
     const dyn = e.dynamicExtend;
     const owner = dyn === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1];
@@ -22473,7 +22476,7 @@ function emitBubbleBody(
       flushBlock(directHeader!, group.splice(0), e, owner?.selector, undefined, trailingBlockComments, ctxSplit),
       () => {
         if (owner !== undefined) {
-          recordDynExtendSlot(e, owner, frame, directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(owner, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists));
+          recordDynExtendSlot(e, owner, dyn!.pathPlacements[dyn!.pathPlacements.length - 1], directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(owner, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists));
         }
       }
     ));
@@ -23264,7 +23267,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
      * the flat writer. No evaluation is re-driven (ledger X12).
      */
     const dyn = e.dynamicExtend;
-    const depth = dyn === null ? -1 : openDynamicPath(dyn, rule, at.source === null, own, true, resolved ?? undefined);
+    const depth = dyn === null ? -1 : openDynamicPath(dyn, rule, at.source === null, own, true, innermostExtendPlacement(frame, e), resolved ?? undefined);
     const header = composeSelectorHeader(e, own, idt, e.compress !== true && plan === undefined && at.source === null
       ? authoredSelectorHeaderWithTrivia(rule.selector, own, e)
       : null);

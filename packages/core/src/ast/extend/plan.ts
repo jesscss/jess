@@ -305,7 +305,11 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
           referenceAtRule: null,
           placement: undefined
         };
-        subjects.push(subject);
+
+        /* A rule with an unresolved branch on its path is no target: its IR lacks that text, so an extend would write it without. */
+        if (ruleExt === rulePath) {
+          subjects.push(subject);
+        }
         if (st.extendInstructions) {
           for (const inst of st.extendInstructions) {
             /*
@@ -344,7 +348,7 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
         walk(st.rules, rulePath, ruleExt, scope, subject);
       } else if (st.type === 'AtRuleBlock') {
         const inner = atRuleScope(scope, st, scopeIds);
-        if (parent !== null) {
+        if (parent !== null && ext === path) {
           bubbles.push({ atRule: st, subject: parent, scope: inner });
         }
         walk(st.rules, path, ext, inner, parent);
