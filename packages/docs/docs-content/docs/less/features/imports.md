@@ -22,7 +22,8 @@ Example:
 `@import` statements may be treated differently by Less depending on the file extension:
 
 * If the file has a `.css` extension it will be treated as CSS and the `@import` statement left as-is (see the [inline option](#inline) below).
-* If it has _any other extension_ it will be treated as Less and imported.
+* If its extension names another language Jess parses, such as `.scss` or `.jess`, it is read in that language when its plugin is installed, and is an error when it is not.
+* If it has _any other extension_, such as `.txt` or `.php`, it will be treated as Less and imported.
 * If it does not have an extension, `.less` will be appended and it will be included as a imported Less file.
 
 Examples:
