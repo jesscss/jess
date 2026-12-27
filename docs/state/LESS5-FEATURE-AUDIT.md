@@ -34,23 +34,22 @@ Wrong CSS with no error comes first.
 - [x] **R** Maths and functions inside `rgb()`, `rgba()`, `hsl()`, `hsla()`: `rgba(red(@c), green(@c), blue(@c), .5)`, `rgb((@r - 10), 0, 0)`
 - [x] **R** Maths, functions and escapes in a `var()` fallback: `var(--x, fade(@c, 50%))`
 - [x] **R** A name built in a value: `--@{p}-color` prints `-- ant-color`; `var(--@{p}-color)` is a parse error
-- [ ] **R** `$prop` gives a different value in nested and flattened output: still in an at-rule that holds an `if()`, and in a rule written before an `@import` in the same rule
 - [x] **R** `-webkit-calc()` gets a second `calc()` inside it
 - [x] **R** `isdefined(@map[nope])` is true
 - [x] **R** `@less.hsl(120 50% 50%)` and other space-separated colours are an error
 - [x] `@less.ceil(@a)` is an error when `@a` is a CSS maths call such as `min(1px, 2px)`
-- [ ] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
+- [x] `100% - 10px` is right but warns "Unit has no CSS spelling", with a blank source line
 - [x] A JavaScript function's result cannot build a name, a map key or an import path, or decide a block `@less.if()`; a list or map node a function returns cannot be read for a part. A returned array is a list; an object is a value when it is a node (owner 2026-12-25). Open and rare: an `async` function's result read for a part or in a name is an error
-- [ ] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
+- [x] `@less.each(…)` with no `;` before a rule, over `#ns.m()`, and `@less.if((true), @l...)` are errors
 
 ### Mixins, scope and extend
 
 - [x] **R** `.m() !important` misses declarations inside a nested `@media` or `@supports`
 - [x] **R** `#ns.m()` cannot read a caller's variable in a legacy file; `.m()` can
 - [x] **R** A mixin's variables reach the caller through one mixin but not through two
-- [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
-- [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
-- [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
+- [x] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
+- [x] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`
+- [x] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
 - [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
 - [x] **R** `@d()` with no `;` is written into the CSS
 - [x] `&()`, `&('')` and `&(-1)` were documented and never worked: taken out of the docs (owner 2026-12-26, "yes take both out of Less")
@@ -151,8 +150,9 @@ The owner approved these for the beta
 Rare or unlikely input, or an error whose wording could be better. Each has a row
 in the tables.
 
-- **Extend:** attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
+- **Extend:** part of a selector held in one variable (`@s: ~".a .b"; @{s} {…}` by `:extend(.b all)`), attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
 - **Selectors and at-rules:** `@scope` in flattened output, a declaration after a nested `&` in a flattened `@media`, `.a:not(&)`, `@foo (@{x})`.
+- **`$prop`:** nested and flattened output differ when a nested rule reads it before an `@import` in the same rule and the property is set again after that, and in an at-rule whose `if()` picks a ruleset that sets it.
 - **Values:** a string with an escaped line break, two identical `content: "+"` declarations, division inside a guard comparison, `{…}` around a function argument, `fade(#333, ~"var(--a)")`, `@less.e("a: b")` as a statement, `@less.if()` with maths inside `and`, `d: a*`, and other declarations that are not CSS.
 - **Mixins:** `.m(url(@{b}.png))[@r]`, an `if()` that picks a ruleset and is then read with `[c]`, a captured selector list passed through a variable, the message for `b: .m()`.
 - **Other:** comments in odd places, `image-width()` of a missing file, the message for a missing entry file, `lessc --ie-compat` and `--insecure`, npm 12 and the Deno install script (not run).

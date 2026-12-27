@@ -115,7 +115,7 @@ type RulesetTailFact = {
 };
 /** What a class/id statement's prefix continues into. */
 type ClassIdTailFact = MixinDefinitionFact | MixinCallFact | BareMixinCallFact | RulesetTailFact;
-type CustomValuePart = string | InterpolationFact | readonly unknown[];
+type CustomValuePart = string | { readonly value: string } | InterpolationFact | Quoted | readonly unknown[];
 type EnclosedNameFact = { readonly name: string };
 type FunctionConditionFact = {
   readonly guard: MixinGuard;
@@ -584,7 +584,8 @@ function interpolationPartsFrom(children: readonly unknown[], unquote: boolean, 
     if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote });
     } else if (isValueNode(child)) {
-      parts.push({ ref: child, unquote });
+      // A string written in the text keeps its quotes.
+      parts.push({ ref: child, unquote: unquote && !isQuoted(child) });
     } else if (isFallbackRest(child)) {
       parts.push(...child.rest);
     } else {
@@ -609,7 +610,7 @@ function interpolatedSimple(children: readonly unknown[]): SimpleSelector {
 
 /** Text, or the one interpolation an `@{…}` in it makes of it. */
 function textFrom<T>(children: readonly unknown[], make: (text: string) => T): T | Interpolation {
-  return children.some(isInterpolationFact)
+  return children.some(child => isInterpolationFact(child) || isQuoted(child))
     ? interpolatedName(children)
     : make(children.map(child => requireToken(child).value).join(''));
 }
@@ -792,6 +793,13 @@ function lessQueryComparisonOperators(children: readonly unknown[]): string[] {
       return text === '<' || text === '<=' || text === '=' || text === '>=' || text === '>';
     })
     .map(requireTerminalText);
+}
+
+/** A string in a custom property: its text, or the `Quoted` its `@{…}` make it. */
+function customStringFrom(children: readonly unknown[], _fields: FieldMap | undefined, span: Span): { readonly value: string } | Quoted {
+  return children.some(isInterpolationFact)
+    ? withSourceSpan(quotedFromChildren(children, false), span)
+    : { value: children.map(child => requireToken(child).value).join('') };
 }
 
 /** Turn grammar-owned custom-property leaves into a canonical value without a source scan. */
@@ -2467,6 +2475,7 @@ export {
   callArgumentSource,
   combinatorTailReducer,
   selectorBranchFactFrom,
+  customStringFrom,
   customValueFrom,
   factOf,
   has,
