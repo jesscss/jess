@@ -226,7 +226,6 @@ import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type Cs
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
-import { walkAuthoredValue } from './traversal.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
@@ -857,42 +856,26 @@ interface OrderedMixinCandidate {
   readonly rank: SourceRank;
 }
 
-/** Whether a read failed because nothing binds its name, which a call or an import still to run may do. */
-function isUnboundName(error: unknown): error is JessError {
-  return error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed');
+/** A rule's interpolated name that read a variable nothing had bound when the index was built. */
+interface LateName {
+  readonly rule: Ruleset;
+  readonly branch: SelectorBranch;
+  readonly index: number;
+
+  /** What the name starts with, whatever its variables hold (`.b-@{n}` → `.b-`). */
+  readonly start: string;
 }
 
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
 
-  /** How each name in the frame that a mixin's variable may change starts (`.b-@{n}` → `.b-`; {@link namedByFile}), or null with none. */
-  readonly starts: Set<string> | null;
-
-  /** The frame gained a variable since ({@link gainedVariable}), so a name in `starts` may read otherwise now. */
-  stale: boolean;
+  /** Names a call still to run gives (`.m(); .b-@{n} {}`, where `.m` binds `@n`), each read once a call could mean it ({@link readLateNames}); null with none. */
+  late: LateName[] | null;
 }
 
-/** A call or an import gave `frame` a variable, which a name in its mixin index may read (`.m(); .b-@{n} {}`, where `.m` gives `@n`). */
-function gainedVariable(frame: Frame): void {
-  if (frame.orderedMixins != null && frame.orderedMixins.starts !== null) {
-    frame.orderedMixins.stale = true;
-  }
-}
-
-/** Whether `index` answers for `name`, or for every name with none given: a stale one does for a name none of its interpolated names can spell. */
-function answersFor(index: OrderedMixinIndex | null, name: string | undefined): boolean {
-  if (index === null || !index.stale) {
-    return true;
-  }
-  if (name === undefined) {
-    return false;
-  }
-  for (const start of index.starts!) {
-    if (name.startsWith(start)) {
-      return false;
-    }
-  }
-  return true;
+/** Whether a read failed because nothing binds its name, which a call or an import still to run may do. */
+function isUnboundName(error: unknown): error is JessError {
+  return error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed');
 }
 
 /** The text an interpolated branch's name starts with, whatever its variables hold; '' where it starts with one or with a combinator. */
@@ -902,32 +885,51 @@ function nameStart(c: SelectorBranch): string {
   return first.type === 'SimpleSelector' ? first.text ?? (lead !== undefined && 'lit' in lead ? lead.lit : '') : '';
 }
 
-/**
- * Whether interpolated branch `c` reads only variables the file binds, down to plain values
- * and calls. A mixin's variable ranks below every one of those (ledger R9), so none that
- * `frame` gains changes the name.
- */
-function namedByFile(c: SelectorBranch, frame: Frame, e: Lane): boolean {
-  const settledRead = (ref: ValueSlot, at: Frame, within: readonly CallValue[]): boolean => {
-    let bound = true;
-    walkAuthoredValue(ref, {
-      enterNode: (node) => {
-        if (node.type === 'MixinCall') {
-          bound = false;
-        } else if (node.type === 'Lookup') {
-          const hit = node.kind === 'var' && node.scope === 'scoped' && typeof node.name === 'string' ? lookupScopedBinding(at, node.name, e) : undefined;
-          const value = hit?.value;
-          bound &&= value !== undefined && !within.includes(value) && (isValueSlotArray(value) || (value.type !== 'MixinCall' && value.type !== 'AnonymousMixin'))
-            && settledRead(value, hit!.frame, [...within, value]);
-        }
-        return bound ? undefined : 'skip-children';
-      }
-    });
-    return bound;
+/** The name of interpolated branch `c` in `f`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
+function interpolatedKey(c: SelectorBranch, f: Frame, e: Lane): MaybePromise<string | null> {
+  const unread = (error: unknown): null => {
+    if (!isUnboundName(error)) {
+      throw error;
+    }
+    return null;
   };
-  return selectorBranchTerms(c).every(term => termTokens(term).every(sim => (sim.type === 'PseudoSelector'
-    ? !pseudoHasInterp(sim)
-    : sim.interp?.parts.every(part => 'lit' in part || settledRead(part.ref, frame, [])) ?? true)));
+  try {
+    const key = mapMaybe(resolveSelectorBranch(c, f, e), oneText);
+    return isThenable(key) ? key.then(null, unread) : key;
+  } catch (error) {
+    return unread(error);
+  }
+}
+
+/** Reads the late names of `index` that `name` could be, and files each bound one at its rule's place. */
+function readLateNames(index: OrderedMixinIndex, name: string, f: Frame, e: Lane): MaybePromise<void> {
+  const file = (late: LateName, key: string | null): void => {
+    if (key === null) {
+      return;
+    }
+    index.late = index.late!.length === 1 ? null : index.late!.filter(other => other !== late);
+    const stripped = key.replace(/^[>+~]\s*/u, '');
+    for (const answer of stripped === key ? [key] : [key, stripped]) {
+      const list = index.byName.get(answer) ?? [];
+      const at = list.findIndex(({ rank }) => rank[0]! >= late.index);
+      if (at === -1 || list[at]!.rank[0] !== late.index) {
+        list.splice(at === -1 ? list.length : at, 0, { definition: rulesetMixin(late.rule, answer), rank: [late.index] });
+        index.byName.set(answer, list);
+      }
+    }
+  };
+  let waiting: Array<Promise<void>> | undefined;
+  for (const late of index.late ?? []) {
+    if (name.startsWith(late.start)) {
+      const key = interpolatedKey(late.branch, f, e);
+      if (isThenable(key)) {
+        (waiting ??= []).push(key.then(settled => file(late, settled)));
+      } else {
+        file(late, key);
+      }
+    }
+  }
+  return waiting && Promise.all(waiting).then(() => undefined);
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2262,26 +2264,7 @@ function orderedMixinsForStatements(
    * all-static index build allocates nothing per rule.
    */
   const scratchKeys: Array<string | null> = [];
-  let starts: Set<string> | null = null;
-
-  /** The name of interpolated branch `c`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
-  const interpolatedKey = (c: SelectorBranch): MaybePromise<string | null> => {
-    if (!namedByFile(c, f, e)) {
-      (starts ??= new Set()).add(nameStart(c));
-    }
-    const unread = (error: unknown): null => {
-      if (!isUnboundName(error)) {
-        throw error;
-      }
-      return null;
-    };
-    try {
-      const key = mapMaybe(resolveSelectorBranch(c, f, e), oneText);
-      return isThenable(key) ? key.then(null, unread) : key;
-    } catch (error) {
-      return unread(error);
-    }
-  };
+  let late: LateName[] | null = null;
 
   /*
    * The names this rule answers to as a zero-arg mixin: each selector's canonical
@@ -2294,8 +2277,11 @@ function orderedMixinsForStatements(
    */
   const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: ReadonlyArray<string | null>): void => {
     let keys: Set<string> | null = null;
-    for (const key of resolvedKeys) {
+    for (let at = 0; at < resolvedKeys.length; at++) {
+      const key = resolvedKeys[at] ?? null;
       if (key === null) {
+        const branch = rule.selector.selectors[at]!;
+        (late ??= []).push({ rule, branch, index, start: nameStart(branch) });
         continue;
       }
       (keys ??= new Set<string>()).add(key);
@@ -2333,7 +2319,14 @@ function orderedMixinsForStatements(
       if (s.type !== 'Ruleset') {
         continue;
       }
-      if (!s.selector.selectors.some(selectorBranchHasInterp)) {
+      let interpolated = false;
+      for (const c of s.selector.selectors) {
+        if (selectorBranchHasInterp(c)) {
+          interpolated = true;
+          break;
+        }
+      }
+      if (!interpolated) {
         scratchKeys.length = 0;
         for (const c of s.selector.selectors) {
           scratchKeys.push(selectorBranchCanonical(c));
@@ -2347,7 +2340,7 @@ function orderedMixinsForStatements(
        * allocate: resolve its keys, then continue the fold from the next statement.
        */
       const parts = s.selector.selectors.map(c =>
-        (selectorBranchHasInterp(c) ? interpolatedKey(c) : selectorBranchCanonical(c)));
+        (selectorBranchHasInterp(c) ? interpolatedKey(c, f, e) : selectorBranchCanonical(c)));
       let pending = false;
       for (const part of parts) {
         if (isThenable(part)) {
@@ -2374,7 +2367,7 @@ function orderedMixinsForStatements(
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 && starts === null ? null : { byName, starts, stale: false }));
+  return mapMaybe(run(0), () => (byName.size === 0 && late === null ? null : { byName, late }));
 }
 
 /**
@@ -2388,9 +2381,9 @@ function orderedMixinsForStatements(
  * unbuilt, awaitable index means the pre-warm did not cover this frame, which is
  * reported rather than guessed at.
  */
-function frameOrderedMixins(f: Frame, e: Lane, name?: string): OrderedMixinIndex | null {
+function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
   const memo = f.orderedMixins;
-  if (memo !== undefined && answersFor(memo, name)) {
+  if (memo !== undefined) {
     return memo;
   }
   const st = f.statements;
@@ -2400,11 +2393,6 @@ function frameOrderedMixins(f: Frame, e: Lane, name?: string): OrderedMixinIndex
   const built = orderedMixinsForStatements(st, f, e);
   if (isThenable(built)) {
     void observed(built);
-
-    /* A name still to await cannot be read again here, so the index from before the frame gained a variable stands. */
-    if (memo != null) {
-      return memo;
-    }
     throw ERR.asyncInSyncPosition({
       node: f.statements?.[0] ?? {},
       meta: { where: 'mixin-index build (an interpolated selector used as a mixin key)' }
@@ -2420,11 +2408,12 @@ function frameOrderedMixins(f: Frame, e: Lane, name?: string): OrderedMixinIndex
  * immediately afterwards, visited every frame's fallback where the lookup takes
  * only the nearest, and still covered nothing for the path-descent lane.
  *
- * After a frame's first build this is one check of the memo ({@link answersFor}).
+ * After a frame's first build this is a single `!== undefined` check, and one
+ * for names still to be read ({@link readLateNames}).
  */
 function ensureFrameIndex(f: Frame, e: Lane, name: string): MaybePromise<void> {
-  if (f.orderedMixins !== undefined && answersFor(f.orderedMixins, name)) {
-    return undefined;
+  if (f.orderedMixins !== undefined) {
+    return f.orderedMixins?.late ? readLateNames(f.orderedMixins, name, f, e) : undefined;
   }
   const st = f.statements;
   if (!st) {
@@ -2435,10 +2424,11 @@ function ensureFrameIndex(f: Frame, e: Lane, name: string): MaybePromise<void> {
   if (isThenable(built)) {
     return built.then((index) => {
       f.orderedMixins = index;
+      return index?.late ? readLateNames(index, name, f, e) : undefined;
     });
   }
   f.orderedMixins = built;
-  return undefined;
+  return built?.late ? readLateNames(built, name, f, e) : undefined;
 }
 
 function compareSourceRanks(a: SourceRank, b: SourceRank): number {
@@ -2653,7 +2643,6 @@ function publishImportedVariableDeclaration(
   rank: SourceRank | null = null
 ): void {
   scopedWrite(frame);
-  gainedVariable(frame);
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
@@ -2849,7 +2838,7 @@ function frameCandidatesInOrder(f: Frame, name: string, e: Lane): MixinDefinitio
   if (!f.statements) {
     return mapDefs?.slice() ?? [];
   }
-  const base = frameOrderedMixins(f, e, name)?.byName.get(name) ?? [];
+  const base = frameOrderedMixins(f, e)?.byName.get(name) ?? [];
   const events = f.activation?.publishedMixinEvents?.get(name) ?? [];
   const out: MixinDefinition[] = [];
   let baseIndex = 0;
@@ -18072,7 +18061,6 @@ function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame,
 function leakVar(frame: Frame, name: string, leak: LeakedBinding, kind: 'leaked' | 'passedOn' = 'leaked'): void {
   const map = (activationOf(frame)[kind] ??= new Map());
   leakedWrite();
-  gainedVariable(frame);
   const stack = map.get(name);
   if (stack) {
     stack.push(leak);

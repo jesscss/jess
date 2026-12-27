@@ -26,7 +26,7 @@ describe('a mixin variable in a selector name', () => {
 
   it.each([
     ['the last of two calls names the rule and the mixin', '.m(@v) { @n: @v; } .p { .m(1); .m(2); .b-@{n} { c: @n } .x { .b-2(); } }', '.p { .b-2 { c: 2; } .x { c: 2; } }', '.p .b-2 { c: 2; } .p .x { c: 2; }'],
-    ['a call between, and a name that is all variable', '.m(@v) { @n: @v; } .p { .m(a); .m(b); .@{n} { c: @n } .x { .b(); } }', '.p { .b { c: b; } .x { c: b; } }', '.p .b { c: b; } .p .x { c: b; }'],
+    ['beside a written rule of the same name', '.m() { @n: q; } .p { .m(); .b-@{n} { c: d } .b-q { e: f } .x { .b-q(); } }', '.p { .b-q { c: d; } .b-q { e: f; } .x { c: d; e: f; } }', '.p .b-q { c: d; e: f; } .p .x { c: d; e: f; }'],
     ['given by a namespaced call', '#u { .m(@v) { @n: @v; } } .p { #u.m(1); .b-@{n} { c: d } }', '.p { .b-1 { c: d; } }', '.p .b-1 { c: d; }'],
     ['given after a namespaced call', '#u { .f() { i: j; } } .m() { @n: q; } .y { #u.f(); } .m(); .b-@{n} { c: d }', '.y { i: j; } .b-q { c: d; }', '.y { i: j; } .b-q { c: d; }'],
     ['beside an extend of another rule', '.m() { @n: q; } .w { .m(); .a, .b-@{n} { c: d } } .z:extend(.k) {} .k { e: f }', '.w { .a, .b-q { c: d; } } .k, .z { e: f; }', '.w :is(.a, .b-q) { c: d; } .k, .z { e: f; }'],
