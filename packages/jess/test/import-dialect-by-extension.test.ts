@@ -104,6 +104,21 @@ describe('an imported stylesheet is parsed by its own extension', () => {
     await expect(render(entryExt, `${name} "./theme.${themeExt}";\n`, themeExt, theme)).resolves.toBe(BUTTON);
   });
 
+  it.each([
+    ['less first', '@import "./l.less"; @import "./s.scss";', ['"#{1 + 1}"', '"2"']],
+    ['scss first', '@import "./s.scss"; @import "./l.less";', ['"2"', '"#{1 + 1}"']]
+  ])('and in each importer\'s language where two import it, %s', async (_name, entry, values) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-import-dialect-'));
+    tempDirs.push(directory);
+    const write = (name: string, text: string) => fs.writeFileSync(path.join(directory, name), text, 'utf8');
+    write('theme.txt', '.p { c: "#{1 + 1}"; }');
+    write('l.less', '@import (multiple) "./theme.txt";');
+    write('s.scss', '@import "./theme.txt";');
+    write('entry.less', entry.replaceAll('@import "', '@import (multiple) "'));
+    const css = await new Compiler().render(path.join(directory, 'entry.less'));
+    expect(Array.from(css.matchAll(/c: (.*);/g), match => match[1])).toEqual(values);
+  });
+
   it('but not one that names a language nothing here parses', async () => {
     await expect(render('less', '@import "./theme.styl";\n', 'styl', THEME.less!)).rejects.toThrow();
   });

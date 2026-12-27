@@ -1355,9 +1355,10 @@ export class Context {
 
     /**
      * Legacy/default cache: a path-only seed is valid only for extension-driven
-     * parsing. Explicit parser overrides must use parser identity below.
+     * parsing. Explicit parser overrides, and a file in its importer's language, must
+     * use parser identity below.
      */
-    const seeded = type === undefined ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
+    const seeded = type === undefined && NAMED_LANGUAGE.test(ext) ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
     if (seeded) {
       return seeded;
     }
