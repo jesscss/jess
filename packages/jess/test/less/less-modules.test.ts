@@ -35,6 +35,7 @@ function project(files: readonly SourceFile[]): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-less-modules-'));
   tempDirs.push(directory);
   for (const [name, source] of files) {
+    fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
     fs.writeFileSync(path.join(directory, name), source, 'utf8');
   }
   return directory;
@@ -495,5 +496,34 @@ describe('Less @compose stylesheet modules', () => {
   it('reports an unknown member', async () => {
     expect((await render('@compose "./theme.less";\n.a { v: @theme.nope; }')).errors)
       .toEqual(['"nope" is undefined in "@theme".']);
+  });
+});
+
+describe('two modules with one name', () => {
+  const taken = (path: string, first: string): string => `"${path}" would be read as \`theme\`, and "${first}" already is, so only one of them could be read.`;
+  const other = ['other/theme.less', '@primary: green;'] as const;
+  const script = ['other/theme.js', 'export const primary = "green";'] as const;
+  const read = '.a { b: @theme.primary; }';
+
+  it.each([
+    ['two composed files', `@compose "./theme.less"; @compose "./other/theme.less"; ${read}`, taken('./other/theme.less', './theme.less')],
+    ['a script and a stylesheet', `@use "./other/theme.js"; @compose "./theme.less"; ${read}`, taken('./theme.less', './other/theme.js')],
+    ['a copy made by `with`', `@compose "./theme.less"; @compose "./theme.less" with { @primary: red; } ${read}`, taken('./theme.less', './theme.less')]
+  ])('%s are an error', async (_name, entry, reason) => {
+    expect((await render(entry, [other, script])).errors).toEqual([reason]);
+  });
+
+  it.each([
+    ['`as` gives one another name', `@compose "./theme.less" as *; @compose "./other/theme.less"; ${read}`, 'b: green'],
+    ['one file composed twice is one module', `@compose "./theme.less"; @compose "./theme.less"; ${read}`, 'b: blue']
+  ])('%s', async (_name, entry, css) => {
+    const result = await render(entry, [other]);
+    expect(result.errors).toEqual([]);
+    expect(result.css).toContain(css);
+  });
+
+  it('`@theme > .m();` is an error that names the call', async () => {
+    const { errors } = await render('@compose "./other/lib.less"; .a { @lib > .lift(); }', [['other/lib.less', '.lift() { c: d; }']]);
+    expect(errors).toEqual(['"lib.lift" could not be evaluated: expected `@lib.lift(…);`, with no `>`']);
   });
 });

@@ -124,6 +124,7 @@ The file's CSS is written once, however many times it is composed. The exception
 - **Write it at the top level** of a stylesheet. Inside a rule, a mixin or an at-rule block, it is an error.
 - **`set` comes first, and once.** It is an error after a plain `@compose` of the same file, and so is a second `set` with different values.
 - **A name in `with` or `set` that the file does not declare is ignored**, without a message. Check the spelling if a value has no effect.
+- **Two modules can't share a name.** `buttons/index.less` and `cards/index.less` would both be `@index`, which is an error: name one with `as`.
 - **It is not for functions or data.** Use [`@use`](./use) for those.
 
 ## `@compose` or `@import`?

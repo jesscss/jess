@@ -16,7 +16,7 @@ import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
 import { isAnonymousMixin, isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
-import type { CallArg, CallValue, FunctionCall, MixinDefinition, Reference, ReferenceCall, Ruleset, Statement, StyleImport, ValueNode, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, FunctionCall, MixinDefinition, ModuleImport, Reference, ReferenceCall, Ruleset, Statement, StyleImport, ValueNode, ValueSlot } from './nodes.js';
 import { lambdaResultValue } from './value-lambda.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
 import { moduleForm } from './module-values.js';
@@ -308,7 +308,8 @@ export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, re
  * by what follows them, is an at-rule named `@less`. Where that name is a
  * module's it can only be that call, so it is an error, never CSS (ledger J1).
  * So is `@rules()` or `@map[@key]()` with no `;`, where the name is a variable: no
- * CSS at-rule opens with an empty `()` (owner 2026-12-26).
+ * CSS at-rule opens with an empty `()` (owner 2026-12-26). And so is
+ * `@theme > .m();`, a namespace's spelling (`#ns > .m()`) on a module's name.
  */
 export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
   const { prelude } = node;
@@ -317,7 +318,8 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
   }
   const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
   const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.raw : first !== undefined && 'lit' in first ? first.lit : '';
-  const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
+  const combined = head.startsWith('>');
+  const member = /^(?:>\s*)?\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
   const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
   if (/^(?:\[[^\]]*\]\s*)*\((?:\s|\/\*[^]*?\*\/)*\)/.test(head)) {
@@ -343,7 +345,7 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
   throw ERR.invalidFunction({
     node: site,
     ...callSiteLocation(site, e.s),
-    meta: { name: `${name}.${member}`, reason: `expected ${form === undefined ? `a call that ends with \`;\`` : `\`${form}\``}` }
+    meta: { name: `${name}.${member}`, reason: `expected ${form !== undefined ? `\`${form}\`` : combined ? `\`@${name}.${member}(…);\`, with no \`>\`` : 'a call that ends with `;`'}` }
   });
 }
 
@@ -471,6 +473,35 @@ export function withoutCompose(rules: Statement[], s: NamespaceSession): Stateme
     }
   }
   return rules;
+}
+
+/**
+ * Two imports of one stylesheet that give different modules the same name
+ * (`@compose "./a/theme"; @compose "./b/theme";`) are an error: a read could
+ * only ever reach one of them. One module composed twice is one module, unless
+ * a `with` makes a copy of its own.
+ */
+export function claimModuleName(taken: Map<string, StyleImport | ModuleImport>, node: StyleImport | ModuleImport, s: NamespaceSession): void {
+  const path = modulePath(node);
+  const name = path === null || (node.type === 'ModuleImport' && node.mode === 'from') ? node.namespace : node.namespace ?? deriveModuleNamespace(path);
+  if (name === null || name === '*') {
+    return;
+  }
+  const first = taken.get(name);
+  if (first === undefined) {
+    taken.set(name, node);
+    return;
+  }
+  const copied = [first, node].some(edge => edge.type === 'StyleImport' && edge.config?.kind === 'with');
+  if (copied || modulePath(first) !== path) {
+    throw ERR.moduleNameTaken({ node, ...callSiteLocation(node, s), meta: { name, path: path ?? '', first: modulePath(first) ?? '' } });
+  }
+}
+
+/** The path an import writes, or null for one made by interpolation. */
+function modulePath(node: StyleImport | ModuleImport): string | null {
+  const target = node.type === 'ModuleImport' ? node.path : node.target;
+  return target.type === 'Quoted' && target.interp === null ? target.value : null;
 }
 
 /** A configuration (`with`, `set`) a composed module cannot take. */
