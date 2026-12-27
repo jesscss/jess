@@ -1369,14 +1369,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.VariableInterpolation,
     interpolatedName
   );
-  /** A `@keyframes` or `@container` name, which can hold a `@{…}` (`fade-@{side}`). */
-  const nameWithHoles = noTrivia(sequence(g.IdentToken, interpolatedValueTails));
-  /** One that starts with a `@{…}` (`@{side}-fade`). */
-  const interpolatedAtRuleName = node(
-    'AtRuleInterpolation',
-    noTrivia(sequence(g.VariableInterpolation, interpolatedValueTails)),
-    interpolatedName
-  );
+  /** A `@keyframes` or `@container` name, which can hold a `@{…}` (`fade-@{side}`, `@{side}-fade`). */
+  const nameWithHoles = noTrivia(sequence(choice(g.VariableInterpolation, g.IdentToken), interpolatedValueTails));
   const interpolatedValueTail = choice(g.InterpolatedValueTail, g.Interpolation, { gate: insideFallback, combinator: literal('%') });
   const InterpolatedValue = node(
     'InterpolatedValue',
@@ -4338,7 +4332,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.BareVariableInterpolation,
       g.ContainerCondition,
       // A name, alone or before a condition.
-      sequence(choice(interpolatedAtRuleName, g.ContainerName), optional(g.ContainerCondition))
+      sequence(g.ContainerName, optional(g.ContainerCondition))
     ),
     children => spacedValues(children)
   );
@@ -4430,7 +4424,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Keyframes',
     sequence(
       g.KeyframesAtKeyword,
-      field('prelude', choice(interpolatedAtRuleName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted, KeyframesName)),
+      field('prelude', choice(KeyframesName, g.BareVariableInterpolation, g.EscapedQuoted, g.LiteralQuoted)),
       openBrace,
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
