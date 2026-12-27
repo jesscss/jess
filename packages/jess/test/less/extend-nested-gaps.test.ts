@@ -13,6 +13,7 @@ let directory: string;
 beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), 'extend-gaps-'));
   await writeFile(path.join(directory, 'hidden.less'), '.mx() { @media print { p: 2; } } .h { .mx(); }');
+  await writeFile(path.join(directory, 'vars.less'), '@n: q;');
 });
 afterAll(() => rm(directory, { recursive: true }));
 
@@ -119,6 +120,30 @@ const rows: [string, string, string, string][] = [
     '.mx() { @media print { m: 1; } } .btn { .mx(); } .link:extend(.btn) {} .m() { &:extend(.btn); } .link2 { .m(); }',
     '.btn, .link, .link2 { @media print { m: 1; } }',
     '@media print { .btn, .link, .link2 { m: 1; } }'
+  ],
+  [
+    'a rule in one whose name an import gives',
+    '@media print { @import "vars"; .btn-@{n} { x: 1; .k { y: 1 } } } .z:extend(.k all) {}',
+    '@media print { .btn-q { x: 1; .k, .z { y: 1; } } }',
+    '@media print { .btn-q { x: 1; } .btn-q :is(.k, .z) { y: 1; } }'
+  ],
+  [
+    'a rule in one whose name a mixin call gives',
+    '.v() { @n: q; } .v(); @media print { .btn-@{n} { .k { y: 1 } } } .z:extend(.k all) {}',
+    '@media print { .btn-q { .k, .z { y: 1; } } }',
+    '@media print { .btn-q :is(.k, .z) { y: 1; } }'
+  ],
+  [
+    'the parent of a rule whose name an import gives',
+    '.p { @import "vars"; .btn-@{n} { x: 1 } } .z:extend(.p all) {}',
+    ':is(.p, .z) .btn-q { x: 1; }',
+    ':is(.p, .z) .btn-q { x: 1; }'
+  ],
+  [
+    'an extend in a rule whose name an import gives',
+    '.p { @import "vars"; .btn-@{n} { x: 1; &:extend(.t); } } .t { y: 1 }',
+    '.p { .btn-q { x: 1; } } .t, .p .btn-q { y: 1; }',
+    '.p .btn-q { x: 1; } .t, .p .btn-q { y: 1; }'
   ]
 ];
 

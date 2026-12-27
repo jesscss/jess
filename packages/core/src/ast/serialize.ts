@@ -4421,6 +4421,12 @@ interface EvalSession extends BindingOrderState {
    */
   walkTargets: Set<SelectorList> | null;
 
+  /**
+   * The rules the pre-pass could not read the name of, and those in them: a call or an
+   * import the walk runs gives it (`.m(); .b-@{n} {}`). The walk records them where they land.
+   */
+  unreadRules: Set<Ruleset> | null;
+
   /*
    * [property-interp] declarations whose INTERPOLATED name (`${prop}: …` /
    * `@{v}: …`) is being resolved up-stack. `resolvePropRef` skips a candidate whose
@@ -11236,6 +11242,7 @@ function scratchEmit(e: Lane): Emit {
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
       walkTargets: e.s.walkTargets,
+      unreadRules: e.s.unreadRules,
       propNames: e.s.propNames,
       scopedFunctionNames: e.s.scopedFunctionNames, // [plugin/P1] preserve the registered-name gate
       lambdaFunctionNames: e.s.lambdaFunctionNames, // [lambda-fn] preserve the user-`@function` gate
@@ -13420,9 +13427,10 @@ function interpBranches(c: SelectorBranch, frame: Frame, e: Lane): SelectorBranc
  * frame, not lexically, and the planner skips them too), so no rule is resolved that the
  * planner would not also see. A resolution throw (an unresolvable interp on a guarded /
  * never-emitted rule) leaves the selector untouched — identical to the pre-pass being
- * absent, never worse than baseline.
+ * absent, never worse than baseline — and the rule, with those in it (`unread`), to the
+ * walk's recorder ({@link EvalSession.unreadRules}).
  */
-function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e: Lane): void {
+function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e: Lane, unread = false): void {
   for (const st of statements) {
     /*
      * The extend planner reads selectors before the normal frame walk.  Replay
@@ -13442,10 +13450,12 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
       recordPropertyDeclaration(frame, st, frame);
     } else if (st.type === 'Ruleset') {
       const list = st.selector;
+      let unreadRule = unread;
       if (list.selectors.some(selectorBranchHasInterp)) {
         const context = [list, st];
         const branches = list.selectors.map(c => plannedBranches(c, frame, e, 'extend pre-pass rule selector', context));
         resolvedSelectorBranchesOf(list, branches, e);
+        unreadRule ||= branches.some(branch => !Array.isArray(branch) && selectorBranchHasInterp(branch));
 
         /*
          * An inline `:extend()` holds its own branch — the parser's object, shared with
@@ -13461,6 +13471,10 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
             }
           }
         }
+      }
+
+      if (unreadRule) {
+        (e.s.unreadRules ??= new Set()).add(st);
       }
 
       /* The rule's body is its `&` ({@link parentSelectorBranches}), as the walk's frame is ({@link activateRuleFrame}). */
@@ -13483,7 +13497,7 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
           }
         }
       }
-      resolveSelectorInterpForExtend(st.rules, childFrame, e);
+      resolveSelectorInterpForExtend(st.rules, childFrame, e, unreadRule);
     } else if (st.type === 'AtRuleBlock') {
       /*
        * The block's body reads its own declarations, in the frame the walk gives it
@@ -13491,7 +13505,7 @@ function resolveSelectorInterpForExtend(statements: Statement[], frame: Frame, e
        */
       const bodyFrame = makeFrame(frame, st.rules, collectMixins(st.rules), collectDeclIndex(st.rules), null);
       bodyFrame.outputOf = st;
-      resolveSelectorInterpForExtend(st.rules, bodyFrame, e);
+      resolveSelectorInterpForExtend(st.rules, bodyFrame, e, unread);
     }
   }
 }
@@ -14269,6 +14283,7 @@ function createRenderSession(
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
       walkTargets: null,
+      unreadRules: null,
       propNames: new Set(), // [property-interp] interpolated-name re-entrancy guard
       scopedFunctionNames: scopedFunctionNames(rootFns), // absent idle ⇒ fn-dispatch walk skipped
       lambdaFunctionNames: new Set(), // [lambda-fn] empty idle ⇒ user-`@function` lookup skipped
@@ -14474,13 +14489,15 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
      * this null and is byte- and cost-identical to the pre-walk path (ledger X12 /
      * EXTEND-SEMANTICS §1a).
      */
-    if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || (extendClass.places && e.extends !== null)) {
+    if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || e.s.unreadRules !== null || (extendClass.places && e.extends !== null)) {
       const walkFacts = documentWalkFacts(plannedRoot);
-      const dynamicAtoms = new Set<string>(e.s.walkTargets === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
+      const dynamicAtoms = new Set<string>(e.s.walkTargets === null && e.s.unreadRules === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
       for (const atom of planned.imports?.dynamicTargetAtoms ?? []) {
         dynamicAtoms.add(atom);
       }
-      const staticRules = withRules(walkFacts.staticRules, e.importedStaticExtendRules);
+      const written = withRules(walkFacts.staticRules, e.importedStaticExtendRules);
+      const unread = e.s.unreadRules;
+      const staticRules = unread === null ? written : new Set([...written].filter(rule => !unread.has(rule)));
       const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null);
       e.dynamicExtend = {
         root: plannedRoot,
