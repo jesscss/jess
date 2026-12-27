@@ -375,8 +375,7 @@ describe('an extend of an exact extender', () => {
     expect(await render(placedAtRule, false)).toBe('.btn { p: 1; m: 1; @supports (a: b) { m: 2; } .k { q: 1; } } .link { p: 1; m: 1; @supports (a: b) { m: 2; } }');
   });
 
-  // The target is written alone there.
-  it.fails('gives the extender an at-rule a mixin places, in flat output', async () => {
+  it('gives the extender an at-rule a mixin places, in flat output', async () => {
     expect(await render(placedAtRule, true)).toBe('.btn, .link { p: 1; m: 1; } @supports (a: b) { .btn, .link { m: 2; } } .btn .k { q: 1; }');
   });
 

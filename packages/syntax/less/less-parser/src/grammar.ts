@@ -5442,12 +5442,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(g.VariableInterpolation, oneOrMore(g.VariableInterpolation))),
     interpolatedSimple
   );
-  // A bare interpolation may be followed by a glued selector simple, such as
-  // `@{base}.bbb`. Keep that suffix as an interpolation literal segment rather
-  // than recovering a completed selector string after parse.
+  // The name text glued after an interpolation is part of its simple (`@{base}-x`).
+  // A `.b` or `#b` after it is the compound's next simple, as everywhere else.
   const BareInterpolatedSelectorWithSuffix = node(
     'BareInterpolatedSelectorWithSuffix',
-    noTrivia(sequence(g.VariableInterpolation, oneOrMore(choice(interpolatedSelectorTail, staticSimpleSelector)))),
+    noTrivia(sequence(g.VariableInterpolation, interpolatedSelectorTail)),
     interpolatedSimple
   );
   /** An interpolation and the name text and interpolations glued after it: a selector simple after its `.`, `#` or `&`. */

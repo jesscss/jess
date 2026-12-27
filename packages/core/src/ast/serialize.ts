@@ -17642,6 +17642,16 @@ function expandCall(
           if (composedFlags !== undefined) {
             e.s.pseudoElementLists.set(bodyComposed!, composedFlags);
           }
+
+          /* [extend] An at-rule in the body writes the caller's extended header, and shows its declarations where the caller does. */
+          const extended = composed === null ? undefined : e.extendedContexts?.get(composed);
+          if (extended !== undefined) {
+            e.extendedContexts!.set(bodyComposed!, extended);
+          }
+          const shown = composed === null ? undefined : e.shownContexts?.get(composed);
+          if (shown !== undefined) {
+            e.shownContexts!.set(bodyComposed!, shown);
+          }
           let bodyTrivia: BodyTriviaReplay | undefined;
           const executeBody = () => {
             bodyTrivia = def.rules.length === 0 ? undefined : bodyTriviaReplay(def, e);

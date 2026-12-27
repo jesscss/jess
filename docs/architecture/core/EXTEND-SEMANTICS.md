@@ -868,10 +868,8 @@ adjacent/child targets each match their respective combinator form.
   class `.c-1`, as the parser keeps `.a.c-@{n}`'s `.c-@{n}` one token, while a value that
   opens with a delimiter starts a simple of its own (`@v: ~".b"` makes `.a@{v}` the two
   simples `.a.b`).
-  KNOWN GAPS: a resolved interpolation is one token, so a simple the parser folded into
-  the interpolation is not a part of its own — `.c-@{n}.k` and `@{n}.k` at the head of a
-  rule's selector resolve to the one token `.c-1.k` (mid-compound `.a.c-@{n}.k` keeps
-  `.k` apart), and `.x:extend(.c-1 all)` misses it where lessc 4.9.1 matches. An
+  A class or id glued after an interpolation is a simple of its own, at the head of a
+  rule's selector as anywhere else, so `.x:extend(.c-1 all)` reaches `.c-@{n}.k`. An
   inline `:extend` parses on any interpolated selector branch and extends from the
   resolved branch (`@{s} .r:extend(.z)`, `div @{s}:extend(.z)`, and a branch that is
   one interpolated simple: `@{s}:extend(.z)`, `.@{v}:extend(.b)`, `@{s}.r:extend(.z)`,

@@ -724,15 +724,27 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  */
 function solveNested(s: PlanSubject, { raw, list, unseen }: { raw: Branch[]; list: Branch[]; unseen: boolean }, reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
   const alls = reaching.filter(inst => inst.partial);
-  const appliedTo = (level: Level): PlanInstruction[] => alls
-    .filter(({ target }) => target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, level) : spanHitsLevel(target, level))
+  const reachingLevel = (level: Level): PlanInstruction[] => alls
+    .filter(({ target }) => target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, level) : spanHitsLevel(target, level));
 
-    /*
-     * [fold] re-express each extender RELATIVE to this subject's parent context —
-     * a sibling under a shared ancestor folds as its own-local remainder
-     * (`.attribute-test`), not the double-prefixed full path.
-     */
-    .map(inst => relativizeExtender(inst, s, false));
+  /*
+   * [fold] each extender RELATIVE to this subject's parent context — a sibling under a
+   * shared ancestor folds as its own-local remainder (`.attribute-test`), not the
+   * double-prefixed full path. An extender of one of them goes where that one does
+   * (`.btn` by `.primary:extend(.btn all)` and `.cta:extend(.primary all)`).
+   */
+  const appliedTo = (level: Level): PlanInstruction[] => {
+    const applied: PlanInstruction[] = [];
+    const taken = new Set(reachingLevel(level));
+    for (const inst of taken) {
+      const rel = relativizeExtender(inst, s, false);
+      applied.push(rel);
+      for (const next of taken.size < alls.length ? reachingLevel(composePath(rel.extenderPath)) : []) {
+        taken.add(next);
+      }
+    }
+    return applied;
+  };
   const applied = appliedTo(s.ownLocal);
 
   /* A target of several compounds is placed against the parent too, so that the rule's leading combinator stays (`> .t .u`). */

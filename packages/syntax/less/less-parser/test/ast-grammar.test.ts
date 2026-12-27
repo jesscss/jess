@@ -9174,7 +9174,7 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('keeps a bare interpolation with a glued selector suffix as typed interpolation segments', () => {
+  it('reads a class glued after an interpolation as the compound\'s next simple', () => {
     const result = runRaw(
       lessGrammar.Document,
       '@base: ~".foo"; .outer { & @{base}.bbb { color: red; } }'
@@ -9195,23 +9195,18 @@ describe('Less AST grammar facts', () => {
                 selectors: [
                   {
                     value: [{ type: 'SimpleSelector', text: '&' }, ' ', {
-                      type: 'SimpleSelector',
-                      text: null,
-                      interp: {
-                        type: 'Interpolation',
-                        parts: [
-                          {
-                            ref: {
-                              type: 'Lookup', kind: 'var',
-                              name: 'base',
-                              raw: '@base',
-                              scope: 'scoped'
-                            },
-                            unquote: true
-                          },
-                          { lit: '.bbb' }
-                        ]
-                      }
+                      type: 'CompoundSelector',
+                      value: [
+                        {
+                          type: 'SimpleSelector',
+                          text: null,
+                          interp: {
+                            type: 'Interpolation',
+                            parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'base', raw: '@base', scope: 'scoped' }, unquote: true }]
+                          }
+                        },
+                        { type: 'SimpleSelector', text: '.bbb' }
+                      ]
                     }]
                   }
                 ]

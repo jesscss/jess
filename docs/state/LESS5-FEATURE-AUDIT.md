@@ -47,9 +47,9 @@ Wrong CSS with no error comes first.
 - [x] **R** `.m() !important` misses declarations inside a nested `@media` or `@supports`
 - [x] **R** `#ns.m()` cannot read a caller's variable in a legacy file; `.m()` can
 - [x] **R** A mixin's variables reach the caller through one mixin but not through two
-- [ ] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
-- [ ] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`, and part of a selector held in one variable
-- [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
+- [x] **R** Chained `:extend(… all)` loses a selector in nested output (Bootstrap 4 `.navbar`)
+- [x] **R** `:extend(.btn-primary all)` misses `.btn-@{n}.active`
+- [x] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
 - [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
 - [x] **R** `@d()` with no `;` is written into the CSS
 - [x] `&()`, `&('')` and `&(-1)` were documented and never worked: taken out of the docs (owner 2026-12-26, "yes take both out of Less")
@@ -150,7 +150,7 @@ The owner approved these for the beta
 Rare or unlikely input, or an error whose wording could be better. Each has a row
 in the tables.
 
-- **Extend:** attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
+- **Extend:** part of a selector held in one variable (`@s: ~".a .b"; @{s} {…}` by `:extend(.b all)`), attribute quotes and class order, one item of a written `:is()` list, a list held in a variable, selector weight in nested output, self-extends and circular chains.
 - **Selectors and at-rules:** `@scope` in flattened output, a declaration after a nested `&` in a flattened `@media`, `.a:not(&)`, `@foo (@{x})`.
 - **`$prop`:** nested and flattened output differ when a nested rule reads it before an `@import` in the same rule and the property is set again after that, and in an at-rule whose `if()` picks a ruleset that sets it.
 - **Values:** a string with an escaped line break, two identical `content: "+"` declarations, division inside a guard comparison, `{…}` around a function argument, `fade(#333, ~"var(--a)")`, `@less.e("a: b")` as a statement, `@less.if()` with maths inside `and`, `d: a*`, and other declarations that are not CSS.
