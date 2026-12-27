@@ -298,20 +298,56 @@ need to know which question it's being asked before trying to append .less"*.
   `theme.txt.less` when `importer` is `less`. It replaces `expandImport`, which returned
   the same names but was called before anyone was asked about support.
 
+### What each language needs (audit, 2026-12-27)
+
+Owner, 2026-12-27, verbatim: *"i will not allow you to build this until you audit .css /
+.scss / .jess and reason around the best shape / best DX that supports all of them"*.
+
+Run on dev `7adcd93b5`: 20 names in every import form of every language, the `.scss`
+rows also in dart-sass 1.101.7. "Own" is the importing language's extension.
+
+| Written | `.less` | `.scss` now | dart-sass | `.jess` | `.css` |
+|---|---|---|---|---|---|
+| `foo` | `foo.less` | `foo.scss`, `_foo.scss`, `foo/index.scss`, `foo/_index.scss` | the same, and `foo.css` | nothing: an error | never loads |
+| `foo.<own>` | as written | as written, `_foo.scss` | the same | as written | stays |
+| another language's (`foo.scss` from `.less`) | as written, no partial | as written | not supported | as written | stays |
+| `foo.css`, `@import` | stays | stays | stays | stays (`@import` is CSS) | stays |
+| `foo.css`, module form | CSS | CSS | CSS | CSS (`@-import`: Less, A21) | none |
+| `foo.v2`, for a `foo.v2.<own>` | found | **not found** | found, with partial and index | not found | stays |
+| `foo.txt`, for a `foo.txt` | Less | SCSS (since #780) | never looks for it | Jess (since #780) | stays |
+| both `foo.txt` and `foo.txt.<own>` | **`foo.txt.less`** | `foo.txt` | `foo.txt.scss` | `foo.txt` | stays |
+
+What follows for the shape:
+
+- **An unfamiliar ending means something else in each language.** Less: the file as written,
+  then its own ending. Sass: part of the name, so only its own endings. `.jess`: a file name
+  is written in full. One rule in core cannot be right for all three, so it is the
+  language's answer, and it has to be names, not a yes: a yes would make Sass read
+  `foo.txt`.
+- **A language can name a file of another** (Sass's `foo.css`), so the parser follows the
+  file that was found, not the plugin that named it.
+- `.css` never asks: its imports stay in the output. It is only ever a target.
+- `.jess` needs no hook at all. Whether `@-import "foo"` should find `foo.jess` is a
+  language question, not part of this.
+- `node-modules` adds `.less` to package names whatever the importing language, so a
+  package's `.scss` file or partial is not found without its full name. With names decided
+  first, it tries the names it is given and knows no language.
+
 ### One import, start to finish
 
 `Context` asks; a plugin only answers.
 
-1. **The importing language supports the extension, or none is written.** Its own names,
-   from `tryImport`: `foo` is `foo.less`, `foo`; in SCSS `foo.scss` is `foo.scss`,
-   `_foo.scss`, folder by folder as now.
-2. **Another plugin supports it.** The file exactly as written, parsed by that plugin.
-3. **No plugin supports it, or that file is not there.** `tryImport`, in the one order;
-   the first plugin whose names find a file parses it, unless the file found has an
-   extension another plugin supports (`theme.txt.less` is Less by its own name).
-4. **Nothing.** An error.
+1. **A plugin other than the importing language's supports the extension** (and the
+   importing language does not): the file exactly as written.
+2. **Otherwise, or when that file is not there:** `tryImport(specifier, importer)`, the
+   importing language first, then the others in list order. Its names are tried folder by
+   folder, as now.
+3. **Nothing found:** an error.
 
-Finding a name is the same in each: `resolve`, a chain in the one order, given the import
+The file that was found is parsed by the plugin that supports its extension, the importing
+language first; when none does, by the plugin that named it.
+
+Finding a name is the same in both: `resolve`, a chain in the one order, given the import
 as written (`ImportRequest { specifier, importer }`); then `locate`, in the one order;
 then the disk. A plugin that takes a file and cannot parse it reports its parse error:
 no other plugin is tried.
