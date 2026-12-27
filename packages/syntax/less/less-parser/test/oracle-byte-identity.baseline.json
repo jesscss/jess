@@ -5,12 +5,12 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "2cfc3d5cef339671903f2c1428fcb2ab49831097b9ac223e764152280496462a",
+      "aggregate": "4f4b18d64282d6351fad5d03da5d3181488eceb2b37d1b822b5f3ec72f0b9b0d",
       "threw": 102
     },
     {
       "name": "cst",
-      "aggregate": "b8fd0631348a399163e82bbc6013cfc7014d5a481909732e37e34f8d186b6d32",
+      "aggregate": "20fa4d86f24700819ac6309f175f5f03bf3a734d88b144fdcfd8bf1f04b5c043",
       "threw": 0
     }
   ],
@@ -585,7 +585,7 @@
     },
     "node_modules/@less/test-data/tests-error/eval/at-rules-undefined-var.less": {
       "ast": "791f494a4189c4b2",
-      "cst": "afe9b688fe5a7665"
+      "cst": "e1b440bb88b7b2a3"
     },
     "node_modules/@less/test-data/tests-error/eval/color-func-invalid-color-2.less": {
       "ast": "705f55cea68dae22",
@@ -985,7 +985,7 @@
     },
     "node_modules/@less/test-data/tests-unit/at-rule-variable-interpolation/at-rule-variable-interpolation.less": {
       "ast": "0af731ee87a9f6fe",
-      "cst": "3e84679997c494a2"
+      "cst": "9f061da1c156da18"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/at-rules-bubbling.css": {
       "ast": "d17bc885c81cd199",
@@ -1197,7 +1197,7 @@
     },
     "node_modules/@less/test-data/tests-unit/container/container.less": {
       "ast": "b51b3d35c095f807",
-      "cst": "12bfe5581f087b34"
+      "cst": "e4ab05cda8f725d3"
     },
     "node_modules/@less/test-data/tests-unit/container/legacy/container.css": {
       "ast": "05875765c152f691",
@@ -1553,7 +1553,7 @@
     },
     "node_modules/@less/test-data/tests-unit/import/import/import-reference.less": {
       "ast": "a723bbe6e5302249",
-      "cst": "984a9afa7d488675"
+      "cst": "5033939675003be3"
     },
     "node_modules/@less/test-data/tests-unit/import/import/import-test-a.less": {
       "ast": "6c3da8206e07ff6a",
@@ -1673,7 +1673,7 @@
     },
     "node_modules/@less/test-data/tests-unit/lookup-interpolation/lookup-interpolation.less": {
       "ast": "430eea805d2a3ecd",
-      "cst": "ade3e613ab0d018e"
+      "cst": "41d32ab11b998246"
     },
     "node_modules/@less/test-data/tests-unit/math-css-vars/math-css-vars.css": {
       "ast": "dab2bed2d48bf706",
@@ -1768,8 +1768,8 @@
       "cst": "f0be642b8714aa51"
     },
     "node_modules/@less/test-data/tests-unit/mixins-interpolated/mixins-interpolated.less": {
-      "ast": "8db0c214ba65aaa1",
-      "cst": "8053cde526e02131"
+      "ast": "5f7f913cbb8a4314",
+      "cst": "a5b6567a48274c85"
     },
     "node_modules/@less/test-data/tests-unit/mixins-named-args/mixins-named-args.css": {
       "ast": "0b1fdde71875e4b6",
@@ -2097,7 +2097,7 @@
     },
     "node_modules/@less/test-data/tests-unit/variables-in-at-rules/variables-in-at-rules.less": {
       "ast": "3c5134ff1894e45f",
-      "cst": "b1524e2628a67782"
+      "cst": "fa16adee6fcd6dba"
     },
     "node_modules/@less/test-data/tests-unit/variables/legacy/variable-advanced.css": {
       "ast": "9ac051b4e4139502",
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner 2026-12-26: \"yes is ok to fix parser AST\" (bootstrap4.css, extract-and-length.less, both custom-properties.css); owner 2026-12-27: \"yep i think so\" (namespacing-6.less)"
+  "authority": "owner OK 2026-12-27 for these 7 entries: \"yeah man, if they're genuine fixes and you don't need me to answer anything, why are you asking me\", to: update the saved parser output for mixins-interpolated.less and the six files where only a label changes"
 }
