@@ -95,4 +95,16 @@ describe('an imported stylesheet is parsed by its own extension', () => {
   it.each(['@import', '@-import'])('still parses a %s (less) import as Less whatever its extension', async (name) => {
     await expect(render('less', `${name} (less) "./theme.css";\n`, 'css', THEME.less!)).resolves.toBe(BUTTON);
   });
+
+  it.each([
+    ['less', '@import', 'txt', THEME.less!],
+    ['less', '@compose', 'php', THEME.less!],
+    ['jess', '@-import', 'txt', THEME.jess!]
+  ])('.%s %s reads one whose extension names no language (.%s) as its own', async (entryExt, name, themeExt, theme) => {
+    await expect(render(entryExt, `${name} "./theme.${themeExt}";\n`, themeExt, theme)).resolves.toBe(BUTTON);
+  });
+
+  it('but not one that names a language nothing here parses', async () => {
+    await expect(render('less', '@import "./theme.styl";\n', 'styl', THEME.less!)).rejects.toThrow();
+  });
 });
