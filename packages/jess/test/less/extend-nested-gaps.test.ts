@@ -144,6 +144,30 @@ const rows: [string, string, string, string][] = [
     '.p { @import "vars"; .btn-@{n} { x: 1; &:extend(.t); } } .t { y: 1 }',
     '.p { .btn-q { x: 1; } } .t, .p .btn-q { y: 1; }',
     '.p .btn-q { x: 1; } .t, .p .btn-q { y: 1; }'
+  ],
+  [
+    'a class glued to a name an import in the rule overrides',
+    '@n: o; .p { @import "vars"; .btn-@{n}.active { x: 1 } } .z:extend(.active all) {}',
+    '.p { .btn-q:is(.active, .z) { x: 1; } }',
+    '.p .btn-q:is(.active, .z) { x: 1; }'
+  ],
+  [
+    'a name an import in the rule overrides, beside an extend of another rule',
+    '@n: o; .p { @import "vars"; .btn-@{n} { width: @n } } .z:extend(.nothing) {}',
+    '.p { .btn-q { width: q; } }',
+    '.p .btn-q { width: q; }'
+  ],
+  [
+    'an extend target an import in the rule overrides',
+    '@n: o; .p { @import "vars"; .q { &:extend(.btn-@{n} all); } } .btn-q { x: 1 } .btn-o { x: 2 }',
+    '.btn-q, .p .q { x: 1; } .btn-o { x: 2; }',
+    '.btn-q, .p .q { x: 1; } .btn-o { x: 2; }'
+  ],
+  [
+    'an at-rule with an extend of its own, and a mixin that extends the same rule',
+    '.d { @media print { x: 1; .c:extend(.d) {} } } .m() { &:extend(.d); } .e { .m(); }',
+    '@media print { .d, .d .c, .e { x: 1; } }',
+    '@media print { .d, .d .c, .e { x: 1; } }'
   ]
 ];
 

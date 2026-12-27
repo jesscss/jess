@@ -817,7 +817,8 @@ rule is written as flat output writes it (`emit.ts` trigger A). **Known gap (ope
 follow-up):** a rule a mixin call or loop places is recorded by the render walk, not
 the static plan, so its at-rule's own extend is not folded there
 (`.m() { .b { @media print { y: 1; .q:extend(.b) {} } } } .m();` keeps `.b` alone;
-lessc 4.9.1 writes `.b, .b .q`). Folding it needs the walk to record the block as a
+lessc 4.9.1 writes `.b, .b .q`). So is a rule whose name the walk alone can read (§10).
+Folding it needs the walk to record the block as a
 bubble and its slot to read `bubbleHeaders`, and nested output would need the
 restructuring the deferred rewrite does not do (§1a).
 

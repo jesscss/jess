@@ -701,6 +701,9 @@ function splitBlock(writer: NestedWriter, header: readonly string[], items: read
  */
 export interface DynExtendSlot {
   rule: Ruleset;
+
+  /** The at-rule in `rule` whose declarations the header is over, where the plan gave it one of its own ({@link ExtendResults.bubbleHeaders}). */
+  bubbled: AtRuleBlock | undefined;
   token: object | undefined;
   chunkIndex: number;
   indent: string;
