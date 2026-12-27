@@ -293,7 +293,7 @@ need to know which question it's being asked before trying to append .less"*.
 
 - **"Do you support `.txt`?"** is `supportedExtensions`, a list `Context` reads. No plugin
   code runs, so nothing can add `.less` here.
-- **"Do you want to try `theme.txt`?"** is a call, `tryImport(specifier, importer)`. The
+- **"Do you want to try `theme.txt`?"** is a call, `tryImport(request)`. The
   answer is the names to try, or nothing for no. Less answers `theme.txt`,
   `theme.txt.less` when `importer` is `less`. It replaces `expandImport`, which returned
   the same names but was called before anyone was asked about support.
@@ -333,13 +333,34 @@ What follows for the shape:
   package's `.scss` file or partial is not found without its full name. With names decided
   first, it tries the names it is given and knows no language.
 
+### Sass's own loading, case by case
+
+Owner, 2026-12-27, verbatim: *"you audited what NATIVE .scss does too to ensure how we are
+loading it is correct?"* 58 cases in Jess (dev `7adcd93b5`) and dart-sass 1.101.7: 28
+agree, 30 do not. Partials, folder indexes, load-path order, `../`, and lists agree.
+
+| Sass does | Jess | Cases | About names |
+|---|---|---|---|
+| Adds its endings to a name with any other ending: `foo.v2`, `foo.js` | not found | 5 | yes |
+| Finds `foo.css`, `_foo.css`, `foo/index.css`; `foo.css` before an index, and in its own folder before a load path | not found, or the later file | 4 | yes |
+| `@import` prefers `foo.import.scss`; `@use` never sees it | never looks for it | 5 | yes, and the statement decides |
+| Two files of one rank (`foo.scss` and `_foo.scss`) are an error | takes the first | 4 | yes |
+| Reads `.sass` | no parser | 4 | no |
+| `@import url(foo)` and `@import "foo" screen` stay CSS | loads the file; an error | 3 | no: the SCSS grammar |
+| `meta.load-css()` | does not parse | 3 | no |
+| `pkg:` addresses | an error | 2 | no: `resolve` |
+
+The third row changes the shape: the names depend on which statement asks, so `tryImport`
+is given the request, with the statement in it, and not only the importer's name. The
+fourth cannot be said with a flat list of names. Taking the first file is kept.
+
 ### One import, start to finish
 
 `Context` asks; a plugin only answers.
 
 1. **A plugin other than the importing language's supports the extension** (and the
    importing language does not): the file exactly as written.
-2. **Otherwise, or when that file is not there:** `tryImport(specifier, importer)`, the
+2. **Otherwise, or when that file is not there:** `tryImport(request)`, the
    importing language first, then the others in list order. Its names are tried folder by
    folder, as now.
 3. **Nothing found:** an error.
@@ -348,7 +369,7 @@ The file that was found is parsed by the plugin that supports its extension, the
 language first; when none does, by the plugin that named it.
 
 Finding a name is the same in both: `resolve`, a chain in the one order, given the import
-as written (`ImportRequest { specifier, importer }`); then `locate`, in the one order;
+as written (`ImportRequest { specifier, importer, statement }`); then `locate`, in the one order;
 then the disk. A plugin that takes a file and cannot parse it reports its parse error:
 no other plugin is tried.
 
