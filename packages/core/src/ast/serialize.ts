@@ -864,19 +864,40 @@ function isUnboundName(error: unknown): error is JessError {
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
 
-  /** It read a rule's interpolated name, or could not yet, so a variable the frame gains drops it ({@link gainedVariable}). */
-  readonly interpolated: boolean;
+  /** How each interpolated name in the frame starts (`.b-@{n}` → `.b-`), or null with none. */
+  readonly starts: Set<string> | null;
+
+  /** The frame gained a variable since ({@link gainedVariable}), so a name in `starts` may read otherwise now. */
+  stale: boolean;
 }
 
-/**
- * A call or an import gave `frame` a variable, which a name in its mixin index may read
- * (`.m(); .b-@{n} {}`, where `.m` gives `@n`): the next lookup builds that index again.
- * ponytail: whole index, once per call that gives a variable; index the interpolated names apart if a sheet has many of both.
- */
+/** A call or an import gave `frame` a variable, which a name in its mixin index may read (`.m(); .b-@{n} {}`, where `.m` gives `@n`). */
 function gainedVariable(frame: Frame): void {
-  if (frame.orderedMixins?.interpolated === true) {
-    frame.orderedMixins = undefined;
+  if (frame.orderedMixins != null && frame.orderedMixins.starts !== null) {
+    frame.orderedMixins.stale = true;
   }
+}
+
+/** Whether `index` answers for `name`, or for every name with none given: a stale one does for a name none of its interpolated names can spell. */
+function answersFor(index: OrderedMixinIndex | null, name: string | undefined): boolean {
+  if (index === null || !index.stale) {
+    return true;
+  }
+  if (name === undefined) {
+    return false;
+  }
+  for (const start of index.starts!) {
+    if (name.startsWith(start)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The text an interpolated branch's name starts with, whatever its variables hold; '' where it starts with one or with a combinator. */
+function nameStart(c: SelectorBranch): string {
+  const first = termTokens(selectorBranchTerms(c)[0]!)[0]!;
+  return first.type === 'SimpleSelector' ? first.text ?? (typeof first.interp?.parts[0] === 'string' ? first.interp.parts[0] : '') : '';
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2211,10 +2232,11 @@ function orderedMixinsForStatements(
    * all-static index build allocates nothing per rule.
    */
   const scratchKeys: Array<string | null> = [];
-  let interpolated = false;
+  let starts: Set<string> | null = null;
 
   /** The name of interpolated branch `c`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
   const interpolatedKey = (c: SelectorBranch): MaybePromise<string | null> => {
+    (starts ??= new Set()).add(nameStart(c));
     const unread = (error: unknown): null => {
       if (!isUnboundName(error)) {
         throw error;
@@ -2292,7 +2314,6 @@ function orderedMixinsForStatements(
        * Only an interpolated selector can await, and only then does this rule
        * allocate: resolve its keys, then continue the fold from the next statement.
        */
-      interpolated = true;
       const parts = s.selector.selectors.map(c =>
         (selectorBranchHasInterp(c) ? interpolatedKey(c) : selectorBranchCanonical(c)));
       let pending = false;
@@ -2321,7 +2342,7 @@ function orderedMixinsForStatements(
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 && !interpolated ? null : { byName, interpolated }));
+  return mapMaybe(run(0), () => (byName.size === 0 && starts === null ? null : { byName, starts, stale: false }));
 }
 
 /**
@@ -2335,9 +2356,9 @@ function orderedMixinsForStatements(
  * unbuilt, awaitable index means the pre-warm did not cover this frame, which is
  * reported rather than guessed at.
  */
-function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
+function frameOrderedMixins(f: Frame, e: Lane, name?: string): OrderedMixinIndex | null {
   const memo = f.orderedMixins;
-  if (memo !== undefined) {
+  if (memo !== undefined && answersFor(memo, name)) {
     return memo;
   }
   const st = f.statements;
@@ -2362,10 +2383,10 @@ function frameOrderedMixins(f: Frame, e: Lane): OrderedMixinIndex | null {
  * immediately afterwards, visited every frame's fallback where the lookup takes
  * only the nearest, and still covered nothing for the path-descent lane.
  *
- * After a frame's first build this is a single `!== undefined` check.
+ * After a frame's first build this is one check of the memo ({@link answersFor}).
  */
-function ensureFrameIndex(f: Frame, e: Lane): MaybePromise<void> {
-  if (f.orderedMixins !== undefined) {
+function ensureFrameIndex(f: Frame, e: Lane, name: string): MaybePromise<void> {
+  if (f.orderedMixins !== undefined && answersFor(f.orderedMixins, name)) {
     return undefined;
   }
   const st = f.statements;
@@ -2791,7 +2812,7 @@ function frameCandidatesInOrder(f: Frame, name: string, e: Lane): MixinDefinitio
   if (!f.statements) {
     return mapDefs?.slice() ?? [];
   }
-  const base = frameOrderedMixins(f, e)?.byName.get(name) ?? [];
+  const base = frameOrderedMixins(f, e, name)?.byName.get(name) ?? [];
   const events = f.activation?.publishedMixinEvents?.get(name) ?? [];
   const out: MixinDefinition[] = [];
   let baseIndex = 0;
@@ -2845,7 +2866,7 @@ function lookupCandidates(
    */
   const walk = (from: Frame | null): MaybePromise<MixinDefinition[]> => {
     for (let f = chainFrame(from, pass, out, e); f; f = chainFrame(f.parent, pass, out, e)) {
-      const ready = ensureFrameIndex(f, e);
+      const ready = ensureFrameIndex(f, e, name);
       if (isThenable(ready)) {
         return ready.then(() => walk(f)); // `f` is this iteration's own binding
       }
