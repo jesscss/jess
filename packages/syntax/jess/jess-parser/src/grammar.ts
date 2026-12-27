@@ -879,22 +879,16 @@ const selectorTextRun = regex(/[-_a-zA-Z0-9\u0080-\uffff]+/);
  *
  * Unlike Less's `staticAmpersand`, which fuses any `[-_a-zA-Z0-9\u0080-\uffff]*`
  * run, the fused tail here must be a valid CSS identifier. `&-1` is therefore a
- * positioned parse error in `.jess` \u2014 `-1` is not an identifier \u2014 and `&(-1)` is
- * its explicit spelling.
+ * positioned parse error in `.jess` \u2014 `-1` is not an identifier \u2014 and `&("-1")`
+ * is its spelling.
  */
 const ampersand = regex(/&(?:--(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*|-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*)?/);
 
 /*
- * `&(X)` is the explicit spelling of the fused append: `&(-1)` appends `-1` to
- * the parent name exactly as Less's `&-1` does. It is the escape hatch for the
- * suffixes the fused form rejects, so its payload is Less's fused tail run.
- *
- * `&('')` (at-root output placement) and `&(nil)` are NOT append payloads and
- * stay out: `''` is an output-placement instruction with no AST v2 carrier, and
- * `nil` is not a Jess keyword. Neither may degrade into "append nothing", so the
- * payload is non-empty and excludes a bare `nil`.
+ * `&("X")` appends a suffix the fused form rejects: `&("-1")` is Less's `&-1`. It is
+ * quoted because a bare `-1` is a number everywhere else in `.jess` (ledger P10).
  */
-const ampersandAppendPayload = regex(/(?!nil\))[-_a-zA-Z0-9\u0080-\uffff]+/);
+const quotedParentSuffix = regex(/"[-_a-zA-Z0-9\u0080-\uffff]+"|'[-_a-zA-Z0-9\u0080-\uffff]+'/);
 
 /*
  * The literal tail an authored value-position interpolation may carry: a unit
@@ -2084,24 +2078,24 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
 
   /*
-   * The fused form and its explicit `&(X)` spelling reduce to one canonical
-   * `SimpleSelector.text`, so `&(-1)` and Less's `&-1` hand core identical input.
+   * The fused form and its quoted `&("X")` spelling reduce to one canonical
+   * `SimpleSelector.text`, so `&("-1")` and Less's `&-1` hand core identical input.
    * The parenthesized arm leads: the fused terminal would otherwise commit the
-   * bare `&` of `&(-1)` and strand its payload.
+   * bare `&` of `&("-1")` and strand its suffix.
    */
   const Parent = node<SimpleSelector>(
     'SimpleSelector',
     choice(
       sequence(
         literal('&('),
-        ampersandAppendPayload,
+        quotedParentSuffix,
         closeParen
       ),
       ampersand
     ),
     (children) => {
       const head = requireToken(children[0]).value;
-      return simpleSelector(head === '&(' ? `&${requireToken(children[1]).value}` : head);
+      return simpleSelector(head === '&(' ? `&${requireToken(children[1]).value.slice(1, -1)}` : head);
     }
   );
 

@@ -220,14 +220,6 @@ This holds in the default nested output too, and for every name built on the par
 }
 ```
 
-Less 5.x also makes the parent-template model explicit:
-
-- `&()` keeps the parent selector but hoists the nested selector to root
-- `&('')` drops the parent selector entirely
-- `&(-1)` is equivalent to `&-1`
-
-That gives you a consistent model for suffix composition, root-hoisted parent rendering, and explicit parent suppression.
-
 ### Extend groups its additions with `:is()`
 
 An `all` extend that matches part of a selector adds the extender inside an `:is()` at that spot, instead of repeating the rest of the selector the way Less 4.x did. This happens in every output mode, nested included. An extender is grouped only with alternatives of the same specificity, so each selector keeps the specificity it had in Less 4.x:

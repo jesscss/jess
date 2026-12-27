@@ -2723,10 +2723,10 @@ describe('Jess AST grammar facts', () => {
   it('fuses a parent selector with its identifier suffix into one selector atom', () => {
     /*
      * The name-concatenation extension. One token keeps "is this compound's
-     * subject a bare `&`?" a single string compare, and `&(X)` is the explicit
+     * subject a bare `&`?" a single string compare, and `&("X")` is the quoted
      * spelling of the same append for suffixes that are not identifiers.
      */
-    const source = '.block { &__el { color: blue; } &--mod { color: red; } &-suffix { color: green; } &(-1) { color: teal; } }';
+    const source = '.block { &__el { color: blue; } &--mod { color: red; } &-suffix { color: green; } &("-1") { color: teal; } }';
     const legacy = parseJessCst(source);
     const direct = run(jessGrammar.Stylesheet, source, { trivia: jessGrammar.whitespace });
 
@@ -2797,15 +2797,14 @@ describe('Jess AST grammar facts', () => {
     });
   });
 
-  it('keeps `&` suffixes that are not identifiers, and the at-root template, out of the route', () => {
+  it('keeps `&` suffixes that are not identifiers, and an unquoted or empty `&(…)`, out of the route', () => {
     /*
-     * `&-1` is rejected because `-1` is not an identifier: `&(-1)` is how the
-     * append is spelled. `&('')` is an output-PLACEMENT instruction (Sass's
-     * `@at-root`), which has no AST v2 carrier, and `nil` is not a Jess keyword,
-     * so neither may degrade into an append of nothing. Each is a rule whose
-     * prelude no selector reads: it parses, with the error at the prelude (P45).
+     * `&-1` is rejected because `-1` is not an identifier: `&("-1")` is how the
+     * append is spelled, quoted since a bare `-1` is a number in `.jess`, and never
+     * empty. Each is a rule whose prelude no selector reads: it parses, with the
+     * error at the prelude (P45).
      */
-    for (const prelude of ['&-1', '&1', '&()', '&(\'\')', '&(nil)', '&-$[tone]']) {
+    for (const prelude of ['&-1', '&1', '&()', '&(\'\')', '&(-1)', '&-$[tone]']) {
       const source = `.a { ${prelude} { color: blue; } }`;
       const { document, recovered } = parseRecovering(source);
       expect(recovered.map(error => [error.code, source.slice(error.offset, error.endOffset)]), source).toEqual([['parse/invalid-rule-prelude', prelude]]);
@@ -2841,7 +2840,7 @@ describe('Jess AST grammar facts', () => {
     expect(() => parse(source, { allowExtendSelectors: ['basic'] })).not.toThrow();
 
     // `$apply &` stays rejected: a parent-ref carries no utility class to apply.
-    expect(() => parse('.a { .b { $apply &(-1); } }')).toThrow(SyntaxError);
+    expect(() => parse('.a { .b { $apply &("-1"); } }')).toThrow(SyntaxError);
   });
 
   it('constructs public `${...}` selector templates as Interp-backed SimpleSelector atoms', () => {
