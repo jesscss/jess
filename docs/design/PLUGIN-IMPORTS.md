@@ -285,21 +285,39 @@ the order they are listed. Where the importing language is in the list then neve
 changes a result. The list orders only the other plugins among themselves, which is the
 user's choice.
 
+### Two questions, two hooks
+
+Owner, 2026-12-27, verbatim: *"One is to ask plugins, "do you support this extension" and
+one is kind of "do you want to TRY to support this extension""*; *"the Less plugin would
+need to know which question it's being asked before trying to append .less"*.
+
+- **"Do you support `.txt`?"** is `supportedExtensions`, a list `Context` reads. No plugin
+  code runs, so nothing can add `.less` here.
+- **"Do you want to try `theme.txt`?"** is a call, `tryImport(specifier, importer)`. The
+  answer is the names to try, or nothing for no. Less answers `theme.txt`,
+  `theme.txt.less` when `importer` is `less`. It replaces `expandImport`, which returned
+  the same names but was called before anyone was asked about support.
+
 ### One import, start to finish
 
 `Context` asks; a plugin only answers.
 
-1. **Names.** The importing language gives the names to try: Less `foo.less`, `foo`;
-   and `foo.txt`, `foo.txt.less`. No other plugin is asked: names are the language's.
-2. **Path.** `resolve`, a chain, in the one order. Each is given the import as written
-   and who wrote it (`ImportRequest { specifier, importer }`).
-3. **File.** `locate`, in the one order; the first answer supplies the text. No answer:
-   the disk.
-4. **Parser.** The plugins that claim the extension (`supportedExtensions`), in the one
-   order. None: each is asked whether it takes the file anyway
-   (`parsesUnclaimed(extension, importer)`), in the one order. None: an error.
-5. **Afterwards** the document's plugin is the one that parsed it. Whoever needs it, such
-   as the check of `with (…)` settings, reads it there and does not choose again.
+1. **The importing language supports the extension, or none is written.** Its own names,
+   from `tryImport`: `foo` is `foo.less`, `foo`; in SCSS `foo.scss` is `foo.scss`,
+   `_foo.scss`, folder by folder as now.
+2. **Another plugin supports it.** The file exactly as written, parsed by that plugin.
+3. **No plugin supports it, or that file is not there.** `tryImport`, in the one order;
+   the first plugin whose names find a file parses it, unless the file found has an
+   extension another plugin supports (`theme.txt.less` is Less by its own name).
+4. **Nothing.** An error.
+
+Finding a name is the same in each: `resolve`, a chain in the one order, given the import
+as written (`ImportRequest { specifier, importer }`); then `locate`, in the one order;
+then the disk. A plugin that takes a file and cannot parse it reports its parse error:
+no other plugin is tried.
+
+Afterwards the document's plugin is the one that parsed it. Whoever needs it, such as the
+check of `with (…)` settings, reads it there and does not choose again.
 
 Core holds no list of extensions, and a plugin holds nothing between two calls about
 whose import it is.
