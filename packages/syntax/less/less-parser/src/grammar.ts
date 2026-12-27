@@ -711,6 +711,12 @@ const outerSelectorTrivia = classifiedTrivia({
   blockComment
 });
 /*
+ * The text of a custom property's string, whose one hole is an `@{…}`. The string ends with
+ * its line (css-syntax-3 §4.3.5): the apostrophe of `--x: it's;` never reaches another.
+ */
+const customDoubleText = regex(/(?:[^"\n\\@]|\\[\s\S])+|@/);
+const customSingleText = regex(/(?:[^'\n\\@]|\\[\s\S])+|@/);
+/*
  * A class or id name may start `--`: `--b` is an ident (css-syntax-3 §4.3.9), so
  * `.--b` is a class selector and `#--b` an id selector (selectors-4 §3.2). A type
  * selector may not, so `--x:…` stays a custom property's.
@@ -881,6 +887,7 @@ const lessDashVariableName = leaf(
   () => ({ unsupportedVariableName: '-' })
 );
 const lessVariableName = choice(lessUnsupportedNumericVariableName, lessSupportedVariableName, lessDashVariableName);
+const atName = sequence(atSign, lessVariableName);
 const inlineJavaScriptDoubleQuoted = noTrivia(sequence(
   doubleQuote,
   regex(/(?:[^"\\]|\\[\s\S])*/),
@@ -1189,7 +1196,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.Interpolation,
     many(choice(g.InterpolatedCustomPropertyTail, g.Interpolation))
   ));
-  /** A string whose only holes are `@{…}`: in an at-rule's prelude, an attribute selector or a custom property. */
+  /** A string whose only holes are `@{…}`: in an at-rule's prelude or an attribute selector. */
   const variableHoleString = noTrivia(choice(
     sequence(doubleQuote, many(choice(g.VariableInterpolation, g.QuotedDoubleText, atSign, dollar)), doubleQuote),
     sequence(singleQuote, many(choice(g.VariableInterpolation, g.QuotedSingleText, atSign, dollar)), singleQuote)
@@ -1201,7 +1208,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const variableRead = choice(g.IndirectVariableReference, g.VariableReferenceChain);
   const VariableReference = node(
     'Reference',
-    sequence(atSign, lessVariableName),
+    atName,
     variableChainFrom
   );
   /*
@@ -1362,7 +1369,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.VariableInterpolation,
     interpolatedName
   );
-  /** A `@keyframes` or `@container` name that starts with a `@{…}` (`@{side}-fade`). */
+  /** A `@keyframes` or `@container` name, which can hold a `@{…}` (`fade-@{side}`). */
+  const nameWithHoles = noTrivia(sequence(g.IdentToken, interpolatedValueTails));
+  /** One that starts with a `@{…}` (`@{side}-fade`). */
   const interpolatedAtRuleName = node(
     'AtRuleInterpolation',
     noTrivia(sequence(g.VariableInterpolation, interpolatedValueTails)),
@@ -1719,7 +1728,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const variableName = node(
     'VariableName',
-    noTrivia(sequence(atSign, lessVariableName)),
+    noTrivia(atName),
     (children, _fields, span) => `@${requireSupportedVariableName(children[1], span.start, span.end)}`
   );
   // Once removed inline JavaScript is unfinished, a later backtick is
@@ -2955,7 +2964,14 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * (ledger P2). With one it is a string, so that a value holding a quote is
    * written in quotes that fit it: `--font: "@{stack}"`.
    */
-  const CustomString = node('CustomString', variableHoleString, customStringFrom);
+  const CustomString = node(
+    'CustomString',
+    noTrivia(choice(
+      sequence(doubleQuote, many(choice(g.VariableInterpolation, customDoubleText)), doubleQuote),
+      sequence(singleQuote, many(choice(g.VariableInterpolation, customSingleText)), singleQuote)
+    )),
+    customStringFrom
+  );
   const customEnclosedPart = choice(
     CustomString,
     g.CustomGroup,
@@ -3740,7 +3756,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const EachName = node(
     'EachName',
-    sequence(atSign, lessVariableName),
+    atName,
     (children, _fields, span) => requireSupportedVariableName(
       children[1],
       span.start,
@@ -4289,7 +4305,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       )),
       not(g.QueryNot),
       not(g.QueryAndOr),
-      noTrivia(sequence(g.IdentToken, interpolatedValueTails))
+      nameWithHoles
     ),
     identifierFrom
   );
@@ -4402,10 +4418,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       );
     }
   );
-  /** A `@keyframes` name, which can hold a `@{…}` (`fade-@{side}`). */
   const KeyframesName = node(
     'Keyword',
-    noTrivia(sequence(g.IdentToken, interpolatedValueTails)),
+    nameWithHoles,
     identifierFrom
   );
   /**

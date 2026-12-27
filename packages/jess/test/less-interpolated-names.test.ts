@@ -49,6 +49,19 @@ describe('`@{…}` in a string of a custom property', () => {
     expect(await less(`@p: card; @font: '"Open Sans", serif'; @text: "it's"; .a { --x: ${value}; }`)).toBe(`.a { --x: ${expected}; }`);
   });
 
+  /* A string ends with its line, so a stray quote never reaches one in a later rule. */
+  it.each([
+    '.a {\n  --x: it\'s;\n}\n.b {\n  --y: can\'t;\n}',
+    '.a { --x: "a\nb"; }',
+    '.a { --x: f("@{p}\n"); }'
+  ])('is an error when it runs over its line: %j', async (source) => {
+    await expect(less(`@p: card; ${source}`)).rejects.toMatchObject({ code: expect.stringContaining('parse/') });
+  });
+
+  it('runs on after an escaped line break', async () => {
+    expect(await less('.a { --x: "a\\\nb"; }')).toContain('"a\\');
+  });
+
   it('is an error when the variable does not exist', async () => {
     await expect(less('.a { --x: "@{nope}"; }')).rejects.toMatchObject({ line: 1, reason: expect.stringContaining('"@nope" is undefined') });
   });
