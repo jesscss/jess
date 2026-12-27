@@ -207,6 +207,15 @@ describe('Less 4 file managers', () => {
     }
   });
 
+  it('and the sandbox says where it can read when an import is not found', async () => {
+    write({ 'src/ten.js': 'module.exports = { install() {} };', 'lib/a.less': '.a { file: a; }' });
+    const { errors } = await new Compiler().renderToResult(
+      { source: '@plugin "ten"; @import "../lib/a";', filePath: at('src/main.less'), language: 'less' },
+      { suppressWarnings: true }
+    );
+    expect(errors).toMatchObject([{ code: 'import/not-found', note: expect.stringContaining(at('src')) }]);
+  });
+
   it.each([
     ['an error', new Error('the alias "@" has no folder')],
     ['a plain object', { message: 'the alias "@" has no folder' }]

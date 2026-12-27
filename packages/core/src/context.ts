@@ -51,6 +51,9 @@ type LoadedImportResult = {
   resolvedPath: string;
 } | undefined;
 
+/** An extension that names the language of its file, which is then read as no other. */
+const NAMED_LANGUAGE = /^\.(?:css|less|scss|sass|styl|jess|[cm]?[jt]sx?|json)$/i;
+
 type ResolvedPathResult = {
   triedPaths: string[];
   resolvedPath: string;
@@ -1352,15 +1355,19 @@ export class Context {
 
     /**
      * Legacy/default cache: a path-only seed is valid only for extension-driven
-     * parsing. Explicit parser overrides must use parser identity below.
+     * parsing. Explicit parser overrides, and a file in its importer's language, must
+     * use parser identity below.
      */
-    const seeded = type === undefined ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
+    const seeded = type === undefined && NAMED_LANGUAGE.test(ext) ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
     if (seeded) {
       return seeded;
     }
 
-    /** What a plugin supplied under a name no plugin parses is in the importing document's language. */
-    const plugin = this.findParserPlugin(type, ext, locator && importer);
+    /**
+     * A file whose extension names no language (`theme.txt`, `vars.php`), and what a plugin
+     * supplied under a name no plugin parses, is in the importing document's language.
+     */
+    const plugin = this.findParserPlugin(type, ext, locator || !NAMED_LANGUAGE.test(ext) ? importer : undefined);
     const parsedSourceKey = this.parsedSourceTreeKey(plugin, resolvedPath);
     const parsed = cached(this.parsedSourceTrees.get(parsedSourceKey));
     if (parsed) {

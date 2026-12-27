@@ -286,6 +286,15 @@ type EngineWireRequest =
 
 type RpcRequest = { id: number } & EngineWireRequest;
 
+/** Says on each import the sandbox did not find where it can read: a file outside those folders looks missing there. */
+const noteReadFolders = (errors: unknown, roots: readonly string[]): void => {
+  for (const error of Array.isArray(errors) ? errors : []) {
+    if (error?.code === 'import/not-found') {
+      error.note ??= `A stylesheet with \`@plugin\` compiles in a sandbox that can read only ${roots.join(', ')}; \`jsReadRoot\` names another folder.`;
+    }
+  }
+};
+
 type RpcResult =
   | {
     id: number;
@@ -973,9 +982,12 @@ export class JsPlugin extends AbstractPlugin {
     if (result.stderr) {
       process.stderr.write(result.stderr);
     }
+    const roots = readRootsOf(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot);
     if (!result.ok) {
+      noteReadFolders([result.jessError], roots);
       throw engineFailure(result);
     }
+    noteReadFolders(Object(result.value).errors, roots);
     return result.value;
   }
 

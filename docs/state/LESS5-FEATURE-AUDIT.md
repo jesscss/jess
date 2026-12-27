@@ -62,10 +62,10 @@ Wrong CSS with no error comes first.
 - [x] **R** `@compose … as *` where a mixin uses its own `@less.` functions
 - [x] **R** `@import url(@u)` (jesscss/jess#755)
 - [x] **R** `@import (inline, optional)` of a missing file
-- [ ] **R** Other extensions read as Less; `@compose "x.css"`
+- [ ] **R** `@compose "x.css"` in `less`, which has no CSS plugin (other extensions are read as Less now)
 - [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
-- [ ] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist
+- [x] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist (the sandbox reads only its folders, as ruled; the error now names them)
 - [x] **R** `"@{t.gap}"` in a string prints as written
 - [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)
 
