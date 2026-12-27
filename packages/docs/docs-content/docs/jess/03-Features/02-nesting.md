@@ -5,16 +5,6 @@ audiences:
   - jess
 origin: jess
 ---
-:::caution The `&('')` at-root template is not implemented yet
-
-The parent selector `&`, the name concatenation (`&__el`, `&--mod`, `&-suffix`),
-and its explicit `&(X)` spelling all work today. The **`&('')` at-root template**
-described below does not: it is an output-PLACEMENT instruction rather than
-selector text, and no dialect implements it. That section is intended design, not
-current behavior.
-
-:::
-
 Jess supports CSS nesting syntax, and unlike Sass and Less 1.x-4.x, will:
  - preserve `&` if possible
  - will "join" with dashes or numerical suffixes (which CSS Nesting does not support)
@@ -36,34 +26,23 @@ Here's a basic example of nesting:
 }
 ```
 
-### Advanced ampersand templates
+### Adding a suffix that isn't an identifier
 
-Jess's selector model distinguishes two explicit parent forms:
+`&-primary` adds `-primary` to the parent's name. Jess only does that with a **valid identifier**, so `&-1`, which works in Less, is an error. Put the suffix in quotes instead: `&("-1")`. The quotes make it text, since `-1` on its own is a number.
 
-- `&` means "render the parent normally"
-- `&('')` means "render this selector at the root, not under the parent" — the equivalent of Sass's `@at-root`
-
-`&(X)` is the explicit spelling of the name concatenation, so `&-primary` and `&(-primary)` mean the same thing.
-
-The explicit form matters because Jess only fuses `&` with a **valid identifier**. Less lexes `&-1` as one token and appends `-1`; Jess rejects it, because `-1` is not an identifier. Write `&(-1)` instead — it produces exactly what Less's `&-1` produces.
-
-```less
+```scss
 .button {
   &-primary {
     font-weight: 700;
   }
 
-  &(-1) {
+  &("-1") {
     order: 1;
-  }
-
-  &('') .icon {
-    inline-size: 1em;
   }
 }
 ```
 
-Conceptually, this lowers to:
+This produces:
 
 ```css
 .button-primary {
@@ -73,13 +52,7 @@ Conceptually, this lowers to:
 .button-1 {
   order: 1;
 }
-
-.icon {
-  inline-size: 1em;
-}
 ```
-
-`nil` is not a Jess keyword, so `&(nil)` is not a supported spelling of anything.
 
 ### At-Rule bubbling
 

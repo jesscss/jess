@@ -13,7 +13,7 @@ The disk is now the fallback after every plugin, not something each plugin inher
 
 A file a plugin supplies keeps the name the plugin gave it, `?` and `#` included, and is parsed in the language of the document that imports it when no plugin parses its extension.
 
-A stylesheet with `@plugin` whose compile has a Less plugin that cannot run in the script sandbox (Vite's, `less-loader`'s) fails with one message that says what to do.
+File managers also load the imports of a stylesheet with `@plugin`, which compiles in the script sandbox: Vite's and `less-loader`'s work there, for files in the folders the sandbox can read. A Less plugin whose functions cannot run in the sandbox fails with one message that says what to do.
 
 A folder named like an import no longer hides a file of that name in a search path.
 

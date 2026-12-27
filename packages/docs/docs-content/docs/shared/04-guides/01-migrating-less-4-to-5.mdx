@@ -172,13 +172,8 @@ toolchain supports it.
 
 </AudienceGate>
 
-Less-style parent-suffix composition still works, and the parent-template model
-is now explicit:
-
-- `&-1` composes a suffix onto the parent (`.col { &-1 {…} }` → `.col-1`).
-- `&()` keeps the parent selector but hoists the nested selector to root.
-- `&('')` drops the parent selector entirely.
-- `&(-1)` is equivalent to `&-1`.
+Less-style parent suffixes still work: `&-1` adds `-1` to the parent's name
+(`.col { &-1 {…} }` → `.col-1`).
 
 ## At-rule variables require interpolation
 

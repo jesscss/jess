@@ -37,7 +37,8 @@
  *                  over-budget debt never carries over to a new parseman
  *                  release, so a parseman bump must bring every artifact of
  *                  every grammar within 5×.
- *   ASSEMBLY LOST  fewer precompiled functions than the baseline.
+ *   ASSEMBLY LOST  over 2 fewer precompiled functions than the baseline, whose
+ *                  number stays where it was.
  *   TABLES ONLY    a grammar's `lib/grammar/ast.js` (the AST/no-lines variant,
  *                  the one parseman precompiles) carries no assembly and the
  *                  grammar has no named `tablesOnly` debt entry.
@@ -95,6 +96,14 @@ const SLACK = 0.001;
 
 /** How far above its baseline an artifact may be before it is growth worth a cut. */
 export const ALLOWANCE = 0.005;
+
+/**
+ * How many precompiled functions an artifact may be short of its baseline.
+ * Parseman picks what to precompile by size, so a grammar edit can move one
+ * function out with no slowdown; the speed gate measures that. What this check
+ * is for is losing the assembly, which drops them all.
+ */
+export const FUNCTION_ALLOWANCE = 2;
 
 function grammarModules(dir) {
   const files = [];
@@ -186,7 +195,7 @@ export function compareArtifacts(measured, baseline, parseman = baseline.debtPar
       }
       if ((a.assemblyFunctions === null) !== (b.assemblyFunctions === null)) {
         failures.push(`${id}: table/interpreter kind changed (assembly ${b.assemblyFunctions} → ${a.assemblyFunctions}).`);
-      } else if (a.assemblyFunctions < b.assemblyFunctions) {
+      } else if (a.assemblyFunctions < b.assemblyFunctions - FUNCTION_ALLOWANCE) {
         failures.push(`${id}: ASSEMBLY LOST ${b.assemblyFunctions} → ${a.assemblyFunctions} precompiled functions.`);
       } else if (a.assemblyFunctions > b.assemblyFunctions) {
         unbanked.push(`${id}: assembly grew ${b.assemblyFunctions} → ${a.assemblyFunctions} — pin it.`);
@@ -264,7 +273,7 @@ export function ratchetArtifacts(measured, baseline, parseman = baseline.debtPar
       artifacts[path] = {
         bytes,
         ratio: +ratio(bytes, now.sourceBytes).toFixed(2),
-        assemblyFunctions: a.assemblyFunctions,
+        assemblyFunctions: a.assemblyFunctions && Math.max(a.assemblyFunctions, base.artifacts[path].assemblyFunctions),
         ...(over ? { overBudget: base.artifacts[path].overBudget } : {})
       };
     }

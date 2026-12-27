@@ -52,7 +52,7 @@ Wrong CSS with no error comes first.
 - [ ] Flattened output loses an extender inside a mixin's `@media`; so does a `(reference)` import
 - [x] **R** `@s: ~".a, .b"; @{s} { .c {} }` flattens to `.a, .b .c`: as ruled, escaped text is printed as written (ledger O8); `@s: selector(.a, .b)` is a selector list
 - [x] **R** `@d()` with no `;` is written into the CSS
-- [ ] `&()`, `&(-1)` and root placement `&(<)` are parse errors; the owner chose `&(<)`
+- [x] `&()`, `&('')` and `&(-1)` were documented and never worked: taken out of the docs (owner 2026-12-26, "yes take both out of Less")
 
 ### Modules and imports
 
@@ -116,7 +116,7 @@ Wrong CSS with no error comes first.
 The owner approved these for the beta
 ([notes](../architecture/core/DESIGN-DECISIONS-NOTES.md#less-5-beta-scope-a10-a12-n13)).
 
-- [ ] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
+- [x] **R** Vite's built-in Less support and webpack `less-loader`, through the part of `less.FileManager` they use
 - [x] `@import "x.less" layer(x)` and `supports(…)`
 - [x] **R** Colours and sizes from a JSON file work in functions and maths
 - [x] Variables and mixins of `@import "lib" screen` are visible outside the media query

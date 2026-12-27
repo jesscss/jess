@@ -444,17 +444,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 897,
-      "const": "ampersandAppendPayload",
-      "construct": "regex(/(?!nil\\))[-_a-zA-Z0-9\\u0080-\\uffff]+/)",
-      "resolved": "3c725c120fcfab32",
-      "why": "its lookaround `(?!nil\\))` reads past the token it consumes",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "lookahead",
-      "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1308,
+      "line": 1302,
       "const": "ExpressionAtom",
       "construct": "not(typeNamespace)",
       "resolved": "58007c357d727833",
@@ -464,7 +454,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1503,
+      "line": 1497,
       "const": "ExpressionLogical",
       "construct": "attempt(g.ExpressionAnd)",
       "resolved": "c064c7f3a9b75054",
@@ -474,7 +464,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 1504,
+      "line": 1498,
       "const": "ExpressionLogical",
       "construct": "attempt(g.ExpressionOr)",
       "resolved": "f1d6c19d15b71213",
@@ -484,7 +474,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2040,
+      "line": 2034,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -494,7 +484,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2043,
+      "line": 2037,
       "const": "UrlInterpolatedValue",
       "construct": "unquotedUrlText",
       "resolved": "1de73f3ab4606982",
@@ -504,7 +494,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2117,
+      "line": 2111,
       "const": "interpolatedSimpleAhead",
       "construct": "peek(regex(/[.#]?[-_a-zA-Z0-9\\u0080-\\uffff]*\\$\\{/))",
       "resolved": "7dbce3bc9a30a129",
@@ -514,7 +504,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2248,
+      "line": 2242,
       "const": "NthChildArgument",
       "construct": "not(noTrivia(nthOf))",
       "resolved": "7088def9ac4b30e1",
@@ -525,7 +515,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2301,
+      "line": 2295,
       "const": "NthTypeArgument",
       "construct": "not(parser({ trivia: whitespace }, nthOf))",
       "resolved": "79a67b8c001c3fb4",
@@ -536,7 +526,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 2628,
+      "line": 2622,
       "const": "SelectorCapture",
       "construct": "InvalidSelectorCaptureArgument",
       "resolved": "6e3da445df5252e2",
@@ -547,7 +537,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3414,
+      "line": 3408,
       "const": "InterpolatedValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -557,7 +547,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 3935,
+      "line": 3929,
       "const": "DollarBraceValue",
       "construct": "interpolatedValueTail",
       "resolved": "c91318495fbcd83f",
@@ -567,7 +557,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4342,
+      "line": 4336,
       "const": "containerName",
       "construct": "not(g.QueryFunctionOpen)",
       "resolved": "57ea0e5a73219aab",
@@ -578,7 +568,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4759,
+      "line": 4753,
       "const": "combinator",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -588,7 +578,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 4770,
+      "line": 4764,
       "const": "SupportsCondition",
       "construct": "peek(g.QueryGluedConnective)",
       "resolved": "7f0fa756971955fa",
@@ -598,7 +588,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5105,
+      "line": 5099,
       "const": "assignHead",
       "construct": "not(reservedVarHead)",
       "resolved": "0b31ec94f4afd027",
@@ -609,7 +599,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 5196,
+      "line": 5190,
       "const": "interpolatedPropertyAhead",
       "construct": "peek(regex(/[^{};:]*\\$\\{/))",
       "resolved": "7e63569506d5836e",
@@ -619,7 +609,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "line": 6017,
+      "line": 6011,
       "const": "IfGuard",
       "construct": "attempt(g.IfGuardCompare)",
       "resolved": "dea95e65c8e837f0",

@@ -84,6 +84,43 @@ const holderOf = (mod, name) => {
   return commonJs !== null && typeof commonJs === 'object' && Object.hasOwn(commonJs, name) ? commonJs : undefined;
 };
 
+/** The render now running, by the id of its request; the engine runs one at a time. */
+let renderId;
+
+/** The questions this engine asked its host that have no answer yet. */
+const asked = new Map();
+let nextAsk = 1;
+
+const askHost = question => new Promise((resolve) => {
+  const ask = nextAsk++;
+  asked.set(ask, resolve);
+  self.postMessage(`${JSON.stringify({ ...question, id: renderId, ask })}\n`);
+});
+
+export const answerFromHost = ({ answer, ...reply }) => {
+  asked.get(answer)?.(reply);
+  asked.delete(answer);
+};
+
+/**
+ * The Less plugin that stands here for the file managers of the host's (`host-file-managers.ts`):
+ * each import is asked of them, and the host decides what this sandbox may have.
+ */
+const hostFileManagers = (group) => {
+  const ask = async (call, name, directory, { paths }) => {
+    const { value, error } = await askHost({ group, call, name, directory, paths });
+    if (error) {
+      throw Object.assign(new Error(error.message), error);
+    }
+    return value;
+  };
+  const manager = {
+    supports: (...args) => ask('supports', ...args),
+    loadFile: (...args) => ask('load', ...args)
+  };
+  return { install: (_less, plugins) => plugins.addFileManager(manager) };
+};
+
 /**
  * Turns the host's encoded options back into values: `__jessFn` is a rebuilt
  * function, `__jessPlugin` a plugin made again by the factory that made it on
@@ -98,6 +135,9 @@ const decodeEngineValue = async (value, plugins = new Map()) => {
   }
   if (value.__jessFn) {
     return rebuildFunction(value.__jessFn);
+  }
+  if (value.__jessHostFileManagers !== undefined) {
+    return hostFileManagers(value.__jessHostFileManagers);
   }
   if (value.__jessPlugin) {
     /* One value naming the same factory and arguments twice (a config's \`config\` and \`ownConfig\`) makes one plugin. */
@@ -238,6 +278,7 @@ const decodeHostConfigs = async (configs) => {
  * or throws the result.
  */
 export const renderInEngine = async (req) => {
+  renderId = req.id;
   applyHostFacts(req.host);
   const printed = [];
   const stderr = globalThis.process.stderr;

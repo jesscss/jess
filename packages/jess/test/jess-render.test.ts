@@ -223,20 +223,22 @@ describe('Jess parser plugin render-through', () => {
       expect(await flat('.a, #b { & { color: red; } }')).toBe('.a,\n#b {\n  color: red;\n}\n');
     });
 
-    it('concatenates the parent NAME for a glued identifier suffix and its `&(X)` spelling', async () => {
+    it('concatenates the parent NAME for a glued identifier suffix and its `&("X")` spelling', async () => {
       expect(await flat('.block { &__el { color: red; } }')).toBe('.block__el {\n  color: red;\n}\n');
       expect(await flat('.block { &--mod { color: red; } }')).toBe('.block--mod {\n  color: red;\n}\n');
       expect(await flat('.button { &-primary { color: red; } }')).toBe('.button-primary {\n  color: red;\n}\n');
 
       /*
-       * `&(X)` is the explicit spelling of the same append: `&(-1)` renders what
+       * `&("X")` is the quoted spelling of the same append: `&("-1")` renders what
        * Less's `&-1` renders, which `.jess` rejects because `-1` is no identifier.
        */
-      expect(await flat('.button { &(-1) { color: red; } }')).toBe('.button-1 {\n  color: red;\n}\n');
-      expect(await flat('.button { &(1) { color: red; } }')).toBe('.button1 {\n  color: red;\n}\n');
+      expect(await flat('.button { &("-1") { color: red; } }')).toBe('.button-1 {\n  color: red;\n}\n');
+      expect(await flat('.button { &("1") { color: red; } }')).toBe('.button1 {\n  color: red;\n}\n');
+
+      expect(await flat('.button { &(\'-primary\') { color: red; } }')).toBe('.button-primary {\n  color: red;\n}\n');
 
       // A name concatenation DISTRIBUTES per parent — it never wraps in `:is()`.
-      expect(await flat('.a, .b { &(-1) { color: red; } }')).toBe('.a-1,\n.b-1 {\n  color: red;\n}\n');
+      expect(await flat('.a, .b { &("-1") { color: red; } }')).toBe('.a-1,\n.b-1 {\n  color: red;\n}\n');
       expect(await flat('.a, .b { &__el { color: red; } }')).toBe('.a__el,\n.b__el {\n  color: red;\n}\n');
 
       // A glued `${…}` template is one atom, so it distributes too.
@@ -244,8 +246,8 @@ describe('Jess parser plugin render-through', () => {
         .toBe('.a-primary,\n.b-primary {\n  color: red;\n}\n');
     });
 
-    it('rejects a `&` suffix that is not an identifier, and the at-root template', async () => {
-      for (const source of ['.a { &-1 { color: red; } }', '.a { &1 { color: red; } }', '.a { &() { color: red; } }', '.a { &(\'\') { color: red; } }', '.a { &(nil) { color: red; } }']) {
+    it('rejects a `&` suffix that is not an identifier, and an unquoted or empty `&(…)`', async () => {
+      for (const source of ['.a { &-1 { color: red; } }', '.a { &1 { color: red; } }', '.a { &() { color: red; } }', '.a { &(\'\') { color: red; } }', '.a { &(-1) { color: red; } }']) {
         await expect(new Compiler().renderString(source, { filePath: 'entry.jess', extension: '.jess' }))
           .rejects.toThrow(/This rule's prelude is not a selector/);
       }
@@ -267,11 +269,11 @@ describe('Jess parser plugin render-through', () => {
       /*
        * A `&` that builds a name is not CSS nesting, which would read `&__el` as `&` then
        * the type selector `__el`: the rule is written flattened, the name built (ledger
-       * J13). The `&(X)` spelling normalizes to the fused form it is sugar for.
+       * J13). The `&("X")` spelling normalizes to the fused form it is sugar for.
        */
       expect(await nested('.block { &__el { color: red; } }'))
         .toBe('.block__el {\n  color: red;\n}\n');
-      expect(await nested('.button { &(-1) { color: red; } }'))
+      expect(await nested('.button { &("-1") { color: red; } }'))
         .toBe('.button-1 {\n  color: red;\n}\n');
 
       // A `${…}` template glued after the `&` builds a name too.
@@ -301,7 +303,7 @@ describe('Jess parser plugin render-through', () => {
        */
       expect(await flat('.a { color: red; } .b { .c { $extend &; } }'))
         .toBe('.a {\n  color: red;\n}\n');
-      await expect(flat('.a-1 { color: red; } .a { .b { $apply &(-1); } }'))
+      await expect(flat('.a-1 { color: red; } .a { .b { $apply &("-1"); } }'))
         .rejects.toThrow();
     });
   });

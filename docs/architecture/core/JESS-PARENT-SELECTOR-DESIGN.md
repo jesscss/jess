@@ -217,6 +217,8 @@ route behaves and needs no new code — only fixtures.
 
 ## 4. `&()` / `&(nil)` — a separate, larger feature
 
+> Superseded 2026-12-26 by ledger row P10, which owns every parenthesized parent form.
+
 These are *not* incidental. `docs/jess/03-Features/02-nesting.md` defines three
 explicit parent forms:
 

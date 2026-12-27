@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { HostFileManagers, isHostQuestion, type HostAnswer, type HostQuestion } from './host-file-managers.js';
 import { trustedFnsRealPath } from './trust.js';
 import {
   encodeEngineValue,
@@ -348,6 +349,9 @@ export class JsPlugin extends AbstractPlugin {
     resolve: (value: RpcResult) => void;
     reject: (error: Error) => void;
     timeout: NodeJS.Timeout;
+
+    /** Answers what the sandbox asks while this render runs. */
+    answer?: (question: HostQuestion) => Promise<HostAnswer>;
   }>();
 
   private idleTimer: NodeJS.Timeout | undefined;
@@ -651,10 +655,10 @@ export class JsPlugin extends AbstractPlugin {
       if (!line) {
         continue;
       }
-      let parsed: RpcResult | undefined;
+      let parsed: RpcResult | HostQuestion | undefined;
       try {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- JSON.parse returns any; validated by field checks below
-        parsed = JSON.parse(line) as RpcResult;
+        parsed = JSON.parse(line) as RpcResult | HostQuestion;
       } catch {
         continue;
       }
@@ -663,6 +667,18 @@ export class JsPlugin extends AbstractPlugin {
       }
       const pending = this.pending.get(parsed.id);
       if (!pending) {
+        continue;
+      }
+      if ('ask' in parsed) {
+        const worker = this.worker;
+        if (pending.answer !== undefined && isHostQuestion(parsed)) {
+          const { ask } = parsed;
+          void pending.answer(parsed).then((reply) => {
+            if (worker?.stdin.writable) {
+              worker.stdin.write(`${JSON.stringify({ answer: ask, ...reply })}\n`);
+            }
+          });
+        }
         continue;
       }
       this.pending.delete(parsed.id);
@@ -685,7 +701,7 @@ export class JsPlugin extends AbstractPlugin {
     this.pending.clear();
   }
 
-  private async callWorker(request: EngineWireRequest): Promise<RpcResult> {
+  private async callWorker(request: EngineWireRequest, answer?: (question: HostQuestion) => Promise<HostAnswer>): Promise<RpcResult> {
     await this.ensureRuntime();
     this.clearIdleTimer();
     if (!this.worker?.stdin.writable) {
@@ -711,7 +727,7 @@ export class JsPlugin extends AbstractPlugin {
          */
         this.abortRuntime(new Error('Deno worker killed after a request timed out.'));
       }, this.opts.requestTimeoutMs ?? RENDER_TIMEOUT_MS);
-      this.pending.set(id, { resolve, reject, timeout });
+      this.pending.set(id, { resolve, reject, timeout, answer });
       this.worker!.stdin.write(`${JSON.stringify(payload)}\n`);
     });
   }
@@ -937,19 +953,20 @@ export class JsPlugin extends AbstractPlugin {
    */
   async renderInEngine(request: EngineRenderRequest): Promise<unknown> {
     this.engineUsed = true;
-    const { code, release } = await this.useReadSet(request);
+    const { code, readSet, release } = await this.useReadSet(request);
+    const hosted = new HostFileManagers();
     let result: RpcResult;
     try {
       const configs = request.configs && { ...request.configs, above: this.configsAboveReadRoots(request) };
       result = await this.callWorker({
         type: 'render',
         compiler: request.compiler,
-        compilerOptions: encodeEngineValue(request.compilerOptions, 'options'),
+        compilerOptions: encodeEngineValue(request.compilerOptions, 'options', hosted),
         method: request.method,
-        args: encodeEngineValue(request.args, 'render arguments'),
+        args: encodeEngineValue(request.args, 'render arguments', hosted),
         host: hostFacts(code),
-        configs: encodeHostConfigs(configs)
-      });
+        configs: encodeHostConfigs(configs, hosted)
+      }, question => hosted.answer(question, readSet, readRootsOf(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot)));
     } finally {
       release();
     }
@@ -999,7 +1016,7 @@ export class JsPlugin extends AbstractPlugin {
    * started for another render's read set. While a render waits, no new render
    * joins the running set, so neither set starves.
    */
-  private async useReadSet(request: EngineRequestBase, signal?: AbortSignal): Promise<{ code: string[]; release: () => void }> {
+  private async useReadSet(request: EngineRequestBase, signal?: AbortSignal): Promise<{ code: string[]; readSet: readonly string[]; release: () => void }> {
     const code = await engineCode(request.compiler.module, import.meta.url, signal);
     const readSet = readSetFor(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot, code);
     const key = readSet.join('\u0000');
@@ -1027,6 +1044,7 @@ export class JsPlugin extends AbstractPlugin {
     let released = false;
     return {
       code,
+      readSet,
       release: () => {
         if (released) {
           return;
@@ -1086,7 +1104,7 @@ export class JsPlugin extends AbstractPlugin {
         await this.callWorker({
           type: 'warm',
           compiler: request.compiler,
-          compilerOptions: encodeEngineValue(request.compilerOptions, 'options'),
+          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostFileManagers()),
           extension: request.extension,
           host: hostFacts(code)
         });
