@@ -14056,6 +14056,18 @@ function planImportedFacts(
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
+  const placeImport = (st: StyleImport, within: object | undefined, at: ImportPlacement): void => {
+    const placements = overlay.importPlacements ??= new Map();
+    let byStatement = placements.get(within);
+    if (byStatement === undefined) {
+      byStatement = new Map();
+      placements.set(within, byStatement);
+    }
+    byStatement.set(st, at);
+  };
+
+  /* Where the first copy of each sheet that a `with` configured is planned: its values are the walk's to compare, so the others share it. */
+  const configured = new Map<string, ImportPlacement>();
   const order = new CssImportOrder();
 
   /* The postlude each top-level `@compose` with one is written with. */
@@ -14178,6 +14190,7 @@ function planImportedFacts(
       /* A plain import of a sheet one placed in another scope already: a copy of its own. */
       let again = false;
       let folded: string | undefined;
+      let configures = false;
       if (loaded.key !== undefined) {
         if (importCycles(expanding, loaded.key, options)) {
           throw ERR.importCycle({ node: st, ...callSiteLocation(st, e.s), meta: { specifier } });
@@ -14185,17 +14198,32 @@ function planImportedFacts(
       }
       if (isCompose) {
         if (loaded.key !== undefined) {
-          if (importIsNoOp(modulesPlaced, expanding, conditions, loaded.key, options, multipleImportDepth, hidden)) {
+          const own = st.config?.kind === 'with';
+          const copy = own ? `${loaded.key}\nwith` : loaded.key;
+          if (expanding.has(loaded.key) || importIsNoOp(modulesPlaced, expanding, conditions, copy, options, multipleImportDepth, hidden)) {
             /* A module composed again is still loaded from this sheet too (ledger X14). */
-            if (plansExtend) {
+            if (plansExtend && own) {
+              composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+            } else if (plansExtend) {
               reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
             if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
               return;
             }
 
-            /* A copy configured for this edge has names of its own, those of the sheets it imports among them: it is walked for them alone. */
+            /*
+             * A copy configured for this edge has names of its own, those of the sheets it imports among them: it is
+             * walked for them alone, and its rules share the plan of the first copy a `with` configured.
+             */
+            const first = configured.get(importedUnder(conditions, loaded.key));
+            if (plansExtend && first !== undefined) {
+              placeImport(st, placement, first);
+            }
             plansExtend = false;
+          } else if (own) {
+            again = seen.has(loaded.key);
+            seen.add(loaded.key);
+            configures = true;
           } else if (!options.includes('multiple') && importedSheets.has(importedUnder(conditions, loaded.key))) {
             /* The sheet's rules are the ones an `@import` placed, which this sheet's extends reach too. */
             if (plansExtend) {
@@ -14282,14 +14310,12 @@ function planImportedFacts(
         if (apart) {
           sheetPlacement = {};
         }
+        const at: ImportPlacement = { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null };
         if (apart || folded !== undefined) {
-          const placements = overlay.importPlacements ??= new Map();
-          let byStatement = placements.get(placement);
-          if (byStatement === undefined) {
-            byStatement = new Map();
-            placements.set(placement, byStatement);
-          }
-          byStatement.set(st, { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null });
+          placeImport(st, placement, at);
+        }
+        if (configures) {
+          configured.set(importedUnder(conditions, loaded.key!), at);
         }
       }
 
@@ -21374,8 +21400,10 @@ function expandStyleImport(
           const again = expanding.has(identity);
           if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
-            if (e.dynamicExtend !== null) {
-              reachWrittenSheet(e.dynamicExtend, conditions, loaded.key!, e.dynamicExtend.boundary);
+            if (e.dynamicExtend !== null && identity !== loaded.key) {
+              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
+            } else if (e.dynamicExtend !== null) {
+              reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
             }
             quiet = activation!.emitOnceKey === undefined && !again;
             skipped = !quiet;

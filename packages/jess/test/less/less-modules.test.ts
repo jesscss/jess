@@ -438,6 +438,27 @@ describe('Less @compose stylesheet modules', () => {
     }
   });
 
+  /* A copy a `with` configured is not the one an `@import` placed: each keeps the extends of the files that load it. */
+  it('keeps a configured copy of an imported sheet apart', async () => {
+    const files: SourceFile[] = [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n'],
+      ['dark.less', '@compose "lib" with { @c: black; }\n.dark:extend(.lib all) {}\n'],
+      ['k.less', '@import "lib";\n.k:extend(.lib) {}\n']
+    ];
+    const plain = '.lib {\n  q: red;\n}\n';
+    const dark = '.lib,\n.dark {\n  q: black;\n}\n';
+    const k = '.lib,\n.k {\n  q: red;\n}\n';
+    for (const [entry, css] of [
+      ['@import "lib"; @compose "dark";', plain + dark],
+      ['@compose "dark"; @import "lib";', dark + plain],
+      ['@import "lib" print; @import "lib"; @compose "dark";', `@media print {\n  .lib {\n    q: red;\n  }\n}\n${plain}${dark}`],
+      ['@compose "k"; @compose "dark";', k + dark],
+      ['@compose "dark"; @compose "k";', dark + k]
+    ] as const) {
+      await expect(render(entry, files), entry).resolves.toEqual({ css, errors: [] });
+    }
+  });
+
   it('reaches a sheet written already with the extends of a later importer', async () => {
     const files: SourceFile[] = [['lib.less', '.lib { x: y; }\n'], ['composes.less', '@compose "lib";\n'], ['between.less', '@import "lib";\n']];
     for (const importer of ['@import "lib"; .k:extend(.lib) {}', '@import "between"; .k:extend(.lib) {}', '@import "lib"; .m() { .k:extend(.lib) {} } .m();']) {
