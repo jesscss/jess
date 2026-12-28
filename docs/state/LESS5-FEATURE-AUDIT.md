@@ -99,6 +99,8 @@ Wrong CSS with no error comes first.
 - [ ] Relative `--include-path` resolves from the source file, not the working directory
 - [ ] Source maps written to another folder name the wrong source
 - [x] A source outside the source map base folder, or a relative base path, leaks full paths
+- [x] `urlArgs` on a quoted CSS `@import` (owner 2026-12-28, "yes do urlArgs on both"; ledger N8)
+- [ ] The `@expose` setter script from `less.render`, asked for with an option (owner 2026-12-28)
 - [x] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../` (jesscss/jess#755)
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
 - [x] **R** `allowLeakyScope: false` does nothing
@@ -135,12 +137,10 @@ The owner approved these for the beta
 | Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
 | A guard on a selector list: `.a, .b when (@m)` | Support it |
 | `@use` of a CommonJS file that exports functions | Support it |
-| `@l[-1]` as the last item | Support it |
-| `rootpath` and `urlArgs` on CSS `@import` targets | Both apply, in both spellings |
-| The `@expose` setter script from `lessc` and `less.render`, for other bundlers | After 5.0; Vite and Rollup first |
+| The `@expose` setter script from `lessc` | After 5.0 |
 | `less.parse`, unknown option names, `$brand.value`, one variable of two kinds | After 5.0 |
 
-Answered since: reading a part of an exposed map is an error that says why;
+Answered since: `@l[-1]` is not added to Less (owner 2026-12-27, "in Less? no", "if we don't have it today"); reading a part of an exposed map is an error that says why;
 `.scss` and `.jess` files are read as Less by the `less` package, which has no
 plugin for them; `length(1px 2px, 3px 4px)` is 2; `default()` in a namespace's
 guard is an error, and its example is out of the docs.

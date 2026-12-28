@@ -12,13 +12,13 @@ import { wrappedImport } from './provenance.js';
  * Return the typed direct quote or `url(...)` without inspecting target bytes;
  * their distinct transformation policies remain owned by typed evaluation.
  */
-export function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
+function cssImportTarget(node: AtRuleStatement): Quoted | Url | null {
   const target = importedName(node);
   return target?.type === 'Url' || (target !== null && isStaticQuoted(target)) ? target : null;
 }
 
 /** What a CSS `@import` names, a string a variable is part of (`"@{cdn}/x.css"`) included. */
-function importedName(node: AtRuleStatement): Quoted | Url | null {
+export function importedName(node: AtRuleStatement): Quoted | Url | null {
   if ((node.name !== '@import'
     && (node.name.length !== 7
       || node.name.charCodeAt(0) !== 64
