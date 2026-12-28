@@ -98,8 +98,14 @@ describe('Less parser errors through the public AST route', () => {
       {
         source: '@import (less) "theme.less" screen layer;',
         code: 'parse/import-postlude-on-compile-time-import',
-        message: 'An @import condition is out of place.',
-        fix: 'Put the conditions in that order.'
+        message: 'An import condition is out of place.',
+        fix: 'Put the conditions in that order, or end the import with `;` if they are another statement.'
+      },
+      {
+        source: '@compose "theme.less" screen layer;',
+        code: 'parse/import-postlude-on-compile-time-import',
+        message: 'An import condition is out of place.',
+        fix: 'Put the conditions in that order, or end the import with `;` if they are another statement.'
       }
     ];
     const compiler = new Compiler();
