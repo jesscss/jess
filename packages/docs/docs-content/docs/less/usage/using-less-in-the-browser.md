@@ -236,6 +236,11 @@ production.**
 <script src="https://unpkg.com/less@beta"></script>
 ```
 
+A stylesheet in a `<link>` or a `<style type="text/less">` can `@import` and
+`@compose` other files. Each is fetched from your server, relative to the
+stylesheet it is written in. It cannot load a web address, a JSON or JavaScript
+file, or an npm package.
+
 It provides `window.less` with `render()`, `refresh()` and `modifyVars()`, a
 subset of the Less 4 browser API. In production, replace `modifyVars()` with
 `@expose` and `set()`.

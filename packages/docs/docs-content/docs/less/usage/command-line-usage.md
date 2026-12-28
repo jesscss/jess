@@ -89,11 +89,11 @@ Prints a help message with available options and exits.
 #### Makefile
 
 ```bash
-lessc -M
-lessc --depends
+lessc -M styles.less styles.css
+lessc --depends styles.less styles.css
 ```
 
-Outputs a makefile import dependency list to stdout.
+Prints a makefile rule for the CSS file, listing every file it is built from. It writes no CSS, and needs the name of the CSS file to print the rule for.
 
 #### No Color
 
