@@ -23,6 +23,9 @@ function isRuntime(module: unknown): module is Runtime {
 /** Generated names in a text or a runtime's properties without their stylesheet's and recipe's keys (`--brand-lightness-ngjp5-13wg`). */
 const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
 
+/** A stylesheet with a script compiles in Deno, on the built packages: CI runs that test after its full build. */
+const packagesBuilt = fs.existsSync(new URL('../../jess/lib/index.js', import.meta.url));
+
 describe('vite-plugin-jess', () => {
   it.each([
     ['a folder', [{ find: '@', replacement: 'ROOT/styles' }], '@/theme'],
@@ -66,7 +69,7 @@ describe('vite-plugin-jess', () => {
     }
   });
 
-  it('follows an alias in a stylesheet that runs a script, which compiles in the sandbox', async () => {
+  it.skipIf(!packagesBuilt)('follows an alias in a stylesheet that runs a script, which compiles in the sandbox', async () => {
     const root = path.resolve(__dirname, 'aliased');
     const result = await build({
       root,
