@@ -24,6 +24,62 @@ function isRuntime(module: unknown): module is Runtime {
 const unkeyed = <T>(named: T): T => JSON.parse(JSON.stringify(named).replace(/(--[\w-]+)-[0-9a-z]{5}-[0-9a-z]{4}(?=[,"])/g, '$1'));
 
 describe('vite-plugin-jess', () => {
+  it.each([
+    ['a folder', [{ find: '@', replacement: 'ROOT/styles' }], '@/theme'],
+    ['a folder with a closing slash', [{ find: '@', replacement: 'ROOT/styles/' }], '@/theme'],
+    ['a folder of the project', [{ find: '@', replacement: '/styles' }], '@/theme.less'],
+    ['a name with a slash first', [{ find: '/@', replacement: 'ROOT/styles' }], '/@/theme'],
+    ['a pattern', [{ find: /^~styles\/(.*)$/, replacement: 'ROOT/styles/$1' }], '~styles/theme'],
+    ['a package', [{ find: /^~/, replacement: '' }], '~pkg/theme'],
+    ['one file', [{ find: 'theme', replacement: 'ROOT/styles/theme.less' }], 'theme'],
+    ['one file, with no extension', [{ find: 'theme', replacement: 'ROOT/styles/theme' }], 'theme'],
+    ['a name like one of Vite\'s own', [{ find: '@vite-app', replacement: 'ROOT/styles' }], '@vite-app/theme']
+  ])('follows an alias for %s', async (_, alias, name) => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vite-alias-')));
+    try {
+      const write = (file: string, text: string): void => {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+      };
+      const theme = '@import "near.less"; .theme { color: red; }';
+      for (const folder of ['styles', 'node_modules/pkg']) {
+        write(`${folder}/theme.less`, theme);
+        write(`${folder}/near.less`, '.near { color: blue; }');
+      }
+      write('node_modules/pkg/package.json', '{ "name": "pkg", "version": "1.0.0" }');
+
+      /* The file by its own path too: it is the same file, so it is written once. */
+      write('app.less', `@import "${name}"; @import "${name.startsWith('~pkg') ? 'pkg' : './styles'}/theme.less";`);
+      write('main.js', 'import "./app.less";');
+      const result = await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [jess()],
+        resolve: { alias: alias.map(each => ({ ...each, replacement: each.replacement.replace('ROOT', root) })) },
+        build: { write: false, minify: false, lib: { entry: path.join(root, 'main.js'), formats: ['es'], fileName: 'main' } }
+      });
+      const css = [result].flat().flatMap(each => 'output' in each ? each.output : []).find(item => item.fileName.endsWith('.css'));
+      expect(css?.type === 'asset' ? String(css.source).replace(/\s+/g, ' ').trim() : '').toBe('.near { color: blue; } .theme { color: red; }');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('follows an alias in a stylesheet that runs a script, which compiles in the sandbox', async () => {
+    const root = path.resolve(__dirname, 'aliased');
+    const result = await build({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [jess()],
+      resolve: { alias: [{ find: /^~\//, replacement: `${root}/` }] },
+      build: { write: false, minify: false, lib: { entry: path.join(root, 'main.js'), formats: ['es'], fileName: 'main' } }
+    });
+    const css = [result].flat().flatMap(each => 'output' in each ? each.output : []).find(item => item.fileName.endsWith('.css'));
+    expect(css?.type === 'asset' ? String(css.source).replace(/\s+/g, ' ').trim() : '').toBe('.near { color: blue; } .app { width: 4px; }');
+  });
+
   it('bundles the CSS and the runtime of a stylesheet that exposes variables', async () => {
     const result = await build({
       root: __dirname,

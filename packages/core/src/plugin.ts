@@ -108,7 +108,7 @@ export interface UrlTransformRequest {
 
 /** One file a stylesheet names, as {@link PluginInterface.tryImport} and {@link PluginInterface.resolve} are asked about it. */
 export interface ImportRequest {
-  /** The name as the stylesheet writes it (`foo` in `@import "foo"`). In a remote stylesheet, the URL it makes. */
+  /** The name as the stylesheet writes it (`foo` in `@import "foo"`), or as {@link PluginInterface.renameImport} changed it. In a remote stylesheet, the URL it makes. */
   readonly specifier: string;
 
   /** The {@link PluginInterface.name} of the plugin whose document wrote it; undefined for the entry file. */
@@ -212,6 +212,15 @@ export interface PluginInterface {
   supportedExtensions?: string[];
 
   /**
+   * The name to look for instead of the one a stylesheet writes, such as an alias's
+   * target: `@/theme` -> `/Users/foo/src/theme`, `~pkg/theme` -> `pkg/theme`. Asked
+   * once, before anything looks for the file, so the new name is found as if the
+   * stylesheet had it: with its extension left out, or in a package. The first
+   * plugin that answers is the one. Not asked about a URL.
+   */
+  renameImport?(specifier: string): string | undefined;
+
+  /**
    * The names to try, best first, for a file that no other plugin supports by its
    * extension, or that is not there as written; nothing to not try. Only a stylesheet
    * is asked about: a script or a data file is named in full. The plugin of the importing document
@@ -228,7 +237,6 @@ export interface PluginInterface {
   /**
    * e.g.
    *   `./foo` -> `/Users/foo/bar/foo`
-   *   `@/alias` -> `/Users/foo/bar/src/alias`
    *   `one/two` -> `/Users/foo/node_modules/one/two`
    *
    * Does not attempt to check if the path exists.

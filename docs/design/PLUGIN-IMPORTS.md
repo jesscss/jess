@@ -366,6 +366,11 @@ reach `$a-b`. npm packages are found from `.less` only.
 
 `Context` asks; a plugin only answers.
 
+0. **Renaming** (2026-12-28): `renameImport(specifier)`, the first plugin that answers. An
+   alias has to act before the steps below: applied to the paths `resolve` is given, it
+   lost the extension Less adds (`@/theme`), never reached a package (`~pkg/a`), and gave
+   one file two paths. The Vite plugin uses it for `resolve.alias`.
+
 1. **A plugin other than the importing language's supports the extension** (and the
    importing language does not): the file exactly as written. A language with no `tryImport`
    also finds its own files this way: it writes every name in full.

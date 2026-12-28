@@ -46,6 +46,7 @@ The fields and methods the compiler looks for:
 | --- | --- |
 | `name` | Identifier for the plugin, e.g. `'less'`. |
 | `supportedExtensions` | Extensions this plugin reads, e.g. `['.less']`. |
+| `renameImport(specifier)` | The name to look for instead, such as an alias's target, or nothing. Asked first. |
 | `tryImport({ specifier, importer })` | The file names to try for an import, or nothing. |
 | `safeParse(filePath, source, opts)` | Parse a file once, returning a canonical document result plus diagnostics (never throws). |
 | `resolve(paths, currentDir, searchPaths, request)` | Map names to absolute paths. `request` is the import as written. |

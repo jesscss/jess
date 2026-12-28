@@ -6,6 +6,7 @@ import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
 import { PageScripts } from './page-scripts.js';
 import type { ExportRuntimeData, RenderResult } from './recipe.js';
 import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
+import { viteAliases } from './vite-aliases.js';
 import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
 import { REWRITTEN, VueStyles } from './vue.js';
 
@@ -87,6 +88,7 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
     configResolved(config) {
       styles.viteRoot = config.root;
       styles.viteMaps = wantsMaps(config);
+      styles.viteAliases = viteAliases(config.root, config.resolve.alias);
     },
 
     watchChange(file) {
@@ -176,3 +178,6 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
   }
   return `${lines.join('\n')}\n`;
 }
+
+/* By name too, for a CommonJS build that requires this one: it reads `default` as the whole module. */
+export { jessRollupPlugin };
