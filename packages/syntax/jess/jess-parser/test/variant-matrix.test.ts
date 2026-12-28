@@ -30,17 +30,8 @@ import {
  * a newline count taken from the source text itself. The source text is an
  * oracle independent of the parser, so the pair cannot agree vacuously.
  */
-/*
- * PINNED — .jess's root span stops at the last statement, where css and Less
- * cover the whole document. On this fixture, whose last statement is followed
- * only by the final newline, that lands one byte short. Part of the
- * already-pinned 2-2 root-span split; the authoritative note is the PINNED
- * DEFECT block in `scss-parser/test/body-span-trivia.test.ts`.
- *
- * Stated as a literal rather than accommodated, so that unifying the root-span
- * convention fails here and forces this to be re-read.
- */
-const ROOT_SPAN_END = MATRIX_SOURCE.length - 1;
+/* As in css and Less, the root span covers the whole document, trailing trivia included; scss stops short. See the note on `assertCstCell`. */
+const ROOT_SPAN_END = MATRIX_SOURCE.length;
 
 describe('Jess variant matrix', () => {
   it('cell AST/trackLines=off — the `.` entry yields an AST, not a CST', () => {
