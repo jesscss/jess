@@ -32,6 +32,25 @@ The module's default export is the CSS. `./theme.less?inline` is that CSS as a
 string, with nothing injected. Import a stylesheet from JavaScript: a `<link>`
 to a `.less` or `.jess` file is not served in dev.
 
+## Aliases
+
+Imports follow Vite's `resolve.alias`, in every language and for `@use`,
+`@compose` and `data-uri()` too:
+
+```js
+export default {
+  plugins: [jess()],
+  resolve: { alias: { '@': '/src' } }
+};
+```
+
+```less
+@import "@/theme.less";
+```
+
+An alias to a package works as well, such as `{ find: /^~/, replacement: '' }` for
+`@import "~pkg/theme.less"`. An alias's `customResolver` is not called.
+
 ## Editing in dev
 
 When you save a stylesheet, its CSS is swapped without reloading the page, and

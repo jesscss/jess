@@ -129,12 +129,12 @@ The owner approved these for the beta
 - [x] Variables and mixins of `@import "lib" screen` are visible outside the media query
 - [ ] `@import` inside a page's `<style>` in the development browser build
 - [x] Vue `<style lang="less">` through the Vite plugin (jesscss/jess#758)
+- [x] Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import`, through the Vite plugin (jesscss/jess#788)
 
 ## Needs an owner decision
 
 | Question | Proposed answer |
 |---|---|
-| Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
 | A guard on a selector list: `.a, .b when (@m)` | Support it |
 | `@use` of a CommonJS file that exports functions | Support it |
 | The `@expose` setter script from `lessc` | After 5.0 |

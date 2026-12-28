@@ -80,6 +80,9 @@ With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 `@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
 which you link from the page yourself. There is no webpack plugin yet.
 
+Imports follow the aliases in your Vite config. With `resolve: { alias: { '@': '/src' } }`,
+`@import "@/theme.less"` loads `src/theme.less`.
+
 In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
 page. The page reloads when the edit changes what `set()` does.
 

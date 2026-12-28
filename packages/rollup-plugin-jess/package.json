@@ -40,6 +40,7 @@
     "lint": "eslint '**/*.{js,ts}'"
   },
   "dependencies": {
+    "@jesscss/compiler": "workspace:*",
     "@jesscss/core": "workspace:*",
     "@jesscss/fns": "workspace:*",
     "@jesscss/patch-css": "workspace:*",

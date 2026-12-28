@@ -138,7 +138,7 @@ variable built from another (`@link: @brand`), an `if()`, text, math and an auth
 own function need nothing of their own. `exposed-test.ts` writes what is still open
 in an `if()`'s condition, `exposed-units.ts` keeps the unit each read's CSS takes, and
 `exposed-declare.ts` says which variables are exposed.
-`packages/rollup-plugin-jess/src/page-code.ts` writes the steps as JavaScript.
+`packages/compiler/src/page-code.ts` writes the steps as JavaScript.
 
 The proof is `packages/rollup-plugin-jess/test/random-sheets.test.ts`: it writes
 random stylesheets, calls `set()`, and compares each declaration of the page with a

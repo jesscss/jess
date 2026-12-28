@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { PluginInterface } from '@jesscss/core';
 import { Compiler, type ConfigOptions } from 'jess';
 import type { PluginContext, RollupLog } from 'rollup';
 import type { RenderResult } from './recipe.js';
@@ -35,6 +36,9 @@ export class Stylesheets {
   /** Whether Vite's dev server wants CSS source maps. */
   viteMaps = false;
 
+  /** Under Vite, the plugin that follows its aliases. */
+  viteAliases: PluginInterface | undefined;
+
   /** Under Vite, each stylesheet by the id of its CSS. */
   readonly #byCssId = new Map<string, string>();
 
@@ -58,6 +62,9 @@ export class Stylesheets {
       /* Vite writes the map comment itself in dev, and has no CSS maps in a build. */
       const output = { sourceMap: this.viteMaps && { disableSourcemapAnnotation: true }, ...(flat ? { collapseNesting: 'native' as const } : {}) };
       config.output = Array.isArray(config.output) ? [...config.output, output] : { ...config.output, ...output };
+    }
+    if (this.viteAliases !== undefined) {
+      config.compile = { ...config.compile, plugins: [...config.compile?.plugins ?? [], this.viteAliases] };
     }
     return this.#compiler.renderToResult({ filePath: file, source, language }, config);
   }

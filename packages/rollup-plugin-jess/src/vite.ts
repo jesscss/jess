@@ -1,9 +1,11 @@
 import { cssId, MODULE, MODULES } from './stylesheets.js';
+import type { ViteAlias } from './vite-aliases.js';
 
 /** The part of Vite's resolved config this plugin reads. */
 export type ViteConfig = {
   readonly root: string;
   readonly command: string;
+  readonly resolve: { readonly alias: readonly ViteAlias[] };
   readonly css?: { readonly devSourcemap?: boolean };
 
   /** Vite 8 has the setting here, `css.devSourcemap` included. */

@@ -1223,6 +1223,19 @@ export class Context {
     return importer ? [...new Set([importer, ...this.plugins])] : this.plugins;
   }
 
+  /** The name to look for: what the first plugin that renames it answers (`renameImport`), else the one written. The entry file is no import. */
+  private renamedImport(importPath: string): string {
+    if (this.sourceContext !== undefined && !EXTERNAL_IMPORT_SPECIFIER.test(importPath)) {
+      for (const plugin of this.pluginsInOrder()) {
+        const renamed = plugin.renameImport?.(importPath);
+        if (renamed !== undefined) {
+          return renamed;
+        }
+      }
+    }
+    return importPath;
+  }
+
   /** The source text at a located path: what the plugin that located it supplies, else the disk. */
   readSource(resolvedPath: string, locator: PluginInterface | undefined): Promise<string> {
     this.loadedFiles.add(resolvedPath);
@@ -1232,6 +1245,8 @@ export class Context {
   /**
    * Every path a document names — `@import`, `(inline)`, `data-uri()`, `@use`,
    * `@plugin` — is resolved here, so the remote-document rebase holds for all.
+   *
+   * A plugin may first rename it (`renameImport`), as an alias does.
    *
    * 1. The importing document's plugin does not support the extension and another
    *    does: that file, exactly as written.
@@ -1243,7 +1258,7 @@ export class Context {
    * @param inFull - A script, a data file or a file a function reads is only ever named in full.
    */
   private async _getPath(importPath: string, inFull = false): Promise<ResolvedPathResult> {
-    importPath = this.importTarget(importPath);
+    importPath = this.renamedImport(this.importTarget(importPath));
     const importer = this.sourceContext?.plugin;
     const currentDirectory = this.sourceContext?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;

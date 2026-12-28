@@ -709,6 +709,9 @@ export function quotedBytes(text: string, quote: string): string {
   return `${chosen}${escapeStringQuote(text, chosen)}${chosen}`;
 }
 
+/** A string's content, out of its quotes; other text as it is. */
+export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
+
 /**
  * The value of an `.scss` string built with `+` whose leading operand is only
  * known at evaluation (`$prefix + "-x"`; ledger V36): quoted as Dart Sass
