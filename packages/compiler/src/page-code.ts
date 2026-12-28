@@ -1,5 +1,7 @@
-import { unquoted } from '@jesscss/fns/runtime';
-import type { ExportArg, ExportCall, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, ExportText, TestArg } from './recipe.js';
+import type { ExportArg, ExportColor, ExportRecipe, ExportRuntimeData, ExportTest, ExportText, TestArg } from '@jesscss/core';
+import { unquoted } from '@jesscss/core/value';
+
+type ExportCall = Extract<ExportRecipe, { fn: unknown }>;
 
 const RUNTIME = '@jesscss/fns/runtime';
 
