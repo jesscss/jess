@@ -25,6 +25,7 @@ export {
   LessImportPostludeError,
   LessInlineJavaScriptError,
   LessLeadingSeparatorValueError,
+  LessMissingSemicolonError,
   LessMixinArgumentError,
   LessParseError,
   LessSourceImportSyntaxError,

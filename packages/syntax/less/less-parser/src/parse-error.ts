@@ -269,6 +269,27 @@ export class LessUnresolvedPreludeInterpolationError extends SyntaxError {
   }
 }
 
+/** A call such as `@rules()` or `@theme.lift()` that another statement follows, with no `;` between them. */
+export class LessMissingSemicolonError extends SyntaxError {
+  readonly code = 'parse/syntax-error' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly expected = ['";"'];
+  readonly reason = 'A call such as `@rules()` or `@theme.lift()` ends with `;` when another statement follows it.';
+  readonly fix = 'Add a `;` after the call.';
+
+  /** The call the parse kept; a report whose call is not in the accepted tree is dropped. */
+  readonly recoveredValue: object;
+
+  constructor(offset: number, recoveredValue: object) {
+    super('Missing semicolon.');
+    this.name = 'LessMissingSemicolonError';
+    this.offset = offset;
+    this.endOffset = offset + 1;
+    this.recoveredValue = recoveredValue;
+  }
+}
+
 /** Ungrouped Less mixin guards are recognized so diagnostics can point at the guard. */
 export class LessUnparenthesizedMixinGuardError extends SyntaxError {
   readonly code = 'parse/unparenthesized-mixin-guard' as const;
@@ -413,26 +434,9 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
  */
 export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
-  | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError | InvalidRulePreludeError;
+  | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
+  | LessMissingSemicolonError | InvalidRulePreludeError;
 
-/**
- * Fired when a COMPILE-TIME (resolved) import carries a postlude that has no
- * wrapping desugaring. The discriminant is real-CSS-vs-compile-time, NOT a
- * dialect split (owner 2026-09-02; DESIGN-DECISIONS.md A10, §12.3b amendment):
- * a RUNTIME / real CSS `@import` (one that stays in output as a CSS at-rule)
- * carries its media/layer/supports postlude VERBATIM in every dialect — it is an
- * `AtRuleStatement`, not a compile-time import, and never reaches this error.
- *
- * Once the parser has decided an `@import` is compile-time — it carries options,
- * or its target is a loadable (non-`.css`) path — the loaded rules are spliced
- * into this document, so the resolved content cannot carry a verbatim `@import`
- * postlude. A MEDIA query is instead DESUGARED into a `@media <query>` wrapper
- * (restoring Less 4.x; less grammar `ImportStatement`), so it does not throw.
- * This error therefore fires only for a `layer`/`supports(...)` condition
- * (deferred as non-trivial, owner-accepted 2026-09-02) and every non-`@import`
- * compile-time form (`@-compose`); the author rewrites those as an explicit
- * `@media`/`@layer`/`@supports` block.
- */
 /**
  * `@-import` is the dashed spelling of a Less import. Unlike bare `@import`, it
  * never detects a CSS import, so it rejects a media, `supports(...)` or `layer`
@@ -457,18 +461,23 @@ export class LessSourceImportSyntaxError extends SyntaxError {
   }
 }
 
+/**
+ * A compile-time `@import` whose postlude is out of order, so no blocks around
+ * the loaded sheet mean it (`wrapImport`). A CSS `@import`, which stays in the
+ * output, keeps its postlude as written and never reaches this error (A10).
+ */
 export class LessImportPostludeError extends SyntaxError {
   readonly code = 'parse/import-postlude-on-compile-time-import' as const;
   readonly offset: number;
   readonly endOffset: number;
   readonly reason =
-    'A layer or supports condition on a compile-time @import is not supported; a media query desugars to a @media wrapper, and a real CSS @import keeps all three verbatim.';
+    'After its file, an import takes `layer` or `layer(…)`, then `supports(…)`, then a media query. Each is optional.';
 
   readonly fix =
-    'Wrap the import in an explicit @media/@layer/@supports block.';
+    'Put the conditions in that order, or end the import with `;` if they are another statement.';
 
   constructor(offset: number, endOffset: number) {
-    super('A compile-time @import cannot carry a layer or supports condition.');
+    super('An import condition is out of place.');
     this.name = 'LessImportPostludeError';
     this.offset = offset;
     this.endOffset = endOffset;

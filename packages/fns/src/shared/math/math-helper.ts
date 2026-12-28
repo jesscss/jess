@@ -11,7 +11,7 @@
  *
  * HARD MODULE BOUNDARY: value domain + factory only.
  */
-import { foldUnit, isValueGroupArray, makeDimension, checkDimension, type Dimension, type FnSpec, type ParamSpec, type ValueGroup } from '@jesscss/core/value';
+import { foldUnit, isValueGroupArray, dimension, checkDimension, type Dimension, type FnSpec, type ParamSpec, type ValueGroup } from '@jesscss/core/value';
 
 /**
  * Angle → radians normalization (`deg`/`grad`/`turn`, any ASCII case), else the raw number.
@@ -42,9 +42,9 @@ export function applyMath(
 ): Dimension {
   const first = args[0]!;
   if (outUnit === null) {
-    return makeDimension(fn(...args.map(a => a.number)), first.unit);
+    return dimension(fn(...args.map(a => a.number)), first.unit);
   }
-  return makeDimension(fn(...args.map(normalizeAngle)), outUnit ?? first.unit);
+  return dimension(fn(...args.map(normalizeAngle)), outUnit ?? first.unit);
 }
 
 export function requireDimension(value: ValueGroup | undefined): Dimension {

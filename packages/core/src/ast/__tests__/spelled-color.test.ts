@@ -11,9 +11,9 @@ describe('a colour read from its spelling', () => {
     if (color.type !== 'Color') {
       throw new Error(`${src} read as ${color.type}`);
     }
-    const written = makeColorRgb(color.rgb, color.alpha, HEX, { src });
-    expect(color.bytes).toBe(src);
-    expect(color.src).toBe(src);
+    const written = makeColorRgb(color.rgb, color.alpha, HEX, { raw: src });
+    expect(color.raw).toBe(src);
+    expect(color.authored).toBe(true);
     expect(serializeColor(color)).toBe(src);
     expect({ ...color }).toEqual({ ...written });
   });

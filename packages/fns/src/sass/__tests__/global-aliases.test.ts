@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeCollection, makeDimension, makeKeyword, makeList, serializeValue, type ValueGroup } from '@jesscss/core';
+import { collection, dimension, keyword, list, serializeValue, type ValueGroup } from '@jesscss/core';
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import { sync, call } from '../../__tests__/harness.js';
 import * as sassGlobals from '../index.js';
@@ -23,12 +23,12 @@ import * as mapModule from '../map/index.js';
 
 const globalNames = sassFns.map(fn => fn.name);
 
-const nested = makeCollection([{ key: makeKeyword('c'), value: makeDimension(3) }]);
-const map = makeCollection([
-  { key: makeKeyword('a'), value: makeDimension(1) },
-  { key: makeKeyword('b'), value: nested }
+const nested = collection([{ key: keyword('c'), value: dimension(3) }]);
+const map = collection([
+  { key: keyword('a'), value: dimension(1) },
+  { key: keyword('b'), value: nested }
 ]);
-const commaList = makeList([makeDimension(1), makeDimension(2)], ',');
+const commaList = list([dimension(1), dimension(2)]);
 
 const bytes = (value: MaybePromise<ValueGroup>): string => serializeValue(sync(value));
 
@@ -46,12 +46,12 @@ describe('sass globals — renamed map members', () => {
   });
 
   it('delegates to the module body, including the rest parameter', () => {
-    expect(bytes(call(sassGlobals.mapGet, map, makeKeyword('a')))).toBe(bytes(call(mapModule.get, map, makeKeyword('a'))));
-    expect(bytes(call(sassGlobals.mapGet, map, makeKeyword('b'), makeKeyword('c')))).toBe('3');
-    expect(bytes(call(sassGlobals.mapHasKey, map, makeKeyword('b'), makeKeyword('c')))).toBe('true');
+    expect(bytes(call(sassGlobals.mapGet, map, keyword('a')))).toBe(bytes(call(mapModule.get, map, keyword('a'))));
+    expect(bytes(call(sassGlobals.mapGet, map, keyword('b'), keyword('c')))).toBe('3');
+    expect(bytes(call(sassGlobals.mapHasKey, map, keyword('b'), keyword('c')))).toBe('true');
     expect(bytes(call(sassGlobals.mapKeys, map))).toBe(bytes(call(mapModule.keys, map)));
     expect(bytes(call(sassGlobals.mapValues, map))).toBe(bytes(call(mapModule.values, map)));
-    expect(bytes(call(sassGlobals.mapRemove, map, makeKeyword('a'), makeKeyword('b')))).toBe(bytes(call(mapModule.remove, map, makeKeyword('a'), makeKeyword('b'))));
+    expect(bytes(call(sassGlobals.mapRemove, map, keyword('a'), keyword('b')))).toBe(bytes(call(mapModule.remove, map, keyword('a'), keyword('b'))));
     expect(bytes(call(sassGlobals.mapMerge, map, nested))).toBe(bytes(call(mapModule.merge, map, nested)));
   });
 });

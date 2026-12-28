@@ -219,3 +219,8 @@ export const plugin = (
   target: Quoted | Url | Interpolation,
   options: Interpolation | null = null
 ): Plugin => (new PluginNode(target, options, NO_SPAN, NO_SPAN));
+
+/** [charset] `@charset` is a document-prelude construct, not an inline at-rule. */
+export function isCharset(node: AtRuleStatement): boolean {
+  return node.name.toLowerCase() === '@charset';
+}

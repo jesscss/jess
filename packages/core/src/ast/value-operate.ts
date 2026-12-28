@@ -14,13 +14,14 @@
 import { ratioOf } from '@jesscss/patch-css';
 import { addExact, modExact, mulExact, subExact } from './decimal.js';
 import { DimensionValueNode } from './node-ctors.js';
-import { DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
-import { groupItems } from './value-list.js';
+import { DEFAULT_MODES, DivisionByZeroError, EmptyOperandError, InvalidOperandError, NoCssForm, UnitArithmeticError, UnoperableOperandError, emitValue, incompatibleUnits, isLiteral, isValueGroupArray, unitName, writtenText, type Any, type Arithmetic, type Color, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Keyword, type Quoted, type ValueGroup, type Value, type ValueEvaluator } from './value-eval.js';
+import { isMathFunctionName } from './math-functions.js';
+import { copyValueLayout } from './provenance.js';
 import { compressDimensionBytes } from './compress.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
-import { HEX } from './color.js';
-import { colorRawRgb, makeAny, makeArithmetic, makeCalc, makeColorRgb, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
-import { coerceNamedColorKeyword } from './literal-tag.js';
+import { colorWith } from './color-operate.js';
+import { copyNode, makeAny, makeArithmetic, makeCalc, makeCompoundDimension, makeComputedCall, makeDimension, makeGroupedKeyword, makeKeyword, makeList, makeQuoted, withFields } from './value-factory.js';
+import { coerceNamedColorKeyword, coerceNumberWord } from './literal-tag.js';
 import { convertValue, convertible, foldUnit, unitMultisetKey } from './value-units.js';
 
 /* --------------------------------------------------------- arithmetic */
@@ -50,37 +51,12 @@ function calculate(a: number, op: string, b: number): number {
 
 /* ---------------------------------------------------------- color math */
 
-/** Color arithmetic: color ⊕ dimension (per-channel scalar) or color ⊕ color (per-channel + alpha compositing). */
-function colorOperate(a: Color, b: Value, op: string): Color {
-  const aRGB = colorRawRgb(a);
-  let newAlpha = a.alpha;
-  let out: [number, number, number];
-  if (b.type === 'Dimension') {
-    /*
-     * less.js `Dimension.toColor` treats the magnitude as a per-channel scalar and
-     * IGNORES the unit (`#ff0000 + 10px` → `#ff0a0a`), so no unit clash here.
-     */
-    out = [calculate(aRGB[0], op, b.number), calculate(aRGB[1], op, b.number), calculate(aRGB[2], op, b.number)];
-  } else if (b.type === 'Color') {
-    const bRGB = colorRawRgb(b);
-    out = [calculate(aRGB[0], op, bRGB[0]), calculate(aRGB[1], op, bRGB[1]), calculate(aRGB[2], op, bRGB[2])];
-    newAlpha = a.alpha * (1 - b.alpha) + b.alpha;
-  } else {
-    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${b.type}.`);
-  }
-
-  /*
-   * An OPERATED color is a fresh canonical result: less.js `Color.operate` yields a
-   * bare rgb color with no source spelling, so it emits as HEX regardless of the
-   * operands' authored `rgb()`/`hsl()` format (the verbatim rule preserves only
-   * UN-operated literals). Drop `format`/`modernSyntax` → canonical `#rrggbb`.
-   */
-  return makeColorRgb(out, newAlpha, HEX);
-}
+/** Colour arithmetic ({@link colorWith}) of `op`. */
+const colorOperate = (a: Color | Dimension, b: Color | Dimension, op: string): Color => colorWith((left, right) => calculate(left, op, right), a, b);
 
 /** A number as compressed output spells it, in kept math (docs/design/CSS-NATIVE-BUILTINS.md §3.5). */
 export const spelledCompressed = (v: Value): Value =>
-  v.type === 'Dimension' && v.preserved === undefined ? withFields(v, { bytes: compressDimensionBytes(v.bytes) }) : v;
+  v.type === 'Dimension' && v.preserved === undefined ? withFields(v, { raw: compressDimensionBytes(v.raw) }) : v;
 
 /* ------------------------------------------------------ unit multiset */
 
@@ -307,11 +283,11 @@ export function findFinalValue(value: ValueGroup, test: (value: Value) => boolea
 function dimensionOperate(a: Dimension, b: Dimension, op: string, modes: EvalModes, sassUnits: boolean): Dimension | null {
   const isStrict = modes.unitMode === 'strict';
   if (b.number === 0 && op === '/') {
-    throw new DivisionByZeroError(`${a.bytes} / ${b.bytes}`);
+    throw new DivisionByZeroError(`${a.raw} / ${b.raw}`);
   }
 
   /* A colour channel's math is read, never written out ({@link ColorChannels}). */
-  if (a.unit === '' && b.unit === '' && (a.bytes === '' || b.bytes === '')) {
+  if (a.unit === '' && b.unit === '' && (a.raw === '' || b.raw === '')) {
     return new DimensionValueNode(calculate(a.number, op, b.number), '', '') as Dimension;
   }
 
@@ -390,19 +366,8 @@ const sameMultiset = (u: UnitSet, bu: UnitSet): boolean =>
   unitMultisetKey(u.num, u.den) === unitMultisetKey(bu.num, bu.den);
 
 function preservedSpelling(a: Dimension, op: string, b: Dimension): string {
-  const right = b.preserved !== undefined && op === '/' ? `(${b.preserved})` : b.preserved ?? b.bytes;
-  return `${a.preserved ?? a.bytes} ${op} ${right}`;
-}
-
-/** Dimension ⊕ Color: coerce the dimension to a color (unit ignored, per less.js
- * `Dimension.toColor`), then color-operate. `10px + #ff0000` → `#ff0a0a`. */
-function dimensionAsColor(a: Dimension, b: Color, op: string): Color {
-  /*
-   * `thisColor.format` is inert (colorOperate reads only its channels and always
-   * returns a canonical HEX result), so build it as a plain HEX color.
-   */
-  const thisColor = makeColorRgb([a.number, a.number, a.number], 1, HEX);
-  return colorOperate(thisColor, b, op);
+  const right = b.preserved !== undefined && op === '/' ? `(${b.preserved})` : b.preserved ?? b.raw;
+  return `${a.preserved ?? a.raw} ${op} ${right}`;
 }
 
 /* -------------------------------------------------------- calc guards */
@@ -431,7 +396,7 @@ export const calcInner = (bytes: string): string | null => {
 
 /** The inside of a `calc()` a value spells: a keyword's bytes, or a call named `calc`. */
 export const writtenCalcInner = (v: Value): string | null =>
-  v.type === 'Keyword' || (v.type === 'FunctionCall' && v.name.toLowerCase() === 'calc') ? calcInner(v.bytes) : null;
+  v.type === 'Keyword' || (v.type === 'FunctionCall' && v.name.toLowerCase() === 'calc') ? calcInner(v.raw) : null;
 
 /**
  * The values `operate` produced for an operation `preserve` kept unevaluated:
@@ -441,8 +406,8 @@ export const writtenCalcInner = (v: Value): string | null =>
  * no unit facts, so the consuming boundary asks this map instead; it is what
  * keeps the additive rung of the §4.7 ladder from being silent
  * ({@link isUnexpressible}), and the chain's start lets the boundary report one
- * kept operation once however many values it reaches. Identity-keyed like
- * `unitOwners` in serialize.ts; the value object travels unchanged to the
+ * kept operation once however many values it reaches. Identity-keyed: the
+ * value object travels unchanged to the
  * boundary.
  */
 export const preservedUnitClashes = new WeakMap<Value, Value>();
@@ -473,22 +438,22 @@ const keptAsWritten = new WeakMap<Value, string>();
  */
 export function groupText(v: Any | Keyword | FunctionCall): Value {
   if (v.type === 'Any') {
-    const grouped = makeAny(v.bytes, v.escapedQuote, v.groups + 1);
+    const grouped = makeAny(v.raw, v.escapedQuote, v.groups + 1);
     return keptAsWritten.has(v) ? keepAsWritten(grouped) : grouped;
   }
-  return makeGroupedKeyword(v.bytes, v.type === 'FunctionCall' ? 1 : v.groups + 1);
+  return makeGroupedKeyword(v.raw, v.type === 'FunctionCall' ? 1 : v.groups + 1);
 }
 
 /** `value` spelled `bytes`, the parens written around it. A call in parens is the same call, read as itself (J16). */
-export const inParens = (value: Value, bytes: string): Value => withFields(value, { bytes });
+export const inParens = (value: Value, bytes: string): Value => withFields(value, { raw: bytes });
 
 /** A call spelled as it is inside the parens {@link inParens} wrote around it, which is what a callable reads (J16). */
 export function insideParens(call: FunctionCall): FunctionCall {
   let depth = 0;
-  while (call.bytes.charCodeAt(depth) === 40 /* ( */) {
+  while (call.raw.charCodeAt(depth) === 40 /* ( */) {
     depth++;
   }
-  return depth === 0 ? call : keepAsWritten(withFields(call, { bytes: call.bytes.slice(depth, -depth) }));
+  return depth === 0 ? call : keepAsWritten(withFields(call, { raw: call.raw.slice(depth, -depth) }));
 }
 
 /**
@@ -564,7 +529,7 @@ const arithmeticOf = (call: FunctionCall): Arithmetic | undefined =>
  * `calc()`'s own parens: `(1px + 1em - 2px)` is `calc(1px + 1em - 2px)`,
  * `((1px + 1em) / 2)` is `calc((1px + 1em) / 2)`. Only a call pays the read.
  */
-export const keptMathOf = (v: Value): string | undefined => keptMath(v)?.bytes;
+export const keptMathOf = (v: Value): string | undefined => keptMath(v)?.raw;
 
 /** {@link keptArithmetic}, or the one call a built-in's form holds in its `calc()` (`convert(var(--a), px)` is `calc(var(--a))`). */
 function keptMath(v: Value): Arithmetic | FunctionCall | undefined {
@@ -590,13 +555,29 @@ export function writtenCalc(v: Value): Value {
   if (math === undefined) {
     return keepAsWritten(v);
   }
-  return keepAsWritten(carriedClash(makeCalc(withFields(math, { kept: false }), calcBytes(math.bytes, math.op)), v, v));
+  return keepAsWritten(carriedClash(makeCalc(withFields(math, { kept: false }), calcBytes(math.raw, math.op)), v, v));
 }
 
 /** `v`, marked as written out as-is rather than computed (see {@link keptAsWritten}); a call is self-delimiting. */
 export function keepAsWritten<T extends Value>(v: T): T {
   keptAsWritten.set(v, '');
   return v;
+}
+
+/** `v` as an object of its own, with what is kept beside it. */
+export function copyValue(v: ValueGroup): ValueGroup {
+  if (isValueGroupArray(v)) {
+    return copyValueLayout(v, [...v]);
+  }
+  const copy = copyValueLayout(v, copyNode(v));
+  const written = keptAsWritten.get(v), clash = preservedUnitClashes.get(v);
+  if (written !== undefined) {
+    keptAsWritten.set(copy, written);
+  }
+  if (clash !== undefined) {
+    preservedUnitClashes.set(copy, clash);
+  }
+  return copy;
 }
 
 /** `*`, `/` and `%` bind tighter than `+` and `-`. */
@@ -618,7 +599,7 @@ export function operandAsWritten(v: Value, op: string, isRight: boolean, bytes =
   if (kept !== undefined && !inMath) {
     return bytes;
   }
-  const spelled = kept?.bytes ?? mathText(v, bytes);
+  const spelled = kept?.raw ?? mathText(v, bytes);
   const inner = v.type === 'Arithmetic' ? v.op : kept === undefined ? keptAsWritten.get(v) : kept.type === 'Arithmetic' ? kept.op : '';
   if (!inner) {
     return spelled;
@@ -647,13 +628,13 @@ function composedKeyword(bytes: string, left: Value, right: Value, asWritten: st
  */
 export function groupAsWritten(v: Value): Value {
   if (v.type === 'Arithmetic') {
-    return carriedClash(makeArithmetic('', v, v, v.kept, `(${v.bytes})`), v, v);
+    return carriedClash(makeArithmetic('', v, v, v.kept, `(${v.raw})`), v, v);
   }
   if (v.type === 'FunctionCall') {
     const math = arithmeticOf(v);
-    return math?.kept === true ? calcOf(`(${math.bytes})`, '', v, v, true) : keptAsWritten.has(v) ? keepAsWritten(inParens(v, `(${v.bytes})`)) : v;
+    return math?.kept === true ? calcOf(`(${math.raw})`, '', v, v, true) : keptAsWritten.has(v) ? keepAsWritten(inParens(v, `(${v.raw})`)) : v;
   }
-  return v.type === 'Keyword' && keptAsWritten.has(v) ? composedKeyword(`(${v.bytes})`, v, v, '') : v;
+  return v.type === 'Keyword' && keptAsWritten.has(v) ? composedKeyword(`(${v.raw})`, v, v, '') : v;
 }
 
 /**
@@ -680,7 +661,7 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
       if (coerceNamedColorKeyword(v) !== v) {
         return scss ? 'color' : null;
       }
-      if (calcInner(v.bytes) !== null) {
+      if (calcInner(v.raw) !== null) {
         return null;
       }
       return !keptAsWritten.has(v) ? 'keyword' : keptAsWritten.get(v) === '' ? 'function call' : null;
@@ -691,7 +672,7 @@ function invalidOperand(v: ValueGroup, sass: boolean, scss: boolean): string | n
     case 'Quoted':
       return 'string';
     case 'Any':
-      return v.bytes !== '' && (sass || v.escapedQuote !== '') ? 'string' : keptAsWritten.has(v) ? 'keyword' : null;
+      return v.raw !== '' && (sass || v.escapedQuote !== '') ? 'string' : keptAsWritten.has(v) ? 'keyword' : null;
     case 'Url':
       return sass ? 'string' : 'function call';
     case 'Bool':
@@ -720,13 +701,16 @@ export function quotedText(text: string, quote: string): Quoted {
 
 /** A lone interpolation of kept math in a string is that string's text: only an escaped string is the value it spells. */
 export const keptInString = (content: ValueGroup, node: { readonly escaped: boolean; readonly quote: string }): ValueGroup =>
-  !node.escaped && !isValueGroupArray(content) && content.type === 'FunctionCall' ? quotedText(content.bytes, node.quote) : content;
+  !node.escaped && !isValueGroupArray(content) && content.type === 'FunctionCall' ? quotedText(content.raw, node.quote) : content;
 
 /** The bytes of {@link quotedText}, for the bytes lane. */
 export function quotedBytes(text: string, quote: string): string {
   const chosen = stringQuoteFor(text, quote);
   return `${chosen}${escapeStringQuote(text, chosen)}${chosen}`;
 }
+
+/** A string's content, out of its quotes; other text as it is. */
+export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
 /**
  * The value of an `.scss` string built with `+` whose leading operand is only
@@ -827,25 +811,19 @@ export function isColourOnDeferred(left: ValueGroup, right: ValueGroup): boolean
 }
 
 /**
- * An exposed variable read as an operand: its `var()`, of the type its compile-time
- * value is, so that math on a known wrong type fails as it does on the value (V36).
+ * A `var()` that stands for the value `held`, of that value's type, so that math
+ * on a known wrong type fails as it does on the value (V36).
  */
-export function exposedOperand(value: ValueGroup): ValueGroup {
-  if (isValueGroupArray(value) || value.type !== 'FunctionCall') {
-    return value;
+export function standingFor(call: Value, held: ValueGroup): Value {
+  if (call.type !== 'FunctionCall') {
+    return call;
   }
-  const held = groupItems(value.args)[1];
-  if (held === undefined) {
-    return value;
-  }
-  const result = isValueGroupArray(held) || held.type === 'List' || invalidOperand(held, false, false) !== null ? 'other' : null;
-  if (!isValueGroupArray(held) && (isColourOperand(held) || (held.type === 'FunctionCall' && held.result === 'color'))) {
-    return keepAsWritten(withFields(value, { result: 'color' }));
-  }
-  if (result !== null) {
-    return keepAsWritten(withFields(value, { result }));
-  }
-  return !isValueGroupArray(held) && held.type === 'Dimension' ? keepAsWritten(withFields(value, { result: 'numeric' })) : value;
+  const result = isColourOperand(held) || (!isValueGroupArray(held) && held.type === 'FunctionCall' && held.result === 'color')
+    ? 'color'
+    : isValueGroupArray(held) || held.type === 'List' || invalidOperand(held, false, false) !== null
+      ? 'other'
+      : held.type === 'Dimension' ? 'numeric' : null;
+  return result === null ? call : keepAsWritten(withFields(call, { result }));
 }
 
 /** Math on what only the browser knows is defined over one value, and a list is not one (V36). */
@@ -854,6 +832,25 @@ function rejectList(op: string, left: Value, right: Value): void {
     throw new InvalidOperandError(`\`${op}\` is not defined on a list (\`${emitValue(left.type === 'List' ? left : right)}\`).`);
   }
 }
+
+export const MINUS_ONE = new DimensionValueNode(-1, '', '-1');
+
+/** What only the browser knows, written with a glued minus (`-var(--x)`, one function token to CSS), as the math it means: `calc(-1 * var(--x))`. */
+export function negated(v: Value): Value {
+  if (v.type !== 'FunctionCall' || v.name.charCodeAt(0) !== 45) {
+    return v;
+  }
+  const name = v.name.slice(1);
+  return isNegatable(name) ? negatedMath(withFields(v, { name, raw: v.raw.slice(1) })) : v;
+}
+
+/** Whether a glued minus on a call of `name` (`-var(--x)`, `-abs(…)`) is a number only the browser knows, negated. */
+export function isNegatable(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === 'var' || lower === 'env' || lower === 'attr' || isMathFunctionName(lower);
+}
+
+export const negatedMath = (v: Value): Value => mathOnDeferred('*', MINUS_ONE, v);
 
 /**
  * Math on an operand only the browser knows is CSS's math, in a `calc()`: the
@@ -886,13 +883,13 @@ export function overPercent(left: Value, right: Value): Value | undefined {
   return right.type === 'Dimension' && right.unit === '%' && right.number !== 0 ? cancelPercent(left, right.number) : undefined;
 }
 
-/** Whether `v` holds an export's ratio read ({@link isRatioProduct}). */
-function readsRatio(v: EvalValue): boolean {
+/** Whether `v` holds an exposed variable's `var()` of a number ({@link isRatioProduct}). */
+export function readsRatio(v: EvalValue): boolean {
   if (typeof v === 'string') {
     return false;
   }
-  if (isValueGroupArray(v)) {
-    return v.some(readsRatio);
+  if (isValueGroupArray(v) || v.type === 'List') {
+    return (isValueGroupArray(v) ? v : v.value).some(readsRatio);
   }
   return v.type === 'FunctionCall' ? (v.name === 'var' && v.result === 'numeric') || readsRatio(v.args) : v.type === 'Arithmetic' && (readsRatio(v.left) || readsRatio(v.right));
 }
@@ -971,10 +968,10 @@ function mathSpelling(v: Value, op: string, isRight: boolean): string {
       if (body === undefined || isValueGroupArray(body) || (body.type !== 'Arithmetic' && body.type !== 'FunctionCall' && body.type !== 'Dimension')) {
         return `(${inner})`;
       }
-      return body.type === 'Arithmetic' && isAdditive(body.op) ? `(${body.bytes})` : body.type === 'Arithmetic' ? operandAsWritten(body, op, isRight, body.bytes, true) : body.bytes;
+      return body.type === 'Arithmetic' && isAdditive(body.op) ? `(${body.raw})` : body.type === 'Arithmetic' ? operandAsWritten(body, op, isRight, body.raw, true) : body.raw;
     }
   }
-  return operandAsWritten(v, op, isRight, v.bytes, true);
+  return operandAsWritten(v, op, isRight, v.raw, true);
 }
 
 /**
@@ -1013,7 +1010,7 @@ const writtenOperand = (v: Value, op: string, isRight: boolean, inMath: boolean)
  * as written), and any other operation — inside a `$( … )` or a variable that a
  * `calc()` reads — answers `unitMode` exactly as it does anywhere else.
  */
-export function operate(op: string, left: Value, right: Value, modes: EvalModes, sassUnits = false): Value {
+export function operate(op: string, left: Value, right: Value, modes: EvalModes = DEFAULT_MODES, sassUnits = false): Value {
   if (left.type === 'Dimension' && right.type === 'Dimension') {
     return dimensionOperate(left, right, op, modes, sassUnits) ?? keptClash(op, left, right, modes.compress);
   }
@@ -1037,7 +1034,7 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes,
   if (right.type === 'Null') {
     return left;
   }
-  if ((left.type === 'Any' && left.bytes === '') || (right.type === 'Any' && right.bytes === '')) {
+  if ((left.type === 'Any' && left.raw === '') || (right.type === 'Any' && right.raw === '')) {
     throw new EmptyOperandError(`An operand of "${op}" is empty — a function returned nothing — so there is nothing to operate on.`);
   }
 
@@ -1051,8 +1048,11 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes,
    * Coercion runs before the calc/keyword guards so the color operand reaches
    * `colorOperate` instead of being preserved as bytes. See DESIGN-DECISIONS V13.
    */
-  left = coerceNamedColorKeyword(left);
-  right = coerceNamedColorKeyword(right);
+  left = coerceNumberWord(coerceNamedColorKeyword(left));
+  right = coerceNumberWord(coerceNamedColorKeyword(right));
+  if (left.type === 'Dimension' && right.type === 'Dimension') {
+    return operate(op, left, right, modes, sassUnits);
+  }
 
   const kept = keptMathOf(left) !== undefined || keptMathOf(right) !== undefined;
   if (kept || writtenCalcInner(left) !== null || writtenCalcInner(right) !== null) {
@@ -1088,13 +1088,10 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes,
    * unit at the consuming boundary. One computation, three spellings.
    */
   try {
-    if (left.type === 'Dimension' && right.type === 'Color') {
-      return dimensionAsColor(left, right, op);
-    }
-    if (left.type === 'Color') {
+    if ((left.type === 'Color' && (right.type === 'Color' || right.type === 'Dimension')) || (left.type === 'Dimension' && right.type === 'Color')) {
       return colorOperate(left, right, op);
     }
-    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${left.type === 'Dimension' ? right.type : left.type}.`);
+    throw new UnoperableOperandError(`\`${op}\` is not defined on a ${left.type === 'Dimension' || left.type === 'Color' ? right.type : left.type}.`);
   } catch (err) {
     if (err instanceof TypeError && modes.unitMode === 'preserve') {
       return calcOf(`${mathSpelling(left, op, false)} ${op} ${mathSpelling(right, op, true)}`, op, left, right, true);

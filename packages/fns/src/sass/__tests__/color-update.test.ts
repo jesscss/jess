@@ -10,34 +10,34 @@
  * 44.9712418301%, 89.6470588235%)`, which is `#2573e5`.
  */
 import { describe, expect, it } from 'vitest';
-import { HEX, HSL, coerceNamedColorKeyword, isValueGroupArray, makeColorHsl, makeColorRgb, makeDimension, makeKeyword, makeNull, makeQuoted } from '@jesscss/core';
+import { HEX, HSL, coerceNamedColorKeyword, isValueGroupArray, hslColor, color, dimension, keyword, NULL, quoted } from '@jesscss/core';
 import type { Color, Fn, ValueGroup } from '@jesscss/core';
 import { call, sync } from '../../__tests__/harness.js';
 import { adjust, adjustColor } from '../color/adjust.js';
 import { scale, scaleColor } from '../color/scale.js';
 import { change, changeColor } from '../color/change.js';
 
-const primary = makeColorRgb([13, 110, 253], 1, HEX);
-const pct = (n: number): ValueGroup => makeDimension(n, '%');
-const num = (n: number, unit = ''): ValueGroup => makeDimension(n, unit);
+const primary = color([13, 110, 253], 1, HEX);
+const pct = (n: number): ValueGroup => dimension(n, '%');
+const num = (n: number, unit = ''): ValueGroup => dimension(n, unit);
 
 function named(name: string): Color {
-  const color = coerceNamedColorKeyword(makeKeyword(name));
-  if (color.type !== 'Color') {
+  const colorNode = coerceNamedColorKeyword(keyword(name));
+  if (colorNode.type !== 'Color') {
     throw new TypeError(`${name} is not a named colour.`);
   }
-  return color;
+  return colorNode;
 }
 
 const CHANNELS = ['red', 'green', 'blue', 'hue', 'saturation', 'lightness', 'whiteness', 'blackness', 'alpha', 'space'];
 
 /** The evaluator's call: the keywords placed by parameter, what is not passed absent. */
-function bytes(fn: Fn, color: Color, keywords: Readonly<Record<string, ValueGroup | undefined>>): string {
-  const result = sync(call(fn, color, makeNull(), ...CHANNELS.map(name => keywords[name] ?? makeNull())));
+function bytes(fn: Fn, colorNode: Color, keywords: Readonly<Record<string, ValueGroup | undefined>>): string {
+  const result = sync(call(fn, colorNode, NULL, ...CHANNELS.map(name => keywords[name] ?? NULL)));
   if (isValueGroupArray(result)) {
     throw new TypeError('Expected a single value result.');
   }
-  return result.bytes;
+  return result.raw;
 }
 
 describe('color.adjust adds to each channel', () => {
@@ -61,13 +61,13 @@ describe('color.adjust adds to each channel', () => {
 
   it('clamps rgb at 0-255 and saturation at 0, and keeps an hsl colour hsl', () => {
     // dart-sass: color.adjust(#abcdef, $red: 500) → #ffcdef
-    expect(bytes(adjust, makeColorRgb([171, 205, 239], 1, HEX), { red: num(500) })).toBe('#ffcdef');
+    expect(bytes(adjust, color([171, 205, 239], 1, HEX), { red: num(500) })).toBe('#ffcdef');
 
     // dart-sass: color.adjust(hsl(210, 50%, 50%), $saturation: -80%) → hsl(210, 0%, 50%)
-    expect(bytes(adjust, makeColorHsl([210, 0.5, 0.5], 1, HSL), { saturation: pct(-80) })).toBe('hsl(210, 0%, 50%)');
+    expect(bytes(adjust, hslColor([210, 0.5, 0.5], 1, HSL), { saturation: pct(-80) })).toBe('hsl(210, 0%, 50%)');
 
     // dart-sass: color.adjust(hsl(210, 50%, 50%), $lightness: 10%) → hsl(210, 50%, 60%)
-    expect(bytes(adjust, makeColorHsl([210, 0.5, 0.5], 1, HSL), { lightness: pct(10) })).toBe('hsl(210, 50%, 60%)');
+    expect(bytes(adjust, hslColor([210, 0.5, 0.5], 1, HSL), { lightness: pct(10) })).toBe('hsl(210, 50%, 60%)');
   });
 
   it('reads the hue through its angle unit and the hsl channels whatever their unit', () => {
@@ -127,10 +127,10 @@ describe('color.change replaces each channel', () => {
 describe('$space', () => {
   it('works in rgb, hsl and hwb', () => {
     // dart-sass: color.adjust(#0d6efd, $hue: 30deg, $space: hwb) → #240dfd
-    expect(bytes(adjust, primary, { hue: num(30, 'deg'), space: makeKeyword('hwb') })).toBe('#240dfd');
+    expect(bytes(adjust, primary, { hue: num(30, 'deg'), space: keyword('hwb') })).toBe('#240dfd');
 
     // dart-sass: color.scale(#0d6efd, $lightness: 20%, $space: hsl) → rgb(24.07…%, 54.50…%, 99.37…%)
-    expect(bytes(scale, primary, { lightness: pct(20), space: makeKeyword('hsl') })).toBe('#3d8bfd');
+    expect(bytes(scale, primary, { lightness: pct(20), space: keyword('hsl') })).toBe('#3d8bfd');
   });
 });
 
@@ -156,10 +156,10 @@ describe('the errors Dart Sass raises', () => {
     ['a scale past 100%', scale, { whiteness: pct(100.001) }, '$whiteness: Expected 100.001% to be within -100% and 100%.'],
     ['a scale of the hue', scale, { hue: pct(10) }, '$hue: Channel isn\'t scalable.'],
     ['an rgb channel in a foreign unit', adjust, { green: num(10, 'px') }, '$green: Expected 10px to have unit "%" or no units.'],
-    ['a channel that is not a number', adjust, { red: makeKeyword('c') }, '$red: c is not a number.'],
-    ['a changed channel that is not a number', change, { red: makeKeyword('c') }, '$red: c is not a number or unquoted "none".'],
-    ['a quoted $space', adjust, { space: makeQuoted('lab', '"', false) }, '$space: Expected "lab" to be an unquoted string.'],
-    ['an unknown $space', adjust, { space: makeKeyword('c') }, '$space: Unknown color space "c".']
+    ['a channel that is not a number', adjust, { red: keyword('c') }, '$red: c is not a number.'],
+    ['a changed channel that is not a number', change, { red: keyword('c') }, '$red: c is not a number or unquoted "none".'],
+    ['a quoted $space', adjust, { space: quoted('lab') }, '$space: Expected "lab" to be an unquoted string.'],
+    ['an unknown $space', adjust, { space: keyword('c') }, '$space: Unknown color space "c".']
   ] as const)('%s', (_, fn, keywords, message) => {
     expect(() => bytes(fn, primary, keywords)).toThrow(message);
   });
@@ -170,14 +170,14 @@ describe('the errors Dart Sass raises', () => {
 
   it('refuses to adjust a hue $space makes powerless', () => {
     // dart-sass: color.adjust(grey, $hue: 10deg, $space: hsl) → $hue: … doesn't currently support modifying missing channels
-    expect(() => bytes(adjust, named('grey'), { hue: num(10, 'deg'), space: makeKeyword('hsl') }))
+    expect(() => bytes(adjust, named('grey'), { hue: num(10, 'deg'), space: keyword('hsl') }))
       .toThrow('$hue: Because the CSS working group is still deciding on the best behavior');
   });
 
   it('reports the colour spaces and missing channels jess has no model for', () => {
-    expect(() => bytes(adjust, primary, { lightness: pct(10), space: makeKeyword('lab') }))
+    expect(() => bytes(adjust, primary, { lightness: pct(10), space: keyword('lab') }))
       .toThrow('$space: The lab color space is not supported yet.');
-    expect(() => bytes(change, primary, { red: makeKeyword('none') }))
+    expect(() => bytes(change, primary, { red: keyword('none') }))
       .toThrow('$red: a missing ("none") channel is not supported.');
   });
 });

@@ -22,13 +22,13 @@ const declarationValue = (source: string): unknown => {
 describe('.jess curly list', () => {
   it('parses `{ … }` as the curly list, written without its braces', () => {
     expect(valueOf('$l: {1, 2, 3};')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'List', sep: ',' } });
-    expect(valueOf('$l: {1 2};')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: [{ src: '1' }, { src: '2' }] });
+    expect(valueOf('$l: {1 2};')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: [{ raw: '1' }, { raw: '2' }] });
     expect(declarationValue('.x { a: {1, 2}; }')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true });
   });
 
   it('parses `{}` as the empty list and `{1,}` as a one-item comma list', () => {
     expect(valueOf('$l: {};')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: [] });
-    expect(valueOf('$l: {1,};')).toMatchObject({ type: 'Block', delimiter: 'curly', value: { type: 'List', sep: ',', value: [{ src: '1' }] } });
+    expect(valueOf('$l: {1,};')).toMatchObject({ type: 'Block', delimiter: 'curly', value: { type: 'List', sep: ',', value: [{ raw: '1' }] } });
   });
 
   it('nests curly lists', () => {
@@ -43,7 +43,7 @@ describe('.jess curly list', () => {
       type: 'Reference', steps: [{ type: 'Call', args: [{ value: { type: 'Block', delimiter: 'curly', escaped: true } }] }]
     });
     const call = parse('.x { $ > .m({1, 2}, 3); }').rules[0];
-    expect(call).toMatchObject({ rules: [{ type: 'MixinCall', args: [{ value: { type: 'Block', delimiter: 'curly', escaped: true } }, { value: { src: '3' } }] }] });
+    expect(call).toMatchObject({ rules: [{ type: 'MixinCall', args: [{ value: { type: 'Block', delimiter: 'curly', escaped: true } }, { value: { raw: '3' } }] }] });
   });
 
   it('keeps CSS\'s own braces on a CSS call\'s `{ … }` argument (css-values-5 §3.1.1)', () => {
@@ -53,7 +53,7 @@ describe('.jess curly list', () => {
   });
 
   it('reads `#{ … }` as a map', () => {
-    expect(valueOf('$m: #{ a: 1; b: 2; };')).toMatchObject({ type: 'Collection', entries: [{ key: { src: 'a' } }, { key: { src: 'b' } }] });
+    expect(valueOf('$m: #{ a: 1; b: 2; };')).toMatchObject({ type: 'Collection', entries: [{ key: { raw: 'a' } }, { key: { raw: 'b' } }] });
     expect(valueOf('$m: #{};')).toMatchObject({ type: 'Collection', entries: [] });
   });
 
@@ -61,7 +61,7 @@ describe('.jess curly list', () => {
     const source = '$m: { a: 1; };\n.y { b: c; }';
     const { document, recovered } = parseRecovering(source);
     expect(recovered.map(error => `${error.code} ${source.slice(error.offset, error.endOffset)}`)).toEqual(['parse/bare-brace-map { a: 1; }']);
-    expect(document.rules).toMatchObject([{ value: { type: 'Collection', entries: [{ key: { src: 'a' } }] } }, { type: 'Ruleset' }]);
+    expect(document.rules).toMatchObject([{ value: { type: 'Collection', entries: [{ key: { raw: 'a' } }] } }, { type: 'Ruleset' }]);
   });
 
   it('reads a `#{ … }` inside a CSS call\'s argument as it reads one anywhere else', () => {

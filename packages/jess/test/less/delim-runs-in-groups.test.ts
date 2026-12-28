@@ -31,9 +31,9 @@ async function clean(source: string): Promise<string> {
   return result.css;
 }
 
-const keyword = (src: string) => ({ type: 'Keyword', src });
-const delim = (src: string) => ({ type: 'Any', src });
-const dimension = (src: string) => ({ type: 'Dimension', src });
+const keyword = (src: string) => ({ type: 'Keyword', raw: src });
+const delim = (src: string) => ({ type: 'Any', raw: src });
+const dimension = (src: string) => ({ type: 'Dimension', raw: src });
 const run = (...parts: object[]) => ({ type: 'Sequence', parts });
 
 describe('a paren group holding a delim run parses into its components', () => {

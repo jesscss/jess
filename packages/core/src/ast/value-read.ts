@@ -18,7 +18,7 @@ import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
-import serializerNodes, { type CallValue, type Lookup, type MixinCall } from './nodes.js';
+import serializerNodes, { isValueBlock, type CallValue, type Lookup, type MixinCall } from './nodes.js';
 import type { Any } from './value-eval.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf } from './provenance.js';
 import { makeAny } from './value-factory.js';
@@ -84,6 +84,11 @@ export function whileReached<T>(e: ReadLane, run: () => T, reader?: object): T {
     e.reached = false;
     e.readAt = outer;
   }
+}
+
+/** Whether a value binds as itself, with nothing to evaluate yet: a ruleset, a map, or a mixin, called or not. */
+export function bindsByReference(value: CallValue): boolean {
+  return 'type' in value && (isValueBlock(value) || value.type === 'MixinCall' || isMixinReference(value));
 }
 
 /** A reference whose base names a mixin, with no call and no lookup. */

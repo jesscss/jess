@@ -231,7 +231,7 @@ directly onto frames. In `ast/parse-host/__tests__/`:
 it('resolves a function only within the frame that registers it', () => {
   // A native Fn that returns keyword "scoped".
   const scopedFn: Fn = { name: 'scoped', params: [], variadic: true,
-    body: () => makeKeyword('scoped') };
+    body: () => keyword('scoped') };
   // Inject via a test hook that seeds a named block's Frame.fns
   // (e.g. an options.seedFrameFns: Record<selectorKey, Fn[]> on renderAstDoc,
   //  test-only, OR a direct serialize() call with a hand-built Stylesheet+Frame).
@@ -274,16 +274,16 @@ Enumerated from the actual plugin sources under `test-data/plugin/`:
 | `registerPlugin({ install, setOptions, use })` | `-local`, `-set-options`, `-preeval` | drive lifecycle; `install(less, mgr, functions)` |
 | `manager.addVisitor(v)` | `-preeval` | Lane 3 pre-eval registry |
 | `manager.addPostProcessor(p)` | `clean-css` | Lane 4 reducer |
-| `new tree.Anonymous(str)` | `-global`, `-local`, `-transitive` | → `makeKeyword(str)` |
-| `less.dimension(n[,unit])` | `-simple`, `-tree-nodes` | → `makeDimension(n, unit)` |
-| `less.value([…])` | `-collection`, `-tree-nodes` | → `makeList(items, ',')` |
-| `less.color([r,g,b])` | `-tree-nodes` | → `makeColorRgb(...)` |
-| `less.quoted(q, str)` | `-tree-nodes` | → `makeQuoted(str, q, false)` |
-| `less.keyword(str)` | `-tree-nodes` | → `makeKeyword(str)` |
+| `new tree.Anonymous(str)` | `-global`, `-local`, `-transitive` | → `keyword(str)` |
+| `less.dimension(n[,unit])` | `-simple`, `-tree-nodes` | → `dimension(n, unit)` |
+| `less.value([…])` | `-collection`, `-tree-nodes` | → `list(items, ',')` |
+| `less.color([r,g,b])` | `-tree-nodes` | → `color(...)` |
+| `less.quoted(q, str)` | `-tree-nodes` | → `quoted(str, q)` |
+| `less.keyword(str)` | `-tree-nodes` | → `keyword(str)` |
 | `less.atrule(name, value)` | `-tree-nodes` | → statement-context `AtRuleStatement` node |
 | `less.combinator(' ')` | `-tree-nodes` | → statement no-op / keyword |
-| raw `number` return | `-simple` (`pi-anon`) | → `makeDimension(n)` (matches `3.141592653589793`) |
-| raw `string` return | `-scope1/2` (`'foo'`) | → `makeKeyword(str)` |
+| raw `number` return | `-simple` (`pi-anon`) | → `dimension(n)` (matches `3.141592653589793`) |
+| raw `string` return | `-scope1/2` (`'foo'`) | → `keyword(str)` |
 | `true`/`false` return | `-collection` (`store`), `-tree-nodes` (`test-collapse`) | statement context → drop (no output) |
 
 ### The smallest adapter

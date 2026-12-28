@@ -1,20 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { makeKeyword, makeQuoted, type Keyword, type Quoted } from '@jesscss/core';
+import { keyword, quoted, type Keyword, type Quoted } from '@jesscss/core';
 import unquote from '../unquote.js';
 import quote from '../quote.js';
 import toUpperCase from '../to-upper-case.js';
 import toLowerCase from '../to-lower-case.js';
 import { call, named } from '../../__tests__/harness.js';
 
-const quoted = (value: string, quoteChar = '"'): Quoted => makeQuoted(value, quoteChar, false);
-const unquoted = (text: string): Keyword => makeKeyword(text);
+const unquoted = (text: string): Keyword => keyword(text);
 
 describe('Sass string functions', () => {
   describe('unquote()', () => {
     it('removes quotes from quoted string', () => {
       const str = quoted('hello');
       const result = call(unquote, str);
-      expect(result).toMatchObject({ type: 'Keyword', text: 'hello' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'hello' });
     });
 
     it('returns unquoted string as-is', () => {
@@ -26,7 +25,7 @@ describe('Sass string functions', () => {
     it('works with object parameters', () => {
       const str = quoted('test');
       const result = named(unquote, { string: str });
-      expect(result).toMatchObject({ type: 'Keyword', text: 'test' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'test' });
     });
   });
 
@@ -60,13 +59,13 @@ describe('Sass string functions', () => {
     it('handles mixed case', () => {
       const str = unquoted('Hello World');
       const result = call(toUpperCase, str);
-      expect(result).toMatchObject({ type: 'Keyword', text: 'HELLO WORLD' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'HELLO WORLD' });
     });
 
     it('preserves quote options', () => {
       const str = unquoted('test');
       const result = call(toUpperCase, str);
-      expect(result).toMatchObject({ type: 'Keyword', text: 'TEST' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'TEST' });
     });
 
     it('works with object parameters', () => {
@@ -86,7 +85,7 @@ describe('Sass string functions', () => {
     it('handles mixed case', () => {
       const str = unquoted('Hello World');
       const result = call(toLowerCase, str);
-      expect(result).toMatchObject({ type: 'Keyword', text: 'hello world' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'hello world' });
     });
 
     it('preserves quote options', () => {
@@ -98,7 +97,7 @@ describe('Sass string functions', () => {
     it('works with object parameters', () => {
       const str = unquoted('TEST');
       const result = named(toLowerCase, { string: str });
-      expect(result).toMatchObject({ type: 'Keyword', text: 'test' });
+      expect(result).toMatchObject({ type: 'Keyword', value: 'test' });
     });
   });
 });

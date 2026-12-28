@@ -1,6 +1,6 @@
 import type { Fn } from '@jesscss/core/value';
 import { define, checkAny, optional } from '@jesscss/core/value';
-import { makeHsl } from './kernels.js';
+import { hslFrom } from './kernels.js';
 
 /**
  * Sass `hsl()` — construct an hsl colour, or re-alpha an existing one.
@@ -20,7 +20,7 @@ export const hsl: Fn = define('hsl', {
     /* @__PURE__ */ optional({ name: 'alpha', type: 'any', check: checkAny })
   ],
   variadic: true,
-  body: (args, ctx) => makeHsl(args, ctx.modern === true)
+  body: (args, ctx) => hslFrom(args, ctx.modern === true)
 });
 
 export default hsl;

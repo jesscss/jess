@@ -1,5 +1,5 @@
 import type { Fn } from '@jesscss/core/value';
-import { HEX, colorRawRgb, makeColorRgb, define, checkColor, checkAny, optional } from '@jesscss/core/value';
+import { HEX, colorRawRgb, color, define, checkColor, checkAny, optional } from '@jesscss/core/value';
 import { ieHexString, noExcess, requireColor } from './kernels.js';
 
 /**
@@ -17,8 +17,8 @@ export const ieHexStr: Fn = define('ie-hex-str', {
   params: [{ name: 'color', type: 'Color', check: checkColor }, /* @__PURE__ */ optional({ name: 'excess', type: 'any', check: checkAny })],
   body: (c, excess) => {
     noExcess(excess, 1);
-    const color = requireColor(c);
-    return makeColorRgb(colorRawRgb(color), color.alpha, HEX, { src: ieHexString(color) });
+    const given = requireColor(c);
+    return color(colorRawRgb(given), given.alpha, HEX, { raw: ieHexString(given) });
   }
 });
 

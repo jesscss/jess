@@ -1,5 +1,8 @@
 # Value-Materialization Memoization — DESIGN (design-first; no engine code this pass)
 
+Since 2026-12-25 (ledger A23) the fields this doc calls `src` and `bytes` are both
+`raw`.
+
 Owner requirement: value-leaf materialization must be "**extremely lightweight and
 not repeatedly calculated**" — a lightweight leaf becomes a full value node **at
 most once** and is never re-derived. Owner's proposal: split a leaf into a

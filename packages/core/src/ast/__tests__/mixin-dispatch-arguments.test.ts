@@ -28,7 +28,7 @@ import { makeBool } from '../value-factory.js';
  * `Any` leaves, so their bytes are their `src` (mirrors the pipeline's eval-to-bytes).
  */
 const resolve = (v: ValueSlot): string =>
-  'type' in v ? (isLiteralNode(v) ? v.src : '') : v.map(resolve).join(' ');
+  'type' in v ? (isLiteralNode(v) ? v.raw : '') : v.map(resolve).join(' ');
 
 const argumentsOf = (def: MixinDefinition, call: MixinCall): ValueSlot => {
   const bound = bindArgs(def, call, resolve);
@@ -47,7 +47,7 @@ const slotText = (value: ValueSlot): string => {
   if (value.type === 'List') {
     return value.value.map(slotText).join(value.sep === ',' ? ', ' : ' ');
   }
-  return isLiteralNode(value) ? value.src : '';
+  return isLiteralNode(value) ? value.raw : '';
 };
 
 const argumentsText = (def: MixinDefinition, call: MixinCall): string => slotText(argumentsOf(def, call));

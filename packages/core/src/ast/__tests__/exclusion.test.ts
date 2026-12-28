@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exclude, holds, noExclusions, release } from '../exclusion.js';
+import { exclude, holds, noExclusions, release, unheld } from '../exclusion.js';
 import { mixinCall } from '../nodes.js';
 
 /*
@@ -19,6 +19,18 @@ describe('exclusion holds and releases a value per frame', () => {
     expect(holds(excluded.get(value), outer)).toBe(true);
     release(excluded, value, outer);
     expect(excluded.has(value)).toBe(false);
+  });
+
+  it('lifts the holds for work placed before a read, and has them back once it returns or throws', () => {
+    const excluded = noExclusions<object>();
+    exclude(excluded, value, outer);
+    exclude(excluded, value, inner);
+    expect(unheld(excluded, () => excluded.size)).toBe(0);
+    expect(() => unheld(excluded, () => {
+      throw new Error('stop');
+    })).toThrow('stop');
+    expect(holds(excluded.get(value), outer)).toBe(true);
+    expect(holds(excluded.get(value), inner)).toBe(true);
   });
 
   it('releases one of several holds, the others staying', () => {

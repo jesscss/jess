@@ -8,7 +8,7 @@
  *
  * HARD MODULE BOUNDARY: value domain only.
  */
-import type { MaybePromise } from '@jesscss/awaitable-pipe';
+import { type MaybePromise, observed } from '@jesscss/awaitable-pipe';
 import { isValueGroup, isValueGroupArray, type Collection, type Value, type ValueGroup } from './value-eval.js';
 import { groupItems } from './value-list.js';
 import { callKeyword, makeCollection } from './value-factory.js';
@@ -160,7 +160,7 @@ export const lazy = <const P extends ParamSpec>(param: P): P & { readonly lazy: 
     return () => {
       const value: unknown = thunk();
       return value instanceof Promise
-        ? value.then((result: unknown) => valueNode(name, check(name, index, result, colorName, type, inputs)))
+        ? observed(value.then((result: unknown) => valueNode(name, check(name, index, result, colorName, type, inputs))))
         : valueNode(name, check(name, index, value, colorName, type, inputs));
     };
   });

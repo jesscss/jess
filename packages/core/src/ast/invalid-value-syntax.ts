@@ -130,7 +130,7 @@ export function invalidValueSyntaxIn(value: ValueSlot, kept?: ValueCheckLane['s'
        * A mixin argument's snapshot holds evaluated bytes, not a parsed delim:
        * it answers from what its evaluation kept (`kept`), never by its text.
        */
-      return kept?.snapshotValues?.has(value) === true ? kept.invalidArguments.get(value) : invalidValuePunctuation(value.src);
+      return kept?.snapshotValues?.has(value) === true ? kept.invalidArguments.get(value) : invalidValuePunctuation(value.raw);
     case 'FunctionCall': {
       let found: InvalidValueSyntax | undefined;
       for (let i = nameArguments(value.name); i < value.args.length; i++) {
@@ -177,8 +177,8 @@ export function invalidValueSyntaxIn(value: ValueSlot, kept?: ValueCheckLane['s'
 }
 
 function isProgid(item: ValueSlot, next: ValueSlot | undefined): boolean {
-  return !isValueSlotArray(item) && item.type === 'Keyword' && item.src.length === 6 && item.src.toLowerCase() === 'progid'
-    && next !== undefined && !isValueSlotArray(next) && next.type === 'Any' && next.src === ':';
+  return !isValueSlotArray(item) && item.type === 'Keyword' && item.raw.length === 6 && item.raw.toLowerCase() === 'progid'
+    && next !== undefined && !isValueSlotArray(next) && next.type === 'Any' && next.raw === ':';
 }
 
 /*
@@ -195,7 +195,7 @@ function branchValueOf(arg: ValueSlot): ValueSlot | undefined {
   }
   for (let i = 1; i < arg.length; i++) {
     const item = arg[i]!;
-    if (!isValueSlotArray(item) && item.type === 'Any' && item.src === ':') {
+    if (!isValueSlotArray(item) && item.type === 'Any' && item.raw === ':') {
       return arg.slice(i + 1);
     }
   }
@@ -208,10 +208,10 @@ function nameValueArgument(arg: ValueSlot): InvalidValueSyntax | undefined {
   }
   const name = arg[0]!;
   const delim = arg[1]!;
-  if (isValueSlotArray(name) || name.type !== 'Keyword' || isValueSlotArray(delim) || delim.type !== 'Any' || delim.src !== '=') {
+  if (isValueSlotArray(name) || name.type !== 'Keyword' || isValueSlotArray(delim) || delim.type !== 'Any' || delim.raw !== '=') {
     return undefined;
   }
-  return nameValueIeSyntax(name.src);
+  return nameValueIeSyntax(name.raw);
 }
 
 /** The error for a finding, at the place `args` names. */
@@ -243,10 +243,10 @@ const ARGUMENT = 'argument';
 export interface ValueCheckLane {
   /**
    * The declaration whose value is being written, `'argument'` while a mixin
-   * argument is bound, or `undefined` where a value is not written as a CSS
+   * argument is bound, a custom property's name, whose value is any text, or `undefined` where a value is not written as a CSS
    * value.
    */
-  checks: Declaration | typeof ARGUMENT | undefined;
+  checks: Declaration | typeof ARGUMENT | `--${string}` | undefined;
   readonly s: {
     readonly context: Context | undefined;
 
@@ -265,9 +265,6 @@ export interface ValueCheckLane {
 
     /** The authored declaration each part of an SCSS nested property came from. */
     readonly nestedPropertyOwners: Map<Declaration, Declaration> | undefined;
-
-    /** [A4] Exported reads, by what a read resolves to (`export-reads.ts`). */
-    readonly exports: { readonly refs: Map<object, unknown> } | undefined;
   };
 }
 
@@ -281,7 +278,7 @@ export interface ValueCheckLane {
  */
 export function reportReached(e: ValueCheckLane, found: InvalidValueSyntax | undefined): void {
   const at = e.checks;
-  if (found === undefined || at === undefined) {
+  if (found === undefined || at === undefined || (typeof at === 'string' && at !== ARGUMENT)) {
     return;
   }
   if (at === ARGUMENT) {
@@ -342,18 +339,13 @@ export function keepArgument<T extends object>(s: ValueCheckLane['s'], found: In
 }
 
 /**
- * What an argument's typed `value` holds is kept for the snapshot it binds as
- * (`bound`): its error, and the export it reads (`export-reads.ts`
- * `exportArgumentBound`).
+ * The error an argument's typed `value` holds is kept for the snapshot it binds
+ * as (`bound`).
  */
 export function keepArgumentSyntax(s: ValueCheckLane['s'], value: object, bound: object): void {
   const found = s.invalidArguments.size === 0 ? undefined : s.invalidArguments.get(value);
   if (found !== undefined) {
     s.invalidArguments.set(bound, found);
-  }
-  const exported = s.exports?.refs.get(value);
-  if (exported !== undefined) {
-    s.exports?.refs.set(bound, exported);
   }
 }
 

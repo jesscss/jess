@@ -37,8 +37,8 @@ function declarationValue(dialect: Dialect, source: string): unknown {
   return document.rules[0]!.rules[0]!.value;
 }
 
-const keyword = (src: string) => ({ type: 'Keyword', src });
-const delim = (src: string) => ({ type: 'Any', src });
+const keyword = (src: string) => ({ type: 'Keyword', raw: src });
+const delim = (src: string) => ({ type: 'Any', raw: src });
 const arg = (value: unknown) => ({ value });
 
 const PROGID = 'progid:DXImageTransform.Microsoft.gradient(startColorstr=\'#000\', endColorstr=\'#fff\')';
@@ -74,7 +74,7 @@ describe('a progid filter declaration parses into its components', () => {
     expect(declarationValue('css', 'a { filter: alpha(opacity=50); }')).toMatchObject({
       type: 'FunctionCall',
       name: 'alpha',
-      args: [arg([keyword('opacity'), delim('='), { type: 'Dimension', src: '50' }])]
+      args: [arg([keyword('opacity'), delim('='), { type: 'Dimension', raw: '50' }])]
     });
   });
 });

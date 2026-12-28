@@ -296,14 +296,10 @@ export interface LessOptions {
   allowOverloadedImport?: boolean;
 
   /**
-   * Legacy Less behavior. Controls whether mixins and detached rulesets "leak"
-   * their inner rules OUT into the caller (R9).
-   * When true:
-   * - Mixins: Mixin and VarDeclaration nodes are 'public' and 'optional' respectively
-   * - Detached rulesets: Mixin and VarDeclaration nodes are 'public' and 'private' respectively
-   * When false:
-   * - Both mixins and detached rulesets: Mixin and VarDeclaration nodes are 'private'
-   * @default true
+   * Whether a mixin's variables and mixins, and a detached ruleset's mixins, are
+   * visible to their caller after the call (R9). The file that defines the body
+   * decides. `strict` sets this to `false`.
+   * @default true for `.less`, false for `.jess` and `.scss`
    */
   allowLeakyScope?: boolean;
 

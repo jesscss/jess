@@ -14,9 +14,9 @@ function selectorText(value: ValueGroup, level = 0): string | null {
   }
   switch (value.type) {
     case 'Quoted': return value.value;
-    case 'Keyword': return value.text;
+    case 'Keyword': return value.value;
     case 'Arithmetic':
-    case 'FunctionCall': return value.bytes;
+    case 'FunctionCall': return value.raw;
     case 'List':
       if (value.sep === '/' || level === 2 || (level === 1 && value.sep === ',')) {
         return null;

@@ -35,7 +35,9 @@ import {
   withValueBoundaryTrivia,
   type AtRuleStatement,
   type ForgivenSelectorItem,
-  type Stylesheet
+  type Stylesheet,
+  statementStopOf,
+  type StatementStop
 } from '@jesscss/core/ast';
 import type { lessGrammar } from './grammar/ast.js';
 import { LessParseError, type LessRecoveredError } from './parse-error.js';
@@ -90,7 +92,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
+  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
 }
 
 /*
@@ -102,7 +104,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [] },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], statementStop: -1 },
     rejectBareVariable
   };
 }
@@ -139,7 +141,7 @@ export function createLessParseState(input: string, options: LessParseOptions = 
  */
 export function recoveredProblemsOf(state: LessRunState, result: RunResult): readonly LessRecoveredError[] {
   rejectHeldBareVariable(state);
-  return runFailure(result, sourceFromState(state) ?? '') === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
+  return runFailure(result, sourceFromState(state) ?? '', state) === null ? recoveredIn(result.value, diagnosticsOf(state) ?? []) : [];
 }
 
 function requireMode<const M extends string>(
@@ -329,7 +331,7 @@ function parseRecovering(
   } finally {
     rejectHeldBareVariable(state);
   }
-  const failure = runFailure(result, input);
+  const failure = runFailure(result, input, state);
   if (failure !== null) {
     throw failure;
   }
@@ -356,11 +358,31 @@ function parseRecovering(
   return { document, recovered };
 }
 
+const UNEXPECTED_SYNTAX = {
+  message: 'Unexpected Less syntax.',
+  reason: 'The parser could not match this token as the start of a Less rule, declaration, or at-rule.',
+  fix: 'Remove the token or rewrite it as valid Less syntax.'
+};
+
+const UNENDED_DECLARATION = {
+  message: 'The declaration cannot continue here. A `;` may be missing before this.',
+  reason: 'The text here is not part of a value the declaration can hold.',
+  fix: 'End the declaration before it with a `;`, or correct the value. If this is a selector, give it a `{ … }` block.'
+};
+
 /**
  * The failure `parse()` throws for a run that stopped short, or `null` when the
  * run completed: no recovery error, a value, and no input left unconsumed.
  */
-function runFailure(result: RunResult, input: string): LessParseError | null {
+function runFailure(run: RunResult, input: string, state: unknown): LessParseError | null {
+  /*
+   * The run says where the outermost statement it gave up on starts. A declaration inside
+   * that statement which did not end is what stopped it.
+   */
+  const stop = statementStopOf(state);
+  const unended = stop > ((run.ok ? run.unconsumedFrom : run.span.start) ?? input.length);
+  const result = unended ? { ...run, unconsumedFrom: stop } : run;
+
   /*
    * A recovery error outranks the two branches below, exactly as it does in the
    * CSS parser this one mirrors: it localises the FIRST real problem, where
@@ -376,7 +398,8 @@ function runFailure(result: RunResult, input: string): LessParseError | null {
       lineOptions(input, recoveryError.span)
     );
   }
-  if (!result.ok) {
+
+  if (!result.ok && !unended) {
     return new LessParseError(result.span.start, result.expected, lineOptions(input, result.span));
   }
   if (result.unconsumedFrom !== null) {
@@ -388,7 +411,7 @@ function runFailure(result: RunResult, input: string): LessParseError | null {
      * Rules are also independent of whether a dialect's root span covers
      * trailing trivia, which is a convention the four parsers do not share.
      */
-    if (isStylesheet(result.value) && result.value.rules.length > 0) {
+    if (!unended && isStylesheet(result.value) && result.value.rules.length > 0) {
       return new LessParseError(result.unconsumedFrom, [], {
         message: 'Unexpected Less input after a complete stylesheet.',
         reason:
@@ -398,10 +421,7 @@ function runFailure(result: RunResult, input: string): LessParseError | null {
       });
     }
     return new LessParseError(result.unconsumedFrom, [], {
-      message: 'Unexpected Less syntax.',
-      reason:
-        'The parser could not match this token as the start of a Less rule, declaration, or at-rule.',
-      fix: 'Remove the token or rewrite it as valid Less syntax.',
+      ...(unended ? UNENDED_DECLARATION : UNEXPECTED_SYNTAX),
       ...positionAt(input, result.unconsumedFrom)
     });
   }

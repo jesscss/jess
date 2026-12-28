@@ -3,7 +3,7 @@ import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.
 export type { ImportOptions } from './import-options.js';
 import type { Context, ContextOptions, ResolvedOptions, SourceOptions, SourceSettings } from './context.js';
 import { join, isAbsolute, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import fs from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { type ErrorDiagnostic, type WarningDiagnostic } from './jess-error.js';
 import type { ApplySelectorKind, ExtendSelectorKind } from './types/config.js';
@@ -106,6 +106,15 @@ export interface UrlTransformRequest {
   entryFilePath?: string;
 }
 
+/** One file a stylesheet names, as {@link PluginInterface.tryImport} and {@link PluginInterface.resolve} are asked about it. */
+export interface ImportRequest {
+  /** The name as the stylesheet writes it (`foo` in `@import "foo"`), or as {@link PluginInterface.renameImport} changed it. In a remote stylesheet, the URL it makes. */
+  readonly specifier: string;
+
+  /** The {@link PluginInterface.name} of the plugin whose document wrote it; undefined for the entry file. */
+  readonly importer: string | undefined;
+}
+
 /**
  * A module-configuration request handed to the PROVIDING plugin (the plugin that
  * supplies the configured module, chosen by extension). Spec R6 Part E §E.4: the
@@ -197,23 +206,37 @@ export interface PluginInterface {
   readonly ownSettings?: Readonly<Record<string, unknown>>;
 
   /**
-   * Queryable filter if we have resolved the extension
-   * no dots e.g. `['less', 'scss']`
+   * The extensions this plugin reads, with their dot (`['.scss']`). A file of one is
+   * found by the name it is written with, and no plugin code runs to ask.
    */
   supportedExtensions?: string[];
 
   /**
-   * Expand an import path into a set of paths to try.
-   * e.g.
-   *   `@import 'foo'` -> `['./foo.less']`
-   *   `@import 'foo'` -> `['./foo.scss', './_foo.scss']`
+   * The name to look for instead of the one a stylesheet writes, such as an alias's
+   * target: `@/theme` -> `/Users/foo/src/theme`, `~pkg/theme` -> `pkg/theme`. Asked
+   * once, before anything looks for the file, so the new name is found as if the
+   * stylesheet had it: with its extension left out, or in a package. The first
+   * plugin that answers is the one. Not asked about a URL.
    */
-  expandImport?(importPath: string, currentDir: string): string[];
+  renameImport?(specifier: string): string | undefined;
+
+  /**
+   * The names to try, best first, for a file that no other plugin supports by its
+   * extension, or that is not there as written; nothing to not try. Only a stylesheet
+   * is asked about: a script or a data file is named in full. The plugin of the importing document
+   * ({@link ImportRequest.importer}) is asked first, then the others in their order,
+   * until one of the names is a file. A plugin without this method writes every name
+   * in full. Less answers `theme.txt`, `theme.txt.less` for
+   * `@import "theme.txt"` in a Less document, and Sass its partials and indexes.
+   *
+   * The file is parsed by the plugin that supports its extension, and when none does,
+   * by the plugin that named it.
+   */
+  tryImport?(request: ImportRequest): string[] | undefined;
 
   /**
    * e.g.
    *   `./foo` -> `/Users/foo/bar/foo`
-   *   `@/alias` -> `/Users/foo/bar/src/alias`
    *   `one/two` -> `/Users/foo/node_modules/one/two`
    *
    * Does not attempt to check if the path exists.
@@ -224,8 +247,10 @@ export interface PluginInterface {
    * @note - I suppose a plugin doesn't have to resolve to an absolute path, if it's
    *         using some other method to handle the resolved paths in `locate()`.
    *         To that end, `locate()` shouldn't presume that the paths are absolute.
+   *
+   * `request` is the import as written, for a plugin that finds files by that name.
    */
-  resolve?(path: string | string[], currentDir: string, searchPaths: string[]): null | string[] | Promise<null | string[]>;
+  resolve?(path: string | string[], currentDir: string, searchPaths: string[], request?: ImportRequest): null | string[] | Promise<null | string[]>;
 
   /**
    * Explicit opt-in for an external import identifier (a URL or
@@ -245,13 +270,16 @@ export interface PluginInterface {
   canResolveImport?(specifier: string, currentDir: string, searchPaths: string[], mustLoad: boolean): boolean | Promise<boolean>;
 
   /**
-   * Pick the first one that exists. Return null to let another plugin handle the path.
+   * Pick the first one that exists. Return null to let another plugin handle the
+   * path. A path no plugin answers for is looked up on disk ({@link locateFile}),
+   * so a plugin implements this only for files it finds some other way.
    */
   locate?(pathCandidates: string[], currentDir: string): null | string | Promise<string | null>;
 
   /**
-   * Get the source code for the file. Context asks the plugin whose `locate`
-   * returned the path, falling back to the first plugin with this capability.
+   * Get the source code for the file. Context asks only the plugin whose
+   * `locate` returned the path; without one, the file is read from disk
+   * ({@link readSourceFile}).
    */
   getSource?(absoluteFilePath: string): Promise<string>;
 
@@ -317,7 +345,7 @@ export interface PluginInterface {
    */
   readonly sandboxesScripts?: boolean;
 
-  /** Optional lifecycle hooks used by lazy plugin loading. */
+  /** Called at the start of a compile, before its entry is parsed. */
   prewarm?(): void | Promise<void>;
   dispose?(): void | Promise<void>;
 
@@ -349,6 +377,13 @@ export interface PluginInterface {
   readonly diagnosesParentlessAmpersand?: boolean;
 
   /**
+   * Whether this plugin's documents have Sass's module members: a script
+   * module's functions are called by their own names, and an assignment to a
+   * variable of an `as *` module is one to the module's.
+   */
+  readonly sassModuleMembers?: boolean;
+
+  /**
    * The module and export names a `.jess` file converted from this plugin's
    * documents imports their built-in functions from (`emitJess`'s `functions`).
    * A plugin without it parses no document a converter turns into `.jess`.
@@ -362,50 +397,50 @@ export interface PluginInterface {
   postProcessCss?(css: string, context: Context): string;
 }
 
-const { isArray } = Array;
+/**
+ * Each path made absolute from the importing folder, then from each search path.
+ * A URL is not a path, so it passes through for the plugin that claims it.
+ */
+export function resolvePaths(filePath: string | readonly string[], currentDir: string, searchPaths: readonly string[]): string[] {
+  const paths = typeof filePath === 'string' ? [filePath] : filePath;
+  return [...new Set([currentDir, ...searchPaths].flatMap((base) => {
+    const baseDir = isAbsolute(base) ? base : join(currentDir, base);
+    return paths.map(path => EXTERNAL_IMPORT_SPECIFIER.test(path) ? path : resolve(baseDir, path));
+  }))];
+}
+
+/** The first candidate that is a file on disk, not a folder. A URL is not a file, so it is left to the plugin that claims it. */
+export function locateFile(pathCandidates: readonly string[], currentDir: string): string | null {
+  for (const candidate of pathCandidates) {
+    if (EXTERNAL_IMPORT_SPECIFIER.test(candidate)) {
+      continue;
+    }
+    const absolutePath = isAbsolute(candidate) ? candidate : join(currentDir, candidate);
+    try {
+      if (fs.statSync(absolutePath, { throwIfNoEntry: false })?.isDirectory() === false) {
+        return absolutePath;
+      }
+    } catch (error) {
+      /* A path no file can have (too long, a NUL) is only missing; a host that refuses the read says so. */
+      if (fs.existsSync(absolutePath)) {
+        throw error;
+      }
+    }
+  }
+  return null;
+}
+
+/** A file's text from disk. `TextDecoder` drops a UTF-8 byte order mark, which is no part of the stylesheet. */
+export async function readSourceFile(absoluteFilePath: string): Promise<string> {
+  return new TextDecoder().decode(await readFile(absoluteFilePath));
+}
 
 export abstract class AbstractPlugin implements PluginInterface {
   abstract name: string;
 
-  /**
-   * Does a basic path resolution. Node resolution is in other plugins. A URL is
-   * not a path, so it passes through for the plugin that claims it.
-   */
+  /** Path joining only ({@link resolvePaths}). Node resolution is in other plugins. */
   resolve(filePath: string | string[], currentDir: string, searchPaths: string[]) {
-    const bases = [currentDir, ...searchPaths];
-    const out: string[] = [];
-    const seen = new Set<string>();
-    filePath = isArray(filePath) ? filePath : [filePath];
-    for (const base of bases) {
-      const baseDir = isAbsolute(base) ? base : join(currentDir, base);
-      for (const path of filePath) {
-        const abs = EXTERNAL_IMPORT_SPECIFIER.test(path) ? path : resolve(baseDir, path);
-        if (abs && !seen.has(abs)) {
-          seen.add(abs);
-          out.push(abs);
-        }
-      }
-    }
-    return out;
-  }
-
-  /** Default source getter */
-  async getSource(absoluteFilePath: string): Promise<string> {
-    return readFile(absoluteFilePath, 'utf8');
-  }
-
-  /** Gets the first match from the filesystem that exists. A URL is not a file, so it is left to the plugin that claims it. */
-  locate(pathCandidates: string[], currentDir: string): null | string {
-    for (const candidate of pathCandidates) {
-      if (EXTERNAL_IMPORT_SPECIFIER.test(candidate)) {
-        continue;
-      }
-      const absolutePath = isAbsolute(candidate) ? candidate : join(currentDir, candidate);
-      if (existsSync(absolutePath)) {
-        return absolutePath;
-      }
-    }
-    return null;
+    return resolvePaths(filePath, currentDir, searchPaths);
   }
 
   /** Implement using the JS plugin w/ Deno */

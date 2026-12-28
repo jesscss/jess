@@ -1,14 +1,14 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Compiler, type ConfigOptions } from 'jess';
-import type { Plugin, PluginContext, RollupLog } from 'rollup';
-
-type RenderResult = Awaited<ReturnType<Compiler['renderToResult']>>;
-type ExportRuntimeData = NonNullable<RenderResult['runtime']>;
-type ExportRecipe = ExportRuntimeData['derived'][string];
-type ExportColor = Extract<Extract<ExportRecipe, { args: unknown }>['args'][number], { color: string }>;
-type Diagnostic = RenderResult['errors'][number] | RenderResult['warnings'][number];
+import { pageModule } from '@jesscss/compiler/page-module';
+import type { ConfigOptions } from 'jess';
+import type { Plugin, PluginContext } from 'rollup';
+import { emitCssAssets, emitMaps, withoutMapComment } from './assets.js';
+import { PageScripts } from './page-scripts.js';
+import type { ExportRuntimeData, RenderResult } from './recipe.js';
+import { cssId, LANGUAGES, MODULE, Stylesheets } from './stylesheets.js';
+import { viteAliases } from './vite-aliases.js';
+import { hotModules, wantsMaps, type HotModule, type HotUpdate, type ViteConfig } from './vite.js';
+import { REWRITTEN, VueStyles } from './vue.js';
 
 export type JessRollupPluginOptions = {
   /**
@@ -25,7 +25,9 @@ export type JessRollupPluginOptions = {
   emitCss?: boolean;
 
   /**
-   * Emit file name for the CSS asset. Defaults to `<basename>.css`.
+   * Emit file name for the CSS asset. Defaults to `<basename>.css`, or, for
+   * stylesheets that share a base name, their path below the folder that holds
+   * them all (`a/index.css` and `b/index.css`).
    */
   cssFileName?: (id: string) => string;
 
@@ -41,35 +43,24 @@ export type JessRollupPluginOptions = {
   colorNames?: boolean;
 };
 
-/** The part of Vite's hot-update context this plugin reads. */
-type HotUpdate<M> = {
-  readonly file: string;
-  readonly modules: readonly M[];
-  readonly server: { readonly moduleGraph: { getModuleById(id: string): M | undefined } };
-};
-
-const LANGUAGES: ReadonlyMap<string, string> = new Map([['.jess', 'jess'], ['.less', 'less']]);
-
-/** A stylesheet's JS module (`<prefix><file>.js`): an id no CSS plugin claims. */
-const MODULE = '\0jess:';
-
-/** A CSS Modules stylesheet. */
-const MODULES = /\.module\.[^./]+$/;
-
 /** What a stylesheet's import asks for when it wants the CSS as a string: Vite's CSS plugin reads it off the CSS id. */
 const INLINE = '?inline';
 
 /**
- * A stylesheet's CSS under Vite: a path beside the stylesheet, so `url()`,
- * `@import` and `composes` in it resolve from the stylesheet's directory, and
- * the `.module.css` ending sends a CSS Modules stylesheet through Vite's CSS
- * Modules. It keeps the stylesheet's whole name, so `a.module.less` and
- * `a.module.jess` stay two stylesheets. No such file exists; {@link load} serves it.
+ * `import.meta` property a stylesheet's module asks whether it is the only one
+ * of the build that exposes its variables. A bundle writes the answer, so a
+ * minifier drops what only stylesheets that share one need (`share`). It is
+ * undefined, so no, where nothing answers: in Vite's dev server, or a bundler
+ * without this hook.
  */
-const cssId = (file: string): string => `${file}${MODULES.test(file) ? '.module.css' : '.css'}`;
+const ALONE = 'jessAlone';
 
-/** Where the runtime's own imports (`@jesscss/patch-css`, `@jesscss/fns/…`) resolve from: this package, which depends on them. */
-const ANCHOR = fileURLToPath(import.meta.url);
+/** The answer, from the keys `load` gave each stylesheet's module; `null` leaves any other property to its reader. */
+function answerAlone(this: PluginContext, property: string | null, { moduleId }: { readonly moduleId: string }): string | null {
+  const keysOf = (id: string): readonly string[] => this.getModuleInfo(id)?.meta[ALONE] ?? [];
+  const keys = keysOf(moduleId);
+  return property === ALONE ? String(![...this.getModuleIds()].some(id => id !== moduleId && keysOf(id).some(key => keys.includes(key)))) : null;
+}
 
 /**
  * `rollup-plugin-jess`: compiles `.jess` and `.less` imports with the `jess`
@@ -80,15 +71,14 @@ const ANCHOR = fileURLToPath(import.meta.url);
  * else `vars` from `@jesscss/fns/runtime`, which recomputes what depends on them
  * (docs/architecture/core/spec/R8-browser-runtime.md).
  */
-export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: { readonly root: string }): void; handleHotUpdate<M>(context: HotUpdate<M>): M[] } {
-  const emitCss = options.emitCss ?? true;
-  const cssFileName = options.cssFileName ?? ((id: string) => `${path.basename(id, path.extname(id))}.css`);
-  const sheets = new Map<string, string>();
+export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule<M>>(context: HotUpdate<M>): Promise<M[]> } {
+  const styles = new Stylesheets(options.config);
+  const vue = new VueStyles(styles);
+  const scripts = new PageScripts();
 
-  /** Under Vite, the project root its dev server's URLs start from. */
-  let viteRoot: string | undefined;
-
-  const render = makeRender(options.config);
+  /** Each stylesheet's module under Vite as last served, without its CSS. */
+  const served = new Map<string, string>();
+  const moduleOf = (file: string, result: RenderResult): string => moduleCode(withoutMapComment(result), result.runtime, styles.viteRoot === undefined ? undefined : cssId(file), options.colorNames === true);
 
   return {
     name: 'jess',
@@ -96,25 +86,31 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
 
     /* Vite calls this; Rollup does not. */
     configResolved(config) {
-      viteRoot = config.root;
+      styles.viteRoot = config.root;
+      styles.viteMaps = wantsMaps(config);
+      styles.viteAliases = viteAliases(config.root, config.resolve.alias);
     },
 
-    /* A CSS id is no file, so Vite's watcher can't reach it: an edit to the stylesheet updates it too. */
-    handleHotUpdate({ file, modules, server }) {
-      const css = server.moduleGraph.getModuleById(cssId(file));
-      return css === undefined ? [...modules] : [...modules, css];
+    watchChange(file) {
+      styles.changed(file);
     },
 
-    async resolveId(source, importer) {
-      const sheet = sheetOf(sheets, viteRoot, source);
-      if (sheet !== undefined) {
-        return sheet;
+    handleHotUpdate(update) {
+      return hotModules(update, id => styles.sheetOf(id), async (sheet) => {
+        const result = await styles.current(sheet);
+        return result.errors.length === 0 && moduleOf(sheet, { ...result, css: '' }) !== served.get(sheet);
+      });
+    },
+
+    async resolveId(source, importer, options) {
+      const asked = styles.requested(source) ?? (vue.requests(source) ? vue.resolve(this, source, importer) : undefined);
+      if (asked !== undefined) {
+        return asked;
       }
-      if (importer?.startsWith(MODULE)) {
-        const file = importer.slice(MODULE.length, -'.js'.length);
-        return (await this.resolve(source, file, { skipSelf: true })) ?? this.resolve(source, ANCHOR, { skipSelf: true });
+      if (importer !== undefined && scripts.requests(importer)) {
+        return scripts.resolve(this, source, importer, 'ssr' in options && options.ssr === true);
       }
-      const inline = viteRoot !== undefined && source.endsWith(INLINE);
+      const inline = styles.viteRoot !== undefined && source.endsWith(INLINE);
       const request = inline ? source.slice(0, -INLINE.length) : source;
       if (!LANGUAGES.has(path.extname(request))) {
         return null;
@@ -126,74 +122,47 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
         return resolved;
       }
       if (inline) {
-        sheets.set(cssId(resolved.id), resolved.id);
-        return `${cssId(resolved.id)}${INLINE}`;
+        return `${styles.serveCss(resolved.id)}${INLINE}`;
       }
       return `${MODULE}${resolved.id}.js`;
     },
 
     async load(id) {
       const [css = id] = id.split('?', 1);
-      const sheet = sheets.get(css);
+      const sheet = styles.servedCss(css);
       if (sheet !== undefined) {
-        return (await render(this, sheet)).css;
+        return styles.cssOf(await styles.render(this, sheet, REWRITTEN.test(id)), sheet);
       }
       if (!id.startsWith(MODULE)) {
         return null;
       }
       const file = id.slice(MODULE.length, -'.js'.length);
-      const result = await render(this, file);
-      let cssImport: string | undefined;
-      if (viteRoot !== undefined) {
-        cssImport = cssId(file);
-        sheets.set(cssImport, file);
-      } else if (emitCss) {
-        this.emitFile({ type: 'asset', fileName: cssFileName(file), source: result.css });
+      served.delete(file);
+      const result = await styles.render(this, file);
+      if (styles.viteRoot !== undefined) {
+        styles.serveCss(file);
+        served.set(file, moduleOf(file, { ...result, css: '' }));
       }
-      return { code: moduleCode(result.css, result.runtime, cssImport, options.colorNames === true), map: { mappings: '' } };
-    }
-  };
-}
+      return { code: moduleOf(file, result), map: { mappings: '' }, meta: { [ALONE]: Object.keys(result.runtime?.keys ?? {}) } };
+    },
 
-/** The CSS id a request names (dev URLs are root-relative), carrying the request's query. */
-function sheetOf(sheets: ReadonlyMap<string, string>, viteRoot: string | undefined, source: string): string | undefined {
-  const [request = source] = source.split('?', 1);
-  const id = sheets.has(request) ? request : `${viteRoot}${request}`;
-  return sheets.has(id) ? `${id}${source.slice(request.length)}` : undefined;
-}
+    resolveImportMeta: answerAlone,
 
-/** A stylesheet's render from its current source; its module and its CSS share one. */
-function makeRender(config: Partial<ConfigOptions> | undefined): (context: PluginContext, file: string) => Promise<RenderResult> {
-  const compiler = new Compiler();
-  const renders = new Map<string, { source: string; result: RenderResult }>();
-  return async (context, file) => {
-    context.addWatchFile(file);
-    const source = await readFile(file, 'utf8');
-    let rendered = renders.get(file);
-    if (rendered?.source !== source) {
-      const result = await compiler.renderToResult(
-        { filePath: file, source, language: LANGUAGES.get(path.extname(file))! },
-        { ...config, suppressWarnings: true }
-      );
-      rendered = { source, result };
-      renders.set(file, rendered);
-      for (const warning of result.warnings) {
-        context.warn(log(warning, file));
+    transform(code, id) {
+      return vue.transform(this, code, id);
+    },
+
+    buildEnd(error) {
+      if (error === undefined && styles.viteRoot === undefined && options.emitCss !== false) {
+        emitCssAssets(this, styles, options.cssFileName);
+      }
+    },
+
+    generateBundle({ dir, file }) {
+      if (styles.viteRoot === undefined && options.emitCss !== false) {
+        emitMaps(this, styles, options.cssFileName, dir ?? path.dirname(file ?? ''));
       }
     }
-    const [error] = rendered.result.errors;
-    if (error !== undefined) {
-      context.error(log(error, file));
-    }
-    return rendered.result;
-  };
-}
-
-function log(diagnostic: Diagnostic, file: string): RollupLog {
-  return {
-    message: diagnostic.message,
-    id: file,
-    ...(diagnostic.line > 0 ? { loc: { file: diagnostic.filePath ?? file, line: diagnostic.line, column: diagnostic.column } } : {})
   };
 }
 
@@ -202,95 +171,13 @@ export function moduleCode(css: string, runtime: ExportRuntimeData | undefined, 
   const modules = cssImport?.endsWith('.module.css') === true;
   const lines = cssImport === undefined ? [] : modules ? [`export * from ${JSON.stringify(cssImport)};`, `export { default } from ${JSON.stringify(cssImport)};`] : [`import ${JSON.stringify(cssImport)};`];
   if (runtime !== undefined) {
-    const locals = new Map<string, string>();
-    const imports = new Map<string, string[]>();
-    const local = (module: string, name: string): string => {
-      const key = `${module}\n${name}`;
-      let id = locals.get(key);
-      if (id === undefined) {
-        id = `f${locals.size}`;
-        locals.set(key, id);
-        imports.set(module, [...imports.get(module) ?? [], `${name} as ${id}`]);
-      }
-      return id;
-    };
-
-    /* A recipe's own argument as text, which only a text reader reads. */
-    const holdsText = (recipe: ExportRecipe | ExportColor | string): boolean =>
-      typeof recipe === 'string' || ('fn' in recipe && recipe.args.some(holdsText));
-    const text = Object.values(runtime.derived).some(holdsText);
-
-    /* Names are read when asked for, or when the stylesheet itself writes one the runtime reads: a colour export's value, or a recipe's own argument. */
-    const names = colorNames || runtime.names;
-
-    /*
-     * The reader is the least the page needs: hex only when no recipe holds
-     * text and every export a recipe reads goes straight to a colour
-     * parameter, so it is one colour, and its compile-time CSS, which the
-     * reader also reads, is a hex. An export passed through another function
-     * may be a list (`luma(extract(@list, 1))`).
-     */
-    const hexOnly = !names && !text && runtime.direct && Object.values(runtime.defaults).every(css => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(css));
-
-    /*
-     * A call whose arguments the page proves one colour each, on a page that
-     * reads each export as a colour, calls the function's body directly, so the
-     * page bundles no definer or binder: the reader's parse is the check (DESIGN-DECISIONS-NOTES.md, "Direct body calls").
-     * Any other call runs the defined function, which checks its arguments.
-     * A derived property whose recipe is such a call, of a body whose declared
-     * result is one node that is not `Any`, is written as that node's text, so
-     * a page whose properties all are bundles no value writer.
-     */
-    const bodyOf = (recipe: ExportRecipe) => hexOnly && 'fn' in recipe ? recipe.body : undefined;
-    const asText = (recipe: ExportRecipe): boolean => bodyOf(recipe)?.bytes === true;
-    const call = (recipe: Extract<ExportRecipe, { fn: unknown }>, top: boolean): string => {
-      const body = bodyOf(recipe);
-      return body === undefined
-        ? `${local('@jesscss/fns/runtime', 'call')}(${local(recipe.fn.module, recipe.fn.name)})`
-        : `(a) => ${local(body.module, body.name)}(...a)${top && body.bytes === true ? '.bytes' : ''}`;
-    };
-    const write = (recipe: ExportRecipe | ExportColor | string, top = false): string =>
-      typeof recipe === 'string'
-        ? JSON.stringify(recipe)
-        : 'export' in recipe
-          ? JSON.stringify(recipe)
-          : 'color' in recipe
-            ? `[${local('@jesscss/fns/runtime', 'color')}(${JSON.stringify(recipe.color)}, ${JSON.stringify(recipe.rgb)}, ${recipe.alpha}), []]`
-            : `[${call(recipe, top)}, [${recipe.args.map(arg => write(arg)).join(', ')}]]`;
-    const derived = Object.entries(runtime.derived).map(([name, recipe]) => `${JSON.stringify(name)}: ${write(recipe, true)}`);
-    const emit = Object.values(runtime.derived).every(asText) ? '' : `, emit: ${local('@jesscss/fns/runtime', 'emitValue')}`;
-
-    /* The least check the exports need: none when no CSS form reads one. */
-    const hold = runtime.ratios.length > 0 ? 'holdRatio' : Object.keys(runtime.units).length > 0 ? 'checkUnit' : undefined;
-    if (derived.length === 0) {
-      /* Two exports, so a page that imports only `vars` drops the writer. */
-      const spec = hold === undefined ? { keys: runtime.keys } : hold === 'checkUnit' ? { keys: runtime.keys, units: runtime.units } : { keys: runtime.keys, units: runtime.units, ratios: runtime.ratios };
-      const held = hold === undefined ? '' : `, ${hold}`;
-      lines.push(
-        `import { exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
-        `const spec = ${JSON.stringify(spec)};`,
-        `export const vars = (values) => exposedVars(spec, values${held});`,
-        `export const set = (values, target) => writeVars(exposedVars(spec, values${held}), target);`
-      );
-    } else {
-      const held = hold === undefined ? '' : `, hold: ${local('@jesscss/patch-css', hold)}`;
-      lines.push(`import { createVars, ${hexOnly ? 'readHex' : names ? 'readNamed' : 'readUnnamed'} as read } from '@jesscss/fns/runtime';`, `import { writeVars } from '@jesscss/patch-css';`);
-      for (const [module, members] of imports) {
-        lines.push(`import { ${members.join(', ')} } from ${JSON.stringify(module)};`);
-      }
-
-      /* The hex check stays the ruling's: off only when asked, or when a colour export's own value is a name. */
-      const hex = colorNames || runtime.ownNames
-        ? ''
-        : `, hex: ${JSON.stringify(Object.fromEntries(Object.entries(runtime.keys).filter(([, name]) => runtime.colors.includes(name)).map(([key, name]) => [name, key])))}`;
-      lines.push(
-        `export const vars = createVars({ keys: ${JSON.stringify(runtime.keys)}, defaults: ${JSON.stringify(runtime.defaults)}${hold === undefined ? '' : `, units: ${JSON.stringify(runtime.units)}`}${hold === 'holdRatio' ? `, ratios: ${JSON.stringify(runtime.ratios)}` : ''}${held}${runtime.colors.length > 0 ? hex : ''}, read${emit}, derived: { ${derived.join(', ')} } });`,
-        `export const set = (values, target) => writeVars(vars(values), target);`
-      );
-    }
+    lines.push(pageModule(runtime, { colorNames, alone: `import.meta.${ALONE}` }));
   }
   if (!modules) {
     lines.push(`export default ${JSON.stringify(css)};`);
   }
   return `${lines.join('\n')}\n`;
 }
+
+/* By name too, for a CommonJS build that requires this one: it reads `default` as the whole module. */
+export { jessRollupPlugin };

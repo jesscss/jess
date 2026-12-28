@@ -132,7 +132,7 @@ export function layerNamesFrom(
     if (name === null) {
       return preludeFromPieces(children, gaps);
     }
-    names.push(isAny(name) ? keyword(name.src) : name);
+    names.push(isAny(name) ? keyword(name.raw) : name);
     from = at + 1;
   }
   return names.length === 1 ? names[0]! : withValueLayout(list(names, ','), separators);
@@ -148,7 +148,7 @@ export function gluedTerm(children: readonly unknown[]): Interpolation {
     } else if (!isValueNode(item)) {
       appendInterpolationLiteral(parts, requireToken(item).value);
     } else if (item.type === 'Keyword' || item.type === 'Any') {
-      appendInterpolationLiteral(parts, item.src);
+      appendInterpolationLiteral(parts, item.raw);
     } else {
       parts.push({ ref: item, unquote: false });
     }

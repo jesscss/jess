@@ -1,5 +1,5 @@
 import type { Fn } from '@jesscss/core/value';
-import { makeKeyword, define, checkDimension } from '@jesscss/core/value';
+import { keyword, define, checkDimension } from '@jesscss/core/value';
 import { requireDimension } from '../shared/math/math-helper.js';
 
 /**
@@ -9,5 +9,5 @@ import { requireDimension } from '../shared/math/math-helper.js';
  */
 export const getUnit: Fn = /* @__PURE__ */ define('get-unit', {
   params: [{ type: 'Dimension', check: checkDimension }],
-  body: d => makeKeyword(requireDimension(d).unit ?? '')
+  body: d => keyword(requireDimension(d).unit ?? '')
 });

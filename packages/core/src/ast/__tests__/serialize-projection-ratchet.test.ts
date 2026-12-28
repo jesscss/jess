@@ -249,11 +249,12 @@ describe('V19 one-evaluator projection ratchet', () => {
   });
 
   it('does not grow the serializer helper or collection-construction surface', () => {
-    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(606);
+    /* The last three read what an import is: names only, the conditions it is under, and whether its `with` copy is written. None evaluates a node a second way. */
+    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(612);
 
-    /* The hoisted CSS imports' set became a map to their reserved chunks: one fewer Set for each Map. */
-    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(96);
-    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(42);
+    /* The last of each is one per import plan: the conditions a `@compose` is under, and the modules placed. The `with` copies, the walk's own module placements and each module's edges are held from the first one on. */
+    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(107);
+    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(44);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);
     expect(occurrences(/const group: Leaf\[\] = \[\]/gu)).toBeLessThanOrEqual(9);
@@ -294,7 +295,7 @@ describe('V19 one-evaluator projection ratchet', () => {
     /* `preselectControlFlow` decides arms through the one condition evaluator, `selectedIfBody` (ruling J2). */
     expect(occurrences(/selectIfBody\(/gu)).toBeLessThanOrEqual(6);
     expect(occurrences(/selectedIfBody\(/gu)).toBeLessThanOrEqual(3);
-    expect(occurrences(/runWhile\(/gu)).toBeLessThanOrEqual(6);
+    expect(occurrences(/runBranches\(/gu)).toBeLessThanOrEqual(6);
   });
 
   it('keeps one evaluator for containers, at-rules, imports, and hoist placement', () => {

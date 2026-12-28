@@ -69,7 +69,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
       rules: [{
         type: 'Declaration',
         name: 'b',
-        value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', src: 'c' } }
+        value: { type: 'Block', delimiter: 'paren', value: { type: 'Keyword', value: 'c', raw: 'c' } }
       }]
     });
   });
@@ -111,7 +111,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
      * first inner `)` and the tail would be a parse error.
      */
     expect(firstRule(source)).toMatchObject({
-      rules: [{ type: 'Declaration', name: 'b', value: { type: 'Block', delimiter: 'paren', value: { type: 'Any', src: inner } } }]
+      rules: [{ type: 'Declaration', name: 'b', value: { type: 'Block', delimiter: 'paren', value: { type: 'Any', value: inner, raw: inner } } }]
     });
   });
 
@@ -139,7 +139,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
         value: {
           type: 'FunctionCall',
           name: 'var',
-          args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'Keyword', src: 'e' } }]
+          args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Keyword', value: 'e', raw: 'e' } }]
         }
       }]
     });
@@ -328,7 +328,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
           type: 'Quoted',
           quote,
           escaped: true,
-          src: `~${quote}x$(1 + 1)y${quote}`,
+          raw: `~${quote}x$(1 + 1)y${quote}`,
           value: 'x$(1 + 1)y',
           interp: { type: 'Interpolation', parts: [{ lit: 'x' }, { ref: { type: 'Expression' }, unquote: true }, { lit: 'y' }] }
         }
@@ -347,7 +347,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
           type: 'Quoted',
           quote,
           escaped: false,
-          src: `${quote}x$(1 + 1)y${quote}`,
+          raw: `${quote}x$(1 + 1)y${quote}`,
           interp: { type: 'Interpolation', parts: [{ lit: 'x' }, { ref: { type: 'Expression' }, unquote: true }, { lit: 'y' }] }
         }
       }]
@@ -374,7 +374,7 @@ describe('Jess constructs discovered outside the parser suites', () => {
           parts: [{
             ref: {
               type: 'Expression',
-              value: { type: 'Quoted', quote, escaped: false, src: `${quote}x$(1 + 1)y${quote}`, interp: { type: 'Interpolation' } }
+              value: { type: 'Quoted', quote, escaped: false, raw: `${quote}x$(1 + 1)y${quote}`, interp: { type: 'Interpolation' } }
             }
           }]
         }

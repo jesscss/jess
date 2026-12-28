@@ -10,7 +10,7 @@ import type { Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
 import type { BareVariableRejection, ForgivenSelectorItem, FunctionScope, SelectorCaptureProblem } from '@jesscss/core/ast';
 import { deriveModuleNamespace } from '@jesscss/core/ast';
-import { LessBareVariableInterpolationError, type LessRecoveredError } from './parse-error.js';
+import { LessBareVariableInterpolationError, LessMissingSemicolonError, type LessRecoveredError } from './parse-error.js';
 
 /** A held bare variable's start, end and name: what {@link rejectBareVariable} takes. */
 export type HeldBareVariable = readonly [start: number, end: number, name: string];
@@ -91,8 +91,8 @@ export interface LessParseState extends Partial<BareVariableRejection> {
 
   /**
    * The grammar context a derived state is read under, for the gates that
-   * read it: `var-fallback` in a `var()` fallback, where a bare `@name` is a
-   * Less variable; `at-rule-javascript` in an at-rule prelude, where a
+   * read it: `var-fallback` in a `var()` fallback, where a value run goes on past
+   * an `@{…}`; `at-rule-javascript` in an at-rule prelude, where a
    * removed backtick JavaScript body reads to its end; `at-rule-value` in the
    * value of a generic prelude's `(name: value)`, where a bare `@name` is a Less
    * variable; `at-rule-braces` in a `{…}` of such a prelude, where it is text;
@@ -226,6 +226,24 @@ export function reportRecovered(error: LessRecoveredError, state: unknown): void
     throw error;
   }
   sink.push(error);
+}
+
+/** Where a call's `;` is missing: the start of what follows it. */
+export class MissingSemicolon {
+  readonly at: number;
+
+  constructor(at: number) {
+    this.at = at;
+  }
+}
+
+/** The statement a call is, with its missing `;` reported where the grammar found it gone (owner 2026-12-26). */
+export function endedCall<T extends object>(call: T, children: readonly unknown[], state: unknown): T {
+  const missing = children.find(child => child instanceof MissingSemicolon);
+  if (missing !== undefined) {
+    reportRecovered(new LessMissingSemicolonError(missing.at, call), state);
+  }
+  return call;
 }
 
 /** A module directive (`@use`/`@compose`) puts the document in modern mode (ledger P36). */

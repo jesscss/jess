@@ -17,13 +17,6 @@ import { parse } from '../src/index.js';
  * `css` and `less` have carried `withBlockBody` from the start, so the expected
  * bytes below are the ones `@jesscss/css-parser` already emits for the same
  * input. Jess diverging from css here is a Jess bug, not a dialect difference.
- *
- * PINNED DEFECT
- *
- * Cases whose title starts with `PINNED DEFECT` assert the CURRENT, WRONG
- * behaviour so a fix cannot land unnoticed. Fixing one means changing its
- * expectation and dropping the marker. Grep `PINNED DEFECT` across
- * `packages/syntax` for the set.
  */
 function css(source: string): string {
   const out = serialize(parse(source), { evaluator: buildEvaluator({ functions: makeLessRegistry() }) });
@@ -97,15 +90,8 @@ describe('Jess block body spans', () => {
       .toBe('@media screen {\n  /* in */\n  .a {\n    color: red;\n  }\n}\n');
   });
 
-  /*
-   * Trailing trivia is never CAPTURED: the Jess root span stops at the last
-   * statement, so a comment after it never enters the root trivia index and the
-   * renderer has nothing to replay. Unaffected by body spans in either
-   * direction — this is the root-span convention, and css/less/scss all keep
-   * the comment. Verified identical before and after body spans landed.
-   */
-  it('PINNED DEFECT — drops a trailing document comment', () => {
-    expect(css('.a { color: red; }\n/* trail */\n')).toBe('.a {\n  color: red;\n}\n');
+  it('keeps a trailing document comment', () => {
+    expect(css('.a { color: red; }\n/* trail */\n')).toBe('.a {\n  color: red;\n}\n/* trail */\n');
   });
 
   it('keeps a leading document comment', () => {

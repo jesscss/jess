@@ -81,13 +81,14 @@ declaration, so remove it.
 <AudienceGate include={['less']}>
 
 `@import` (and its explicit source-fold form `@-import`) are **discouraged** in
-Less 5.x and warn — they use the old leaky scope, and bare `@import` is _heuristic_
+Less 5.x — they use the old leaky scope, and bare `@import` is _heuristic_
 (extension and options decide passthrough-vs-fold). The fix for either is the
 module system, **`@compose`** — a namespaced import with isolated scope. Your
-existing `@import` keeps working (with a warning), so migrate at your own pace.
+existing `@import` keeps working, without a warning, and one file can `@import` what
+another `@compose`s, so migrate at your own pace.
 
 ```less
-// Discouraged (both warn) — the leaky source-fold:
+// Discouraged — the leaky source-fold:
 @import "variables";
 @-import "./variables.less";
 
@@ -97,11 +98,6 @@ existing `@import` keeps working (with a warning), so migrate at your own pace.
 
 Keep import paths **explicit and file-relative** (prefer a leading `./`). See
 [Modules & imports](/docs/next/language/modules-and-imports) for the full model.
-
-:::note
-The exact verbosity of the `@import` / `@-import` "use `@compose`" warning is still
-being finalized; the direction above is settled.
-:::
 
 </AudienceGate>
 
@@ -172,13 +168,8 @@ toolchain supports it.
 
 </AudienceGate>
 
-Less-style parent-suffix composition still works, and the parent-template model
-is now explicit:
-
-- `&-1` composes a suffix onto the parent (`.col { &-1 {…} }` → `.col-1`).
-- `&()` keeps the parent selector but hoists the nested selector to root.
-- `&('')` drops the parent selector entirely.
-- `&(-1)` is equivalent to `&-1`.
+Less-style parent suffixes still work: `&-1` adds `-1` to the parent's name
+(`.col { &-1 {…} }` → `.col-1`).
 
 ## At-rule variables require interpolation
 

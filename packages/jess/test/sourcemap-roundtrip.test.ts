@@ -19,7 +19,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Compiler } from '../src/index.js';
 import { Compiler as BaseCompiler, type ConfigOptions } from '@jesscss/compiler';
-import { defineFunction, makeAny, makeDimension, makeNull } from '@jesscss/core';
+import { defineFunction, any, dimension, NULL } from '@jesscss/core';
 import lessPlugin from '@jesscss/plugin-less';
 import { lessCompatPlugin } from '@jesscss/plugin-less-compat';
 import { decodeSourceMapMappings, mappingKind, tokenAt } from './test-utils.js';
@@ -230,7 +230,7 @@ describe('source map round-trip is mathematically correct', () => {
       params: [],
       body: async () => {
         await new Promise(resolve => setTimeout(resolve, 1));
-        return makeNull();
+        return NULL;
       }
     });
     const entry = path.join(fixtures, 'async-null.less');
@@ -256,8 +256,8 @@ describe('source map round-trip is mathematically correct', () => {
       await new Promise(resolve => setTimeout(resolve, 1));
       return value;
     };
-    const adim = defineFunction('adim', { params: [], body: () => settle(makeDimension(2, 'px')) });
-    const astmt = defineFunction('astmt', { params: [], body: () => settle(makeAny('/* from astmt */')) });
+    const adim = defineFunction('adim', { params: [], body: () => settle(dimension(2, 'px')) });
+    const astmt = defineFunction('astmt', { params: [], body: () => settle(any('/* from astmt */')) });
     const entry = path.join(fixtures, 'async-slots.less');
     for (const collapseNesting of [true, false]) {
       for (const compress of [false, true]) {

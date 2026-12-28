@@ -131,7 +131,7 @@ Examples:
 ```ts
 defineFunction('lightness', {
   params: [{ name: 'color', type: 'Color' }] as const,
-  body: color => makeDimension(colorHsl(color).l, '%')
+  body: color => dimension(colorHsl(color).l, '%')
 });
 
 defineFunction('str-index', {
@@ -218,7 +218,7 @@ Problems:
 
 Implemented recommendation: port the Sass map module to value-domain `Fn`s.
 
-Use `Collection.entries`, `makeCollection`, `makeList`, `makeBool`, a shared
+Use `Collection.entries`, `collection`, `list`, `bool`, a shared
 `NIL` constructor/constant, and `collectionKeyIndex()`. This should delete the
 string-key declaration shim and make map functions naturally line up with Sass
 semantics.

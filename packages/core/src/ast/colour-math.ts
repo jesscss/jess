@@ -41,7 +41,7 @@ function carried(v: Value): Side | undefined {
   if (v.type !== 'FunctionCall' || !v.computed || v.name !== 'rgb' || isValueGroupArray(v.args) || v.args.type !== 'List' || v.args.value.length !== CARRIED) {
     return undefined;
   }
-  const items = v.args.value.map(item => (!isValueGroupArray(item) && item.type === 'Keyword' ? item.bytes : undefined));
+  const items = v.args.value.map(item => (!isValueGroupArray(item) && item.type === 'Keyword' ? item.raw : undefined));
   const [origin, r, g, b, alpha, compound] = items;
   return origin === undefined || r === undefined || g === undefined || b === undefined || alpha === undefined || compound === undefined
     ? undefined

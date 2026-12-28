@@ -67,7 +67,7 @@ describe('CSS construct space — Jess grammar', () => {
     expect(result.unconsumedFrom).toBeNull();
     expect(result.value).toMatchObject({
       type: 'Stylesheet',
-      rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', src: ':first' } }]
+      rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', value: ':first', raw: ':first' } }]
     });
   });
 
@@ -78,7 +78,7 @@ describe('CSS construct space — Jess grammar', () => {
     expect(result.unconsumedFrom).toBeNull();
     expect(result.value).toMatchObject({
       type: 'Stylesheet',
-      rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', src: 'wide:left' } }]
+      rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', value: 'wide:left', raw: 'wide:left' } }]
     });
   });
 

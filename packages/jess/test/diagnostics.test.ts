@@ -778,6 +778,32 @@ describe('Diagnostic display tiers', () => {
     expect(stderr.trimEnd().split('\n')).toHaveLength(1);
   });
 
+  it.each(['frame', 'line'] as const)('%s says why and how to fix it, for an error and a warning, with and without colors', async (display) => {
+    const { errors: [error] } = await new Compiler().renderToResult(
+      { source: '.a { b: @nope; }', filePath: '/proj/src/styles.less' },
+      { quiet: true }
+    );
+    for (const colors of [true, false]) {
+      for (const [errors, warnings] of [[[error!], []], [[], [error!]]] as const) {
+        const { err: stderr } = capture(() =>
+          outputDiagnostics([...errors], [...warnings], { errors: display, warnings: { display }, colors })
+        );
+        const plain = diagnosticText(stderr).replace(/[\s│]+/gu, ' ');
+        expect(plain).toContain('Name not found');
+        expect(plain).toContain('"@nope" is undefined in this scope.');
+        expect(plain).toContain('Fix: Define "@nope" or import a file that provides it.');
+        expect(ANSI_SGR.test(stderr) || stderr.includes(OSC8)).toBe(colors);
+      }
+    }
+  });
+
+  it.each(['frame', 'line'] as const)('%s does not repeat a reason or a fix the message already says', (display) => {
+    const repeated = { ...err('parse/syntax-error', 'Close the block with }'), reason: 'Close the block with }.', fix: '' };
+    const { err: stderr } = capture(() => outputDiagnostics([repeated], [], { errors: display, colors: false }));
+    expect(stderr.match(/Close the block/g)).toHaveLength(1);
+    expect(stderr).not.toContain('Fix:');
+  });
+
   it('category override promotes a chosen code to frame even as a warning', () => {
     const { err: stderr } = capture(() =>
       outputDiagnostics(

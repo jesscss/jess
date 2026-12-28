@@ -1,5 +1,5 @@
 import type { Value, Fn } from '@jesscss/core/value';
-import { makeDimension, define, checkDimension, optional } from '@jesscss/core/value';
+import { dimension, define, checkDimension, optional } from '@jesscss/core/value';
 import { requireDimension } from '../shared/math/math-helper.js';
 
 /**
@@ -20,7 +20,7 @@ export const range: Fn = /* @__PURE__ */ define('range', {
     const from = end !== undefined ? requireDimension(start).number : 1;
     const items: Value[] = [];
     for (let i = from; i <= to.number; i += stepValue) {
-      items.push(makeDimension(i, to.unit));
+      items.push(dimension(i, to.unit));
     }
     return items;
   }

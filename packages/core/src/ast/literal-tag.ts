@@ -19,10 +19,10 @@
  * `LiteralTag` enum / `LitFields` / packed-tag contract are gone — the node type
  * IS the classification.
  */
-import type { Color, Value } from './value-eval.js';
+import { isValueGroupArray, type Color, type Keyword, type Value, type ValueGroup } from './value-eval.js';
 import { HEX } from './color.js';
 import { makeBool, makeKeyword } from './value-factory.js';
-import { ColorValueNode, DimensionValueNode, QuotedValueNode } from './node-ctors.js';
+import { ColorValueNode, DimensionValueNode, HslColorValueNode, QuotedValueNode } from './node-ctors.js';
 import { namedColor } from './color-names.js';
 
 type Mutable<T> = { -readonly [P in keyof T]: T[P] };
@@ -88,15 +88,19 @@ export function colorFromSrc(src: string): Value {
 /**
  * A colour as its author spelled it, a hex or a name, with its channels; the
  * browser runtime builds a recipe's colour name with it too (R8 spec). Its
- * bytes are its spelling, as `serializeColor` writes a colour with a `src`, so
+ * bytes are its spelling, as `serializeColor` writes an `authored` colour, so
  * it is built without the serializer: a runtime page that reads a hex bundles
  * no colour writer.
  */
 export function spelledColor(src: string, rgb: readonly [number, number, number], alpha: number): Color {
   const c: Mutable<Color> = new ColorValueNode(rgb, alpha, HEX, src);
-  c.src = src;
+  c.authored = true;
   return c;
 }
+
+/** A colour a computation gave, `bytes` as it is written, for a browser page that bundles no colour writer. */
+export const computedColor = (bytes: string, rgb: readonly [number, number, number], alpha: number, format: number, hsl?: Color['hsl']): Color =>
+  hsl === undefined ? new ColorValueNode(rgb, alpha, format, bytes) : new HslColorValueNode(rgb, alpha, hsl, format, bytes);
 
 /**
  * Coerce a named-color `Keyword` VALUE to its `Color` at a POINT OF USE
@@ -108,10 +112,15 @@ export function spelledColor(src: string, rgb: readonly [number, number, number]
  * untouched.
  */
 export function coerceNamedColorKeyword(value: Value): Value {
-  if (value.type === 'Keyword' && namedColor(value.text) !== undefined) {
-    return colorFromSrc(value.text);
+  if (value.type === 'Keyword' && namedColor(value.value) !== undefined) {
+    return colorFromSrc(value.value);
   }
   return value;
+}
+
+/** A word as that word, or, where it is a script's text for a number ({@link Keyword.number}), as that number: an operand, a number parameter, a comparison with a number. */
+export function coerceNumberWord<T extends ValueGroup>(value: T | Keyword): T | Value {
+  return !isValueGroupArray(value) && value.type === 'Keyword' && value.number !== undefined ? dimensionFromFields(value.number, '', value.raw) : value;
 }
 
 /**
@@ -131,10 +140,13 @@ export function coerceNamedColorKeyword(value: Value): Value {
  * `0.00000000123456789` into `0`. Its only justification was matching a serializer
  * floor that no longer exists, and it contradicted verbatim preservation outright, so
  * it is gone: an un-operated literal now keeps its exact value.
+ *
+ * `spelled` keeps `.3s` as written, for a number written in a CSS colour call
+ * (ledger F5: `rgba(0, 0, 0, .5)`).
  */
-export function dimensionFromFields(number: number, unit: string, src: string): Value {
+export function dimensionFromFields(number: number, unit: string, src: string, spelled = false): Value {
   const numericStart = src.charCodeAt(0) === 0x2d /* - */ ? 1 : 0;
-  if (Number.isFinite(number) && src.charCodeAt(numericStart) === 0x2e /* . */) {
+  if (!spelled && Number.isFinite(number) && src.charCodeAt(numericStart) === 0x2e /* . */) {
     const bytes = numericStart === 0 ? `0${src}` : `-0${src.slice(1)}`;
     return new DimensionValueNode(number, unit, bytes);
   }

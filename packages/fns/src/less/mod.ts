@@ -1,5 +1,5 @@
 import { asNumber, defineForm, formMath, formNumber, knownUnit, type FormCall } from '@jesscss/core/form';
-import { foldUnit, makeDimension, type Fn, type ValueGroup } from '@jesscss/core/value';
+import { foldUnit, dimension, type Fn, type ValueGroup } from '@jesscss/core/value';
 import { isDimension, NUMBER_ARG, plain } from './css-math-args.js';
 import { mod as form } from './css-forms.generated.js';
 
@@ -10,7 +10,7 @@ function divisorBeside(a: ValueGroup, b: ValueGroup): ValueGroup {
   if (unit === undefined || own === undefined || foldUnit(own) === foldUnit(unit)) {
     return isDimension(b) && unit !== undefined ? formNumber(b.number, unit) : b;
   }
-  return isDimension(b) ? formNumber(b.number, unit) : unit === '' ? asNumber(b, own) : formMath('*', asNumber(b, own), makeDimension(1, unit));
+  return isDimension(b) ? formNumber(b.number, unit) : unit === '' ? asNumber(b, own) : formMath('*', asNumber(b, own), dimension(1, unit));
 }
 
 /** `mod(a, b)`: `rem(a, b)`, the dividend's sign and, known, its unit. */

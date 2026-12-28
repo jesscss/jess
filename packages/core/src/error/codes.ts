@@ -44,6 +44,7 @@ export type JessErrorCode =
   | 'resolve/namespace-shadowed'
   | 'import/circular-compose'
   | 'compose/not-top-level'
+  | 'compose/name-taken'
   | 'import/cycle'
   | 'import/not-found'
   | 'import/load-failed'
@@ -77,6 +78,7 @@ export type JessErrorCode =
   | 'eval/unresolved-builtin'
   | 'eval/url-option-skipped'
   | 'eval/charset-not-utf8'
+  | 'css/nested-import'
   | 'eval/incomparable-operands'
   | 'eval/empty-operand'
   | 'eval/empty-list-value'
@@ -87,6 +89,7 @@ export type JessErrorCode =
   | 'extend/not-accessible'
   | 'plugin/unsupported-feature'
   | 'plugin/invalid-option'
+  | 'plugin/invalid-result'
   | 'plugin/function-threw'
   | 'plugin/load-failed'
   | 'plugin/log'
@@ -262,9 +265,9 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'parse/import-postlude-on-compile-time-import',
     {
-      summary: 'A compile-time @import cannot carry a layer or supports condition',
-      reason: 'A layer or supports condition on a compile-time @import is not supported.',
-      fix: 'Wrap the import in an explicit @media/@layer/@supports block.'
+      summary: 'An @import condition cannot apply to the stylesheet it loads',
+      reason: 'The conditions after the @import are out of order, or the language takes none on an import it loads.',
+      fix: 'Write layer, then supports(), then the media query, or wrap the import in explicit blocks.'
     }
   ],
   [
@@ -376,9 +379,17 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'compose/not-top-level',
     {
-      summary: '@compose is only allowed at the top level of a stylesheet',
-      reason: 'A @compose is written inside a ruleset, at-rule, mixin, guard or loop body; a module is composed by the stylesheet, at its top level.',
-      fix: 'Move the @compose to the top level of the stylesheet, or use @import to bring the sheet into this block.'
+      summary: '${keyword} is only allowed at the top level of a stylesheet',
+      reason: 'It is written inside a ruleset, at-rule, mixin, guard or loop body, or in a file imported into one; a module is composed by the stylesheet, at its top level.',
+      fix: 'Move it to the top level of the stylesheet, or use ${importKeyword} to bring the sheet into this block. If its file is imported into a block, import that file at the top level.'
+    }
+  ],
+  [
+    'compose/name-taken',
+    {
+      summary: 'Two modules are named "${name}"',
+      reason: '"${path}" would be read as `${name}`, and "${first}" already is, so only one of them could be read.',
+      fix: 'Give one of them another name with `as`. In Less, `@use` has no `as`: rename that file.'
     }
   ],
   [
@@ -426,7 +437,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/expose-not-a-value',
     {
-      summary: 'Exposed variable read outside a CSS value',
+      summary: 'Exposed variable read where a page cannot follow it',
       reason: '${symbol} is exposed, so a CSS value that reads it becomes var(--${name}, …); here it is read ${where}.',
       fix: 'Read a variable that is not exposed here, or stop exposing ${symbol}.'
     }
@@ -636,8 +647,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     {
       summary: 'Unit has no CSS spelling',
       reason:
-        '${expr} has no single CSS value: its units compose to one CSS cannot express, or + or - joins two units that do not convert.',
-      fix: 'Cancel the units, or drop one side\'s unit. An expression calc() accepts can be wrapped in calc() to keep it as authored.'
+        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],
   [
@@ -646,6 +657,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: '${charset} in ${file} is dropped: the output is UTF-8',
       reason: 'A stylesheet declares one encoding, read from its first bytes, and Jess writes its output as UTF-8, so a @charset naming another encoding would make every non-ASCII character read wrongly.',
       fix: 'Save ${file} as UTF-8 and remove its @charset, or change it to @charset "UTF-8".'
+    }
+  ],
+  [
+    'css/nested-import',
+    {
+      summary: 'Browsers ignore an @import inside a block',
+      reason: 'CSS reads @import only at the top of a stylesheet. This one stays a CSS @import and is written inside a rule or at-rule, or in a file imported into one, so nothing loads.',
+      fix: 'Write the @import at the top level of the main stylesheet, with any layer(), supports() or media query after its URL.'
     }
   ],
   [
@@ -841,6 +860,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       reason:
         'The value interpolated into selector "${selector}" is a comma-separated list; a list can\'t be spliced into a selector position.',
       fix: 'Use each() to distribute a rule over a list instead of interpolating the list into the selector.'
+    }
+  ],
+  [
+    'plugin/invalid-result',
+    {
+      summary: 'Function "${name}" returned ${what}, which is not a value',
+      reason: '"${name}" (from "${plugin}") returned ${what}, by itself or inside a list. A call is replaced by the value its function returns, and ${what} has no CSS value.',
+      fix: 'Return a dimension, color, string, keyword or list from "${name}", and write rules and declarations in the stylesheet.'
     }
   ],
   [

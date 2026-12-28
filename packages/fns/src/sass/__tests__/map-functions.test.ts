@@ -1,10 +1,10 @@
 import { call, named } from '../../__tests__/harness.js';
 import {
   isValueGroupArray,
-  makeCollection,
-  makeDimension,
-  makeKeyword,
-  makeQuoted,
+  collection,
+  dimension,
+  keyword,
+  quoted,
   type Bool,
   type Collection,
   type Dimension,
@@ -30,15 +30,11 @@ function sync<T>(value: T | Promise<T>): T {
 }
 
 function key(value: string): ValueGroup {
-  return makeKeyword(value);
-}
-
-function quoted(value: string): ValueGroup {
-  return makeQuoted(value, '"', false);
+  return keyword(value);
 }
 
 function createMap(entries: ReadonlyArray<readonly [string, ValueGroup]>): Collection {
-  return makeCollection(entries.map(([name, value]) => ({ key: key(name), value })));
+  return collection(entries.map(([name, value]) => ({ key: key(name), value })));
 }
 
 function dimensionOf(value: ValueGroup): Dimension {
@@ -79,36 +75,36 @@ function nullOf(value: ValueGroup): Null {
 describe('Sass map functions', () => {
   describe('get()', () => {
     it('gets value by key', () => {
-      const map = createMap([['a', makeDimension(1)], ['b', makeDimension(2)]]);
+      const map = createMap([['a', dimension(1)], ['b', dimension(2)]]);
       const result = sync(call(get, map, key('a')));
       expect(dimensionOf(result).number).toBe(1);
     });
 
     it('uses Sass value equality for keys', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       const result = sync(call(get, map, quoted('a')));
       expect(dimensionOf(result).number).toBe(1);
     });
 
     it('returns Null when key not found', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(nullOf(sync(call(get, map, key('b'))))).toMatchObject({ type: 'Null' });
     });
 
     it('gets nested value', () => {
-      const nestedMap = createMap([['b', makeDimension(2)]]);
-      const map = makeCollection([{ key: key('a'), value: nestedMap }]);
+      const nestedMap = createMap([['b', dimension(2)]]);
+      const map = collection([{ key: key('a'), value: nestedMap }]);
       const result = sync(call(get, map, key('a'), key('b')));
       expect(dimensionOf(result).number).toBe(2);
     });
 
     it('returns Null for non-map intermediate value', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(nullOf(sync(call(get, map, key('a'), key('b'))))).toMatchObject({ type: 'Null' });
     });
 
     it('works with object parameters', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       const result = sync(named(get, { map, key: key('a') }));
       expect(dimensionOf(result).number).toBe(1);
     });
@@ -116,23 +112,23 @@ describe('Sass map functions', () => {
 
   describe('set()', () => {
     it('sets a new key-value pair', () => {
-      const map = createMap([['a', makeDimension(1)]]);
-      const result = collectionOf(sync(call(set, map, key('b'), makeDimension(2))));
+      const map = createMap([['a', dimension(1)]]);
+      const result = collectionOf(sync(call(set, map, key('b'), dimension(2))));
 
       expect(dimensionOf(sync(call(get, result, key('a')))).number).toBe(1);
       expect(dimensionOf(sync(call(get, result, key('b')))).number).toBe(2);
     });
 
     it('overwrites existing key', () => {
-      const map = createMap([['a', makeDimension(1)]]);
-      const result = collectionOf(sync(call(set, map, quoted('a'), makeDimension(99))));
+      const map = createMap([['a', dimension(1)]]);
+      const result = collectionOf(sync(call(set, map, quoted('a'), dimension(99))));
       expect(dimensionOf(sync(call(get, result, key('a')))).number).toBe(99);
       expect(result.entries).toHaveLength(1);
     });
 
     it('preserves original map', () => {
-      const map = createMap([['a', makeDimension(1)]]);
-      const result = collectionOf(sync(call(set, map, key('b'), makeDimension(2))));
+      const map = createMap([['a', dimension(1)]]);
+      const result = collectionOf(sync(call(set, map, key('b'), dimension(2))));
 
       expect(dimensionOf(sync(call(get, map, key('a')))).number).toBe(1);
       expect(nullOf(sync(call(get, map, key('b'))))).toMatchObject({ type: 'Null' });
@@ -142,16 +138,16 @@ describe('Sass map functions', () => {
 
   describe('merge()', () => {
     it('merges two maps', () => {
-      const map1 = createMap([['a', makeDimension(1)]]);
-      const map2 = createMap([['b', makeDimension(2)]]);
+      const map1 = createMap([['a', dimension(1)]]);
+      const map2 = createMap([['b', dimension(2)]]);
       const result = collectionOf(sync(call(merge, map1, map2)));
       expect(dimensionOf(sync(call(get, result, key('a')))).number).toBe(1);
       expect(dimensionOf(sync(call(get, result, key('b')))).number).toBe(2);
     });
 
     it('overwrites keys from map2', () => {
-      const map1 = createMap([['a', makeDimension(1)], ['b', makeDimension(10)]]);
-      const map2 = createMap([['b', makeDimension(2)]]);
+      const map1 = createMap([['a', dimension(1)], ['b', dimension(10)]]);
+      const map2 = createMap([['b', dimension(2)]]);
       const result = collectionOf(sync(call(merge, map1, map2)));
       expect(dimensionOf(sync(call(get, result, key('b')))).number).toBe(2);
     });
@@ -160,9 +156,9 @@ describe('Sass map functions', () => {
   describe('deep-merge()', () => {
     it('recursively merges nested maps without mutating either input', () => {
       const colors = createMap([['primary', key('blue')], ['secondary', key('grey')]]);
-      const defaults = makeCollection([{ key: key('colors'), value: colors }, { key: key('space'), value: makeDimension(4) }]);
+      const defaults = collection([{ key: key('colors'), value: colors }, { key: key('space'), value: dimension(4) }]);
       const overrideColors = createMap([['primary', key('teal')]]);
-      const overrides = makeCollection([{ key: key('colors'), value: overrideColors }]);
+      const overrides = collection([{ key: key('colors'), value: overrideColors }]);
 
       const result = collectionOf(sync(call(deepMerge, defaults, overrides)));
       const resultColors = collectionOf(sync(call(get, result, key('colors'))));
@@ -175,11 +171,11 @@ describe('Sass map functions', () => {
     });
 
     it('replaces collisions when only one side is a map', () => {
-      const nested = createMap([['a', makeDimension(1)]]);
-      const leftMap = makeCollection([{ key: key('value'), value: nested }]);
-      const rightScalar = makeCollection([{ key: key('value'), value: makeDimension(2) }]);
-      const leftScalar = makeCollection([{ key: key('value'), value: makeDimension(2) }]);
-      const rightMap = makeCollection([{ key: key('value'), value: nested }]);
+      const nested = createMap([['a', dimension(1)]]);
+      const leftMap = collection([{ key: key('value'), value: nested }]);
+      const rightScalar = collection([{ key: key('value'), value: dimension(2) }]);
+      const leftScalar = collection([{ key: key('value'), value: dimension(2) }]);
+      const rightMap = collection([{ key: key('value'), value: nested }]);
 
       expect(dimensionOf(sync(call(get, collectionOf(sync(call(deepMerge, leftMap, rightScalar))), key('value')))).number).toBe(2);
       expect(collectionOf(sync(call(get, collectionOf(sync(call(deepMerge, leftScalar, rightMap))), key('value')))).entries).toHaveLength(1);
@@ -188,14 +184,14 @@ describe('Sass map functions', () => {
 
   describe('remove()', () => {
     it('removes a key', () => {
-      const map = createMap([['a', makeDimension(1)], ['b', makeDimension(2)]]);
+      const map = createMap([['a', dimension(1)], ['b', dimension(2)]]);
       const result = collectionOf(sync(call(remove, map, key('a'))));
       expect(nullOf(sync(call(get, result, key('a'))))).toMatchObject({ type: 'Null' });
       expect(dimensionOf(sync(call(get, result, key('b')))).number).toBe(2);
     });
 
     it('removes multiple keys', () => {
-      const map = createMap([['a', makeDimension(1)], ['b', makeDimension(2)], ['c', makeDimension(3)]]);
+      const map = createMap([['a', dimension(1)], ['b', dimension(2)], ['c', dimension(3)]]);
       const result = collectionOf(sync(call(remove, map, key('a'), quoted('b'))));
       expect(nullOf(sync(call(get, result, key('a'))))).toMatchObject({ type: 'Null' });
       expect(nullOf(sync(call(get, result, key('b'))))).toMatchObject({ type: 'Null' });
@@ -203,14 +199,14 @@ describe('Sass map functions', () => {
     });
 
     it('returns map as-is when no keys provided', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(sync(call(remove, map))).toBe(map);
     });
   });
 
   describe('keys()', () => {
     it('returns list of all keys', () => {
-      const map = createMap([['a', makeDimension(1)], ['b', makeDimension(2)]]);
+      const map = createMap([['a', dimension(1)], ['b', dimension(2)]]);
       const result = listOf(sync(call(keys, map)));
       expect(result.value).toEqual([key('a'), key('b')]);
     });
@@ -223,7 +219,7 @@ describe('Sass map functions', () => {
 
   describe('values()', () => {
     it('returns list of all values', () => {
-      const map = createMap([['a', makeDimension(1)], ['b', makeDimension(2)]]);
+      const map = createMap([['a', dimension(1)], ['b', dimension(2)]]);
       const result = listOf(sync(call(values, map)));
       expect(result.value).toHaveLength(2);
       expect(dimensionOf(result.value[0]!).number).toBe(1);
@@ -238,23 +234,23 @@ describe('Sass map functions', () => {
 
   describe('has-key()', () => {
     it('returns true when key exists', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(boolOf(sync(call(hasKey, map, quoted('a')))).value).toBe(true);
     });
 
     it('returns false when key does not exist', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(boolOf(sync(call(hasKey, map, key('b')))).value).toBe(false);
     });
 
     it('checks nested keys', () => {
-      const nestedMap = createMap([['b', makeDimension(2)]]);
-      const map = makeCollection([{ key: key('a'), value: nestedMap }]);
+      const nestedMap = createMap([['b', dimension(2)]]);
+      const map = collection([{ key: key('a'), value: nestedMap }]);
       expect(boolOf(sync(call(hasKey, map, key('a'), quoted('b')))).value).toBe(true);
     });
 
     it('returns false for non-map intermediate value', () => {
-      const map = createMap([['a', makeDimension(1)]]);
+      const map = createMap([['a', dimension(1)]]);
       expect(boolOf(sync(call(hasKey, map, key('a'), key('b')))).value).toBe(false);
     });
   });

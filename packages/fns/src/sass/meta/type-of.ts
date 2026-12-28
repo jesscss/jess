@@ -1,4 +1,4 @@
-import { isValueGroupArray, makeKeyword, namedColor, define, checkAny } from '@jesscss/core/value';
+import { isValueGroupArray, keyword, namedColor, define, checkAny } from '@jesscss/core/value';
 
 /**
  * Sass `meta.type-of($value)` / the global `type-of()`.
@@ -28,10 +28,10 @@ const typeOf = define('type-of', {
   params: [{ name: 'value', type: 'any', check: checkAny }] as const,
   body: (value) => {
     if (isValueGroupArray(value)) {
-      return makeKeyword('list');
+      return keyword('list');
     }
     switch (value.type) {
-      case 'Dimension': return makeKeyword('number');
+      case 'Dimension': return keyword('number');
 
       /*
        * A keyword that names a CSS color is a color (`type-of(red)` → `color`,
@@ -39,18 +39,18 @@ const typeOf = define('type-of', {
        * convergence keeps `red` a keyword at parse; its colour-ness is consulted
        * here, at the point of use.
        */
-      case 'Keyword': return makeKeyword(namedColor(value.text) !== undefined ? 'color' : 'string');
+      case 'Keyword': return keyword(namedColor(value.value) !== undefined ? 'color' : 'string');
       case 'Arithmetic':
       case 'FunctionCall':
       case 'Quoted':
       case 'Any':
-      case 'Url': return makeKeyword('string');
-      case 'Color': return makeKeyword('color');
-      case 'Bool': return makeKeyword('bool');
-      case 'Null': return makeKeyword('null');
-      case 'Collection': return makeKeyword('map');
+      case 'Url': return keyword('string');
+      case 'Color': return keyword('color');
+      case 'Bool': return keyword('bool');
+      case 'Null': return keyword('null');
+      case 'Collection': return keyword('map');
       case 'List':
-      case 'Block': return makeKeyword('list');
+      case 'Block': return keyword('list');
     }
   }
 });

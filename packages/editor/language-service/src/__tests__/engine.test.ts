@@ -259,6 +259,20 @@ describe('JessLanguageServiceEngine', () => {
         expect(def?.range.start.line).toBe(0);
       });
 
+      it('finds a definition in an imported file that starts with a byte order mark', () => {
+        tempDir = fs.mkdtempSync(path.join(process.cwd(), 'test-'));
+        const varsFile = path.join(tempDir, 'vars.less');
+        fs.writeFileSync(varsFile, '\uFEFF@primary: red;');
+
+        const engine = createEngine();
+        const mainUri = String(pathToFileURL(path.join(tempDir, 'main.less')));
+        engine.open(mainUri, 'less', 1, '@import "vars";\n.a { color: @primary; }');
+
+        const def = engine.findDefinition(mainUri, Position.create(1, 14));
+        expect(def?.uri).toBe(String(pathToFileURL(varsFile)));
+        expect(def?.range.start).toEqual(Position.create(0, 0));
+      });
+
       it('finds SCSS variable references across files', () => {
         tempDir = fs.mkdtempSync(path.join(process.cwd(), 'test-'));
         const varsFile = path.join(tempDir, '_vars.scss');

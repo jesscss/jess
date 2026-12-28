@@ -353,16 +353,22 @@ describe('Less modern mode (P36)', () => {
     it('is an at-rule, as before, where the name is no module', async () => {
       await expect(less('@use "#less";\nx { @foo.each(a) { b: c } }\n@foo.if(a > b) { x { y: z } }\n@foo.each(a) b { x: y }'))
         .resolves.toBe('x {\n  @foo .each(a) {\n    b: c;\n  }\n}\n@foo .if(a > b) {\n  x {\n    y: z;\n  }\n}\n@foo .each(a) b {\n  x: y;\n}\n');
-      await expect(less('@foo.bar(a) /* b */ c;')).resolves.toBe('@foo .bar(a) c;\n');
+      await expect(less('@foo.bar(a) /* b */ c;')).resolves.toBe('@foo .bar(a) c;\n/* b */\n');
     });
 
     it.each([
-      ['$each(1 2, #(@v) { .a-@{v} { b: c } }) @media print { .q { r: s } }', '.a-1 {\n  b: c;\n}\n.a-2 {\n  b: c;\n}\n@media print {\n  .q {\n    r: s;\n  }\n}\n'],
       ['a { $each(1, { b: c }) }', 'a {\n  b: c;\n}\n'],
       ['a { $if((true), { b: c }) }', 'a {\n  b: c;\n}\n']
-    ])('%s ends at its `)` without a `;`, as the ambient statement does', async (source, expected) => {
+    ])('%s, last in its block, needs no `;`', async (source, expected) => {
       await expect(less(legacy(source))).resolves.toBe(expected);
       await expect(less(`@use "#less";\n${modern(source)}`)).resolves.toBe(expected);
+    });
+
+    /* Owner 2026-12-26: a call's `;` is "only missing if another independent statement follows". */
+    it.each(['@media print { .q { r: s } }', '@x: 1;', '.q { r: s }', 'color: red;'])('needs a `;` before %s', async (next) => {
+      const loop = '@less.each(1 2, { b: c })';
+      await expect(less(`@use "#less";\na { ${loop}\n${next} }`)).rejects.toThrow();
+      await expect(less(`@use "#less";\na { ${loop};\n${next} }`)).resolves.toContain('b: c;');
     });
 
     it('reaches the %() format function as string-format()', async () => {
@@ -380,10 +386,15 @@ describe('Less modern mode (P36)', () => {
     it.each([
       ['no import', '@expose x;\n@x: 1;\na { b: @less.if((true), 1, 2); }'],
       ['no import, a statement', '@expose x;\n@x: 1;\na { @less.each(1 2, { b: c; }); }'],
-      ['a variable of that name', '@use "#less";\n.m(@less) { b: @less.if((true), 1, 2); }\na { .m(3); }'],
-      ['a further lookup', '@use "#less";\na { b: @less.if((true), { x: y })[x]; }']
+      ['a variable of that name', '@use "#less";\n.m(@less) { b: @less.if((true), 1, 2); }\na { .m(3); }']
     ])('is no form with %s', async (_what, source) => {
       await expect(less(source)).rejects.toMatchObject({ code: 'resolve/name-not-found' });
+    });
+
+    it('says how the form is written when its result is looked into', async () => {
+      await expect(less('@use "#less";\na { b: @less.if((true), { x: y })[x]; }')).rejects.toMatchObject({
+        code: 'eval/invalid-function', reason: expect.stringContaining('expected `if(condition, value, value)`')
+      });
     });
 
     it('reads the member itself where @less is a map or another module', async () => {

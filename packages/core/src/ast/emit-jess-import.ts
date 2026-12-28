@@ -1,5 +1,8 @@
 import type { Statement, StyleImport, ValueNode, VariableDeclaration } from './nodes.js';
-import type { AtRuleStatement } from './at-rule.js';
+import { atRuleStatement } from './at-rule.js';
+import { importedLayer } from './css-import-order.js';
+import type { CssImport } from '../import-targets.js';
+import { wrappedImport } from './provenance.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 
 /** What an import's `.jess` spelling reads from the printer. */
@@ -23,6 +26,10 @@ export interface ImportSpeller {
  */
 export function styleImportText(node: StyleImport, speller: ImportSpeller): string {
   const { gap } = speller;
+  if (node.options !== null) {
+    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'raw' in o ? String(o.raw).trim() : '?')).join(', ');
+    return gap('StyleImport', `import option \`(${words})\`: \`@-import\` and \`@-compose\` take no option clause (\`@-reference\` parses only as an inert at-rule)`);
+  }
   if (node.mode !== 'import' || node.alias !== null || node.config !== null || node.forward) {
     /* In `.less` every compiler at-rule is spelled with or without the dash; `.jess` requires it (ledger A1). */
     const name = node.name.toLowerCase() === '@compose' ? '@-compose' : node.name;
@@ -34,10 +41,6 @@ export function styleImportText(node: StyleImport, speller: ImportSpeller): stri
       return `${name} ${importTarget(node, false, speller) ?? gap('StyleImport', 'a module import that stays a CSS `@import`')}${as}${config}`;
     }
     return gap('StyleImport', 'module import semantics (`as`/`with`/forward) outside `@-compose`/`@-export`');
-  }
-  if (node.options !== null) {
-    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'src' in o ? String(o.src).trim() : '?')).join(', ');
-    return gap('StyleImport', `import option \`(${words})\`: \`@-import\` takes no option clause (\`@-reference\` parses only as an inert at-rule)`);
   }
   const target = importTarget(node, node.name !== '@-import', speller);
   if (target === null && !speller.prologue()) {
@@ -57,7 +60,7 @@ function importTarget(node: StyleImport, fromLess: boolean, speller: ImportSpell
     return speller.gap('StyleImport', 'an interpolated or escaped import target: `.jess` imports take a plain quoted path');
   }
   const quote = target.type === 'Quoted' ? target.quote : '"';
-  const path = target.type === 'Quoted' ? target.value : target.src;
+  const path = target.type === 'Quoted' ? target.value : target.raw;
   const relative = !fromLess || path.startsWith('./') || path.startsWith('../') || path.startsWith('/')
     || /^[a-z][a-z0-9+.-]*:/iu.test(path);
   const converted = speller.importPath(path, node);
@@ -85,7 +88,7 @@ export const NO_PRELUDE: Prelude = { leads: '', moved: new Set() };
  */
 export function preludeImports(
   rules: readonly Statement[],
-  place: ((node: AtRuleStatement) => 'first' | 'dropped' | null) | undefined,
+  place: ((node: CssImport) => 'first' | 'dropped' | null) | undefined,
   print: (node: Statement) => string,
   record: (error: unknown) => void
 ): Prelude {
@@ -96,7 +99,12 @@ export function preludeImports(
   const moved = new Set<Statement>();
   for (const rule of rules) {
     try {
-      const placed = rule.type === 'AtRuleStatement' ? place(rule) : null;
+      const node = rule.type === 'AtRuleStatement' || rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+      const layer = rule.type === 'AtRuleBlock' ? importedLayer(rule) : null;
+      if (layer !== null && place(layer) === 'first') {
+        leads += print(atRuleStatement('@layer', layer.prelude));
+      }
+      const placed = node === null ? null : place(node);
       if (placed !== null) {
         moved.add(rule);
         leads += placed === 'first' ? print(rule) : '';

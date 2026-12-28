@@ -31,7 +31,9 @@
 <pre id="out">running…</pre>
 <div id="cards"></div>
 <script type="module">
-import { writeVars } from '../lib/index.js';
+import { writeVars as writeOf } from '../lib/index.js';
+
+const writeVars = (out, target) => writeOf((values) => values, out, target);
 
 const params = new URLSearchParams(location.search);
 const SUITES = (params.get('suites') ?? 'strategies,identity,setter,layout').split(',');

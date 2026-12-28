@@ -9,7 +9,8 @@
  *   pnpm cod catalog . capabilities                 the capability map
  *   pnpm cod inspect . capabilities/<id>/capability.json
  *   pnpm cod review . capabilities/<id>/capability.json --reason "…"
- *   pnpm verify:capabilities                         what CI runs
+ *
+ * CI does not run it: it runs each contract's own checker (`pnpm verify:capabilities`).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';

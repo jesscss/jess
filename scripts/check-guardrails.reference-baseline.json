@@ -17,7 +17,6 @@
     "A negative value that rounds to zero emits `0` (`round(-0.4)`), as in 4.x.",
     "A unitless operand, including a fully cancelled value, is a wildcard compared on raw magnitude, so `(1in/1px) = 1` is true and `= 96` is false (lessc 4.x).",
     "The number is spelled `calc(…)`, so a typed consumer still reads it (`@c: calc(percentage(0.5)); @c * 2` → `100%`) and every position writes the same bytes; lessc 4.9.1 writes each of these the same.",
-    "`<url>` is `sourceMapURL`, else `sourceMapFilename`, else `<output>.css.map` (`<input>.css` when no output name is known), with `sourceMapBasepath` (default: the input file's directory) stripped from its front as from every source, the way Less 4.x `source-map-builder.js` does `removeBasepath(this.sourceMapURL)` (a plain prefix match, as in Less).",
     "This matches 4.x, where render options are the whole configuration.",
     "Matching Less 4 exactly means single-line serialization, which only moves the error.",
     "| O18 | **OPEN — an extended top-level header in the default nested output (`collapseNesting: false`) still joins a branch carrying a pseudo-element plus a suffix to valid branches**, as Less 4 does.",
@@ -88,7 +87,6 @@
     "`color-func-invalid-color.less` and `svg-gradient1.less` through `svg-gradient6.less` now surface errors under the Less-4-parity error options used by `all-less-error.test.ts`; the remaining accepted color fixture is `color-func-invalid-color-2.less`, intentionally preserved because `darken(var(--x), ...)` cannot be evaluated at build time."
   ],
   "packages/compiler/src/index.ts": [
-    "Like Less 4.x (`source-map-builder.js`), the basepath is stripped from the annotation URL as from every source.",
     "ponytail: positions index into the serialized CSS; a postprocessor that rewrites `css` desyncs the map (same limitation as Less 4.x, whose map is also built pre-postprocess)."
   ],
   "packages/config/src/types.ts": [
@@ -126,9 +124,6 @@
   "packages/core/src/ast/extend/ir.ts": [
     "Chaining an extend off a HIDDEN extender branch yields a hidden result (matching less.js's per-chain `visibilityInfo`), whereas an extend off an original hidden seed keeps the extender's own visibility — so the two must be told apart."
   ],
-  "packages/core/src/ast/nodes.ts": [
-    "Only a COMPILE-TIME (resolved) import becomes a `StyleImport`, and its resolved content cannot carry a verbatim tail: a media query is DESUGARED — as Less 4.x does — into a `@media <query>` `AtRuleBlock` wrapping this postlude-free `StyleImport` (less grammar `ImportStatement`), while a `supports(...)`/`layer` tail is deferred as non-trivial (owner-accepted 2026-09-02) and the author wraps it in an explicit `@media`/`@layer`/`@supports` block."
-  ],
   "packages/core/src/ast/serialize.ts": [
     "Mirrors less@4's `mixin === context.frames[f]` check, scoped to ruleset-mixins.",
     "Re-resolve any `@{ident}` token that EMERGED after a first-pass splice, matching less.js's iterative `Quoted.eval` (`@{box-@{suffix}}` → `@{box-large}` → `100px`; `@{box}-@{suffix}}` where `@box` is `@{box` → `@{box-large}` → `100px`).",
@@ -140,14 +135,10 @@
   "packages/core/src/ast/value-eval.ts": [
     "There is nothing to operate on, and no spelling of the operation that is not a hole (`calc( + 1px)`), so it raises in every unit mode — Less 4.x rejects it too (\"Operation on an invalid type\")."
   ],
-  "packages/core/src/ast/value-guards.ts": [
-    "Whether an operand carries a dedicated `.compare` (less.js: Dimension/Color/Quoted)."
-  ],
   "packages/core/src/ast/value-operate.ts": [
     "A unitless `+`/`-` operand adopts the other operand's unit in every mode and every dialect (`4 + 3px` → `7px`, `1.5 - 1rem` → `0.5rem`), as Less 4.x `strictUnits` and Sass do: `strict` rejects only two different real units (owner 2026-10-06, ledger V27)."
   ],
   "packages/core/src/context.ts": [
-    "A URL with none is fetched as written, as Less 4.x does, and parsed in the importing document's language.",
     "A path that locates to a URL is never read: as in Less 4.x, these functions read local files only, so it is missing and `data-uri()` keeps its `url()` fallback."
   ],
   "packages/docs/docs-content/docs/less/advanced/compressed-output.md": [
@@ -155,9 +146,6 @@
   ],
   "packages/docs/docs-content/docs/less/advanced/extend-is-wrapping.md": [
     "Alternatives that differ in specificity form separate equal-specificity groups, and an alternative that cannot join a group is written out as its own selector — the Less 4.x expanded form, where the selector parts before the match attach to the alternative's first part and those after it to its last part (`.a > .m.c` extended by `.p .q` gives `.a > .m.p .q`)."
-  ],
-  "packages/docs/docs-content/docs/less/usage/sourcemaps.md": [
-    "- **`sourceMapBasepath` is removed from the `sourceMappingURL` annotation**, as from every source path, the way Less 4.x does."
   ],
   "packages/fns/src/less/__tests__/color-serialize.test.ts": [
     "an OPAQUE hex (`#rgb` / `#rrggbb`) that becomes translucent serializes as `rgba(…)`, NOT 8-digit hex (Less 4.x/v5 parity); 2."
@@ -214,9 +202,6 @@
     "it('rounds an exact tie away from zero, as Less 4.x does', async () => {",
     "Expected bytes are lessc 4.9.1 output for the same input."
   ],
-  "packages/jess/test/less/import-media-query.test.ts": [
-    "import-media-query.test.ts — a MEDIA QUERY on a compile-time legacy `@import` desugars to a `@media <query>` wrapper around the loaded document (owner ruling 2026-09-02, restoring lessc 4.x behavior)."
-  ],
   "packages/jess/test/less/import-source-fold-order.test.ts": [
     "Every expectation here is `lessc 4.9.1` output for the same input."
   ],
@@ -267,16 +252,11 @@
     "`.generic(1, true) when (@a < @b)` has no ordering and therefore does not match; lessc 4.6.3 agrees, and so does the owner-maintained expected CSS."
   ],
   "packages/syntax/less/less-parser/src/grammar.ts": [
-    "`sumOperatorChar` matches a `+`/`-` UNLESS it is that sign: the first arm takes any operator not glued to a digit; the second takes one glued to a digit only when the byte before it is not whitespace — a comment is trivia, not that whitespace, so a comment-padded `1px/**\\/-2px` folds to `-1px` like lessc while `1px -2px` stays a list (G32, pinned in `packages/jess/test/less/operator-comment-boundary.test.ts`).",
     "Rejecting a `-` before a comment opener (`/*` or `//`) as well stops the dimension at `px`, so the operator folds `1px-/**\\/2px` to `-1px` like lessc while `1px-2px` (`-` glued to a digit) and `1px- /**\\/2px` (`-` glued to whitespace, then a comment) are untouched.",
     "The option clause is import machinery with no CSS meaning, so it is simply absent from that statement — exactly as Less 4.x emits it.",
-    "The legacy `@import`/`@-import` form carrying a MEDIA QUERY is desugared — as Less 4.x does — into a `@media <query>` wrapper around the spliced `StyleImport`, so the loaded document renders inside the media block.",
     "The parser keeps the shape; evaluation supplies the name, as Less 4.x does (`var(@v)` with `@v: --x` is `var(--x)`).",
     "Leading with that arm is the whole disambiguation needed — a bare `default` is an ordinary ident SHAPE and reduces to a Keyword, as less.js does (`@a: default; .m() when (@a = default)` matches there).",
     "Every other operand is a math run (`g.MathSum`, the operand of an `if()` condition too), as Less 4's `atomicCondition` reads an `addition()`: `when (2 * 2 > 1)` and `when (@n - 1 > 0)` compute."
-  ],
-  "packages/syntax/less/less-parser/src/parse-error.ts": [
-    "A MEDIA query is instead DESUGARED into a `@media <query>` wrapper (restoring Less 4.x; less grammar `ImportStatement`), so it does not throw."
   ],
   "packages/syntax/less/less-parser/test/ast-grammar.test.ts": [
     "lessc 4.x folds this to `-1px`, so the old answer was also a byte divergence from the oracle."

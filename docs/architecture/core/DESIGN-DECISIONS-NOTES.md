@@ -391,6 +391,34 @@ Existing notes inside owner rows have not been moved yet, except the rows the 20
 - 2026-10-30 — owner, verbatim, asked whether option A applies to `.scss` and `.jess` as well as Less (`$b: 18 / 2; ($b - 1%)` → `8%`): *"hmmmm... yes i guess so."* Item (1) above is settled: the stored-slash rule is one rule across Less, `.scss` and `.jess`. Item (2), built-ins and comparisons, is closed by the 2026-10-30 note below.
 - 2026-10-30 — implementation note (agent), on fix/slash-written-in-call-converts, for the owner's second 2026-10-30 amendment in P35 (a slash written in place as a function argument converts where the parameter takes a number; a written comparison does not). This supersedes item (c) of the 2026-10-30 note under § V36 above: `percentage(16/17)` and `unit(80/16, rem)` now convert (`94.11764706%`, `5rem`), and `evaluator.ts` `writtenSlashes` is deleted. The owner's final 2026-10-30 amendment in P35 rolls back every comparison reading of that note (its second site in (a), the comparison halves of (c), (g) and (h), and (e)): no comparison converts a slash list, stored or written. `guard.ts` compares the values as resolved, `isWrittenSlash` is deleted, and the asked-read slash exception in `serialize.ts` `evalTyped` is removed, so a mixin argument bound as bytes is read in a condition as before that note. Site: `packages/core/src/ast/evaluator.ts` `call`, which hands every built-in, `@plugin` and `@use` call's arguments to `numberArguments` (`value-dispatch.ts`) with no in-place exclusion; the parameter's declared type decides, so a legacy `@plugin` or untyped `@use` function (`params: []`) never converts. Converted in every math mode (`parens-division`, `parens`, `strict`; `always` already divided at parse), in `.less`, `.scss` (spaced) and `.jess`; `.less → .jess → .css` agrees on the pinned cases. Unchanged: `length(16/17)` → `2`, `extract(16/17, 1)` → `16`, `calc(10px/2)`, `clamp(1px, 10px/2, 9px)`, `.jess` `min(10px / 2, 4px)` (the CSS function), `r: 10px/2`, `if(10px/2 = 5px, y, n)` → `n`, `boolean(10px/2 = 5px)` → `false`, `when (10px/2 = 5px)` does not match. The agent's application, OPEN for the owner: (a) a built-in that shares a CSS math function's name is a typed built-in (P36, C20), so it converts like any other: Less `round(100%/3, 1px)` → `33.3%` and `.scss` `round(100% / 3, 1px)` → `33%`, which is what `round((100%/3), 1px)` already gave (Less `round` reads its second argument as decimal places; that reading predates this change); before, the in-place form was kept as written. Same names: `min`, `max`, `abs`, `mod`, `pow`, `sqrt`. (b) Withdrawn: this note first took the quotient over P35's split sides (`percentage(1/2 + 1)` → `33.33333333%`). The owner ruled that ambiguous, so under `parens-division` a slash written beside other math keeps the whole run as written: `lessMathInValue` (`less-parser/src/grammar-helpers.ts`) folds a run holding a non-dividing slash with no operation computing, so `percentage(1/2 + 1)` stays `percentage(1 / 2 + 1)` (its slash list is not all numbers, so the call falls to `functionMode`) and `font-size: 12px / 1 + 1` stays. A stored run is the same list (`@c: 1/2 + 1; percentage(@c)` stays `percentage(1 / 2 + 1)`). Observed, not changed here: a paren group that reads such a stored run computes its kept math, `(@c)` → `(1 / 3)`, and `percentage(@c + 1)` → `133.33333333%`, the same as under `parens` before this change (a reference evaluated inside a math context computes math it carries). `.jess` has no spelling for math kept outside `$( … )`, so the kept cases are not in the round-trip pin, and `tests-config/units/{loose,no-strict}` join the equivalence ratchet as `p35` (`test-division: 4 / 2 + 5em`). (c) A colour amount is a number parameter: `fade(red, 1/2)` → `rgba(255, 0, 0, 0.005)` and `mix(red, blue, 1/2)` → `#0100fe`, as their grouped forms give. (d) A Less call nested in `calc()` converts (`calc(10px + percentage(1/2))` → `calc(10px + 50%)`), as nested functions evaluate there (F8). (e) A quotient that overflows (`unit(1e308/1e-10)`) fails the call and falls to `functionMode`, where the grouped `unit((1e308/1e-10))` is a hard error (V7: math that is not a call has no `functionMode`). Not converted, a pre-existing parse shape: an unspaced `.scss` slash (`percentage(16/17)`) is a two-item space sequence with the `/` only in its layout, so it stays as written (Dart Sass 1.101.7 writes `94.1176470588%`); the same shape gives `calc(10px/2)` → `calc(10px 2)` and `min(10px/2, 4px)` → `2` in `.scss` at the base too. Measured, `.scss` spaced against Dart Sass 1.101.7 (an observation, not a reason): `percentage(16 / 17)` → `94.11764706%` (Dart Sass `94.1176470588%`, V4 precision), `round(10px / 3)` → `3px`, `min(10px / 2, 4px)` → `4px`, `math.max(10px / 2, 4px)` → `5px`, `math.unit(80 / 16)` → `""`, all as Dart Sass; `length(16 / 17)` → `2` where Dart Sass divides (`1`), and `calc(10px / 2)` stays (Dart Sass `5px`; P35 does not simplify `calc()`). `.jess` has no spelling for a slash list as a guard operand (`when (10px/2 = 5px)`), so that case is not in the round-trip pin. Corpus: in all six output modes the one Less output change is `tests-config/math-parens-division/parens.less` `border-radius-keep: 4px * (1 + 1) / @var + 3px`, `8px / 7px` → `4px * 2 / 4 + 3px` (P35 final amendment, a pending golden edit in `pending-golden-edits.ts`); two `tests-error` fixtures now compute in every `functionMode` (`eval/percentage-non-number-argument`: `percentage: 94.11764706%;`, `eval/unit-function`: `font-size: 5rem;`) and are accepted divergences in `all-less-error.test.ts`. sass-spec: 9 cases move, 0 lost, 1 now matches (`core_functions/math/unit.hrx` § `numerator_and_denominator/single`, `"px/em"`); the other eight still do not match: four `preserves_units` cases (`math.abs(-7px / 4em) * 1em` and its `ceil`/`floor`/`round` siblings, plus the two `values/calculation` ones) went from `eval/invalid-operand` to `calc(1.75px * 1em)`-style output, the same as the grouped `math.abs((-7px / 4em)) * 1em` gives at the base, and two `math.unit` cases now spell the unit (`"(em*px*rad)^-1"`, `"em*px/(rad*s)"`) where the call was kept. Pins: `packages/jess/test/less/stored-slash-math.test.ts`, `function-mode.test.ts`, `all-less-error.test.ts`, `function-error-public-semantics.test.ts`; docs examples in both migration guides run in `packages/jess/test/migration-docs.test.ts`.
 
+## A4
+
+- 2026-12-24 — owner, on `if()` over an exposed variable, after the agent had
+  called it a limit, verbatim: *"yes of course you can do this... What's
+  supposed to happen is that @less.if compiles to `var(--foo,
+  {compiled-value})`, and `if` gets bundled and the runtime sets `--foo`"*.
+- 2026-12-24 — owner, on the generated names, verbatim: *"what's supposed to
+  happen in the Jess engine is that each stylesheet gets a random key that's a
+  hash of its relative file path... this is so its stable across compiles, for
+  hot reloading and such... this key is combined with a key per var
+  replacement... both of these keys can be relatively small"*.
+- 2026-12-24 — orchestrator judgment, not an owner ruling: `set()` works out a
+  value that depends on several exposed variables from the ones it is given and
+  what the target element holds of the others, inherited values included, so a
+  second call does not undo the first. `vars()` reads no page.
+- 2026-12-24 — owner, on the two mechanisms that followed an exposed variable,
+  verbatim: *"ZERO special cases. this should be one depencency tracking system, the
+  difference is that some values only have one dependency"*. Implementation note
+  (agent): one table beside the values (`exposed.ts`), described in
+  `spec/R8-browser-runtime.md`, *How an exposed variable is followed*.
+- 2026-12-24 — owner, on an author's JavaScript function over an exposed variable,
+  verbatim: *"the function would be part of the bundle... so a set() would pass
+  through it again just like during compile"*. Implementation note (agent): the
+  compile and the page make a function's arguments and read its result with one
+  module (`@jesscss/plugin-less-compat` `convert.ts`). A page bundles the kinds of value
+  the stylesheet gives the function (a length, a colour, …), so another kind
+  given to `set()` throws instead of being converted.
+
 ## A20
 
 Built as a `VariableExpose` statement holding the names (`nodes.ts`). The
@@ -410,7 +438,7 @@ raises `eval/expose-not-top-level`. So an imported or mixin-declared variable is
 exposed, and the importer's override of an imported exposed variable is the one
 exposed. The
 names resolve at the first read of one of them or at the end of the render
-(`export-reads.ts` `declareExpose`, `settle`); the render activates the root's
+(`exposed-declare.ts` `declareExpose`, `settle`); the render activates the root's
 `@expose`s and the import planner a top-level file's before any output, so a
 read before either reads the exposed variable. A name nothing declares there raises
 `eval/expose-not-declared`, located at the name; two exposures of one name that
@@ -492,7 +520,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   ruling, and those pages stay small": *"I agree with the reco"*. Implementation
   note (agent): an export a recipe reads whose compile-time value holds a colour
   (a hex, a colour function's value or a name, alone or in a list) is a colour
-  export however the recipe passes it on (`export-reads.ts` `recordDefaults`),
+  export however the recipe passes it on (`exposed-page.ts` `markColors`),
   so it takes the hex check, and `readsNames` no longer turns names on for an
   export a recipe does not pass straight to a colour parameter. An export whose
   value holds no colour (`@l: 1px 2px`) takes no check. Names written in a
@@ -545,7 +573,7 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   Implementation note (agent): a defined function names its body's export in
   `bodyExport` (`define.ts`); bodies live in `@jesscss/fns/less/bodies`, not in
   `@jesscss/fns/less`, whose every function export is callable from a
-  stylesheet. `callRecipe` (`export-reads.ts`) records the body when each
+  stylesheet. `callOf` (`exposed-page.ts`) records the body when each
   parameter takes only a colour (required, no default, not lazy or rest) and each
   argument is an export or a literal colour; the rollup plugin calls it only
   when the page reads hex alone, since a page that reads colour names may be
@@ -563,10 +591,15 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
   `emitValue(result)` for each such body. Implementation note (agent): the body's
   `bodyExport` says `bytes: true`, which `define` accepts only when the body's
   declared result is `Exclude<Value, Any>` (`BodyExport`, `functions/types.ts`).
+  (Since 2026-12-25 the field and the flag are both `raw`, ledger A23.)
   The generated module passes `emitValue` as `createVars`'s `emit` only when a
   derived property's result is not written as text. Pinned in
   `packages/fns/src/__tests__/lightness-body.test.ts` and
   `packages/rollup-plugin-jess/test/index.test.ts`.
+- 2026-12-24 — orchestrator judgment, the same rule for a body whose every
+  parameter is required and takes any value (`takesAny`, `value-dispatch.ts`),
+  such as a type check: nothing given for one is refused, so there is no check
+  to skip, and the page calls the body directly whatever its reader reads.
 
 ## R16
 
@@ -639,3 +672,15 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 - 2026-12-14 — orchestrator, separating the two uses of the name: the build-time render option (Node, less-loader; compiled once into static CSS; what Ant Design v4 and earlier use for Less theming) and the browser method `less.modifyVars()` (recompiles the page live). Question verbatim: *"Given that, should the build-time options still warn as deprecated?"*
 - 2026-12-14 — owner answer, verbatim: *"i think you're conflating my words with two things... for Node.js no warning is necessary. For the browser, either it errors as not supported or works ONLY WITH the dev build that compiles in-browser (but still warns). So you need to make sure those builds / distributables are all set up correctly."*
 - Provenance (agent): before this, Jess supported the options from 2026-07-28 (`d3cea40cd`, agent work), the Less 5 wrapper rejected them (agent choice), and O16 was an orchestrator judgment. None of those was an owner decision; this row is.
+
+## Less 5 beta scope (A10, A12, N13)
+
+- 2026-12-24 — put to the owner (orchestrator), verbatim: *"I need your call on these. My recommendation is yes to all six"*, with this table under "Should Less 5…":
+  - *"work with Vite's built-in Less and `less-loader`?"*
+  - *"support `@import "x.less" layer(x)` and `supports(…)`?"* (today: *"Error; you accepted putting it off in September"*)
+  - *"let JSON colors and sizes work in functions and math?"*
+  - *"let you use variables and mixins from `@import "lib" screen` outside that media query?"*
+  - *"allow `@import` in page styles in the development browser build?"*
+  - *"support `<style lang="less">` in Vue, through our Vite plugin?"*
+- 2026-12-24 — the question, verbatim: *"Should I build all six of those for the beta, including the small part of the file manager API that Vite and `less-loader` need?"* Owner answer, verbatim: *"yep all of it"*.
+- What it changes (agent): it ends A10's `layer(…)`/`supports(…)` deferral, answers N13 (visible), and narrows A12's non-goal for file managers to what Vite and `less-loader` use. The rest of A12 stands: visitors, processors and the full `less.tree` stay out. Each row is updated by the change that builds it.

@@ -1,4 +1,4 @@
-import { makeKeyword, define } from '@jesscss/core/value';
+import { keyword, define } from '@jesscss/core/value';
 
 /** The base-36 range dart-sass draws from: always six digits, never zero-padded away. */
 const MIN = 36 ** 5;
@@ -13,7 +13,7 @@ const RANGE = 36 ** 6 - MIN;
  */
 const uniqueId = define('unique-id', {
   params: [] as const,
-  body: () => makeKeyword(`u${Math.floor(MIN + Math.random() * RANGE).toString(36)}`)
+  body: () => keyword(`u${Math.floor(MIN + Math.random() * RANGE).toString(36)}`)
 });
 
 export default uniqueId;

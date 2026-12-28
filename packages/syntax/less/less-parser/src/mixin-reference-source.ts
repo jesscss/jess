@@ -36,7 +36,7 @@ export function mixinArgumentSource(value: CallValue): string {
       const path = value.path.map((segment, index) => index === 0 ? segment.selector : `${segment.combinator}${segment.selector}`).join('');
       return `${path}${value.name}(${value.args.map(callArgumentSource).join(', ')})${value.important ? ' !important' : ''}`;
     }
-    case 'Keyword': case 'Color': case 'Dimension': case 'Any': case 'SelectorCapture': case 'Quoted': case 'Condition': return value.src;
+    case 'Keyword': case 'Color': case 'Dimension': case 'Any': case 'SelectorCapture': case 'Quoted': case 'Condition': return value.raw;
     case 'Lookup': return value.kind === 'var'
       ? `@${typeof value.name === 'string' ? value.name : mixinArgumentSource(value.name)}`
       : value.raw;

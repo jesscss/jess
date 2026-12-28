@@ -701,6 +701,9 @@ function splitBlock(writer: NestedWriter, header: readonly string[], items: read
  */
 export interface DynExtendSlot {
   rule: Ruleset;
+
+  /** The at-rule in `rule` whose declarations the header is over, where the plan gave it one of its own ({@link ExtendResults.bubbleHeaders}). */
+  bubbled: AtRuleBlock | undefined;
   token: object | undefined;
   chunkIndex: number;
   indent: string;
@@ -768,9 +771,10 @@ export interface DynamicExtendState {
 
   /** The sheet boundary the walk is currently emitting (a composed module or a
    * `(reference)` sheet): the import planner's, by import placement (`Emit.importPlacements`)
-   * for a `(reference)` sheet and by module identity for a `@compose`. */
+   * for an imported one and by module identity for a `@compose`. */
   boundary: ExtendBoundary | null;
   moduleBoundaries: Map<string, ExtendBoundary>;
+  importedCopies: Map<string, ExtendBoundary[]>;
 
   /**
    * The flat writer's open rules, outermost first: each rule, its composed header,
@@ -789,6 +793,9 @@ export interface DynamicExtendState {
 
   /** The subject recorded for an open rule the nested writer records, or a stand-in for a planned one ({@link nestedSubjectParent}). */
   pathSubjects: Array<PlanSubject | undefined>;
+
+  /** The placement an open rule was written at, the token of its header slots. */
+  pathPlacements: Array<object | undefined>;
 
   /** A rule's own level, however often the walk places it: the one the static plan read
    * for it, else its selector's ({@link selectorLevel}). */
@@ -877,6 +884,7 @@ export function openDynamicPath(
   rooted: boolean,
   header: string[],
   local: boolean,
+  placement: object | undefined,
   resolved: SelectorList | undefined = undefined
 ): number {
   const depth = dyn.pathRules.length;
@@ -906,6 +914,7 @@ export function openDynamicPath(
   dyn.pathMemo.push(undefined);
   dyn.pathSelectors.push(resolved);
   dyn.pathSubjects.push(undefined);
+  dyn.pathPlacements.push(placement);
   return depth;
 }
 
@@ -917,6 +926,7 @@ export function closeDynamicPath(dyn: DynamicExtendState, depth: number): void {
   dyn.pathMemo.length = depth;
   dyn.pathSelectors.length = depth;
   dyn.pathSubjects.length = depth;
+  dyn.pathPlacements.length = depth;
 }
 
 /**

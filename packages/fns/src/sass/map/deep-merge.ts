@@ -4,7 +4,7 @@
  * Recurses only when both colliding values are maps. Every other collision uses
  * the second map's value, while the first map owns established key order.
  */
-import { CollectionOverlay, isCollection, makeCollection, define, checkCollection, type Collection } from '@jesscss/core/value';
+import { CollectionOverlay, isCollection, collection, define, checkCollection, type Collection } from '@jesscss/core/value';
 
 type Entry = Collection['entries'][number];
 
@@ -26,7 +26,7 @@ function deepMergeCollections(map1: Collection, map2: Collection): Collection {
   for (const incoming of map2.entries) {
     entries.set(incoming.key, incoming, mergeEntry);
   }
-  return makeCollection(entries.items);
+  return collection(entries.items);
 }
 
 const deepMerge = define(

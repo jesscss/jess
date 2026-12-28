@@ -1,4 +1,4 @@
-import { makeKeyword, define, checkKinds } from '@jesscss/core/value';
+import { keyword, define, checkKinds } from '@jesscss/core/value';
 import { STRING_KINDS, stringText, type SassString } from './util.js';
 
 /**
@@ -10,7 +10,7 @@ import { STRING_KINDS, stringText, type SassString } from './util.js';
  */
 const unquote = define('unquote', {
   params: [{ type: STRING_KINDS, check: checkKinds, name: 'string' }] as const,
-  body: (string: SassString) => (string.type === 'Keyword' ? string : makeKeyword(stringText(string)))
+  body: (string: SassString) => (string.type === 'Keyword' ? string : keyword(stringText(string)))
 });
 
 export default unquote;

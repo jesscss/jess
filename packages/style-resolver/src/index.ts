@@ -97,60 +97,36 @@ export function extractImports(sourceText: string, lang: StyleLang): ImportState
   return out;
 }
 
-/*
- * Mirrors current plugin behavior:
- * - If ext is not .less: try `${importPath}.less`, then `${importPath}`.
- * - If ext is .less: try as-is.
+/**
+ * The names a Less import tries, in order: `foo` is `foo.less`, then `foo`;
+ * `theme.txt` is itself, then `theme.txt.less`; `foo.less` is only itself.
  */
 export function expandLessImportCandidates(importPath: string): string[] {
   const ext = path.extname(importPath);
-  if (ext !== '.less') {
-    return [`${importPath}.less`, `${importPath}`];
+  if (ext === '.less') {
+    return [importPath];
   }
-  return [importPath];
+  return ext ? [importPath, `${importPath}.less`] : [`${importPath}.less`, importPath];
 }
 
-/*
- * Mirrors current scss plugin behavior (no .sass support):
- * - If ext is provided:
- * - try explicit path
- * - also underscore partial variant if basename isn't already underscored
- * - Else try:
- * - foo.scss
- * - _foo.scss
- * - foo/index.scss
- * - foo/_index.scss
+/**
+ * The names a Sass import tries, in Sass's order: the file, then the folder's
+ * index, each as a partial too, and `.css` after the Sass syntaxes. Only
+ * `.scss`, `.sass` and `.css` are extensions to Sass: `foo.v2` is `foo.v2.scss`.
+ *
+ * Sass's `@import` also prefers an import-only file (`foo.import.scss`). Sass+
+ * does not have those (owner 2026-12-27: "let's not put it in Sass+").
  */
 export function expandScssImportCandidates(importPath: string): string[] {
-  const ext = path.extname(importPath);
-  const base = ext ? importPath.slice(0, -ext.length) : importPath;
-
-  const candidates: string[] = [];
-  const pushUnique = (p: string) => {
-    if (!candidates.includes(p)) {
-      candidates.push(p);
-    }
-  };
-
-  const withExt = (p: string) => (p.endsWith('.scss') ? p : `${p}.scss`);
-
-  if (ext) {
-    pushUnique(importPath);
-    const dir = path.dirname(importPath);
-    const file = path.basename(importPath);
-    if (!file.startsWith('_')) {
-      pushUnique(path.join(dir, `_${file}`));
-    }
-    return candidates;
+  const partials = (file: string): string[] => [file, path.join(path.dirname(file), `_${path.basename(file)}`)];
+  if (SASS_EXTENSIONS.includes(path.extname(importPath))) {
+    return partials(importPath);
   }
-
-  pushUnique(withExt(base));
-  pushUnique(withExt(path.join(path.dirname(base), `_${path.basename(base)}`)));
-  pushUnique(withExt(path.join(base, 'index')));
-  pushUnique(withExt(path.join(base, '_index')));
-
-  return candidates;
+  return [importPath, path.join(importPath, 'index')]
+    .flatMap(name => SASS_EXTENSIONS.flatMap(added => partials(name + added)));
 }
+
+const SASS_EXTENSIONS = ['.scss', '.sass', '.css'];
 
 export function resolveImport(fs: FsLike, opts: ResolveImportOptions): ResolveResult | null {
   const specifier = opts.specifier.trim();

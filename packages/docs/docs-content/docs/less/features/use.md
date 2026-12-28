@@ -59,17 +59,24 @@ A JSON file becomes a map, named after the file:
 
 `@tokens[brand]` works too.
 
-A JSON string is text. Less can write it as a value, but cannot pass it to a color function or do math with it: `@less.darken(@tokens.brand, 10%)` and `(@tokens.size.sm * 2)` are errors. Keep a value you calculate with in a `.less` file, and load it with [`@compose`](./compose).
+A string that is a size or a hex color is that value, so you can calculate with it: `(@tokens.size.sm * 2)` is `8px`, and `@less.darken(@tokens.brand, 10%)` works too. Any other string is text, which Less prints as it is. A number with no unit, such as `"500"`, is text too, since a color scale often uses one as a name, but it works as a number wherever one is needed: `(@tokens.weight + 100)`.
+
+These strings print correctly, but you cannot calculate with them:
+
+- `"rgb(0 0 0 / 50%)"`: write `"#00000080"` to use it in a color function.
+- `"4px 8px"`: write `["4px", "8px"]` to read one item, with `@less.extract(@tokens.pad, 1)`. An array prints with commas (`4px, 8px`), so keep the string for a value like `padding`.
+
+The same goes for the strings a JavaScript module exports.
 
 ## JavaScript modules
 
 A module's exports become members with the same names:
 
 ```js title="sizes.js"
+import { dimension } from '@jesscss/core';
+
 export const gap = '3px';
-export function double(size) {
-  return `${size.value * 2}px`;
-}
+export const double = size => dimension(size.number * 2, size.unit);
 ```
 
 ```less
@@ -88,19 +95,22 @@ export function double(size) {
 }
 ```
 
-A function receives Less values, not plain numbers: `10px` arrives as an object whose `value` is `10`.
+A function receives nodes, not plain numbers: `10px` arrives as an object whose `number` is `10` and whose `unit` is `px`. It returns text, a number, an array, or a node, which you can make with a function such as `dimension()`. [Writing functions in JavaScript](./javascript-functions.mdx) lists them all.
 
-This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles, never in the browser:
+This needs the `@jesscss/plugin-js` package and [Deno](https://deno.com). JavaScript runs in Deno's sandbox while your stylesheet compiles:
 
 ```bash
 npm install --save-dev @jesscss/plugin-js
 ```
+
+A function also runs in the browser when you give it a variable you [`@expose`](./expose#your-own-functions), so that its result follows the variable.
 
 `@use` replaces [`@plugin`](./plugins), which is deprecated.
 
 ## Rules and limits
 
 - **The name comes from the file name**, and Less has no `as` to change it. `@use "./my-tokens.json";` is read as `@my-tokens`. The file name must work as a variable name, so `my.tokens.json` is an error.
+- **Two modules can't share a name.** Loading `a/sizes.js` and `b/sizes.js` in one file is an error.
 - **Write it at the top level** of the file. It is a syntax error inside a rule.
 - **It can come after the code that uses it.** The names are available in the whole file.
 - **It is not for stylesheets.** `@use "./theme.less"` is an error; write `@compose "./theme.less"`.

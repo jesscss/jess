@@ -23,7 +23,7 @@ export function selectorCaptureFrom(children: readonly unknown[], span: Span, st
   const found = selectorCaptureOf(children, span);
   const nested = problemBefore(selectorCaptureOfState(state)?.problem, found);
   if ('type' in found) {
-    return nested === undefined ? adoptForgivenSelectorItems(children, found, state) : recovered(found.src, nested, state);
+    return nested === undefined ? adoptForgivenSelectorItems(children, found, state) : recovered(found.raw, nested, state);
   }
   return recovered(found.written ?? authoredSource(span, state, 'A selector capture'), nested ?? found, state);
 }

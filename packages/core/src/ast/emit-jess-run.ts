@@ -14,7 +14,7 @@ const PADDED_DELIM = /^[=<|^?][=<>|~^?]*$/u;
 const GLUED_DELIM = /^[:.]$/u;
 
 function isDelim(part: ValueSlot | undefined, delim: RegExp): boolean {
-  return part !== undefined && !isValueSlotArray(part) && part.type === 'Any' && delim.test(part.src);
+  return part !== undefined && !isValueSlotArray(part) && part.type === 'Any' && delim.test(part.raw);
 }
 
 /**

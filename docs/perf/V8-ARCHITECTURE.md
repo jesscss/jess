@@ -334,8 +334,9 @@ happen to fall during warm-up. Sites in the parse path then flip per process. Th
 same `.jess` parse of `benchmark.css` ran 1 mark-compact in one process and 6 in the
 next, and appending dead code to parseman's bundle re-rolled which processes were
 slow. A `new` call has no allocation site. A copy made by spread or `slice()` has
-none either. Each constructor's `prototype` is `Object.prototype`, so nodes stay
-plain objects (DESIGN-DECISIONS C3).
+none either. An AST constructor's `prototype` is `Object.prototype`, so those nodes stay
+plain objects (DESIGN-DECISIONS C3). The value constructors share one prototype, which
+holds the node mark and `toString` (A23).
 
 *Why never a spread:* a constructor's map is not a literal's map, and not a spread's,
 even with the same keys in the same order. One spread-built copy of a converted type

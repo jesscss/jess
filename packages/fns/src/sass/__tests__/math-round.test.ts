@@ -7,7 +7,7 @@
  */
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import type { ValueGroup } from '@jesscss/core';
-import { isValueGroupArray, makeDimension } from '@jesscss/core';
+import { isValueGroupArray, dimension } from '@jesscss/core';
 import { describe, it, expect } from 'vitest';
 import { call } from '../../__tests__/harness.js';
 import { round } from '../math/round.js';
@@ -21,20 +21,20 @@ const numberOf = (value: MaybePromise<ValueGroup>): number => {
 
 describe('sass:math — round ties', () => {
   it('breaks an exact tie away from zero', () => {
-    expect(numberOf(call(round, makeDimension(2.5)))).toBe(3);
-    expect(numberOf(call(round, makeDimension(-0.5)))).toBe(-1);
-    expect(numberOf(call(round, makeDimension(-1.5)))).toBe(-2);
-    expect(numberOf(call(round, makeDimension(-2.5)))).toBe(-3);
+    expect(numberOf(call(round, dimension(2.5)))).toBe(3);
+    expect(numberOf(call(round, dimension(-0.5)))).toBe(-1);
+    expect(numberOf(call(round, dimension(-1.5)))).toBe(-2);
+    expect(numberOf(call(round, dimension(-2.5)))).toBe(-3);
   });
 
   it('rounds a negative value that lands on zero to zero', () => {
-    expect(Math.abs(numberOf(call(round, makeDimension(-0.4))))).toBe(0);
+    expect(Math.abs(numberOf(call(round, dimension(-0.4))))).toBe(0);
   });
 
   it('breaks a step tie away from zero, whatever the step sign', () => {
-    expect(numberOf(call(round, makeDimension(-2.5), makeDimension(1)))).toBe(-3);
-    expect(numberOf(call(round, makeDimension(-0.75), makeDimension(0.5)))).toBe(-1);
-    expect(numberOf(call(round, makeDimension(2.5), makeDimension(-1)))).toBe(3);
-    expect(numberOf(call(round, makeDimension(-101), makeDimension(-25)))).toBe(-100);
+    expect(numberOf(call(round, dimension(-2.5), dimension(1)))).toBe(-3);
+    expect(numberOf(call(round, dimension(-0.75), dimension(0.5)))).toBe(-1);
+    expect(numberOf(call(round, dimension(2.5), dimension(-1)))).toBe(3);
+    expect(numberOf(call(round, dimension(-101), dimension(-25)))).toBe(-100);
   });
 });

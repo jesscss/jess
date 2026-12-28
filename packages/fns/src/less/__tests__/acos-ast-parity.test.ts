@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { invoke, call } from '../../__tests__/harness.js';
-import { makeDimension, type Dimension as ValueDimension, type FunctionBodyArgs } from '@jesscss/core';
+import { dimension, type Dimension as ValueDimension, type FunctionBodyArgs } from '@jesscss/core';
 import acos, { acos as namedAcos } from '../acos.js';
 
 describe('acos canonical AST-v2 parity', () => {
@@ -11,11 +11,11 @@ describe('acos canonical AST-v2 parity', () => {
     expect(acos.params).toMatchObject([{ name: 'value', type: 'Dimension' }]);
     expectTypeOf<FunctionBodyArgs<typeof acos.params>>().toEqualTypeOf<[ValueDimension]>();
 
-    expect(call(acos, makeDimension(0.5, 'px'))).toEqual({
+    expect(call(acos, dimension(0.5, 'px'))).toEqual({
       type: 'Dimension',
       number: Math.acos(0.5),
       unit: 'rad',
-      bytes: '1.0471975512rad'
+      raw: '1.0471975512rad'
     });
   });
 

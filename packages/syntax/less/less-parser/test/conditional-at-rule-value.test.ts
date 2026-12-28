@@ -25,15 +25,15 @@ import type { AtRuleBlock, Declaration } from '@jesscss/core/ast';
  * media-query list is a `List`. There is deliberately no `MediaFeature` node.
  */
 
-const kw = (src: string) => ({ type: 'Keyword', src });
-const dim = (src: string) => ({ type: 'Dimension', src });
+const kw = (src: string) => ({ type: 'Keyword', value: src, raw: src });
+const dim = (src: string) => ({ type: 'Dimension', raw: src });
 const paren = (inner: unknown) => ({ type: 'Block', delimiter: 'paren', value: inner });
 const op = (operator: string, left: unknown, right: unknown) => ({ type: 'Operation', operator, left, right });
 const ratio = (n: string, d: string) => ({ type: 'List', sep: '/', value: [dim(n), dim(d)] });
 
 /* A `FunctionCall` argument is a `CallArg`, so the payload sits under `value`. */
 const call = (name: string, args: unknown[]) => ({ type: 'FunctionCall', name, args: args.map(value => ({ value })) });
-const staticUrl = (src: string) => ({ type: 'Url', value: { type: 'Any', src } });
+const staticUrl = (src: string) => ({ type: 'Url', value: { type: 'Any', value: src, raw: src } });
 const list = (...value: unknown[]) => ({ type: 'List', sep: ',', value });
 
 function isAtRuleBlock(value: unknown): value is AtRuleBlock {
@@ -286,7 +286,7 @@ describe('Less conditional at-rule value holes', () => {
    */
   it('keeps the custom-property !important tail out of the preserved value', () => {
     expect(parse('a { --x: red !important; }')).toMatchObject({
-      rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: 'red' }, important: true }] }]
+      rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: 'red', raw: 'red' }, important: true }] }]
     });
   });
 
@@ -371,7 +371,7 @@ describe('Less conditional at-rule value holes', () => {
 
   it('preserves a custom-property value verbatim inside a conditional at-rule', () => {
     expect(parse('@media (min-width: 600px) { a { --x: 1px solid black; } }')).toMatchObject({
-      rules: [{ type: 'AtRuleBlock', rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: '1px solid black' } }] }] }]
+      rules: [{ type: 'AtRuleBlock', rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: '1px solid black', raw: '1px solid black' } }] }] }]
     });
   });
 
@@ -393,7 +393,7 @@ describe('Less conditional at-rule value holes', () => {
    * — and never as a bare `Error`.
    */
   it('non-<mf-value>: reads a media feature with more component values as general-enclosed', () => {
-    const kw = (src: string) => ({ type: 'Keyword', src });
+    const kw = (src: string) => ({ type: 'Keyword', value: src, raw: src });
     const featureOf = (source: string): unknown => parse(source).rules[0];
     expect(featureOf('@media (foo: bar baz) { a { color: red; } }')).toMatchObject({
       prelude: {

@@ -10,9 +10,24 @@ export function isPromise<T = unknown>(x: unknown): x is Promise<T> {
   return !!x && typeof x === 'object' && 'then' in x && typeof x.then === 'function' && 'catch' in x && typeof x.catch === 'function';
 }
 
+const ignore = (): void => undefined;
+
+/**
+ * `p` itself, marked as handled. Evaluation starts several values before it
+ * waits for any, so a synchronous error in one leaves the promises of the
+ * others with no reader, and Node and Deno end the process on a rejection
+ * nobody reads. Whoever does read `p` still gets its rejection. Every promise
+ * made here is observed; code that makes one itself (`p.then(…)`, an async
+ * function) observes it too when the caller may drop it.
+ */
+export function observed<T>(p: Promise<T>): Promise<T> {
+  p.then(undefined, ignore);
+  return p;
+}
+
 /** Apply `f` to `m`: synchronously when `m` is a value, after it resolves when it is a Promise. */
 export function mapMaybe<T, U>(m: MaybePromise<T>, f: (t: T) => MaybePromise<U>): MaybePromise<U> {
-  return isThenable(m) ? m.then(f) : f(m);
+  return isThenable(m) ? observed(m.then(f)) : f(m);
 }
 
 function isResolvedArray<T>(arr: Array<MaybePromise<T>>): arr is T[] {
@@ -29,7 +44,7 @@ function isResolvedArray<T>(arr: Array<MaybePromise<T>>): arr is T[] {
  * itself, when no element is a Promise; after `Promise.all` otherwise.
  */
 export function combineAll<T, U>(arr: Array<MaybePromise<T>>, f: (ts: T[]) => MaybePromise<U>): MaybePromise<U> {
-  return isResolvedArray(arr) ? f(arr) : Promise.all(arr).then(f);
+  return isResolvedArray(arr) ? f(arr) : observed(Promise.all(arr).then(f));
 }
 
 /** Run `run`, then `restore` however it settles: returned, resolved, thrown or rejected. */
@@ -37,7 +52,7 @@ export function afterSettled<T>(run: () => MaybePromise<T>, restore: () => void)
   try {
     const result = run();
     if (isThenable(result)) {
-      return result.finally(restore);
+      return observed(result.finally(restore));
     }
     restore();
     return result;

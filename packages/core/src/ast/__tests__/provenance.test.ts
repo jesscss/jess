@@ -21,7 +21,7 @@ import {
 
 describe('canonical AST source provenance', () => {
   it('does not retain implied single-space value layout', () => {
-    const value = [{ type: 'Keyword' as const, src: 'red' }, { type: 'Keyword' as const, src: 'blue' }];
+    const value = [{ type: 'Keyword' as const, raw: 'red' }, { type: 'Keyword' as const, raw: 'blue' }];
 
     expect(withValueLayout(value, [' '])).toBe(value);
     expect(valueLayoutOf(value)).toBeUndefined();
@@ -30,7 +30,7 @@ describe('canonical AST source provenance', () => {
   it('keeps a spaced top-level slash layout as a Less semantic boundary', () => {
     const value = [
       { type: 'Dimension' as const, value: '10', unit: 'px' },
-      { type: 'Keyword' as const, src: '/' },
+      { type: 'Keyword' as const, raw: '/' },
       { type: 'Dimension' as const, value: '2', unit: '' }
     ];
 

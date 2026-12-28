@@ -766,8 +766,8 @@ export class DeprecatedIfFunctionWarning extends SyntaxError {
 const NO_VISITORS = 'Less v5 has no visitor API: remove the plugin, or port what it does to a function plugin or to a step that runs on the compiled CSS.';
 const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: transform the source before it reaches the compiler.';
 const NO_POST_PROCESSORS = 'Less v5 does not run CSS post-processors: for minification (less-plugin-clean-css) set output.compress (`compress` in less.render / lessc); otherwise run the tool, e.g. PostCSS with autoprefixer, on the compiled CSS.';
-const NO_FILE_MANAGERS = 'Less v5 has no custom file managers: for npm imports (less-plugin-npm-import) use @jesscss/plugin-node-modules; other import resolution belongs in a Jess plugin\'s resolve/locate hooks.';
-const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword, list or declaration list): write the rest in the stylesheet.';
+const NO_FILE_MANAGERS = 'Only the Less plugin loads imports: pass the plugin that has the file manager to it, in the plugins option of less.render() or lessPlugin({ plugins }). Imports from packages need no plugin (@jesscss/plugin-node-modules).';
+const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword or list): write the rest in the stylesheet.';
 
 /*
  * Less 4 tree nodes beyond the function-plugin value surface, each with the
@@ -958,9 +958,16 @@ export const ERR = {
       ...args
     });
   },
-  composeNotTopLevel(args: Common) {
+  composeNotTopLevel(args: Common & { meta: { keyword: string; importKeyword: string } }) {
     return makeJessError({
       code: 'compose/not-top-level',
+      phase: 'import',
+      ...args
+    });
+  },
+  moduleNameTaken(args: Common & { meta: { name: string; path: string; first: string } }) {
+    return makeJessError({
+      code: 'compose/name-taken',
       phase: 'import',
       ...args
     });
@@ -1378,6 +1385,17 @@ export const ERR = {
     });
   },
 
+  /** A Less plugin function returned something that is not a value: a ruleset, a declaration, an object that is no tree node. */
+  pluginInvalidResult(
+    args: Common & { meta: { plugin: string; name: string; what: string } }
+  ) {
+    return makeJessError({
+      code: 'plugin/invalid-result',
+      phase: 'plugin',
+      ...args
+    });
+  },
+
   /**
    * A plugin option is set to a value outside its documented set. Options are
    * not a stylesheet, so the diagnostic names the option, and `filePath` is the
@@ -1478,12 +1496,20 @@ export const WARN = {
    * silent, because a plausible-looking wrong answer is worse than a
    * diagnostic. Only `strict`, which refuses the value outright, reports
    * through `ERR` instead.
+   *
+   * `kept` is a `+` or `-` of two units that do not convert, which `calc()` can
+   * hold (`calc(100% - 10px)`): that one is not said to have no CSS spelling.
    */
-  unexpressibleUnit(args: Common & { meta: { expr: string } }) {
+  unexpressibleUnit({ kept, ...args }: Common & { kept: boolean; meta: { expr: string } }) {
     return makeJessError({
       severity: 'warn',
       code: 'eval/unexpressible-unit',
       phase: 'eval',
+      ...(kept && {
+        summary: 'Different units are left to the browser',
+        reason: `The units do not convert into each other, so this is written as ${args.meta.expr}.`,
+        fix: 'Write the calc() yourself if you meant it, or use units that convert.'
+      }),
       ...args
     });
   },

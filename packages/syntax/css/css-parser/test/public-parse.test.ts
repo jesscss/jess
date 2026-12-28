@@ -87,7 +87,7 @@ describe('public CSS parse()', () => {
       rules: [{
         type: 'AtRuleBlock',
         name: '@property',
-        prelude: { type: 'Any', src: '--accent' },
+        prelude: { type: 'Any', value: '--accent', raw: '--accent' },
         rules: [
           { type: 'Declaration', name: 'syntax' },
           { type: 'Declaration', name: 'inherits' },
@@ -151,7 +151,7 @@ describe('public CSS parse()', () => {
     const source = '@supports selector (.grid) { .grid { display: grid; } }';
     expect(parseCssCst(source).errors).toHaveLength(0);
     expect(parse(source).rules[0]).toMatchObject({
-      prelude: { type: 'Sequence', parts: [{ type: 'Keyword', src: 'selector' }, { type: 'Block', delimiter: 'paren' }] }
+      prelude: { type: 'Sequence', parts: [{ type: 'Keyword', value: 'selector', raw: 'selector' }, { type: 'Block', delimiter: 'paren' }] }
     });
   });
 
@@ -163,7 +163,7 @@ describe('public CSS parse()', () => {
         selector: { selectors: [{
           type: 'PseudoSelector',
           name: ':nth-child',
-          arg: { type: 'AnPlusB', src: '-n+2' },
+          arg: { type: 'AnPlusB', raw: '-n+2' },
           args: { type: 'SelectorList', selectors: [{ type: 'SimpleSelector', text: '.item' }] }
         }] }
       }]
@@ -258,7 +258,7 @@ describe('public CSS parse()', () => {
         rules: [{ type: 'Ruleset', rules: [{
           type: 'Declaration',
           value: [
-            { type: 'Keyword', src: name },
+            { type: 'Keyword', value: name, raw: name },
             { type: 'Block', delimiter: 'paren' }
           ]
         }] }]
@@ -281,7 +281,7 @@ describe('public CSS parse()', () => {
         prelude: {
           type: 'Sequence',
           parts: [
-            { type: 'Keyword', src: 'scroll-state' },
+            { type: 'Keyword', value: 'scroll-state', raw: 'scroll-state' },
             { type: 'Block', delimiter: 'paren' }
           ]
         }
@@ -303,8 +303,8 @@ describe('public CSS parse()', () => {
     expect(parse(source)).toMatchObject({
       type: 'Stylesheet',
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: 'double', value: [{ type: 'Any', src: '~' }, { type: 'Quoted', src: '"theme"', value: 'theme', quote: '"', escaped: false }] },
-        { type: 'Declaration', name: 'single', value: [{ type: 'Any', src: '~' }, { type: 'Quoted', src: '\'tone\'', value: 'tone', quote: '\'', escaped: false }] }
+        { type: 'Declaration', name: 'double', value: [{ type: 'Any', value: '~', raw: '~' }, { type: 'Quoted', raw: '"theme"', value: 'theme', quote: '"', escaped: false }] },
+        { type: 'Declaration', name: 'single', value: [{ type: 'Any', value: '~', raw: '~' }, { type: 'Quoted', raw: '\'tone\'', value: 'tone', quote: '\'', escaped: false }] }
       ] }]
     });
 
@@ -328,8 +328,8 @@ describe('public CSS parse()', () => {
       rules: [{ type: 'Ruleset', rules: [{
         type: 'Declaration', name: 'color', value: {
           type: 'FunctionCall', name: 'var', args: [
-            { value: { type: 'Keyword', src: '--theme' } },
-            { value: { type: 'Any', src: '' } }
+            { value: { type: 'Keyword', value: '--theme', raw: '--theme' } },
+            { value: { type: 'Any', value: '', raw: '' } }
           ]
         }
       }] }]
@@ -340,8 +340,8 @@ describe('public CSS parse()', () => {
       rules: [{ type: 'Ruleset', rules: [{
         type: 'Declaration', name: 'color', value: {
           type: 'FunctionCall', name: 'var', args: [
-            { value: { type: 'Keyword', src: '--theme' } },
-            { value: { type: 'List', value: [{ type: 'Keyword', src: 'red' }, { type: 'Keyword', src: 'blue' }], sep: ',' } }
+            { value: { type: 'Keyword', value: '--theme', raw: '--theme' } },
+            { value: { type: 'List', value: [{ type: 'Keyword', value: 'red', raw: 'red' }, { type: 'Keyword', value: 'blue', raw: 'blue' }], sep: ',' } }
           ]
         }
       }] }]
@@ -363,10 +363,10 @@ describe('public CSS parse()', () => {
           type: 'AtRuleBlock', name: '@font-face', rules: [{
             type: 'Declaration', name: 'unicode-range', value: {
               type: 'List', sep: ',', value: [
-                { type: 'Any', src: 'U+??????' },
-                { type: 'Any', src: 'U+0???' },
-                { type: 'Any', src: 'U+0-7F' },
-                { type: 'Any', src: 'U+A5' }
+                { type: 'Any', value: 'U+??????', raw: 'U+??????' },
+                { type: 'Any', value: 'U+0???', raw: 'U+0???' },
+                { type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' },
+                { type: 'Any', value: 'U+A5', raw: 'U+A5' }
               ]
             }
           }]
@@ -375,8 +375,8 @@ describe('public CSS parse()', () => {
           type: 'Ruleset', rules: [{
             type: 'Declaration', name: 'values', value: {
               type: 'List', sep: ',', value: [
-                [{ type: 'Any', src: 'U+0-7F' }, { type: 'Dimension', src: '1' }],
-                { type: 'Any', src: 'U+A5' }
+                [{ type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' }, { type: 'Dimension', raw: '1' }],
+                { type: 'Any', value: 'U+A5', raw: 'U+A5' }
               ]
             }
           }]
@@ -388,7 +388,7 @@ describe('public CSS parse()', () => {
   it('accepts every authored unicode-range spelling as one token', () => {
     for (const token of ['U+26', 'U+0-7F', 'U+0025-00FF', 'U+4??', 'U+??????', 'u+0-7f']) {
       expect(parse(`@font-face { unicode-range: ${token}; }`), token).toMatchObject({
-        rules: [{ rules: [{ type: 'Declaration', value: { type: 'Any', src: token } }] }]
+        rules: [{ rules: [{ type: 'Declaration', value: { type: 'Any', value: token, raw: token } }] }]
       });
     }
   });

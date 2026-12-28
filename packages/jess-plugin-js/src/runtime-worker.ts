@@ -27,7 +27,7 @@ const handleRequest = async (computeResponse, req) => {
  * The worker thread: stdin arrives from the main thread in chunks, and each
  * request line is answered in order, one at a time.
  */
-function serve({ computeResponse }) {
+function serve({ computeResponse, answerFromHost }) {
   /*
    * On a worker thread `Deno.exit()` (which `process.exit()` calls) and
    * `close()` would end only the thread and leave every later request
@@ -54,6 +54,12 @@ function serve({ computeResponse }) {
       try {
         req = JSON.parse(line);
       } catch {
+        continue;
+      }
+
+      /* The host's answer to a question the running render asked: that render waits on it, so it cannot wait its turn. */
+      if (typeof req?.answer === 'number') {
+        answerFromHost(req);
         continue;
       }
       previous = previous.then(() => handleRequest(computeResponse, req));

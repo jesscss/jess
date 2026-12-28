@@ -45,6 +45,9 @@ through that namespace:
 }
 ```
 
+[Writing functions in JavaScript](../features/javascript-functions.mdx) covers what a function
+receives and returns.
+
 Local or package JavaScript and TypeScript modules run through the opt-in
 `@jesscss/plugin-js` Deno sandbox. Scripts cannot read outside the configured
 root, access environment variables, or use the network unless policy allows it.

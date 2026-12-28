@@ -1,4 +1,4 @@
-import { makeAny, define, checkAny } from '@jesscss/core/value';
+import { any, define, checkAny } from '@jesscss/core/value';
 import type { Fn } from '@jesscss/core/value';
 
 /**
@@ -21,6 +21,6 @@ export const escape: Fn = /* @__PURE__ */ define('escape', {
       .replace(/;/g, '%3B')
       .replace(/\(/g, '%28')
       .replace(/\)/g, '%29');
-    return makeAny(encoded);
+    return any(encoded);
   }
 });

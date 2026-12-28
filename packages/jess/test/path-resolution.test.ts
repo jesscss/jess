@@ -43,6 +43,23 @@ describe('Less path resolution', () => {
     expect(css).not.toContain('color: blue');
   });
 
+  it('looks for the name a plugin gives in place of the one written, and leaves the entry file alone', async () => {
+    fs.writeFileSync(path.join(includeDir, 'tokens.less'), '@tone: blue;');
+    const entryFile = path.join(projectDir, 'entry.less');
+    fs.writeFileSync(entryFile, '@import "@/tokens";\n.entry { color: @tone; }');
+    const names: string[] = [];
+    const renames = {
+      name: 'renames',
+      renameImport(name: string) {
+        names.push(name);
+        return name.startsWith('@/') ? path.join(includeDir, name.slice(2)) : undefined;
+      }
+    };
+
+    expect(await new Compiler({ compile: { plugins: [renames] } }).render(entryFile)).toContain('color: blue');
+    expect(names).toEqual(['@/tokens']);
+  });
+
   it('falls back to Less include paths when the current directory has no match', async () => {
     fs.writeFileSync(path.join(includeDir, 'tokens.less'), '@tone: blue;');
     const entryFile = path.join(projectDir, 'entry.less');
@@ -121,6 +138,25 @@ describe('Less path resolution', () => {
     const css = await new Compiler({ output: { collapseNesting: true } }).render(path.join(tempDir, 'entry.less'));
 
     expect(css).toContain('.from-adjacent-file { color: green; }');
+  });
+
+  /* `optional`: "continue compiling when file is not found" (docs, features/imports.md). */
+  it.each([
+    ['at the root', '@import (inline, optional) "missing.css";\n.a { b: c; }'],
+    ['before an extend', '@import (optional, inline) "missing.css";\n.a { b: c; }\n.d:extend(.x) { }'],
+    ['in a rule', '.a { @import (inline, optional) "missing.css"; b: c; }'],
+    ['in a mixin', '.m() { @import (inline, optional) "missing.css"; }\n.a { b: c; .m(); }']
+  ])('skips a missing (inline, optional) import %s', async (_where, source) => {
+    const compiler = new Compiler({ compile: { plugins: [lessPlugin()], searchPaths: [tempDir] } });
+    const entry = path.join(tempDir, 'entry.less');
+    fs.writeFileSync(entry, source);
+    const { css, errors } = await compiler.renderToResult(entry, {});
+    expect(errors).toEqual([]);
+    expect(css).toBe('.a {\n  b: c;\n}\n');
+
+    fs.writeFileSync(entry, source.replace(/\((?:inline, optional|optional, inline)\)/, '(inline)'));
+    const required = await compiler.renderToResult(entry, {});
+    expect(required.errors.map(error => error.code)).toEqual(['import/not-found']);
   });
 
   it('keeps that nested inline-import base while extend planning preloads imports', async () => {
@@ -297,11 +333,13 @@ describe('Less path resolution', () => {
       expect(await render()).toContain('color: red');
     });
 
-    it('adds .less to a package path written without it', () => {
+    it('looks for the names it tries in a package', () => {
       const packaged = path.join(projectDir, 'node_modules/pkg/tokens.less');
       write(packaged, '');
 
-      expect(lessPlugin().resolve('pkg/tokens', projectDir, [])).toEqual([
+      const names = lessPlugin().tryImport({ specifier: 'pkg/tokens', importer: 'less' })!;
+      expect(lessPlugin().resolve(names, projectDir, [])).toEqual([
+        path.join(projectDir, 'pkg/tokens.less'),
         path.join(projectDir, 'pkg/tokens'),
         fs.realpathSync(packaged)
       ]);

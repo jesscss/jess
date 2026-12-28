@@ -31,7 +31,7 @@
  *     around the `Expression` (the `Expression` rule's own reduction);
  *   - a mixin-call namespace path prints with `>` (the only `.jess` path
  *     combinator; core reads only each segment's selector);
- *   - `Lookup.raw` / `Reference.raw` / `Condition.src` are verbatim fallback
+ *   - `Lookup.raw` / `Reference.raw` / `Condition.raw` are verbatim fallback
  *     spellings, recomputed by the `.jess` reducer from what is printed.
  */
 import type {
@@ -51,8 +51,9 @@ import { isCustomPropertyName } from './serialize.js';
 import { escapeStringQuote, stringQuoteFor } from './css-syntax.js';
 import { WHITESPACE, runSeparator } from './emit-jess-run.js';
 import { MEMBER_CALL, moduleImportText, selectorParseCall, unquoteLiteral } from './emit-jess-module.js';
+import type { CssImport } from '../import-targets.js';
 import { NO_PRELUDE, preludeImports, styleImportText, type ImportSpeller } from './emit-jess-import.js';
-import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf, wrappedImport } from './provenance.js';
 import type { Trivia } from '../types/index.js';
 
 export interface EmitJessOptions {
@@ -64,9 +65,10 @@ export interface EmitJessOptions {
    * wrote), not the printer's. Called with the path as authored and the import;
    * `null` keeps it a CSS `@import` written as authored. Absent, a Less import's
    * bare path gains `./`. Throwing {@link NoJessSpelling} records a gap for the
-   * import.
+   * import. `conditioned` is set for one a Less condition (`@import "x" screen;`)
+   * puts in a block.
    */
-  readonly importPath?: (path: string, node: StyleImport) => string | null;
+  readonly importPath?: (path: string, node: StyleImport, conditioned: boolean) => string | null;
 
   /**
    * Where the render wrote a root CSS `@import`: `'first'` in the output
@@ -76,7 +78,7 @@ export interface EmitJessOptions {
    * statements and a `'dropped'` one not at all. The converter's fact (it saw
    * the render); throwing {@link NoJessSpelling} records a gap for the import.
    */
-  readonly preludeImport?: (node: AtRuleStatement) => 'first' | 'dropped' | null;
+  readonly preludeImport?: (node: CssImport) => 'first' | 'dropped' | null;
 
   /**
    * The function module a converted file's calls resolved against, and the
@@ -176,8 +178,8 @@ const endOf = (node: object): number => {
 };
 
 /**
- * `Parent`: the fused `&suffix` only takes an identifier tail; `&(suffix)` is
- * the explicit append for any other `ampersandAppendPayload`.
+ * `Parent`: the fused `&suffix` only takes an identifier tail; `&("suffix")` appends
+ * any other `quotedParentSuffix`.
  */
 const FUSED_AMPERSAND_TAIL = /^(?:\d+(?:\.\d+)?%|--(?:[-_a-zA-Z0-9\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*|-?(?:[_a-zA-Z\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\u{10ffff}]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*)?$/u;
 const APPEND_PAYLOAD = /^[-_a-zA-Z0-9\u0080-\u{10ffff}]+$/u;
@@ -214,9 +216,12 @@ class JessPrinter {
   /** Whether the statement being printed is in the `Stylesheet` prologue, where a CSS `@import` may stand. */
   #prologue = false;
 
+  /** The import the at-rule block being printed was written for, by its Less condition ({@link wrappedImport}). */
+  #conditioned: StyleImport | null = null;
+
   /** What an import's spelling reads from this printer ({@link styleImportText}). */
   readonly #importSpeller: ImportSpeller = {
-    importPath: (path, node) => (this.#importPath === undefined ? undefined : this.#importPath(path, node)),
+    importPath: (path, node) => (this.#importPath === undefined ? undefined : this.#importPath(path, node, node === this.#conditioned)),
     prologue: () => this.#prologue,
     value: node => this.value(node, At.Value),
     binding: node => this.variableDeclaration(node, ''),
@@ -248,7 +253,7 @@ class JessPrinter {
   body(rules: readonly Statement[], where: Body, indent: string, start: number, end: number): string {
     let out = '';
     let cursor = start;
-    let prologue = where === 'root';
+    let prologue = this.#prologue = where === 'root';
     const prelude = where === 'root'
       ? preludeImports(rules, this.#preludeImport, rule => this.statement(rule, indent), error => this.record(error))
       : NO_PRELUDE;
@@ -331,8 +336,8 @@ class JessPrinter {
     switch (node.type) {
       case 'StyleImport':
       case 'ModuleImport':
-        if (where !== 'root') {
-          gap(node.type, 'an import inside a block: `.jess` imports are `Stylesheet`-level statements');
+        if (where !== 'root' && (node.type === 'ModuleImport' || node.mode !== 'import')) {
+          gap(node.type, 'a module import inside a block: `.jess` reads only `@-import` there');
         }
         return;
       case 'Declaration':
@@ -470,7 +475,7 @@ class JessPrinter {
       ? this.propertyName(node.name)
       : this.template(node.name, 'name');
     const custom = isCustomPropertyName(node.name);
-    if (!custom && !isSlotArray(node.value) && node.value.type === 'Any' && node.value.src === '') {
+    if (!custom && !isSlotArray(node.value) && node.value.type === 'Any' && node.value.raw === '') {
       gap('Declaration', 'an empty declaration value (`margin: ;`): the `.jess` `Declaration` rule requires a value');
     }
     let value: string;
@@ -515,7 +520,7 @@ class JessPrinter {
           src = run.src;
         }
       }
-      return src === undefined ? value.src : src.slice(start, end);
+      return src === undefined ? value.raw : src.slice(start, end);
     }
     return this.value(value, At.Value);
   }
@@ -637,6 +642,9 @@ class JessPrinter {
     if (base.scope !== 'live') {
       return gap('Reference', 'call on a scoped (Less `@name`) binding: `.jess` `$name()` reads the live store only');
     }
+    if (step.important) {
+      return gap('Reference', '`!important` on a call: the `.jess` call has no importance marker');
+    }
     if (step.args.length > 0) {
       return gap('Reference', 'arguments on a variable call: `ReferenceCall` takes none');
     }
@@ -647,6 +655,7 @@ class JessPrinter {
     if (node.extendInstructions !== undefined) {
       gap('ExtendInstruction', 'a body-form extend in an at-rule block (ledger X19) has no `.jess` spelling yet');
     }
+    this.#conditioned = wrappedImport(node);
     const prelude = node.prelude === null ? '' : ` ${this.value(node.prelude, At.Prelude)}`;
     return `${node.name}${prelude} ${this.block(node.rules, 'at', node, indent)}`;
   }
@@ -699,9 +708,9 @@ class JessPrinter {
     if (FUSED_AMPERSAND_TAIL.test(tail)) {
       return text;
     }
-    return APPEND_PAYLOAD.test(tail) && tail !== 'nil'
-      ? `&(${tail})`
-      : gap('SimpleSelector', `\`&\` fused with \`${tail}\`: \`Parent\` spells an identifier tail or \`&(…)\``);
+    return APPEND_PAYLOAD.test(tail)
+      ? `&("${tail}")`
+      : gap('SimpleSelector', `\`&\` fused with \`${tail}\`: \`Parent\` spells an identifier tail or \`&("…")\``);
   }
 
   pseudo(node: PseudoSelector): string {
@@ -747,16 +756,16 @@ class JessPrinter {
   node(node: ValueNode, at: At, indent: string): string {
     switch (node.type) {
       case 'Keyword':
-        if (node.src === '/') {
+        if (node.raw === '/') {
           return gap('Keyword', 'a `/` value atom: in `.jess` a slash is a list separator — the division rule owns it (P34/P35 not landed)');
         }
-        if (node.src === 'null') {
+        if (node.raw === 'null') {
           return gap('Keyword', '`null` is a `.jess` literal, not an identifier');
         }
-        return node.src;
+        return node.raw;
       case 'Dimension':
       case 'Color':
-        return node.src;
+        return node.raw;
       case 'Null':
         return 'null';
       case 'Quoted': {
@@ -770,15 +779,15 @@ class JessPrinter {
             ? 'an `.scss` string built with `+` that takes its quoting from a value known at evaluation: `.jess` strings have their own quotes'
             : 'a string holding `${`/`$(`/`$[`, which `.jess` reads as interpolation');
         }
-        return node.interp === null ? node.src : this.quotedTemplate(node, node.interp, text);
+        return node.interp === null ? node.raw : this.quotedTemplate(node, node.interp, text);
       }
       case 'Any':
-        if (node.src.includes('$')) {
+        if (node.raw.includes('$')) {
           return gap('Any', 'opaque bytes containing `$`, which `.jess` reads as a sigil');
         }
-        return node.src;
+        return node.raw;
       case 'Url':
-        if (node.value.type === 'Any' && /[ \t\n\r\f]/u.test(node.value.src)) {
+        if (node.value.type === 'Any' && /[ \t\n\r\f]/u.test(node.value.raw)) {
           return gap('Url', 'an unquoted `url()` body containing whitespace: `UnquotedUrlText` admits none');
         }
         return `url(${node.value.type === 'Interpolation' ? this.template(node.value, 'string') : this.value(node.value, at)})`;
@@ -943,7 +952,7 @@ class JessPrinter {
         return gap('LookupStep', 'numeric member step');
       }
       if (name.type === 'Keyword') {
-        return `[${name.src}]`;
+        return `[${name.raw}]`;
       }
       if (name.type === 'Quoted') {
         return `[${this.value(name, At.Value)}]`;
@@ -996,12 +1005,14 @@ class JessPrinter {
     }
     const outer = this.#cssCall;
     this.#cssCall = !name.startsWith('$');
-    const args = node.args.map((arg) => {
+    const args = node.args.map((arg, index) => {
       if (arg.spread || arg.name !== undefined) {
         return gap('FunctionCall', 'keyword or spread argument: `CallArgument` is positional');
       }
       const value = arg.value;
-      if (!isSlotArray(value) && value.type === 'List' && value.sep === ',') {
+
+      /* The commas after the first are part of a `var()` fallback, in `.jess` too. */
+      if (!isSlotArray(value) && value.type === 'List' && value.sep === ',' && !(lower === 'var' && index === 1)) {
         return gap('FunctionCall', 'comma-list argument: `.jess` would read it as separate arguments');
       }
       return this.value(value, inner);
@@ -1112,11 +1123,16 @@ class JessPrinter {
       }
       const ref = part.ref;
 
-      /* A string splices an expression as `$( … )`, SCSS `#{&}` and `#{ns.$name}` included. */
-      if (where === 'string' && (ref.type === 'Expression' || ref.type === 'Reference' || (ref.type === 'Lookup' && ref.kind === 'parent'))) {
+      /* A string holds plain text as it is and splices an expression as `$( … )`, SCSS `#{&}` and `#{ns.$name}` included. */
+      if (where === 'string' && (
+        ref.type === 'Expression'
+        || ref.type === 'Reference'
+        || (ref.type === 'Lookup' && ref.kind === 'parent')
+        || (!part.unquote && (ref.type === 'Keyword' || ref.type === 'Any' || ref.type === 'Dimension'))
+      )) {
         out += ref.type === 'Expression'
           ? this.expression(ref, At.Value)
-          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : '$(&)';
+          : ref.type === 'Reference' ? `$(${this.reference(ref, At.Value)})` : ref.type === 'Lookup' ? '$(&)' : this.node(ref, At.Value, '');
         continue;
       }
       if (ref.type !== 'Lookup' || ref.kind !== 'var' || typeof ref.name !== 'string') {

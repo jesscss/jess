@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { AbstractPlugin, Context } from '@jesscss/core';
+import { AbstractPlugin, Context, type ImportRequest } from '@jesscss/core';
 import { stylesheet } from '@jesscss/core/ast';
 import { NodeModulesPlugin } from '../src/index.js';
 
@@ -10,6 +10,10 @@ class LessParserPlugin extends AbstractPlugin {
   name = 'less-test';
   supportedExtensions = ['.less'];
   parsedPaths: string[] = [];
+
+  tryImport({ specifier }: ImportRequest) {
+    return [`${specifier}.less`];
+  }
 
   safeParse(filePath: string) {
     this.parsedPaths.push(filePath);
@@ -32,7 +36,7 @@ describe('NodeModulesPlugin Context resolver protocol', () => {
     });
   });
 
-  it('owns Less-extension probing for extensionless bare specifiers', () => {
+  it('tries the names it is given, and adds no extension of its own', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'jess-node-modules-less-'));
     const packageDir = path.join(root, 'node_modules', 'bare-less-package');
     mkdirSync(packageDir, { recursive: true });
@@ -40,12 +44,13 @@ describe('NodeModulesPlugin Context resolver protocol', () => {
 
     const plugin = new NodeModulesPlugin({ basePath: root });
 
-    expect(plugin.resolve('bare-less-package/theme', root, [])).toEqual([
-      realpathSync(path.join(packageDir, 'theme.less'))
+    expect(plugin.resolve(['bare-less-package/theme.less', 'bare-less-package/theme'], root, [])).toEqual([
+      realpathSync(path.join(packageDir, 'theme.less')),
+      'bare-less-package/theme'
     ]);
   });
 
-  it('routes an extensionless bare Less import through Context to the resolved .less parser', async () => {
+  it('routes the name a plugin tries through Context to the parser of the file it is', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'jess-node-modules-context-less-'));
     const packageDir = path.join(root, 'node_modules', 'bare-context-less');
     const themePath = path.join(packageDir, 'theme.less');

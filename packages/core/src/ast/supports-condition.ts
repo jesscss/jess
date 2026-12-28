@@ -20,7 +20,7 @@ const CONNECTIVES = new Set(['and', 'or']);
 
 /** The identifier a term is, when it is a bare one. */
 function keywordOf(term: ValueSlot | undefined): string | undefined {
-  return term !== undefined && !isValueSlotArray(term) && term.type === 'Keyword' ? term.src : undefined;
+  return term !== undefined && !isValueSlotArray(term) && term.type === 'Keyword' ? term.raw : undefined;
 }
 
 /** The identifier an operand is, or opens with (`selector (a)` is `selector` and a group). */

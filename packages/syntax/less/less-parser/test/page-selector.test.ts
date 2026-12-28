@@ -34,11 +34,11 @@ describe('a @page header reads each page selector as one token', () => {
     ['@page wide:left, narrow :right {}', ['wide:left', ',', 'narrow', ':right']]
   ])('%s', (source, leaves) => {
     expect(preludeLeaves(source)).toEqual([leaves]);
-    expect(parse(source).rules[0]).toMatchObject({ prelude: { type: 'Any', src: source.slice(6, -3) } });
+    expect(parse(source).rules[0]).toMatchObject({ prelude: { type: 'Any', value: source.slice(6, -3), raw: source.slice(6, -3) } });
   });
 
   it('keeps a header word and its glued colon as written', () => {
-    expect(parse('@foo bar: baz;').rules[0]).toMatchObject({ prelude: { type: 'Any', src: 'bar: baz' } });
-    expect(parse('@foo bar:baz;').rules[0]).toMatchObject({ prelude: { type: 'Any', src: 'bar:baz' } });
+    expect(parse('@foo bar: baz;').rules[0]).toMatchObject({ prelude: { type: 'Any', value: 'bar: baz', raw: 'bar: baz' } });
+    expect(parse('@foo bar:baz;').rules[0]).toMatchObject({ prelude: { type: 'Any', value: 'bar:baz', raw: 'bar:baz' } });
   });
 });

@@ -38,25 +38,24 @@ export type {
   PluginDetachedDeclaration
 } from './ast/value-eval.js';
 
-export { DEFAULT_MODES, emitValue, isValueGroup, isValueGroupArray } from './ast/value-eval.js';
+export { DEFAULT_MODES, emitValue, isValueGroup, isValueGroupArray, sepGlue } from './ast/value-eval.js';
+export { scriptArgument, scriptResult } from './ast/script-values.js';
 
 // --- value constructors + accessors ---
 export {
-  makeDimension,
-  makeColorRgb,
-  makeColorHsl,
-  makeQuoted,
-  makeKeyword,
-  makeAny,
-  makeBool,
-  makeNull,
+  makeDimension as dimension,
+  makeColorRgb as color,
+  makeColorHsl as hslColor,
+  makeQuoted as quoted,
+  makeKeyword as keyword,
+  makeAny as any,
+  makeBool as bool,
   NULL,
   NULL_LITERAL,
-  makeList,
-  makeBlock,
-  makeCollection,
+  makeList as list,
+  makeBlock as block,
+  makeCollection as collection,
   numOf,
-  textOf,
   colorHsl,
   colorHslClamped,
   colorLightness,
@@ -76,6 +75,12 @@ export {
 // --- value-domain map (Collection) accessors ---
 export { CollectionOverlay, isCollection, collectionEntries, collectionEntryIndex, collectionKeyIndex } from './ast/value-collection.js';
 
+// --- a page's math ---
+export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './ast/page-math.js';
+
+// --- a page's colour function reader ---
+export { isColorCall, readColorCall } from './ast/color-call.js';
+
 // --- value serializer ---
 export { HEX, RGB, HSL, holdsNone, serializeColor, hslToRgb } from './ast/color.js';
 export { serializeValue } from './ast/serialize-value.js';
@@ -83,17 +88,18 @@ export { decimalStep, round } from './ast/round.js';
 export { addExact, modExact, mulExact, percentToFraction, subExact } from './ast/decimal.js';
 
 // --- shared value COMPARISON primitive (§5.1) ---
-export { compareOrder } from './ast/value-guards.js';
+export { colorCompare, compare, compareMatch, compareNumber, compareOrder, equalNumber, hasUnit, isColor, isKeyword, isNumber, isString, numericGround, typeCheck } from './ast/value-guards.js';
+export { isTruthy } from './ast/value-truth.js';
 
 // --- the binary operators (`+ - * /`) every dialect computes with ---
-export { operate, ratioOf } from './ast/value-operate.js';
+export { holdsKeptOperation, operate, quotedBytes, quotedText, ratioOf, unquoted } from './ast/value-operate.js';
 export { operated as operatedOnUnknown } from './ast/math-operand.js';
 
 // --- unit table / conversion ---
 export { convertValue, foldUnit, groupOf, isCssUnit, unify, unitFactor } from './ast/value-units.js';
 
 // --- literal materialize / sniff ---
-export { parseHex, sniffLiteral, sniffUnnamed, spelledColor, coerceNamedColorKeyword } from './ast/literal-tag.js';
+export { parseHex, sniffLiteral, sniffUnnamed, spelledColor, computedColor, coerceNamedColorKeyword } from './ast/literal-tag.js';
 
 // --- selector values (`&`, `selector.parse()`) ---
 export { selectorValue } from './ast/selector-text.js';

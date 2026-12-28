@@ -16,6 +16,7 @@ import {
 import { DimensionValueNode } from './node-ctors.js';
 import { unify, unitMultisetKey } from './value-units.js';
 import { namedColor } from './color-names.js';
+import { coerceNumberWord } from './literal-tag.js';
 import type { UnitMode } from '../types/modes.js';
 
 /**
@@ -103,7 +104,8 @@ const numericCompare = (a: number, b: number): -1 | 0 | 1 => {
 function dimensionCompare(
   a: Dimension,
   b: Dimension,
-  unitMode: UnitMode | undefined
+  unitMode: UnitMode | undefined,
+  measure: Measure | undefined
 ): -1 | 0 | 1 | undefined {
   /*
    * A unitless operand is a WILDCARD on numeric ground (§4.1): it compares on
@@ -114,11 +116,11 @@ function dimensionCompare(
    * before either side is measured, so the common guard (`@i > 0`) allocates
    * nothing.
    */
-  if (isUnitless(a) || isUnitless(b)) {
+  if (isUnitless(a) || isUnitless(b) || measure === undefined) {
     return numericCompare(a.number, b.number);
   }
-  const au = numericGround(a);
-  const bu = numericGround(b);
+  const au = measure(a);
+  const bu = measure(b);
   if (au.unit !== bu.unit) {
     if (unitMode === 'strict') {
       throw incompatibleUnits(a, b);
@@ -148,7 +150,7 @@ const isUnitless = (d: Dimension): boolean =>
  * less.js spells one (the backup unit, else the first denominator), so
  * comparing on it equated `px*px` and `1/px` with `px`.
  */
-function numericGround(d: Dimension): { number: number; unit: string } {
+export function numericGround(d: Dimension): { number: number; unit: string } {
   const numerator = d.numerator;
   const denominator = d.denominator;
   if (numerator === undefined || (numerator.length <= 1 && !denominator?.length)) {
@@ -156,6 +158,9 @@ function numericGround(d: Dimension): { number: number; unit: string } {
   }
   return { number: d.number, unit: unitMultisetKey(numerator, denominator ?? []) };
 }
+
+/** {@link numericGround}, which a browser page comparing with a unitless number leaves out, with the unit tables. */
+type Measure = typeof numericGround;
 
 /** 3-way compare over primitives (`<`/`>` are lexical on strings); `!=` → undefined. */
 const primCompare = (a: string | number, b: string | number): -1 | 0 | 1 | undefined =>
@@ -172,7 +177,7 @@ const primCompare = (a: string | number, b: string | number): -1 | 0 | 1 | undef
  * taken deliberately so that one set of semantics holds across the dialects.
  */
 function toCssStr(v: Value): string {
-  return v.type === 'Quoted' ? v.value : v.bytes;
+  return v.type === 'Quoted' ? v.value : v.raw;
 }
 
 /**
@@ -187,23 +192,21 @@ function asColor(v: Value): { rgb: readonly number[]; alpha: number } | undefine
   if (v.type === 'Color') {
     return v;
   }
-  return v.type === 'Keyword' ? namedColor(v.text) : undefined;
+  return v.type === 'Keyword' ? namedColor(v.value) : undefined;
 }
 
 /** Colour ground: rgb + alpha equality, never an order (§4.1 / §4.2). */
-const colorCompare = (a: NonNullable<ReturnType<typeof asColor>>, b: NonNullable<ReturnType<typeof asColor>>): 0 | undefined =>
+export const colorCompare = (a: NonNullable<ReturnType<typeof asColor>>, b: NonNullable<ReturnType<typeof asColor>>): 0 | undefined =>
   a.rgb[0] === b.rgb[0] && a.rgb[1] === b.rgb[1] && a.rgb[2] === b.rgb[2] && a.alpha === b.alpha ? 0 : undefined;
 
-/** Whether an operand carries a dedicated `.compare` (less.js: Dimension/Color/Quoted). */
+/** Whether an operand other than a number compares by its type's own rule. */
 function hasCompare(v: Value): boolean {
-  return v.type === 'Dimension' || v.type === 'Color' || v.type === 'Quoted';
+  return v.type === 'Color' || v.type === 'Quoted';
 }
 
 /** A single operand's OWN `.compare(other)` (less.js per-type methods). */
-function selfCompare(a: Value, b: Value, unitMode: UnitMode | undefined): Compared {
+function selfCompare(a: Value, b: Value): Compared {
   switch (a.type) {
-    case 'Dimension':
-      return b.type === 'Dimension' ? dimensionCompare(a, b, unitMode) : noGround();
     case 'Color': {
       /*
        * COLOUR ground (§4.1 row 3): rgb + alpha equality only, never an order.
@@ -262,27 +265,26 @@ const noGround = (): Compared => NO_GROUND;
 const NULL_AS_ZERO: Dimension = new DimensionValueNode(0, '', '0');
 
 /**
- * §4.1's `null` row, taken by the PAIR before any typed dispatch.
+ * Any operand against a number, which the PAIR's ground decides (§4.1): another
+ * number numerically; `null` as {@link NULL_AS_ZERO}; a string, quoted or not,
+ * by spelling; anything else shares no ground with one.
  *
- * `null` grounds NUMERICALLY against a number and has NO ground with anything
- * else, which is exactly the two answers the target table needs: `null = 0` is
- * true (numeric ground), `null > 1` is false (`0 > 1`, §4.2's row), and
- * `null = false` stays false because the pair never finds a ground at all.
- *
- * Two `null`s are equal — the same value on the same ground.
+ * A page whose `if()` compares an exposed variable with a number bundles this
+ * and not {@link compareNodes} ({@link compareNumber}).
  */
-function nullCompare(a: Value, b: Value, unitMode: UnitMode | undefined): Compared {
-  if (a.type === 'Null' && b.type === 'Null') {
-    return 0;
+function compareToNumber(a: Value, b: Dimension, unitMode: UnitMode | undefined, measure: Measure | undefined): Compared {
+  switch (a.type) {
+    case 'Dimension': return dimensionCompare(a, b, unitMode, measure);
+    case 'Null': return dimensionCompare(NULL_AS_ZERO, b, unitMode, measure);
+    case 'Any':
+    case 'Quoted': return primCompare(toCssStr(a), b.raw);
+    default: return NO_GROUND;
   }
-  if (a.type === 'Null') {
-    return b.type === 'Dimension' ? dimensionCompare(NULL_AS_ZERO, b, unitMode) : NO_GROUND;
-  }
-  return a.type === 'Dimension' ? dimensionCompare(a, NULL_AS_ZERO, unitMode) : NO_GROUND;
 }
 
 /**
- * Faithful port of less.js `Node.compare(a, b)` over materialized operands:
+ * Faithful port of less.js `Node.compare(a, b)` over materialized operands,
+ * neither a number ({@link compareToNumber}):
  *  - a typed operand's own `.compare` wins UNLESS the other side is a quoted
  *    string (then a symmetric `toCSS` comparison is forced for stable results),
  *  - differing structural kinds share NO GROUND (§4.1's last row),
@@ -295,6 +297,11 @@ function compareNodes(
   unitMode: UnitMode | undefined,
   sassEquality = false
 ): Compared {
+  /* `null` is a number's zero, and has no ground with anything else but itself: `null = false` is false. */
+  if (a.type === 'Null' || b.type === 'Null') {
+    return a.type === b.type ? 0 : NO_GROUND;
+  }
+
   /*
    * STRING GROUND (§4.1 row 2), taken by the PAIR before any typed dispatch: an
    * opaque unquoted operand (`e("4")`, `~"4"`) against anything compares each
@@ -305,17 +312,14 @@ function compareNodes(
    * OPERATOR, which §4.1 forbids — the pair picks the ground once, and equality
    * then asks "is it 0" while relational reads the order off the same answer.
    */
-  if (a.type === 'Null' || b.type === 'Null') {
-    return nullCompare(a, b, unitMode);
-  }
   if (a.type === 'Any' || b.type === 'Any') {
     return primCompare(toCssStr(a), toCssStr(b));
   }
   if (hasCompare(a) && b.type !== 'Quoted') {
-    return selfCompare(a, b, unitMode);
+    return selfCompare(a, b);
   }
   if (hasCompare(b)) {
-    return negate(selfCompare(b, a, unitMode));
+    return negate(selfCompare(b, a));
   }
   if (a.type !== b.type) {
     return noGround();
@@ -406,7 +410,7 @@ function compareNodes(
    * comparable". Equality is unaffected — `c === 0` is still exactly byte
    * equality.
    */
-  return primCompare(a.bytes, b.bytes);
+  return primCompare(a.raw, b.raw);
 }
 
 function compareGroups(
@@ -426,7 +430,11 @@ function compareGroups(
     }
     return 0;
   }
-  const compared = compareNodes(a, b, unitMode, sassEquality);
+  const compared = b.type === 'Dimension'
+    ? compareToNumber(a, b, unitMode, numericGround)
+    : a.type === 'Dimension'
+      ? negate(compareToNumber(b, a, unitMode, numericGround))
+      : compareNodes(a, b, unitMode, sassEquality);
   return sassEquality && compared === 0 && isNumericPair(a, b) && !sameType(a, b)
     ? undefined
     : compared;
@@ -462,14 +470,14 @@ function sameType(a: ValueGroup, b: ValueGroup): boolean {
      */
     return asColor(a) !== undefined && asColor(b) !== undefined;
   }
-  if (a.type === 'Dimension' && b.type === 'Dimension') {
-    if (isUnitless(a) || isUnitless(b)) {
-      return isUnitless(a) && isUnitless(b);
-    }
-    return numericGround(a).unit === numericGround(b).unit;
-  }
-  return true;
+  return a.type !== 'Dimension' || b.type !== 'Dimension' || sameNumberType(a, b, numericGround);
 }
+
+/** {@link sameType} of two numbers; `measure` as for {@link compareNumber}. */
+const sameNumberType = (a: Dimension, b: Dimension, measure: Measure | undefined): boolean =>
+  isUnitless(a) || isUnitless(b) || measure === undefined
+    ? isUnitless(a) && isUnitless(b)
+    : measure(a).unit === measure(b).unit;
 
 /** Whether BOTH operands are numbers — the type {@link SASS_EQUAL} dispatches on. */
 const isNumericPair = (a: ValueGroup, b: ValueGroup): boolean =>
@@ -498,7 +506,7 @@ function pushScalarSassEqualityCandidateKeys(
   type: Value['type'],
   path: number
 ): void {
-  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.bytes}`);
+  into.push(`${path}:spelling:${type === 'Quoted' && 'quote' in value ? value.value : value.raw}`);
   if (type === 'Dimension' && 'number' in value && 'unit' in value) {
     if (isUnitless(value)) {
       pushNumericCandidateKeys(into, path, value.number, '<unitless>');
@@ -513,8 +521,8 @@ function pushScalarSassEqualityCandidateKeys(
     into.push(`${path}:null-zero`);
   } else if (type === 'Color' && 'rgb' in value) {
     into.push(`${path}:color:${value.rgb[0]}:${value.rgb[1]}:${value.rgb[2]}:${value.alpha}`);
-  } else if (type === 'Keyword' && 'text' in value) {
-    const color = namedColor(value.text);
+  } else if (type === 'Keyword' && 'value' in value && typeof value.value === 'string') {
+    const color = namedColor(value.value);
     if (color !== undefined) {
       into.push(`${path}:color:${color.rgb[0]}:${color.rgb[1]}:${color.rgb[2]}:${color.alpha}`);
     }
@@ -574,7 +582,7 @@ function writeSassEqualityCandidatePlanAt(
      * reordered/loosely-equal structures need not have identical bytes. */
     signatures.push(`${path}:list:${value.sep}:${value.value.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (let index = 0; index < value.value.length; index += 1) {
       writeSassEqualityCandidatePlanAt(
         value.value[index]!,
@@ -589,7 +597,7 @@ function writeSassEqualityCandidatePlanAt(
   if (type === 'Collection') {
     signatures.push(`${path}:collection:${value.entries.length}`);
     groupEnds.push(signatures.length);
-    fallbackSignatures.push(`${path}:spelling:${value.bytes}`);
+    fallbackSignatures.push(`${path}:spelling:${value.raw}`);
     for (const entry of value.entries) {
       /* Collection equality is order-insensitive, so member constraints cannot
        * encode authored position. Exact comparison resolves any bucket ties. */
@@ -671,8 +679,6 @@ function sassOrder(c: Compared, left: ValueGroup, right: ValueGroup): -1 | 0 | 1
  */
 function answer(op: string, c: Compared, left: ValueGroup, right: ValueGroup): boolean {
   switch (op) {
-    case '=': return c === 0;
-
     /*
      * The Sass-equality PRIMITIVE (§5.1), which `.scss` lowers `==` to. It
      * DISPATCHES on operand type rather than reading a mode: unit-strict on a
@@ -701,7 +707,14 @@ function answer(op: string, c: Compared, left: ValueGroup, right: ValueGroup): b
       throw new IncomparableOperandsError(
         `'${groupBytes(left)}' and '${groupBytes(right)}' are a '/' list with a comparison in it. Parenthesize the division: (a / b) == c.`
       );
+  }
+  return ordered(op, c);
+}
 
+/** What the plain operators make of a settled {@link Compared}. */
+function ordered(op: string, c: Compared): boolean {
+  switch (op) {
+    case '=': return c === 0;
     case '>': return c === 1;
     case '<': return c === -1;
     case '>=': return c === 0 || c === 1;
@@ -740,13 +753,24 @@ export function compare(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  const c = compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL);
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, grounded(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b), a, b);
+}
+
+/** `v` compared with `other`: text from JSON or a script that spells a number is that number beside one. A type-equal comparison, `==`, never reads it so, nor is a list's item read. */
+function besideNumber(op: string, v: ValueGroup, other: ValueGroup): ValueGroup {
+  return op !== '==' && op !== SASS_EQUAL && !isValueGroupArray(v) && !isValueGroupArray(other) && v.type === 'Keyword' && other.type === 'Dimension' ? coerceNumberWord(v) : v;
+}
+
+/**
+ * `c`, unless the pair has no ground and `op` orders. RELATIONAL is
+ * trichotomous (§4.2), so a groundless pair raises rather than answering
+ * meaninglessly, the one place relational and equality part company. Equality
+ * falls through to {@link answer}'s plain `false`.
+ */
+function grounded(op: string, c: Compared, left: ValueGroup, right: ValueGroup): Compared {
   if (c === NO_GROUND) {
-    /*
-     * RELATIONAL is trichotomous (§4.2), so a groundless pair raises rather than
-     * answering meaninglessly — the one place relational and equality part
-     * company. Equality falls through to {@link answer}'s plain `false`.
-     */
     switch (op) {
       case '>':
       case '<':
@@ -758,7 +782,17 @@ export function compare(
         );
     }
   }
-  return answer(op, c, left, right);
+  return c;
+}
+
+/**
+ * {@link compare} with a number on the right, for `=` and the relational
+ * operators: what a page runs for an `if()` over an exposed variable that
+ * compares it with one (exposed-test.ts). `measure` is {@link numericGround}, or
+ * undefined when `right` is unitless, which compares on magnitude alone.
+ */
+export function compareNumber(op: string, left: ValueGroup, right: Dimension, measure?: Measure): boolean {
+  return ordered(op, grounded(op, isValueGroupArray(left) ? undefined : compareToNumber(left, right, undefined, measure), left, right));
 }
 
 /**
@@ -783,17 +817,18 @@ export function compareMatch(
   right: ValueGroup,
   unitMode?: UnitMode
 ): boolean {
-  return answer(
-    op,
-    compareGroups(left, right, orderUnitMode(op, unitMode), op === SASS_EQUAL),
-    left,
-    right
-  );
+  const a = besideNumber(op, left, right);
+  const b = besideNumber(op, right, left);
+  return answer(op, compareGroups(a, b, orderUnitMode(op, unitMode), op === SASS_EQUAL), a, b);
 }
+
+/** {@link compareNumber} for `==`, which declines a coercion ({@link sameType}). */
+export const equalNumber = (left: ValueGroup, right: Dimension, measure?: Measure): boolean =>
+  !isValueGroupArray(left) && left.type === 'Dimension' && compareNumber('=', left, right, measure) && sameNumberType(left, right, measure);
 
 /** An operand's authored spelling, for the incomparable-operands message. */
 function groupBytes(v: ValueGroup): string {
-  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.bytes;
+  return isValueGroupArray(v) ? v.map(groupBytes).join(' ') : v.raw;
 }
 
 /**
@@ -804,6 +839,20 @@ function groupBytes(v: ValueGroup): string {
 export const TYPE_PREDICATES: ReadonlySet<string> = new Set([
   'iscolor', 'isnumber', 'isstring', 'iskeyword', 'isurl', 'ispixel', 'ispercentage', 'isem', 'isunit', 'isruleset'
 ]);
+
+/*
+ * Each predicate on its own, so a page whose `if()` asks one bundles that one.
+ *
+ * NamedColor→Keyword convergence: a keyword that spells a CSS colour IS a
+ * colour at a point of use (guard predicate), so `iscolor(red)` is true and
+ * `iskeyword(red)` is false — matching pre-convergence Less, where `red` was
+ * a `Color` node. `asColor` already folds the named-colour table.
+ */
+export const isColor = (a: Value): boolean => asColor(a) !== undefined || (a.type === 'FunctionCall' && a.computed && a.result === 'color');
+export const isNumber = (a: Value): boolean => a.type === 'Dimension' || (a.type === 'FunctionCall' && a.computed && a.result === 'numeric');
+export const isString = (a: Value): boolean => a.type === 'Quoted';
+export const isKeyword = (a: Value): boolean => (a.type === 'FunctionCall' && !(a.computed && a.result !== null)) || (a.type === 'Keyword' && asColor(a) === undefined);
+export const hasUnit = (a: Value, unit?: string): boolean => a.type === 'Dimension' && a.unit === unit;
 
 /**
  * Guard type-predicate (`iscolor(@a)` / `isnumber(@a)` / …) evaluated directly by
@@ -816,25 +865,15 @@ export function typeCheck(name: string, args: readonly Value[]): boolean {
     return false;
   }
   switch (name.toLowerCase()) {
-    /*
-     * NamedColor→Keyword convergence: a keyword that spells a CSS colour IS a
-     * colour at a point of use (guard predicate), so `iscolor(red)` is true and
-     * `iskeyword(red)` is false — matching pre-convergence Less, where `red` was
-     * a `Color` node. `asColor` already folds the named-colour table.
-     */
-    case 'iscolor': return asColor(a) !== undefined || (a.type === 'FunctionCall' && a.computed && a.result === 'color');
-    case 'isnumber': return a.type === 'Dimension' || (a.type === 'FunctionCall' && a.computed && a.result === 'numeric');
-    case 'isstring': return a.type === 'Quoted';
-    case 'iskeyword': return (a.type === 'FunctionCall' && !(a.computed && a.result !== null)) || (a.type === 'Keyword' && asColor(a) === undefined);
+    case 'iscolor': return isColor(a);
+    case 'isnumber': return isNumber(a);
+    case 'isstring': return isString(a);
+    case 'iskeyword': return isKeyword(a);
     case 'isurl': return a.type === 'Url';
-    case 'ispixel': return a.type === 'Dimension' && a.unit === 'px';
-    case 'ispercentage': return a.type === 'Dimension' && a.unit === '%';
-    case 'isem': return a.type === 'Dimension' && a.unit === 'em';
-    case 'isunit': {
-      const u = args[1];
-      const want = u === undefined ? '' : u.type === 'Quoted' ? u.value : u.bytes;
-      return a.type === 'Dimension' && a.unit === want;
-    }
+    case 'ispixel': return hasUnit(a, 'px');
+    case 'ispercentage': return hasUnit(a, '%');
+    case 'isem': return hasUnit(a, 'em');
+    case 'isunit': return hasUnit(a, args[1] === undefined ? '' : toCssStr(args[1]));
     default: return false;
   }
 }

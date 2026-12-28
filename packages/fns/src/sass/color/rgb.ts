@@ -1,14 +1,14 @@
 import type { Fn, FnCtx, ValueGroup } from '@jesscss/core/value';
 import { isValueGroupArray, define, checkAny, optional } from '@jesscss/core/value';
 import { colorWithAlpha } from '../../less/rgb.js';
-import { isColor, makeRgb } from './kernels.js';
+import { isColor, rgbFrom } from './kernels.js';
 
 const isCall = (value: ValueGroup | undefined): boolean =>
   value !== undefined && !isValueGroupArray(value) && value.type === 'FunctionCall';
 
 /** The channels or a colour with an alpha; a colour or an alpha not known takes the two-slot form (`rgba(currentcolor, .5)`, `rgba(#000, var(--a))`). */
 export const rgbBody = (args: readonly ValueGroup[], ctx: FnCtx): ReturnType<Fn> =>
-  args.length === 2 && ctx.modern !== true && (!isColor(args[0]) || isCall(args[1])) ? colorWithAlpha(args, ctx) : makeRgb(args, ctx.modern === true);
+  args.length === 2 && ctx.modern !== true && (!isColor(args[0]) || isCall(args[1])) ? colorWithAlpha(args, ctx) : rgbFrom(args, ctx.modern === true);
 
 /**
  * Sass `rgb()` — construct an rgb colour, or re-alpha an existing one.

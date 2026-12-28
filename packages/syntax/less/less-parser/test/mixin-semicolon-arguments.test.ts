@@ -78,8 +78,8 @@ describe('Less mixin lists without a `;` keep `,` as the argument separator', ()
     expect(bare(parse('.x { .t(a, b); .t(@a: x, @b: y); .t(@a: a, 21, 22); }'))).toMatchObject({
       rules: [{
         rules: [
-          { args: [{ value: { src: 'a' } }, { value: { src: 'b' } }] },
-          { args: [{ name: 'a', value: { src: 'x' } }, { name: 'b', value: { src: 'y' } }] },
+          { args: [{ value: { raw: 'a' } }, { value: { raw: 'b' } }] },
+          { args: [{ name: 'a', value: { raw: 'x' } }, { name: 'b', value: { raw: 'y' } }] },
           { args: [{ name: 'a' }, { value: { number: 21 } }, { value: { number: 22 } }] }
         ]
       }]
@@ -130,7 +130,7 @@ describe('Less mixin list errors are diagnostics the document survives', () => {
 
   it('spreads a positional value in a value-position call', () => {
     expect(bare(parse('@r: .m(foo...);'))).toMatchObject({
-      rules: [{ value: { args: [{ value: { src: 'foo' }, spread: true }] } }]
+      rules: [{ value: { args: [{ value: { raw: 'foo' }, spread: true }] } }]
     });
   });
 });

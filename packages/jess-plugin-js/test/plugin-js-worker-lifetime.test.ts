@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { probe, sandboxed } from './engine/sandboxed.js';
 import { denoRunArgs, engineCode, readSetFor } from '../src/engine.js';
 import jsPlugin, { type JsPlugin } from '../src/index.js';
@@ -131,6 +131,26 @@ describe('@jesscss/plugin-js worker lifetime', () => {
   });
 
   /*
+   * The process is gone and Node has not reported its exit yet, so the request
+   * is written to a pipe with no reader. An `error` event nobody listens to
+   * would end the host.
+   */
+  it('fails a call written to a worker that has just died, and starts a clean one for the next', async () => {
+    const modulePath = writeModule('export function ok() { return 1; }');
+    const plugin = jsPlugin({ jsReadRoot: path.dirname(modulePath) }) as JsPlugin;
+    plugins.push(plugin);
+    const mod = await sandboxed(plugin).import(modulePath);
+    expect(await mod.ok()).toBe(1);
+
+    const { pid } = plugin['worker']!;
+    process.kill(pid!, 'SIGKILL');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // the exit event cannot be delivered meanwhile
+    await expect(mod.ok()).rejects.toThrow('Deno worker exited unexpectedly.');
+    expect(await (await sandboxed(plugin).import(modulePath)).ok()).toBe(1);
+    expect(plugin['worker']?.pid).not.toBe(pid);
+  });
+
+  /*
    * A host killed by a signal (Vitest stops its forks with SIGTERM) runs no exit
    * handler, so a broker socket still on disk would stay in /tmp for good. Once
    * the worker has connected, none is.
@@ -172,6 +192,36 @@ describe('@jesscss/plugin-js worker lifetime', () => {
     expect(await exited(child, 5000)).toBe(true);
     expect(stdout).not.toContain('ready');
     expect(stderr).toMatch(/Module not found[^\n]*plugin-runtime\.js/);
+  });
+
+  it('keeps the names a deno.json above the engine gives, which its own import map would replace', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-js-config-'));
+    const script = path.join(root, 'node_modules', 'engine', 'worker.js');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(script), 'deno.json'), '{ "imports": { "tokens": "./inner.js" } }');
+    fs.writeFileSync(path.join(root, 'deno.json'), '{ "imports": { "tokens": "./lib/tokens.js", "chalk": "npm:chalk" } }');
+    const flag = denoRunArgs([root], {}, script).find(arg => arg.startsWith('--import-map='))!;
+    const { imports } = JSON.parse(decodeURIComponent(flag.slice(flag.indexOf(',') + 1)));
+    expect(Object.keys(imports)).toEqual(['tokens', 'chalk', 'chalk/', '@jesscss/core']);
+    expect(imports).toMatchObject({ tokens: pathToFileURL(path.join(root, 'lib', 'tokens.js')).href, chalk: 'npm:chalk' });
+  });
+
+  it('reads a Deno config as Deno does: comments, trailing commas, a separate import map, and a package\'s own files', () => {
+    const importsOf = (...files: [name: string, text: string][]) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-js-config-'));
+      for (const [name, text] of files) {
+        fs.writeFileSync(path.join(root, name), text);
+      }
+      const flag = denoRunArgs([root], {}, path.join(root, 'worker.js')).find(arg => arg.startsWith('--import-map='))!;
+      const { imports } = JSON.parse(decodeURIComponent(flag.slice(flag.indexOf(',') + 1)));
+      return { imports, at: (name: string) => pathToFileURL(path.join(root, name)).href };
+    };
+    const jsonc = importsOf(['deno.jsonc', '{\n  // names, "quoted" ones too\n  "imports": { "a": "https://x.dev/a.js", /* x */ "tk": "npm:tokens@1", "/abs/": "./abs/", },\n}']);
+    expect(Object.entries(jsonc.imports).slice(0, -1)).toEqual([['a', 'https://x.dev/a.js'], ['tk', 'npm:tokens@1'], ['tk/', 'npm:/tokens@1/'], ['file:///abs/', jsonc.at('abs/')]]);
+    const mapped = importsOf(['deno.json', '{ "importMap": "./map.json" }'], ['map.json', '{ "imports": { "b": "./b.js" } }']);
+    expect(mapped.imports).toMatchObject({ b: mapped.at('b.js') });
+    const both = importsOf(['deno.json', '{ "imports": { "a": "./a.js" }, "importMap": "./missing.json" }']);
+    expect(both.imports).toMatchObject({ a: both.at('a.js') });
   });
 
   it('fails startup at once when the worker exits before it is ready', async () => {

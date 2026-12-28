@@ -96,10 +96,16 @@ describe('Less parser errors through the public AST route', () => {
         fix: 'Remove the media, supports or layer condition, or add (css) to emit a CSS @import.'
       },
       {
-        source: '@import (less) "theme.less" layer;',
+        source: '@import (less) "theme.less" screen layer;',
         code: 'parse/import-postlude-on-compile-time-import',
-        message: 'A compile-time @import cannot carry a layer or supports condition.',
-        fix: 'Wrap the import in an explicit @media/@layer/@supports block.'
+        message: 'An import condition is out of place.',
+        fix: 'Put the conditions in that order, or end the import with `;` if they are another statement.'
+      },
+      {
+        source: '@compose "theme.less" screen layer;',
+        code: 'parse/import-postlude-on-compile-time-import',
+        message: 'An import condition is out of place.',
+        fix: 'Put the conditions in that order, or end the import with `;` if they are another statement.'
       }
     ];
     const compiler = new Compiler();

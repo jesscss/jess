@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emitValue, makeDimension, makeKeyword, makeList, makeQuoted, serializeValue, type Fn, type ValueGroup } from '@jesscss/core';
+import { emitValue, dimension, keyword, list, quoted, serializeValue, type Fn, type ValueGroup } from '@jesscss/core';
 import * as sassGlobals from '../index.js';
 import { sassFns } from '../registry.js';
 import * as stringModule from '../string/index.js';
@@ -37,9 +37,9 @@ function call(fn: Fn, ...args: ValueGroup[]): ValueGroup {
 }
 
 const bytes = (fn: Fn, ...args: ValueGroup[]): string => serializeValue(call(fn, ...args));
-const q = (value: string, quote = '"'): ValueGroup => makeQuoted(value, quote, false);
-const k = makeKeyword;
-const n = makeDimension;
+const q = (value: string, quote = '"'): ValueGroup => quoted(value, quote, false);
+const k = keyword;
+const n = dimension;
 
 const { length, quote, unquote, toUpperCase, toLowerCase, index, slice, insert, uniqueId } = stringModule;
 

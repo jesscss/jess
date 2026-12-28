@@ -21,7 +21,7 @@ export const HSL = 2;
  * Whether a colour is written with a `none` channel, which a computed colour reads as 0 and a mix leaves to the browser.
  * TODO: read from a missing-channel mark set where `none` is parsed; a `Color` keeps no such field, so this reads its bytes.
  */
-export const holdsNone = (color: Pick<Color, 'src'>): boolean => typeof color.src === 'string' && /\bnone\b/i.test(color.src);
+export const holdsNone = (color: Pick<Color, 'authored' | 'raw'>): boolean => color.authored === true && /\bnone\b/i.test(color.raw);
 
 export const clamp = (v: number, max: number): number => Math.min(Math.max(v, 0), max);
 
@@ -123,7 +123,7 @@ export function colorRgb(c: Color): [number, number, number] {
 }
 
 /** Serialize a color to hex — `#rrggbb`, with a trailing `aa` byte when alpha < 1. */
-function toHex(c: Color): string {
+export function toHex(c: Color): string {
   const values = colorRgb(c) as number[];
   const alpha = clamp(c.alpha, 1);
   if (alpha < 1) {
@@ -149,7 +149,7 @@ function alphaText(c: Color, a: number, num: (v: number) => string): string {
 }
 
 /**
- * Serialize a color in scalar syntax. A verbatim source literal (`c.src`) wins;
+ * Serialize a color in scalar syntax. A spelling the author wrote (`c.authored`) wins;
  * else format-based emit (RGB/HSL/HEX). The optional SOURCE-FORMAT state
  * (`rgbPct`/`alphaPct`/`hueUnit`) reproduces an un-operated constructor's authored
  * spelling (`%` channels, `%` alpha, hue unit); when absent the emit is the
@@ -159,8 +159,8 @@ function alphaText(c: Color, a: number, num: (v: number) => string): string {
  * arguments; compressed output passes its own (`compress.ts` owns that spelling).
  */
 export function serializeColor(c: Color, num: (v: number) => string = formatNumber, comma = ', '): string {
-  if (c.src !== undefined) {
-    return c.src;
+  if (c.authored) {
+    return c.raw;
   }
   const format = c.format ?? HEX;
   if (format === RGB) {

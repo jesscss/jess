@@ -11,11 +11,13 @@
  */
 import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
+import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isQuote, stringEnd } from './css-syntax.js';
-import { isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
+import { isAnonymousMixin, isMixinCall, isValueSlotArray } from './css-grammar-helpers.js';
 import { callArg, declarationReference, funcCall, lookupStep, reference, referenceCall } from './nodes.js';
-import type { CallArg, CallValue, FunctionCall, Reference, ReferenceCall, ValueNode, ValueSlot } from './nodes.js';
+import type { CallArg, CallValue, FunctionCall, MixinDefinition, ModuleImport, Reference, ReferenceCall, Ruleset, Statement, StyleImport, ValueNode, ValueSlot } from './nodes.js';
+import { lambdaResultValue } from './value-lambda.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
 import { moduleForm } from './module-values.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf, withSourceSpan } from './provenance.js';
@@ -305,16 +307,30 @@ export function rejectModuleCall(node: Reference, { name }: ModuleMemberCall, re
  * `@less.each(…)` that the grammar could not read as a call, by its arguments or
  * by what follows them, is an at-rule named `@less`. Where that name is a
  * module's it can only be that call, so it is an error, never CSS (ledger J1).
+ * So is `@rules()` or `@map[@key]()` with no `;`, where the name is a variable: no
+ * CSS at-rule opens with an empty `()` (owner 2026-12-26). And so is
+ * `@theme > .m();`, a namespace's spelling (`#ns > .m()`) on a module's name.
  */
 export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | AtRuleStatement | UnknownAtRuleBlock, frame: Frame | null, lookup: VarLookup<L>, e: L): void {
   const { prelude } = node;
-  if (e.s.namespaceImports === undefined || prelude === null) {
+  if (prelude === null) {
     return;
   }
   const first = typeof prelude === 'object' && prelude.type === 'Interpolation' ? prelude.parts[0] : undefined;
-  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.src : first !== undefined && 'lit' in first ? first.lit : '';
-  const member = /^\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
+  const head = typeof prelude === 'string' ? prelude : prelude.type === 'Any' ? prelude.raw : first !== undefined && 'lit' in first ? first.lit : '';
+  const combined = head.startsWith('>');
+  const member = /^(?:>\s*)?\.([^\s.;()[\]{}]+)/.exec(head)?.[1];
   const name = node.name.slice(1);
+  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
+  if (/^(?:\[[^\]]*\]\s*)*\((?:\s|\/\*[^]*?\*\/)*\)/.test(head)) {
+    if (frame !== null && lookup(frame, name, 'scoped', e) !== undefined) {
+      throw ERR.invalidFunction({ node: site, ...callSiteLocation(site, e.s), meta: { name: `@${name}`, reason: 'expected a call that ends with `;`' } });
+    }
+    return;
+  }
+  if (e.s.namespaceImports === undefined) {
+    return;
+  }
   let imported: NamespaceImport | undefined;
 
   /* Out to the root, which holds the module where a variable hides it: such a call would be CSS otherwise. */
@@ -326,11 +342,10 @@ export function rejectUnreadCall<L extends NamespaceLane>(node: AtRuleBlock | At
     return;
   }
   const form = moduleForm(imported.module, member.toLowerCase());
-  const site = typeof prelude === 'object' && sourceStartOf(node) === NO_SPAN ? prelude : node;
   throw ERR.invalidFunction({
     node: site,
     ...callSiteLocation(site, e.s),
-    meta: { name: `${name}.${member}`, reason: `expected ${form === undefined ? `a call that ends with \`;\`` : `\`${form}\``}` }
+    meta: { name: `${name}.${member}`, reason: `expected ${form !== undefined ? `\`${form}\`` : combined ? `\`@${name}.${member}(…);\`, with no \`>\`` : 'a call that ends with `;`'}` }
   });
 }
 
@@ -383,4 +398,134 @@ export function deriveModuleNamespace(specifier: string): string | null {
   const withoutExt = segment.replace(/^(.+)\.[^.]+$/, '$1');
   const base = withoutExt.startsWith('_') || withoutExt.startsWith('#') ? withoutExt.slice(1) : withoutExt;
   return MODULE_NAMESPACE_IDENT.test(base) ? base : null;
+}
+
+/** Whether `name` is a variable a composed module gives its importer: not one of its own namespaces, or one it has from an `as *` compose of its own. */
+export function hasVariableMember({ declIndex, activation }: Frame, name: string, s: NamespaceSession): boolean {
+  return declIndex?.byName.get(name)?.some(({ value }) => activation?.bindingValueFrames?.has(value) !== true && s.namespaceImports?.has(value) !== true) === true;
+}
+
+/** Each {@link hasVariableMember} name, at its first declaration. */
+export function composedVariableMembers(module: Frame, s: NamespaceSession): string[] {
+  return [...module.declIndex?.byName.keys() ?? []].filter(name => hasVariableMember(module, name, s));
+}
+
+/** Whether a rule or mixin found in a module's frame is the module's, not one it has from an `as *` compose of its own. */
+export function isOwnMember(module: Frame, member: MixinDefinition | Ruleset): boolean {
+  let home = module.activation?.mixinHomes?.get(member) ?? module;
+  while (home !== module && home.parent !== null) {
+    home = home.parent;
+  }
+  return home === module;
+}
+
+/**
+ * A `@compose` stylesheet module exports no functions: `.name(args)` on its
+ * namespace is a mixin call, which is a statement (ledger A8, R6 §D.3). So a
+ * call on one of its members outside a statement is an error, never a silently
+ * dropped call — unless the member is a value lambda (a block yielding
+ * `result:`, which is what a dialect function lowers to). A `symbol` that is
+ * neither a `value` nor one of the module's `mixins` is reported as undefined, elsewhere.
+ */
+export function rejectComposedMemberCall(node: Reference, value: CallValue | undefined, symbol: string, mixins: ReadonlyMap<string, unknown> | undefined, s: NamespaceSession): void {
+  if (value === undefined && mixins?.has(`.${symbol}`) !== true && mixins?.has(`#${symbol}`) !== true) {
+    return;
+  }
+  if (value !== undefined && !isValueSlotArray(value) && value.type === 'AnonymousMixin'
+    && lambdaResultValue(value.rules) !== undefined) {
+    return;
+  }
+  const reason = !isValueSlotArray(node.base) && node.base.type === 'Lookup' && node.base.kind === 'entry'
+    ? `"${symbol}" is not a function of this module, so it cannot be called.`
+    : `"${symbol}" cannot be called as a value: a @compose stylesheet module has no member functions `
+      + '(its `.name()` is a mixin call, a statement or read with `[@name]`); functions come from @use script modules.';
+  throw new JessError({
+    code: 'eval/invalid-function',
+    phase: 'eval',
+    node,
+    ...callSiteLocation(node, s),
+    summary: 'Invalid function call',
+    reason,
+    meta: { name: symbol, reason }
+  });
+}
+
+/**
+ * A `@compose` anywhere but the top level of a stylesheet: inside a ruleset, an at-rule
+ * block, a mixin, detached-ruleset, guard or loop body (owner 2026-10-09: `@compose` is
+ * document-root only). A sheet `@import`ed inside such a body is evaluated there, so its
+ * own `@compose` is not at the top level either. The walk tells the body from the frame
+ * it evaluates in ({@link Frame.outputOf}, {@link Frame.importScope}); the import planner,
+ * which walks the root and its at-rule blocks, from the at-rule context it is in.
+ */
+export function composeNotTopLevel(node: StyleImport, s: NamespaceSession): JessError {
+  return ERR.composeNotTopLevel({ node, ...callSiteLocation(node, s), meta: { keyword: node.name, importKeyword: node.name.startsWith('@-') ? '@-import' : '@import' } });
+}
+
+/**
+ * A control block's body runs in its container's frame, so no frame tells a `@compose`
+ * in it from one at the top level: the body is asked instead, and returned.
+ */
+export function withoutCompose(rules: Statement[], s: NamespaceSession): Statement[] {
+  for (const rule of rules) {
+    if (rule.type === 'StyleImport' && rule.mode === 'compose') {
+      throw composeNotTopLevel(rule, s);
+    }
+  }
+  return rules;
+}
+
+/**
+ * Two imports of one stylesheet that give different files the same name
+ * (`@compose "./a/theme"; @compose "./b/theme";`) are an error: a read could
+ * only ever reach one of them. `file` is the one `node` loaded. A forwarded
+ * module (`@forward`) gives this stylesheet no name.
+ */
+export function claimModuleName(taken: Map<string, ClaimedName>, node: StyleImport | ModuleImport, file: string | undefined, s: NamespaceSession): void {
+  const path = modulePath(node);
+  const name = path === null || (node.type === 'ModuleImport' && node.mode === 'from') ? node.namespace : node.namespace ?? deriveModuleNamespace(path);
+  if (name === null || name === '*' || (node.type === 'StyleImport' && node.forward === true)) {
+    return;
+  }
+  const first = taken.get(name);
+  const claim = { path: path ?? '', file: file ?? path ?? '' };
+  if (first === undefined) {
+    taken.set(name, claim);
+  } else if (first.file !== claim.file) {
+    throw ERR.moduleNameTaken({ node, ...callSiteLocation(node, s), meta: { name, path: claim.path, first: first.path } });
+  }
+}
+
+/** A module that has a name in a stylesheet: the path it is written with, and the file that is. */
+export interface ClaimedName {
+  readonly path: string;
+  readonly file: string;
+}
+
+/** The path an import writes, or null for one made by interpolation. */
+function modulePath(node: StyleImport | ModuleImport): string | null {
+  const target = node.type === 'ModuleImport' ? node.path : node.target;
+  return target.type === 'Quoted' && target.interp === null ? target.value : null;
+}
+
+/** A configuration (`with`, `set`) a composed module cannot take. */
+export function moduleConfigRejected(node: StyleImport, message: string, name: string, s: NamespaceSession): JessError {
+  return new JessError({
+    code: 'eval/module-config-rejected',
+    phase: 'eval',
+    node,
+    ...callSiteLocation(node, s),
+    summary: message,
+    reason: message,
+    meta: { reason: message, name }
+  });
+}
+
+export function alreadyLoadedUnconfigured(node: StyleImport, specifier: string, s: NamespaceSession): JessError {
+  return moduleConfigRejected(
+    node,
+    `Module "${specifier}" was already loaded without configuration; only the first import of a module can configure it with "set".`,
+    specifier,
+    s
+  );
 }

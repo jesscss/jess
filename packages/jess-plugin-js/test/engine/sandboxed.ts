@@ -20,7 +20,7 @@ export function sandboxed(plugin: JsPlugin, pluginOptions: Record<string, unknow
       compiler: probe,
       compilerOptions: {},
       method: 'render',
-      args: [{ ...spec, pluginOptions }],
+      args: [JSON.parse(JSON.stringify({ ...spec, pluginOptions }))],
       entryDir: root,
       jsReadRoot: root
     });

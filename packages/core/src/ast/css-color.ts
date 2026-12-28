@@ -92,8 +92,8 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
     channels === undefined
       ? written
       : isRgb
-        ? makeColorRgb([channels[0], channels[1], channels[2]], channels[3], RGB, { modernSyntax: modern, src: written.bytes })
-        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, modern, { src: written.bytes });
+        ? makeColorRgb([channels[0], channels[1], channels[2]], channels[3], RGB, { modernSyntax: modern, raw: written.raw })
+        : makeColorHsl([channels[0], channels[1], channels[2]], channels[3], HSL, { modernSyntax: modern, raw: written.raw });
   if (node.args.length > 1) {
     const read = bind(UNBOUND);
     return mapMaybe(channelsOf(node.args.map(arg => arg.value), (arg, i) => isDimension(vals[i]) ? vals[i] : read(arg), isRgb ? legacyRgba : legacyHsla), channels => spelled(channels, false));
@@ -104,9 +104,9 @@ export function resolveColorCall(node: FunctionCall, vals: readonly ValueGroup[]
     return written;
   }
   const first = nodes[0]!;
-  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.src.toLowerCase() === 'from';
+  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.raw.toLowerCase() === 'from';
   const value = relative && isValueGroupArray(slot) ? slot[1] : undefined;
-  const origin = value === undefined || isValueGroupArray(value) ? undefined : value.type === 'Color' ? value : value.type === 'Keyword' ? namedColor(value.text) : undefined;
+  const origin = value === undefined || isValueGroupArray(value) ? undefined : value.type === 'Color' ? value : value.type === 'Keyword' ? namedColor(value.value) : undefined;
   const computed = (from: OriginColor | undefined): MaybePromise<Color | WrittenCall> =>
     mapMaybe((isRgb ? rgbaOf : hslaOf)(node, nodes, from, bind, slot), channels => spelled(channels, true));
   if (relative && origin === undefined) {
@@ -129,7 +129,7 @@ export const isComputedColorCall = (node: FunctionCall): boolean => isCssColorCa
  */
 function resolveColorMix(node: FunctionCall, vals: readonly ValueGroup[], bind: ChannelBinder, written: WrittenCall): MaybePromise<Color | WrittenCall> {
   const spelled = (out: Rgba | undefined): Color | WrittenCall =>
-    out === undefined ? written : makeColorRgb([out[0], out[1], out[2]], out[3], RGB, { modernSyntax: true, src: written.bytes });
+    out === undefined ? written : makeColorRgb([out[0], out[1], out[2]], out[3], RGB, { modernSyntax: true, raw: written.raw });
   const known = authoredMix(vals.slice(1));
   return known !== undefined ? spelled(known) : mapMaybe(channelsOf([node.args[1]!.value, node.args[2]!.value], bind(UNBOUND), authoredMix), spelled);
 }
@@ -148,7 +148,7 @@ function mixArgument(value: ValueGroup): { readonly color: OriginColor; readonly
       }
       color = item;
     } else if (!isValueGroupArray(item) && item.type === 'Keyword' && color === undefined) {
-      color = namedColor(item.text);
+      color = namedColor(item.value);
       if (color === undefined) {
         return undefined;
       }
@@ -192,7 +192,7 @@ function authoredMix(values: readonly ValueGroup[]): Rgba | undefined {
  * the rest; outside 0–100 it extrapolates, clamped, as a built-in's relative
  * form does. Two of one opacity need no premultiplying.
  */
-function mixed(c1: OriginColor, c2: OriginColor, weight: number): Rgba {
+export function mixed(c1: OriginColor, c2: OriginColor, weight: number): Rgba {
   const rest = 100 - weight;
   const [r1, g1, b1] = mixOperand(c1);
   const [r2, g2, b2] = mixOperand(c2);
@@ -283,7 +283,7 @@ export function formChannels(node: FunctionCall, params?: AnonymousMixin['params
     return undefined;
   }
   const first = nodes[0]!;
-  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.src === 'from';
+  const relative = !isValueSlotArray(first) && first.type === 'Keyword' && first.raw === 'from';
   const { slots, slashed } = colorSlots(node, nodes, relative);
   const indexes = new Map<unknown, number>(params?.map((param, index) => [param.name, index]));
   const parameters = slots.map(slot => isValueSlotArray(slot) || slot.type !== 'Lookup' ? undefined : indexes.get(slot.name));
@@ -399,7 +399,7 @@ export function channelFunction(name: string, args: readonly ValueGroup[]): Dime
 const isDimension = (value: ValueGroup | undefined): value is Dimension =>
   value !== undefined && !isValueGroupArray(value) && value.type === 'Dimension';
 
-type OriginColor = Pick<Color, 'rgb' | 'hsl' | 'alpha'>;
+export type OriginColor = Pick<Color, 'rgb' | 'hsl' | 'alpha'>;
 
 /**
  * The origin's channels. An `hsl()` origin's are its own, a grey's hue and
@@ -407,7 +407,7 @@ type OriginColor = Pick<Color, 'rgb' | 'hsl' | 'alpha'>;
  * so a grey's hue is 0 and `rgb(300, 0, 0)` is red (Chrome 152,
  * docs/design/CSS-NATIVE-BUILTINS.md §2, Q9).
  */
-const originHsl = (origin: OriginColor): readonly number[] => {
+export const originHsl = (origin: OriginColor): readonly number[] => {
   if (origin.hsl !== undefined) {
     return origin.hsl;
   }
@@ -416,7 +416,7 @@ const originHsl = (origin: OriginColor): readonly number[] => {
 };
 
 /** The sRGB an origin prints, clamped: what a relative `rgb()` reads of it (css-color-5 §4.3). */
-const originRgb = (origin: OriginColor): readonly [number, number, number] =>
+export const originRgb = (origin: OriginColor): readonly [number, number, number] =>
   [clamp(origin.rgb[0], 255), clamp(origin.rgb[1], 255), clamp(origin.rgb[2], 255)];
 
 /** The computed channels are read, never written out, so they are spelled with no bytes. */
@@ -451,9 +451,11 @@ function hslOf(values: readonly ValueGroup[], kinds: readonly number[], origin: 
   const s = channelNumber(channels[1]!, '%');
   const l = channelNumber(channels[2]!, '%');
   const a = channels[3] === undefined ? alpha : channelNumber(channels[3], 'alpha');
-  if (h === undefined || s === undefined || l === undefined || a === undefined) {
-    return undefined;
-  }
+  return h === undefined || s === undefined || l === undefined || a === undefined ? undefined : hslFrom([h, s, l, a], kinds, origin);
+}
+
+/** The colour of `h s l alpha` channels as CSS writes them: the origin's exact values, changed as each channel says ({@link moved}). */
+export function hslFrom([h, s, l, a]: Hsla, kinds: readonly number[], origin?: readonly number[]): Hsla | undefined {
   const saturation = fraction(s, origin?.[1], kinds[1]!);
   const lightness = fraction(l, origin?.[2], kinds[2]!);
   return saturation === undefined || lightness === undefined
@@ -481,9 +483,11 @@ function rgbOf(values: readonly ValueGroup[], kinds: readonly number[], origin: 
 
 function rgbChannel(channel: ValueGroup, origin: number | undefined, kind: number): number | undefined {
   const value = channelNumber(channel, 'rgb');
-  if (value === undefined || origin === undefined) {
-    return value === undefined ? undefined : clamp(value, 255);
-  }
+  return value === undefined ? undefined : origin === undefined ? clamp(value, 255) : rgbFrom(value, origin, kind);
+}
+
+/** A channel of 0–255 from the origin's, `undefined` where a relative colour moved it outside. */
+export function rgbFrom(value: number, origin: number, kind: number): number | undefined {
   return value === origin ? origin : value < 0 || value > 255 ? undefined : kind === 0 ? value : clamp(moved(value, origin, 1, kind), 255);
 }
 
@@ -506,6 +510,11 @@ function hwbOf(values: readonly ValueGroup[], slashed: boolean, alpha: number, r
   if (h === undefined || w === undefined || b === undefined || a === undefined || (relative && (w < 0 || b < 0))) {
     return undefined;
   }
+  return hwbFrom(h, w, b, a);
+}
+
+/** The colour of `h w b alpha` channels as CSS writes them. */
+export function hwbFrom(h: number, w: number, b: number, a: number): Rgba {
   const rgb = hwbToRgb(hueOf(h, undefined, 0), Math.max(w, 0) / 100, Math.max(b, 0) / 100);
   return [trimNumber(rgb[0]), trimNumber(rgb[1]), trimNumber(rgb[2]), clamp(a, 1)];
 }
@@ -609,7 +618,7 @@ function channelNumber(value: ValueGroup, kind: 'hue' | '%' | 'rgb' | 'alpha'): 
     return undefined;
   }
   if (value.type === 'Keyword') {
-    return value.text.toLowerCase() === 'none' ? 0 : undefined;
+    return value.value.toLowerCase() === 'none' ? 0 : undefined;
   }
   if (value.type !== 'Dimension') {
     return undefined;

@@ -1551,7 +1551,7 @@ export function createEngine(): JessLanguageServiceEngine {
 
     let text: string;
     try {
-      text = fs.readFileSync(filePath, 'utf-8');
+      text = new TextDecoder().decode(fs.readFileSync(filePath));
     } catch {
       return null;
     }
@@ -2778,6 +2778,8 @@ export function createEngine(): JessLanguageServiceEngine {
           } else {
             candidates.push(`${resolvedBase}.css`);
           }
+        } else if (tracked.lang === 'less' && ext !== '.less') {
+          candidates.push(`${resolvedBase}.less`);
         }
 
         const found = candidates.find(p => fs.existsSync(p));

@@ -1,20 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { Context, serialize, type ImportDocument } from '@jesscss/core';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Context, serialize } from '@jesscss/core';
 import { parse } from '@jesscss/scss-parser';
 import scssPlugin from '../src/index.js';
 
-const loadModule = (specifier: string, source: string) => ({
-  importDocument: ({ specifier: s }: { specifier: string }): ImportDocument | undefined =>
-    s === specifier ? { document: parse(source), key: specifier } : undefined
+let root: string;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-module-config-'));
 });
 
-const render = (importerSource: string, module: { specifier: string; source: string }): Promise<string> =>
-  Promise.resolve(
-    serialize(parse(importerSource), {
-      context: new Context({}, [scssPlugin()]),
-      ...loadModule(module.specifier, module.source)
-    })
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const render = (importerSource: string, module: { specifier: string; source: string }): Promise<string> => {
+  fs.writeFileSync(path.join(root, module.specifier), module.source);
+  return Promise.resolve(
+    serialize(parse(importerSource), { context: new Context({ searchPaths: [root] }, [scssPlugin()]) })
   ).then(result => result.css);
+};
 
 describe('scss module configuration (@use … with)', () => {
   const knobModule = { specifier: 'm.scss', source: '$x: blue !default;\n.a { color: $x; }' };

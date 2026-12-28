@@ -269,7 +269,7 @@ describe('Less custom-property interpolation CST facts', () => {
   });
 
   it('keeps valid interpolation typed instead of swallowing it in opaque custom-property chunks', () => {
-    const input = '.x { --theme: pre-@{name}-post (@{map[key]}) [@{index}] { @{nested} }; }';
+    const input = '.x { --theme: pre-@{name}-post (@{map[key]}) [@{index}] { @{nested} } pre-@{theme.gap}-post; }';
     const result = parseLessCst(input);
 
     expect(result.errors).toHaveLength(0);
@@ -277,14 +277,15 @@ describe('Less custom-property interpolation CST facts', () => {
       ['@{', 'name', '}'],
       ['@{', 'map', '[', 'key', ']', '}'],
       ['@{', 'index', '}'],
-      ['@{', 'nested', '}']
+      ['@{', 'nested', '}'],
+      ['@{', 'theme', '.', 'gap', '}']
     ]);
   });
 
   it('retains invalid or escaped interpolation starts as literal custom-property content', () => {
     for (const [input, literal] of [
       ['.x { --theme: pre-@{ spaced }-post; }', 'pre-@{ spaced }-post'],
-      ['.x { --theme: pre-@{map.key}-post; }', 'pre-@{map.key}-post'],
+      ['.x { --theme: pre-@{map.}-post; }', 'pre-@{map.}-post'],
       ['.x { --theme: pre-@{}-post; }', 'pre-@{}-post'],
       ['.x { --theme: pre-\\@{name}-post; }', 'pre-\\@{name}-post']
     ]) {
@@ -299,7 +300,7 @@ describe('Less custom-property interpolation CST facts', () => {
     for (const input of [
       '.x { pre-@{ spaced }-post: red; }',
       '.x { pre-@{}-post: red; }',
-      '.x { --theme-@{map.key}: red; }',
+      '.x { --theme-@{map.}: red; }',
       '.x { --theme-${}: red; }',
       '.x { --theme-${ spaced }: red; }'
     ]) {

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NULL, NULL_LITERAL, checkDimension, define, defineFunction, emitValue, lazy, makeDimension, optional, rest, type FnCtx, type ValueGroup } from '../../value.js';
+import { NULL, NULL_LITERAL, checkDimension, define, defineFunction, emitValue, lazy, dimension, optional, rest, type FnCtx, type ValueGroup } from '../../value.js';
 
 const ctx: FnCtx = { modes: { mathMode: 'parens-division', unitMode: 'preserve', functionMode: 'preserve' }, stringify: emitValue };
-const px = (n: number): ValueGroup => makeDimension(n, 'px');
+const px = (n: number): ValueGroup => dimension(n, 'px');
 const call = (fn: unknown, ...args: unknown[]): unknown => {
   if (typeof fn !== 'function') {
     throw new TypeError('not a function');

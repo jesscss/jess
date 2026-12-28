@@ -7,7 +7,7 @@
  * Less 4.x algorithm (base64 for binary, percent-encode for text, `url("…")`).
  */
 import { describe, it, expect } from 'vitest';
-import { emitValue, isValueGroupArray, makeQuoted, makeList } from '@jesscss/core';
+import { emitValue, isValueGroupArray, quoted, list } from '@jesscss/core';
 import type { Fn, FnCtx, FnIo, List, ValueGroup } from '@jesscss/core';
 import dataUri from '../../less/data-uri.js';
 import { imageSize } from '../../less/image-size.js';
@@ -15,12 +15,12 @@ import { imageWidth } from '../../less/image-width.js';
 import { imageHeight } from '../../less/image-height.js';
 
 /** Invoke the universal typed callable with its variadic argument list. */
-function call(fn: Fn, list: List, c: FnCtx): ValueGroup {
+function call(fn: Fn, listNode: List, c: FnCtx): ValueGroup {
   /*
    * These unit stubs are deliberately synchronous; async capability coverage lives
    * at the Compiler/Context boundary below the function package.
    */
-  const result = fn(list.value, c);
+  const result = fn(listNode.value, c);
   if (result instanceof Promise) {
     throw new Error('Expected synchronous IO function result in this unit test.');
   }
@@ -57,7 +57,7 @@ function ctx(io?: FnIo): FnCtx {
 
 /** A comma-arg `List` of single-quoted string literals (the fn call shape). */
 function args(...values: string[]): List {
-  return makeList(values.map(v => makeQuoted(v, '\'', false)), ',');
+  return list(values.map(v => quoted(v, '\'', false)));
 }
 
 describe('data-uri', () => {

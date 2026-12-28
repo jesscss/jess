@@ -13,7 +13,7 @@
  */
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import type { Dimension, ValueGroup } from '@jesscss/core';
-import { isValueGroupArray, makeDimension, makeKeyword, makeList, makeNull } from '@jesscss/core';
+import { isValueGroupArray, dimension, keyword, list, NULL_LITERAL } from '@jesscss/core';
 import { describe, it, expect } from 'vitest';
 import { call } from '../../__tests__/harness.js';
 import { unit } from '../math/unit.js';
@@ -35,15 +35,15 @@ const compound = (
   displayUnit: string,
   numerator: readonly string[],
   denominator: readonly string[]
-): Dimension => ({ ...makeDimension(number, displayUnit), numerator, denominator });
+): Dimension => ({ ...dimension(number, displayUnit), numerator, denominator });
 
 describe('sass:math — unit', () => {
   it('spec core_functions/math/unit.hrx § none', () => {
-    expect(call(unit, makeDimension(1))).toMatchObject({ type: 'Quoted', value: '', quote: '"' });
+    expect(call(unit, dimension(1))).toMatchObject({ type: 'Quoted', value: '', quote: '"' });
   });
 
   it('spec core_functions/math/unit.hrx § one_numerator', () => {
-    expect(call(unit, makeDimension(1, 'px'))).toMatchObject({ value: 'px' });
+    expect(call(unit, dimension(1, 'px'))).toMatchObject({ value: 'px' });
   });
 
   it('spec core_functions/math/unit.hrx § multiple_numerators — 1px * 1em * 1rad', () => {
@@ -67,7 +67,7 @@ describe('sass:math — unit', () => {
   });
 
   it('spec core_functions/global/math.hrx § unit — the global returns a QUOTED unit, not Less\'s bare number', () => {
-    expect(call(unit, makeDimension(5, 'px'))).toMatchObject({ type: 'Quoted', value: 'px' });
+    expect(call(unit, dimension(5, 'px'))).toMatchObject({ type: 'Quoted', value: 'px' });
   });
 
   it('spec core_functions/math/unit.hrx § error/too_many_args — one argument only', () => {
@@ -77,28 +77,28 @@ describe('sass:math — unit', () => {
 
 describe('sass:math — percentage', () => {
   it('spec core_functions/math/percentage.hrx § zero', () => {
-    expect(call(percentage, makeDimension(0))).toMatchObject({ type: 'Dimension', number: 0, unit: '%' });
+    expect(call(percentage, dimension(0))).toMatchObject({ type: 'Dimension', number: 0, unit: '%' });
   });
 
   it('spec core_functions/math/percentage.hrx § small', () => {
-    expect(call(percentage, makeDimension(0.246))).toMatchObject({ number: 24.6, unit: '%' });
+    expect(call(percentage, dimension(0.246))).toMatchObject({ number: 24.6, unit: '%' });
   });
 
   it('spec core_functions/math/percentage.hrx § large', () => {
-    expect(call(percentage, makeDimension(123.456))).toMatchObject({ bytes: '12345.6%' });
+    expect(call(percentage, dimension(123.456))).toMatchObject({ raw: '12345.6%' });
   });
 
   it('spec core_functions/math/percentage.hrx § integer', () => {
-    expect(call(percentage, makeDimension(42))).toMatchObject({ number: 4200, unit: '%' });
+    expect(call(percentage, dimension(42))).toMatchObject({ number: 4200, unit: '%' });
   });
 
   it('spec core_functions/math/percentage.hrx § negative', () => {
-    expect(call(percentage, makeDimension(-0.4))).toMatchObject({ number: -40, unit: '%' });
+    expect(call(percentage, dimension(-0.4))).toMatchObject({ number: -40, unit: '%' });
   });
 
   it('spec core_functions/math/percentage.hrx § error/unit — rejects a unit, where Less returns 5000%', () => {
-    expect(() => call(percentage, makeDimension(1, '%'))).toThrow('$number: Expected 1% to have no units.');
-    expect(() => call(percentage, makeDimension(50, 'px'))).toThrow('$number: Expected 50px to have no units.');
+    expect(() => call(percentage, dimension(1, '%'))).toThrow('$number: Expected 1% to have no units.');
+    expect(() => call(percentage, dimension(50, 'px'))).toThrow('$number: Expected 50px to have no units.');
   });
 });
 
@@ -111,16 +111,16 @@ describe('sass:math — random', () => {
   });
 
   it('spec core_functions/math/random.hrx § null', () => {
-    expect(dimensionOf(call(random, makeNull(true))).number).toBeLessThan(1);
+    expect(dimensionOf(call(random, NULL_LITERAL)).number).toBeLessThan(1);
   });
 
   it('spec core_functions/math/random.hrx § one', () => {
-    expect(call(random, makeDimension(1))).toMatchObject({ number: 1 });
+    expect(call(random, dimension(1))).toMatchObject({ number: 1 });
   });
 
   it('spec core_functions/math/random.hrx § one_hundred', () => {
     for (let attempt = 0; attempt < 50; attempt++) {
-      const value = dimensionOf(call(random, makeDimension(100))).number;
+      const value = dimensionOf(call(random, dimension(100))).number;
       expect(Number.isInteger(value)).toBe(true);
       expect(value).toBeGreaterThan(0);
       expect(value).toBeLessThanOrEqual(100);
@@ -128,20 +128,20 @@ describe('sass:math — random', () => {
   });
 
   it('spec core_functions/math/random.hrx § ignores_units', () => {
-    expect(call(random, makeDimension(1, 'px'))).toMatchObject({ number: 1, unit: '' });
+    expect(call(random, dimension(1, 'px'))).toMatchObject({ number: 1, unit: '' });
   });
 
   it('spec core_functions/math/random.hrx § within_precision — 1.0000000000001 is the integer 1', () => {
-    expect(call(random, makeDimension(1.0000000000001))).toMatchObject({ number: 1 });
+    expect(call(random, dimension(1.0000000000001))).toMatchObject({ number: 1 });
   });
 
   it('spec core_functions/math/random.hrx § error/decimal', () => {
-    expect(() => call(random, makeDimension(1.5))).toThrow('$limit: 1.5 is not an int.');
+    expect(() => call(random, dimension(1.5))).toThrow('$limit: 1.5 is not an int.');
   });
 
   it('spec core_functions/math/random.hrx § error/zero and § error/negative', () => {
-    expect(() => call(random, makeDimension(0))).toThrow('$limit: Must be greater than 0, was 0.');
-    expect(() => call(random, makeDimension(-1))).toThrow('$limit: Must be greater than 0, was -1.');
+    expect(() => call(random, dimension(0))).toThrow('$limit: Must be greater than 0, was 0.');
+    expect(() => call(random, dimension(-1))).toThrow('$limit: Must be greater than 0, was -1.');
   });
 });
 

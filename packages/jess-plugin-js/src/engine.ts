@@ -7,10 +7,13 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JessError } from '@jesscss/core';
+import type { NativeLessPlugin } from '@jesscss/plugin-less-compat';
+import type { HostFileManagers } from './host-file-managers.js';
 
-const realpath = (p: string): string | undefined => {
+export const realpath = (p: string): string | undefined => {
   try {
     return fs.realpathSync.native(p);
   } catch {
@@ -22,6 +25,10 @@ const isInside = (child: string, parent: string): boolean => {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
+
+/** Whether a process started with `--allow-read=<readSet>` may read `file`, as it is written or by its real path. */
+export const mayRead = (file: string, readSet: readonly string[]): boolean =>
+  [file, realpath(file) ?? file].some(spelling => readSet.some(dir => isInside(spelling, dir)));
 
 /** The outermost `node_modules` folder on `realPath`'s ancestor chain, or undefined. */
 const outermostNodeModules = (realPath: string): string | undefined => {
@@ -302,10 +309,22 @@ export class EngineOptionError extends Error {
   readonly code = 'plugin/engine-option';
 
   constructor(where: string, reason: string) {
-    super(`Cannot run this compile in the Deno sandbox: the compiler option at ${where} ${reason}`);
+    const refusal = lessPluginRefusal(where);
+    super(refusal === undefined
+      ? `Cannot run this compile in the Deno sandbox: the compiler option at ${where} ${reason}`
+      : `${refusal} (The option at ${where} ${reason.split(',')[0]!}.)`);
     this.name = 'EngineOptionError';
   }
 }
+
+/**
+ * Why a Less plugin with functions, passed to a plugin factory (`lessPlugin({ plugins })`),
+ * cannot be used when it cannot be sent. `undefined` for any other option.
+ */
+const lessPluginRefusal = (where: string): string | undefined => {
+  const plugin = /\(arguments\)\[\d+\]\.(plugins\[\d+\])/.exec(where)?.[1];
+  return plugin && `A stylesheet that runs a script (\`@plugin\`) compiles in a sandbox, where the Less plugin at \`${plugin}\` cannot work: its functions need the process it was made in. Take \`@plugin\` out of the stylesheet, and pass the plugin it names in \`plugins\` too.`;
+};
 
 const isPlainObject = (value: object): boolean => {
   const proto: unknown = Object.getPrototypeOf(value);
@@ -322,17 +341,18 @@ const isPluginModule = (value: unknown): value is { module: string; exportName: 
  * Encodes compiler options as data for the engine. Plain data passes through.
  * A function is sent as its source and rebuilt in the sandbox (plugin
  * functions are pure). A plugin is sent as the factory that made it (its
- * `pluginModule`), so the engine makes its own. Anything else is refused.
+ * `pluginModule`), so the engine makes its own; of the Less plugins it was given,
+ * those that only add file managers stay here, in `hosted`. Anything else is refused.
  */
-export const encodeEngineValue = (value: unknown, where: string): unknown => {
+export const encodeEngineValue = (value: unknown, where: string, hosted: HostFileManagers): unknown => {
   if (typeof value === 'function') {
-    return { __jessFn: { source: Function.prototype.toString.call(value), where } };
+    return { __jessFn: { source: Function.prototype.toString.call(value), where, refusal: lessPluginRefusal(where) } };
   }
   if (value === null || typeof value !== 'object') {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((item, index) => encodeEngineValue(item, `${where}[${index}]`));
+    return value.map((item, index) => encodeEngineValue(item, `${where}[${index}]`, hosted));
   }
   const identity: unknown = Reflect.get(value, 'pluginModule');
   if (isPluginModule(identity)) {
@@ -340,20 +360,45 @@ export const encodeEngineValue = (value: unknown, where: string): unknown => {
       __jessPlugin: {
         module: identity.module,
         exportName: identity.exportName,
-        args: encodeEngineValue(identity.args, `${where} (arguments)`)
+        args: encodePluginArgs(identity.args, `${where} (arguments)`, hosted)
       }
     };
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      out[key] = encodeEngineValue(item, `${where}.${key}`);
+      out[key] = encodeEngineValue(item, `${where}.${key}`, hosted);
     }
     return out;
   }
   const ctor: unknown = Reflect.get(value, 'constructor');
   const name = typeof ctor === 'function' && ctor.name !== '' ? ctor.name : 'an object';
   throw new EngineOptionError(where, `is an instance of ${name}, which the sandbox cannot make again. Pass a plain object, or a plugin from a factory that records itself with \`recordPluginModule\` from @jesscss/core.`);
+};
+
+/** Whether these are Less plugins: another factory's `plugins` option can hold anything. */
+const hasLessPlugins = (options: unknown): options is { plugins: readonly NativeLessPlugin[] } => {
+  const plugins: unknown = typeof options === 'object' && options !== null ? Reflect.get(options, 'plugins') : undefined;
+  return Array.isArray(plugins)
+    && plugins.every(plugin => (typeof plugin === 'object' && plugin !== null) || typeof plugin === 'function')
+    && plugins.some(plugin => typeof Reflect.get(plugin, 'install') === 'function');
+};
+
+/** A plugin factory's arguments, with the file managers of its Less plugins left in this process. */
+const encodePluginArgs = (args: readonly unknown[], where: string, hosted: HostFileManagers): unknown => {
+  const [options, ...rest] = args;
+  if (!hasLessPlugins(options)) {
+    return encodeEngineValue(args, where, hosted);
+  }
+  const { sent, group } = hosted.keep(options.plugins);
+  const plugins = options.plugins.flatMap((plugin, index) =>
+    sent.has(plugin) ? [encodeEngineValue(plugin, `${where}[0].plugins[${index}]`, hosted)] : []);
+  if (group !== undefined) {
+    plugins.push({ __jessHostFileManagers: group });
+  }
+
+  /* What is encoded is data, which encodes as itself. */
+  return encodeEngineValue([{ ...options, plugins }, ...rest], where, hosted);
 };
 
 /** The `styles.config` settings the host resolved for a render (the compiler's `HostConfigs`). */
@@ -374,14 +419,14 @@ const configFilesOf = (chain: unknown, dir: string): string => {
  * come from, so a file that needs them fails, naming them, instead of
  * rendering without them.
  */
-export const encodeHostConfigs = (configs: HostConfigs | undefined): HostConfigs | undefined => {
+export const encodeHostConfigs = (configs: HostConfigs | undefined, hosted: HostFileManagers): HostConfigs | undefined => {
   if (configs === undefined) {
     return undefined;
   }
   const folders: Record<string, unknown> = {};
   for (const [dir, folder] of Object.entries(configs.folders)) {
     try {
-      folders[dir] = encodeEngineValue(folder, `the styles.config settings of ${dir}`);
+      folders[dir] = encodeEngineValue(folder, `the styles.config settings of ${dir}`, hosted);
     } catch (err) {
       if (!(err instanceof EngineOptionError)) {
         throw err;
@@ -392,7 +437,7 @@ export const encodeHostConfigs = (configs: HostConfigs | undefined): HostConfigs
   const above: Record<string, unknown> = {};
   for (const [dir, chain] of Object.entries(configs.above)) {
     try {
-      above[dir] = encodeEngineValue(chain, `the styles.config settings above ${dir}`);
+      above[dir] = encodeEngineValue(chain, `the styles.config settings above ${dir}`, hosted);
     } catch (err) {
       if (!(err instanceof EngineOptionError)) {
         throw err;
@@ -466,6 +511,54 @@ export const engineFailure = (result: {
   });
 };
 
+/** The engine's own `@jesscss/core`, the ES module whichever build this one is. */
+const CORE_URL = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve('@jesscss/core')), 'index.js')).href;
+
+type DenoConfig = { readonly imports?: Record<string, string>; readonly scopes?: object; readonly importMap?: string };
+
+/** JSON with comments and trailing commas, which Deno reads in both of its config files. */
+const readJsonc = (file: string): DenoConfig => JSON.parse(
+  fs.readFileSync(file, 'utf8')
+    .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[^]*?\*\//g, '$1')
+    .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1')
+);
+
+/**
+ * The `imports` of the Deno config above the engine, which `--import-map` would
+ * otherwise replace: the one Deno itself reads, so none inside `node_modules`.
+ * ponytail: not its `scopes`, whose names are then not found.
+ */
+const configImports = (script: string): Record<string, string> => {
+  for (let dir = path.dirname(script), up = path.dirname(dir); ; dir = up, up = path.dirname(dir)) {
+    const file = dir.split(path.sep).includes('node_modules')
+      ? undefined
+      : ['deno.json', 'deno.jsonc'].map(name => path.join(dir, name)).find(name => fs.existsSync(name));
+    if (file !== undefined) {
+      try {
+        const config: DenoConfig = readJsonc(file);
+
+        /* Deno reads a separate map only where the config has no names of its own. */
+        const from = config.importMap === undefined || config.imports !== undefined || config.scopes !== undefined ? file : path.resolve(dir, config.importMap);
+        const { imports = {} } = from === file ? config : readJsonc(from);
+        const base = pathToFileURL(from);
+        const at = (name: string) => /^\.{0,2}\//.test(name) ? new URL(name, base).href : name;
+        return Object.fromEntries(Object.entries(imports).flatMap(([name, to]) => {
+          const entry: [string, string] = [at(name), at(to)];
+
+          /* In a config, `"tk": "npm:pkg@1"` covers `tk/sub.js` too; an import map needs that written out. */
+          const pkg = /^(npm|jsr):\/?(.+[^/])$/.exec(to);
+          return pkg === null || name.endsWith('/') || Object.hasOwn(imports, `${name}/`) ? [entry] : [entry, [`${name}/`, `${pkg[1]}:/${pkg[2]}/`]];
+        }));
+      } catch {
+        return {};
+      }
+    }
+    if (up === dir) {
+      return {};
+    }
+  }
+};
+
 /**
  * The `deno run` arguments of the sandbox (ledger A19): read only `readSet`,
  * every other read answered "not found" (`--ignore-read`), network (remote
@@ -505,6 +598,9 @@ export const denoRunArgs = (
      * is refused, with or without `allowHttp`.
      */
     '--node-modules-dir=manual',
+
+    /* A script makes its results with the engine's own `@jesscss/core`, so a project installs no copy of it. The map replaces the config's, so it holds that one's names too. */
+    `--import-map=data:application/json,${encodeURIComponent(JSON.stringify({ imports: { ...configImports(workerScriptPath), '@jesscss/core': CORE_URL } }))}`,
     ...net,
     ...imports,
     '--unstable-bare-node-builtins',

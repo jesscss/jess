@@ -1,5 +1,5 @@
 import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.js';
-import type { ISafeParseResult, ParsedDocument, PluginInterface, ScriptSandboxRoute, UrlTransformRequest } from './plugin.js';
+import { type ISafeParseResult, type ParsedDocument, type ImportRequest, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
 import type { Stylesheet } from './ast/nodes.js';
 import type { ImportTargets } from './import-targets.js';
 import type { TriviaMap } from './types/index.js';
@@ -8,8 +8,9 @@ import type { PluginHost, ValueEvaluator } from './ast/value-eval.js';
 import { FunctionMode, MathMode, UnitMode, UnresolvedBuiltinsMode } from './types/modes.js';
 import { attachDocumentFacts, DocumentContext, documentTriviaOf } from './document-context.js';
 import * as path from 'node:path';
+import { hashKey, portablePath } from './hash-key.js';
 import { readFile } from 'node:fs/promises';
-import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, ERR } from './jess-error.js';
+import { type ErrorDiagnostic, type WarningDiagnostic, JessError, makeJessErrorFromDiagnostic, toDiagnostic, ERR } from './jess-error.js';
 import { NO_SPAN, recordNodeOwner, sourceStartOf, triviaMapOf } from './ast/provenance.js';
 import { forgivenSelectorItemsOf } from './ast/forgiving-selector.js';
 import { INJECTED_TEXT_NOTE, extractRelevantLines, fileAt, lineColAt } from './error/code-frame.js';
@@ -59,7 +60,10 @@ type ResolvedPathResult = {
   ext: string;
 
   /** The plugin whose `locate` returned `resolvedPath`. */
-  locator: PluginInterface;
+  locator: PluginInterface | undefined;
+
+  /** The plugin whose `tryImport` named the file; it parses one that no plugin supports by its extension. */
+  namedBy: PluginInterface | undefined;
 };
 
 type LoadedPluginModuleResult = {
@@ -73,6 +77,11 @@ type LoadedModuleResult = {
   triedPaths: string[];
   resolvedPath: string;
 };
+
+/** What Context loads without being told of a plugin: JSON itself, and a script by loading the plugin for it. */
+function isScriptOrData(extension: string): boolean {
+  return extension === '.json' || SCRIPT_MODULE_EXTENSIONS.has(extension);
+}
 
 function importParseCacheKey(options: ImportOptions): string {
   return options.type === undefined ? '' : `type:${options.type}`;
@@ -402,22 +411,18 @@ function isAsyncDocumentWork<T>(value: T | Promise<T>): value is Promise<T> {
   return value instanceof Promise;
 }
 
-const idChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('');
-
 /**
- * @todo - Redo:
- *   1. Create a hash of the file path; that way hashes
- *      are unique per file, but also repeatable / predictable.
- *   2. Append file (module) hash after class name
+ * A stylesheet's key: five characters hashed from its path relative to the
+ * working directory, with `/` separators, so it is the same on every machine
+ * and in every compile, and an edit to the file does not change it (owner
+ * 2026-12-24). A file outside the working directory is keyed by its `../` path,
+ * one on another Windows drive, which has no relative path, by its name, and a
+ * source with no path by a fixed key. Among 300 stylesheets the odds that any
+ * two share a key are about 1 in 1,300 (36^5 keys).
+ *
+ * @todo - Append file (module) hash after class name
  */
-export const generateId = (length = 8) => {
-  let str = '';
-  let idCharsLength = idChars.length;
-  for (let i = 0; i < length; i++) {
-    str += idChars[Math.floor(Math.random() * idCharsLength)]!;
-  }
-  return str;
-};
+export const generateId = (filePath = ''): string => hashKey(portablePath(filePath), 5);
 
 /**
  * This is the context object used for evaluation.
@@ -573,10 +578,26 @@ export class Context {
    * first one recorded. Something that must not fail the build is a warning.
    */
   failOnRecordedError(): void {
-    const first = this.errors[0];
-    if (first !== undefined) {
-      throw makeJessErrorFromDiagnostic(first);
+    if (this.errors[0] !== undefined) {
+      throw makeJessErrorFromDiagnostic(this.errors[0]);
     }
+  }
+
+  /**
+   * Record an evaluation error and go on, for a compile that collects them
+   * (`breakOnError: false`, ledger P45). A body evaluated more than once
+   * reports the same error once.
+   */
+  recordError(error: JessError): void {
+    if (!this.hasErrorAt(error, true)) {
+      this.errors.push(toDiagnostic(error));
+    }
+  }
+
+  /** Whether an error is already recorded at the place `error` points at, or with `same`, this very error. */
+  hasErrorAt(error: JessError, same = false): boolean {
+    return this.errors.some(seen => seen.line === error.line && seen.column === error.column && seen.filePath === error.filePath
+      && (!same || (seen.code === error.code && seen.reason === error.reason)));
   }
 
   /*
@@ -917,13 +938,12 @@ export class Context {
    */
   private readonly documentBodyContexts = new WeakMap<object, DocumentContext>();
 
-  /**
-   * The file (eval) context should have the same ID at compile-time
-   * as run-time, so this ID will be set in `toModule()` output
-   *
-   * @todo - Make the id a hash of the (project-relative) path + contents
-   */
-  id = generateId();
+  private _id: string | undefined;
+
+  /** The compiled stylesheet's key ({@link generateId}), the same at compile time as at run time. */
+  get id(): string {
+    return (this._id ??= generateId(this.entryFilePath));
+  }
 
   private _classMap: Map<string, string> | undefined;
   get classMap() {
@@ -941,9 +961,15 @@ export class Context {
   /** Full resolved path -> canonical parsed document (legacy Rules during migration or AST v2 Stylesheet). */
   sourceTrees = new Map<string, ParsedDocument>();
 
+  /** Every file or URL the compile read, in the order they were first read. */
+  readonly loadedFiles = new Set<string>();
+
   /** Set before a render to record what each import it evaluates resolved to. Unset, nothing is recorded. */
   importTargets?: ImportTargets;
   private readonly parsedSourceTrees = new Map<string, ParsedDocument>();
+
+  /** The plugin that located each document read here, `undefined` for the disk: a plugin can supply a file that is also on disk. */
+  private readonly documentLocators = new WeakMap<ParsedDocument, PluginInterface | undefined>();
 
   /**
    * One document's policy (DESIGN-DECISIONS C19): the settings the host supplies
@@ -1183,7 +1209,7 @@ export class Context {
     }
     const currentDirectory = this.sourceContext?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
-    for (const plugin of this.plugins) {
+    for (const plugin of this.pluginsInOrder()) {
       if (await plugin.canResolveImport?.(importPath, currentDirectory, searchPaths, mustLoad)) {
         return true;
       }
@@ -1191,120 +1217,133 @@ export class Context {
     return false;
   }
 
-  /** The source text at a located path, read by the plugin that located it; a locate-only plugin defers to the first reader. */
-  private readSource(resolvedPath: string, locator: PluginInterface): Promise<string> {
-    const reader = locator.getSource ? locator : this.plugins.find(plugin => plugin.getSource);
-    if (!reader?.getSource) {
-      throw new Error('No source getter found');
+  /** The plugins in the order every question about an import is asked: the importing document's, then the others as listed. */
+  private pluginsInOrder(): readonly PluginInterface[] {
+    const importer = this.sourceContext?.plugin;
+    return importer ? [...new Set([importer, ...this.plugins])] : this.plugins;
+  }
+
+  /** The name to look for: what the first plugin that renames it answers (`renameImport`), else the one written. The entry file is no import. */
+  private renamedImport(importPath: string): string {
+    if (this.sourceContext !== undefined && !EXTERNAL_IMPORT_SPECIFIER.test(importPath)) {
+      for (const plugin of this.pluginsInOrder()) {
+        const renamed = plugin.renameImport?.(importPath);
+        if (renamed !== undefined) {
+          return renamed;
+        }
+      }
     }
-    return reader.getSource(resolvedPath);
+    return importPath;
+  }
+
+  /** The source text at a located path: what the plugin that located it supplies, else the disk. */
+  readSource(resolvedPath: string, locator: PluginInterface | undefined): Promise<string> {
+    this.loadedFiles.add(resolvedPath);
+    return locator?.getSource?.(resolvedPath) ?? readSourceFile(resolvedPath);
   }
 
   /**
    * Every path a document names — `@import`, `(inline)`, `data-uri()`, `@use`,
    * `@plugin` — is resolved here, so the remote-document rebase holds for all.
    *
+   * A plugin may first rename it (`renameImport`), as an alias does.
+   *
+   * 1. The importing document's plugin does not support the extension and another
+   *    does: that file, exactly as written.
+   * 2. Otherwise, or when it is not there: the names each plugin would try
+   *    (`tryImport`), the importing document's plugin first.
+   * 3. When no plugin would try it: the file as written.
+   *
    * @param importPath - The bare import path e.g. `@import "foo";` in a .less file.
+   * @param inFull - A script, a data file or a file a function reads is only ever named in full.
    */
-  private async _getPath(importPath: string): Promise<ResolvedPathResult> {
-    importPath = this.importTarget(importPath);
-    const currentDocument = this.sourceContext;
-    const currentDirectory = currentDocument?.file?.path ?? process.cwd();
+  private async _getPath(importPath: string, inFull = false): Promise<ResolvedPathResult> {
+    importPath = this.renamedImport(this.importTarget(importPath));
+    const importer = this.sourceContext?.plugin;
+    const currentDirectory = this.sourceContext?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
-
-    const plugins = this.plugins;
-    let finalPath: string | undefined;
+    const plugins = this.pluginsInOrder();
+    const request: ImportRequest = { specifier: importPath, importer: importer?.name };
+    const triedPaths: string[] = [];
     let locator: PluginInterface | undefined;
-    let currentPlugin = currentDocument?.plugin;
+    let namedBy: PluginInterface | undefined;
 
-    /**
-     * First, expand imports. Expansion is filesystem probing (`foo` → `foo.less`,
-     * `_foo.scss`, …) that `locate` settles by existence; a URL names exactly one
-     * resource, so it is never expanded.
-     */
-    let paths = EXTERNAL_IMPORT_SPECIFIER.test(importPath)
-      ? [importPath]
-      : currentPlugin?.expandImport?.(importPath, currentDirectory) ?? [importPath];
-    if (paths.length === 0) {
-      throw new Error(`No paths found for import "${importPath}"`);
-    }
+    /** The first of `names` that is a file: one a plugin locates, else one on disk. */
+    const find = async (names: string[]): Promise<string | null> => {
+      let paths = names;
 
-    /** Give current context plugin first dibs to resolve */
-    if (currentPlugin?.resolve) {
-      const result = await currentPlugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
+      /** Each plugin resolves what the one before it answered. */
+      for (const plugin of plugins) {
+        paths = await plugin.resolve?.(paths, currentDirectory, searchPaths, request) ?? paths;
       }
-    }
+      triedPaths.push(...paths);
+      for (const plugin of plugins) {
+        const located = await plugin.locate?.(paths, currentDirectory);
+        if (located) {
+          locator = plugin;
+          return located;
+        }
+      }
+      return locateFile(paths, currentDirectory);
+    };
 
-    /** Try to resolve using resolver plugins */
-    for (const plugin of plugins) {
-      if (plugin === currentPlugin) {
-        continue;
-      }
-      if (!plugin.resolve) {
-        continue;
-      }
-      const result = await plugin.resolve(paths, currentDirectory, searchPaths);
-      if (result) {
-        paths = result;
-      }
-    }
+    const written = path.extname(importPath);
+    const supports = (plugin: PluginInterface) => plugin.supportedExtensions?.includes(written) === true;
 
-    /** Now, try to locate the first matching file using locator plugins */
-    for (const plugin of plugins) {
-      if (!plugin.locate) {
-        continue;
-      }
-      const result = await plugin.locate(paths, currentDirectory);
-      if (result) {
-        finalPath = result;
-        locator = plugin;
+    /** A URL is one resource, and a language without `tryImport` writes its own files in full. */
+    const asWritten = inFull || EXTERNAL_IMPORT_SPECIFIER.test(importPath)
+      || (importer && supports(importer) ? !importer.tryImport : isScriptOrData(written) || plugins.some(supports));
+    let finalPath = asWritten ? await find([importPath]) : null;
+    let tried = asWritten;
+    for (const plugin of inFull || EXTERNAL_IMPORT_SPECIFIER.test(importPath) ? [] : plugins) {
+      if (finalPath) {
         break;
       }
+      const names = plugin.tryImport?.(request)?.filter(name => !asWritten || name !== importPath);
+      tried ||= names !== undefined;
+      if (names && names.length > 0) {
+        finalPath = await find(names);
+        namedBy = plugin;
+      }
+    }
+    if (!tried) {
+      finalPath = await find([importPath]);
     }
 
-    if (!finalPath || !locator) {
+    if (!finalPath) {
       throw ERR.importNotFound({
         meta: { specifier: importPath, from: currentDirectory }
       });
     }
 
     /*
-     * A file path drops its `?query`/`#fragment`. A URL keeps its query: it is
-     * part of which resource the server returns, so it is part of the identity.
+     * A path on disk drops its `?query`/`#fragment`, and one a plugin supplied
+     * is the name it gave. A URL keeps its query: it is part of which resource
+     * the server returns, so it is part of the identity. Its extension comes from
+     * its path, not its host or query.
      */
-    const located = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
-    const normalizedFinalPath = finalPath.split(located ? '#' : /[?#]/)[0]!;
+    const isUrl = EXTERNAL_IMPORT_SPECIFIER.test(finalPath);
+    const normalizedFinalPath = isUrl ? finalPath.split('#')[0]! : locator ? finalPath : finalPath.split(/[?#]/)[0]!;
+    const ext = path.extname(isUrl ? new URL(normalizedFinalPath, 'file:///').pathname : normalizedFinalPath);
+    const friendlyPath = isUrl ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
 
-    /*
-     * A URL's extension comes from its path, not its host or query. A URL with
-     * none is fetched as written, as Less 4.x does, and parsed in the importing
-     * document's language.
-     */
-    const ext = located
-      ? path.posix.extname(new URL(normalizedFinalPath, 'file:///').pathname) || (currentPlugin?.supportedExtensions?.[0] ?? '')
-      : path.extname(normalizedFinalPath);
-    const friendlyPath = located ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
-
-    if (!ext) {
+    if (!ext && !locator && !inFull) {
       throw new Error(`File "${friendlyPath}" not supported`);
     }
 
     return {
-      triedPaths: paths,
+      triedPaths,
       resolvedPath: normalizedFinalPath,
       friendlyPath,
       ext,
-      locator
+      locator,
+      namedBy
     };
   }
 
-  /**
-   * Find the appropriate plugin for parsing based on type or extension
-   */
-  private findParserPlugin(type?: string, extension?: string): PluginInterface {
-    const plugins = this.plugins;
+  /** The plugin that parses a source: the one named `type`, else the one for its extension, else `fallback`. */
+  private findParserPlugin(type?: string, extension?: string, fallback?: PluginInterface): PluginInterface {
+    const plugins = this.pluginsInOrder();
 
     if (type) {
       const plugin = plugins.find(plugin => plugin.name === type);
@@ -1317,8 +1356,8 @@ export class Context {
       return plugin;
     }
 
-    if (extension) {
-      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension) && plugin.safeParse);
+    if (extension || fallback) {
+      const plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(extension ?? '') && plugin.safeParse) ?? fallback;
       if (!plugin) {
         throw new Error(`No plugin found for extension "${extension}"`);
       }
@@ -1354,30 +1393,30 @@ export class Context {
   }
 
   async getTree(importPath: string, importOptions: ImportOptions = {}) {
-    const { resolvedPath, triedPaths, friendlyPath, ext, locator } = await this._getPath(importPath);
+    const importer = this.sourceContext?.plugin;
+    const { resolvedPath, triedPaths, friendlyPath, ext, locator, namedBy } = await this._getPath(importPath);
     const { type } = importOptions;
 
-    /**
-     * Legacy/default cache: a path-only seed is valid only for extension-driven
-     * parsing. Explicit parser overrides must use parser identity below.
-     */
-    if (type === undefined && this.sourceTrees.has(resolvedPath)) {
-      return {
-        node: this.sourceTrees.get(resolvedPath)!,
-        triedPaths,
-        resolvedPath
-      };
+    /** A document read here answers only an import the same plugin located. */
+    const cached = (node: ParsedDocument | undefined) =>
+      node && (!this.documentLocators.has(node) || this.documentLocators.get(node) === locator)
+        ? { node, triedPaths, resolvedPath }
+        : undefined;
+
+    /** A path-only seed answers for the plugin that supports the extension; any other document is looked up by its parser below. */
+    const supporter = type === undefined ? this.pluginsInOrder().find(candidate => candidate.supportedExtensions?.includes(ext)) : undefined;
+    const seed = supporter && this.sourceTrees.get(resolvedPath);
+    const seeded = seed && (this.pluginOf(seed) ?? supporter) === supporter ? cached(seed) : undefined;
+    if (seeded) {
+      return seeded;
     }
 
-    const plugin = this.findParserPlugin(type, ext);
+    /** No plugin supports the file: the one that named it parses it, but never a script. What a plugin supplied is in the importing document's language. */
+    const plugin = this.findParserPlugin(type, ext, (locator || !isScriptOrData(ext) ? namedBy : undefined) ?? (locator && importer));
     const parsedSourceKey = this.parsedSourceTreeKey(plugin, resolvedPath);
-    const cachedDocument = this.parsedSourceTrees.get(parsedSourceKey);
-    if (cachedDocument) {
-      return {
-        node: cachedDocument,
-        triedPaths,
-        resolvedPath
-      };
+    const parsed = cached(this.parsedSourceTrees.get(parsedSourceKey));
+    if (parsed) {
+      return parsed;
     }
 
     const source = await this.readSource(resolvedPath, locator);
@@ -1415,6 +1454,7 @@ export class Context {
       }
       this.rememberDocumentContext(document, resolvedPath, source, plugin, this.policyFor(settings, parseResult.dialectDefaults));
 
+      this.documentLocators.set(document, locator);
       this.parsedSourceTrees.set(parsedSourceKey, document);
       if (type === undefined) {
         this.sourceTrees.set(resolvedPath, document);
@@ -1544,12 +1584,13 @@ export class Context {
    */
   async readBinary(importPath: string): Promise<Uint8Array> {
     const cleanPath = importPath.split(/[?#]/)[0]!;
-    const { resolvedPath } = await this._getPath(cleanPath);
+    const { resolvedPath } = await this._getPath(cleanPath, true);
     if (EXTERNAL_IMPORT_SPECIFIER.test(resolvedPath)) {
       throw ERR.importNotFound({
         meta: { specifier: importPath, from: this.sourceContext?.file?.path ?? process.cwd() }
       });
     }
+    this.loadedFiles.add(resolvedPath);
     return readFile(resolvedPath);
   }
 
@@ -1649,15 +1690,16 @@ export class Context {
 
   private async getModuleUncached(importPath: string, importOptions: ImportOptions = {}): Promise<LoadedModuleResult> {
     refuseRemoteModule(this.importTarget(importPath));
-    const { resolvedPath, triedPaths, friendlyPath, ext } = await this._getPath(importPath);
+    const { resolvedPath, triedPaths, friendlyPath, ext } = await this._getPath(importPath, true);
     refuseRemoteModule(resolvedPath);
     const isJsonImport = ext === '.json';
     const isScriptModuleImport = SCRIPT_MODULE_EXTENSIONS.has(ext);
     const { type } = importOptions;
 
-    const plugins = this.plugins;
+    const plugins = this.pluginsInOrder();
 
     if (!type && isJsonImport) {
+      this.loadedFiles.add(resolvedPath);
       return {
         module: await importJsonModule(resolvedPath),
         triedPaths,
@@ -1701,6 +1743,7 @@ export class Context {
       }
     }
 
+    this.loadedFiles.add(resolvedPath);
     const module = await plugin.import!(resolvedPath, this.opts.scriptSandbox);
     if (!module) {
       throw new Error(`File "${friendlyPath}" not supported`);
@@ -1746,7 +1789,7 @@ export class Context {
     let lastError: unknown;
     for (const candidate of candidates) {
       try {
-        return await this._getPath(candidate);
+        return await this._getPath(candidate, true);
       } catch (err) {
         tried.push(candidate);
         lastError = err;
@@ -1761,7 +1804,7 @@ export class Context {
   /** The plugin that loads an executable Plugin module of this extension, as {@link getPluginModule} selects it. */
   private async pluginModuleLoaderFor(ext: string): Promise<PluginInterface | undefined> {
     /* A plugin already here that loads it wins; only without one is a plugin for the extension loaded, and kept. */
-    const plugin = this.plugins.find(candidate => candidate.supportedExtensions?.includes(ext) && candidate.importPlugin)
+    const plugin = this.pluginsInOrder().find(candidate => candidate.supportedExtensions?.includes(ext) && candidate.importPlugin)
       ?? await this.opts.loadPluginForExtension?.(ext);
     if (plugin && !this.plugins.includes(plugin)) {
       this.plugins.push(plugin);
@@ -1804,6 +1847,7 @@ export class Context {
     if (cached !== undefined) {
       return cached;
     }
+    this.loadedFiles.add(resolvedPath);
     const loading = plugin.importPlugin(resolvedPath, options, this.opts.scriptSandbox).then(module => ({
       module,
       triedPaths,

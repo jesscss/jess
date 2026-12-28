@@ -99,6 +99,7 @@ import {
   quoted,
   relativeSelector,
   rule,
+  ruleRest,
   RulePreludeRest as RulePreludeRestNode,
   rulesetStatements,
   selectorArgumentText,
@@ -5222,7 +5223,7 @@ const cssFactory = (g: GrammarSelf) => {
       customEscape,
       regex(/[-!#$%&*+,.:<=>?@^_`|~0-9A-Za-z\s\u0080-\uFFFF]+/)
     )),
-    (_children, _fields, span, _rawChildren, _triviaLog, state) => new RulePreludeRestNode(span.start, span.end, state)
+    (_children, _fields, span, _rawChildren, _triviaLog, state) => ruleRest(span.start, span.end, state)
   );
 
   /**

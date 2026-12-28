@@ -1,4 +1,4 @@
-import { makeDimension, define, checkKinds, type Dimension, type Null, optional } from '@jesscss/core/value';
+import { dimension, define, checkKinds, type Dimension, type Null, optional } from '@jesscss/core/value';
 
 /**
  * Sass's fuzzy integer test. Sass compares numbers at 10 digits of precision, so
@@ -45,16 +45,16 @@ const random = define('random', {
   params: [/* @__PURE__ */optional({ type: ['Dimension', 'Null'], check: checkKinds, name: 'limit' })] as const,
   body: (limit: Dimension | Null | undefined) => {
     if (limit === undefined || limit.type === 'Null') {
-      return makeDimension(Math.random());
+      return dimension(Math.random());
     }
     const bound = fuzzyInt(limit.number);
     if (bound === undefined) {
-      throw new TypeError(`$limit: ${limit.bytes} is not an int.`);
+      throw new TypeError(`$limit: ${limit.raw} is not an int.`);
     }
     if (bound < 1) {
-      throw new RangeError(`$limit: Must be greater than 0, was ${limit.bytes}.`);
+      throw new RangeError(`$limit: Must be greater than 0, was ${limit.raw}.`);
     }
-    return makeDimension(Math.floor(Math.random() * bound) + 1);
+    return dimension(Math.floor(Math.random() * bound) + 1);
   }
 });
 

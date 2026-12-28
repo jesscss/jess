@@ -175,7 +175,7 @@ describe('a delim run before a nested rule', () => {
     const parsed = PLUGINS.scss.safeParse!('/proj/delim-run.scss', 'a { x: y\n ~ b { c: d } }');
     expect(parsed.errors).toEqual([]);
     expect(parsed.document!.rules[0]).toMatchObject({
-      rules: [{ type: 'Declaration', name: 'x', value: { type: 'NestedPropertyBlock', base: [{ src: 'y' }, { type: 'Any', src: '~' }, { src: 'b' }] } }]
+      rules: [{ type: 'Declaration', name: 'x', value: { type: 'NestedPropertyBlock', base: [{ raw: 'y' }, { type: 'Any', raw: '~' }, { raw: 'b' }] } }]
     });
     expect(await errorCodes('scss', 'y\n ~ b { c: d }')).toEqual([CODE]);
   });
@@ -185,7 +185,7 @@ describe('a delim run before a nested rule', () => {
     expect(parsed.errors).toEqual([]);
     expect(parsed.document!.rules[0]).toMatchObject({
       rules: [
-        { type: 'Declaration', name: 'x', value: [{ src: 'a' }, { type: 'Any', src: '~' }, { src: 'b' }] },
+        { type: 'Declaration', name: 'x', value: [{ raw: 'a' }, { type: 'Any', raw: '~' }, { raw: 'b' }] },
         { type: 'Ruleset', rules: [{ type: 'Declaration', name: 'y' }] }
       ]
     });

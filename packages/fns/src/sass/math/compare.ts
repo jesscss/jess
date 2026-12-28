@@ -32,6 +32,6 @@ export function compareSassNumbers(a: Dimension, b: Dimension): number {
   try {
     return compareOrder(a, b);
   } catch {
-    throw new TypeError(`${a.bytes} and ${b.bytes} have incompatible units.`);
+    throw new TypeError(`${a.raw} and ${b.raw} have incompatible units.`);
   }
 }

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'path';
-import { type Context, type ImportTargets, emitJess, NoJessSpelling } from '@jesscss/core';
-import type { AtRuleStatement, StyleImport, Stylesheet } from '@jesscss/core/ast';
+import { type Context, type CssImport, type ImportTargets, emitJess, NoJessSpelling } from '@jesscss/core';
+import { type StyleImport, type Stylesheet, wrappedImport } from '@jesscss/core/ast';
 import { type ConvertedFile, jessPathOf } from './sandbox-route.js';
 
 /**
@@ -118,14 +118,27 @@ function loadedDocuments(context: Context, entry: Stylesheet, loads: ImportTarge
   return documents;
 }
 
+/** Whether `document`, or a file it imports at its top level, declares a variable or a mixin. */
+function declaresNames(document: Stylesheet, loads: ImportTargets, seen = new Set<Stylesheet>()): boolean {
+  if (seen.has(document)) {
+    return false;
+  }
+  seen.add(document);
+  return document.rules.some((rule) => {
+    const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+    return rule.type === 'VariableDeclaration' || rule.type === 'MixinDefinition'
+      || (node !== null && [...loads.get(node)?.values() ?? []].some(loaded => loaded !== null && declaresNames(loaded, loads, seen)));
+  });
+}
+
 /** Each import of the document at `source`, as the path of what it resolved to (`EmitJessOptions.importPath`). */
 function importPathFrom(
   source: string,
   loads: ImportTargets,
   converted: ReadonlySet<Stylesheet>,
   unwritable: ReadonlyMap<Stylesheet, string>
-): (authored: string, node: StyleImport) => string | null {
-  return (_authored, node) => {
+): (authored: string, node: StyleImport, conditioned: boolean) => string | null {
+  return (_authored, node, conditioned) => {
     if (loads.skipped.has(node)) {
       throw new NoJessSpelling('StyleImport', 'an import its document\'s `processImports: false` policy skipped: a `.jess` import has no such policy');
     }
@@ -140,6 +153,9 @@ function importPathFrom(
     const [target, loadedDocument] = resolved;
     if (loadedDocument === null) {
       return null;
+    }
+    if (conditioned && declaresNames(loadedDocument, loads)) {
+      throw new NoJessSpelling('StyleImport', 'an import with a condition (`screen`, `layer()`, `supports()`) of a file that declares variables or mixins: Less gives them to the importing file, where a `.jess` block keeps them (ledger N13)');
     }
     const unwritten = unwritable.get(loadedDocument);
     if (unwritten !== undefined) {
@@ -158,13 +174,16 @@ function importPathFrom(
  * Where the render wrote each root CSS `@import` (`EmitJessOptions.preludeImport`).
  * The output prelude takes those of the entry and of every file it imports, in
  * import order (ledger N9); a `.jess` CSS `@import` is written where it stands,
- * so the entry's can lead its `.jess`, and an imported file's is a gap.
+ * so where one moved, the entry's lead its `.jess`, and an imported file's is a gap.
  */
-function preludeImportOf(loads: ImportTargets, isEntry: boolean): (node: AtRuleStatement) => 'first' | 'dropped' | null {
+function preludeImportOf(loads: ImportTargets, isEntry: boolean): (node: CssImport) => 'first' | 'dropped' | null {
   return (node) => {
     const written = loads.hoisted.get(node);
+    if (written === true && !loads.moved) {
+      return null;
+    }
     if (written !== undefined && !isEntry) {
-      throw new NoJessSpelling('AtRuleStatement', 'a CSS `@import` the render moved from an imported file into the output prelude: a `.jess` CSS `@import` is written where its file is imported');
+      throw new NoJessSpelling(node.type, 'a CSS `@import`, or the `@layer` before one, the render moved from an imported file into the output prelude: `.jess` writes both where their file is imported');
     }
     return written === undefined ? null : written ? 'first' : 'dropped';
   };

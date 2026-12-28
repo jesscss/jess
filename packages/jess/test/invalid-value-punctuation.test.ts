@@ -288,11 +288,9 @@ describe('a var(), env() or attr() fallback is a value', () => {
     ['css', 'a {\n  padding-top: env(safe-area-inset-top, $gutter);\n}\n', '$'],
     ['css', 'a {\n  width: attr(data-w type(<length>), $default-width);\n}\n', '$'],
 
-    /* Less reads a `var()` fallback written directly as one text node, not a run (a parser shape gap, pinned below). */
-    ...(['css', 'scss', 'jess'] as const).flatMap(dialect => ['var(--gap, a.b)', 'var(--x, a.b~c)', 'attr(foo, a.b)', 'env(x, a.b)']
+    ...DIALECTS.flatMap(dialect => ['var(--gap, a.b)', 'var(--x, a.b~c)', 'attr(foo, a.b)', 'env(x, a.b)']
       .map(value => [dialect, `a {\n  margin: ${value};\n}\n`, '.'] as const)),
-    ...(['css', 'scss', 'jess'] as const).map(dialect => [dialect, 'a {\n  margin: var(--x, a:b);\n}\n', ':'] as const),
-    ...['attr(foo, a.b)', 'env(x, a.b)'].map(value => ['less', `a {\n  margin: ${value};\n}\n`, '.'] as const),
+    ...DIALECTS.map(dialect => [dialect, 'a {\n  margin: var(--x, a:b);\n}\n', ':'] as const),
     ['less', '@gap: a.b;\na {\n  margin: var(--gap, @gap);\n}\n', '.']
   ] as const)('%s: %s fails the compile', async (dialect, source, delim) => {
     const result = await compile(dialect, source);
@@ -300,12 +298,6 @@ describe('a var(), env() or attr() fallback is a value', () => {
     expect(result.errors.map(error => [error.code, error.line, error.column, error.message])).toEqual([
       [CODE, source.startsWith('@') ? 3 : 2, 3, `\`${delim}\` is not valid in any CSS value`]
     ]);
-  });
-
-  /* Known gap: Less builds a fallback written directly as one text node, so its delim is not read until the Less grammar builds the run. */
-  it.fails('less: a fallback written directly', async () => {
-    const result = await compile('less', 'a {\n  margin: var(--gap, a.b);\n}\n');
-    expect(result.errors.map(error => error.code)).toEqual([CODE]);
   });
 
   it.each([

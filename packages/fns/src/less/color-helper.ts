@@ -6,7 +6,7 @@
  *
  * HARD MODULE BOUNDARY: value domain only (no `../tree`, no legacy node).
  */
-import { RGB, colorRawRgb, colorRgbRounded, makeColorRgb, serializeColor, withFields, type Color, type Value } from '@jesscss/core/value';
+import { RGB, colorRawRgb, colorRgbRounded, color, serializeColor, withFields, type Color, type Value } from '@jesscss/core/value';
 import { requireDimension } from '../shared/math/math-helper.js';
 
 export function requireColor(value: Value): Color {
@@ -18,12 +18,12 @@ export function requireColor(value: Value): Color {
 
 /**
  * Rebuild `c` re-tagged to `format`, recomputing its serialized bytes (mirrors
- * `makeColorRgb`'s self-serialize). The reformat-to-input-format dance the
+ * `color`'s self-serialize). The reformat-to-input-format dance the
  * format-preserving fns share.
  */
 export function reformatColor(c: Color, format: number): Color {
-  const base = withFields(c, { format, bytes: '' });
-  return withFields(base, { bytes: serializeColor(base) });
+  const base = withFields(c, { format });
+  return withFields(base, { raw: serializeColor(base) });
 }
 
 /**
@@ -51,7 +51,7 @@ export function colorBlend(mode: (cb: number, cs: number) => number, c1: Color, 
     }
     rgb[i] = cr * 255;
   }
-  return makeColorRgb(rgb, ar, c1.format);
+  return color(rgb, ar, c1.format);
 }
 
 /** WCAG relative luminance (0-1) over the rounded rgb — legacy `util/get-luma`. */

@@ -38,7 +38,7 @@ export class Probe {
          * The runtime call itself, as a render's call through `JsPlugin` is; a
          * refused tree node is reported as `JsPlugin` reports it.
          */
-        return invokeExport(spec.modulePath, spec.exportName, args).catch((err) => {
+        return Promise.resolve().then(() => invokeExport(spec.modulePath, spec.exportName, args)).catch((err) => {
           throw err?.name === 'UnsupportedLessPluginApiError'
             ? ERR.pluginUnsupported({ meta: { plugin: spec.modulePath.split('/').pop(), feature: err.message } })
             : err;

@@ -1,4 +1,4 @@
-import { makeKeyword, define, checkAny, optional } from '@jesscss/core/value';
+import { keyword, define, checkAny, optional } from '@jesscss/core/value';
 import type { Fn, Value } from '@jesscss/core/value';
 import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
 import { lookupMime } from '../util/mime.js';
@@ -43,10 +43,10 @@ const dataUri: Fn = /* @__PURE__ */ define('data-uri', {
 
     const finish = (bytes: Uint8Array | null): Value => {
       if (!bytes) {
-        return makeKeyword(`url("${rawPath}")`);
+        return keyword(`url("${rawPath}")`);
       }
       const encoded = useBase64 ? Buffer.from(bytes).toString('base64') : encodeURIComponent(Buffer.from(bytes).toString());
-      return makeKeyword(`url("data:${mimetype},${encoded}${fragment}")`);
+      return keyword(`url("data:${mimetype},${encoded}${fragment}")`);
     };
     const bytes = ctx.io?.readFile(filePath);
     return bytes && isThenable(bytes) ? bytes.then(finish) : finish(bytes ?? null);

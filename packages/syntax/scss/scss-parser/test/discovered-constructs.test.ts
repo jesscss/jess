@@ -97,7 +97,7 @@ describe('SCSS constructs discovered outside the parser suites', () => {
         value: {
           type: 'FunctionCall',
           name: 'var',
-          args: [{ value: { type: 'Keyword', src: '--x' } }, { value: { type: 'Keyword', src: 'e' } }]
+          args: [{ value: { type: 'Keyword', value: '--x', raw: '--x' } }, { value: { type: 'Keyword', value: 'e', raw: 'e' } }]
         }
       }]
     });
@@ -112,7 +112,7 @@ describe('SCSS constructs discovered outside the parser suites', () => {
      * now collapses `*color` into one property-name token.
      */
     expect(firstRule('a{*color:red}')).toMatchObject({
-      rules: [{ type: 'Declaration', name: '*color', value: { type: 'Keyword', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: '*color', value: { type: 'Keyword', value: 'red', raw: 'red' } }]
     });
   });
 
@@ -124,7 +124,7 @@ describe('SCSS constructs discovered outside the parser suites', () => {
 
   it('leaves an ordinary property name unstarred', () => {
     expect(firstRule('a{color:red}')).toMatchObject({
-      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }]
     });
   });
 
@@ -202,7 +202,7 @@ describe('SCSS constructs discovered outside the parser suites', () => {
       type: 'FunctionCall',
       name: 'foo',
       args: [
-        { spread: false, value: { type: 'Any', src: 'bar' } }
+        { spread: false, value: { type: 'Any', value: 'bar', raw: 'bar' } }
       ]
     });
 

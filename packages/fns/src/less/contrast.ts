@@ -1,11 +1,11 @@
 import { defineForm, type FormCall } from '@jesscss/core/form';
-import { RGB, colorRawRgb, isValueGroupArray, makeColorRgb, makeDimension, subExact, checkColor, checkDimension, type Color, type Dimension, type Fn, type ValueGroup, optional } from '@jesscss/core/value';
+import { RGB, colorRawRgb, isValueGroupArray, color, dimension, subExact, checkColor, checkDimension, type Color, type Dimension, type Fn, type ValueGroup, optional } from '@jesscss/core/value';
 import { getLuma, reformatColor } from './color-helper.js';
 import { COLOR_ARG } from './color-form.js';
 import * as forms from './css-forms.generated.js';
 
-const BLACK = /* @__PURE__ */ makeColorRgb([0, 0, 0], 1, RGB);
-const WHITE = /* @__PURE__ */ makeColorRgb([255, 255, 255], 1, RGB);
+const BLACK = /* @__PURE__ */ color([0, 0, 0], 1, RGB);
+const WHITE = /* @__PURE__ */ color([255, 255, 255], 1, RGB);
 
 /** WCAG 2.1 §1.4.3: the ratio of two relative luminances. */
 const contrastRatio = (a: number, b: number): number =>
@@ -25,15 +25,15 @@ const linear = (c: number): number => {
 function between(color: ValueGroup, t: number, dark: Color, light: Color, threshold: boolean): FormCall {
   const [dr, dg, db] = colorRawRgb(dark);
   const [lr, lg, lb] = colorRawRgb(light);
-  const delta = (from: number, to: number): Dimension => makeDimension(subExact(to, from));
+  const delta = (from: number, to: number): Dimension => dimension(subExact(to, from));
   return [
     threshold ? forms.contrastBelow : forms.contrastBetween,
     color,
-    makeDimension(t),
-    makeDimension(linear(dr)), delta(linear(dr), linear(lr)),
-    makeDimension(linear(dg)), delta(linear(dg), linear(lg)),
-    makeDimension(linear(db)), delta(linear(db), linear(lb)),
-    makeDimension(dark.alpha), delta(dark.alpha, light.alpha)
+    dimension(t),
+    dimension(linear(dr)), delta(linear(dr), linear(lr)),
+    dimension(linear(dg)), delta(linear(dg), linear(lg)),
+    dimension(linear(db)), delta(linear(db), linear(lb)),
+    dimension(dark.alpha), delta(dark.alpha, light.alpha)
   ];
 }
 
@@ -61,7 +61,7 @@ function picked(color: ValueGroup, givenDark?: Color, givenLight?: Color, thresh
       return light;
     }
     const t = switchPoint(lumaDark, lumaLight);
-    return givenDark === undefined && givenLight === undefined ? [forms.contrast, color, makeDimension(t)] : between(color, t, dark, light, false);
+    return givenDark === undefined && givenLight === undefined ? [forms.contrast, color, dimension(t)] : between(color, t, dark, light, false);
   }
   const luma = getLuma(color);
   const picksLight = below === undefined ? contrastRatio(luma, lumaLight) >= contrastRatio(luma, lumaDark) : luma < below;

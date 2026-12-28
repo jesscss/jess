@@ -48,6 +48,8 @@ Reference minimal example files:
 
 ## 4. Boundaries: compose vs import
 
+> **Superseded (owner 2026-12-27; ledger J5, X14).** A composed file is not protected and there is no `mutable` option: an extend reaches its own file and everything that file loads, never the file that loads it or a neighbour. §4 and §4a describe the earlier design.
+
 **Compose** creates a **file boundary**:
 
 - The composed stylesheet is registered as its own extend root (with `isCompose: true`).

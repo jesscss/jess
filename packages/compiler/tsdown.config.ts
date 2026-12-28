@@ -4,7 +4,9 @@ export default defineConfig({
   entry: {
     index: './src/index.ts',
     config: './src/config.ts',
-    diagnostics: './src/diagnostics.ts'
+    diagnostics: './src/diagnostics.ts',
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- entry keys are output paths, not identifiers.
+    'page-module': './src/page-module.ts'
   },
   format: ['esm', 'cjs'],
   dts: true,

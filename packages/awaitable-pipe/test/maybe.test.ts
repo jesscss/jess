@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { afterSettled, combineAll, mapMaybe } from '../src/index.js';
+import { afterSettled, combineAll, mapMaybe, observed } from '../src/index.js';
 
 describe('mapMaybe', () => {
   it('maps a value synchronously, calling f once', () => {
@@ -63,5 +63,32 @@ describe('afterSettled', () => {
     const out = afterSettled(() => Promise.reject(new Error('bad')), () => log.push('restore'));
     await expect(out).rejects.toThrow('bad');
     expect(log).toEqual(['restore']);
+  });
+});
+
+/*
+ * A synchronous error in one value leaves the promises of its siblings with no
+ * reader, and a rejection nobody reads ends a Node or Deno process.
+ */
+describe('a promise its caller drops', () => {
+  const fail = (): Promise<never> => Promise.reject(new Error('dropped'));
+
+  it.each<[string, () => unknown]>([
+    ['mapMaybe', () => mapMaybe(fail(), n => n)],
+    ['mapMaybe, when f fails', () => mapMaybe(Promise.resolve(1), fail)],
+    ['combineAll', () => combineAll([fail(), 1], ts => ts)],
+    ['afterSettled', () => afterSettled(fail, () => undefined)],
+    ['observed', () => observed(fail())]
+  ])('is no unhandled rejection: %s', async (_name, make) => {
+    const seen = vi.fn();
+    process.on('unhandledRejection', seen);
+    try {
+      const dropped = make();
+      await new Promise(resolve => setTimeout(resolve, 5));
+      expect(seen).not.toHaveBeenCalled();
+      await expect(dropped).rejects.toThrow('dropped'); // whoever does read it still gets the rejection
+    } finally {
+      process.off('unhandledRejection', seen);
+    }
   });
 });

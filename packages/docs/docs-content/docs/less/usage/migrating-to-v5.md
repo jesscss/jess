@@ -220,14 +220,6 @@ This holds in the default nested output too, and for every name built on the par
 }
 ```
 
-Less 5.x also makes the parent-template model explicit:
-
-- `&()` keeps the parent selector but hoists the nested selector to root
-- `&('')` drops the parent selector entirely
-- `&(-1)` is equivalent to `&-1`
-
-That gives you a consistent model for suffix composition, root-hoisted parent rendering, and explicit parent suppression.
-
 ### Extend groups its additions with `:is()`
 
 An `all` extend that matches part of a selector adds the extender inside an `:is()` at that spot, instead of repeating the rest of the selector the way Less 4.x did. This happens in every output mode, nested included. An extender is grouped only with alternatives of the same specificity, so each selector keeps the specificity it had in Less 4.x:
@@ -395,7 +387,7 @@ Less 4.x stopped with an error on `percentage(~"@{x}")`. To compute with a value
 
 The value in a `style()` query (`@container style(--x: @{c})`) is read the same way, and so is a `var()` written inside a custom property (`--y: var(--x, @c)` is written as is). Because the variable is never looked up, an undefined one is not an error: `--x: @nope` is written as is, where Less 4.x stopped with `variable @nope is undefined`. To compute the value, compute it in a variable and interpolate the variable: `@p: percentage(0.5); .a { --z: @{p}; }` gives `--z: 50%`.
 
-In an ordinary declaration, `var()` is a CSS function, so its fallback is an argument and is evaluated like any CSS function's arguments: a Less variable in it is replaced (`color: var(--x, @c)` gives `color: var(--x, red)`), and so are escapes, function calls and math, as the last two rows of the table show. Evaluating a fallback's escapes, calls and math is not implemented in this alpha yet: those two rows are still written as they are.
+In an ordinary declaration, `var()` is a CSS function, so its fallback is an argument and is evaluated like any CSS function's arguments: a Less variable in it is replaced (`color: var(--x, @c)` gives `color: var(--x, red)`), and so are escapes, function calls and math, as the last two rows of the table show. The arguments of `rgb()`, `rgba()`, `hsl()` and `hsla()` are evaluated too, and the call stays a CSS call: `rgb(@a * 2, 0, 0)` with `@a: 10` gives `rgb(20, 0, 0)`. A fallback may hold any balanced CSS: `var(--x, {a: b})`, `var(--x, (a; b))` and `var(--x, foo({a, b}))` are written as they are, with the Less variables, calls and math in them evaluated. Punctuation no CSS value takes, outside a `{…}` or `[…]`, is an error (`var(--x, a:b)`).
 
 CSS has no `//` comment, so `//` inside a custom property is part of the value:
 
@@ -418,6 +410,10 @@ Less 5.x writes `--x: // note red;`; Less 4.x removed the `// note`. The same ho
 Use `/* … */` for a comment in a custom property.
 
 Block comments in a custom property's value are kept (`--y: /* c */ blue` is written as is; Less 4.x dropped the comment), and the whitespace around the value is trimmed.
+
+### `urlArgs` on a quoted CSS `@import`
+
+`urlArgs: 'v=1'` writes `@import "a.css"` as `@import "a.css?v=1"`, as it does `@import url(a.css)`. Less 4.x added it only to the `url()` form.
 
 ### Escaped `url()` bodies are left as written
 
@@ -470,13 +466,13 @@ runtime switch.
 
 A file-based `@plugin` script may `require()` its own sibling CommonJS files
 (`./file`, `../file`) inside that sandbox root; Node built-ins and npm packages
-are not available to it. Plugins that register functions keep working, but the
-Less 4 plugin-manager hooks do not: a plugin that adds a visitor, pre-processor,
-post-processor, or file manager is refused with a `plugin/unsupported-feature`
-error naming the replacement
-(`compress` for minifier plugins such as `less-plugin-clean-css`,
-`@jesscss/plugin-node-modules` for `less-plugin-npm-import`, and running other
-post-processors on the compiled CSS). See [Plugins](../features/plugins).
+are not available to it. Plugins that register functions keep working, and so do
+plugins in the `plugins` option that add a [file manager](./plugins#file-managers).
+The other Less 4 plugin-manager hooks do not: a plugin that adds a visitor,
+pre-processor or post-processor is refused with a `plugin/unsupported-feature`
+error naming the replacement (`compress` for minifier plugins such as
+`less-plugin-clean-css`, and running other post-processors on the compiled CSS).
+See [Plugins](../features/plugins).
 
 Example migration path:
 
@@ -533,6 +529,8 @@ through the explicit module binding:
   version: @asset.version();
 }
 ```
+
+See [Writing functions in JavaScript](../features/javascript-functions.mdx) for what a function receives and returns. It is not what a `@plugin` function gets: a size has `number` instead of `value`, and you make one with `dimension()`.
 
 ### Math mode changes
 
@@ -620,10 +618,10 @@ Example:
 Example:
 
 ```bash
-# old
+# Less 4.x; Less 5 does not accept --relative-urls
 lessc --relative-urls --line-numbers=all src/styles.less dist/styles.css
 
-# preferred
+# Less 5
 lessc --rewrite-urls=all --source-map src/styles.less dist/styles.css
 ```
 

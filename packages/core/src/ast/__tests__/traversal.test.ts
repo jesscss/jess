@@ -35,7 +35,7 @@ describe('canonical authored AST traversal', () => {
     ]), {
       enterNode(node) {
         if (node.type === 'Dimension') {
-          seen.push(`${node.src}:${node.unit}`);
+          seen.push(`${node.raw}:${node.unit}`);
         }
       }
     });

@@ -94,8 +94,8 @@ describe('CSS constructs discovered outside the parser suites', () => {
           type: 'FunctionCall',
           name: 'var',
           args: [
-            { value: { type: 'Keyword', src: '--x' } },
-            { value: { type: 'Keyword', src: 'e' } }
+            { value: { type: 'Keyword', value: '--x', raw: '--x' } },
+            { value: { type: 'Keyword', value: 'e', raw: 'e' } }
           ]
         }
       }]
@@ -323,9 +323,9 @@ describe('the value slash is a separator rung (P33)', () => {
         type: 'Declaration',
         name: 'border-radius',
         value: [
-          { type: 'Dimension', src: '1px' },
-          { type: 'List', sep: '/', value: [{ type: 'Dimension', src: '2px' }, { type: 'Dimension', src: '3px' }] },
-          { type: 'Dimension', src: '4px' }
+          { type: 'Dimension', raw: '1px' },
+          { type: 'List', sep: '/', value: [{ type: 'Dimension', raw: '2px' }, { type: 'Dimension', raw: '3px' }] },
+          { type: 'Dimension', raw: '4px' }
         ]
       }]
     });
@@ -340,8 +340,8 @@ describe('the value slash is a separator rung (P33)', () => {
           type: 'List',
           sep: ',',
           value: [
-            { type: 'Keyword', src: 'a' },
-            { type: 'List', sep: '/', value: [{ type: 'Dimension', src: '1px' }, { type: 'Dimension', src: '2px' }] }
+            { type: 'Keyword', value: 'a', raw: 'a' },
+            { type: 'List', sep: '/', value: [{ type: 'Dimension', raw: '1px' }, { type: 'Dimension', raw: '2px' }] }
           ]
         }
       }]
@@ -356,7 +356,7 @@ describe('the value slash is a separator rung (P33)', () => {
       rules: [{
         type: 'Declaration',
         name: 'aspect-ratio',
-        value: { type: 'List', sep: '/', value: [{ type: 'Dimension', src: '16' }, { type: 'Dimension', src: '9' }] }
+        value: { type: 'List', sep: '/', value: [{ type: 'Dimension', raw: '16' }, { type: 'Dimension', raw: '9' }] }
       }]
     });
   });
@@ -366,7 +366,7 @@ describe('the value slash is a separator rung (P33)', () => {
       rules: [{
         type: 'Declaration',
         name: 'grid-area',
-        value: { type: 'List', sep: '/', value: [{ src: '1' }, { src: '2' }, { src: '3' }, { src: '4' }] }
+        value: { type: 'List', sep: '/', value: [{ raw: '1' }, { raw: '2' }, { raw: '3' }, { raw: '4' }] }
       }]
     });
   });
@@ -395,8 +395,8 @@ describe('the value slash is a separator rung (P33)', () => {
         type: 'Declaration',
         name: 'font',
         value: [
-          { type: 'List', sep: '/', value: [{ type: 'Dimension', src: '12px' }, { type: 'Dimension', src: '1.5' }] },
-          { type: 'Keyword', src: 'Arial' }
+          { type: 'List', sep: '/', value: [{ type: 'Dimension', raw: '12px' }, { type: 'Dimension', raw: '1.5' }] },
+          { type: 'Keyword', value: 'Arial', raw: 'Arial' }
         ]
       }]
     });

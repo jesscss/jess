@@ -87,9 +87,9 @@ shape as `plugin-node-modules`:
 | Capability | Behavior |
 | --- | --- |
 | `canResolveImport(specifier, …, mustLoad)` | `false` for anything that is not an `http:`/`https:`/protocol-relative URL. For such a URL, `true` when it is `https:` and its host is on `allow`. Otherwise — not fetched — it is `false` (a CSS terminal) for an extensionless URL that may stay CSS, and **throws** for one that has an extension or must load (§6). No request is made. |
-| `resolve` / `expandImport` | Not implemented: a URL passes through unchanged. Core never expands a URL into `.less`/`_partial` candidates — expansion is filesystem probing, and a URL names exactly one resource — and the filesystem `locate` skips URL candidates. |
+| `resolve` / `tryImport` | Not implemented: a URL passes through unchanged. Core never asks for other names for a URL — they are filesystem probing, and a URL names exactly one resource — and the filesystem `locate` skips URL candidates. |
 | `locate` | Returns the first candidate that is an allowed `https:` URL (protocol-relative normalized to `https:`). Never a request. |
-| `getSource(url)` | The **only** method that touches the network (§5). Context asks the plugin whose `locate` returned the path, so a filesystem plugin's `getSource` is never handed a URL. |
+| `getSource(url)` | The **only** method that touches the network (§5). Context asks the plugin whose `locate` returned the path, so no other plugin's `getSource`, and not the disk, is handed a URL. |
 
 Core passes `mustLoad` to every claim: true for an import with no CSS meaning —
 `(inline)`, `(reference)`, `(less)`, `@-import`, `@compose` — which can never be
@@ -252,12 +252,12 @@ before). Previously such an import was written out as `@import "…"` — a
 `(reference)` import emitting CSS — or as a verbatim `@compose`/`@-import`
 at-rule, which is not CSS.
 
-A media query on a compile-time `@import` is desugared at parse time into an
-`@media` block around the import (ledger A10), so a **loaded** document renders
-inside the query — on an allowed host too, as a local one does. An import that
-**stays a CSS terminal** is a real CSS `@import`, which carries its media query
-verbatim (A10): the serializer writes the wrapper and its sole import as one
-`@import "…" q;` (`mediaImportStayingCss`), since browsers ignore an `@import`
+A `layer`, `supports()` or media query on a compile-time `@import` is desugared at
+parse time into blocks around the import (ledger A10), so a **loaded** document
+renders inside them — on an allowed host too, as a local one does. An import that
+**stays a CSS terminal** is a real CSS `@import`, which carries its
+conditions verbatim (A10): the serializer writes the wrappers and their sole import as
+one `@import "…" q;` (`conditionedCssImport`), since browsers ignore an `@import`
 inside `@media`. So an extensionless URL off the list keeps its query, with or
 without the plugin. An authored `@media q { @import "…"; }` whose only statement
 is an import that stays CSS is written the same way — the one form CSS can

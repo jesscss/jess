@@ -1,5 +1,5 @@
 import type { Value, ValueGroup } from '@jesscss/core/value';
-import { isValueGroupArray, makeAny, makeKeyword, makeQuoted } from '@jesscss/core/value';
+import { isValueGroupArray, any, keyword, quoted } from '@jesscss/core/value';
 
 /**
  * A string function's result in its input's kind: a quoted input stays quoted
@@ -9,11 +9,11 @@ import { isValueGroupArray, makeAny, makeKeyword, makeQuoted } from '@jesscss/co
 export function sameStringKind(input: ValueGroup, text: string): Value {
   if (!isValueGroupArray(input)) {
     if (input.type === 'Quoted' && !input.escaped) {
-      return makeQuoted(text, input.quote, false);
+      return quoted(text, input.quote);
     }
     if (input.type === 'Any' && input.escapedQuote !== '') {
-      return makeAny(text, input.escapedQuote);
+      return any(text, input.escapedQuote);
     }
   }
-  return makeKeyword(text);
+  return keyword(text);
 }

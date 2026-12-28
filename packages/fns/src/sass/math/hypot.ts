@@ -1,4 +1,4 @@
-import { defineFunction, makeDimension, checkDimension, type Dimension, rest } from '@jesscss/core/value';
+import { defineFunction, dimension, checkDimension, type Dimension, rest } from '@jesscss/core/value';
 import { convertToMatch } from './units.js';
 
 /**
@@ -26,7 +26,7 @@ const hypot = defineFunction('hypot', {
     }
 
     // ponytail: a compound first unit keeps only its display spelling, not its multiset.
-    return makeDimension(Math.sqrt(sum), first.unit);
+    return dimension(Math.sqrt(sum), first.unit);
   }
 });
 

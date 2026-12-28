@@ -69,7 +69,7 @@ This is counter-intuitive because:
 ```
 #### #2. (DEPRECATED) The caller scope has access to variables from the mixin
 
-Mixins will push their variables into the caller scope, but _only_ if the variable is not locally defined.
+Mixins will push their variables into the caller scope, but _only_ if the variable is not locally defined. The [`allowLeakyScope`](../usage/less-options.md#leaky-scope) option turns this off.
 
 ```less
 #ns {

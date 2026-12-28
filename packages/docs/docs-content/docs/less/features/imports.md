@@ -22,21 +22,46 @@ Example:
 `@import` statements may be treated differently by Less depending on the file extension:
 
 * If the file has a `.css` extension it will be treated as CSS and the `@import` statement left as-is (see the [inline option](#inline) below).
-* If it has _any other extension_ it will be treated as Less and imported.
-* If it does not have an extension, `.less` will be appended and it will be included as a imported Less file.
+* If a plugin is installed for its extension, as for `.scss` and `.jess`, that file is imported and read in that plugin's language.
+* If it has _any other extension_, such as `.txt` or `.php`, Less looks for the file as you wrote it, then for that name with `.less` added: `theme.txt`, then `theme.txt.less`. Either one is read as Less.
+* If it does not have an extension, Less looks for the name with `.less` added.
 
 Examples:
 
 ```less
 @import "./foo";      // ./foo.less is imported
 @import "./foo.less"; // ./foo.less is imported
-@import "./foo.php";  // ./foo.php imported as a Less file
+@import "./foo.php";  // ./foo.php is imported as Less, or ./foo.php.less when there is no ./foo.php
 @import "./foo.css";  // statement left in place, as-is
 ```
 
 When importing a file relative to the current file, prefer `./` for clarity. Less also supports bare specifiers (for example `@import "my-module";`) which often resolve package/module imports, so explicit `./` helps signal local-file intent.
 
 The following options can be used to override this behavior.
+
+## Layers and conditions
+
+After the file name you can write a cascade layer, a feature query and a media query, each optional and in this order, as in CSS:
+
+```less
+@import "theme" layer(base) supports(display: grid) screen;
+```
+
+If the import is a Less file, its CSS is written inside the matching blocks:
+
+```css
+@media screen {
+  @supports (display: grid) {
+    @layer base {
+      /* the CSS of theme.less */
+    }
+  }
+}
+```
+
+The conditions apply to the CSS only. You can use the file's variables and mixins anywhere in the importing stylesheet. An import that stays CSS keeps its conditions as you wrote them. To use a variable, interpolate it: `layer(@{name})`.
+
+Browsers read `@import` only at the top of a stylesheet. If a file you import with a condition has a CSS `@import` of its own, such as a web font, move that `@import` to your main file. Less warns when it finds one.
 
 ## Import Options
 > Less offers several extensions to the CSS `@import` CSS at-rule to provide more flexibility over what you can do with external files.

@@ -121,10 +121,10 @@ describe('Less `math:` resolves at PARSE time onto Operation.mathOutsideParens',
   it('a function-condition operand keeps its authored spelling through the new shapes', () => {
     const conditionSrc = (source: string): string => {
       const found = deepFind(parse(source).rules, 'Condition');
-      if (found === null || !('src' in found) || typeof found.src !== 'string') {
+      if (found === null || !('raw' in found) || typeof found.raw !== 'string') {
         throw new TypeError('no Condition in the parsed tree');
       }
-      return found.src;
+      return found.raw;
     };
     expect(conditionSrc('a { b: foo(@w / 2 > 1); }')).toBe('@w / 2 > 1');
     expect(conditionSrc('a { b: foo(@w > 4 / 2); }')).toBe('@w > 4 / 2');

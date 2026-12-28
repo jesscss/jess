@@ -478,10 +478,9 @@ describe('a glued minus in a slot of a form is the math it means', () => {
 describe('an export inside a larger argument, by what the slot holds at compile time', () => {
   const exposed = (held: string, source: string): string => `@use "#less"; @expose a; @a: ${held}; .x { v: ${source}; }`;
 
-  it.each([
-    ['5px', '@less.sin((@a * 2))']
-  ])('@a: %s; %s has no form that holds it and no recipe', async (held, source) => {
-    await expect(css(exposed(held, source))).rejects.toMatchObject({ code: 'eval/expose-not-a-value' });
+  it('@a: 5px; @less.sin((@a * 2)) has no form that holds it, so the page computes the math too', async () => {
+    const result = await new Compiler({}).renderToResult({ ...options, source: exposed('5px', '@less.sin((@a * 2))') });
+    expect(Object.values(result.runtime?.derived ?? {})).toMatchObject([{ fn: { name: 'sin' }, args: [{ fn: { name: 'times' }, args: [{ export: 'a' }, '2'] }] }]);
   });
 
   it.each([
@@ -517,14 +516,14 @@ describe('an export inside a larger argument, by what the slot holds at compile 
     expect(result.runtime?.derived).toEqual({});
   });
 
-  it('a recipe has no fixed argument that holds an export', async () => {
-    await expect(css('@use "#less"; @expose a, b; @a: #c00; @b: 3%; .x { v: @less.contrast(@a, #111, #eee, (@b * 2)); }'))
-      .rejects.toMatchObject({ code: 'eval/expose-not-a-value', reason: expect.stringContaining('inside a larger argument') });
+  it('a recipe computes math on an export inside an argument', async () => {
+    const result = await new Compiler({}).renderToResult({ ...options, source: '@use "#less"; @expose a, b; @a: #c00; @b: 3%; .x { v: @less.contrast(@a, #111, #eee, (@b * 2)); }' });
+    expect(Object.values(result.runtime?.derived ?? {})).toMatchObject([{ fn: { name: 'contrast' }, args: [{ export: 'a' }, '#111', '#eee', { fn: { name: 'times' }, args: [{ export: 'b' }, '2'] }] }]);
   });
 
   it('a recipe keeps a plain `var()` as its fixed argument', async () => {
     const result = await new Compiler({}).renderToResult({ ...options, source: '@use "#less"; @expose b; @b: #c00; .x { v: @less.contrast(var(--x), @b); }' });
-    expect(Object.values(result.runtime?.derived ?? {})).toEqual([{ fn: { module: '@jesscss/fns/less', name: 'contrast' }, args: ['var(--x)', { export: 'b' }] }]);
+    expect(Object.values(result.runtime?.derived ?? {})).toEqual([{ fn: { module: '@jesscss/fns/less/runtime', name: 'contrast' }, args: ['var(--x)', { export: 'b' }] }]);
   });
 
   it.each([
@@ -562,17 +561,22 @@ describe('an export inside a larger argument, by what the slot holds at compile 
   });
 });
 
-describe('known gap: an all-known math function written out under `@use`', () => {
+describe('an all-known math function written out under `@use`', () => {
   it.each([
-    '@a: min(.1, .2); .x { v: @less.rgba(#c00, @a); }',
-    '@a: min(1, 2); .x { v: @less.hsv(@a, 50%, 50%); }',
-    '@a: min(1px, 2px); .x { v: @less.tint(#c00, @a); }',
-    '@a: min(1px, 2px); .x { v: @less.ceil(@a); }',
-    '.x { v: @less.rgba(#c00, min(.1, .2)); }',
+    ['@a: min(.1, .2); .x { v: @less.rgba(#c00, @a); }', 'rgb(from #c00 r g b / var(--a, min(0.1, 0.2)))'],
+    ['@a: min(1, 2); .x { v: @less.hsv(@a, 50%, 50%); }', 'hwb(var(--a, min(1, 2)) 25% 50%)'],
+    ['@a: min(1px, 2px); .x { v: @less.tint(#c00, @a); }', 'color-mix(in srgb, white var(--a, min(1px, 2px)), #c00)'],
+    ['@a: min(1px, 2px); .x { v: @less.ceil(@a); }', 'round(up, var(--a, min(1px, 2px)), 1)'],
+    ['@a: 1; .x { v: @less.rgba(#c00, min(.1, .2)); }', 'rgba(204, 0, 0, 0.1)']
+  ])('is a number the compile reads and a value a form takes: %s', async (source, expected) => {
+    await expect(css(`@use "#less"; @expose a; ${source}`)).resolves.toContain(`v: ${expected};`);
+  });
+
+  it.each([
     '.x { v: @less.rgba(#c00, min(1%, 2vw)); }',
     '.x { v: @less.darken(#c00, clamp(1%, 2vw, 3%)); }'
-  ])('is neither a number the compile reads nor a value a form takes: %s', async (source) => {
-    await expect(css(`@use "#less"; @expose a; ${source}`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
+  ])('known gap: one only a page can compute is not: %s', async (source) => {
+    await expect(css(`@use "#less"; ${source}`)).rejects.toMatchObject({ code: 'eval/invalid-function' });
   });
 });
 

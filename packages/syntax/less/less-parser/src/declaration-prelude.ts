@@ -18,7 +18,7 @@ export class DeclarationPreludeBlock {
   }
 }
 
-/** `DeclarationPreludeBlock`'s reduction; with no rest, the prelude ends at the `{`. */
+/** With no rest, the prelude ends at the `{`. */
 export function declarationPreludeBlockFrom(children: readonly unknown[], rawChildren: readonly unknown[], start: number, state: unknown): DeclarationPreludeBlock {
   const rest = children[0];
   const rules: Statement[] = [];

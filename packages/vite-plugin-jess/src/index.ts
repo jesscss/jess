@@ -1,4 +1,4 @@
-import jessRollupPlugin, { type JessRollupPluginOptions } from 'rollup-plugin-jess';
+import { jessRollupPlugin, type JessRollupPluginOptions } from 'rollup-plugin-jess';
 import type { Plugin } from 'vite';
 
 export type JessVitePluginOptions = JessRollupPluginOptions;

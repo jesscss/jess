@@ -724,15 +724,39 @@ interface NestedSolve { header: Branch[]; splits: Branch[]; rootSplits: Branch[]
  */
 function solveNested(s: PlanSubject, { raw, list, unseen }: { raw: Branch[]; list: Branch[]; unseen: boolean }, reaching: readonly PlanInstruction[], survivors: boolean): NestedSolve {
   const alls = reaching.filter(inst => inst.partial);
-  const appliedTo = (level: Level): PlanInstruction[] => alls
-    .filter(({ target }) => target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, level) : spanHitsLevel(target, level))
 
-    /*
-     * [fold] re-express each extender RELATIVE to this subject's parent context —
-     * a sibling under a shared ancestor folds as its own-local remainder
-     * (`.attribute-test`), not the double-prefixed full path.
-     */
-    .map(inst => relativizeExtender(inst, s, false));
+  /*
+   * [fold] each extender RELATIVE to this subject's parent context — a sibling under a
+   * shared ancestor folds as its own-local remainder (`.attribute-test`), not the
+   * double-prefixed full path. An extender of one of them goes where that one does
+   * (`.btn` by `.primary:extend(.btn all)` and `.cta:extend(.primary all)`).
+   */
+  const appliedTo = (level: Level): PlanInstruction[] => {
+    const applied: PlanInstruction[] = [];
+    const taken = new Set<PlanInstruction>();
+    let left = alls;
+    const take = (reached: Level): void => {
+      const before = taken.size;
+      for (const inst of left) {
+        const { target } = inst;
+        if (target.segments.length === 1 ? compoundHitsLevel(target.segments[0]!.compound, reached) : spanHitsLevel(target, reached)) {
+          taken.add(inst);
+        }
+      }
+      if (taken.size > before) {
+        left = left.filter(inst => !taken.has(inst));
+      }
+    };
+    take(level);
+    for (const inst of taken) {
+      const rel = relativizeExtender(inst, s, false);
+      applied.push(rel);
+      if (left.length > 0) {
+        take(composePath(rel.extenderPath));
+      }
+    }
+    return applied;
+  };
   const applied = appliedTo(s.ownLocal);
 
   /* A target of several compounds is placed against the parent too, so that the rule's leading combinator stays (`> .t .u`). */

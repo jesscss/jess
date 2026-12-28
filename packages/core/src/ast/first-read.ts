@@ -5,7 +5,7 @@
  * reads may share a value, keeps the value with the context of its read, and
  * computes an accumulator's chain oldest first.
  */
-import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
+import { isThenable, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { BindingHit } from './binding-order.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import type { CallValue, Lookup } from './nodes.js';
@@ -86,15 +86,15 @@ export function nextReadId(): number {
  * still pending. A value that read a scoped binding is reused only until a
  * scoped store is next written ({@link FirstRead.epoch}): a scoped read is
  * last-wins, so a later declaration, reassignment, import or mixin leak can
- * change it. Every read of an exported variable is recorded as it is made,
- * and a mixin argument being bound keeps what it reaches: those, and a binding
- * from no cell (a leaked or reassigned binding, an export's source), are
- * computed on every read. A kept value that told its declaration it is
+ * change it. A mixin argument being bound keeps what it reaches, and a read
+ * inside an exposed variable's own value reads its earlier one (`excluding`):
+ * those, and a binding from no cell (a leaked or reassigned one), are computed
+ * on every read. A kept value that told its declaration it is
  * `!important` tells each later reader's declaration too.
  */
 export function readBinding(e: Lane, hit: BindingHit, node: Lookup, project: boolean, argument: ArgumentMode): MaybePromise<ValueGroup> {
   const cell = hit.cell;
-  if (cell?.value !== hit.value || isMixinCallValue(hit.value) || e.s.exports.runtime !== undefined || e.checks === 'argument') {
+  if (cell?.value !== hit.value || isMixinCallValue(hit.value) || e.s.exports.within.size !== 0 || e.checks === 'argument') {
     return evalRead(e, hit, hit.frame, (project ? PROJECT : 0) | (argument << ARGUMENT_SHIFT), node);
   }
 
@@ -260,7 +260,7 @@ function warmChain(cell: BindingCell, e: Lane, flags: number, node: Lookup): voi
     try {
       const value = keepRead(c, frame, e, flags, node);
       if (isThenable(value)) {
-        void Promise.resolve(value).catch(() => undefined);
+        void observed(value);
         return;
       }
     } catch {

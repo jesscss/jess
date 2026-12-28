@@ -27,7 +27,7 @@ export function jessCollection(node: Collection, indent: string, p: ListSpeller)
     }
 
     /* A quoted key is written computed, `['a b']:`; `['a']:` and `a:` are the same key (ledger P14). */
-    const key = !isSlotArray(entry.key) && entry.key.type === 'Keyword' ? entry.key.src : `[${p.value(entry.key, inner)}]`;
+    const key = !isSlotArray(entry.key) && entry.key.type === 'Keyword' ? entry.key.raw : `[${p.value(entry.key, inner)}]`;
     return `${key}: ${p.value(entry.value, inner)}${entry.important ? ' !important' : ''}`;
   };
   return `#{\n${node.entries.map(e => `${inner}${item(e)};\n`).join('')}${indent}}`;

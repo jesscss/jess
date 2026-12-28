@@ -1,6 +1,6 @@
 import type { Dimension, ValueGroup, Value } from '@jesscss/core/value';
 import { formMath, knownUnit } from '@jesscss/core/form';
-import { declineOverUnknown, groupItems, isUnknownNumber, isValueGroupArray, makeDimension, unify } from '@jesscss/core/value';
+import { declineOverUnknown, groupItems, isUnknownNumber, isValueGroupArray, dimension, unify } from '@jesscss/core/value';
 import { compatibleUnits, isUnitlessDimension } from '../shared/math/units.js';
 
 const isDimension = (value: ValueGroup): value is Dimension =>
@@ -16,7 +16,7 @@ function inReferenceUnit(args: readonly ValueGroup[]): readonly ValueGroup[] {
   const reference = units.find(unit => unit !== undefined && unit !== '');
   return reference === undefined || !units.includes('')
     ? args
-    : args.map((arg, index) => units[index] !== '' ? arg : isDimension(arg) ? makeDimension(arg.number, reference) : formMath('*', arg, makeDimension(1, reference)));
+    : args.map((arg, index) => units[index] !== '' ? arg : isDimension(arg) ? dimension(arg.number, reference) : formMath('*', arg, dimension(1, reference)));
 }
 
 const isSlashList = (value: ValueGroup): boolean =>
@@ -113,9 +113,9 @@ export function minMax(isMin: boolean, items: readonly ValueGroup[]): Value {
     }
   }
   if (reference !== undefined && isUnitlessDimension(best)) {
-    return makeDimension(best.number, reference.unit);
+    return dimension(best.number, reference.unit);
   }
 
   /* A `calc()` that resolved to one number is that number here, whatever math it held (`min(calc(3px), 4px)` is `3px`). */
-  return best.preserved !== undefined && best.numerator === undefined ? makeDimension(best.number, best.unit) : best;
+  return best.preserved !== undefined && best.numerator === undefined ? dimension(best.number, best.unit) : best;
 }

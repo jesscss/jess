@@ -30,7 +30,7 @@
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import type { FunctionMode, MathMode, UnitMode, UnresolvedBuiltinsMode } from '../types/modes.js';
 import type { Fn, FnCtx, FnIo } from './functions/types.js';
-import type { Operation } from './nodes.js';
+import type { Operation, ValueSlot } from './nodes.js';
 
 /* --------------------------------------------------------- value domain */
 
@@ -92,10 +92,10 @@ export interface Dimension {
   readonly preservedSum?: boolean;
 
   /** Canonical emitted bytes (byte-faithful; produced by the free serializer). */
-  readonly bytes: string;
+  readonly raw: string;
 }
 
-/** A color result. `format`/`modernSyntax`/`src` preserve output spelling. */
+/** A color result. `format`/`modernSyntax`/`authored` preserve output spelling. */
 export interface Color {
   readonly type: 'Color';
 
@@ -118,8 +118,8 @@ export interface Color {
   readonly format: number;
   readonly modernSyntax?: boolean;
 
-  /** Original literal source (e.g. `#aaa`, `blue`) preserved for verbatim emit. */
-  readonly src?: string;
+  /** Whether {@link raw} is how the author spelled it (`#aaa`, `blue`), which prints as it is; absent for a computed colour. */
+  readonly authored?: true;
 
   /**
    * SOURCE-FORMAT preservation for an un-operated color CONSTRUCTOR (the verbatim
@@ -139,7 +139,7 @@ export interface Color {
 
   /** Authored hue unit (`deg`/`turn`/`rad`/`grad`/…) for an HSL constructor; absent → unitless/derived (non-modern drops it, modern defaults to `deg`). */
   readonly hueUnit?: string;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /** A quoted string result (`~"..."` escaping tracked). */
@@ -148,17 +148,20 @@ export interface Quoted {
   readonly value: string;
   readonly quote: string;
   readonly escaped: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /** A non-operable identifier (`solid`, `red` before color-ification). */
 export interface Keyword {
   readonly type: 'Keyword';
-  readonly text: string;
-  readonly bytes: string;
+  readonly value: string;
+  readonly raw: string;
 
   /** The paren groups written around it where it is text ({@link Any.groups}); `0` otherwise. */
   readonly groups: number;
+
+  /** The number a script's text spells, which `coerceNumberWord` reads it as. Not set on a word a stylesheet wrote or made. */
+  readonly number?: number;
 }
 
 /**
@@ -186,7 +189,7 @@ export interface FunctionCall {
 
   /** A built-in's CSS form, which a type predicate reads by {@link result}; an authored call is not (Q10). */
   readonly computed: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /**
@@ -205,20 +208,25 @@ export interface Arithmetic {
   readonly left: EvalValue;
   readonly right: EvalValue;
   readonly kept: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 
   /** The operation written in a math function, whose number operands {@link arithmeticOperand} reads only if something asks. */
   readonly written: Operation | null;
 }
 
 /**
- * Opaque evaluated bytes produced by explicit unquote APIs such as Less `e()`.
- * Value-domain `Any.bytes` is distinct from parsed AST `Any.src`: both carry
- * opaque CSS bytes, but this shape is already evaluated and must emit as-is.
+ * Text of no known type, printed as it is: an escaped string, or what an
+ * unquoting function such as Less `e()` returns. The parsed AST's `Any.raw` is
+ * source text; this is already evaluated.
  */
 export interface Any {
   readonly type: 'Any';
-  readonly bytes: string;
+
+  /** The text, in the field a word and a string hold theirs in too. */
+  readonly value: string;
+
+  /** {@link value} as CSS, which every value has as `bytes`. */
+  readonly raw: string;
 
   /**
    * PROVENANCE, not a second value: the quote an escaped string (`~"…"`,
@@ -249,7 +257,8 @@ export interface Any {
  * Less semicolon argument groups lower to comma at the grammar boundary; a `;`
  * List only comes from a CSS function body (`if(style(--x: y): a; else: b)`).
  */
-export type ListSeparator = ',' | '/' | ';';
+/** `' '` only in a list a script's function is given or returns (`script-values.ts`): the engine holds a space-separated list as the plain group. */
+export type ListSeparator = ',' | '/' | ';' | ' ';
 
 /** A list result with an explicit separator fact. Delimiters are `Block` values. */
 export interface List {
@@ -265,7 +274,7 @@ export interface List {
    * where a plain list is text (ledger P49, P50; owner 2026-10-21).
    */
   readonly selector: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /**
@@ -280,14 +289,14 @@ export interface Block {
   readonly value: ValueGroup;
   readonly delimiter: 'paren' | 'square' | 'curly';
   readonly escaped?: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /** A boolean result (guards, logical fns). */
 export interface Bool {
   readonly type: 'Bool';
   readonly value: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /**
@@ -307,7 +316,7 @@ export interface Null {
 
   /** The author WROTE `null`, rather than core minting an absent value. */
   readonly explicit: boolean;
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /**
@@ -351,7 +360,7 @@ export interface CollectionEntry {
 export interface Collection {
   readonly type: 'Collection';
   readonly entries: readonly CollectionEntry[];
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 /**
@@ -361,7 +370,7 @@ export interface Collection {
  */
 export interface UrlValue {
   readonly type: 'Url';
-  readonly bytes: string;
+  readonly raw: string;
 }
 
 export type Value = Dimension | Color | Quoted | Keyword | FunctionCall | Arithmetic | Any | UrlValue | List | Block | Bool | Null | Collection;
@@ -430,14 +439,14 @@ export const joinGroup = (
 };
 
 export const emitValue = (v: EvalValue): string =>
-  typeof v === 'string' ? v : isValueGroupArray(v) ? joinGroup(v, ' ', emitValue) : v.type === 'Any' && v.groups !== 0 ? writtenText(v) : v.bytes;
+  typeof v === 'string' ? v : isValueGroupArray(v) ? joinGroup(v, ' ', emitValue) : v.type === 'Any' && v.groups !== 0 ? writtenText(v) : v.raw;
 
 /**
  * Text as it is written: in the paren groups the author wrote around it
  * ({@link Any.groups}). Owner 2026-10-09: "everywhere that is text should print
  * AS WRITTEN".
  */
-export const writtenText = (v: Any | Keyword, bytes = v.bytes): string =>
+export const writtenText = (v: Any | Keyword, bytes = v.raw): string =>
   v.groups === 0 ? bytes : `${'('.repeat(v.groups)}${bytes}${')'.repeat(v.groups)}`;
 
 /**
@@ -446,7 +455,7 @@ export const writtenText = (v: Any | Keyword, bytes = v.bytes): string =>
  * {@link emitValue} writes it.
  */
 export const readText = (v: EvalValue): string =>
-  typeof v !== 'string' && !isValueGroupArray(v) && (v.type === 'Any' || v.type === 'Keyword') ? v.bytes : emitValue(v);
+  typeof v !== 'string' && !isValueGroupArray(v) && (v.type === 'Any' || v.type === 'Keyword') ? v.raw : emitValue(v);
 
 /**
  * The glue joining a list's items for its separator (`,`→`, `, `/`→` / `).
@@ -456,6 +465,7 @@ export const sepGlue = (sep: ListSeparator, compress = false): string => {
   switch (sep) {
     case ',': return compress ? ',' : ', ';
     case '/': return ' / ';
+    case ' ': return ' ';
     case ';': return compress ? ';' : '; ';
   }
 };
@@ -694,12 +704,6 @@ export class EmptyOperandError extends Error {
 }
 
 /**
- * An operation on an operand it is not defined on (ledger V36): a keyword or a
- * string in every dialect that computes; in Less also a function call written
- * out as-is; in `.scss` and `.jess` also a boolean, a list and a map. Not a `TypeError`, so the preserve-mode fallback in
- * `operate` cannot swallow it.
- */
-/**
  * No CSS form holds this call over what only the browser knows. It fails as any
  * call does, except that one reading an exposed variable runs on the runtime
  * instead (docs/design/CSS-NATIVE-BUILTINS.md §3.4a, rung 4).
@@ -711,6 +715,12 @@ export class NoCssForm extends TypeError {
   }
 }
 
+/**
+ * An operation on an operand it is not defined on (ledger V36): a keyword or a
+ * string in every dialect that computes; in Less also a function call written
+ * out as-is; in `.scss` and `.jess` also a boolean, a list and a map. Not a `TypeError`, so the preserve-mode fallback in
+ * `operate` cannot swallow it.
+ */
 export class InvalidOperandError extends Error {
   constructor(message: string) {
     super(message);
@@ -876,7 +886,7 @@ export interface PluginHost {
 export interface ArgumentKeyword {
   readonly name: string | undefined;
   readonly sigil: string | undefined;
-  readonly value: object;
+  readonly value: ValueSlot;
 }
 
 /**
@@ -900,11 +910,11 @@ export const writtenArgument = (keyword: ArgumentKeyword, bytes: string, compres
     : `${keyword.sigil ?? ''}${keyword.name}${compress === true ? ':' : ': '}${bytes}`;
 
 /** The keyword of an item a `$list...` stands for: none, and no layout of its own. */
-const SPREAD_ITEM: ArgumentKeyword = { name: undefined, sigil: undefined, value: {} };
+const SPREAD_ITEM: ArgumentKeyword = { name: undefined, sigil: undefined, value: [] };
 
 /** The opening word of a relative colour (`hsl(from red h s l)`), as a value. */
 const opensRelativeColor = (value: ValueGroup): boolean =>
-  !isValueGroupArray(value) && value.type === 'Keyword' && value.text.toLowerCase() === 'from';
+  !isValueGroupArray(value) && value.type === 'Keyword' && value.value.toLowerCase() === 'from';
 
 /**
  * A call's arguments with each `$list...` as its items, and at the same index the
@@ -953,6 +963,9 @@ export interface ValueEvaluator {
 
   /** The CSS math functions a built-in's form computes on known inputs (`css-math.ts`); no document's evaluator has them. */
   readonly cssMath?: (name: string, args: readonly ValueGroup[]) => Dimension | null;
+
+  /** The value of an authored CSS math function a built-in reads as a number (`known-math.ts`), its arguments read by `known`. */
+  readonly knownMath?: (call: FunctionCall, known: (argument: ValueGroup) => Dimension | undefined) => Dimension | undefined;
 
   /** Named-function call on a materialized arg list. Sync unless a genuinely
    * async built-in forces a thenable (scoped to the forcing leaf). `scope`, when

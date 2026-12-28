@@ -139,18 +139,13 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: git fetch --no-tags --depth=1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
 
-      # The structure assertion (6) and the grammar scan (8) parse TypeScript, so
+      # The structure warning (6) and the grammar scan (8) parse TypeScript, so
       # the no-install runs above skip them. Here the parser is installed, and a
       # skip would fail.
       - name: Guardrails — structure and grammar scan
         env:
           BASE_REF: ${{ github.base_ref }}
         run: node scripts/check-guardrails.mjs --require-structure ${BASE_REF:+--shrink-against=origin/$BASE_REF}
-
-      # Assertion 8's canaries: each grammar rule and each known way around one goes
-      # red on a planted violation and stays green on a clean grammar.
-      - name: Grammar guardrail canaries
-        run: node --test scripts/__tests__/grammar-guardrails.test.mjs
 
       # Clean build every run: delete every workspace lib then rebuild. Incremental
       # builds mask errors (a stale lib once masked a grammar compose failure).
@@ -291,6 +286,13 @@ jobs:
       - name: Jess suite (known-failures ratchet)
         run: pnpm --filter jess run test:ratchet
 
+      # A stylesheet with a script compiles in Deno on the built packages, so
+      # `test-source` skips these.
+      - name: Rollup and Vite stylesheets that run a script
+        run: |
+          pnpm --filter rollup-plugin-jess exec vitest run test/own-functions.test.ts
+          pnpm --filter vite-plugin-jess exec vitest run -t 'compiles in the sandbox'
+
       # --- public surface + release-shape checks (were bundled under the
       # misnamed verify:less-alpha; none of these are Less-specific) ---
       - name: Package exports
@@ -360,12 +362,9 @@ jobs:
       - name: Gate — SCSS parser byte-identity oracle
         run: node packages/syntax/scss/scss-parser/test/oracle-byte-identity.mjs packages/syntax/scss/scss-parser/test/oracle-byte-identity.baseline.json
 
-  # Capability contracts (COD, `capabilities/*/capability.json`): every
-  # contract's review must be current, and its native checker must pass the real
-  # owner and consumers while rejecting each declared copy and unused-owner
-  # decoy (`pnpm verify:capabilities`, the pinned toolkit in scripts/cod.mjs).
-  # Its own job, in parallel with `verify`; the toolkit's engines stop at Node
-  # 24. Add it to branch protection too.
+  # Capability contracts (COD, `capabilities/*/capability.json`): each
+  # contract's checker must pass (`pnpm verify:capabilities`). Its own job, in
+  # parallel with `verify`. Add it to branch protection too.
   capabilities:
     name: Capability contracts · cod verify
     runs-on: ubuntu-latest
@@ -485,8 +484,10 @@ jobs:
       # `compose([cssBaseRules, …])` grammar fuses from the base's built-lib
       # `composedPieces` provenance, not source, so the base lib must exist. The
       # less/scss/jess W-phase compose flips all rely on this same prime.
-      - name: Prime — build parser-shared + css-parser + core + fns + config
-        run: pnpm --filter '@jesscss/parser-shared' --filter '@jesscss/css-parser' --filter '@jesscss/core...' --filter '@jesscss/fns...' --filter 'styles-config' build
+      # plugin-js runs a stylesheet's plugins in a Deno worker, which loads the built
+      # `@jesscss/plugin-less-compat` (the Less `tree` a plugin is given).
+      - name: Prime — build parser-shared + css-parser + core + fns + config + plugin-less-compat
+        run: pnpm --filter '@jesscss/parser-shared' --filter '@jesscss/css-parser' --filter '@jesscss/core...' --filter '@jesscss/fns...' --filter 'styles-config' --filter '@jesscss/plugin-less-compat' build
 
       # Each parser's `interpreter-parity.test.ts` compares its two SHIPPED bundles
       # (`lib/grammar/*` vs `lib/grammar/interpreter/*`), so the remaining three
@@ -499,3 +500,9 @@ jobs:
       # is build-bound and runs via its ratchet in `verify`.
       - name: All source-runnable package tests (opt-out; jess runs in verify)
         run: pnpm -r --filter='!jess' test
+
+      # Assertion 8's canaries: each grammar rule and each known way around one goes
+      # red on a planted violation and stays green on a clean grammar. It scans the
+      # repository once per case, about 9 minutes, so it runs here, beside `verify`.
+      - name: Grammar guardrail canaries
+        run: node --test scripts/__tests__/grammar-guardrails.test.mjs

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse, ScssImportPostludeError } from '@jesscss/scss-parser';
+import { parse } from '@jesscss/scss-parser';
 import { parseScssCst, parseScssDoc } from '@jesscss/scss-parser/cst';
 import { makeLessRegistry } from '@jesscss/fns';
 import { buildEvaluator } from '../../../../core/src/ast/evaluator.js';
@@ -61,7 +61,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(parse(source)).toMatchObject({
       type: 'Stylesheet',
       rules: [
-        { type: 'VariableDeclaration', name: 'tone', value: { type: 'Keyword', src: 'blue' } },
+        { type: 'VariableDeclaration', name: 'tone', value: { type: 'Keyword', value: 'blue', raw: 'blue' } },
         { type: 'Ruleset', rules: [{ type: 'Declaration', name: 'color', value: { type: 'Lookup', kind: 'var', name: 'tone', raw: '$tone' } }] }
       ]
     });
@@ -93,7 +93,7 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('accepts a final SCSS variable declaration without a semicolon through public parse', () => {
     expect(bare(parse('$tone: blue'))).toEqual({
       type: 'Stylesheet',
-      rules: [{ type: 'VariableDeclaration', name: 'tone', value: { type: 'Keyword', src: 'blue' }, write: { mode: 'declare' } }]
+      rules: [{ type: 'VariableDeclaration', name: 'tone', value: { type: 'Keyword', value: 'blue', raw: 'blue' }, write: { mode: 'declare' } }]
     });
     expect(() => parse('$one: red $two: blue;')).toThrow(SyntaxError);
   });
@@ -128,12 +128,12 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(parse('$base: 2; .card { result: 1 + 2 * 3; neg: - $base; pos: + ($base); minus-list: 1 -2; ratio: 1 / 2; grouped: (1 / 2); values: 1 2 + 3; }')).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'VariableDeclaration' }, { type: 'Ruleset', rules: [
         { name: 'result', value: { type: 'Operation', operator: '+', right: { type: 'Operation', operator: '*' } } },
-        { name: 'neg', value: { type: 'Operation', operator: '*', left: { src: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' } } },
+        { name: 'neg', value: { type: 'Operation', operator: '*', left: { raw: '-1' }, right: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' } } },
         { name: 'pos', value: { type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'Lookup', kind: 'var', name: 'base', raw: '$base' } } },
-        { name: 'minus-list', value: [{ src: '1' }, { src: '-2' }] },
-        { name: 'ratio', value: { type: 'List', sep: '/', value: [{ src: '1' }, { src: '2' }] } },
+        { name: 'minus-list', value: [{ raw: '1' }, { raw: '-2' }] },
+        { name: 'ratio', value: { type: 'List', sep: '/', value: [{ raw: '1' }, { raw: '2' }] } },
         { name: 'grouped', value: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: '/' } } },
-        { name: 'values', value: [{ src: '1' }, { type: 'Operation', operator: '+' }] }
+        { name: 'values', value: [{ raw: '1' }, { type: 'Operation', operator: '+' }] }
       ] }]
     });
   });
@@ -143,13 +143,13 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       rules: [
         { type: 'Ruleset', rules: [
-          { name: 'direct', value: { type: 'Keyword', src: '--theme' } },
-          { name: 'via-var', value: { type: 'FunctionCall', name: 'var', args: [{ value: { src: '--theme' } }, { value: { src: '--fallback' } }] } },
-          { name: 'via-env', value: { type: 'FunctionCall', name: 'env', args: [{ value: { src: '--safe-area' } }] } },
-          { name: 'via-calc', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', left: { src: '--size' } } }] } }
+          { name: 'direct', value: { type: 'Keyword', value: '--theme', raw: '--theme' } },
+          { name: 'via-var', value: { type: 'FunctionCall', name: 'var', args: [{ value: { raw: '--theme' } }, { value: { raw: '--fallback' } }] } },
+          { name: 'via-env', value: { type: 'FunctionCall', name: 'env', args: [{ value: { raw: '--safe-area' } }] } },
+          { name: 'via-calc', value: { type: 'FunctionCall', name: 'calc', args: [{ value: { type: 'Operation', left: { raw: '--size' } } }] } }
         ] },
-        { type: 'AtRuleBlock', name: '@media', prelude: { type: 'Block', delimiter: 'paren', value: { right: { src: '--viewport' } } } },
-        { type: 'AtRuleBlock', name: '@supports', prelude: { type: 'Block', delimiter: 'paren', value: { right: { src: '--mode' } } } }
+        { type: 'AtRuleBlock', name: '@media', prelude: { type: 'Block', delimiter: 'paren', value: { right: { raw: '--viewport' } } } },
+        { type: 'AtRuleBlock', name: '@supports', prelude: { type: 'Block', delimiter: 'paren', value: { right: { raw: '--mode' } } } }
       ]
     });
     expect(serialize(root)).toEqual({
@@ -231,7 +231,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(rule).toMatchObject({
       type: 'Ruleset',
       selector: { selectors: [compoundComplex(simpleSelector('.a'), simpleSelector(':extend(.b)'))] },
-      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', src: 'red' } }]
+      rules: [{ type: 'Declaration', name: 'color', value: { type: 'Keyword', value: 'red', raw: 'red' } }]
     });
     expect(rule).not.toMatchObject({
       extendInstructions: expect.any(Array)
@@ -255,8 +255,8 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'Ruleset', rules: [
         { type: 'Declaration', name: 'font', value: { type: 'NestedPropertyBlock', entries: [
-          { type: 'CollectionEntry', key: { type: 'Keyword', src: 'family' }, value: { src: 'fantasy' } },
-          { type: 'CollectionEntry', key: { type: 'Keyword', src: 'weight' }, value: { src: 'bold' } }
+          { type: 'CollectionEntry', key: { type: 'Keyword', value: 'family', raw: 'family' }, value: { raw: 'fantasy' } },
+          { type: 'CollectionEntry', key: { type: 'Keyword', value: 'weight', raw: 'weight' }, value: { raw: 'bold' } }
         ] } }
       ] }]
     });
@@ -276,13 +276,13 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(dynamic).toMatchObject({
       rules: [{ type: 'VariableDeclaration' }, { type: 'VariableDeclaration' }, { type: 'Ruleset', rules: [
         { name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '$prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
-          { key: { type: 'Keyword', src: 'color' }, value: { src: 'red' } }
+          { key: { type: 'Keyword', value: 'color', raw: 'color' }, value: { raw: 'red' } }
         ] } },
         { name: 'font', value: { type: 'NestedPropertyBlock', entries: [
-          { key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { src: 'bold' } }
+          { key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { raw: 'bold' } }
         ] } },
         { name: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'prefix', raw: '$prefix' } }] }, value: { type: 'NestedPropertyBlock', entries: [
-          { key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { src: '700' } }
+          { key: { type: 'Interpolation', parts: [{ ref: { type: 'Lookup', kind: 'var', name: 'part', raw: '$part' } }] }, value: { raw: '700' } }
         ] } }
       ] }]
     });
@@ -295,7 +295,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(parse(important)).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
         { type: 'Declaration', name: 'font', important: true, value: { type: 'NestedPropertyBlock', entries: [
-          { type: 'CollectionEntry', key: { type: 'Keyword', src: 'size' }, important: false }
+          { type: 'CollectionEntry', key: { type: 'Keyword', value: 'size', raw: 'size' }, important: false }
         ] } }
       ] }]
     });
@@ -313,14 +313,9 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('parses and renders the public-CST-valid empty SCSS url import through the public route', () => {
     const root = parse('@import url();');
 
-    // An empty target spells no `.css`, so it takes the compile-time branch.
     expect(bare(root)).toEqual({
       type: 'Stylesheet',
-      rules: [{
-        type: 'StyleImport', name: '@import', options: null,
-        target: { type: 'Url', value: { type: 'Any', src: '' } },
-        alias: null, mode: 'import', namespace: null, forward: false, config: null
-      }]
+      rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Url', value: { type: 'Any', value: '', raw: '' } } }]
     });
     expect(serialize(root)).toEqual({ css: '@import url();\n' });
   });
@@ -370,23 +365,15 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(() => parse(source)).toThrow(SyntaxError);
   });
 
-  it('rejects a media/supports/layer postlude on a compile-time SCSS import', () => {
-    /*
-     * A postlude describes a linked CSS resource. Once the target's spelling has
-     * put the import on the compile-time branch, the partial's rules are spliced
-     * into this document and there is nothing left for the query to describe.
-     */
+  it('leaves an import with a media, supports or layer query to CSS, as Sass does', () => {
     for (const source of [
       '@import "partial" screen;',
       '@import "partial" layer(tokens);',
       '@import "partial" supports((display: grid));',
-      '@import url(partial) screen;'
+      '@import url(partial) screen;',
+      '@import "theme.css" screen;',
+      '@import url("theme.css") screen;'
     ]) {
-      expect(() => parse(source), source).toThrow(ScssImportPostludeError);
-    }
-
-    // The same postludes stay legal on the plain-CSS form.
-    for (const source of ['@import "theme.css" screen;', '@import url("theme.css") screen;']) {
       expect(parse(source), source).toMatchObject({
         rules: [{ type: 'AtRuleStatement', name: '@import' }]
       });
@@ -400,12 +387,12 @@ describe('@jesscss/scss-parser public parse API', () => {
 
     expect(media).toMatchObject({
       rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Sequence', parts: [
-        { value: 'print.css' }, { type: 'Keyword', src: 'print' }
+        { value: 'print.css' }, { type: 'Keyword', value: 'print', raw: 'print' }
       ] } }]
     });
     expect(layer).toMatchObject({
       rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Sequence', parts: [
-        { value: 'theme.css' }, { type: 'FunctionCall', name: 'layer', args: [{ value: { type: 'Keyword', src: 'theme' } }] }
+        { value: 'theme.css' }, { type: 'FunctionCall', name: 'layer', args: [{ value: { type: 'Keyword', value: 'theme', raw: 'theme' } }] }
       ] } }]
     });
     expect(bare(layeredMedia)).toEqual({
@@ -415,12 +402,12 @@ describe('@jesscss/scss-parser public parse API', () => {
         prelude: {
           type: 'Sequence',
           parts: [
-            { type: 'Quoted', src: '"a.css"', value: 'a.css', quote: '"', escaped: false, interp: null },
+            { type: 'Quoted', raw: '"a.css"', value: 'a.css', quote: '"', escaped: false, interp: null },
             {
               type: 'Sequence',
               parts: [
-                { type: 'FunctionCall', name: 'layer', args: [{ name: undefined, spread: false, value: { type: 'Keyword', src: 'foo' } }], modern: false },
-                { type: 'Keyword', src: 'screen' }
+                { type: 'FunctionCall', name: 'layer', args: [{ name: undefined, spread: false, value: { type: 'Keyword', value: 'foo', raw: 'foo' } }], modern: false },
+                { type: 'Keyword', value: 'screen', raw: 'screen' }
               ]
             }
           ]
@@ -462,10 +449,10 @@ describe('@jesscss/scss-parser public parse API', () => {
         prelude: {
           type: 'Sequence',
           parts: [
-            { type: 'Quoted', src: '"theme.css"', value: 'theme.css', quote: '"', escaped: false, interp: null },
+            { type: 'Quoted', raw: '"theme.css"', value: 'theme.css', quote: '"', escaped: false, interp: null },
             {
               type: 'FunctionCall', name: 'supports', modern: false,
-              args: [{ name: undefined, spread: false, value: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: ':', left: { type: 'Keyword', src: 'display' }, right: { type: 'Keyword', src: 'grid' }, inMathFunction: false, mathOutsideParens: true } } }]
+              args: [{ name: undefined, spread: false, value: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: ':', left: { type: 'Keyword', value: 'display', raw: 'display' }, right: { type: 'Keyword', value: 'grid', raw: 'grid' }, inMathFunction: false, mathOutsideParens: true } } }]
             }
           ]
         }
@@ -486,9 +473,9 @@ describe('@jesscss/scss-parser public parse API', () => {
           type: 'Sequence', parts: [
             { type: 'Quoted', value: 'theme.css' },
             { type: 'Sequence', parts: [
-              { type: 'FunctionCall', name: 'layer', args: [{ value: { type: 'Keyword', src: 'tokens' } }] },
+              { type: 'FunctionCall', name: 'layer', args: [{ value: { type: 'Keyword', value: 'tokens', raw: 'tokens' } }] },
               { type: 'FunctionCall', name: 'supports', args: [{ value: { type: 'Block', delimiter: 'paren', value: { type: 'Operation', operator: ':' } } }] },
-              { type: 'Keyword', src: 'screen' }
+              { type: 'Keyword', value: 'screen', raw: 'screen' }
             ] }
           ]
         }
@@ -524,9 +511,9 @@ describe('@jesscss/scss-parser public parse API', () => {
               { type: 'FunctionCall', name: 'supports' },
               {
                 type: 'List', sep: ',', value: [
-                  { type: 'Sequence', parts: [{ src: 'only' }, { src: 'screen' }, { src: 'and' }, { type: 'Block', delimiter: 'paren' }] },
-                  { type: 'Block', delimiter: 'paren', value: { src: 'color' } },
-                  { type: 'Sequence', parts: [{ src: 'not' }, { type: 'Block', delimiter: 'paren' }] }
+                  { type: 'Sequence', parts: [{ raw: 'only' }, { raw: 'screen' }, { raw: 'and' }, { type: 'Block', delimiter: 'paren' }] },
+                  { type: 'Block', delimiter: 'paren', value: { raw: 'color' } },
+                  { type: 'Sequence', parts: [{ raw: 'not' }, { type: 'Block', delimiter: 'paren' }] }
                 ]
               }
             ] }
@@ -540,7 +527,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(parse('@import "theme.css" (color) or (monochrome);')).toMatchObject({
       rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Sequence', parts: [
         { type: 'Quoted', value: 'theme.css' },
-        { type: 'Sequence', parts: [{ type: 'Block', delimiter: 'paren' }, { src: 'or' }, { type: 'Block', delimiter: 'paren' }] }
+        { type: 'Sequence', parts: [{ type: 'Block', delimiter: 'paren' }, { raw: 'or' }, { type: 'Block', delimiter: 'paren' }] }
       ] } }]
     });
 
@@ -604,7 +591,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     const root = parse('@if false { .no { color: red; } } @else { .yes { color: green; } }');
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'If', branches: [
-        { guard: { g: 'truth', value: { src: 'false' } } },
+        { guard: { g: 'truth', value: { raw: 'false' } } },
         { guard: null, rules: [{ type: 'Ruleset' }] }
       ] }]
     });
@@ -615,7 +602,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     const root = parse('@media screen { @if true { .inside { color: green; } } @else { .no { color: red; } } }');
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'AtRuleBlock', name: '@media', rules: [{ type: 'If', branches: [
-        { guard: { g: 'truth', value: { src: 'true' } } }, { guard: null }
+        { guard: { g: 'truth', value: { raw: 'true' } } }, { guard: null }
       ] }] }]
     });
     expect(serialize(root)).toEqual({ css: '@media screen {\n  .inside {\n    color: green;\n  }\n}\n' });
@@ -656,7 +643,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       type: 'Stylesheet',
       rules: [
-        { type: 'MixinDefinition', rules: [{ type: 'If', branches: [{ guard: { g: 'truth', value: { src: 'true' } } }] }] },
+        { type: 'MixinDefinition', rules: [{ type: 'If', branches: [{ guard: { g: 'truth', value: { raw: 'true' } } }] }] },
         { type: 'Ruleset', rules: [{ type: 'MixinCall' }] },
         { type: 'For', binding: { kind: 'single', name: 'tone' }, rules: [{ type: 'If' }] },
         { type: 'For', binding: { kind: 'single', name: 'i' }, rules: [{ type: 'If', branches: [{ guard: { g: 'cmp', op: 'sass-equal' } }] }] }
@@ -677,7 +664,7 @@ describe('@jesscss/scss-parser public parse API', () => {
       type: 'Stylesheet',
       rules: [{
         type: 'MixinDefinition',
-        rules: [{ type: 'While', guard: { g: 'truth', value: { src: 'true' } } }]
+        rules: [{ type: 'While', guard: { g: 'truth', value: { raw: 'true' } } }]
       }]
     });
   });
@@ -692,7 +679,7 @@ describe('@jesscss/scss-parser public parse API', () => {
 
   it('parses descriptor-only @counter-style through the public Stylesheet route', () => {
     expect(parse('@counter-style thumbs { system: cyclic; }')).toMatchObject({
-      type: 'Stylesheet', rules: [{ type: 'AtRuleBlock', name: '@counter-style', prelude: { src: 'thumbs' }, rules: [{ type: 'Declaration', name: 'system' }] }]
+      type: 'Stylesheet', rules: [{ type: 'AtRuleBlock', name: '@counter-style', prelude: { raw: 'thumbs' }, rules: [{ type: 'Declaration', name: 'system' }] }]
     });
   });
 
@@ -701,9 +688,9 @@ describe('@jesscss/scss-parser public parse API', () => {
 
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [
-        { type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', src: 'report:left' }, rules: [{ type: 'Declaration', name: 'size' }, { type: 'AtRuleBlock', name: '@top-left', prelude: null, rules: [{ type: 'Declaration', name: 'content' }] }] },
-        { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', src: ':right' }, rules: [{ type: 'Declaration', name: 'margin' }, { type: 'AtRuleBlock', name: '@bottom-center', rules: [{ type: 'Declaration', name: 'content' }] }] }] },
-        { type: 'Ruleset', rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', src: 'appendix' }, rules: [{ type: 'Declaration', name: 'size' }] }] }
+        { type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', value: 'report:left', raw: 'report:left' }, rules: [{ type: 'Declaration', name: 'size' }, { type: 'AtRuleBlock', name: '@top-left', prelude: null, rules: [{ type: 'Declaration', name: 'content' }] }] },
+        { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', value: ':right', raw: ':right' }, rules: [{ type: 'Declaration', name: 'margin' }, { type: 'AtRuleBlock', name: '@bottom-center', rules: [{ type: 'Declaration', name: 'content' }] }] }] },
+        { type: 'Ruleset', rules: [{ type: 'AtRuleBlock', name: '@page', prelude: { type: 'Any', value: 'appendix', raw: 'appendix' }, rules: [{ type: 'Declaration', name: 'size' }] }] }
       ]
     });
     expect(serialize(root, { evaluator: buildEvaluator(makeLessRegistry()) })).toEqual({
@@ -716,12 +703,12 @@ describe('@jesscss/scss-parser public parse API', () => {
 
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [
-        { type: 'AtRuleBlock', name: '@font-feature-values', prelude: { type: 'Any', src: '"Fira Code", Demo' }, rules: [
+        { type: 'AtRuleBlock', name: '@font-feature-values', prelude: { type: 'Any', value: '"Fira Code", Demo', raw: '"Fira Code", Demo' }, rules: [
           { type: 'Comment', text: '/* family */' },
           ...['stylistic', 'styleset', 'character-variant', 'swash', 'ornaments', 'annotation', 'historical-forms'].map(name => ({ type: 'AtRuleBlock', name: `@${name}`, prelude: null, rules: [{ type: 'Declaration' }] }))
         ] },
-        { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@font-feature-values', prelude: { src: 'Print' }, rules: [{ type: 'AtRuleBlock', name: '@styleset' }] }] },
-        { type: 'Ruleset', rules: [{ type: 'AtRuleBlock', name: '@font-feature-values', prelude: { src: 'Nested' }, rules: [{ type: 'AtRuleBlock', name: '@annotation' }] }] }
+        { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@font-feature-values', prelude: { raw: 'Print' }, rules: [{ type: 'AtRuleBlock', name: '@styleset' }] }] },
+        { type: 'Ruleset', rules: [{ type: 'AtRuleBlock', name: '@font-feature-values', prelude: { raw: 'Nested' }, rules: [{ type: 'AtRuleBlock', name: '@annotation' }] }] }
       ]
     });
     expect(serialize(root, { evaluator: buildEvaluator(makeLessRegistry()) })).toEqual({
@@ -746,10 +733,10 @@ describe('@jesscss/scss-parser public parse API', () => {
 
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [
-        { type: 'AtRuleBlock', name: '@-MOZ-DOCUMENT', prelude: { type: 'Any', src: 'url-prefix("https://example.test/"), domain("example.test")' }, rules: [
+        { type: 'AtRuleBlock', name: '@-MOZ-DOCUMENT', prelude: { type: 'Any', value: 'url-prefix("https://example.test/"), domain("example.test")', raw: 'url-prefix("https://example.test/"), domain("example.test")' }, rules: [
           { type: 'AtRuleBlock', name: '@font-face', rules: [{ type: 'Declaration', name: 'font-family' }] },
           { type: 'Ruleset', selector: { selectors: [simpleComplex('.card')] } },
-          { type: 'AtRuleBlock', name: '@document', prelude: { type: 'Any', src: 'regexp("nested")' }, rules: [{ type: 'Ruleset' }] }
+          { type: 'AtRuleBlock', name: '@document', prelude: { type: 'Any', value: 'regexp("nested")', raw: 'regexp("nested")' }, rules: [{ type: 'Ruleset' }] }
         ] },
         { type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@document', rules: [{ type: 'Ruleset' }] }] },
         { type: 'Ruleset', rules: [{ type: 'AtRuleBlock', name: '@document', rules: [{ type: 'Ruleset' }] }] }
@@ -836,10 +823,10 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(bare(parse('@property --accent { syntax: "<color>"; inherits: false; initial-value: red; }'))).toEqual({
       type: 'Stylesheet',
       rules: [{
-        type: 'AtRuleBlock', name: '@property', prelude: { type: 'Keyword', src: '--accent' }, rules: [
-          { type: 'Declaration', name: 'syntax', value: { type: 'Quoted', src: '"<color>"', value: '<color>', quote: '"', escaped: false, interp: null }, merge: null, important: false },
-          { type: 'Declaration', name: 'inherits', value: { type: 'Keyword', src: 'false' }, merge: null, important: false },
-          { type: 'Declaration', name: 'initial-value', value: { type: 'Keyword', src: 'red' }, merge: null, important: false }
+        type: 'AtRuleBlock', name: '@property', prelude: { type: 'Keyword', value: '--accent', raw: '--accent' }, rules: [
+          { type: 'Declaration', name: 'syntax', value: { type: 'Quoted', raw: '"<color>"', value: '<color>', quote: '"', escaped: false, interp: null }, merge: null, important: false },
+          { type: 'Declaration', name: 'inherits', value: { type: 'Keyword', value: 'false', raw: 'false' }, merge: null, important: false },
+          { type: 'Declaration', name: 'initial-value', value: { type: 'Keyword', value: 'red', raw: 'red' }, merge: null, important: false }
         ]
       }]
     });
@@ -850,7 +837,7 @@ describe('@jesscss/scss-parser public parse API', () => {
 
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{
-        type: 'AtRuleBlock', name: '@keyframes', prelude: { type: 'Keyword', src: 'fade' }, rules: [
+        type: 'AtRuleBlock', name: '@keyframes', prelude: { type: 'Keyword', value: 'fade', raw: 'fade' }, rules: [
           { type: 'Ruleset', selector: { selectors: [simpleComplex('from'), simpleComplex('25%')] }, rules: [{ type: 'Declaration', name: 'opacity' }] },
           { type: 'Ruleset', selector: { selectors: [simpleComplex('to')] }, rules: [{ type: 'Declaration', name: 'opacity' }] }
         ]
@@ -874,7 +861,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{
         type: 'AtRuleBlock', name: '@keyframes',
-        prelude: { type: 'Quoted', src: '"fade\\20name"', value: 'fade\\20name', quote: '"', escaped: false, interp: null }
+        prelude: { type: 'Quoted', raw: '"fade\\20name"', value: 'fade\\20name', quote: '"', escaped: false, interp: null }
       }]
     });
     expect(serialize(root)).toEqual({ css: '@keyframes "fade\\20name" {\n  to {\n    opacity: 1;\n  }\n}\n' });
@@ -896,7 +883,7 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('keeps static keyframes structured inside a public conditional group', () => {
     expect(parse('@media screen { @-webkit-keyframes fade { 50% { opacity: .5; } } }')).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'AtRuleBlock', name: '@media', rules: [
-        { type: 'AtRuleBlock', name: '@-webkit-keyframes', prelude: { src: 'fade' }, rules: [
+        { type: 'AtRuleBlock', name: '@-webkit-keyframes', prelude: { raw: 'fade' }, rules: [
           { type: 'Ruleset', selector: { selectors: [simpleComplex('50%')] } }
         ] }
       ] }]
@@ -938,7 +925,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [
         { type: 'AtRuleBlock', name: '@starting-style', prelude: null, rules: [{ type: 'Ruleset', selector: { type: 'SelectorList' } }] },
-        { type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', src: 'base.utilities, components /* keep */' }, rules: [{ type: 'Ruleset', selector: { type: 'SelectorList' } }] }
+        { type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', value: 'base.utilities, components /* keep */', raw: 'base.utilities, components /* keep */' }, rules: [{ type: 'Ruleset', selector: { type: 'SelectorList' } }] }
       ]
     });
     expect(serialize(root)).toEqual({ css: '@starting-style {\n  .enter {\n    opacity: 0;\n  }\n}\n@layer base.utilities, components /* keep */ {\n  .card {\n    color: red;\n  }\n}\n' });
@@ -948,9 +935,9 @@ describe('@jesscss/scss-parser public parse API', () => {
     const root = parse('@charset "UTF-8"; @namespace svg url("https://example.test/svg"); @layer theme;');
 
     expect(root).toMatchObject({ type: 'Stylesheet', rules: [
-      { type: 'AtRuleStatement', name: '@charset', prelude: { src: '"UTF-8"' } },
-      { type: 'AtRuleStatement', name: '@namespace', prelude: { src: 'svg url("https://example.test/svg")' } },
-      { type: 'AtRuleStatement', name: '@layer', prelude: { src: 'theme' } }
+      { type: 'AtRuleStatement', name: '@charset', prelude: { raw: '"UTF-8"' } },
+      { type: 'AtRuleStatement', name: '@namespace', prelude: { raw: 'svg url("https://example.test/svg")' } },
+      { type: 'AtRuleStatement', name: '@layer', prelude: { raw: 'theme' } }
     ] });
     expect(serialize(root)).toEqual({
       css: '@charset "UTF-8";\n@namespace svg url("https://example.test/svg");\n@layer theme;\n'
@@ -964,7 +951,7 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(root).toMatchObject({
       type: 'Stylesheet', rules: [{ type: 'Ruleset', rules: [
         { type: 'AtRuleBlock', name: '@starting-style', prelude: null, rules: [{ type: 'Declaration', name: 'opacity' }] },
-        { type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', src: 'utilities' }, rules: [{ type: 'Declaration', name: 'color' }] }
+        { type: 'AtRuleBlock', name: '@layer', prelude: { type: 'Any', value: 'utilities', raw: 'utilities' }, rules: [{ type: 'Declaration', name: 'color' }] }
       ] }]
     });
     expect(serialize(root)).toEqual({ css: '.host {\n  @starting-style {\n    opacity: 0;\n  }\n}\n@layer utilities {\n  .host {\n    color: blue;\n  }\n}\n' });
@@ -973,7 +960,7 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('constructs static CSS @scope blocks through the public Stylesheet route', () => {
     const root = parse('@scope (.card) to (.card > .title) { .item { color: red; } }');
     expect(root).toMatchObject({ type: 'Stylesheet', rules: [{
-      type: 'AtRuleBlock', name: '@scope', prelude: { type: 'Any', src: '(.card) to (.card > .title)' },
+      type: 'AtRuleBlock', name: '@scope', prelude: { type: 'Any', value: '(.card) to (.card > .title)', raw: '(.card) to (.card > .title)' },
       rules: [{ type: 'Ruleset' }]
     }] });
     expect(serialize(root)).toEqual({ css: '@scope (.card) to (.card > .title) {\n  .item {\n    color: red;\n  }\n}\n' });
@@ -1021,10 +1008,10 @@ describe('@jesscss/scss-parser public parse API', () => {
           type: 'AtRuleBlock', name: '@font-face', rules: [{
             type: 'Declaration', name: 'unicode-range', value: {
               type: 'List', sep: ',', value: [
-                { type: 'Any', src: 'U+??????' },
-                { type: 'Any', src: 'U+0???' },
-                { type: 'Any', src: 'U+0-7F' },
-                { type: 'Any', src: 'U+A5' }
+                { type: 'Any', value: 'U+??????', raw: 'U+??????' },
+                { type: 'Any', value: 'U+0???', raw: 'U+0???' },
+                { type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' },
+                { type: 'Any', value: 'U+A5', raw: 'U+A5' }
               ]
             }
           }]
@@ -1033,8 +1020,8 @@ describe('@jesscss/scss-parser public parse API', () => {
           type: 'Ruleset', rules: [{
             type: 'Declaration', name: 'values', value: {
               type: 'List', sep: ',', value: [
-                [{ type: 'Any', src: 'U+0-7F' }, { type: 'Dimension', src: '1' }],
-                { type: 'Any', src: 'U+A5' }
+                [{ type: 'Any', value: 'U+0-7F', raw: 'U+0-7F' }, { type: 'Dimension', raw: '1' }],
+                { type: 'Any', value: 'U+A5', raw: 'U+A5' }
               ]
             }
           }]
@@ -1049,7 +1036,7 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('accepts every authored unicode-range spelling as one token', () => {
     for (const token of ['U+26', 'U+0-7F', 'U+0025-00FF', 'U+4??', 'U+??????', 'u+0-7f']) {
       expect(parse(`@font-face { unicode-range: ${token}; }`), token).toMatchObject({
-        rules: [{ rules: [{ type: 'Declaration', value: { type: 'Any', src: token } }] }]
+        rules: [{ rules: [{ type: 'Declaration', value: { type: 'Any', value: token, raw: token } }] }]
       });
     }
   });

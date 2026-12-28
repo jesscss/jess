@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { makeDimension, makeKeyword, makeList, sniffLiteral } from '@jesscss/core';
+import { dimension, list, sniffLiteral } from '@jesscss/core';
 import { invokeLessPluginFunction, loadLessPlugin } from '../src/plugin-runtime.js';
 
 /*
@@ -51,6 +51,7 @@ functions.addMultiple({
   },
   'first-map-value': map => map.ruleset.rules[0].value,
   'map-in-list': map => new tree.Value([new tree.Dimension(1), map]),
+  'nested-list': () => new tree.Value([[new tree.Dimension(1, 'px'), 2], 'a']),
   'raw': () => new tree.Anonymous('a: b'),
   'unquoted': () => new tree.Quoted('', 'url(x.svg)')
 });
@@ -91,8 +92,8 @@ describe('plugin runtime call boundary', () => {
 
   describe('each call has its own context', () => {
     it('reads the variables of its own call site', async () => {
-      expect((await call('read-x', [], facts(makeDimension(1)))).value).toEqual(makeDimension(1));
-      expect((await call('read-x', [], facts(makeDimension(2)))).value).toEqual(makeDimension(2));
+      expect((await call('read-x', [], facts(dimension(1)))).value).toEqual(dimension(1));
+      expect((await call('read-x', [], facts(dimension(2)))).value).toEqual(dimension(2));
     });
 
     it('does not carry an !important mark into the next call', async () => {
@@ -113,11 +114,11 @@ describe('plugin runtime call boundary', () => {
 
     it('keeps calls that overlap apart', async () => {
       const [one, two] = await Promise.all([
-        call('read-x-later', [], facts(makeDimension(1))),
-        call('read-x-later', [], facts(makeDimension(2)))
+        call('read-x-later', [], facts(dimension(1))),
+        call('read-x-later', [], facts(dimension(2)))
       ]);
-      expect(one.value).toEqual(makeDimension(1));
-      expect(two.value).toEqual(makeDimension(2));
+      expect(one.value).toEqual(dimension(1));
+      expect(two.value).toEqual(dimension(2));
     });
   });
 
@@ -132,8 +133,12 @@ describe('plugin runtime call boundary', () => {
       expect(value).toMatchObject({ type: 'Color', rgb: [255, 255, 255] });
     });
 
-    it('reads a map inside a list as no value', async () => {
-      expect((await call('map-in-list', [map])).value).toEqual(makeList([makeDimension(1), makeKeyword('')], ','));
+    it('refuses a map inside a list, which is no value', async () => {
+      await expect(call('map-in-list', [map])).rejects.toMatchObject({ name: 'LessPluginResultError', message: 'a detached ruleset' });
+    });
+
+    it('returns a list built from tree nodes, arrays and plain script values', async () => {
+      expect((await call('nested-list')).value).toEqual(list([list([dimension(1, 'px'), dimension(2)]), sniffLiteral('a')], ','));
     });
 
     it('keeps a raw Anonymous result as raw text', async () => {

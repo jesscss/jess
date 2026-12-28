@@ -42,7 +42,7 @@ describe('CSS custom properties', () => {
   for (const [label, source, expected, important = false] of ACCEPTED) {
     it(`accepts ${label}`, () => {
       expect(parse(source)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', src: expected }, important }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name: '--x', value: { type: 'Any', value: expected, raw: expected }, important }] }]
       });
     });
   }
@@ -50,7 +50,7 @@ describe('CSS custom properties', () => {
   for (const name of NAMES) {
     it(`accepts the custom-property name \`${name}\``, () => {
       expect(parse(`a { ${name}: red; }`)).toMatchObject({
-        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', src: 'red' } }] }]
+        rules: [{ type: 'Ruleset', rules: [{ type: 'Declaration', name, value: { type: 'Any', value: 'red', raw: 'red' } }] }]
       });
     });
   }
@@ -80,8 +80,8 @@ describe('CSS custom properties', () => {
     expect(performance.now() - start).toBeLessThan(500);
     expect(root).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--x', value: { type: 'Any', src: `a${run}b` } },
-        { type: 'Declaration', name: '--y', value: { type: 'Any', src: 'a' } }
+        { type: 'Declaration', name: '--x', value: { type: 'Any', value: `a${run}b`, raw: `a${run}b` } },
+        { type: 'Declaration', name: '--y', value: { type: 'Any', value: 'a', raw: 'a' } }
       ] }]
     });
   });
@@ -94,7 +94,7 @@ describe('CSS custom properties', () => {
   it('reads a `//` that opens a custom-property value as value text', () => {
     expect(parse('a { --x: //b; c: d; }')).toMatchObject({
       rules: [{ type: 'Ruleset', rules: [
-        { type: 'Declaration', name: '--x', value: { type: 'Any', src: '//b' } },
+        { type: 'Declaration', name: '--x', value: { type: 'Any', value: '//b', raw: '//b' } },
         { type: 'Declaration', name: 'c' }
       ] }]
     });

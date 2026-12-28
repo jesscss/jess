@@ -1,16 +1,17 @@
 import {
-  type JessError,
   type Plugin,
   type ScriptSandboxRoute,
   AbstractPlugin,
-  ERR,
   recordPluginModule
 } from '@jesscss/core';
+import { isThenable } from '@jesscss/awaitable-pipe';
+import { lessPluginRefusal } from '@jesscss/plugin-less-compat';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { HostFileManagers, isHostQuestion, type HostAnswer, type HostQuestion } from './host-file-managers.js';
 import { trustedFnsRealPath } from './trust.js';
 import {
   encodeEngineValue,
@@ -30,7 +31,7 @@ import {
 /** The script runtime (`plugin-runtime.ts`), loaded only inside the compile engine. */
 type InProcessRuntime = {
   loadModule(modulePath: string): Promise<Array<{ name: string; kind: 'function' | 'value'; value?: unknown }>>;
-  invokeExport(modulePath: string, exportName: string, args: readonly unknown[]): Promise<unknown>;
+  invokeExport(modulePath: string, exportName: string, args: readonly unknown[]): unknown;
   loadLessPlugin(modulePath: string, options: string | null): Promise<string[]>;
   invokeLessPluginFunction(
     modulePath: string,
@@ -42,7 +43,7 @@ type InProcessRuntime = {
       call(name: string, args: unknown[]): unknown;
       fileInfo: { filename: string; entryPath: string } | null;
     }
-  ): Promise<{ value?: unknown; logs: PluginLogRecord[]; important?: boolean }>;
+  ): Promise<{ value?: unknown; logs: readonly PluginLogRecord[]; important?: boolean }>;
 };
 
 const loadInProcessRuntime = async (): Promise<InProcessRuntime> => {
@@ -76,21 +77,6 @@ export class PluginFunctionError extends Error {
     this.originalName = originalName;
   }
 }
-
-/**
- * The sandbox refused a Less 4 plugin-manager API or tree node
- * (`UnsupportedLessPluginApiError` in `runtime-worker.ts`, whose message is the
- * member refused). It is reported
- * as the `plugin/unsupported-feature` diagnostic the in-process bridge of
- * `@jesscss/plugin-less-compat` raises, not as a script that threw.
- */
-const lessPluginApiRefusal = (
-  plugin: string,
-  result: { error?: string; errorName?: string }
-): JessError | undefined =>
-  result.errorName === 'UnsupportedLessPluginApiError' && result.error !== undefined
-    ? ERR.pluginUnsupported({ meta: { plugin, feature: result.error } })
-    : undefined;
 
 /**
  * Child-process stdio streams are typed as bare `Writable`/`Readable`, which do
@@ -300,6 +286,15 @@ type EngineWireRequest =
 
 type RpcRequest = { id: number } & EngineWireRequest;
 
+/** Says on each import the sandbox did not find where it can read: a file outside those folders looks missing there. */
+const noteReadFolders = (errors: unknown, roots: readonly string[]): void => {
+  for (const error of Array.isArray(errors) ? errors : []) {
+    if (error?.code === 'import/not-found') {
+      error.note ??= `A stylesheet with \`@plugin\` compiles in a sandbox that can read only ${roots.join(', ')}; \`jsReadRoot\` names another folder.`;
+    }
+  }
+};
+
 type RpcResult =
   | {
     id: number;
@@ -363,6 +358,9 @@ export class JsPlugin extends AbstractPlugin {
     resolve: (value: RpcResult) => void;
     reject: (error: Error) => void;
     timeout: NodeJS.Timeout;
+
+    /** Answers what the sandbox asks while this render runs. */
+    answer?: (question: HostQuestion) => Promise<HostAnswer>;
   }>();
 
   private idleTimer: NodeJS.Timeout | undefined;
@@ -533,13 +531,17 @@ export class JsPlugin extends AbstractPlugin {
     );
     this.worker = child;
     child.unref();
-    unrefStream(child.stdin);
-    unrefStream(child.stdout);
-    unrefStream(child.stderr);
+    [child.stdin, child.stdout, child.stderr].forEach(unrefStream);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', chunk => this.onWorkerStdout(chunk));
     child.on('exit', () => this.onWorkerExit(child));
+
+    /*
+     * A process that died is written to until Node reports its exit, and the
+     * pipe's `error` event (EPIPE) would end the host if nothing listened.
+     */
+    child.stdin.on('error', () => this.onWorkerExit(child));
     return new Promise<void>((resolve, reject) => {
       let stderrText = '';
       const timer = setTimeout(() => {
@@ -606,6 +608,10 @@ export class JsPlugin extends AbstractPlugin {
     if (child !== this.worker) {
       return;
     }
+
+    /* One that only cannot be written to is still running: end it, and drop what it still says. */
+    child.stdout.destroy();
+    child.kill('SIGKILL');
     this.worker = undefined;
     const err = new Error('Deno worker exited unexpectedly.');
     this.rejectAllPending(err);
@@ -658,10 +664,10 @@ export class JsPlugin extends AbstractPlugin {
       if (!line) {
         continue;
       }
-      let parsed: RpcResult | undefined;
+      let parsed: RpcResult | HostQuestion | undefined;
       try {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- JSON.parse returns any; validated by field checks below
-        parsed = JSON.parse(line) as RpcResult;
+        parsed = JSON.parse(line) as RpcResult | HostQuestion;
       } catch {
         continue;
       }
@@ -670,6 +676,18 @@ export class JsPlugin extends AbstractPlugin {
       }
       const pending = this.pending.get(parsed.id);
       if (!pending) {
+        continue;
+      }
+      if ('ask' in parsed) {
+        const worker = this.worker;
+        if (pending.answer !== undefined && isHostQuestion(parsed)) {
+          const { ask } = parsed;
+          void pending.answer(parsed).then((reply) => {
+            if (worker?.stdin.writable) {
+              worker.stdin.write(`${JSON.stringify({ answer: ask, ...reply })}\n`);
+            }
+          });
+        }
         continue;
       }
       this.pending.delete(parsed.id);
@@ -692,7 +710,7 @@ export class JsPlugin extends AbstractPlugin {
     this.pending.clear();
   }
 
-  private async callWorker(request: EngineWireRequest): Promise<RpcResult> {
+  private async callWorker(request: EngineWireRequest, answer?: (question: HostQuestion) => Promise<HostAnswer>): Promise<RpcResult> {
     await this.ensureRuntime();
     this.clearIdleTimer();
     if (!this.worker?.stdin.writable) {
@@ -718,7 +736,7 @@ export class JsPlugin extends AbstractPlugin {
          */
         this.abortRuntime(new Error('Deno worker killed after a request timed out.'));
       }, this.opts.requestTimeoutMs ?? RENDER_TIMEOUT_MS);
-      this.pending.set(id, { resolve, reject, timeout });
+      this.pending.set(id, { resolve, reject, timeout, answer });
       this.worker!.stdin.write(`${JSON.stringify(payload)}\n`);
     });
   }
@@ -865,17 +883,21 @@ export class JsPlugin extends AbstractPlugin {
   private async importInProcess(modulePath: string): Promise<Record<string, unknown>> {
     const runtime = await this.runtime();
     const moduleObject: Record<string, unknown> = {};
-    for (const item of await runtime.loadModule(modulePath)) {
-      moduleObject[item.name] = item.kind === 'function'
-        ? async (...args: unknown[]) => {
-          try {
-            return await runtime.invokeExport(modulePath, item.name, args);
-          } catch (err) {
-            const fields = thrownFields(err);
-            throw lessPluginApiRefusal(path.basename(modulePath), fields) ?? new Error(fields.error);
-          }
+    for (const { name, kind, value } of await runtime.loadModule(modulePath)) {
+      const failed = (err: unknown): never => {
+        throw lessPluginRefusal(path.basename(modulePath), err, name) ?? new Error(thrownFields(err).error);
+      };
+      const call = (...args: unknown[]): unknown => {
+        try {
+          const result = runtime.invokeExport(modulePath, name, args);
+          return isThenable(result) ? result.catch(failed) : result;
+        } catch (err) {
+          return failed(err);
         }
-        : item.value;
+      };
+
+      /* A page imports the file the compile loaded, and calls it as the compile does. */
+      moduleObject[name] = kind === 'function' ? Object.assign(call, { origin: { module: modulePath, name, script: true } }) : value;
     }
     return moduleObject;
   }
@@ -890,7 +912,7 @@ export class JsPlugin extends AbstractPlugin {
       names = await runtime.loadLessPlugin(modulePath, options);
     } catch (err) {
       const fields = thrownFields(err);
-      throw lessPluginApiRefusal(path.basename(modulePath), fields)
+      throw lessPluginRefusal(path.basename(modulePath), err)
         ?? new PluginFunctionError(path.basename(modulePath), fields.error, fields.stack);
     }
     const functions: Record<string, ContextualPluginFunction> = {};
@@ -911,7 +933,7 @@ export class JsPlugin extends AbstractPlugin {
           );
         } catch (err) {
           const fields = thrownFields(err);
-          throw lessPluginApiRefusal(path.basename(modulePath), fields)
+          throw lessPluginRefusal(path.basename(modulePath), err, functionName)
             ?? new PluginFunctionError(functionName, fields.error, fields.stack, fields.errorName);
         }
         for (const record of outcome.logs) {
@@ -940,28 +962,32 @@ export class JsPlugin extends AbstractPlugin {
    */
   async renderInEngine(request: EngineRenderRequest): Promise<unknown> {
     this.engineUsed = true;
-    const { code, release } = await this.useReadSet(request);
+    const { code, readSet, release } = await this.useReadSet(request);
+    const hosted = new HostFileManagers();
     let result: RpcResult;
     try {
       const configs = request.configs && { ...request.configs, above: this.configsAboveReadRoots(request) };
       result = await this.callWorker({
         type: 'render',
         compiler: request.compiler,
-        compilerOptions: encodeEngineValue(request.compilerOptions, 'options'),
+        compilerOptions: encodeEngineValue(request.compilerOptions, 'options', hosted),
         method: request.method,
-        args: encodeEngineValue(request.args, 'render arguments'),
+        args: encodeEngineValue(request.args, 'render arguments', hosted),
         host: hostFacts(code),
-        configs: encodeHostConfigs(configs)
-      });
+        configs: encodeHostConfigs(configs, hosted)
+      }, question => hosted.answer(question, readSet, readRootsOf(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot)));
     } finally {
       release();
     }
     if (result.stderr) {
       process.stderr.write(result.stderr);
     }
+    const roots = readRootsOf(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot);
     if (!result.ok) {
+      noteReadFolders([result.jessError], roots);
       throw engineFailure(result);
     }
+    noteReadFolders(Object(result.value).errors, roots);
     return result.value;
   }
 
@@ -1002,7 +1028,7 @@ export class JsPlugin extends AbstractPlugin {
    * started for another render's read set. While a render waits, no new render
    * joins the running set, so neither set starves.
    */
-  private async useReadSet(request: EngineRequestBase, signal?: AbortSignal): Promise<{ code: string[]; release: () => void }> {
+  private async useReadSet(request: EngineRequestBase, signal?: AbortSignal): Promise<{ code: string[]; readSet: readonly string[]; release: () => void }> {
     const code = await engineCode(request.compiler.module, import.meta.url, signal);
     const readSet = readSetFor(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot, code);
     const key = readSet.join('\u0000');
@@ -1030,6 +1056,7 @@ export class JsPlugin extends AbstractPlugin {
     let released = false;
     return {
       code,
+      readSet,
       release: () => {
         if (released) {
           return;
@@ -1089,7 +1116,7 @@ export class JsPlugin extends AbstractPlugin {
         await this.callWorker({
           type: 'warm',
           compiler: request.compiler,
-          compilerOptions: encodeEngineValue(request.compilerOptions, 'options'),
+          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostFileManagers()),
           extension: request.extension,
           host: hostFacts(code)
         });

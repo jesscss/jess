@@ -22,13 +22,6 @@ export interface DefaultCompilerStack {
   dispose(): void;
 }
 
-/** The `AbstractPlugin` path handling a deferred dialect plugin keeps until it loads. */
-class DefaultPathPlugin extends AbstractPlugin {
-  name = 'default-paths';
-}
-
-const defaultPaths = new DefaultPathPlugin();
-
 /**
  * A dialect plugin whose package, and the grammar it loads, is imported only
  * when Context first parses a document of its dialect (`loadParser`), so a
@@ -44,7 +37,7 @@ const defaultPaths = new DefaultPathPlugin();
  * methods bound to the real plugin, for the rest of the compile that loaded
  * it; the stack hands later compiles the real plugin itself (`plugin`).
  */
-class DeferredDialectPlugin implements PluginInterface {
+class DeferredDialectPlugin extends AbstractPlugin {
   plugin: PluginInterface | undefined;
   #loading: Promise<void> | undefined;
   readonly canImportModule?: (absoluteFilePath: string) => boolean;
@@ -57,6 +50,7 @@ class DeferredDialectPlugin implements PluginInterface {
     private readonly create: () => Promise<PluginInterface>,
     private readonly provided?: ProvidedModules
   ) {
+    super();
     if (provided) {
       this.canImportModule = absoluteFilePath => provided.owns(absoluteFilePath);
       this.import = absoluteFilePath => provided.import(absoluteFilePath);
@@ -78,18 +72,10 @@ class DeferredDialectPlugin implements PluginInterface {
     throw new Error(`The ${this.name} plugin parses only after Context awaits its loadParser()`);
   }
 
-  resolve(paths: string | string[], currentDir: string, searchPaths: string[]): string[] {
+  override resolve(paths: string | string[], currentDir: string, searchPaths: string[]): string[] {
     const provided = this.provided;
     const candidates = typeof paths === 'string' ? [paths] : paths;
-    return defaultPaths.resolve(provided ? candidates.map(candidate => provided.resolve(candidate) ?? candidate) : candidates, currentDir, searchPaths);
-  }
-
-  locate(candidates: string[], currentDir: string): string | null {
-    return defaultPaths.locate(candidates, currentDir);
-  }
-
-  getSource(absoluteFilePath: string): Promise<string> {
-    return defaultPaths.getSource(absoluteFilePath);
+    return super.resolve(provided ? candidates.map(candidate => provided.resolve(candidate) ?? candidate) : candidates, currentDir, searchPaths);
   }
 }
 

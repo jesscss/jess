@@ -99,7 +99,7 @@ which will output
 }
 ```
 
-A detached ruleset call unlocks (returns) all its mixins into caller the same way as mixin calls do. However, it does **not** return variables.
+A detached ruleset call unlocks (returns) all its mixins into caller the same way as mixin calls do, unless [`allowLeakyScope`](../usage/less-options.md#leaky-scope) is off. However, it does **not** return variables.
 
 Returned mixin:
 ````less

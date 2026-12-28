@@ -105,9 +105,8 @@ export type Node =
  * Membership in this AST set neutralizes every non-shared collision; the shared
  * strings are neutralized by the lane invariant (a value-domain `Value` never enters the
  * AST-build lane; never form a `Node | Value` union). The cheap structural
- * disambiguator, if ever needed, is the verbatim-field split: an AST literal names
- * it `src`, a `Value` names it `bytes` — so `'bytes' in v` uniquely identifies a
- * value object and `'src' in v` an AST literal.
+ * disambiguator, if ever needed, is the `VALUE_NODE` mark, which only a
+ * value object has (`node-ctors.js`).
  */
 export const AST_NODE_TYPES: ReadonlySet<string> = new Set<NodeType>([
   'Stylesheet', 'Ruleset', 'Declaration', 'Comment', 'SelectorList',

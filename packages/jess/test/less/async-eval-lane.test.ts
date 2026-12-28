@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { Compiler } from '../../src/index.js';
 import lessPlugin from '@jesscss/plugin-less';
 import { lessCompatPlugin } from '@jesscss/plugin-less-compat';
-import { defineFunction, makeAny, makeDimension, makeKeyword } from '@jesscss/core';
+import { defineFunction, any, dimension, keyword } from '@jesscss/core';
 
 /** Resolves after a real tick, so the value genuinely arrives as a promise. */
 const slowKeyword = defineFunction('aslow', {
@@ -19,7 +19,7 @@ const slowKeyword = defineFunction('aslow', {
   params: [],
   body: async () => {
     await new Promise(resolve => setTimeout(resolve, 5));
-    return makeKeyword('zed');
+    return keyword('zed');
   }
 });
 
@@ -29,7 +29,7 @@ const slowWidth = defineFunction('awidth', {
   body: async () => {
     // Deliberately SLOWER than `aslow`, so completion order inverts source order.
     await new Promise(resolve => setTimeout(resolve, 25));
-    return makeDimension(576, 'px');
+    return dimension(576, 'px');
   }
 });
 
@@ -38,7 +38,7 @@ const slowOne = defineFunction('slowone', {
   params: [],
   body: async () => {
     await new Promise(resolve => setTimeout(resolve, 5));
-    return makeDimension(1, '');
+    return dimension(1, '');
   }
 });
 
@@ -152,7 +152,7 @@ describe('awaitable values in at-rule preludes', () => {
       params: [],
       body: async () => {
         await new Promise(resolve => setTimeout(resolve, 5));
-        return makeAny('');
+        return any('');
       }
     });
     for (const collapseNesting of [true, false]) {

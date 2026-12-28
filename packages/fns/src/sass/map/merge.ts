@@ -6,7 +6,7 @@
  * @example
  * map.merge((a: 1), (b: 2)) // (a: 1, b: 2)
  */
-import { CollectionOverlay, makeCollection, define, checkCollection } from '@jesscss/core/value';
+import { CollectionOverlay, collection, define, checkCollection } from '@jesscss/core/value';
 
 const merge = define(
   'merge',
@@ -23,7 +23,7 @@ const merge = define(
       for (const entry of map2.entries) {
         entries.set(entry.key, entry);
       }
-      return makeCollection(entries.items);
+      return collection(entries.items);
     }
   }
 );

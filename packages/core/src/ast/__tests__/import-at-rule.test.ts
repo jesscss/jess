@@ -701,6 +701,7 @@ describe('StyleImport', () => {
     const imported = stylesheet([]);
     const context = new Context({}, [{
       name: 'drive',
+      supportedExtensions: ['.less'],
       canResolveImport: () => false,
       locate: paths => paths.includes(drivePath) ? drivePath : null
     }]);

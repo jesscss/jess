@@ -5,14 +5,14 @@ import {
   alpha
 } from '../less/index.js';
 
-import { makeColorRgb, makeDimension, makeKeyword, RGB, type Color } from '@jesscss/core';
+import { color, dimension, keyword, RGB, type Color } from '@jesscss/core';
 import { describe, it, expect } from 'vitest';
 import { invoke, call, named } from './harness.js';
 
 let testColor: Color;
 
 describe('color components', () => {
-  testColor = makeColorRgb([255, 0, 0], 1, RGB);
+  testColor = color([255, 0, 0], 1, RGB);
 
   describe('red', () => {
     it('extracts red component from color', () => {
@@ -26,7 +26,7 @@ describe('color components', () => {
     });
 
     it('rejects wrong argument type', () => {
-      expect(() => invoke(red, makeDimension(100, 'px'))).toThrow('red: arg 0 expected Color, got Dimension');
+      expect(() => invoke(red, dimension(100, 'px'))).toThrow('red: arg 0 expected Color, got Dimension');
     });
 
     it('rejects missing argument', () => {
@@ -46,7 +46,7 @@ describe('color components', () => {
     });
 
     it('rejects wrong argument type', () => {
-      expect(() => invoke(blue, makeDimension(100))).toThrow('blue: arg 0 expected Color, got Dimension');
+      expect(() => invoke(blue, dimension(100))).toThrow('blue: arg 0 expected Color, got Dimension');
     });
 
     it('rejects missing argument', () => {
@@ -66,7 +66,7 @@ describe('color components', () => {
     });
 
     it('rejects wrong argument type', () => {
-      expect(() => invoke(green, makeKeyword('not a color'))).toThrow('green: arg 0 expected Color, got Keyword');
+      expect(() => invoke(green, keyword('not a color'))).toThrow('green: arg 0 expected Color, got Keyword');
     });
 
     it('rejects missing argument', () => {
@@ -86,7 +86,7 @@ describe('color components', () => {
     });
 
     it('rejects wrong argument type', () => {
-      expect(() => invoke(alpha, makeDimension(100, '%'))).toThrow('alpha: arg 0 expected Color, got Dimension');
+      expect(() => invoke(alpha, dimension(100, '%'))).toThrow('alpha: arg 0 expected Color, got Dimension');
     });
 
     it('rejects missing argument', () => {

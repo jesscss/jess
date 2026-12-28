@@ -1,3 +1,4 @@
+import { relative } from 'node:path';
 import {
   GenMapping,
   maybeAddMapping,
@@ -6,6 +7,7 @@ import {
   type EncodedSourceMap
 } from '@jridgewell/gen-mapping';
 import { lineColAt } from '../error/code-frame.js';
+import { EXTERNAL_IMPORT_SPECIFIER } from '../import-options.js';
 import { sourceStartOf, NO_SPAN } from './provenance.js';
 import type { Position } from './serialize.js';
 
@@ -27,8 +29,8 @@ import type { Position } from './serialize.js';
  * Granularity: one mapping at the start of each emitted node (selector header,
  * declaration, computed value, at-rule, statement), and one per line of an
  * `(inline)` import. A composed selector header maps whole to its owning rule;
- * Less 4.x maps each part to the rule that wrote it. `sources` are normalized as Less
- * `normalizeFilename` does (basepath strip, then rootpath prefix);
+ * Less 4.x maps each part to the rule that wrote it. `sources` are paths from the
+ * basepath folder, after the rootpath prefix;
  * `outputSourceFiles` embeds the content of each source a mapping names. Text a
  * host injected ahead of or after the entry file (`DocumentContextOptions.file`
  * `sourceOffset` / `sourceEnd`) has no authored position: it is left unmapped
@@ -38,10 +40,10 @@ export interface AstSourceMapOptions {
   /** Recorded as the map's `file` (the generated output filename). */
   outputFilename?: string;
 
-  /** Prepended to every `source` after basepath removal (Less `sourceMapRootpath`). */
+  /** Prepended to every `source`, which is a path from `sourceMapBasepath` (Less `sourceMapRootpath`). */
   sourceMapRootpath?: string;
 
-  /** Stripped from the front of every source path (Less `sourceMapBasepath`). */
+  /** The folder every `source` is a path from; a relative one is read from the working directory (Less `sourceMapBasepath`). */
   sourceMapBasepath?: string;
 
   /** Embed each source file's content in `sourcesContent` (Less `outputSourceFiles`). */
@@ -74,26 +76,22 @@ function lineColFromIndex(lineStarts: number[], offset: number): { line: number;
   return { line: low + 1, column: offset - lineStarts[low]! };
 }
 
-/**
- * Less `removeBasepath`: strip a `/`-separated `basepath` prefix and the one
- * separator after it. Less applies it to every `source` and to the
- * `sourceMappingURL` annotation (`source-map-builder.js`).
- *
- * ponytail: plain string prefix, exactly Less's `path.indexOf(basepath) === 0`,
- * so basepath `/a/sub` also strips `/a/subx/m.css.map` to `x/m.css.map`. Check
- * for a `/` boundary after the prefix if that ever bites.
- */
-export function removeSourceMapBasepath(path: string, basepath: string | undefined): string {
-  if (basepath === undefined || basepath === '' || path.indexOf(basepath) !== 0) {
-    return path;
-  }
-  const rest = path.substring(basepath.length);
-  return rest.charAt(0) === '/' || rest.charAt(0) === '\\' ? rest.substring(1) : rest;
+/** Strip the `/`-separated folder `basepath` and its separator from the front of a `sourceMappingURL`. */
+export function removeSourceMapBasepath(url: string, basepath: string | undefined): string {
+  const folder = basepath?.replace(/\/$/, '');
+  return folder !== undefined && basepath !== '' && url.startsWith(folder) && /[\\/]/.test(url.charAt(folder.length))
+    ? url.substring(folder.length + 1)
+    : url;
 }
 
-/** Less `normalizeFilename`: basepath removal, then rootpath prefix (already `/`-terminated). */
-function normalizeFilename(filename: string, rootpath: string, basepath: string | undefined): string {
-  return rootpath + removeSourceMapBasepath(filename.replace(/\\/g, '/'), basepath);
+/**
+ * A file's entry in `sources`: its path from the basepath folder (with `../` for
+ * a file outside it), after the rootpath prefix (already `/`-terminated). A URL,
+ * and the bare name given to text that has no file, are no paths and stay whole.
+ */
+function sourceName(filename: string, rootpath: string, basepath: string | undefined): string {
+  const isPath = /[\\/]/.test(filename) && !EXTERNAL_IMPORT_SPECIFIER.test(filename);
+  return rootpath + (basepath && isPath ? relative(basepath, filename) : filename).replace(/\\/g, '/');
 }
 
 /**
@@ -114,7 +112,7 @@ export function buildAstSourceMap(
   }
   const basepath = options.sourceMapBasepath?.replace(/\\/g, '/');
   const map = new GenMapping({ file: options.outputFilename });
-  const contentAdded = new Set<string>();
+  const names = new Map<string, string>();
 
   for (const position of positions) {
     /*
@@ -146,15 +144,18 @@ export function buildAstSourceMap(
 
     /* Counted in the file as authored: `lineColAt` skips the injected text. */
     const original = lineColAt(sourceText, sourceOffset, file);
-    const source = normalizeFilename(filename, rootpath, basepath);
+    const known = names.get(filename);
+    const source = known ?? sourceName(filename, rootpath, basepath);
     maybeAddMapping(map, {
       generated: { line: generated.line, column: generated.column },
       original: { line: original.line, column: original.column - 1 },
       source
     });
-    if (options.outputSourceFiles === true && !contentAdded.has(source)) {
-      contentAdded.add(source);
-      setSourceContent(map, source, sourceText.slice(injected, authoredEnd));
+    if (known === undefined) {
+      names.set(filename, source);
+      if (options.outputSourceFiles === true) {
+        setSourceContent(map, source, sourceText.slice(injected, authoredEnd));
+      }
     }
   }
 

@@ -16,8 +16,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { call as evaluate, node } from '../../__tests__/harness.js';
-import { makeColorRgb, makeDimension, RGB } from '@jesscss/core';
-import type { Color, Dimension, Fn, Keyword, ValueGroup } from '@jesscss/core';
+import { color, dimension, keyword, RGB } from '@jesscss/core';
+import type { Color, Dimension, Fn, ValueGroup } from '@jesscss/core';
 import { fade as fadeFn } from '../fade.js';
 import { fadein as fadeinFn } from '../fadein.js';
 import { fadeout as fadeoutFn } from '../fadeout.js';
@@ -26,9 +26,9 @@ import { fadeIn as sassFadeIn } from '../../sass/color/fade-in.js';
 
 const call = (fn: Fn, ...args: ValueGroup[]): Color => node(evaluate(fn, ...args), 'Color');
 
-const red = (alpha: number): Color => makeColorRgb([255, 0, 0], alpha, RGB);
-const pct = (n: number): Dimension => makeDimension(n, '%');
-const num = (n: number): Dimension => makeDimension(n, '');
+const red = (alpha: number): Color => color([255, 0, 0], alpha, RGB);
+const pct = (n: number): Dimension => dimension(n, '%');
+const num = (n: number): Dimension => dimension(n, '');
 
 describe('alpha arithmetic is exact in base 10', () => {
   it('three chained fadeouts of 33.333333333333% land on the exact decimal 1e-14', () => {
@@ -47,7 +47,7 @@ describe('alpha arithmetic is exact in base 10', () => {
       c = call(fadeinFn, c, pct(10));
     }
     expect(c.alpha).toBe(0.3);
-    expect(c.bytes).toBe('rgba(255, 0, 0, 0.3)');
+    expect(c.raw).toBe('rgba(255, 0, 0, 0.3)');
   });
 
   it('fadeout by 0.1% seven times leaves exactly 0.993', () => {
@@ -95,7 +95,7 @@ describe('alpha arithmetic is exact in base 10', () => {
 
   it('the `relative` method multiplies exactly', () => {
     // fadeout(alpha .5, 50% relative) = .5 - (.5 * .5) = 0.25 exactly.
-    const relative: Keyword = { type: 'Keyword', text: 'relative', bytes: 'relative' };
+    const relative = keyword('relative');
     const out = call(fadeoutFn, red(0.5), pct(50), relative);
     expect(out.alpha).toBe(0.25);
   });

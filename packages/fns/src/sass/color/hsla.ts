@@ -1,6 +1,6 @@
 import type { Fn } from '@jesscss/core/value';
 import { define, checkAny, optional } from '@jesscss/core/value';
-import { makeHsl } from './kernels.js';
+import { hslFrom } from './kernels.js';
 
 /** Sass `hsla()` — the same construction kernel as `hsl()` under its own dispatch name. */
 export const hsla: Fn = define('hsla', {
@@ -11,7 +11,7 @@ export const hsla: Fn = define('hsla', {
     /* @__PURE__ */ optional({ name: 'alpha', type: 'any', check: checkAny })
   ],
   variadic: true,
-  body: (args, ctx) => makeHsl(args, ctx.modern === true)
+  body: (args, ctx) => hslFrom(args, ctx.modern === true)
 });
 
 export default hsla;

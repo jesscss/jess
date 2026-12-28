@@ -11,7 +11,7 @@
  * `str-length("😊")` with `1` and `str-index("😊abc","abc")` with `2`.
  */
 import type { Keyword, Quoted } from '@jesscss/core/value';
-import { makeKeyword, makeQuoted, NULL } from '@jesscss/core/value';
+import { keyword, quoted, NULL } from '@jesscss/core/value';
 
 /** The two value-domain shapes a Sass string arrives as. */
 export type SassString = Quoted | Keyword;
@@ -28,8 +28,7 @@ export const STRING_KINDS = ['Quoted', 'Keyword'] as const;
 export { NULL };
 
 /** A Sass string's characters, with its quoting flag discarded. */
-export const stringText = (value: SassString): string =>
-  value.type === 'Quoted' ? value.value : value.text;
+export const stringText = (value: SassString): string => value.value;
 
 /**
  * dart-sass's quote-character choice when it has to ADD quotes: `"` unless the
@@ -39,16 +38,16 @@ export const stringText = (value: SassString): string =>
  */
 export function addQuotes(text: string): Quoted {
   if (!text.includes('"')) {
-    return makeQuoted(text, '"', false);
+    return quoted(text);
   }
   return text.includes('\'')
-    ? makeQuoted(text.split('"').join('\\"'), '"', false)
-    : makeQuoted(text, '\'', false);
+    ? quoted(text.split('"').join('\\"'))
+    : quoted(text, '\'');
 }
 
 /** Rebuild a derived string with the SOURCE string's quoting (dart-sass rule). */
 export const reString = (source: SassString, text: string): SassString =>
-  source.type === 'Quoted' ? makeQuoted(text, source.quote, source.escaped) : makeKeyword(text);
+  source.type === 'Quoted' ? quoted(text, source.quote, source.escaped) : keyword(text);
 
 /** A string's code points — the unit every Sass string index counts in. */
 export const codePoints = (text: string): string[] => Array.from(text);

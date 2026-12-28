@@ -18,19 +18,19 @@ describe('SCSS AST-v2 separator and delimiter facts', () => {
     expect(ratio.value).toEqual({
       type: 'List',
       value: [
-        { type: 'Dimension', number: 1, unit: '', src: '1' },
-        { type: 'Dimension', number: 2, unit: '', src: '2' }
+        { type: 'Dimension', number: 1, unit: '', raw: '1' },
+        { type: 'Dimension', number: 2, unit: '', raw: '2' }
       ],
       sep: '/'
     });
 
     /* The slash groups only its direct neighbours (P33 as amended 2026-09-24). */
     expect(grid.value).toMatchObject([
-      { src: '1' },
-      { type: 'List', sep: '/', value: [{ src: '2' }, { src: '3' }] },
-      { src: '4' }
+      { raw: '1' },
+      { type: 'List', sep: '/', value: [{ raw: '2' }, { raw: '3' }] },
+      { raw: '4' }
     ]);
-    expect(JSON.stringify(ratio.value)).not.toContain('"src":"/"');
+    expect(JSON.stringify(ratio.value)).not.toContain('"raw":"/"');
   });
 
   it('retains Sass square bracketedness in the Block wrapper', () => {
@@ -50,8 +50,8 @@ describe('SCSS AST-v2 separator and delimiter facts', () => {
         type: 'List',
         sep: ',',
         value: [
-          { type: 'Dimension', number: 1, unit: '', src: '1' },
-          { type: 'Dimension', number: 2, unit: '', src: '2' }
+          { type: 'Dimension', number: 1, unit: '', raw: '1' },
+          { type: 'Dimension', number: 2, unit: '', raw: '2' }
         ]
       }
     });
@@ -88,8 +88,8 @@ describe('SCSS AST-v2 separator and delimiter facts', () => {
       delimiter: 'curly',
       escaped: true,
       value: [
-        { type: 'Dimension', number: 1, unit: '', src: '1' },
-        { type: 'Dimension', number: 2, unit: '', src: '2' }
+        { type: 'Dimension', number: 1, unit: '', raw: '1' },
+        { type: 'Dimension', number: 2, unit: '', raw: '2' }
       ]
     });
     expect(serialize(root)).toEqual({ css: '.card {\n  tracks: 1 2;\n}\n' });
@@ -108,9 +108,9 @@ describe('SCSS paren values', () => {
 
   /* Parens around a list are list syntax (J16, SCSS paren lists, owner 2026-10-22): the curly list `~( … )` builds. */
   it('builds the curly list around a comma list, a trailing-comma list and parens around a list', () => {
-    const commaList = { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'c' }, { type: 'Keyword', src: 'd' }] };
+    const commaList = { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'c', raw: 'c' }, { type: 'Keyword', value: 'd', raw: 'd' }] };
     expect(valueOf('a {b: (c, d)}')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: commaList });
-    expect(valueOf('a {b: (c,)}')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'List', sep: ',', value: [{ type: 'Keyword', src: 'c' }] } });
+    expect(valueOf('a {b: (c,)}')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: { type: 'List', sep: ',', value: [{ type: 'Keyword', value: 'c', raw: 'c' }] } });
     expect(valueOf('a {b: ((c, d))}')).toMatchObject({ type: 'Block', delimiter: 'curly', escaped: true, value: commaList });
   });
 

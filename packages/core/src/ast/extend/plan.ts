@@ -50,9 +50,14 @@ export interface PlanInstruction {
  * import placement, or a `@compose`d module. A module is ONE boundary per identity,
  * however many sheets compose it, so `parents` holds every boundary it was loaded
  * from (null for the root document's graph): the module graph is a DAG, not a tree.
+ * Each copy an `@import` placed is a boundary too, for the other sheets that load it
+ * to reach its rules. Its extends are those of the module or `(reference)` sheet it is
+ * folded into, its `importer` (null for the root document's graph; undefined for a
+ * boundary no `@import` placed).
  */
 export interface ExtendBoundary {
   readonly parents: Array<ExtendBoundary | null>;
+  readonly importer: ExtendBoundary | null | undefined;
 }
 
 /**
@@ -64,6 +69,9 @@ export interface ExtendBoundary {
  * stays inside it.
  */
 export function boundaryReaches(inst: ExtendBoundary | null, subject: ExtendBoundary | null): boolean {
+  if (inst !== null && inst.importer !== undefined) {
+    inst = inst.importer;
+  }
   if (inst === null || inst === subject) {
     return true;
   }
@@ -214,22 +222,6 @@ export interface PlanOverlay {
  */
 export type AtRuleScopes = Map<AtRuleBlock, number>;
 
-/**
- * `own` — the IR of `list` — without the branches whose interpolation the extend
- * pre-pass left unresolved (one that failed to resolve), or null when none is left. Their IR has no text (an
- * interpolated token is `''`), so an extender built from one wrote an empty branch
- * (`.z, {`) or lost a parent (`.z, .c {` for `.c` under one), dropping or widening
- * the target's rule (ledger O17). Read from the AST's own interpolation flag, since a
- * token that resolved to empty text is `''` too. `own` itself when nothing is left out.
- */
-function writableLevel(list: SelectorList, own: Level): Level | null {
-  if (!list.selectors.some(selectorBranchHasInterp)) {
-    return own;
-  }
-  const kept = own.filter((_, index) => !selectorBranchHasInterp(list.selectors[index]!));
-  return kept.length > 0 ? kept : null;
-}
-
 /** The scope of the statements inside `node`, entered from `scope`. */
 export function atRuleScope(scope: number[], node: AtRuleBlock, ids: AtRuleScopes): number[] {
   let id = ids.get(node);
@@ -273,15 +265,9 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
   let order = 0;
   const scopeIds = overlay?.atRuleScopes ?? new Map<AtRuleBlock, number>();
 
-  /*
-   * `ext` is `path` as an extender may be written from it ({@link writableLevel}): the
-   * same levels unless an ancestor holds an unresolved branch, and null when one holds
-   * nothing else, so no extend under it is written.
-   */
   const walk = (
     statements: Statement[],
     path: Level[],
-    ext: Level[] | null,
     scope: number[],
     parent: PlanSubject | null
   ): void => {
@@ -289,10 +275,17 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
       if (st.type === 'Ruleset') {
         /* An interpolated selector reads as the extend pre-pass resolved it (`resolved`), the parsed one untouched. */
         const selector = resolved?.get(st.selector) ?? st.selector;
+
+        /*
+         * One the pre-pass could not read (`.m(); .b-@{n} {}`, where `.m` gives `@n`) is the
+         * walk's to record, with every rule in it: its IR lacks that text, so an extend
+         * would write the rule without it.
+         */
+        if (selector.selectors.some(selectorBranchHasInterp)) {
+          continue;
+        }
         const own = selectorLevel(selector);
         const rulePath = [...path, own];
-        const ownExt = ext === null ? null : writableLevel(selector, own);
-        const ruleExt = ext === null || ownExt === null ? null : ext === path && ownExt === own ? rulePath : [...ext, ownExt];
         const subject: PlanSubject = {
           rule: st,
           path: rulePath,
@@ -315,12 +308,7 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
              * body-form `&:extend` (no subject) keeps the whole rule selector.
              */
             const subject = inst.subject && (resolved?.get(inst.subject) ?? inst.subject);
-            const extenderPath = subject
-              ? ext === null || subject.selectors.some(selectorBranchHasInterp) ? null : [...ext, selectorLevel(subject)]
-              : ruleExt;
-            if (extenderPath === null) {
-              continue;
-            }
+            const extenderPath = subject ? [...path, selectorLevel(subject)] : rulePath;
             const target = resolved?.get(inst.target) ?? inst.target;
 
             /* A target the pre-pass could not read is the walk's to record. */
@@ -341,21 +329,20 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
             }
           }
         }
-        walk(st.rules, rulePath, ruleExt, scope, subject);
+        walk(st.rules, rulePath, scope, subject);
       } else if (st.type === 'AtRuleBlock') {
         const inner = atRuleScope(scope, st, scopeIds);
         if (parent !== null) {
           bubbles.push({ atRule: st, subject: parent, scope: inner });
         }
-        walk(st.rules, path, ext, inner, parent);
+        walk(st.rules, path, inner, parent);
       }
 
       // MixinDefinition / MixinCall / declarations / at-rule statements: no extend surface.
     }
   };
 
-  const top: Level[] = [];
-  walk(root.rules, top, top, [], null);
+  walk(root.rules, [], [], null);
 
   if (overlay) {
     /*

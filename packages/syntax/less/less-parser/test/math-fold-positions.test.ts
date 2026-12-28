@@ -37,7 +37,7 @@ function folded(value: string, mathMode: MathMode = 'always'): Folded {
     if (node.type === 'List' && 'value' in node && Array.isArray(node.value)) {
       return `[${node.value.map(render).join(' / ')}]`;
     }
-    return 'src' in node ? String(node.src) : String(node.type);
+    return 'raw' in node ? String(node.raw) : String(node.type);
   };
   return { tree: render(declaration.value), spans };
 }

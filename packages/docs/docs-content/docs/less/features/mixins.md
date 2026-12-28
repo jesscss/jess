@@ -157,15 +157,7 @@ If a namespace has a guard, mixins defined by it are used only if the guard cond
 }
 ```
 
-The `default` function is assumed to have the same value for all nested namespaces and mixin. The following mixin is never evaluated; one of its guards is guaranteed to be false:
-
-```less
-#sp_1 when (default()) {
-  #sp_2 when (default()) {
-    .mixin() when not(default()) { /* */ }
-  }
-}
-```
+A namespace's guard cannot use `default()`, which chooses between mixins of one name. Write it on the mixin.
 
 ## The `!important` keyword
 

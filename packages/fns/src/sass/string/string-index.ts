@@ -1,4 +1,4 @@
-import { makeDimension, define, checkKinds } from '@jesscss/core/value';
+import { dimension, define, checkKinds } from '@jesscss/core/value';
 import { NULL, STRING_KINDS, codePoints, stringText, type SassString } from './util.js';
 
 /**
@@ -23,7 +23,7 @@ const stringIndex = define('index', {
   body: (string: SassString, substring: SassString) => {
     const text = stringText(string);
     const at = text.indexOf(stringText(substring));
-    return at === -1 ? NULL : makeDimension(codePoints(text.slice(0, at)).length + 1);
+    return at === -1 ? NULL : dimension(codePoints(text.slice(0, at)).length + 1);
   }
 });
 

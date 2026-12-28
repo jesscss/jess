@@ -25,7 +25,7 @@
  * holds with zero source-position tracking.
  */
 
-import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, IndexedLookupStepNode, InterpolationNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
+import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
 import { Combinator, renderCombinator } from './node.js';
 import type { GuardNode } from './guard.js'; // [guards]
 import type { ExposeSpelling } from '../error/diagnostics.js';
@@ -50,14 +50,22 @@ export { copyNode, withFields } from './value-factory.js';
  *
  * The literal `type` strings REUSE the value-domain names (`Keyword`/`Color`/
  * `Dimension`/`Quoted`); the collision with `Value` is neutralized by the lane
- * invariant (a value object never enters the AST-build lane) plus the `src` vs
- * `bytes` structural split (`node.ts` `AST_NODE_TYPES` doc).
+ * invariant (a value object never enters the AST-build lane). Both hold their text
+ * in `raw`; a value also has the `VALUE_NODE` mark (`node-ctors.js`).
  */
 
 /** An identifier / keyword leaf, e.g. `solid`, `auto`, `true`. */
 export interface Keyword {
   readonly type: 'Keyword';
-  readonly src: string;
+
+  /** The word. */
+  readonly value: string;
+
+  /** {@link value} as written, the field every literal has its text in. */
+  readonly raw: string;
+
+  /** The number text from JSON or a script spells (`"500"`): a name until something needs a number (owner 2026-12-25). No parsed word has one. */
+  readonly number?: number;
 }
 
 /**
@@ -73,19 +81,18 @@ export interface Keyword {
  * admits the literal mints this node, and core never asks which dialect it came
  * from.
  *
- * `src` rides so the verbatim-field split holds (`'src' in v` is an AST literal,
- * `'bytes' in v` a value) and the authored spelling survives a round trip.
+ * `raw` rides so the authored spelling survives a round trip.
  */
 export interface Null {
   readonly type: 'Null';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** A color literal leaf, e.g. `#fff`. Named colors are Keywords in every
  * dialect and materialize as colors only at a color-operation boundary. */
 export interface Color {
   readonly type: 'Color';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -105,7 +112,7 @@ export interface Color {
  */
 export interface Quoted {
   readonly type: 'Quoted';
-  readonly src: string;
+  readonly raw: string;
   readonly value: string;
   readonly quote: string;
   readonly escaped: boolean;
@@ -117,7 +124,12 @@ export interface Quoted {
  *  its `src` to a typed value, and only when forced (operated). */
 export interface Any extends SpanSlots {
   readonly type: 'Any';
-  readonly src: string;
+
+  /** The text. */
+  readonly value: string;
+
+  /** {@link value} as written, the field every literal has its text in. */
+  readonly raw: string;
 }
 
 /**
@@ -146,7 +158,7 @@ export interface SelectorCapture {
   readonly type: 'SelectorCapture';
   readonly branches: readonly string[];
   readonly components: readonly (readonly string[])[];
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** A numeric dimension leaf, e.g. `0px`, `10px`, `1.0px`, `50%`. Carries the
@@ -155,7 +167,7 @@ export interface Dimension {
   readonly type: 'Dimension';
   readonly number: number;
   readonly unit: string;
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -333,13 +345,14 @@ export interface FunctionCall extends SpanSlots, FunctionScopeSlot {
   readonly modern: boolean;
 }
 
-/** CSS color constructors whose authored call is inert until a value consumer demands it (ledger F5). */
+/** CSS color constructors whose call is written as a CSS function until a value consumer demands it (ledger F5). */
 const CSS_COLOR_CONSTRUCTORS = new Set(['rgb', 'rgba', 'hsl', 'hsla']);
 
 /**
  * Whether `node` is a CSS-shaped color constructor call (ledger F5): an
  * rgb-family name with three or more argument slots, which a value position
- * writes out as authored instead of dispatching.
+ * writes out as a CSS function, its arguments evaluated, instead of
+ * dispatching to the Less function of that name.
  *
  * Less overloads the rgb-family names: one- and two-slot calls are color/
  * alpha conveniences (`rgba(#fff)`, `rgba(#fff, .5)`), while malformed
@@ -362,7 +375,7 @@ export function isSrgbColorMix(node: FunctionCall): boolean {
 const isSlotList = (slot: ValueSlot): slot is readonly ValueSlot[] => Array.isArray(slot);
 
 const isKeywordNamed = (slot: ValueSlot, name: string): boolean =>
-  !isSlotList(slot) && slot.type === 'Keyword' && slot.src.toLowerCase() === name;
+  !isSlotList(slot) && slot.type === 'Keyword' && slot.raw.toLowerCase() === name;
 
 /**
  * The CSS colour functions, each of whose modern syntax ends in an optional
@@ -515,7 +528,7 @@ export interface Expression extends SpanSlots, AuthoredCallSlot {
 export interface Condition extends SpanSlots {
   readonly type: 'Condition';
   readonly guard: GuardNode;
-  readonly src: string;
+  readonly raw: string;
 }
 
 /** One ordered arm of a VALUE-position `$if` chain. A null guard is the final
@@ -699,6 +712,9 @@ export interface LookupStep {
 export interface ReferenceCall {
   readonly type: 'Call';
   readonly args: CallArg[];
+
+  /** A statement call's `!important`: `@theme.lift() !important;`. */
+  readonly important?: true;
 }
 
 /**
@@ -896,7 +912,7 @@ export interface PseudoSelector extends SpanSlots {
  */
 export interface AnPlusB {
   readonly type: 'AnPlusB';
-  readonly src: string;
+  readonly raw: string;
 }
 
 /**
@@ -1137,11 +1153,11 @@ export const selectorBranchComponents = (branch: SelectorBranch): string[] => {
 /** A non-selector pseudo argument's spelling: `An+B` unspaced, a `:lang()` list `, `-joined. */
 export const pseudoArgumentText = (arg: PseudoArgument): string => {
   if (arg.type !== 'List') {
-    return arg.src;
+    return arg.raw;
   }
   let text = '';
   for (const range of arg.value) {
-    const src = isLanguageRange(range) ? range.src : '';
+    const src = isLanguageRange(range) ? range.raw : '';
     text += text === '' ? src : `, ${src}`;
   }
   return text;
@@ -1607,13 +1623,10 @@ export interface StyleImport extends SpanSlots {
    * `AtRuleStatement` (tail in the prelude), not a `StyleImport`; valid CSS, so
    * this holds in every dialect including `.jess`. Only a COMPILE-TIME (resolved)
    * import becomes a `StyleImport`, and its resolved content cannot carry a
-   * verbatim tail: a media query is DESUGARED — as Less 4.x does — into a
-   * `@media <query>` `AtRuleBlock` wrapping this postlude-free `StyleImport` (less
-   * grammar `ImportStatement`), while a `supports(...)`/`layer` tail is deferred
-   * as non-trivial (owner-accepted 2026-09-02) and the author wraps it in an
-   * explicit `@media`/`@layer`/`@supports` block. The jess build-time
-   * `@-import`/`@-compose` module directive (not a CSS import) admits no postlude
-   * at all. So no `StyleImport` can ever hold one and nothing downstream may act
+   * verbatim tail: `layer`, `supports(...)` and a media query on a Less
+   * `@import` or `@compose` are DESUGARED into an `AtRuleBlock` each, wrapping
+   * this postlude-free `StyleImport` (Less `wrapImport`, ledger A10). The jess
+   * build-time `@-import`/`@-compose` directive admits no postlude at all. So no `StyleImport` can ever hold one and nothing downstream may act
    * on one.
    */
 
@@ -2094,7 +2107,8 @@ export const callArg = <V extends CallValue>(value: V, name?: string, spread = f
   new CallArgValue(value, name, spread, sigil);
 
 /** A call step after a reference or lookup. It owns a copy of its argument list (invariant 12). */
-export const referenceCall = (args: readonly CallArg[]): ReferenceCall => new ReferenceCallNode(args.slice());
+export const referenceCall = (args: readonly CallArg[], important = false): ReferenceCall =>
+  important ? new ImportantReferenceCallNode(args.slice(), true) : new ReferenceCallNode(args.slice());
 
 /** Normalize a mixed authored-argument array to {@link CallArg}s. A bare value
  *  slot (node OR nested array) is positional; an already-built `CallArg` passes
@@ -2246,7 +2260,7 @@ export const importTargetSpelling = (target: Quoted | Url | Interpolation): stri
     return inner.interp === null ? inner.value : templateLiteralText(inner.interp);
   }
   if (inner.type === 'Any') {
-    return inner.src;
+    return inner.raw;
   }
   return inner.type === 'Interpolation' ? templateLiteralText(inner) : '';
 };
@@ -2271,7 +2285,7 @@ export const importOptionWords = (options: List | null): string[] => {
   for (const option of options.value) {
     if (option !== null && typeof option === 'object' && 'type' in option
       && (option.type === 'Any' || option.type === 'Keyword')) {
-      words.push(option.src.trim().toLowerCase());
+      words.push(option.raw.trim().toLowerCase());
     }
   }
   return words;

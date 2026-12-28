@@ -332,14 +332,14 @@ function lookupNameSource(name: string | ValueNode): string {
 
 function expressionSource(value: ValueNode): string {
   switch (value.type) {
-    case 'Keyword': case 'Null': case 'Color': case 'Dimension': case 'Quoted': case 'Any': return value.src;
+    case 'Keyword': case 'Null': case 'Color': case 'Dimension': case 'Quoted': case 'Any': return value.raw;
     case 'Lookup': return value.kind === 'var'
       ? `${value.scope === 'scoped' ? '^' : '$'}${lookupNameSource(value.name)}`
       : value.raw;
     case 'Reference': return value.raw;
     case 'Operation': return `${expressionSource(value.left)} ${value.operator} ${expressionSource(value.right)}`;
     case 'Expression': return `$(${referenceArgSource(value.value)})`;
-    case 'Condition': return value.src;
+    case 'Condition': return value.raw;
     case 'Interpolation': return value.parts.map(part => 'lit' in part ? part.lit : expressionSource(part.ref)).join('');
     default: throw new TypeError(`Jess expression cannot preserve source for ${value.type}.`);
   }
@@ -481,7 +481,7 @@ function referenceArgSource(value: JessMixinCallArgument['value']): string {
     return '';
   }
   switch (value.type) {
-    case 'Keyword': case 'Null': case 'Color': case 'Dimension': case 'Quoted': case 'Any': return value.src;
+    case 'Keyword': case 'Null': case 'Color': case 'Dimension': case 'Quoted': case 'Any': return value.raw;
     case 'Lookup': return value.kind === 'var'
       ? `${value.scope === 'scoped' ? '$^' : '$'}${lookupNameSource(value.name)}`
       : value.raw;
@@ -493,7 +493,7 @@ function referenceArgSource(value: JessMixinCallArgument['value']): string {
     case 'Sequence': return value.parts.map(referenceArgSource).join(' ');
     case 'List': return value.value.map(referenceArgSource).join(value.sep === ',' ? ', ' : ' / ');
     case 'Url': return `url(${referenceArgSource(value.value)})`;
-    case 'SelectorCapture': return value.src;
+    case 'SelectorCapture': return value.raw;
     default: return '';
   }
 }
@@ -546,7 +546,7 @@ function selectorCaptureFrom(children: readonly unknown[], span: Span, state: un
  */
 function leadingSeparatorValue(children: readonly unknown[], span: Span, state: unknown): ValueSlot {
   const operator = any(requireToken(children[0]).value);
-  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.src, operator), state);
+  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
   return [operator, customValueFromChildren(children.slice(1))];
 }
 
@@ -619,7 +619,7 @@ function quotedFromChildren(children: readonly unknown[]): Quoted {
 
 function quotedExpressionFact(children: readonly unknown[]): ExpressionFact {
   const value = quotedFromChildren(children);
-  return { value, src: value.src };
+  return { value, src: value.raw };
 }
 
 /* A `( name )` or `( name : value )` feature: the name (`QueryFeatureName`) comes first. */
@@ -1060,7 +1060,7 @@ interface CallGroup {
 }
 
 function isElse(value: ValueSlot): boolean {
-  return !isValueSlotArray(value) && value.type === 'Keyword' && value.src.length === 4 && value.src.toLowerCase() === 'else';
+  return !isValueSlotArray(value) && value.type === 'Keyword' && value.raw.length === 4 && value.raw.toLowerCase() === 'else';
 }
 
 /** A `$name` read alone, the name of a named argument (`foo($a: 1px)`). */
@@ -1089,8 +1089,8 @@ function ifCondition(value: ValueSlot): GuardNode {
       if (item === undefined || isValueSlotArray(item) || item.type !== 'Keyword') {
         return undefined;
       }
-      const lower = item.src.toLowerCase();
-      return lower === 'and' || lower === 'or' || lower === 'not' ? item.src : undefined;
+      const lower = item.raw.toLowerCase();
+      return lower === 'and' || lower === 'or' || lower === 'not' ? item.raw : undefined;
     };
     const negation = word(items[0]);
     if (items.length === 2 && negation !== undefined && negation.toLowerCase() === 'not') {
@@ -1234,7 +1234,7 @@ function gluedBranch(group: CallGroup): CallGroup {
   if (group.branch !== undefined || lead === undefined || !isValueSlotArray(lead)) {
     return group;
   }
-  const colon = lead.findIndex((item, index) => index > 0 && !isValueSlotArray(item) && item.type === 'Any' && item.src === ':');
+  const colon = lead.findIndex((item, index) => index > 0 && !isValueSlotArray(item) && item.type === 'Any' && item.raw === ':');
   if (colon < 0) {
     return group;
   }

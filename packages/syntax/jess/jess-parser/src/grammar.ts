@@ -696,7 +696,12 @@ const rawParenInner = scanTo(
   { skip: [blockComment, scanSkipDoubleQuoted, scanSkipSingleQuoted, balancedParens, balancedBrackets, balancedBraces] }
 );
 
-/* Any text after an `@-expose`'s names, read whole so a malformed one is reported (P45); it never fails. */
+/*
+ * What follows an `@-expose`'s names, up to its `;`, its block, the body's `}`
+ * or the end. It is empty unless the statement is malformed, and is read whole
+ * so that statement is reported rather than lost (P45). It never fails, so the
+ * statement decides on its next token and never rewinds.
+ */
 const exposeRest = scanTo(
   choice(
     semicolon,
@@ -874,22 +879,16 @@ const selectorTextRun = regex(/[-_a-zA-Z0-9\u0080-\uffff]+/);
  *
  * Unlike Less's `staticAmpersand`, which fuses any `[-_a-zA-Z0-9\u0080-\uffff]*`
  * run, the fused tail here must be a valid CSS identifier. `&-1` is therefore a
- * positioned parse error in `.jess` \u2014 `-1` is not an identifier \u2014 and `&(-1)` is
- * its explicit spelling.
+ * positioned parse error in `.jess` \u2014 `-1` is not an identifier \u2014 and `&("-1")`
+ * is its spelling.
  */
 const ampersand = regex(/&(?:--(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*|-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*)?/);
 
 /*
- * `&(X)` is the explicit spelling of the fused append: `&(-1)` appends `-1` to
- * the parent name exactly as Less's `&-1` does. It is the escape hatch for the
- * suffixes the fused form rejects, so its payload is Less's fused tail run.
- *
- * `&('')` (at-root output placement) and `&(nil)` are NOT append payloads and
- * stay out: `''` is an output-placement instruction with no AST v2 carrier, and
- * `nil` is not a Jess keyword. Neither may degrade into "append nothing", so the
- * payload is non-empty and excludes a bare `nil`.
+ * `&("X")` appends a suffix the fused form rejects: `&("-1")` is Less's `&-1`. It is
+ * quoted because a bare `-1` is a number everywhere else in `.jess` (ledger P10).
  */
-const ampersandAppendPayload = regex(/(?!nil\))[-_a-zA-Z0-9\u0080-\uffff]+/);
+const quotedParentSuffix = regex(/"[-_a-zA-Z0-9\u0080-\uffff]+"|'[-_a-zA-Z0-9\u0080-\uffff]+'/);
 
 /*
  * The literal tail an authored value-position interpolation may carry: a unit
@@ -1804,6 +1803,12 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   const styleImportDirective = keywords(['@-compose', '@-export', '@-import'], {
     boundary: IDENT_BOUNDARY
   });
+
+  /**
+   * `@-compose`, `@-export` and `@-import`. A block reads all three, so that a
+   * module directive in one is the evaluator's `compose/not-top-level`, at its
+   * name: only `@-import` belongs there (owner 2026-12-25).
+   */
   const StyleImport = node<StyleImport>(
     'StyleImport',
     dispatch(
@@ -1818,14 +1823,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           optionalSemicolon
         )
       ),
-      when(
-        '@-export',
-        routedQuotedStatement
-      ),
-      when(
-        '@-import',
-        routedQuotedStatement
-      )
+      otherwise(routedQuotedStatement)
     ),
     (children, _fields, span) => {
       const source = requireToken(children[0]).value;
@@ -1843,17 +1841,19 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           config
         }), span);
       }
-      if (source === '@-export') {
-        return withSourceSpan(styleImport('@-export', path, { mode: 'compose', forward: true }), span);
-      }
-      if (source === '@-import') {
-        return withSourceSpan(styleImport('@-import', path, { mode: 'import' }), span);
-      }
-      throw new TypeError('Jess grammar produced an unknown style import form.');
+      return withSourceSpan(styleImport(source, path, source === '@-export' ? { mode: 'compose', forward: true } : { mode: 'import' }), span);
     }
   );
 
-  /** `@-expose brand, gap;` exposes variables by bare name (ledger A1, A20); any other shape is reported (P45). */
+  /**
+   * `@-expose brand, gap;` publishes root variables by name (ledger A20). The
+   * names are bare: `$` starts a read and is not part of a name, as `@` is in
+   * Less, so `.less` to `.jess` renames only the keyword. `.jess` requires the
+   * dash (A1). It parses in every statement body, as Less's `@expose` does,
+   * and evaluation rejects one below the top level. The declaration form
+   * (`@-expose $brand: red;`) and any other shape after the keyword parse whole
+   * and are reported, never written as CSS (P45).
+   */
   const ExposeStatement = node<VariableExpose | VariableDeclaration>(
     'ExposeStatement',
     sequence(
@@ -2078,24 +2078,24 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
   );
 
   /*
-   * The fused form and its explicit `&(X)` spelling reduce to one canonical
-   * `SimpleSelector.text`, so `&(-1)` and Less's `&-1` hand core identical input.
+   * The fused form and its quoted `&("X")` spelling reduce to one canonical
+   * `SimpleSelector.text`, so `&("-1")` and Less's `&-1` hand core identical input.
    * The parenthesized arm leads: the fused terminal would otherwise commit the
-   * bare `&` of `&(-1)` and strand its payload.
+   * bare `&` of `&("-1")` and strand its suffix.
    */
   const Parent = node<SimpleSelector>(
     'SimpleSelector',
     choice(
       sequence(
         literal('&('),
-        ampersandAppendPayload,
+        quotedParentSuffix,
         closeParen
       ),
       ampersand
     ),
     (children) => {
       const head = requireToken(children[0]).value;
-      return simpleSelector(head === '&(' ? `&${requireToken(children[1]).value}` : head);
+      return simpleSelector(head === '&(' ? `&${requireToken(children[1]).value.slice(1, -1)}` : head);
     }
   );
 
@@ -2569,7 +2569,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     )),
     (children) => {
       const child = children[0];
-      return isQuoted(child) ? child.src : requireString(child);
+      return isQuoted(child) ? child.raw : requireString(child);
     }
   );
   const GenericPseudoGroup = node<string>(
@@ -3246,13 +3246,13 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
           return { step: lookupStep('var', key, 0), src: `[${key.scope === 'scoped' ? '$^' : '$'}${lookupNameSource(key.name)}]` };
         }
         if (isValueNode(key) && key.type === 'Quoted') {
-          return { step: lookupStep('member', key), src: `[${key.src}]` };
+          return { step: lookupStep('member', key), src: `[${key.raw}]` };
         }
         if (isToken(key)) {
           return { step: lookupStep('index', Number(key.value), 0), src: `[${key.value}]` };
         }
         if (isValueNode(key) && key.type === 'Keyword') {
-          return { step: lookupStep('member', key), src: `[${key.src}]` };
+          return { step: lookupStep('member', key), src: `[${key.raw}]` };
         }
         throw new TypeError('Jess reference bracket key must be a typed value.');
       }
@@ -4830,7 +4830,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         );
       }
       const targetText = target.type === 'Quoted'
-        ? target.src
+        ? target.raw
         : `url(${expressionSource(target.value)})`;
       return atRuleStatement(
         requireToken(children[0]).value,
@@ -4885,6 +4885,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.If,
     g.While,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.Keyframes,
     g.ExposeStatement,
@@ -4913,6 +4914,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.ReferenceCall,
     g.Apply,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.Keyframes,
     g.ExposeStatement,
@@ -6018,20 +6020,16 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     ifGuardGroup,
     children => requireGuardNode(children[1])
   );
+
+  /*
+   * Selected branches publish declarations and definitions into their
+   * containing frame in source order. Existing statement evaluators already
+   * execute calls, loops and imports here; placement-sensitive extends remain
+   * held until their model is available.
+   */
   const IfBody = node<Statement[]>(
     'IfBody',
-    sequence(
-      openBrace,
-
-      /*
-       * Selected branches publish declarations and definitions into their
-       * containing frame in source order. Existing statement evaluators already
-       * execute calls and loops here; imports and placement-sensitive extends
-       * remain held until their respective models are available.
-       */
-      many(nestedBodyStatement),
-      closeBrace
-    ),
+    nestedBody,
     children => collectBodyStatements(
       children,
       1
@@ -6218,6 +6216,7 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
     g.Apply,
     g.Extend,
     g.NestedRuleset,
+    g.StyleImport,
     g.SupportsAtRuleBlock,
     g.ExposeStatement,
     g.UnknownAtRuleBlock,
@@ -6337,7 +6336,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.AtRuleStatement
       ))
     ),
-    children => stylesheet(requireStatements(children.flatMap(child => isMixinCallArray(child) ? child : Array.isArray(child) ? [] : [child])))
+    children => stylesheet(requireStatements(children.flatMap(child => isMixinCallArray(child) ? child : Array.isArray(child) ? [] : [child]))),
+    { trailingTrivia: true }
   );
 
   return {

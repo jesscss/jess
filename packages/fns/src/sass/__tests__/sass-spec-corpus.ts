@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { colorRawRgb, emitValue, isValueGroupArray, namedColor, sniffLiteral, makeList } from '@jesscss/core';
+import { colorRawRgb, emitValue, isValueGroupArray, namedColor, sniffLiteral, list } from '@jesscss/core';
 import type { Color, FnCtx, ValueGroup, Value } from '@jesscss/core';
 import { hsl } from '../color/hsl.js';
 import { hsla } from '../color/hsla.js';
@@ -279,11 +279,11 @@ export function readValue(expr: string): ValueGroup {
   const text = expr.trim().replace(/;$/, '');
   const commas = splitTop(text, /,/);
   if (commas.length > 1) {
-    return makeList(commas.map(readValue), ',');
+    return list(commas.map(readValue));
   }
   const slashes = splitTop(text, /\//);
   if (slashes.length > 1) {
-    return makeList(slashes.map(readValue), '/');
+    return list(slashes.map(readValue), '/');
   }
   const spaces = splitTop(text, /\s/);
   if (spaces.length > 1) {
@@ -301,8 +301,8 @@ function readSingle(text: string): Value {
       throw new Error(`unsupported constructor in fixture: ${name}()`);
     }
     const read = readValue(call[2]!);
-    const list = !isValueGroupArray(read) && read.type === 'List' ? read : undefined;
-    const result = list === undefined ? ctor([read], CTX) : ctor(list.value, { ...CTX, modern: list.sep !== ',' });
+    const listNode = !isValueGroupArray(read) && read.type === 'List' ? read : undefined;
+    const result = listNode === undefined ? ctor([read], CTX) : ctor(listNode.value, { ...CTX, modern: listNode.sep !== ',' });
     if (result instanceof Promise || isValueGroupArray(result)) {
       throw new Error(`constructor did not return a single value: ${text}`);
     }

@@ -10,6 +10,7 @@
 import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import { isValueGroup, isValueGroupArray, type ArgumentKeyword, type EvalModes, type EvalValue, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { calcOperand, numberOperand } from './math-operand.js';
+import { coerceNumberWord } from './literal-tag.js';
 import { groupItems } from './value-list.js';
 import { NULL } from './value-factory.js';
 import { checkAny, checkBlock, checkBool, checkCollection, checkColor, checkDimension, checkKeyword, checkList, checkNull, checkQuoted, checkUrl, define, emptyCollection, isListShaped, lazy, mismatch, optional, readWritten, rest, unwrapped, valueNode, withDefault } from './define.js';
@@ -101,6 +102,10 @@ export function takesOnlyColor(param: ParamSpec | undefined): boolean {
   return type === 'Color' || (Array.isArray(type) && type.every(kind => kind === 'Color' || kind === 'FunctionCall'));
 }
 
+/** Whether a parameter must be given and takes any value, so nothing given for it is refused. */
+export const takesAny = (param: ParamSpec): boolean =>
+  param.type === 'any' && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined;
+
 /**
  * A parameter typed as a number (it accepts a `Dimension` and not a `List`)
  * expects a number, so a slash list passed to it is its quotient
@@ -111,7 +116,7 @@ export function takesOnlyColor(param: ParamSpec | undefined): boolean {
  * argument is governed by its own parameter, then by the `rest` parameter, or
  * a variadic function's last one.
  */
-export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations'>, modes: EvalModes): readonly ValueGroup[] {
+export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>, modes: EvalModes): readonly ValueGroup[] {
   let out: ValueGroup[] | undefined;
   const tail = fn.variadic === true ? fn.params.at(-1) : fn.params.find(isRest);
   for (let index = 0; index < items.length; index++) {
@@ -119,14 +124,15 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     if (isValueGroupArray(item)) {
       continue;
     }
-    const isCalc = item.type === 'FunctionCall' && item.name === 'calc' && ev.sassCalculations !== true;
-    if (!isCalc && (item.type !== 'List' || item.sep !== '/')) {
+    const isWord = item.type === 'Keyword';
+    const isMath = item.type === 'FunctionCall' && item.result === 'numeric' && ev.sassCalculations !== true;
+    if (!isMath && !isWord && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
     const param = fn.params[index] ?? tail;
     const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
-    if (type !== null && type !== 'any' && type.includes('Dimension') && (isCalc || !type.includes('List'))) {
-      (out ??= [...items])[index] = isCalc ? calcOperand(item, ev) : numberOperand(item, ev, modes);
+    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes(isWord ? 'Keyword' : 'List'))) {
+      (out ??= [...items])[index] = isWord ? coerceNumberWord(item) : isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
     }
   }
   return out ?? items;
@@ -187,7 +193,7 @@ function isDeferred(value: Value, type: readonly Kind[]): boolean {
     case 'Arithmetic':
       return type.includes('Dimension') && holdsDeferred(value);
     case 'Keyword':
-      return type.includes('Color') && isBrowserColor(value.text);
+      return type.includes('Color') && isBrowserColor(value.value);
     default:
       return false;
   }
@@ -394,6 +400,12 @@ export function createFnRegistry(): FnRegistry {
       return fn(args, ctx);
     }
   };
+}
+
+/** `given`, which replaces {@link orderKeywordArgs}'s `ordered`, in the order `vals` was written in. */
+export function asAuthored(vals: readonly ValueGroup[], ordered: readonly ValueGroup[], given: readonly ValueGroup[]): ValueGroup[] {
+  const at = new Map(ordered.map((value, i) => [value, given[i]!]));
+  return vals.map(value => at.get(value)!);
 }
 
 /**
