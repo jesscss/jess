@@ -110,6 +110,7 @@ A function also runs in the browser when you give it a variable you [`@expose`](
 ## Rules and limits
 
 - **The name comes from the file name**, and Less has no `as` to change it. `@use "./my-tokens.json";` is read as `@my-tokens`. The file name must work as a variable name, so `my.tokens.json` is an error.
+- **Two modules can't share a name.** Loading `a/sizes.js` and `b/sizes.js` in one file is an error.
 - **Write it at the top level** of the file. It is a syntax error inside a rule.
 - **It can come after the code that uses it.** The names are available in the whole file.
 - **It is not for stylesheets.** `@use "./theme.less"` is an error; write `@compose "./theme.less"`.
