@@ -88,7 +88,7 @@ export class CssImportOrder {
       } else if (!isCharset(st)) {
         this.#leads = false;
       }
-    } else if (st.type === 'StyleImport' ? importOptionWords(st.options).some(word => word.toLowerCase() === 'inline') : !KEEPS_LEAD.has(st.type) && wrappedImport(st) === null) {
+    } else if (st.type === 'StyleImport' ? importOptionWords(st.options).includes('inline') : !KEEPS_LEAD.has(st.type) && wrappedImport(st) === null) {
       this.#leads = false;
     }
   }
@@ -102,7 +102,7 @@ export class CssImportOrder {
     this.#leads = false;
     const layer = importedLayer(block);
     const name = layer?.prelude?.type === 'Any' ? layer.prelude.value : null;
-    if (layer === null || (name !== null && this.#named.has(name)) || importOptionWords(node.options).some(word => word.toLowerCase() === 'reference')) {
+    if (layer === null || (name !== null && this.#named.has(name)) || importOptionWords(node.options).includes('reference')) {
       return;
     }
     if (name !== null) {

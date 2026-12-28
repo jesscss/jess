@@ -533,10 +533,6 @@ function importConditions(frame: Frame, into: Frame): string {
   return frame === into || outputOf?.type !== 'AtRuleBlock' || parent === null ? '' : `${importConditions(parent, into)}\n${outputOf.name} ${outputPrelude}`;
 }
 
-function importHasOption(options: string | null, option: string): boolean {
-  return options !== null && options.toLowerCase().split(',').some(word => word.trim() === option);
-}
-
 /** The frame keying `frame`'s import-once scope in the render walk ({@link Frame.importScope}). */
 function importScopeOf(frame: Frame): Frame {
   return frame.importScope ?? frame;
@@ -653,7 +649,7 @@ function importIsNoOp(
   expanding: ReadonlySet<string>,
   scope: object | string,
   key: string,
-  options: string | null,
+  options: readonly string[],
   inMultiple: boolean,
   hidden: boolean
 ): boolean {
@@ -663,7 +659,7 @@ function importIsNoOp(
   let here = placed.get(scope);
   const prior = here?.get(key);
   const once = !inMultiple && !hidden && importsOnce(options);
-  if (once ? prior === true : prior !== undefined && !inMultiple && !placesOwnCopy(options)) {
+  if (once ? prior === true : prior !== undefined && !inMultiple && !options.includes('multiple')) {
     return true;
   }
   if (here === undefined) {
@@ -675,9 +671,6 @@ function importIsNoOp(
   return false;
 }
 
-/** Whether an import with `options` places a copy of its own. */
-const placesOwnCopy = (options: string | null): boolean => importHasOption(options, 'multiple');
-
 /**
  * Whether `@import` of the sheet `key` with `options` asks for a `(multiple)` copy of a
  * sheet an enclosing import is still placing: each copy would import another without end
@@ -685,8 +678,8 @@ const placesOwnCopy = (options: string | null): boolean => importHasOption(optio
  * raised where the import is written (orchestrator judgment under owner delegation
  * 2026-10-07). Any other import of such a sheet is a no-op ({@link importIsNoOp}).
  */
-const importCycles = (expanding: ReadonlySet<string>, key: string, options: string | null): boolean =>
-  placesOwnCopy(options) && expanding.has(key);
+const importCycles = (expanding: ReadonlySet<string>, key: string, options: readonly string[]): boolean =>
+  options.includes('multiple') && expanding.has(key);
 
 /**
  * Whether an import takes part in import-once: every `@import` but a `(multiple)` one, which
@@ -697,8 +690,8 @@ const importCycles = (expanding: ReadonlySet<string>, key: string, options: stri
  * (ledger X18: a sheet the author asked to see is never hidden; orchestrator judgment
  * under owner delegation 2026-10-07).
  */
-function importsOnce(options: string | null): boolean {
-  return options === null || (!placesOwnCopy(options) && !importHasOption(options, 'reference'));
+function importsOnce(options: readonly string[]): boolean {
+  return !options.includes('multiple') && !options.includes('reference');
 }
 
 /**
@@ -707,14 +700,14 @@ function importsOnce(options: string | null): boolean {
  * `importDocument` option remains a narrow context-free test seam.
  */
 function importThroughContext(context: Context): NonNullable<SerializeOptions['importDocument']> {
-  const importFailed = ({ node, specifier, options }: ImportDocumentRequest, error: unknown): ImportDocument => {
+  const importFailed = ({ node, specifier }: ImportDocumentRequest, error: unknown): ImportDocument => {
     /*
      * `(optional)` suppresses ONLY the missing-file diagnostic, and the import
      * then contributes nothing at all — no rules, no text and no CSS terminal. A
      * file that exists but fails to parse still raises: `optional` means "may be
      * absent", not "may be broken".
      */
-    if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {
+    if (importOptionWords(node.options).includes('optional') && error instanceof JessError && error.code === 'import/not-found') {
       return { document: null };
     }
     if (error instanceof JessError && error.code !== 'import/not-found') {
@@ -742,7 +735,7 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
   };
   return async ({ node, specifier, options }) => {
     const request = { node, specifier, options };
-    if (importHasOption(options, 'inline')) {
+    if (importOptionWords(node.options).includes('inline')) {
       try {
         const file = await context.readInlineImport(specifier);
         return { inline: file.source, file };
@@ -14090,14 +14083,14 @@ function planImportedFacts(
         throw composeNotTopLevel(st, e.s);
       }
       recordAstExtendProfile?.('astExtend.preflight.importsVisited');
-      const options = importRequestOptions(st.options);
+      const options = importOptionWords(st.options);
       const specifier = importSpecifier(st, scope, e);
-      if (importHasOption(options, 'inline')) {
+      if (options.includes('inline')) {
         return;
       }
       recordAstExtendProfile?.('astExtend.preflight.importsLoadable');
-      const request: ImportDocumentRequest = { node: st, specifier, options };
-      const reference = importHasOption(options, 'reference');
+      const request: ImportDocumentRequest = { node: st, specifier, options: importRequestOptions(st.options) };
+      const reference = options.includes('reference');
       const prepared = e.plannedImportDocuments?.get(st);
       const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
       if (prepared === undefined) {
@@ -14225,7 +14218,7 @@ function planImportedFacts(
         if (reference) {
           sheetBoundary = { parents: [sheetBoundary] };
         }
-        if (reference || again || placesOwnCopy(options)) {
+        if (reference || again || options.includes('multiple')) {
           sheetPlacement = {};
           const placements = overlay.importPlacements ??= new Map();
           let byStatement = placements.get(placement);
@@ -14271,7 +14264,7 @@ function planImportedFacts(
           childFrame,
           reference ? null : importCssPlan,
           loaded.withinDocument ?? withinDocument,
-          multipleImportDepth || placesOwnCopy(options),
+          multipleImportDepth || options.includes('multiple'),
           atRules,
           isCompose ? activation?.frame ?? null : publishFrame,
           isCompose ? null : publishSite,
@@ -14397,11 +14390,10 @@ function planImportedFacts(
       if (graphHasExtend) {
         return;
       }
-      const options = importRequestOptions(st.options);
-      if (importHasOption(options, 'inline')) {
+      if (importOptionWords(st.options).includes('inline')) {
         continue;
       }
-      const request: ImportDocumentRequest = { node: st, specifier: importSpecifier(st, frame, e), options };
+      const request: ImportDocumentRequest = { node: st, specifier: importSpecifier(st, frame, e), options: importRequestOptions(st.options) };
       const prepared = e.plannedImportDocuments?.get(st);
       const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
       if (prepared === undefined) {
@@ -17478,7 +17470,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * inside the block, reserving an async-patch chunk for the (async) read.
            */
           if (composed !== null && partition !== null && e.referenceImportDepth === 0
-            && importHasOption(importRequestOptions(node.options), 'inline')) {
+            && importOptionWords(node.options).includes('inline')) {
             addLeaf(group, partition, evaluatedLeaf(node, frame), e);
             break;
           }
@@ -20302,15 +20294,15 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
     emitAtRuleStatement(node, frame, e);
     e.depth--;
   } else if (node.type === 'StyleImport') {
-    const opts = importRequestOptions(node.options);
-    if (importHasOption(opts, 'inline') && !importHasOption(opts, 'reference')) {
+    const options = importOptionWords(node.options);
+    if (options.includes('inline') && !options.includes('reference')) {
       /*
        * [inline-import] Raw `@import (inline)` bytes emit AS this block's body. The
        * read is async, so keep the walk sync by reserving an async-patch chunk (the
        * context's own `chunks`/`pending`) that the resolved bytes fill after the walk.
        */
       const request: ImportDocumentRequest = {
-        node, specifier: importSpecifier(node, frame, e), options: opts
+        node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options)
       };
       const loaded = e.importDocument?.(request);
       const asBytes = (l: ImportDocument | undefined): string =>
@@ -21203,6 +21195,7 @@ function expandStyleImport(
     return e.s.context.importTargets?.skip(node);
   }
   if (importDocument) {
+    const options = importOptionWords(node.options);
     const plannedImport = takePlannedImport(node, frame, e);
     const request = plannedImport?.request ?? {
       node,
@@ -21213,7 +21206,7 @@ function expandStyleImport(
     return mapMaybe(loadedRequest, (loaded) => {
       if (loaded !== undefined) {
         if ('inline' in loaded) {
-          if (e.referenceImportDepth === 0 && !importHasOption(request.options, 'reference')) {
+          if (e.referenceImportDepth === 0 && !options.includes('reference')) {
             emitRawInline(loaded, node, e);
           }
           return;
@@ -21259,17 +21252,17 @@ function expandStyleImport(
         const bodyFrame = activation?.frame ?? frame;
         const inMultiple = e.multipleImportDepth !== 0;
         const hidden = e.referenceImportDepth !== 0;
-        const ownReference = importHasOption(request.options, 'reference');
-        const once = !inMultiple && !hidden && importsOnce(request.options);
+        const ownReference = options.includes('reference');
+        const once = !inMultiple && !hidden && importsOnce(options);
         const conditions = e.moduleConditions + importConditions(frame, into);
         const expanding = e.importsExpanding ??= new Set();
         const rejectCycle = (key: string): void => {
-          if (importCycles(expanding, key, request.options)) {
+          if (importCycles(expanding, key, options)) {
             throw ERR.importCycle({ node, ...callSiteLocation(node, e.s), meta: { specifier: request.specifier } });
           }
         };
         if (isCompose) {
-          if (loaded.key !== undefined && activation!.emitOnceKey !== undefined && !placesOwnCopy(request.options)
+          if (loaded.key !== undefined && activation!.emitOnceKey !== undefined && !options.includes('multiple')
             && e.loadedImports?.get(loaded.key) === null) {
             throw moduleConfigRejected(
               node,
@@ -21283,7 +21276,7 @@ function expandStyleImport(
 
           /* A sheet composed as a module is written there: `@import` brings in its names alone. */
           const composed = once ? e.loadedImports?.get(loaded.key) : undefined;
-          if ((composed !== undefined && composed !== null) || importIsNoOp(e.importScopes ??= new Map(), expanding, importContextKey(importScopeOf(frame)), loaded.key, request.options, inMultiple, hidden)) {
+          if ((composed !== undefined && composed !== null) || importIsNoOp(e.importScopes ??= new Map(), expanding, importContextKey(importScopeOf(frame)), loaded.key, options, inMultiple, hidden)) {
             return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
           }
           holdsNames(e.sheetHolders ??= new Map(), loaded.key, into);
@@ -21300,7 +21293,7 @@ function expandStyleImport(
           rejectCycle(identity);
           sheetKey = identity;
           const again = expanding.has(identity);
-          if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, request.options, inMultiple, hidden)) {
+          if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
             if (e.dynamicExtend !== null) {
               composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
@@ -21392,7 +21385,7 @@ function expandStyleImport(
           const dyn = e.dynamicExtend = quiet ? null : dynamicExtend;
           let placement = quiet ? {} : planned?.token;
           if (placement === undefined) {
-            if (ownReference || placesOwnCopy(request.options) || (inRule && !isCompose)) {
+            if (ownReference || options.includes('multiple') || (inRule && !isCompose)) {
               placement = {};
               if (dyn !== null) {
                 (dyn.walkPlacements ??= new Set()).add(placement);
@@ -21431,7 +21424,7 @@ function expandStyleImport(
                 }
                 return mapMaybe(withImportPlacement(e, placement, boundary, emitDocument), () => activation?.publishStar());
               }));
-          const multiple = placesOwnCopy(request.options);
+          const multiple = options.includes('multiple');
           const reference = hidden || quiet || ownReference;
           e.multipleImportDepth += Number(multiple);
           e.referenceImportDepth += Number(reference);
@@ -22456,11 +22449,10 @@ function conditionedCssImport(node: AtRuleBlock, frame: Frame, e: Emit): MaybePr
   if (planned !== undefined) {
     return planned.loaded === undefined ? child : null;
   }
-  const options = importRequestOptions(child.options);
-  if (importHasOption(options, 'inline')) {
+  if (importOptionWords(child.options).includes('inline')) {
     return null;
   }
-  const request: ImportDocumentRequest = { node: child, specifier: importSpecifier(child, frame, e), options };
+  const request: ImportDocumentRequest = { node: child, specifier: importSpecifier(child, frame, e), options: importRequestOptions(child.options) };
   return mapMaybe(importDocument(request), (loaded) => {
     e.plannedImportDocuments?.set(child, { request, loaded });
     return loaded === undefined ? child : null;
