@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ALLOWANCE, BASELINE as ARTIFACT_BASELINE, GRAMMARS, compareArtifacts, compareLimits, measureGrammars, ratchetArtifacts } from '../check-grammar-artifacts.mjs';
+import { ALLOWANCE, FUNCTION_ALLOWANCE, BASELINE as ARTIFACT_BASELINE, GRAMMARS, compareArtifacts, compareLimits, measureGrammars, ratchetArtifacts } from '../check-grammar-artifacts.mjs';
 import { COUNTERS, compareSpeed, envDiff, environment, selfTest } from '../grammar-speed-gate.mjs';
 import { precompiledAssembly } from '../parseman-fallback-detector.mjs';
 
@@ -95,6 +95,17 @@ test('growth within the allowance passes and leaves the limit where it was; past
   grown.css.artifacts[AST_JS].bytes += 1;
   const { failures } = compareArtifacts(grown, artifactBaseline);
   assert.ok(failures.some(f => f.startsWith(`css ${AST_JS}: SIZE GREW`)), failures.join('\n'));
+});
+
+test('a few functions fewer pass and leave the floor where it was; one more fails as ASSEMBLY LOST', () => {
+  const floor = artifactBaseline.grammars.less.artifacts[AST_JS].assemblyFunctions;
+  const fewer = clone(measured);
+  fewer.less.artifacts[AST_JS].assemblyFunctions = floor - FUNCTION_ALLOWANCE;
+  assert.deepEqual(compareArtifacts(fewer, artifactBaseline).failures, []);
+  assert.equal(ratchetArtifacts(fewer, artifactBaseline).grammars.less.artifacts[AST_JS].assemblyFunctions, floor);
+  fewer.less.artifacts[AST_JS].assemblyFunctions -= 1;
+  const { failures } = compareArtifacts(fewer, artifactBaseline);
+  assert.ok(failures.some(f => f.startsWith(`less ${AST_JS}: ASSEMBLY LOST`)), failures.join('\n'));
 });
 
 test('removing grammar-source comments moves the ratio but not the bytes, and does not fail', () => {

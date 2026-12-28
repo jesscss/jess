@@ -292,14 +292,11 @@ Example:
 Outputs
 
 ```css
-.a.b.test,
-.test.c,
-.a.b.replacement,
-.replacement.c {
+.a.b:is(.test, .replacement),
+:is(.test, .replacement).c {
   color: orange;
 }
-.test:hover,
-.replacement:hover {
+:is(.test, .replacement):hover {
   color: green;
 }
 ```
@@ -308,64 +305,46 @@ _You can think of this mode of operation as essentially doing a non-destructive 
 
 
 ### Selector Interpolation with Extend
-A rule whose selector is interpolated is matched once its selector is resolved:
+A rule whose selector is interpolated is matched once its selector is resolved, part by part:
 
 ```less
-@variable: .bucket;
-@{variable} { // interpolated selector
+@name: primary;
+.btn-@{name}.active {
   color: blue;
 }
-.some-class:extend(.bucket) {}
+.submit:extend(.btn-primary all) {}
 ```
 
 compiles to:
 
-```less
-.bucket,
-.some-class {
+```css
+:is(.btn-primary, .submit).active {
   color: blue;
 }
 ```
 
-An extend with a variable in its target selector matches nothing:
+The selector you extend, and the one you extend it with, can be interpolated too:
 
 ```less
-.bucket {
+@name: primary;
+.btn-primary {
   color: blue;
 }
-.some-class:extend(@{variable}) {} // interpolated selector matches nothing
-@variable: .bucket;
-```
-
-compiles to:
-
-```less
-.bucket {
-  color: blue;
-}
-```
-
-However, `:extend` attached to an interpolated selector works:
-
-```less
-.bucket {
-  color: blue;
-}
-@{variable}:extend(.bucket) {}
-@variable: .selector;
+.link-@{name}:extend(.btn-@{name}) {}
 ```
 
 compiles to:
 
-```less
-.bucket, .selector {
+```css
+.btn-primary,
+.link-primary {
   color: blue;
 }
 ```
 
 ### Scoping / Extend Inside @media
 
-Currently, an `:extend` inside a `@media` declaration will only match selectors inside the same media declaration:
+An `:extend` inside a `@media` block matches selectors in that block, and in any `@media` nested in it. It never matches selectors outside:
 
 ```less
 @media print {
@@ -403,13 +382,13 @@ compiles into:
 }
 ```
 
-Note: extending does not match selectors inside a nested `@media` declaration:
+A nested `@media` is included:
 
 ```less
 @media screen {
   .screenClass:extend(.selector) {} // extend inside media
   @media (min-width: 1023px) {
-    .selector {  // ruleset inside nested media - extend ignores it
+    .selector {  // ruleset inside nested media - this will be matched
       color: blue;
     }
   }
@@ -419,9 +398,12 @@ Note: extending does not match selectors inside a nested `@media` declaration:
 This compiles into:
 
 ```css
-@media screen and (min-width: 1023px) {
-  .selector { /* ruleset inside another nested media was ignored */
-    color: blue;
+@media screen {
+  @media (min-width: 1023px) {
+    .selector,
+    .screenClass { /* ruleset inside the nested media was extended */
+      color: blue;
+    }
   }
 }
 ```
@@ -451,11 +433,11 @@ compiles into:
   .topLevel { /* ruleset inside media was extended */
     color: blue;
   }
-}
-@media screen and (min-width: 1023px) {
-  .selector,
-  .topLevel { /* ruleset inside nested media was extended */
-    color: blue;
+  @media (min-width: 1023px) {
+    .selector,
+    .topLevel { /* ruleset inside nested media was extended */
+      color: blue;
+    }
   }
 }
 ```
@@ -514,7 +496,7 @@ compiles into:
 
 ### Duplication Detection
 
-Currently there is no duplication detection.
+A selector is added to a rule once, even when it extends the rule through more than one of its selectors.
 
 Example:
 
@@ -531,7 +513,6 @@ Outputs
 ```css
 .alert-info,
 .widget,
-.alert,
 .alert {
   /* declarations */
 }

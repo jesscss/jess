@@ -1489,12 +1489,20 @@ export const WARN = {
    * silent, because a plausible-looking wrong answer is worse than a
    * diagnostic. Only `strict`, which refuses the value outright, reports
    * through `ERR` instead.
+   *
+   * `kept` is a `+` or `-` of two units that do not convert, which `calc()` can
+   * hold (`calc(100% - 10px)`): that one is not said to have no CSS spelling.
    */
-  unexpressibleUnit(args: Common & { meta: { expr: string } }) {
+  unexpressibleUnit({ kept, ...args }: Common & { kept: boolean; meta: { expr: string } }) {
     return makeJessError({
       severity: 'warn',
       code: 'eval/unexpressible-unit',
       phase: 'eval',
+      ...(kept && {
+        summary: 'Different units are left to the browser',
+        reason: `The units do not convert into each other, so this is written as ${args.meta.expr}.`,
+        fix: 'Write the calc() yourself if you meant it, or use units that convert.'
+      }),
       ...args
     });
   },

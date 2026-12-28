@@ -638,8 +638,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     {
       summary: 'Unit has no CSS spelling',
       reason:
-        '${expr} has no single CSS value: its units compose to one CSS cannot express, or + or - joins two units that do not convert.',
-      fix: 'Cancel the units, or drop one side\'s unit. An expression calc() accepts can be wrapped in calc() to keep it as authored.'
+        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],
   [
