@@ -459,6 +459,24 @@ describe('Less @compose stylesheet modules', () => {
     }
   });
 
+  /* Each copy of a module writes the sheets it imports again, and their rules keep the extends that reach them. */
+  it('extends what each copy of a module imports', async () => {
+    const print = '@media print {\n  .base,\n  .u {\n    b: 1;\n  }\n}\n';
+    await expect(render('@compose "lib"; @compose "lib" as a with { @c: tan; } .u:extend(.base) {}', [
+      ['base.less', '.base { b: 1; }\n'],
+      ['lib.less', '@c: red;\n@import "base" print;\n.lib { q: @c; }\n']
+    ])).resolves.toEqual({ css: `${print}.lib {\n  q: red;\n}\n${print}.lib {\n  q: tan;\n}\n`, errors: [] });
+  });
+
+  /* The reference shows only what extends it. */
+  it('extends a configured copy whose first one was a reference', async () => {
+    await expect(render('@import "f2"; .u:extend(.lib) {}', [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n.o:extend(.lib) {}\n'],
+      ['f3.less', '@compose (reference) "lib" as a with { @c: red; }\n@compose "lib" as b with { @c: tan; }\n'],
+      ['f2.less', '@compose "f3";\n@compose "lib" as c with { @c: red; }\n']
+    ])).resolves.toEqual({ css: '.u,\n.o {\n  q: red;\n}\n.lib,\n.u,\n.o {\n  q: tan;\n}\n.lib,\n.u,\n.o {\n  q: red;\n}\n', errors: [] });
+  });
+
   it('reaches a sheet written already with the extends of a later importer', async () => {
     const files: SourceFile[] = [['lib.less', '.lib { x: y; }\n'], ['composes.less', '@compose "lib";\n'], ['between.less', '@import "lib";\n']];
     for (const importer of ['@import "lib"; .k:extend(.lib) {}', '@import "between"; .k:extend(.lib) {}', '@import "lib"; .m() { .k:extend(.lib) {} } .m();']) {

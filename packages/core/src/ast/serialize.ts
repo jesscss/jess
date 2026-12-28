@@ -13994,9 +13994,10 @@ function planImportedFacts(
   /*
    * The sheets each scope's `@import`s placed ({@link importIsNoOp}), a scope keyed by its
    * at-rule block, or by the document root the walk began at. The planner never walks into
-   * a ruleset, and no import it plans shares a ruleset's scope.
+   * a ruleset, and no import it plans shares a ruleset's scope. Each placement of a
+   * module has scopes of its own, as in the walk ({@link Emit.importScopes}).
    */
-  const placed = new Map<object | string, Map<string, boolean>>();
+  let placed = new Map<object | string, Map<string, boolean>>();
 
   /* The modules placed under each chain of conditions, as the walk keeps them ({@link Emit.modulePlacements}). */
   const modulesPlaced = new Map<string, Map<string, boolean>>();
@@ -14207,17 +14208,14 @@ function planImportedFacts(
             } else if (plansExtend) {
               reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
-            if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
-              return;
-            }
 
-            /*
-             * A copy configured for this edge has names of its own, those of the sheets it imports among them: it is
-             * walked for them alone, and its rules share the plan of the first copy a `with` configured.
-             */
-            const first = configured.get(importedUnder(conditions, loaded.key));
+            /* A copy a `with` configured shares the plan of the first one, and is walked for its names alone: those of the sheets it imports are its own. */
+            const first = own ? configured.get(importedUnder(conditions, loaded.key)) : undefined;
             if (plansExtend && first !== undefined) {
               placeImport(st, placement, first);
+            }
+            if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
+              return;
             }
             plansExtend = false;
           } else if (own) {
@@ -14373,9 +14371,14 @@ function planImportedFacts(
       if (key !== undefined) {
         expanding.add(key);
       }
+      const around = placed;
+      if (isCompose) {
+        placed = new Map();
+      }
       try {
         await inDocument(e, loaded.withinDocument, collect);
       } finally {
+        placed = around;
         plansExtend = plans;
         if (key !== undefined) {
           expanding.delete(key);
