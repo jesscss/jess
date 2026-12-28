@@ -423,6 +423,30 @@ describe('Less @compose stylesheet modules', () => {
     expect(css).toBe('.lib {\n  x: y;\n}\n');
   });
 
+  /* Each file that imports a sheet folds in a copy of its own: neither the sheet's extends nor the importer's cross into another. */
+  it('keeps the copies of a sheet two modules import apart', async () => {
+    const lib: SourceFile = ['lib.less', '.lib:extend(.r) { x: y; }\n'];
+    for (const [entry, files, css] of [
+      ['@compose "a"; @compose "b";', [['a.less', '@import "lib"; .r { a: b; }\n'], ['b.less', '@import "lib"; .r { c: d; }\n']],
+        '.lib {\n  x: y;\n}\n.r,\n.lib {\n  a: b;\n}\n.lib {\n  x: y;\n}\n.r,\n.lib {\n  c: d;\n}\n'],
+      ['@compose "a"; @import "lib"; .r { c: d; }', [['a.less', '@import "lib";\n']],
+        '.lib {\n  x: y;\n}\n.lib {\n  x: y;\n}\n.r,\n.lib {\n  c: d;\n}\n'],
+      ['@compose "a"; @compose "b";', [['a.less', '@import "lib"; .a:extend(.lib) {}\n'], ['b.less', '@import "lib"; .m() { .b:extend(.lib) {} } .m();\n']],
+        '.lib,\n.a {\n  x: y;\n}\n.lib,\n.b {\n  x: y;\n}\n']
+    ] as const) {
+      await expect(render(entry, [lib, ...files as readonly SourceFile[]]), entry).resolves.toEqual({ css, errors: [] });
+    }
+  });
+
+  it('reaches a sheet written already with the extends of a later importer', async () => {
+    const files: SourceFile[] = [['lib.less', '.lib { x: y; }\n'], ['composes.less', '@compose "lib";\n'], ['between.less', '@import "lib";\n']];
+    for (const importer of ['@import "lib"; .k:extend(.lib) {}', '@import "between"; .k:extend(.lib) {}', '@import "lib"; .m() { .k:extend(.lib) {} } .m();']) {
+      for (const entry of ['@compose "composes"; @compose "k";', '@compose "k"; @compose "composes";', '@import "lib"; @compose "composes"; @compose "k";']) {
+        await expect(render(entry, [...files, ['k.less', importer]]), `${entry} ${importer}`).resolves.toEqual({ css: '.lib,\n.k {\n  x: y;\n}\n', errors: [] });
+      }
+    }
+  });
+
   it('rejects a `set` on a file an @import wrote already', async () => {
     const { errors } = await render('@import "./theme.less";\n@compose "./theme.less" set { @primary: red; }');
     expect(errors).toEqual(['Module "./theme.less" was already loaded without configuration; only the first import of a module can configure it with "set".']);

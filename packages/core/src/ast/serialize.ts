@@ -13696,6 +13696,9 @@ interface ImportPlanOverlay {
   /** The ONE boundary of each composed module, by module identity (ledger X14). */
   moduleBoundaries: Map<string, ExtendBoundary>;
 
+  /** The boundary of each copy of a sheet the `@import`s placed, by {@link importedUnder}. */
+  importedCopies: Map<string, ExtendBoundary[]>;
+
   /** The render placement of each `(reference)` or `(multiple)` import. */
   importPlacements: ImportPlacements | null;
 
@@ -13716,7 +13719,7 @@ interface ImportPlanOverlay {
 type ImportPlacements = Map<object | undefined, Map<StyleImport, ImportPlacement>>;
 
 interface ImportPlacement {
-  token: object;
+  token: object | undefined;
   boundary: ExtendBoundary | null;
 }
 
@@ -13729,12 +13732,11 @@ interface ImportPlacement {
 function composedModuleBoundary(
   boundaries: Map<string, ExtendBoundary>,
   key: string | undefined,
-  composer: ExtendBoundary | null,
-  folded = false
+  composer: ExtendBoundary | null
 ): ExtendBoundary {
   let boundary = key === undefined ? undefined : boundaries.get(key);
   if (boundary === undefined) {
-    boundary = { parents: [composer], folded };
+    boundary = { parents: [composer], importer: undefined };
     if (key !== undefined) {
       boundaries.set(key, boundary);
     }
@@ -13742,6 +13744,36 @@ function composedModuleBoundary(
     boundary.parents.push(composer);
   }
   return boundary;
+}
+
+/** The boundary of a copy of `sheet` ({@link importedUnder}) an `@import` in `importer` places. */
+function importedCopyBoundary(copies: Map<string, ExtendBoundary[]>, sheet: string, importer: ExtendBoundary | null): ExtendBoundary {
+  const boundary: ExtendBoundary = { parents: [importer], importer: importer?.importer === undefined ? importer : importer.importer };
+  const placed = copies.get(sheet);
+  if (placed === undefined) {
+    copies.set(sheet, [boundary]);
+  } else {
+    placed.push(boundary);
+  }
+  return boundary;
+}
+
+/**
+ * `loader` loads a sheet whose rules are written already, by a `@compose` or an
+ * `@import` under the same conditions: its extends reach those copies (ledgers X14, J6).
+ */
+function reachWrittenSheet(
+  { moduleBoundaries, importedCopies }: Pick<ImportPlanOverlay, 'moduleBoundaries' | 'importedCopies'>,
+  conditions: string,
+  key: string,
+  loader: ExtendBoundary | null
+): void {
+  composedModuleBoundary(moduleBoundaries, key, loader);
+  for (const { parents } of importedCopies.get(importedUnder(conditions, key)) ?? []) {
+    if (!parents.includes(loader)) {
+      parents.push(loader);
+    }
+  }
 }
 
 /**
@@ -13980,6 +14012,7 @@ function planImportedFacts(
     bubbles: [],
     atRuleScopes: new Map(),
     moduleBoundaries: new Map(),
+    importedCopies: new Map(),
     importPlacements: null,
     dynamicTargetAtoms: null,
     importingRules: null
@@ -14155,7 +14188,7 @@ function planImportedFacts(
           if (importIsNoOp(modulesPlaced, expanding, conditions, loaded.key, options, multipleImportDepth, hidden)) {
             /* A module composed again is still loaded from this sheet too (ledger X14). */
             if (plansExtend) {
-              composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+              reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
             if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
               return;
@@ -14166,7 +14199,7 @@ function planImportedFacts(
           } else if (!options.includes('multiple') && importedSheets.has(importedUnder(conditions, loaded.key))) {
             /* The sheet's rules are the ones an `@import` placed, which this sheet's extends reach too. */
             if (plansExtend) {
-              composedModuleBoundary(overlay.moduleBoundaries, importedUnder(conditions, loaded.key), boundary);
+              reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
             plansExtend = false;
           } else if (once) {
@@ -14176,8 +14209,13 @@ function planImportedFacts(
         }
       } else if (loaded.key !== undefined) {
         const under = typeof importScope === 'string' ? importScope : 'type' in importScope ? null : conditions;
-        if ((once && under !== null && modulesPlaced.get(under)?.get(loaded.key) === true)
-          || importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
+        if (once && under !== null && modulesPlaced.get(under)?.get(loaded.key) === true) {
+          if (plansExtend) {
+            reachWrittenSheet(overlay, under, loaded.key, boundary);
+          }
+          return;
+        }
+        if (importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
           return;
         }
         if (once) {
@@ -14235,20 +14273,23 @@ function planImportedFacts(
         if (isCompose) {
           sheetBoundary = composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
         } else if (folded !== undefined) {
-          sheetBoundary = composedModuleBoundary(overlay.moduleBoundaries, folded, boundary, true);
+          sheetBoundary = importedCopyBoundary(overlay.importedCopies, folded, boundary);
         }
         if (reference) {
-          sheetBoundary = { parents: [sheetBoundary], folded: false };
+          sheetBoundary = { parents: [sheetBoundary], importer: undefined };
         }
-        if (reference || again || options.includes('multiple')) {
+        const apart = reference || again || options.includes('multiple');
+        if (apart) {
           sheetPlacement = {};
+        }
+        if (apart || folded !== undefined) {
           const placements = overlay.importPlacements ??= new Map();
           let byStatement = placements.get(placement);
           if (byStatement === undefined) {
             byStatement = new Map();
             placements.set(placement, byStatement);
           }
-          byStatement.set(st, { token: sheetPlacement, boundary: reference ? sheetBoundary : null });
+          byStatement.set(st, { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null });
         }
       }
 
@@ -14703,6 +14744,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
         scope: EMPTY_SCOPE,
         boundary: null,
         moduleBoundaries: planned.imports?.moduleBoundaries ?? new Map(),
+        importedCopies: planned.imports?.importedCopies ?? new Map(),
         pathRules: [],
         pathHeaders: [],
         pathKinds: [],
@@ -21304,7 +21346,11 @@ function expandStyleImport(
           const scope = importScopeOf(frame);
           const context = importContextKey(scope);
           const under = typeof context === 'string' ? context : scope.outputOf === undefined ? conditions : null;
-          if ((once && under !== null && e.modulePlacements?.get(under)?.get(loaded.key) === true)
+          const written = once && under !== null && e.modulePlacements?.get(under)?.get(loaded.key) === true;
+          if (written && e.dynamicExtend !== null) {
+            reachWrittenSheet(e.dynamicExtend, under, loaded.key, e.dynamicExtend.boundary);
+          }
+          if (written
             || importIsNoOp(e.importScopes ??= new Map(), expanding, context, loaded.key, options, inMultiple, hidden)) {
             return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
           }
@@ -21329,7 +21375,7 @@ function expandStyleImport(
           if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
             if (e.dynamicExtend !== null) {
-              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
+              reachWrittenSheet(e.dynamicExtend, conditions, loaded.key!, e.dynamicExtend.boundary);
             }
             quiet = activation!.emitOnceKey === undefined && !again;
             skipped = !quiet;
@@ -21341,7 +21387,7 @@ function expandStyleImport(
 
             /* An `@import` placed the sheet's rules, which this sheet's extends reach too: the module runs for its members alone. */
             if (e.dynamicExtend !== null) {
-              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, importedUnder(conditions, identity), e.dynamicExtend.boundary);
+              reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
             }
             quiet = true;
           } else if (once && conditions === '' && activation!.emitOnceKey !== undefined) {
@@ -21441,9 +21487,9 @@ function expandStyleImport(
           const outer = dyn !== null && isCompose
             ? composedModuleBoundary(dyn.moduleBoundaries, loaded.key, dyn.boundary)
             : dyn !== null && folded !== undefined
-              ? composedModuleBoundary(dyn.moduleBoundaries, folded, dyn.boundary, true)
+              ? planned?.boundary ?? importedCopyBoundary(dyn.importedCopies, folded, dyn.boundary)
               : dyn?.boundary ?? null;
-          const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer], folded: false } : outer;
+          const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer], importer: undefined } : outer;
 
           /*
            * An imported document executes IN the importing frame, so a `@plugin`

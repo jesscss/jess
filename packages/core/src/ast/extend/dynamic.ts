@@ -771,9 +771,10 @@ export interface DynamicExtendState {
 
   /** The sheet boundary the walk is currently emitting (a composed module or a
    * `(reference)` sheet): the import planner's, by import placement (`Emit.importPlacements`)
-   * for a `(reference)` sheet and by module identity for a `@compose`. */
+   * for an imported one and by module identity for a `@compose`. */
   boundary: ExtendBoundary | null;
   moduleBoundaries: Map<string, ExtendBoundary>;
+  importedCopies: Map<string, ExtendBoundary[]>;
 
   /**
    * The flat writer's open rules, outermost first: each rule, its composed header,
