@@ -786,22 +786,6 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "4626e901f07faaa3",
-      "ordinal": 1,
-      "snippet": "source.indexOf('\\n', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "4626e901f07faaa3",
-      "ordinal": 1,
-      "snippet": "source.indexOf('\\n', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-rescan-in-loop",
       "fingerprint": "621aae949d3278e1",
       "ordinal": 1,
       "snippet": "source.indexOf('*/', index + 2)",
@@ -812,38 +796,6 @@
       "rule": "no-source-text-rescan",
       "fingerprint": "621aae949d3278e1",
       "ordinal": 1,
-      "snippet": "source.indexOf('*/', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "50da42f8dbfd0bd8",
-      "ordinal": 0,
-      "snippet": "source.slice(index, commentEnd)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "50da42f8dbfd0bd8",
-      "ordinal": 1,
-      "snippet": "source.slice(index, commentEnd)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-rescan-in-loop",
-      "fingerprint": "621aae949d3278e1",
-      "ordinal": 2,
-      "snippet": "source.indexOf('*/', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "621aae949d3278e1",
-      "ordinal": 2,
       "snippet": "source.indexOf('*/', index + 2)",
       "owner": "comment/trivia replay rewrite in flight"
     },

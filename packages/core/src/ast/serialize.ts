@@ -12038,6 +12038,15 @@ function insideSpan(spans: readonly ReplaySpan[], start: number, end: number): b
   return low > 0 && end <= spans[low - 1]!.end;
 }
 
+/** Where each statement of a body is written: a comment inside one is that statement's to write. */
+function statementSpans(statements: readonly Statement[]): ReplaySpan[] {
+  return statements.map((statement) => {
+    const start = statementStartOf(statement);
+    const end = statementEndOf(statement);
+    return start === undefined || end === undefined ? undefined : { start, end };
+  }).filter(span => span !== undefined);
+}
+
 function emitBlockCommentTriviaBetween(
   e: Emit,
   start: number | undefined,
@@ -12662,49 +12671,6 @@ function valueBoundaryRunIndex(table: CommentTable, range: AstSourceSpan): numbe
   return -1;
 }
 
-function emittedTriviaRunForRange(e: Emit, start: number, end: number): Trivia | undefined {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return undefined;
-  }
-
-  /*
-   * PRE-EXISTING PREFIX SCAN, not converted. This wants the FIRST run enclosing
-   * the range, so it must walk every run before `start` — the `break` below is a
-   * termination condition, NOT a cost bound: the cost is O(runs before `start`),
-   * and both callers sit inside `emitTopLevelBlockCommentsBetween`'s per-comment
-   * loop, making that path O(comments x runs). The rewind argument that forces a
-   * binary search in `emitBlockCommentTriviaBetween` does NOT apply here — that
-   * caller's index is strictly monotonic, so a local cursor threaded through
-   * both helpers would make this O(1) amortized. Left for a follow-up because it
-   * is a caller-side change, not this lane's one-function scope.
-   */
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length; i++) {
-    if (table.runStart[i]! <= start && table.runEnd[i]! >= end) {
-      return e.emittedBlockTrivia.hasIndex(table, i) ? table.runs[i] : undefined;
-    }
-    if (table.runStart[i]! > start) {
-      break;
-    }
-  }
-  return undefined;
-}
-
-function markTriviaRunForRange(e: Emit, start: number, end: number): void {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return;
-  }
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length && table.runStart[i]! <= start; i++) {
-    if (table.runEnd[i]! >= end && table.commentAt[i + 1]! - table.commentAt[i]! === 1) {
-      e.emittedBlockTrivia.addIndex(table, i);
-      return;
-    }
-  }
-}
-
 /** Write and own one exact parser-owned boundary gap, omitting line comments. */
 function putValueBoundaryTrivia(
   e: Emit,
@@ -12743,111 +12709,6 @@ function putValueBoundaryTrivia(
     cursor = textEnd;
   }
   e.emittedBlockTrivia.addIndex(table, runIndex);
-}
-
-function emitTopLevelBlockCommentsBetween(
-  e: Emit,
-  start: number,
-  end: number,
-  indent: string
-): number {
-  const source = triviaSource(e.s.trivia);
-  if (source === undefined) {
-    return 0;
-  }
-  let emitted = 0;
-  let index = Math.max(0, start);
-  const limit = Math.min(end, source.length);
-  let parens = 0;
-  let brackets = 0;
-  let braces = 0;
-  let canEmitTopLevelComment = true;
-  while (index < limit) {
-    const char = source[index]!;
-    const next = source[index + 1];
-    if (char === '/' && next === '/') {
-      const newline = source.indexOf('\n', index + 2);
-      index = newline < 0 ? limit : newline + 1;
-      continue;
-    }
-    if (char === '/' && next === '*') {
-      const close = source.indexOf('*/', index + 2);
-      if (close < 0 || close + 2 > limit) {
-        break;
-      }
-      const commentEnd = close + 2;
-      if (
-        canEmitTopLevelComment
-        && parens === 0
-        && brackets === 0
-        && braces === 0
-        && emittedTriviaRunForRange(e, index, commentEnd) === undefined
-        && keepComment(e, source.slice(index, commentEnd))
-      ) {
-        putBlockComment(e, indent, source.slice(index, commentEnd));
-        markTriviaRunForRange(e, index, commentEnd);
-        emitted++;
-      }
-      index = commentEnd;
-      continue;
-    }
-    if (char === '"' || char === '\'') {
-      const quote = char;
-      index++;
-      while (index < limit) {
-        const inner = source[index]!;
-        index += inner === '\\' ? 2 : 1;
-        if (inner === quote) {
-          break;
-        }
-      }
-      continue;
-    }
-    switch (char) {
-      case '(':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        parens++;
-        break;
-      case ')':
-        parens = Math.max(0, parens - 1);
-        break;
-      case '[':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        brackets++;
-        break;
-      case ']':
-        brackets = Math.max(0, brackets - 1);
-        break;
-      case '{':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        braces++;
-        break;
-      case '}':
-        braces = Math.max(0, braces - 1);
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      case ';':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      default:
-        if (!isTriviaByte(char.charCodeAt(0)) && braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        break;
-    }
-    index++;
-  }
-  return emitted;
 }
 
 function withTrivia<T>(e: Lane, next: TriviaMap | undefined, run: () => MaybePromise<T>): MaybePromise<T> {
@@ -15225,7 +15086,7 @@ function emitDocumentStatements(
   };
   const emitTrailingDocumentTrivia = (): void => {
     if (e.referenceImportDepth === 0) {
-      emitTopLevelBlockCommentsBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '', statementSpans(rules));
     }
   };
   const finish = (): MaybePromise<void> => {
@@ -17244,11 +17105,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (at.document?.rules ?? frame.statements ?? statements).map((statement) => {
-          const start = statementStartOf(statement);
-          const end = statementEndOf(statement);
-          return start === undefined || end === undefined ? undefined : { start, end };
-        }).filter(span => span !== undefined);
+      : statementSpans(at.document?.rules ?? frame.statements ?? statements);
     emitBeforeRootStatement = (node: Statement): void => {
       if (rootTriviaCursor === undefined) {
         return;
@@ -17265,7 +17122,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       if (rootTriviaCursor === undefined) {
         return;
       }
-      emitTopLevelBlockCommentsBetween(e, rootTriviaCursor, at.document?.end ?? Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, rootTriviaCursor, at.document?.end ?? Number.MAX_SAFE_INTEGER, '', rootTriviaExclusions);
     };
     placeLeaf = (leaf: Leaf): void => {
       const pendingBlockComments = e.pendingLeafBlockCommentOwner === buf

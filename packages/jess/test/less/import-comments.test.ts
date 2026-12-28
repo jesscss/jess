@@ -60,4 +60,27 @@ describe('the comments around imports', () => {
       }
     }
   });
+
+  /* A `//` in an unquoted url opens no comment. */
+  it.each([true, false])('stay after an unquoted url (collapseNesting: %s)', async (collapseNesting) => {
+    writeFileSync(path.join(directory, 'one.less'), '.one { a: b; }\n');
+    const one = '.one {\n  a: b;\n}\n';
+    for (const [language, source, expected] of [
+      ['less', '/* 1 */\n@import url(https://x.y/z.css);\n/* 2 */\n@import "one";\n/* 3 */\n', `/* 1 */\n@import url(https://x.y/z.css);\n/* 2 */\n${one}/* 3 */\n`],
+      ['less', '@bg: url(http://x/y.png);\n/*! license */\n@import "one";\n', `/*! license */\n${one}`],
+      ['less', '.m() { background: url(//x/y.png); }\n/* 1 */\n@import "one";\n', `/* 1 */\n${one}`],
+      ['less', '.r { a: b; }\n@bg: url(http://x/y.png);\n/* 1 */\n', '.r {\n  a: b;\n}\n/* 1 */\n'],
+      ['jess', '/* 1 */\n@-import "one.less";\n/* 2 */\n', `/* 1 */\n${one}/* 2 */\n`],
+      ['jess', '$bg: url(http://x/y.png);\n/* 1 */', '/* 1 */\n']
+    ] as const) {
+      const compiler = new Compiler({ output: { collapseNesting } });
+      try {
+        const result = await compiler.renderToResult({ source, filePath: path.join(directory, `entry.${language}`), language });
+        expect(result.errors).toEqual([]);
+        expect(result.css, source).toBe(expected);
+      } finally {
+        compiler.dispose();
+      }
+    }
+  });
 });
