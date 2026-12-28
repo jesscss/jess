@@ -146,7 +146,7 @@ facings.
                                gate: declaration/reference syntax; assignment operators.
   variables-advanced           A:[jess]            live `$`, scoped/final `$^`, assignment lookup modes, scoping model.
                                (No Less/Sass analog at this depth → jess-only, not a gate.)
-  nesting                      A:[jess,less,sass]  &, parent templates &()/&(''), at-rule bubbling,
+  nesting                      A:[jess,less,sass]  &, quoted parent suffixes &("-1"), at-rule bubbling,
                                collapseNesting. gate: parent-suffix (&-1) is Less/Jess; :is() collapse notes.
   operations-and-math          A:[jess,less,sass]  arithmetic, units, color math, when math evaluates.
                                gate: Less parens/strictMath vs Sass operators vs Jess $(...).

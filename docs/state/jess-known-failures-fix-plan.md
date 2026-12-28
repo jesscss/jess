@@ -49,7 +49,7 @@ files, all passing.
 - **Test:** `test/jess-render.test.ts > Jess parser plugin render-through > parent selector > accepts \`&\` as a $extend target while keeping $apply class-only by default`
 - **Category:** dialect-feature-gap (parser policy)
 - **Root cause:** `isSimpleAllowed` (`packages/syntax/jess/jess-parser/src/parse-with.ts:89-97`) has no branch for the parent-reference `&` term, so `validateSelectorList` throws (`parse-with.ts:107-109`). `DEFAULT_EXTEND_SELECTOR_KINDS = ['class','placeholder']` (`parse-with.ts:68`). Intended: `$extend &` should *parse* and match nothing at eval (like Less `:extend(&)`).
-- **Fix approach:** Add a term-type case permitting a lone parent-reference `&` as an `$extend` target under the default policy. Verify the second assertion (`$apply &(-1)` still rejects) stays green; eval side is expected to already no-op.
+- **Fix approach:** Add a term-type case permitting a lone parent-reference `&` as an `$extend` target under the default policy. Verify the second assertion (`$apply &("-1")` still rejects) stays green; eval side is expected to already no-op.
 - **Effort:** S–M
 - **Owner-gated:** no (but touches Jess extend semantics — run semantics-reviewer)
 

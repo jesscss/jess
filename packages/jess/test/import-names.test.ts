@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { Compiler as BareCompiler } from '@jesscss/compiler';
+import lessPlugin from '@jesscss/plugin-less';
 import { Compiler } from '../src/index.js';
 
 let root: string;
@@ -69,6 +71,15 @@ describe('Less import names', () => {
     ['another language', 'src/foo.scss']
   ])('does not find %s', async (_what, file) => {
     expect(await found('less', 'foo', [file])).toEqual(['import/not-found']);
+  });
+
+  it('reads a CSS or Sass file as Less when no other language is installed', async () => {
+    write('src/a.css', '.a { b: c; }');
+    write('src/b.scss', '.b { c: d; }');
+    write('src/main.less', '@compose "a.css";\n@import "b.scss";');
+    const { css, errors } = await new BareCompiler({}).renderToResult(path.join(root, 'src/main.less'), { compile: { plugins: [lessPlugin()] }, suppressWarnings: true });
+    expect(errors).toEqual([]);
+    expect(css.replace(/\s+/g, ' ')).toBe('.a { b: c; } .b { c: d; } ');
   });
 
   it('says that a package whose main file is a script is not a stylesheet', async () => {
