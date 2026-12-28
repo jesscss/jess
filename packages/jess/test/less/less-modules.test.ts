@@ -515,11 +515,22 @@ describe('two modules with one name', () => {
   it.each([
     ['`as` gives one another name', `@compose "./theme.less" as *; @compose "./other/theme.less"; ${read}`, 'b: green'],
     ['one file composed twice is one module', `@compose "./theme.less"; @compose "./theme.less"; ${read}`, 'b: blue'],
+    ['one file written two ways is one module', `@compose "./theme"; @compose "./other/../theme.less"; ${read}`, 'b: blue'],
     ['one file composed twice, once `with` values', `@compose "./theme.less"; @compose "./theme.less" with { @primary: red; } ${read}`, 'b: red']
   ])('%s', async (_name, entry, css) => {
     const result = await render(entry, [other]);
     expect(result.errors).toEqual([]);
     expect(result.css).toContain(css);
+  });
+
+  it('`@forward` gives a Sass stylesheet no name, so two may end alike', async () => {
+    const directory = project([]);
+    for (const [name, source] of [['a/_theme.scss', '.a { b: c; }'], ['b/_theme.scss', '.b { b: c; }'], ['entry.scss', '@forward "a/theme"; @forward "b/theme";']] as const) {
+      fs.mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
+      fs.writeFileSync(path.join(directory, name), source, 'utf8');
+    }
+    const css = await new Compiler().render(path.join(directory, 'entry.scss'));
+    expect(css.replace(/\s+/g, ' ').trim()).toBe('.a { b: c; } .b { b: c; }');
   });
 
   it('`@theme > .m();` is an error that names the call', async () => {

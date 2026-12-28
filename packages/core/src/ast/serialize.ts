@@ -237,7 +237,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleName, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleName, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ClaimedName, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -14236,21 +14236,26 @@ function planImportedFacts(
         }
       }
     };
-    let moduleNames: Map<string, StyleImport | ModuleImport> | undefined;
+    const moduleNames = new Map<string, ClaimedName>();
+    const bringIn = async (st: StyleImport, plan: CssImportPlan | null, at: number): Promise<void> => {
+      await visitImport(st, plan, at);
+      e.composeActivations?.get(st)?.publishStar();
+      if (st.mode === 'compose') {
+        const loaded = e.plannedImportDocuments?.get(st)?.loaded;
+        claimModuleName(moduleNames, st, loaded && 'key' in loaded ? loaded.key : undefined, e.s);
+      }
+    };
     for (let at = 0; at < statements.length; at++) {
       const st = statements[at]!;
       if (cssPlan !== null) {
         order.read(st, cssPlan, cssImportKeys);
-      }
-      if (st.type === 'ModuleImport' || (st.type === 'StyleImport' && st.mode === 'compose')) {
-        claimModuleName(moduleNames ??= new Map(), st, e.s);
       }
       if (st.type === 'VariableDeclaration' || (st.type === 'VariableExpose' && atRules.length === 0 && publishFrame !== null && !hidden)) {
         /* [A20] A top-level sheet's `@expose` binds where its facts publish, before any output reads it; a `(reference)` sheet's does nothing. */
         activateVariableDeclaration(st, st.type === 'VariableDeclaration' ? scope : publishFrame ?? scope, e, statements);
       } else if (st.type === 'StyleImport') {
         try {
-          await visitImport(st, cssPlan, at).then(() => e.composeActivations?.get(st)?.publishStar());
+          await bringIn(st, cssPlan, at);
         } catch (error) {
           if (!(error instanceof ImportPathNotReady)) {
             throw error;
@@ -14264,6 +14269,7 @@ function planImportedFacts(
         const { module } = await e.s.context.getModule(st.path.value).catch(moduleLoadFailed(st, e));
         e.s.plannedModuleImports?.set(st, module);
         bindModuleImport(st, module, scope, e);
+        claimModuleName(moduleNames, st, undefined, e.s);
       } else if (st.type === 'AtRuleBlock') {
         /*
          * [import-fold] An at-rule body is a scope of its own, so its imports publish
@@ -14287,7 +14293,7 @@ function planImportedFacts(
       const pending = deferred[index]!;
       const plan: CssImportPlan | null = cssPlan && [];
       try {
-        await visitImport(pending, plan, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
+        await bringIn(pending, plan, deferredSites[index]!);
         deferredPlaces[index]!.push(...plan?.flat() ?? []);
       } catch (error) {
         if (error instanceof ImportPathNotReady) {

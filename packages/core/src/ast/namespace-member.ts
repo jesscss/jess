@@ -476,25 +476,30 @@ export function withoutCompose(rules: Statement[], s: NamespaceSession): Stateme
 }
 
 /**
- * Two imports of one stylesheet that give different modules the same name
+ * Two imports of one stylesheet that give different files the same name
  * (`@compose "./a/theme"; @compose "./b/theme";`) are an error: a read could
- * only ever reach one of them. One file composed twice, each `with` its own
- * values, is one name for one file.
+ * only ever reach one of them. `file` is the one `node` loaded. A forwarded
+ * module (`@forward`) gives this stylesheet no name.
  */
-export function claimModuleName(taken: Map<string, StyleImport | ModuleImport>, node: StyleImport | ModuleImport, s: NamespaceSession): void {
+export function claimModuleName(taken: Map<string, ClaimedName>, node: StyleImport | ModuleImport, file: string | undefined, s: NamespaceSession): void {
   const path = modulePath(node);
   const name = path === null || (node.type === 'ModuleImport' && node.mode === 'from') ? node.namespace : node.namespace ?? deriveModuleNamespace(path);
-  if (name === null || name === '*') {
+  if (name === null || name === '*' || (node.type === 'StyleImport' && node.forward === true)) {
     return;
   }
   const first = taken.get(name);
+  const claim = { path: path ?? '', file: file ?? path ?? '' };
   if (first === undefined) {
-    taken.set(name, node);
-    return;
+    taken.set(name, claim);
+  } else if (first.file !== claim.file) {
+    throw ERR.moduleNameTaken({ node, ...callSiteLocation(node, s), meta: { name, path: claim.path, first: first.path } });
   }
-  if (modulePath(first) !== path) {
-    throw ERR.moduleNameTaken({ node, ...callSiteLocation(node, s), meta: { name, path: path ?? '', first: modulePath(first) ?? '' } });
-  }
+}
+
+/** A module that has a name in a stylesheet: the path it is written with, and the file that is. */
+export interface ClaimedName {
+  readonly path: string;
+  readonly file: string;
 }
 
 /** The path an import writes, or null for one made by interpolation. */
