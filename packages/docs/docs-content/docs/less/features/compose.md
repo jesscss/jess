@@ -134,6 +134,8 @@ The file's CSS is written once, however many times you compose it. There is one 
 
 `(reference)` is the one to reach for when you only want a file's variables and mixins.
 
+End the line with `;`, as you do with `@import`: only a `with` or `set` block can do without one.
+
 Conditions come last, after a name, and in the order CSS gives them: `layer`, `supports()`, then a media query. One `@compose` cannot have both conditions and `with` or `set`. To use both, set the values without writing the CSS, then write it:
 
 ```less

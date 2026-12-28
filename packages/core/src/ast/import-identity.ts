@@ -92,8 +92,20 @@ function structurallyEqualIgnoringSpans(a: unknown, b: unknown): boolean {
  * the `with`/`set` spelling is not part of that identity (a `with` that merely
  * restates a recorded `set` is not a reconfiguration).
  */
-export function sameModuleConfig(a: Pick<StyleImportConfig, 'bindings'>, b: Pick<StyleImportConfig, 'bindings'>): boolean {
+export function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): boolean {
   return structurallyEqualIgnoringSpans(a.bindings, b.bindings);
+}
+
+/** Whether two copies of a module are configured alike: the same names, each with an equal value, read in the same frame when it has one. */
+export function sameModuleValues(a: readonly ModuleValue[], b: readonly ModuleValue[]): boolean {
+  return a.length === b.length && a.every(({ name, value, frame }, index) =>
+    name === b[index]!.name && frame === b[index]!.frame && structurallyEqualIgnoringSpans(value, b[index]!.value));
+}
+
+interface ModuleValue {
+  readonly name: string;
+  readonly value: unknown;
+  readonly frame: object | null;
 }
 
 /** Records that `frame` has the names of the sheet `key`; false when it, or a frame it reads through, had them. */

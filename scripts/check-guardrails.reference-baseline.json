@@ -124,9 +124,6 @@
   "packages/core/src/ast/extend/ir.ts": [
     "Chaining an extend off a HIDDEN extender branch yields a hidden result (matching less.js's per-chain `visibilityInfo`), whereas an extend off an original hidden seed keeps the extender's own visibility — so the two must be told apart."
   ],
-  "packages/core/src/ast/nodes.ts": [
-    "Only a COMPILE-TIME (resolved) import becomes a `StyleImport`, and its resolved content cannot carry a verbatim tail: a media query is DESUGARED — as Less 4.x does — into a `@media <query>` `AtRuleBlock` wrapping this postlude-free `StyleImport` (less grammar `ImportStatement`), while a `supports(...)`/`layer` tail is deferred as non-trivial (owner-accepted 2026-09-02) and the author wraps it in an explicit `@media`/`@layer`/`@supports` block."
-  ],
   "packages/core/src/ast/serialize.ts": [
     "Mirrors less@4's `mixin === context.frames[f]` check, scoped to ruleset-mixins.",
     "Re-resolve any `@{ident}` token that EMERGED after a first-pass splice, matching less.js's iterative `Quoted.eval` (`@{box-@{suffix}}` → `@{box-large}` → `100px`; `@{box}-@{suffix}}` where `@box` is `@{box` → `@{box-large}` → `100px`).",

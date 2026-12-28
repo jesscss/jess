@@ -252,8 +252,8 @@ describe('V19 one-evaluator projection ratchet', () => {
     /* The last three read what an import is: names only, the conditions it is under, and whether its `with` copy is written. None evaluates a node a second way. */
     expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(612);
 
-    /* The last of each is one per import plan: the conditions a `@compose` is under, and the modules placed. The `with` copies are held from the first one on. */
-    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(101);
+    /* The last of each is one per import plan: the conditions a `@compose` is under, and the modules placed. The `with` copies, the walk's own module placements and each module's edges are held from the first one on. */
+    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(104);
     expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(40);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);

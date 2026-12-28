@@ -506,11 +506,18 @@ describe('@compose takes what @import takes', () => {
   const files: SourceFile[] = [
     ['lib.less', '@c: red;\n.lib { color: @c; }\n.mk(@n: 1) { @r: @n * 2px; v: @r; }\n@w: { a: 1px; };\n'],
     ['x.css', '.x { a: b; }\n'],
-    ['wrap.less', '@compose "./lib" with { @c: blue; }\n']
+    ['wrap.less', '@compose "./lib" with { @c: blue; }\n'],
+    ['outer.less', 'DIRECTIVE "lib"; .outer { x: y; }\n'],
+    ['other.less', 'DIRECTIVE "lib"; .other { x: y; }\n'],
+    ['hides.less', 'DIRECTIVE (reference) "lib"; .hides { x: y; }\n'],
+    ['ring.less', 'DIRECTIVE OPTIONS "ring2"; .ring { x: y; }\n'],
+    ['ring2.less', 'DIRECTIVE OPTIONS "ring"; .ring2 { x: y; }\n'],
+    ['theme.less', '@import "lib"; @t: 0; .theme { c: @t; w: @c; }\n']
   ];
 
-  const both = async (entry: string): Promise<{ css: string; errors: string[] }[]> => {
-    const directory = project([...files, ['entry.less', entry]]);
+  const both = async (entry: string, directive = '@compose', options = ''): Promise<{ css: string; errors: string[] }[]> => {
+    const written = files.map(([name, source]): SourceFile => [name, source.replaceAll('DIRECTIVE', directive).replaceAll('OPTIONS', options)]);
+    const directory = project([...written, ['entry.less', entry]]);
     const results = [];
     for (const collapseNesting of [true, false]) {
       const compiler = new Compiler({ output: { collapseNesting } });
@@ -557,6 +564,77 @@ describe('@compose takes what @import takes', () => {
     expect(composed.map(({ css }) => css.split('.lib').length - 1)).toEqual([times, times]);
   });
 
+  /* What a sheet brings in itself is placed with it: under each condition, and never by a sheet that is only referenced. */
+  it.each([
+    ['"outer" screen; DIRECTIVE "outer" print;', 2],
+    ['"outer" screen; DIRECTIVE "lib";', 2],
+    ['"outer" screen; DIRECTIVE "other";', 2],
+    ['"lib"; DIRECTIVE "outer" screen;', 2],
+    ['"outer"; DIRECTIVE "other";', 1],
+    ['(reference) "outer"; DIRECTIVE "lib";', 1],
+    ['(reference) "outer"; DIRECTIVE "other";', 1],
+    ['(reference) "outer"; DIRECTIVE "outer" print;', 1],
+    ['(multiple) "outer"; DIRECTIVE (multiple) "outer";', 2],
+    ['"hides"; DIRECTIVE "lib";', 1]
+  ])('writes a sheet inside another as often: %s', async (rest, times) => {
+    const write = (directive: string) => both(`${directive} ${rest.replace('DIRECTIVE', directive)}`, directive);
+    const composed = await write('@compose');
+    expect(composed).toEqual(await write('@import'));
+    expect(composed.map(({ css }) => css.split('.lib').length - 1)).toEqual([times, times]);
+  });
+
+  it('writes the extender of a sheet referenced twice once', async () => {
+    const write = (directive: string) => both(`${directive} (reference) "lib"; ${directive} (reference) "lib"; .u:extend(.lib) {}`);
+    const composed = await write('@compose');
+    expect(composed).toEqual(await write('@import'));
+    expect(composed[0]!.css).toBe('.u {\n  color: red;\n}\n');
+  });
+
+  it.each([['', '', []], ['(reference)', '', []], ['', ' print', []], ['(multiple)', '', ['import/cycle']]])('ends sheets that load each other: %s%s', async (options, conditions, errors) => {
+    for (const result of await both(`@compose ${options} "ring"${conditions};`, '@compose', options)) {
+      expect(result.errors).toEqual(errors);
+      expect(result.css.split('.ring ').length - 1).toBe(options === '' ? 1 : 0);
+    }
+  });
+
+  /* The copy that is not written again still has its names, those of the sheets it imports among them. */
+  it.each([
+    ['"theme" as a with { @t: 4px; }', '"theme" as b with { @t: 4px; }', '@b.t @b.c; .u { @b.mk(3); }'],
+    ['"theme" as a with { @t: 4px; }', '"theme" as * with { @t: 4px; }', '@t 1; .u { .mk(3); }'],
+    ['"theme" as a with { @t: 4px; }', '"theme" as b with { @t: @four; }', '@b.t @b.c;'],
+    ['"theme" as a with { @t: 4px; @c: red; }', '"theme" as b with { @c: red; @t: 4px; }', '@b.t @b.c;']
+  ])('keeps the names of a module configured alike: %s; %s', async (first, second, use) => {
+    for (const { css, errors } of await both(`@four: 4px; @compose ${first}; @compose ${second}; .u { a: ${use} }`)) {
+      expect(errors).toEqual([]);
+      expect(css.split('.theme').length - 1).toBe(1);
+      expect(css.split('.lib').length - 1).toBe(1);
+      expect(css).toContain('a: 4px');
+    }
+  });
+
+  it('gives each copy of a module its own copy of what that composes', async () => {
+    const directory = project([
+      ['n.less', '@k: 0; .n { k: @k; }'],
+      ['lib.less', '@c: 1; @compose "n" with { @k: @c; }'],
+      ['entry.less', '@compose "lib" as x with { @c: 5; } @compose "lib" as y with { @c: 6; } @compose "n" with { @k: 5; }']
+    ]);
+    const compiler = new Compiler({});
+    try {
+      expect((await compiler.renderToResult(path.join(directory, 'entry.less'))).css).toBe('.n {\n  k: 5;\n}\n.n {\n  k: 6;\n}\n');
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('gives a module that imports a composed sheet the names of that sheet', async () => {
+    const [flat] = await both('@compose "lib"; @compose "theme";');
+    expect(flat).toEqual({ css: '.lib {\n  color: red;\n}\n.theme {\n  c: 0;\n  w: red;\n}\n', errors: [] });
+  });
+
+  it('gives no name to an `(optional)` module that is missing', async () => {
+    expect((await both('@compose (optional) "nope/lib"; @compose "lib"; .u { a: @lib.c; }'))[0]!.errors).toEqual([]);
+  });
+
   /* Owner 2026-12-27, verbatim: "compose twice shouldn't write twice... like import, that's not how it works". */
   it.each([
     ['"lib" with { @c: blue; }; @compose "lib" as b with { @c: blue; };', 1],
@@ -596,11 +674,18 @@ describe('@compose takes what @import takes', () => {
     ['.mk(@z)', '@lib.mk(@z)', '@q: CALL; .u { @z: 8; a: @q[@r]; }', '.u {\n  a: 10px;\n}'],
     ['.mk(@z)', '@lib.mk(@z)', '@q: CALL; .u { @q(); }', '.u {\n  v: 10px;\n}'],
     ['.mk(@k)[@r]', '@lib.mk(@k)[@r]', '.m(@k) { a: CALL; } .u { .m(4); }', '.u {\n  a: 8px;\n}'],
+    ['.mk(9)', '@lib.mk(9)', '.w(@x) { a: @x[@r]; } .u { .w(CALL); }', '.u {\n  a: 18px;\n}'],
+    ['.mk(9)', '@lib.mk(9)', '.w(@x) { @x(); } @q: CALL; .u { .w(@q); }', '.u {\n  v: 18px;\n}'],
     ['.mk(9)', '@lib.mk(9)', '@m: { @k: CALL; }; .u { a: @m[@k][@r]; }', '.u {\n  a: 18px;\n}']
   ])('%s reads as %s: %s', async (direct, member, use, css) => {
     const composed = await both(`@z: 5; @compose (reference) "lib"; ${use.replace('CALL', member)}`);
     expect(composed).toEqual(await both(`@z: 5; @import (reference) "lib"; ${use.replace('CALL', direct)}`));
     expect(composed[0]).toEqual({ css: `${css}\n`, errors: [] });
+  });
+
+  it('takes a mixin of a module as a parameter\'s default', async () => {
+    expect((await both('@compose (reference) "lib"; .w(@x: @lib.mk(9)) { a: @x[@r]; } .u { .w(); }'))[0])
+      .toEqual({ css: '.u {\n  a: 18px;\n}\n', errors: [] });
   });
 
   it('loops over what a mixin of a module gives', async () => {
