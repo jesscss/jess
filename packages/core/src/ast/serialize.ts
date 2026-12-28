@@ -12038,6 +12038,15 @@ function insideSpan(spans: readonly ReplaySpan[], start: number, end: number): b
   return low > 0 && end <= spans[low - 1]!.end;
 }
 
+/** Where each statement of a body is written: a comment inside one is that statement's to write. */
+function statementSpans(statements: readonly Statement[]): ReplaySpan[] {
+  return statements.map((statement) => {
+    const start = statementStartOf(statement);
+    const end = statementEndOf(statement);
+    return start === undefined || end === undefined ? undefined : { start, end };
+  }).filter(span => span !== undefined);
+}
+
 function emitBlockCommentTriviaBetween(
   e: Emit,
   start: number | undefined,
@@ -12662,49 +12671,6 @@ function valueBoundaryRunIndex(table: CommentTable, range: AstSourceSpan): numbe
   return -1;
 }
 
-function emittedTriviaRunForRange(e: Emit, start: number, end: number): Trivia | undefined {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return undefined;
-  }
-
-  /*
-   * PRE-EXISTING PREFIX SCAN, not converted. This wants the FIRST run enclosing
-   * the range, so it must walk every run before `start` — the `break` below is a
-   * termination condition, NOT a cost bound: the cost is O(runs before `start`),
-   * and both callers sit inside `emitTopLevelBlockCommentsBetween`'s per-comment
-   * loop, making that path O(comments x runs). The rewind argument that forces a
-   * binary search in `emitBlockCommentTriviaBetween` does NOT apply here — that
-   * caller's index is strictly monotonic, so a local cursor threaded through
-   * both helpers would make this O(1) amortized. Left for a follow-up because it
-   * is a caller-side change, not this lane's one-function scope.
-   */
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length; i++) {
-    if (table.runStart[i]! <= start && table.runEnd[i]! >= end) {
-      return e.emittedBlockTrivia.hasIndex(table, i) ? table.runs[i] : undefined;
-    }
-    if (table.runStart[i]! > start) {
-      break;
-    }
-  }
-  return undefined;
-}
-
-function markTriviaRunForRange(e: Emit, start: number, end: number): void {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return;
-  }
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length && table.runStart[i]! <= start; i++) {
-    if (table.runEnd[i]! >= end && table.commentAt[i + 1]! - table.commentAt[i]! === 1) {
-      e.emittedBlockTrivia.addIndex(table, i);
-      return;
-    }
-  }
-}
-
 /** Write and own one exact parser-owned boundary gap, omitting line comments. */
 function putValueBoundaryTrivia(
   e: Emit,
@@ -12743,111 +12709,6 @@ function putValueBoundaryTrivia(
     cursor = textEnd;
   }
   e.emittedBlockTrivia.addIndex(table, runIndex);
-}
-
-function emitTopLevelBlockCommentsBetween(
-  e: Emit,
-  start: number,
-  end: number,
-  indent: string
-): number {
-  const source = triviaSource(e.s.trivia);
-  if (source === undefined) {
-    return 0;
-  }
-  let emitted = 0;
-  let index = Math.max(0, start);
-  const limit = Math.min(end, source.length);
-  let parens = 0;
-  let brackets = 0;
-  let braces = 0;
-  let canEmitTopLevelComment = true;
-  while (index < limit) {
-    const char = source[index]!;
-    const next = source[index + 1];
-    if (char === '/' && next === '/') {
-      const newline = source.indexOf('\n', index + 2);
-      index = newline < 0 ? limit : newline + 1;
-      continue;
-    }
-    if (char === '/' && next === '*') {
-      const close = source.indexOf('*/', index + 2);
-      if (close < 0 || close + 2 > limit) {
-        break;
-      }
-      const commentEnd = close + 2;
-      if (
-        canEmitTopLevelComment
-        && parens === 0
-        && brackets === 0
-        && braces === 0
-        && emittedTriviaRunForRange(e, index, commentEnd) === undefined
-        && keepComment(e, source.slice(index, commentEnd))
-      ) {
-        putBlockComment(e, indent, source.slice(index, commentEnd));
-        markTriviaRunForRange(e, index, commentEnd);
-        emitted++;
-      }
-      index = commentEnd;
-      continue;
-    }
-    if (char === '"' || char === '\'') {
-      const quote = char;
-      index++;
-      while (index < limit) {
-        const inner = source[index]!;
-        index += inner === '\\' ? 2 : 1;
-        if (inner === quote) {
-          break;
-        }
-      }
-      continue;
-    }
-    switch (char) {
-      case '(':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        parens++;
-        break;
-      case ')':
-        parens = Math.max(0, parens - 1);
-        break;
-      case '[':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        brackets++;
-        break;
-      case ']':
-        brackets = Math.max(0, brackets - 1);
-        break;
-      case '{':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        braces++;
-        break;
-      case '}':
-        braces = Math.max(0, braces - 1);
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      case ';':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      default:
-        if (!isTriviaByte(char.charCodeAt(0)) && braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        break;
-    }
-    index++;
-  }
-  return emitted;
 }
 
 function withTrivia<T>(e: Lane, next: TriviaMap | undefined, run: () => MaybePromise<T>): MaybePromise<T> {
@@ -14929,18 +14790,26 @@ function emitDocumentStatements(
      */
     let pending: Promise<void> | undefined;
     let batch: Statement[] = [];
-    const flushBatch = (): void => {
-      if (!batch.length) {
-        return;
-      }
-      const placement = nestedPlacement(null, frame);
-      placement.document = rules;
+    let cursor = 0;
+
+    /* The run since the last import, or the comments alone when no statement is between the two. */
+    const flushBatch = (end: number): void => {
       const current = batch;
+      const start = cursor;
+      const write = (): MaybePromise<void> => {
+        if (current.length === 0) {
+          emitBlockCommentTriviaBetween(e, start, end, '');
+          return;
+        }
+        const placement = nestedPlacement(null, frame);
+        placement.document = { rules, start, end };
+        return walkBody(current, frame, placement, e);
+      };
       batch = [];
       if (pending) {
-        pending = pending.then(() => Promise.resolve(walkBody(current, frame, placement, e)));
+        pending = pending.then(write);
       } else {
-        const emitted = walkBody(current, frame, placement, e);
+        const emitted = write();
         if (isThenable(emitted)) {
           pending = Promise.resolve(emitted);
         }
@@ -14951,7 +14820,8 @@ function emitDocumentStatements(
         batch.push(child);
         continue;
       }
-      flushBatch();
+      flushBatch(statementStartOf(child) ?? cursor);
+      cursor = statementEndOf(child) ?? cursor;
       const emit = () => expandStyleImport(child, frame, e, importDocument);
       if (pending) {
         pending = pending.then(() => Promise.resolve(emit()));
@@ -14962,7 +14832,7 @@ function emitDocumentStatements(
         }
       }
     }
-    flushBatch();
+    flushBatch(Number.MAX_SAFE_INTEGER);
     return pending;
   }
 
@@ -15221,7 +15091,7 @@ function emitDocumentStatements(
   };
   const emitTrailingDocumentTrivia = (): void => {
     if (e.referenceImportDepth === 0) {
-      emitTopLevelBlockCommentsBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '', statementSpans(rules));
     }
   };
   const finish = (): MaybePromise<void> => {
@@ -16949,6 +16819,11 @@ interface Partition extends Later {
   lastLeadingEmission?: (additionalBlockComments?: string[]) => MaybePromise<void>;
 }
 
+/** A stretch of a document, and all of the document's top-level statements. */
+interface DocumentRun extends ReplaySpan {
+  readonly rules: readonly Statement[];
+}
+
 /**
  * Where a walked body writes its output: everything {@link walkBody} needs
  * besides the statements, their scope and the render. Every placement is built
@@ -17003,8 +16878,8 @@ interface Placement {
   readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
-  /** [nested] The top-level statements of the document the walk is a run of ({@link emitDocumentStatements}), whose comments it replays. */
-  readonly document: readonly Statement[] | undefined;
+  /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
+  readonly document: DocumentRun | undefined;
 
   /*
    * [V19] Nested write-projection state, used only when the serialize boundary
@@ -17225,21 +17100,17 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       buf.length = 0;
     });
     inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
-    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? 0 : undefined;
+    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? at.document?.start ?? 0 : undefined;
 
     /*
      * Every root statement of the document, not just this walk's: a document
-     * split at its imports is walked in runs, and each run's replay starts at
-     * the document's start. An imported sheet runs in its importer's frame, whose
-     * statements are another file's.
+     * split at its imports is walked in runs, and a comment inside a statement
+     * is that statement's in any of them. An imported sheet runs in its
+     * importer's frame, whose statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (at.document ?? frame.statements ?? statements).map((statement) => {
-          const start = statementStartOf(statement);
-          const end = statementEndOf(statement);
-          return start === undefined || end === undefined ? undefined : { start, end };
-        }).filter(span => span !== undefined);
+      : statementSpans(at.document?.rules ?? frame.statements ?? statements);
     emitBeforeRootStatement = (node: Statement): void => {
       if (rootTriviaCursor === undefined) {
         return;
@@ -17256,7 +17127,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       if (rootTriviaCursor === undefined) {
         return;
       }
-      emitTopLevelBlockCommentsBetween(e, rootTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, rootTriviaCursor, at.document?.end ?? Number.MAX_SAFE_INTEGER, '', rootTriviaExclusions);
     };
     placeLeaf = (leaf: Leaf): void => {
       const pendingBlockComments = e.pendingLeafBlockCommentOwner === buf
