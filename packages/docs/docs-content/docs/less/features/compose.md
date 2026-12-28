@@ -121,6 +121,8 @@ A name comes before either one: `@compose "./theme.less" as brand with { … }`.
 
 The file's CSS is written once, however many times you compose it. There is one more copy for each different set of `with` values, and, as with `@import`, for each different [condition](#options-and-conditions).
 
+You can `@import` a file in one place and `@compose` it in another, so a project can move over one file at a time. Whichever comes first writes the CSS.
+
 ## Options and conditions
 
 `@compose` takes the same [options](./imports) and conditions as `@import`:
@@ -146,7 +148,7 @@ Conditions come last, after a name, and in the order CSS gives them: `layer`, `s
 ## Rules and limits
 
 - **Write it at the top level** of a stylesheet. Inside a rule, a mixin or an at-rule block, it is an error.
-- **`set` comes first, and once.** It is an error after a plain `@compose` of the same file, and so is a second `set` with different values.
+- **`set` comes first, and once.** It is an error after a plain `@compose` or an `@import` of the same file, and so is a second `set` with different values.
 - **A name in `with` or `set` that the file does not declare is ignored**, without a message. Check the spelling if a value has no effect.
 - **Two modules can't share a name.** `buttons/index.less` and `cards/index.less` would both be `@index`, which is an error: name one with `as`.
 - **It is not for functions or data.** Use [`@use`](./use) for those.

@@ -353,7 +353,7 @@ all). Two behavior families:
 | `@import` (bare, `.jess`) | ALWAYS plain CSS at-rule (no heuristic, ever) | emit as `AtRuleStatement` bytes; NO fold |
 | `@-import` | EXPLICIT source-fold — ALWAYS inlines source, no heuristic; **disambiguates** the heuristic (not a redundant synonym) | `import-bridge.ts` fold path, unconditional; emit a deprecation warning → `@compose` |
 
-Both `@import` and `@-import` **warn → `@compose`/`@-compose`**.
+`@import` does not warn in Less 5 (owner 2026-12-27; ledger A2): where this spec says it does, read that as withdrawn.
 
 **Family 2 — Module system (NOT deprecated):**
 
