@@ -14924,18 +14924,26 @@ function emitDocumentStatements(
      */
     let pending: Promise<void> | undefined;
     let batch: Statement[] = [];
-    const flushBatch = (): void => {
-      if (!batch.length) {
-        return;
-      }
-      const placement = nestedPlacement(null, frame);
-      placement.document = rules;
+    let cursor = 0;
+
+    /* The run since the last import, or the comments alone when no statement is between the two. */
+    const flushBatch = (end: number): void => {
       const current = batch;
+      const start = cursor;
+      const write = (): MaybePromise<void> => {
+        if (current.length === 0) {
+          emitBlockCommentTriviaBetween(e, start, end, '');
+          return;
+        }
+        const placement = nestedPlacement(null, frame);
+        placement.document = { rules, start, end };
+        return walkBody(current, frame, placement, e);
+      };
       batch = [];
       if (pending) {
-        pending = pending.then(() => Promise.resolve(walkBody(current, frame, placement, e)));
+        pending = pending.then(write);
       } else {
-        const emitted = walkBody(current, frame, placement, e);
+        const emitted = write();
         if (isThenable(emitted)) {
           pending = Promise.resolve(emitted);
         }
@@ -14946,7 +14954,8 @@ function emitDocumentStatements(
         batch.push(child);
         continue;
       }
-      flushBatch();
+      flushBatch(statementStartOf(child) ?? cursor);
+      cursor = statementEndOf(child) ?? cursor;
       const emit = () => expandStyleImport(child, frame, e, importDocument);
       if (pending) {
         pending = pending.then(() => Promise.resolve(emit()));
@@ -14957,7 +14966,7 @@ function emitDocumentStatements(
         }
       }
     }
-    flushBatch();
+    flushBatch(Number.MAX_SAFE_INTEGER);
     return pending;
   }
 
@@ -16951,6 +16960,10 @@ interface Partition extends Later {
  * builder then assigns, by name, the fields in which its body differs (a
  * {@link PlacementDraft}), and hands it to a walk, which only reads it.
  */
+interface DocumentRun extends ReplaySpan {
+  readonly rules: readonly Statement[];
+}
+
 interface Placement {
   /** [nesting] The selector list the body's rules compose against; null outside any rule. */
   readonly composed: string[] | null;
@@ -16998,8 +17011,8 @@ interface Placement {
   readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
-  /** [nested] The top-level statements of the document the walk is a run of ({@link emitDocumentStatements}), whose comments it replays. */
-  readonly document: readonly Statement[] | undefined;
+  /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
+  readonly document: DocumentRun | undefined;
 
   /*
    * [V19] Nested write-projection state, used only when the serialize boundary
@@ -17220,17 +17233,17 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       buf.length = 0;
     });
     inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
-    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? 0 : undefined;
+    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? at.document?.start ?? 0 : undefined;
 
     /*
      * Every root statement of the document, not just this walk's: a document
-     * split at its imports is walked in runs, and each run's replay starts at
-     * the document's start. An imported sheet runs in its importer's frame, whose
+     * split at its imports is walked in runs, and a comment inside a statement
+     * is that statement's in any of them. An imported sheet runs in its importer's frame, whose
      * statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (at.document ?? frame.statements ?? statements).map((statement) => {
+      : (at.document?.rules ?? frame.statements ?? statements).map((statement) => {
           const start = statementStartOf(statement);
           const end = statementEndOf(statement);
           return start === undefined || end === undefined ? undefined : { start, end };
@@ -17251,7 +17264,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       if (rootTriviaCursor === undefined) {
         return;
       }
-      emitTopLevelBlockCommentsBetween(e, rootTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitTopLevelBlockCommentsBetween(e, rootTriviaCursor, at.document?.end ?? Number.MAX_SAFE_INTEGER, '');
     };
     placeLeaf = (leaf: Leaf): void => {
       const pendingBlockComments = e.pendingLeafBlockCommentOwner === buf

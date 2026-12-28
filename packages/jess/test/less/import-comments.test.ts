@@ -31,3 +31,33 @@ describe('the comments of an imported file', () => {
     }
   });
 });
+
+/* Nested output writes a document in runs, split at its imports: each run has the comments of its own stretch. */
+describe('the comments around imports', () => {
+  it.each([true, false])('stay where they are written (collapseNesting: %s)', async (collapseNesting) => {
+    writeFileSync(path.join(directory, 'one.less'), '.one { a: b; }\n');
+    writeFileSync(path.join(directory, 'two.less'), '.two { a: b; }\n');
+    const one = '.one {\n  a: b;\n}\n';
+    const two = '.two {\n  a: b;\n}\n';
+    const rule = '.rule-with-a-long-name {\n  a: b;\n}\n';
+    for (const directive of ['@import', '@compose']) {
+      const imports = `/* 1 */\n${directive} "one";\n/* 2 */ /* 3 */\n${directive} "two";\n/* 4 */\n`;
+      const css = `/* 1 */\n${one}/* 2 */\n/* 3 */\n${two}/* 4 */\n`;
+      for (const [source, expected] of [
+        [imports, css],
+        [rule + imports, rule + css],
+        [imports + rule, css + rule],
+        [`${rule}${imports}${rule}/* 5 */\n`, `${rule}${css}${rule}/* 5 */\n`]
+      ] as const) {
+        const compiler = new Compiler({ output: { collapseNesting } });
+        try {
+          const result = await compiler.renderToResult({ source, filePath: path.join(directory, 'entry.less'), language: 'less' });
+          expect(result.errors).toEqual([]);
+          expect(result.css, source).toBe(expected);
+        } finally {
+          compiler.dispose();
+        }
+      }
+    }
+  });
+});
