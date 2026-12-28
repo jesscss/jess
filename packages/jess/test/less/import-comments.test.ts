@@ -83,4 +83,23 @@ describe('the comments around imports', () => {
       }
     }
   });
+
+  it.each([true, false])('leave out what a line comment holds (collapseNesting: %s)', async (collapseNesting) => {
+    const rule = '.r {\n  a: b;\n}\n';
+    for (const [source, expected] of [
+      ['.r { a: b }\n// .old { color: red } /* legacy */', rule],
+      ['.r { a: b }\n// see src/*.less\n/* real */\n', `${rule}/* real */\n`],
+      ['.r { a: b }\r\n// x /* y */\r\n/* real */', `${rule}/* real */\n`],
+      ['.r { a: b }\n// x /* y */\n.r { a: b }', rule + rule]
+    ] as const) {
+      const compiler = new Compiler({ output: { collapseNesting } });
+      try {
+        const result = await compiler.renderToResult({ source, filePath: path.join(directory, 'entry.less'), language: 'less' });
+        expect(result.errors).toEqual([]);
+        expect(result.css, source).toBe(expected);
+      } finally {
+        compiler.dispose();
+      }
+    }
+  });
 });

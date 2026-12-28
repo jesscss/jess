@@ -11746,9 +11746,16 @@ function buildCommentTable(trivia: TriviaMap): CommentTable {
     const src = run.src;
     let pos = run.start;
     while (pos < run.end) {
-      const open = src.indexOf('/*', pos);
+      /* A run is whitespace and comments, so its first slash opens one; a line comment is never output, nor is what it holds. */
+      const open = src.indexOf('/', pos);
       if (open < 0 || open >= run.end) {
         break;
+      }
+      if (src[open + 1] === '/') {
+        const line = /[\n\r\f]/gu;
+        line.lastIndex = open;
+        pos = (line.exec(src)?.index ?? run.end) + 1;
+        continue;
       }
       const close = src.indexOf('*/', open + 2);
       if (close < 0 || close + 2 > run.end) {

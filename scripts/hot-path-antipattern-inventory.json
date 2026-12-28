@@ -530,17 +530,17 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "dd65be98e54d2b7f",
+      "fingerprint": "5c0ec95519382c5e",
       "ordinal": 0,
-      "snippet": "src.indexOf('/*', pos)",
+      "snippet": "src.indexOf('/', pos)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "dd65be98e54d2b7f",
+      "fingerprint": "5c0ec95519382c5e",
       "ordinal": 0,
-      "snippet": "src.indexOf('/*', pos)",
+      "snippet": "src.indexOf('/', pos)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {
