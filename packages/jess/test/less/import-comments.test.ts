@@ -67,6 +67,7 @@ describe('the comments around imports', () => {
     const one = '.one {\n  a: b;\n}\n';
     for (const [language, source, expected] of [
       ['less', '/* 1 */\n@import url(https://x.y/z.css);\n/* 2 */\n@import "one";\n/* 3 */\n', `/* 1 */\n@import url(https://x.y/z.css);\n/* 2 */\n${one}/* 3 */\n`],
+      ['less', '@import url(a.css) screen /* in */, print;\n/* 1 */\n', '@import url(a.css) screen /* in */, print;\n/* 1 */\n'],
       ['less', '@bg: url(http://x/y.png);\n/*! license */\n@import "one";\n', `/*! license */\n${one}`],
       ['less', '.m() { background: url(//x/y.png); }\n/* 1 */\n@import "one";\n', `/* 1 */\n${one}`],
       ['less', '.r { a: b; }\n@bg: url(http://x/y.png);\n/* 1 */\n', '.r {\n  a: b;\n}\n/* 1 */\n'],
