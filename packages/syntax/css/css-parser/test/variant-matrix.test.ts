@@ -31,9 +31,8 @@ import {
  * oracle independent of the parser, so the pair cannot agree vacuously.
  */
 /*
- * CSS is one of the two dialects whose root span covers the whole document,
- * trailing trivia included. scss and jess stop short; see the note on
- * `assertCstCell`.
+ * CSS's root span covers the whole document, trailing trivia included, as
+ * jess's does. scss stops short; see the note on `assertCstCell`.
  */
 const ROOT_SPAN_END = MATRIX_SOURCE.length;
 

@@ -11,7 +11,7 @@ import {
 } from './variant-matrix-cells.js';
 
 /* Must match the dialect's value in variant-matrix.test.ts. */
-const ROOT_SPAN_END = MATRIX_SOURCE.length - 1;
+const ROOT_SPAN_END = MATRIX_SOURCE.length;
 
 /**
  * The cells in `variant-matrix.test.ts` claim to catch specific defects. A
