@@ -166,7 +166,7 @@ import type {
 } from './nodes.js';
 
 // [atrule] block + statement at-rule node types
-import { atRuleStatement, isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
+import { atRuleStatement, importSourceEndOf, importSourceStartOf, isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
 
 // typed synchronous value evaluator seam + boundary-clean value domain.
 import {
@@ -12006,7 +12006,9 @@ function statementStartOf(node: Statement): number | undefined {
   /* A keyframe block spans the Ruleset but not its selector; read whichever is spanned. */
   const start = node.type === 'Ruleset' && sourceStartOf(node.selector) !== NO_SPAN
     ? sourceStartOf(node.selector)
-    : sourceStartOf(node);
+    : node.type === 'AtRuleStatement' && sourceStartOf(node) === NO_SPAN
+      ? importSourceStartOf(node)
+      : sourceStartOf(node);
   return start === NO_SPAN ? undefined : start;
 }
 
@@ -12021,6 +12023,10 @@ function statementEndOf(node: Statement): number | undefined {
     }
     const bodyEnd = bodyEndOf(node);
     return bodyEnd === NO_SPAN ? undefined : bodyEnd + 1;
+  }
+  if (node.type === 'AtRuleStatement' && end === NO_SPAN) {
+    const importEnd = importSourceEndOf(node);
+    return importEnd === NO_SPAN ? undefined : importEnd;
   }
   return end === NO_SPAN ? undefined : end;
 }
