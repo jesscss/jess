@@ -478,8 +478,8 @@ export function withoutCompose(rules: Statement[], s: NamespaceSession): Stateme
 /**
  * Two imports of one stylesheet that give different modules the same name
  * (`@compose "./a/theme"; @compose "./b/theme";`) are an error: a read could
- * only ever reach one of them. One module composed twice is one module, unless
- * a `with` makes a copy of its own.
+ * only ever reach one of them. One file composed twice, each `with` its own
+ * values, is one name for one file.
  */
 export function claimModuleName(taken: Map<string, StyleImport | ModuleImport>, node: StyleImport | ModuleImport, s: NamespaceSession): void {
   const path = modulePath(node);
@@ -492,8 +492,7 @@ export function claimModuleName(taken: Map<string, StyleImport | ModuleImport>, 
     taken.set(name, node);
     return;
   }
-  const copied = [first, node].some(edge => edge.type === 'StyleImport' && edge.config?.kind === 'with');
-  if (copied || modulePath(first) !== path) {
+  if (modulePath(first) !== path) {
     throw ERR.moduleNameTaken({ node, ...callSiteLocation(node, s), meta: { name, path: path ?? '', first: modulePath(first) ?? '' } });
   }
 }

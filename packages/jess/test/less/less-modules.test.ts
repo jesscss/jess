@@ -507,15 +507,15 @@ describe('two modules with one name', () => {
 
   it.each([
     ['two composed files', `@compose "./theme.less"; @compose "./other/theme.less"; ${read}`, taken('./other/theme.less', './theme.less')],
-    ['a script and a stylesheet', `@use "./other/theme.js"; @compose "./theme.less"; ${read}`, taken('./theme.less', './other/theme.js')],
-    ['a copy made by `with`', `@compose "./theme.less"; @compose "./theme.less" with { @primary: red; } ${read}`, taken('./theme.less', './theme.less')]
+    ['a script and a stylesheet', `@use "./other/theme.js"; @compose "./theme.less"; ${read}`, taken('./theme.less', './other/theme.js')]
   ])('%s are an error', async (_name, entry, reason) => {
     expect((await render(entry, [other, script])).errors).toEqual([reason]);
   });
 
   it.each([
     ['`as` gives one another name', `@compose "./theme.less" as *; @compose "./other/theme.less"; ${read}`, 'b: green'],
-    ['one file composed twice is one module', `@compose "./theme.less"; @compose "./theme.less"; ${read}`, 'b: blue']
+    ['one file composed twice is one module', `@compose "./theme.less"; @compose "./theme.less"; ${read}`, 'b: blue'],
+    ['one file composed twice, once `with` values', `@compose "./theme.less"; @compose "./theme.less" with { @primary: red; } ${read}`, 'b: red']
   ])('%s', async (_name, entry, css) => {
     const result = await render(entry, [other]);
     expect(result.errors).toEqual([]);
