@@ -114,9 +114,8 @@ export function expandLessImportCandidates(importPath: string): string[] {
  * index, each as a partial too, and `.css` after the Sass syntaxes. Only
  * `.scss`, `.sass` and `.css` are extensions to Sass: `foo.v2` is `foo.v2.scss`.
  *
- * Sass's `@import` also prefers an import-only file (`foo.import.scss`). It is
- * left out: such a file forwards another, and `@import` does not yet bring in
- * what a file forwards.
+ * Sass's `@import` also prefers an import-only file (`foo.import.scss`). Sass+
+ * does not have those (owner 2026-12-27: "let's not put it in Sass+").
  */
 export function expandScssImportCandidates(importPath: string): string[] {
   const partials = (file: string): string[] => [file, path.join(path.dirname(file), `_${path.basename(file)}`)];

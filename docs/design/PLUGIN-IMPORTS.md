@@ -351,10 +351,8 @@ behavior"*. 58 cases in Jess and dart-sass 1.101.7: 28 agreed before (dev `7adcd
 | `meta.load-css()` | does not parse | 3 | does not parse |
 | `pkg:` addresses | an error | 2 | an error |
 
-The third row was built and taken out again. An import-only file is nearly always one
-`@forward`, and an `@import` does not yet bring in what a file forwards, so finding the
-import-only file broke projects that compile today. When it does, `ImportRequest` needs the
-statement too, since `@use` never sees such a file.
+The third row stays as it is: Sass+ has no import-only files (owner 2026-12-27: "let's not
+put it in Sass+").
 
 The fourth cannot be said with a flat list of names. A project
 that compiles in Sass never has two such files, so the list stays flat.

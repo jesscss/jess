@@ -107,7 +107,7 @@ describe('SCSS import names', () => {
     expect(await found('scss', name, files, statement)).toEqual([expected]);
   });
 
-  /* An import-only file forwards another, and `@import` does not yet bring in what a file forwards. */
+  /* Owner 2026-12-27, on import-only files: "let's not put it in Sass+". */
   it('does not prefer an import-only file', async () => {
     expect(await found('scss', 'foo', ['src/foo.scss', 'src/foo.import.scss'])).toEqual(['src/foo.scss']);
   });
