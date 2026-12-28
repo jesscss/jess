@@ -140,7 +140,7 @@ The owner approved these for the beta
 | The `@expose` setter script from `lessc` | After 5.0 |
 | `less.parse`, unknown option names, `$brand.value`, one variable of two kinds | After 5.0 |
 
-Answered since: reading a part of an exposed map is an error that says why;
+Answered since: `@l[-1]` is not added to Less (owner 2026-12-27, "in Less? no", "if we don't have it today"); reading a part of an exposed map is an error that says why;
 `.scss` and `.jess` files are read as Less by the `less` package, which has no
 plugin for them; `length(1px 2px, 3px 4px)` is 2; `default()` in a namespace's
 guard is an error, and its example is out of the docs.

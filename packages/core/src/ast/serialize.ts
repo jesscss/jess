@@ -20531,11 +20531,7 @@ function warnNestedImport(node: CssImport, frame: Frame, e: Emit): void {
 /** What a CSS `@import` names, a string with a variable in it (`"@{dir}/a.css"`) read to its text. */
 function importTargetOf(node: AtRuleStatement, frame: Frame, e: Emit): Quoted | Url | null {
   const target = importedName(node);
-  if (target?.type !== 'Quoted' || target.interp === null) {
-    return target;
-  }
-  const text = evalQueryPreludeSync(target, frame, e);
-  return { ...target, value: target.escaped ? text : text.slice(1, -1) };
+  return target?.type !== 'Quoted' || target.interp === null ? target : { ...target, value: quotedContentSync(target, frame, e) };
 }
 
 function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void {
@@ -20606,6 +20602,8 @@ function emitImportPrelude(
     put(e, evalQueryPreludeSync(target, frame, e));
   } else if (target.escaped) {
     put(e, transformedQuoted ?? target.value);
+  } else if (target.interp !== null) {
+    put(e, quotedBytes(transformedQuoted ?? target.value, target.quote));
   } else {
     put(e, target.quote);
     put(e, transformedQuoted ?? target.value);
@@ -21525,7 +21523,15 @@ function emitCssImportAtRule(node: StyleImport, frame: Frame, e: Emit, mediaQuer
   }
   put(e, node.name);
   put(e, ' ');
-  put(e, evalBytesSync(node.target, frame, e));
+  const target = node.target;
+  if (e.s.context !== undefined && !isValueSlotArray(target) && target.type === 'Quoted' && !target.escaped) {
+    /* `"https://x.y/a"` gets the URL options a `url()` in its place gets (ledger N8). */
+    const name = quotedContentSync(target, frame, e);
+    const url = e.s.context.transformUrl(name, true, 'import');
+    put(e, url === name && target.interp === null ? target.raw : quotedBytes(url, target.quote));
+  } else {
+    put(e, evalBytesSync(target, frame, e));
+  }
   if (node.alias !== null) {
     put(e, ' as ');
     put(e, evalBytesSync(node.alias, frame, e));
