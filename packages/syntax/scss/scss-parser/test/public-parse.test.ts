@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parse, ScssImportPostludeError } from '@jesscss/scss-parser';
+import { parse } from '@jesscss/scss-parser';
 import { parseScssCst, parseScssDoc } from '@jesscss/scss-parser/cst';
 import { makeLessRegistry } from '@jesscss/fns';
 import { buildEvaluator } from '../../../../core/src/ast/evaluator.js';
@@ -313,14 +313,9 @@ describe('@jesscss/scss-parser public parse API', () => {
   it('parses and renders the public-CST-valid empty SCSS url import through the public route', () => {
     const root = parse('@import url();');
 
-    // An empty target spells no `.css`, so it takes the compile-time branch.
     expect(bare(root)).toEqual({
       type: 'Stylesheet',
-      rules: [{
-        type: 'StyleImport', name: '@import', options: null,
-        target: { type: 'Url', value: { type: 'Any', value: '', raw: '' } },
-        alias: null, mode: 'import', namespace: null, forward: false, config: null
-      }]
+      rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Url', value: { type: 'Any', value: '', raw: '' } } }]
     });
     expect(serialize(root)).toEqual({ css: '@import url();\n' });
   });
@@ -370,23 +365,15 @@ describe('@jesscss/scss-parser public parse API', () => {
     expect(() => parse(source)).toThrow(SyntaxError);
   });
 
-  it('rejects a media/supports/layer postlude on a compile-time SCSS import', () => {
-    /*
-     * A postlude describes a linked CSS resource. Once the target's spelling has
-     * put the import on the compile-time branch, the partial's rules are spliced
-     * into this document and there is nothing left for the query to describe.
-     */
+  it('leaves an import with a media, supports or layer query to CSS, as Sass does', () => {
     for (const source of [
       '@import "partial" screen;',
       '@import "partial" layer(tokens);',
       '@import "partial" supports((display: grid));',
-      '@import url(partial) screen;'
+      '@import url(partial) screen;',
+      '@import "theme.css" screen;',
+      '@import url("theme.css") screen;'
     ]) {
-      expect(() => parse(source), source).toThrow(ScssImportPostludeError);
-    }
-
-    // The same postludes stay legal on the plain-CSS form.
-    for (const source of ['@import "theme.css" screen;', '@import url("theme.css") screen;']) {
       expect(parse(source), source).toMatchObject({
         rules: [{ type: 'AtRuleStatement', name: '@import' }]
       });

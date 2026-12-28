@@ -1,5 +1,5 @@
 import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.js';
-import { type ISafeParseResult, type ParsedDocument, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
+import { type ISafeParseResult, type ParsedDocument, type ImportRequest, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
 import type { Stylesheet } from './ast/nodes.js';
 import type { ImportTargets } from './import-targets.js';
 import type { TriviaMap } from './types/index.js';
@@ -51,9 +51,6 @@ type LoadedImportResult = {
   resolvedPath: string;
 } | undefined;
 
-/** An extension that names the language of its file, which is then read as no other. */
-const NAMED_LANGUAGE = /^\.(?:css|less|scss|sass|styl|jess|[cm]?[jt]sx?|json)$/i;
-
 type ResolvedPathResult = {
   triedPaths: string[];
   resolvedPath: string;
@@ -64,6 +61,9 @@ type ResolvedPathResult = {
 
   /** The plugin whose `locate` returned `resolvedPath`. */
   locator: PluginInterface | undefined;
+
+  /** The plugin whose `tryImport` named the file; it parses one that no plugin supports by its extension. */
+  namedBy: PluginInterface | undefined;
 };
 
 type LoadedPluginModuleResult = {
@@ -535,7 +535,7 @@ export class Context {
     const file = source?.file;
     const sourceKey = file?.fullPath ?? file?.path ?? process.cwd();
     const mustLoad = importOptions.mustLoad === true ? '\0must-load' : '';
-    return `${sourceKey}\0${this.pluginCacheKey(source?.plugin)}\0${importPath}\0${importParseCacheKey(importOptions)}${mustLoad}`;
+    return `${sourceKey}\0${this.pluginCacheKey(source?.plugin)}\0${importPath}\0${importParseCacheKey(importOptions)}\0${importOptions.statement ?? 'import'}${mustLoad}`;
   }
 
   private moduleCacheKey(importPath: string, importOptions: ImportOptions): string {
@@ -1204,12 +1204,18 @@ export class Context {
     }
     const currentDirectory = this.sourceContext?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
-    for (const plugin of this.plugins) {
+    for (const plugin of this.pluginsInOrder()) {
       if (await plugin.canResolveImport?.(importPath, currentDirectory, searchPaths, mustLoad)) {
         return true;
       }
     }
     return false;
+  }
+
+  /** The plugins in the order every question about an import is asked: the importing document's, then the others as listed. */
+  private pluginsInOrder(): readonly PluginInterface[] {
+    const importer = this.sourceContext?.plugin;
+    return importer ? [...new Set([importer, ...this.plugins])] : this.plugins;
   }
 
   /** The source text at a located path: what the plugin that located it supplies, else the disk. */
@@ -1222,44 +1228,64 @@ export class Context {
    * Every path a document names — `@import`, `(inline)`, `data-uri()`, `@use`,
    * `@plugin` — is resolved here, so the remote-document rebase holds for all.
    *
+   * 1. The importing document's plugin does not support the extension and another
+   *    does, or it has no names of its own to try: that file, exactly as written.
+   * 2. Otherwise, or when it is not there: the names each plugin would try
+   *    (`tryImport`), the importing document's plugin first.
+   *
    * @param importPath - The bare import path e.g. `@import "foo";` in a .less file.
    */
-  private async _getPath(importPath: string): Promise<ResolvedPathResult> {
+  private async _getPath(importPath: string, statement: ImportRequest['statement']): Promise<ResolvedPathResult> {
     importPath = this.importTarget(importPath);
-    const currentDocument = this.sourceContext;
-    const currentDirectory = currentDocument?.file?.path ?? process.cwd();
+    const importer = this.sourceContext?.plugin;
+    const currentDirectory = this.sourceContext?.file?.path ?? process.cwd();
     const { searchPaths = [] } = this.opts;
-
-    const currentPlugin = currentDocument?.plugin;
-
-    /**
-     * First, expand imports. Expansion is filesystem probing (`foo` → `foo.less`,
-     * `_foo.scss`, …) that `locate` settles by existence; a URL names exactly one
-     * resource, so it is never expanded.
-     */
-    let paths = EXTERNAL_IMPORT_SPECIFIER.test(importPath)
-      ? [importPath]
-      : currentPlugin?.expandImport?.(importPath, currentDirectory) ?? [importPath];
-    if (paths.length === 0) {
-      throw new Error(`No paths found for import "${importPath}"`);
-    }
-
-    /** Each plugin resolves what the one before it answered, the importing document's first. */
-    for (const plugin of new Set(currentPlugin ? [currentPlugin, ...this.plugins] : this.plugins)) {
-      paths = await plugin.resolve?.(paths, currentDirectory, searchPaths) ?? paths;
-    }
-
-    /** Now, locate the first matching file: the first plugin with an answer, else the disk. */
-    let finalPath: string | null = null;
+    const plugins = this.pluginsInOrder();
+    const request: ImportRequest = { specifier: importPath, importer: importer?.name, statement };
+    const triedPaths: string[] = [];
     let locator: PluginInterface | undefined;
-    for (const plugin of this.plugins) {
-      finalPath = plugin.locate ? await plugin.locate(paths, currentDirectory) : null;
+    let namedBy: PluginInterface | undefined;
+
+    /** The first of `names` that is a file: one a plugin locates, else one on disk. */
+    const find = async (names: string[]): Promise<string | null> => {
+      let paths = names;
+
+      /** Each plugin resolves what the one before it answered. */
+      for (const plugin of plugins) {
+        paths = await plugin.resolve?.(paths, currentDirectory, searchPaths, request) ?? paths;
+      }
+      triedPaths.push(...paths);
+      for (const plugin of plugins) {
+        const located = await plugin.locate?.(paths, currentDirectory);
+        if (located) {
+          locator = plugin;
+          return located;
+        }
+      }
+      return locateFile(paths, currentDirectory);
+    };
+
+    /** Context itself loads JSON, and loads the plugin for a script when one is imported. */
+    const written = path.extname(importPath);
+    const supports = (plugin: PluginInterface) => plugin.supportedExtensions?.includes(written) === true;
+    const elsewhere = !(importer && supports(importer))
+      && (written === '.json' || SCRIPT_MODULE_EXTENSIONS.has(written) || plugins.some(supports));
+
+    /** A URL is one resource, and a script or a data file is named in full: only a stylesheet import has other names. */
+    const hasNames = !EXTERNAL_IMPORT_SPECIFIER.test(importPath) && (statement === 'import' || statement === 'use');
+
+    /** A language without `tryImport` writes every name in full. */
+    let finalPath = elsewhere || !hasNames || !importer?.tryImport ? await find([importPath]) : null;
+    for (const plugin of hasNames ? plugins : []) {
       if (finalPath) {
-        locator = plugin;
         break;
       }
+      const names = plugin.tryImport?.(request);
+      if (names) {
+        finalPath = await find(names);
+        namedBy = plugin;
+      }
     }
-    finalPath ||= locateFile(paths, currentDirectory);
 
     if (!finalPath) {
       throw ERR.importNotFound({
@@ -1278,22 +1304,23 @@ export class Context {
     const ext = path.extname(isUrl ? new URL(normalizedFinalPath, 'file:///').pathname : normalizedFinalPath);
     const friendlyPath = isUrl ? normalizedFinalPath : path.relative(process.cwd(), normalizedFinalPath);
 
-    if (!ext && !locator) {
+    if (!ext && !locator && !namedBy) {
       throw new Error(`File "${friendlyPath}" not supported`);
     }
 
     return {
-      triedPaths: paths,
+      triedPaths,
       resolvedPath: normalizedFinalPath,
       friendlyPath,
       ext,
-      locator
+      locator,
+      namedBy
     };
   }
 
   /** The plugin that parses a source: the one named `type`, else the one for its extension, else `fallback`. */
   private findParserPlugin(type?: string, extension?: string, fallback?: PluginInterface): PluginInterface {
-    const plugins = this.plugins;
+    const plugins = this.pluginsInOrder();
 
     if (type) {
       const plugin = plugins.find(plugin => plugin.name === type);
@@ -1344,7 +1371,7 @@ export class Context {
 
   async getTree(importPath: string, importOptions: ImportOptions = {}) {
     const importer = this.sourceContext?.plugin;
-    const { resolvedPath, triedPaths, friendlyPath, ext, locator } = await this._getPath(importPath);
+    const { resolvedPath, triedPaths, friendlyPath, ext, locator, namedBy } = await this._getPath(importPath, importOptions.statement ?? 'import');
     const { type } = importOptions;
 
     /** A document read here answers only an import the same plugin located. */
@@ -1353,21 +1380,15 @@ export class Context {
         ? { node, triedPaths, resolvedPath }
         : undefined;
 
-    /**
-     * Legacy/default cache: a path-only seed is valid only for extension-driven
-     * parsing. Explicit parser overrides, and a file in its importer's language, must
-     * use parser identity below.
-     */
-    const seeded = type === undefined && NAMED_LANGUAGE.test(ext) ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
+    /** A path-only seed is the document of the plugin that supports the extension; any other is looked up by its parser below. */
+    const supported = type === undefined && this.plugins.some(candidate => candidate.supportedExtensions?.includes(ext));
+    const seeded = supported ? cached(this.sourceTrees.get(resolvedPath)) : undefined;
     if (seeded) {
       return seeded;
     }
 
-    /**
-     * A file whose extension names no language (`theme.txt`, `vars.php`), and what a plugin
-     * supplied under a name no plugin parses, is in the importing document's language.
-     */
-    const plugin = this.findParserPlugin(type, ext, locator || !NAMED_LANGUAGE.test(ext) ? importer : undefined);
+    /** What a plugin supplied under a name no plugin supports is in the importing document's language. */
+    const plugin = this.findParserPlugin(type, ext, namedBy ?? (locator && importer));
     const parsedSourceKey = this.parsedSourceTreeKey(plugin, resolvedPath);
     const parsed = cached(this.parsedSourceTrees.get(parsedSourceKey));
     if (parsed) {
@@ -1510,7 +1531,7 @@ export class Context {
         meta: { specifier: importPath, from: this.sourceContext?.file?.path ?? process.cwd() }
       });
     }
-    const { resolvedPath, locator } = await this._getPath(EXTERNAL_IMPORT_SPECIFIER.test(target) ? target : target.split(/[?#]/)[0]!);
+    const { resolvedPath, locator } = await this._getPath(EXTERNAL_IMPORT_SPECIFIER.test(target) ? target : target.split(/[?#]/)[0]!, 'import');
     return {
       name: path.basename(resolvedPath),
       path: path.dirname(resolvedPath),
@@ -1524,7 +1545,7 @@ export class Context {
    * without triggering parse/eval.
    */
   async resolveImportPath(importPath: string) {
-    return this._getPath(importPath);
+    return this._getPath(importPath, 'import');
   }
 
   /**
@@ -1539,7 +1560,7 @@ export class Context {
    */
   async readBinary(importPath: string): Promise<Uint8Array> {
     const cleanPath = importPath.split(/[?#]/)[0]!;
-    const { resolvedPath } = await this._getPath(cleanPath);
+    const { resolvedPath } = await this._getPath(cleanPath, 'file');
     if (EXTERNAL_IMPORT_SPECIFIER.test(resolvedPath)) {
       throw ERR.importNotFound({
         meta: { specifier: importPath, from: this.sourceContext?.file?.path ?? process.cwd() }
@@ -1645,13 +1666,13 @@ export class Context {
 
   private async getModuleUncached(importPath: string, importOptions: ImportOptions = {}): Promise<LoadedModuleResult> {
     refuseRemoteModule(this.importTarget(importPath));
-    const { resolvedPath, triedPaths, friendlyPath, ext } = await this._getPath(importPath);
+    const { resolvedPath, triedPaths, friendlyPath, ext } = await this._getPath(importPath, 'script');
     refuseRemoteModule(resolvedPath);
     const isJsonImport = ext === '.json';
     const isScriptModuleImport = SCRIPT_MODULE_EXTENSIONS.has(ext);
     const { type } = importOptions;
 
-    const plugins = this.plugins;
+    const plugins = this.pluginsInOrder();
 
     if (!type && isJsonImport) {
       this.loadedFiles.add(resolvedPath);
@@ -1744,7 +1765,7 @@ export class Context {
     let lastError: unknown;
     for (const candidate of candidates) {
       try {
-        return await this._getPath(candidate);
+        return await this._getPath(candidate, 'script');
       } catch (err) {
         tried.push(candidate);
         lastError = err;
@@ -1759,7 +1780,7 @@ export class Context {
   /** The plugin that loads an executable Plugin module of this extension, as {@link getPluginModule} selects it. */
   private async pluginModuleLoaderFor(ext: string): Promise<PluginInterface | undefined> {
     /* A plugin already here that loads it wins; only without one is a plugin for the extension loaded, and kept. */
-    const plugin = this.plugins.find(candidate => candidate.supportedExtensions?.includes(ext) && candidate.importPlugin)
+    const plugin = this.pluginsInOrder().find(candidate => candidate.supportedExtensions?.includes(ext) && candidate.importPlugin)
       ?? await this.opts.loadPluginForExtension?.(ext);
     if (plugin && !this.plugins.includes(plugin)) {
       this.plugins.push(plugin);

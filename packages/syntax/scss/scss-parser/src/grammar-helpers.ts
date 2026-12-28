@@ -19,7 +19,7 @@
 import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
 import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { DeprecatedIfFunctionWarning, LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
-import { ScssImportPostludeError, type ScssRecoveredError } from './parse-error.js';
+import type { ScssRecoveredError } from './parse-error.js';
 
 export type ScssValuePair = { readonly separator: string; readonly value: ValueSlot };
 
@@ -165,10 +165,8 @@ export function scssImportStatementFrom(
     }
     const postlude = index === end - 1 ? tail : null;
     const spelling = importTargetSpelling(target);
-    if (!sassImportUrlIsPlainCss(spelling) && importIsCompileTime('@import', target, null, null, spelling)) {
-      if (postlude !== null) {
-        throw new ScssImportPostludeError(span.start, span.end);
-      }
+    if (postlude === null && target.type !== 'Url' && !sassImportUrlIsPlainCss(spelling)
+      && importIsCompileTime('@import', target, null, null, spelling)) {
       imports.push(withSourceSpan(styleImport('@import', target, { mode: 'import' }), span));
     } else {
       imports.push(atRuleStatement('@import', postlude === null ? target : spaced([target, postlude])));

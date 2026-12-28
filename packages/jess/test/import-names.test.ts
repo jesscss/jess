@@ -27,12 +27,12 @@ const write = (name: string, text: string) => {
 };
 
 /** Imports `name` from `src/main.<language>`, with `first` then `second` as load paths, and lists the files it placed. */
-async function found(language: 'less' | 'scss', name: string, files: readonly string[]): Promise<string[]> {
+async function found(language: 'less' | 'scss', name: string, files: readonly string[], statement = '@import'): Promise<string[]> {
   for (const file of files) {
     /* Each file writes one rule naming itself. */
     write(file, file.endsWith('.json') ? '{ "main": "main.less" }' : `.hit { file: "${file}"; }\n`);
   }
-  write(`src/main.${language}`, `@import "${name}";\n`);
+  write(`src/main.${language}`, `${statement} "${name}";\n`);
   const compiler = new Compiler({ compile: { searchPaths: [path.join(root, 'first'), path.join(root, 'second')] } });
   try {
     const { css, errors } = await compiler.renderToResult(path.join(root, `src/main.${language}`), { suppressWarnings: true });
@@ -46,7 +46,9 @@ describe('Less import names', () => {
   it.each<[string, string, string[], string]>([
     ['foo as foo.less', 'foo', ['src/foo.less'], 'src/foo.less'],
     ['foo.less as written', 'foo.less', ['src/foo.less', 'src/foo.less.less'], 'src/foo.less'],
-    ['a dotted name with .less added first', 'foo.v2', ['src/foo.v2.less'], 'src/foo.v2.less'],
+    ['another extension as written, before .less is added', 'foo.txt', ['src/foo.txt', 'src/foo.txt.less'], 'src/foo.txt'],
+    ['another extension with .less added', 'foo.txt', ['src/foo.txt.less'], 'src/foo.txt.less'],
+    ['a dotted name with .less added', 'foo.v2', ['src/foo.v2.less'], 'src/foo.v2.less'],
     ['a name in a folder', 'parts/foo', ['src/parts/foo.less'], 'src/parts/foo.less'],
     ['the importing folder before a load path', 'foo', ['src/foo.less', 'first/foo.less'], 'src/foo.less'],
     ['a load path past a folder of the same name', 'foo', ['src/foo/index.less', 'first/foo.less'], 'first/foo.less'],
@@ -70,7 +72,7 @@ describe('Less import names', () => {
 });
 
 describe('SCSS import names', () => {
-  const NAMES = ['foo.scss', '_foo.scss', 'foo/index.scss', 'foo/_index.scss'];
+  const NAMES = ['foo.scss', '_foo.scss', 'foo.css', '_foo.css', 'foo/index.scss', 'foo/_index.scss', 'foo/index.css', 'foo/_index.css'];
 
   it.each(['src', 'first', 'second'].flatMap(folder => NAMES.map((name, index): [string, string[]] =>
     [`${folder}/${name}`, NAMES.slice(index).map(rest => `${folder}/${rest}`)])))('finds %s before the names after it', async (expected, files) => {
@@ -84,6 +86,22 @@ describe('SCSS import names', () => {
   it('tries every name in the importing folder before a load path', async () => {
     expect(await found('scss', 'foo', ['src/foo/_index.scss', 'first/foo.scss'])).toEqual(['src/foo/_index.scss']);
     expect(await found('scss', 'bar', ['first/bar/_index.scss', 'second/bar.scss'])).toEqual(['first/bar/_index.scss']);
+  });
+
+  /* What dart-sass 1.101.7 finds for each. */
+  it.each<[string, string, string, string[], string]>([
+    ['a dotted name with .scss added', '@use', 'foo.v2', ['src/foo.v2', 'src/foo.v2.scss'], 'src/foo.v2.scss'],
+    ['the partial of a dotted name', '@forward', 'foo.v2', ['src/_foo.v2.scss'], 'src/_foo.v2.scss'],
+    ['the index of a dotted folder', '@use', 'foo.v2', ['src/foo.v2/_index.scss'], 'src/foo.v2/_index.scss'],
+    ['the partial of a .css name', '@use', 'foo.css', ['src/_foo.css'], 'src/_foo.css'],
+    ['an import-only file for @import', '@import', 'foo', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.import.scss'],
+    ['an import-only partial for @import', '@import', 'foo', ['src/_foo.scss', 'src/_foo.import.scss'], 'src/_foo.import.scss'],
+    ['an import-only index for @import', '@import', 'foo', ['src/foo/_index.scss', 'src/foo/_index.import.scss'], 'src/foo/_index.import.scss'],
+    ['an import-only file for a name with its extension', '@import', 'foo.scss', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.import.scss'],
+    ['no import-only file for @use', '@use', 'foo', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.scss'],
+    ['no import-only file alone for @use', '@use', 'foo', ['src/foo.import.scss'], 'import/not-found']
+  ])('finds %s', async (_what, statement, name, files, expected) => {
+    expect(await found('scss', name, files, statement)).toEqual([expected]);
   });
 
   it('does not find a Less file', async () => {

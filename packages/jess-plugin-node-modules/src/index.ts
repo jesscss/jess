@@ -133,12 +133,12 @@ export class NodeModulesPlugin extends AbstractPlugin {
 
       let modulePath: string | null = null;
       for (const base of bases) {
-        modulePath = this.resolvePackage(candidate, base) ?? this.resolvePackage(`${candidate}.less`, base);
+        modulePath = this.resolvePackage(candidate, base);
         if (modulePath) {
           break;
         }
       }
-      modulePath ??= this.resolvePackage(candidate) ?? this.resolvePackage(`${candidate}.less`);
+      modulePath ??= this.resolvePackage(candidate);
       resolved.push(modulePath ?? candidate);
     }
 

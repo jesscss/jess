@@ -19,6 +19,7 @@ export type StylesConfig = {
 
 export type ImportStatement = {
   lang: StyleLang;
+  statement: 'import' | 'use';
   specifier: string;
   options?: string[];
   specifierRange: { startOffset: number; endOffset: number };
@@ -31,6 +32,9 @@ export type ResolveResult = {
 
 export type ResolveImportOptions = {
   lang: StyleLang;
+
+  /** `@import` when unset. */
+  statement?: ImportStatement['statement'];
   fromFilePath: string;
   specifier: string;
   config?: StylesConfig;
@@ -88,6 +92,7 @@ export function extractImports(sourceText: string, lang: StyleLang): ImportState
 
     out.push({
       lang,
+      statement: m[1] === 'use' ? 'use' : 'import',
       specifier: spec,
       options,
       specifierRange: { startOffset, endOffset }
@@ -97,60 +102,40 @@ export function extractImports(sourceText: string, lang: StyleLang): ImportState
   return out;
 }
 
-/*
- * Mirrors current plugin behavior:
- * - If ext is not .less: try `${importPath}.less`, then `${importPath}`.
- * - If ext is .less: try as-is.
+/**
+ * The names a Less import tries, in order: `foo` is `foo.less`, then `foo`;
+ * `theme.txt` is itself, then `theme.txt.less`; `foo.less` is only itself.
  */
 export function expandLessImportCandidates(importPath: string): string[] {
   const ext = path.extname(importPath);
-  if (ext !== '.less') {
-    return [`${importPath}.less`, `${importPath}`];
+  if (ext === '.less') {
+    return [importPath];
   }
-  return [importPath];
+  return ext ? [importPath, `${importPath}.less`] : [`${importPath}.less`, importPath];
 }
 
-/*
- * Mirrors current scss plugin behavior (no .sass support):
- * - If ext is provided:
- * - try explicit path
- * - also underscore partial variant if basename isn't already underscored
- * - Else try:
- * - foo.scss
- * - _foo.scss
- * - foo/index.scss
- * - foo/_index.scss
+/**
+ * The names a Sass import tries, in Sass's order: the file, then the folder's
+ * index, each as a partial too, and `.css` after the Sass syntaxes. Only
+ * `.scss`, `.sass` and `.css` are extensions to Sass: `foo.v2` is `foo.v2.scss`.
+ * `importOnly` is for `@import`, which prefers an import-only file
+ * (`foo.import.scss`) that `@use` and `@forward` never see.
  */
-export function expandScssImportCandidates(importPath: string): string[] {
-  const ext = path.extname(importPath);
-  const base = ext ? importPath.slice(0, -ext.length) : importPath;
-
-  const candidates: string[] = [];
-  const pushUnique = (p: string) => {
-    if (!candidates.includes(p)) {
-      candidates.push(p);
-    }
+export function expandScssImportCandidates(importPath: string, importOnly = false): string[] {
+  const partials = (file: string): string[] => {
+    const base = path.basename(file);
+    return base.startsWith('_') ? [file] : [file, path.join(path.dirname(file), `_${base}`)];
   };
-
-  const withExt = (p: string) => (p.endsWith('.scss') ? p : `${p}.scss`);
-
-  if (ext) {
-    pushUnique(importPath);
-    const dir = path.dirname(importPath);
-    const file = path.basename(importPath);
-    if (!file.startsWith('_')) {
-      pushUnique(path.join(dir, `_${file}`));
-    }
-    return candidates;
+  const marks = importOnly ? ['.import', ''] : [''];
+  const ext = path.extname(importPath);
+  if (SASS_EXTENSIONS.includes(ext)) {
+    return marks.flatMap(mark => partials(importPath.slice(0, -ext.length) + mark + ext));
   }
-
-  pushUnique(withExt(base));
-  pushUnique(withExt(path.join(path.dirname(base), `_${path.basename(base)}`)));
-  pushUnique(withExt(path.join(base, 'index')));
-  pushUnique(withExt(path.join(base, '_index')));
-
-  return candidates;
+  return [importPath, path.join(importPath, 'index')]
+    .flatMap(name => marks.flatMap(mark => SASS_EXTENSIONS.flatMap(added => partials(name + mark + added))));
 }
+
+const SASS_EXTENSIONS = ['.scss', '.sass', '.css'];
 
 export function resolveImport(fs: FsLike, opts: ResolveImportOptions): ResolveResult | null {
   const specifier = opts.specifier.trim();
@@ -182,7 +167,7 @@ export function resolveImport(fs: FsLike, opts: ResolveImportOptions): ResolveRe
     opts.lang === 'less'
       ? expandLessImportCandidates(filePart)
       : opts.lang === 'scss'
-        ? expandScssImportCandidates(filePart)
+        ? expandScssImportCandidates(filePart, opts.statement !== 'use')
         : [filePart.endsWith('.css') ? filePart : `${filePart}.css`, filePart];
 
   const candidatesAbs: Array<{ p: string; resolvedBy: ResolveResult['resolvedBy'] }> = [];

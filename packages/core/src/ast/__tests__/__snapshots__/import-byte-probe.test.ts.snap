@@ -169,7 +169,8 @@ exports[`import byte probe > scss, no loader 1`] = `
 @import url("a.css");
 
 --- "@import \\"a\\" screen;"
-!! A compile-time @import cannot carry a media query."
+@import "a" screen;
+"
 `;
 
 exports[`import byte probe > scss, with loader 1`] = `
@@ -205,5 +206,6 @@ exports[`import byte probe > scss, with loader 1`] = `
 @import url("a.css");
 
 --- "@import \\"a\\" screen;"
-!! A compile-time @import cannot carry a media query."
+@import "a" screen;
+"
 `;

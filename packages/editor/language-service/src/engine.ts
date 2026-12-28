@@ -1600,7 +1600,7 @@ export function createEngine(): JessLanguageServiceEngine {
       for (const imp of extractImports(text, tracked.lang === 'jess' ? 'css' : tracked.lang)) {
         const resolved = resolveImport(
           { exists: (p: string) => fs.existsSync(p) },
-          { lang: tracked.lang === 'jess' ? 'css' : tracked.lang, fromFilePath, specifier: imp.specifier }
+          { lang: tracked.lang === 'jess' ? 'css' : tracked.lang, fromFilePath, statement: imp.statement, specifier: imp.specifier }
         );
         if (resolved) {
           const importedUri = String(pathToFileURL(resolved.filePath));
@@ -2778,6 +2778,8 @@ export function createEngine(): JessLanguageServiceEngine {
           } else {
             candidates.push(`${resolvedBase}.css`);
           }
+        } else if (tracked.lang === 'less' && ext !== '.less') {
+          candidates.push(`${resolvedBase}.less`);
         }
 
         const found = candidates.find(p => fs.existsSync(p));
@@ -2849,7 +2851,7 @@ export function createEngine(): JessLanguageServiceEngine {
         if (fromFilePath) {
           const resolved = resolveImport(
             { exists: (p: string) => fs.existsSync(p) },
-            { lang: tracked.lang === 'jess' ? 'css' : tracked.lang, fromFilePath, specifier: raw }
+            { lang: tracked.lang === 'jess' ? 'css' : tracked.lang, fromFilePath, statement: imp.statement, specifier: raw }
           );
           if (resolved) {
             const targetUrl = String(pathToFileURL(resolved.filePath));

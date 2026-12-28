@@ -22,7 +22,7 @@ column is up to date.
 
 | Hook | Job | Implemented by |
 |---|---|---|
-| `expandImport` | The names a language tries. Asked of the importing file's language only. | Less, SCSS |
+| `expandImport` | The names a language tries. Asked of the importing file's language only. Now `tryImport`, below. | Less, SCSS |
 | `canResolveImport` | Opt in to loading a URL, or refuse it with a reason, before anything else runs. Told whether the import must load. | remote-import |
 | `resolve` | Rewrite or add paths. A chain: each plugin gets the last one's answer, the importing language first. | `AbstractPlugin` (joins the folder, then search paths), Less and SCSS (`#less`, `#sass/…`), Less again (packages), node-modules |
 | `locate` | Pick the one that exists. First answer wins, in the order the plugins are listed, then the disk. | remote-import, Less (what its file managers supply) |
@@ -137,7 +137,7 @@ managers they add, in the hooks it already had:
 | `prewarm` | Installs `plugins`, before the entry is parsed: `less-loader` reads what its plugin set up also when the entry does not parse. |
 | `setContext` | Registers the functions they added, as before. |
 | `canResolveImport` | Says yes to a name that looks like a URL (`npm://pkg`) when a file manager supports it. |
-| `expandImport` | As before: `foo.less`, then `foo`. It also marks the names as a Less document's. |
+| `tryImport` | The names Less tries, below. |
 | `resolve` | Asks the last added file manager that supports the name **as written**, and awaits its `loadFile`. The file it names, made absolute from the importing folder, is the only path. When no manager supports the name, or it is not found, the paths and packages, as before. |
 | `locate` | The file a manager supplied for this import. Else nothing. |
 | `getSource` | The text the manager supplied. |
@@ -146,7 +146,7 @@ managers they add, in the hooks it already had:
   what `loadedUrls` lists.
 - A manager is never asked about `http:`, `https:` or `//` names, or a module the Less
   plugin provides (`#less`). Of another language's imports it is asked only about names
-  that look like a URL (`npm://pkg`): the others arrive as absolute paths.
+  that look like a URL (`npm://pkg`).
 - Its file keeps the name it gave, `?` and `#` included (`w?/*.less`), and is parsed in the
   importing document's language when no plugin parses its extension (`common/**`), the rule
   a URL without an extension already had.
@@ -251,7 +251,7 @@ link, a URL and the process's folder, and for a script that asks for itself.
 A file manager that gives a wrong name for its text can still pass text over, as it can
 in any compile: it is code the project chose to run in Node.
 
-## Which plugin answers: the design (2026-12-27, not built)
+## Which plugin answers (2026-12-27, built)
 
 Owner, 2026-12-27, verbatim: *"it's tried with a .less extension AFTER its tried as a
 .txt extension, IF its in the context of a .less file ... so it tries .txt first, then
@@ -263,11 +263,11 @@ import is FROM .less, so it gets the first OPPORTUNITY, then the rest in plugin 
 about this holistically. 2 plugins may handle .txt so it can't change behavior if Less
 was loaded in a different order"*; *"so probably plugin architecture needs to change"*.
 
-### What is wrong now
+### What was wrong
 
-`Context` picks a plugin in several places, each with its own order:
+`Context` picked a plugin in several places, each with its own order:
 
-| Question | Where | Order now | Follows the list position of the importing language |
+| Question | Where | Order then | Follows the list position of the importing language |
 |---|---|---|---|
 | Who rewrites the path | `_getPath`, `resolve` | importing plugin, then the list | no |
 | Who supplies the file | `_getPath`, `locate` | the list | **yes** |
@@ -303,7 +303,7 @@ need to know which question it's being asked before trying to append .less"*.
 Owner, 2026-12-27, verbatim: *"i will not allow you to build this until you audit .css /
 .scss / .jess and reason around the best shape / best DX that supports all of them"*.
 
-Run on dev `7adcd93b5`: 20 names in every import form of every language, the `.scss`
+Run on dev `7adcd93b5`, before this was built: 20 names in every import form of every language, the `.scss`
 rows also in dart-sass 1.101.7. "Own" is the importing language's extension.
 
 | Written | `.less` | `.scss` now | dart-sass | `.jess` | `.css` |
@@ -336,30 +336,32 @@ What follows for the shape:
 ### Sass's own loading, case by case
 
 Owner, 2026-12-27, verbatim: *"you audited what NATIVE .scss does too to ensure how we are
-loading it is correct?"* 58 cases in Jess (dev `7adcd93b5`) and dart-sass 1.101.7: 28
-agree, 30 do not. Partials, folder indexes, load-path order, `../`, and lists agree.
+loading it is correct?"*; and *"sure, build a good DX shape and fix scss loading
+behavior"*. 58 cases in Jess and dart-sass 1.101.7: 28 agreed before (dev `7adcd93b5`),
+42 agree now.
 
-| Sass does | Jess | Cases | About names |
+| Sass does | Jess before | Cases | Now |
 |---|---|---|---|
-| Adds its endings to a name with any other ending: `foo.v2`, `foo.js` | not found | 5 | yes |
-| Finds `foo.css`, `_foo.css`, `foo/index.css`; `foo.css` before an index, and in its own folder before a load path | not found, or the later file | 4 | yes |
-| `@import` prefers `foo.import.scss`; `@use` never sees it | never looks for it | 5 | yes, and the statement decides |
-| Two files of one rank (`foo.scss` and `_foo.scss`) are an error | takes the first | 4 | yes |
-| Reads `.sass` | no parser | 4 | no |
-| `@import url(foo)` and `@import "foo" screen` stay CSS | loads the file; an error | 3 | no: the SCSS grammar |
-| `meta.load-css()` | does not parse | 3 | no |
-| `pkg:` addresses | an error | 2 | no: `resolve` |
+| Adds its endings to a name with any other ending: `foo.v2`, `foo.js` | not found | 5 | the same, but `foo.js` and `foo.json` are always a script and a data file (2) |
+| Finds `foo.css`, `_foo.css`, `foo/index.css`; `foo.css` before an index, and in its own folder before a load path | not found, or the later file | 4 | the same |
+| `@import` prefers `foo.import.scss`; `@use` never sees it | never looks for it | 5 | the same |
+| Two files of one rank (`foo.scss` and `_foo.scss`) are an error | takes the first | 5 | takes the first |
+| Reads `.sass` | no parser | 4 | an error that says so |
+| `@import url(foo)` and `@import "foo" screen` stay CSS | loads the file; an error | 3 | the same |
+| `meta.load-css()` | does not parse | 3 | does not parse |
+| `pkg:` addresses | an error | 2 | an error |
 
-The third row changes the shape: the names depend on which statement asks, so `tryImport`
-is given the request, with the statement in it, and not only the importer's name. The
-fourth cannot be said with a flat list of names. Taking the first file is kept.
+The third row is why `tryImport` is given the request, with the statement in it, and not
+only the importer's name. The fourth cannot be said with a flat list of names. A project
+that compiles in Sass never has two such files, so the list stays flat.
 
 ### One import, start to finish
 
 `Context` asks; a plugin only answers.
 
 1. **A plugin other than the importing language's supports the extension** (and the
-   importing language does not): the file exactly as written.
+   importing language does not), or the importing language has no `tryImport`, because it
+   writes every name in full: the file exactly as written.
 2. **Otherwise, or when that file is not there:** `tryImport(request)`, the
    importing language first, then the others in list order. Its names are tried folder by
    folder, as now.
@@ -376,5 +378,8 @@ no other plugin is tried.
 Afterwards the document's plugin is the one that parsed it. Whoever needs it, such as the
 check of `with (…)` settings, reads it there and does not choose again.
 
-Core holds no list of extensions, and a plugin holds nothing between two calls about
+A script or JSON module (`@use "./x.js"`, `@plugin`) and a file a function reads
+(`data-uri()`) are named in full: `tryImport` is not asked about them.
+
+Core names no language's extension, only the scripts and JSON it loads itself, and a plugin holds nothing between two calls about
 whose import it is.

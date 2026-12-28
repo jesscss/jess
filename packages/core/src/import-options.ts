@@ -8,6 +8,9 @@ export interface ImportOptions {
   /** Select a parser/module plugin instead of extension routing. */
   type?: string;
 
+  /** The statement that names the file; `@import` when unset. */
+  statement?: 'import' | 'use';
+
   /** Resolved rules are available for lookup but omitted from output. */
   reference?: boolean;
   optional?: boolean;

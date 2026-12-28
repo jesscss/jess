@@ -2703,20 +2703,16 @@ const scssFactory = (g: ScssInputRules) => {
 
   /*
    * There are TWO import nodes and this reducer picks between them, per
-   * argument. A plain CSS `@import` — a `.css` file or a URL — is an ordinary
-   * `AtRuleStatement`; a Sass partial import is a compile-time `StyleImport`.
-   * `importIsCompileTime` is the ONE definition of that split, shared with every
-   * other dialect; Sass adds only its own URL rule (`sassImportUrlIsPlainCss`:
-   * a protocol-relative or `http(s)://` URL is plain CSS, quoted or in `url()`),
-   * which Less does not have. Every input is authored syntax, so nothing about
-   * the shape defers to eval.
+   * argument, as Sass does. A `.css` file, an `http(s)://` or protocol-relative
+   * URL, anything in `url()`, and anything with a media, layer or supports query
+   * is a plain CSS `@import`, an ordinary `AtRuleStatement`; any other is a Sass
+   * file, a compile-time `StyleImport`. `importIsCompileTime` and
+   * `sassImportUrlIsPlainCss` are the shared halves of that split. Every input is
+   * authored syntax, so nothing about the shape defers to eval.
    *
    * Sass takes a comma-separated list of arguments, each its own import. A
    * postlude can only follow the LAST one — the media query list after it would
    * read any further comma as its own — so it belongs to that argument alone.
-   * On the COMPILE-TIME branch it is rejected here rather than carried: a
-   * media/layer/supports query describes a linked CSS resource, and a partial's
-   * rules are spliced into this document instead.
    */
   const ImportStatement = node<StyleImport | AtRuleStatement | ScssImportListFact>(
     'ImportStatement',

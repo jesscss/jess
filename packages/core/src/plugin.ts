@@ -106,6 +106,22 @@ export interface UrlTransformRequest {
   entryFilePath?: string;
 }
 
+/** One file a stylesheet names, as {@link PluginInterface.tryImport} and {@link PluginInterface.resolve} are asked about it. */
+export interface ImportRequest {
+  /** The name as the stylesheet writes it (`foo` in `@import "foo"`). In a remote stylesheet, the URL it makes. */
+  readonly specifier: string;
+
+  /** The {@link PluginInterface.name} of the plugin whose document wrote it; undefined for the entry file. */
+  readonly importer: string | undefined;
+
+  /**
+   * What it loads: `import` a stylesheet an `@import` names, `use` one a module
+   * statement names (`@use`, `@forward`, `@compose`), `script` a JavaScript or JSON
+   * module (`@use "./x.js"`, `@plugin`), `file` what a function reads (`data-uri()`).
+   */
+  readonly statement: 'import' | 'use' | 'script' | 'file';
+}
+
 /**
  * A module-configuration request handed to the PROVIDING plugin (the plugin that
  * supplies the configured module, chosen by extension). Spec R6 Part E §E.4: the
@@ -197,18 +213,24 @@ export interface PluginInterface {
   readonly ownSettings?: Readonly<Record<string, unknown>>;
 
   /**
-   * Queryable filter if we have resolved the extension
-   * no dots e.g. `['less', 'scss']`
+   * The extensions this plugin reads, with their dot (`['.scss']`). A file of one is
+   * found by the name it is written with, and no plugin code runs to ask.
    */
   supportedExtensions?: string[];
 
   /**
-   * Expand an import path into a set of paths to try.
-   * e.g.
-   *   `@import 'foo'` -> `['./foo.less']`
-   *   `@import 'foo'` -> `['./foo.scss', './_foo.scss']`
+   * The names to try, best first, for a file that no other plugin supports by its
+   * extension, or that is not there as written; nothing to not try. Only a stylesheet
+   * is asked about: a script or a data file is named in full. The plugin of the importing document
+   * ({@link ImportRequest.importer}) is asked first, then the others in their order,
+   * until one of the names is a file. A plugin without this method writes every name
+   * in full: its documents' imports are looked for as written first. Less answers `theme.txt`, `theme.txt.less` for
+   * `@import "theme.txt"` in a Less document, and Sass its partials and indexes.
+   *
+   * The file is parsed by the plugin that supports its extension, and when none does,
+   * by the plugin that named it.
    */
-  expandImport?(importPath: string, currentDir: string): string[];
+  tryImport?(request: ImportRequest): string[] | undefined;
 
   /**
    * e.g.
@@ -224,8 +246,10 @@ export interface PluginInterface {
    * @note - I suppose a plugin doesn't have to resolve to an absolute path, if it's
    *         using some other method to handle the resolved paths in `locate()`.
    *         To that end, `locate()` shouldn't presume that the paths are absolute.
+   *
+   * `request` is the import as written, for a plugin that finds files by that name.
    */
-  resolve?(path: string | string[], currentDir: string, searchPaths: string[]): null | string[] | Promise<null | string[]>;
+  resolve?(path: string | string[], currentDir: string, searchPaths: string[], request?: ImportRequest): null | string[] | Promise<null | string[]>;
 
   /**
    * Explicit opt-in for an external import identifier (a URL or

@@ -48,9 +48,6 @@
     "throw failure;",
     "throw recovered[0];"
   ],
-  "packages/syntax/scss/scss-parser/src/grammar-helpers.ts": [
-    "throw new ScssImportPostludeError(span.start, span.end);"
-  ],
   "packages/syntax/scss/scss-parser/src/parse-with.ts": [
     "throw new ScssParseError(",
     "throw new ScssParseError(result.span.start, result.expected, lineOptions(input, result.span));",

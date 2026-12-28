@@ -2857,7 +2857,7 @@ passing-parity proof.
 `Context` remains the canonical per-render coordination and state object. It
 keeps options, diagnostics, caches, per-file state, eval/render frames, and the
 installed plugin chain. Its import and parse methods are not duplicate
-resolvers: `_getPath` dispatches active-plugin `expandImport`/`resolve`, then
+resolvers: `_getPath` dispatches `tryImport`/`resolve`, then
 resolver and locator plugins; `getTree` dispatches plugin `getSource` and
 `safeParse`; `parseString` dispatches the selected parser plugin; `getModule`
 dispatches the selected/lazily loaded module plugin.
