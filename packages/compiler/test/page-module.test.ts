@@ -9,12 +9,16 @@ const brand: ExportRuntimeData = {
 describe('pageModule', () => {
   it('writes `vars` and `set` for a stylesheet that computes nothing', () => {
     expect(pageModule(brand)).toBe([
-      'import { everySheet, exposedVars, writeVars } from \'@jesscss/patch-css\';',
+      'import { everySheet, exposedVars, writeVars } from "@jesscss/patch-css";',
       'const spec = {"keys":{"brand":"brand"}};',
       'const own = (values) => exposedVars(spec, values);',
       'export const vars = (values, target) => everySheet(own, values, target);',
       'export const set = (values, target) => writeVars(vars, values, target);'
     ].join('\n'));
+  });
+
+  it('imports Jess\'s packages under the name a tool gives them', () => {
+    expect(pageModule(brand, { from: name => name.replace('@jesscss/', 'less/runtime/') })).toContain('from "less/runtime/patch-css";');
   });
 
   it('asks a bundler whether the stylesheet is alone only where one can answer', () => {

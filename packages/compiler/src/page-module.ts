@@ -7,6 +7,9 @@ export interface PageModuleOptions {
 
   /** An expression for whether no other stylesheet of the page shares an exposed variable, where a bundler can answer it. */
   readonly alone?: string;
+
+  /** What to import for one of Jess's packages (`@jesscss/patch-css`), for a tool whose users have not installed them. */
+  readonly from?: (name: string) => string;
 }
 
 /**
@@ -15,8 +18,9 @@ export interface PageModuleOptions {
  * from `@jesscss/fns`, and an author's own from their files, so a bundler has
  * to build it.
  */
-export function pageModule(runtime: ExportRuntimeData, { colorNames = false, alone }: PageModuleOptions = {}): string {
+export function pageModule(runtime: ExportRuntimeData, { colorNames = false, alone, from = name => name }: PageModuleOptions = {}): string {
   const lines: string[] = [];
+  const jess = (name: string): string => JSON.stringify(from(name));
   const locals = new Map<string, string>();
   const imports = new Map<string, string[]>();
   const local = (module: string, name: string): string => {
@@ -50,7 +54,7 @@ export function pageModule(runtime: ExportRuntimeData, { colorNames = false, alo
   if (derived.length === 0) {
     const held = hold === undefined ? '' : `, ${hold}`;
     lines.push(
-      `import { everySheet, exposedVars${held}, writeVars } from '@jesscss/patch-css';`,
+      `import { everySheet, exposedVars${held}, writeVars } from ${jess('@jesscss/patch-css')};`,
       `const spec = ${JSON.stringify(spec)};`,
       `const own = (values) => exposedVars(spec, values${held});`,
       'export const vars = (values, target) => everySheet(own, values, target);',
@@ -64,9 +68,9 @@ export function pageModule(runtime: ExportRuntimeData, { colorNames = false, alo
       ...several ? [`held: ${local('@jesscss/fns/runtime', 'heldOn')}`] : [],
       ...ratios.length === 0 ? [] : [`stands: ${local('@jesscss/fns/runtime', 'percentHeld')}(${JSON.stringify(ratios)})`]
     ].map(each => `, ${each}`).join('');
-    lines.push(`import { createVars } from '@jesscss/fns/runtime';`, `import { share, writeVars } from '@jesscss/patch-css';`);
+    lines.push(`import { createVars } from ${jess('@jesscss/fns/runtime')};`, `import { share, writeVars } from ${jess('@jesscss/patch-css')};`);
     for (const [module, members] of imports) {
-      lines.push(`import { ${members.join(', ')} } from ${JSON.stringify(module)};`);
+      lines.push(`import { ${members.join(', ')} } from ${module.startsWith('@jesscss/') ? jess(module) : JSON.stringify(module)};`);
     }
     lines.push(
       ...own,
