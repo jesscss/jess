@@ -222,7 +222,7 @@ import { choose, combine, computesOver, customChecks, dependentRead, depends, in
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { holdsNames, sameModuleConfig, sameModuleValues } from './import-identity.js';
-import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type CssImportPlan } from './css-import-order.js';
+import { CssImportOrder, importedName, importPostlude, importedLayer, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
@@ -20456,7 +20456,7 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   } else if (node.type === 'AtRuleBlock') {
     emitAtRuleStatementRaw(atRuleStatement('@layer', node.prelude), frame, e, null);
   } else {
-    emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, cssImportTarget(node), e.s));
+    emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, importTargetOf(node, frame, e), e.s));
   }
   e.chunks[slot] = e.chunks.splice(from).join('');
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
@@ -20528,6 +20528,12 @@ function warnNestedImport(node: CssImport, frame: Frame, e: Emit): void {
   }
 }
 
+/** What a CSS `@import` names, a string with a variable in it (`"@{dir}/a.css"`) read to its text. */
+function importTargetOf(node: AtRuleStatement, frame: Frame, e: Emit): Quoted | Url | null {
+  const target = importedName(node);
+  return target?.type !== 'Quoted' || target.interp === null ? target : { ...target, value: quotedContentSync(target, frame, e) };
+}
+
 function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void {
   /*
    * [diagnostic] An SCSS `@debug`/`@warn`/`@error` is not CSS output: report (or
@@ -20547,7 +20553,7 @@ function emitAtRuleStatement(node: AtRuleStatement, frame: Frame, e: Emit): void
     return;
   }
   rejectUnreadCall(node, frame, resolveVarRef, e);
-  const target = e.s.context === undefined ? null : checkedImportTarget(node, cssImportTarget(node), e.s);
+  const target = e.s.context === undefined ? null : checkedImportTarget(node, importTargetOf(node, frame, e), e.s);
   const start = e.chunks.length;
   if (target !== null) {
     warnNestedImport(node, frame, e);
@@ -20596,6 +20602,8 @@ function emitImportPrelude(
     put(e, evalQueryPreludeSync(target, frame, e));
   } else if (target.escaped) {
     put(e, transformedQuoted ?? target.value);
+  } else if (target.interp !== null) {
+    put(e, quotedBytes(transformedQuoted ?? target.value, target.quote));
   } else {
     put(e, target.quote);
     put(e, transformedQuoted ?? target.value);
@@ -20627,7 +20635,7 @@ function emitAtRuleStatementRaw(
   if (idt) {
     put(e, idt);
   }
-  const transformedImport = importTarget?.type !== 'Quoted'
+  const transformedImport = importTarget?.type !== 'Quoted' || importTarget.escaped // no URL option touches an escaped string (ledger V3)
     ? null
     : e.s.context?.transformUrl(importTarget.value, true, 'import') ?? importTarget.value;
   const importBoundary =
@@ -20657,7 +20665,7 @@ function emitAtRuleStatementRaw(
    * An escaped target is Less syntax, not CSS: it is written as its content
    * (`@import (css) ~"a.css"` → `@import a.css`), never as authored.
    */
-  const authored = e.compress === true || (importTarget?.type === 'Quoted' && (importTarget.escaped || transformedImport !== importTarget.value))
+  const authored = e.compress === true || (importTarget?.type === 'Quoted' && (importTarget.escaped || importTarget.interp !== null || transformedImport !== importTarget.value))
     ? null
     : authoredSliceWithTrivia(node, e);
   if (authored !== null) {
@@ -21515,7 +21523,15 @@ function emitCssImportAtRule(node: StyleImport, frame: Frame, e: Emit, mediaQuer
   }
   put(e, node.name);
   put(e, ' ');
-  put(e, evalBytesSync(node.target, frame, e));
+  const target = node.target;
+  if (e.s.context !== undefined && !isValueSlotArray(target) && target.type === 'Quoted' && !target.escaped) {
+    /* `"https://x.y/a"` gets the URL options a `url()` in its place gets (ledger N8). */
+    const name = quotedContentSync(target, frame, e);
+    const url = e.s.context.transformUrl(name, true, 'import');
+    put(e, url === name && target.interp === null ? target.raw : quotedBytes(url, target.quote));
+  } else {
+    put(e, evalBytesSync(target, frame, e));
+  }
   if (node.alias !== null) {
     put(e, ' as ');
     put(e, evalBytesSync(node.alias, frame, e));

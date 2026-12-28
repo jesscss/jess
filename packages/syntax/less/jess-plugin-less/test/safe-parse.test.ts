@@ -227,14 +227,14 @@ describe("@jesscss/plugin-less", () => {
     });
   });
 
-  it('keeps direct import rewriting distinct from URL query arguments', () => {
+  it('adds URL query arguments to an import target as to a `url()`', () => {
     const plugin = lessPlugin({ rootpath: 'folder (1)/', urlArgs: 'v=1' });
 
     expect(plugin.transformUrl?.({
       value: 'css/background.css',
       quoted: true,
       kind: 'import'
-    })).toBe('folder (1)/css/background.css');
+    })).toBe('folder (1)/css/background.css?v=1');
     expect(plugin.transformUrl?.({
       value: 'css/background.css',
       quoted: true,
