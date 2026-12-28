@@ -320,7 +320,7 @@ describe('Less path resolution', () => {
       const packaged = path.join(projectDir, 'node_modules/pkg/tokens.less');
       write(packaged, '');
 
-      const names = lessPlugin().tryImport({ specifier: 'pkg/tokens', importer: 'less', statement: 'import' })!;
+      const names = lessPlugin().tryImport({ specifier: 'pkg/tokens', importer: 'less' })!;
       expect(lessPlugin().resolve(names, projectDir, [])).toEqual([
         path.join(projectDir, 'pkg/tokens.less'),
         path.join(projectDir, 'pkg/tokens'),

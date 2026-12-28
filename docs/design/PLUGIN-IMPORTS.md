@@ -338,40 +338,50 @@ What follows for the shape:
 Owner, 2026-12-27, verbatim: *"you audited what NATIVE .scss does too to ensure how we are
 loading it is correct?"*; and *"sure, build a good DX shape and fix scss loading
 behavior"*. 58 cases in Jess and dart-sass 1.101.7: 28 agreed before (dev `7adcd93b5`),
-42 agree now.
+37 agree now.
 
 | Sass does | Jess before | Cases | Now |
 |---|---|---|---|
 | Adds its endings to a name with any other ending: `foo.v2`, `foo.js` | not found | 5 | the same, but `foo.js` and `foo.json` are always a script and a data file (2) |
 | Finds `foo.css`, `_foo.css`, `foo/index.css`; `foo.css` before an index, and in its own folder before a load path | not found, or the later file | 4 | the same |
-| `@import` prefers `foo.import.scss`; `@use` never sees it | never looks for it | 5 | the same |
+| `@import` prefers `foo.import.scss`; `@use` never sees it | never looks for it | 5 | never looks for it: see below |
 | Two files of one rank (`foo.scss` and `_foo.scss`) are an error | takes the first | 5 | takes the first |
 | Reads `.sass` | no parser | 4 | an error that says so |
 | `@import url(foo)` and `@import "foo" screen` stay CSS | loads the file; an error | 3 | the same |
 | `meta.load-css()` | does not parse | 3 | does not parse |
 | `pkg:` addresses | an error | 2 | an error |
 
-The third row is why `tryImport` is given the request, with the statement in it, and not
-only the importer's name. The fourth cannot be said with a flat list of names. A project
+The third row was built and taken out again. An import-only file is nearly always one
+`@forward`, and an `@import` does not yet bring in what a file forwards, so finding the
+import-only file broke projects that compile today. When it does, `ImportRequest` needs the
+statement too, since `@use` never sees such a file.
+
+The fourth cannot be said with a flat list of names. A project
 that compiles in Sass never has two such files, so the list stays flat.
+
+Also left, all rare: `@use "foo.css"` takes a load path's `foo.css` before its own folder's
+`_foo.css`, because a file another plugin supports is looked for as written first; a `with`
+setting for a variable the module only `@forward`s is ignored; and `$a_b` in a `with` does not
+reach `$a-b`. npm packages are found from `.less` only.
 
 ### One import, start to finish
 
 `Context` asks; a plugin only answers.
 
 1. **A plugin other than the importing language's supports the extension** (and the
-   importing language does not), or the importing language has no `tryImport`, because it
-   writes every name in full: the file exactly as written.
+   importing language does not): the file exactly as written. A language with no `tryImport`
+   also finds its own files this way: it writes every name in full.
 2. **Otherwise, or when that file is not there:** `tryImport(request)`, the
    importing language first, then the others in list order. Its names are tried folder by
    folder, as now.
-3. **Nothing found:** an error.
+3. **Nothing found:** an error. When no plugin would try it, the file as written is looked
+   for, so the error can say that no plugin reads its extension.
 
 The file that was found is parsed by the plugin that supports its extension, the importing
-language first; when none does, by the plugin that named it.
+language first; when none does, by the plugin that named it, unless it is a script or JSON.
 
 Finding a name is the same in both: `resolve`, a chain in the one order, given the import
-as written (`ImportRequest { specifier, importer, statement }`); then `locate`, in the one order;
+as written (`ImportRequest { specifier, importer }`); then `locate`, in the one order;
 then the disk. A plugin that takes a file and cannot parse it reports its parse error:
 no other plugin is tried.
 

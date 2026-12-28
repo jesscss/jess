@@ -784,7 +784,7 @@ export class LessPlugin implements PluginInterface {
 
     /* A file manager is asked for the name as written: any a Less document writes, and a URL from another. */
     const name = request?.specifier;
-    const asks = name !== undefined && this.#installed !== undefined && this.#installed.fileManagers.length > 0
+    const asks = name !== undefined && candidates.includes(name) && this.#installed !== undefined && this.#installed.fileManagers.length > 0
       && (request?.importer === this.name || EXTERNAL_IMPORT_SPECIFIER.test(name));
     return asks
       ? this.#load(name, currentDir, searchPaths).then(file =>
@@ -869,6 +869,7 @@ export class LessPlugin implements PluginInterface {
       return resolved;
     }
     const bases = [currentDir, ...searchPaths, process.cwd()];
+    const guessed: string[] = [];
     for (const candidate of bare) {
       for (const base of bases) {
         const baseDir = path.isAbsolute(base) ? base : path.resolve(currentDir, base);
@@ -884,13 +885,13 @@ export class LessPlugin implements PluginInterface {
           // keep trying other base dirs
           continue;
         }
-        if (!resolved.includes(resolvedModule)) {
-          resolved.push(resolvedModule);
-        }
+
+        /* Node adds `.js` to a name and reads a folder's main file; a file with the name's own extension comes first. */
+        (path.extname(resolvedModule) === path.extname(candidate) ? resolved : guessed).push(resolvedModule);
         break;
       }
     }
-    return resolved;
+    return [...new Set([...resolved, ...guessed])];
   }
 
   /**

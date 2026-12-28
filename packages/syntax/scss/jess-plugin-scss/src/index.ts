@@ -52,8 +52,8 @@ export class ScssPlugin extends AbstractPlugin {
   }
 
   /** The names Sass gives a stylesheet (`_foo.scss`, `foo/_index.scss`, …), for a Sass document's own imports only. */
-  tryImport({ specifier, importer, statement }: ImportRequest): string[] | undefined {
-    return importer === this.name ? expandScssImportCandidates(specifier, statement === 'import') : undefined;
+  tryImport({ specifier, importer }: ImportRequest): string[] | undefined {
+    return importer === this.name ? expandScssImportCandidates(specifier) : undefined;
   }
 
   override resolve(filePath: string | string[], currentDir: string, searchPaths: string[]) {
@@ -105,6 +105,10 @@ export class ScssPlugin extends AbstractPlugin {
    * Configuring a name not declared `!default` is rejected.
    */
   applyModuleConfig(request: ModuleConfigRequest): ModuleConfigRejection[] {
+    /* A file the module imports or forwards can declare the variable. */
+    if (request.moduleRules.some(statement => statement.type === 'StyleImport')) {
+      return [];
+    }
     const knobs = new Set<string>();
     for (const statement of request.moduleRules) {
       if (statement.type === 'VariableDeclaration' && statement.write.mode === 'if-absent') {

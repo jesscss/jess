@@ -33,8 +33,7 @@ describe('@jesscss/style-resolver', () => {
     expect(expandScssImportCandidates('foo/bar')).toEqual(partials(...names));
     expect(expandScssImportCandidates('foo/bar.v2').slice(0, 2)).toEqual(partials('bar.v2.scss'));
     expect(expandScssImportCandidates('foo/bar.scss')).toEqual(partials('bar.scss'));
-    expect(expandScssImportCandidates('foo/bar.scss', true)).toEqual(partials('bar.import.scss', 'bar.scss'));
-    expect(expandScssImportCandidates('foo/_bar.css')).toEqual(['foo/_bar.css']);
+    expect(expandScssImportCandidates('foo/_bar.css')).toEqual(partials('_bar.css'));
   });
 
   it('resolves via loadPaths for scss', () => {

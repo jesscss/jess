@@ -113,13 +113,6 @@ export interface ImportRequest {
 
   /** The {@link PluginInterface.name} of the plugin whose document wrote it; undefined for the entry file. */
   readonly importer: string | undefined;
-
-  /**
-   * What it loads: `import` a stylesheet an `@import` names, `use` one a module
-   * statement names (`@use`, `@forward`, `@compose`), `script` a JavaScript or JSON
-   * module (`@use "./x.js"`, `@plugin`), `file` what a function reads (`data-uri()`).
-   */
-  readonly statement: 'import' | 'use' | 'script' | 'file';
 }
 
 /**
@@ -224,7 +217,7 @@ export interface PluginInterface {
    * is asked about: a script or a data file is named in full. The plugin of the importing document
    * ({@link ImportRequest.importer}) is asked first, then the others in their order,
    * until one of the names is a file. A plugin without this method writes every name
-   * in full: its documents' imports are looked for as written first. Less answers `theme.txt`, `theme.txt.less` for
+   * in full. Less answers `theme.txt`, `theme.txt.less` for
    * `@import "theme.txt"` in a Less document, and Sass its partials and indexes.
    *
    * The file is parsed by the plugin that supports its extension, and when none does,

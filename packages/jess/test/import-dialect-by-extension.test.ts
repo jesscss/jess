@@ -165,8 +165,8 @@ describe('an import two plugins could take', () => {
     const asked: string[] = [];
     const tries = (name: string, names?: string[]): PluginInterface => ({
       name,
-      tryImport: ({ specifier, importer, statement }) => {
-        asked.push(`${name}: ${importer} ${statement} ${specifier}`);
+      tryImport: ({ specifier, importer }) => {
+        asked.push(`${name}: ${importer} ${specifier}`);
         return names;
       },
       safeParse: () => ({ document: parse(`.${name} { a: b; }`), errors: [], warnings: [] })
@@ -175,9 +175,11 @@ describe('an import two plugins could take', () => {
     const plugins = () => [tries('one'), tries('two', ['theme.none', 'theme.two']), tries('three', ['theme.three'])];
 
     await expect(compile('less', '@import "./theme.txt";', files, plugins())).resolves.toBe('.less {\n  a: b;\n}\n');
+    await expect(compile('jess', '@-import "./theme.txt";', files, [tries('any', ['theme.txt'])])).resolves.toBe('.any {\n  a: b;\n}\n');
+    asked.length = 0;
     await expect(compile('jess', '@-compose "./own.jess";', files, plugins())).resolves.toBe('.own {\n  a: b;\n}\n');
     expect(asked).toEqual([]);
     await expect(compile('jess', '@-compose "./theme.v2";', files, plugins())).resolves.toBe('.two {\n  a: b;\n}\n');
-    expect(asked).toEqual(['one: jess use ./theme.v2', 'two: jess use ./theme.v2']);
+    expect(asked).toEqual(['one: jess ./theme.v2', 'two: jess ./theme.v2']);
   });
 });

@@ -77,7 +77,8 @@ Jess spends its complexity budget — not a verdict on Sass's design.
 | `map.merge($left, $right)` | ⏳ | The trusted `sass:map` module loads, but collection-return composition is still incomplete. |
 | `map-keys` / `map-values` / `map-has-key` | ✅ | Available through the Sass global function registry. |
 | `map.deep-merge($left, $right)` | ⏳ | The trusted `sass:map` module loads, but collection-return composition is still incomplete. |
-| `@import` | ✅ | Partials, folder indexes, `.css` files, import-only files (`foo.import.scss`), and cross-file variables and mixins. An `@import` with `url(…)` or a media query stays CSS. |
+| `@import` | ✅ | Partials, folder indexes, `.css` files, and cross-file variables and mixins. An `@import` with `url(…)` or a media query stays CSS. |
+| Import-only files (`foo.import.scss`) | ❌ | `@import "foo"` loads `foo.scss`. |
 | `.sass` files | ❌ | The indented syntax is not read. Convert the file to `.scss`. |
 | Stylesheet `@use` / basic `@forward` | ✅ | Stylesheet paths load as isolated modules; basic forwarding is supported. |
 | `@use … with (…)` configuration | ✅ | Configures a `!default` variable on the shared module; conflicting later configuration is an error. |

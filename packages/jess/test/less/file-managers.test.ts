@@ -86,6 +86,13 @@ describe('Less 4 file managers', () => {
     expect(manager.calls.map(call => call[0])).toEqual([name]);
   });
 
+  it.each(['@import (optional) "missing.scss";', '@import (optional, less) "missing.css";', '@import (optional) "missing";'])('are asked once for %s', async (source) => {
+    const manager = new Texts({});
+    await render(source, [adding(manager)]);
+
+    expect(manager.calls).toHaveLength(1);
+  });
+
   /* What less-plugin-glob 3.0.0 does: its name is the pattern, its text an `@import (less)` of each match. `common/**` is its README's example. */
   it.each(['common/**', 'common/*', 'theme.*', 'w?/*.less', 'w#/*.less', '{common,w1}/*'])('supply a text for the pattern %s', async (pattern) => {
     write({ 'src/common/a.less': '.a { file: a; }', 'src/common/b.css': '.b { file: b; }' });

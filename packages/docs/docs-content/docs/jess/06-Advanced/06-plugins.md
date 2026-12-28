@@ -46,7 +46,7 @@ The fields and methods the compiler looks for:
 | --- | --- |
 | `name` | Identifier for the plugin, e.g. `'less'`. |
 | `supportedExtensions` | Extensions this plugin reads, e.g. `['.less']`. |
-| `tryImport({ specifier, importer, statement })` | The file names to try for an import, or nothing. |
+| `tryImport({ specifier, importer })` | The file names to try for an import, or nothing. |
 | `safeParse(filePath, source, opts)` | Parse a file once, returning a canonical document result plus diagnostics (never throws). |
 | `resolve(paths, currentDir, searchPaths, request)` | Map names to absolute paths. `request` is the import as written. |
 | `locate(candidates, currentDir)` | Answer with the candidate this plugin supplies, or `null`. |
@@ -136,8 +136,6 @@ tryImport({ specifier, importer }: ImportRequest) {
 
 - `specifier` is the import as the stylesheet writes it.
 - `importer` is the `name` of the plugin whose stylesheet has the import.
-- `statement` is `'import'` for `@import`, and `'use'` for `@use`, `@forward` and
-  `@compose`. Sass's `@import` tries `foo.import.scss`, and its `@use` does not.
 
 A plugin that only reads its own extension needs no `tryImport`, and neither does a language
 where a file name is written in full, like `.jess`. A script or a data file is always named

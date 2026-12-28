@@ -760,12 +760,11 @@ function importThroughContext(context: Context): NonNullable<SerializeOptions['i
      */
     const dashImport = node.name.toLowerCase() === '@-import';
     const less = importOptionWords(node.options).includes('less') || (dashImport && importTargetIsCss(specifier));
-    const statement = node.mode === 'compose' ? 'use' : 'import';
     let loaded: Awaited<ReturnType<Context['loadImport']>>;
     try {
       loaded = await context.loadImport(specifier, less
-        ? { type: 'less', mustLoad: true, statement }
-        : { statement, mustLoad: dashImport || importOptionWords(node.options).includes('reference') || node.mode === 'compose' });
+        ? { type: 'less', mustLoad: true }
+        : { mustLoad: dashImport || importOptionWords(node.options).includes('reference') || node.mode === 'compose' });
     } catch (error) {
       return importFailed(request, error);
     }

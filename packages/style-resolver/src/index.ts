@@ -19,7 +19,6 @@ export type StylesConfig = {
 
 export type ImportStatement = {
   lang: StyleLang;
-  statement: 'import' | 'use';
   specifier: string;
   options?: string[];
   specifierRange: { startOffset: number; endOffset: number };
@@ -32,9 +31,6 @@ export type ResolveResult = {
 
 export type ResolveImportOptions = {
   lang: StyleLang;
-
-  /** `@import` when unset. */
-  statement?: ImportStatement['statement'];
   fromFilePath: string;
   specifier: string;
   config?: StylesConfig;
@@ -92,7 +88,6 @@ export function extractImports(sourceText: string, lang: StyleLang): ImportState
 
     out.push({
       lang,
-      statement: m[1] === 'use' ? 'use' : 'import',
       specifier: spec,
       options,
       specifierRange: { startOffset, endOffset }
@@ -118,21 +113,18 @@ export function expandLessImportCandidates(importPath: string): string[] {
  * The names a Sass import tries, in Sass's order: the file, then the folder's
  * index, each as a partial too, and `.css` after the Sass syntaxes. Only
  * `.scss`, `.sass` and `.css` are extensions to Sass: `foo.v2` is `foo.v2.scss`.
- * `importOnly` is for `@import`, which prefers an import-only file
- * (`foo.import.scss`) that `@use` and `@forward` never see.
+ *
+ * Sass's `@import` also prefers an import-only file (`foo.import.scss`). It is
+ * left out: such a file forwards another, and `@import` does not yet bring in
+ * what a file forwards.
  */
-export function expandScssImportCandidates(importPath: string, importOnly = false): string[] {
-  const partials = (file: string): string[] => {
-    const base = path.basename(file);
-    return base.startsWith('_') ? [file] : [file, path.join(path.dirname(file), `_${base}`)];
-  };
-  const marks = importOnly ? ['.import', ''] : [''];
-  const ext = path.extname(importPath);
-  if (SASS_EXTENSIONS.includes(ext)) {
-    return marks.flatMap(mark => partials(importPath.slice(0, -ext.length) + mark + ext));
+export function expandScssImportCandidates(importPath: string): string[] {
+  const partials = (file: string): string[] => [file, path.join(path.dirname(file), `_${path.basename(file)}`)];
+  if (SASS_EXTENSIONS.includes(path.extname(importPath))) {
+    return partials(importPath);
   }
   return [importPath, path.join(importPath, 'index')]
-    .flatMap(name => marks.flatMap(mark => SASS_EXTENSIONS.flatMap(added => partials(name + mark + added))));
+    .flatMap(name => SASS_EXTENSIONS.flatMap(added => partials(name + added)));
 }
 
 const SASS_EXTENSIONS = ['.scss', '.sass', '.css'];
@@ -167,7 +159,7 @@ export function resolveImport(fs: FsLike, opts: ResolveImportOptions): ResolveRe
     opts.lang === 'less'
       ? expandLessImportCandidates(filePart)
       : opts.lang === 'scss'
-        ? expandScssImportCandidates(filePart, opts.statement !== 'use')
+        ? expandScssImportCandidates(filePart)
         : [filePart.endsWith('.css') ? filePart : `${filePart}.css`, filePart];
 
   const candidatesAbs: Array<{ p: string; resolvedBy: ResolveResult['resolvedBy'] }> = [];

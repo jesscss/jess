@@ -56,6 +56,7 @@ describe('Less import names', () => {
     ['the last load path', 'foo', ['second/foo.less'], 'second/foo.less'],
     ['a load path before a package', 'pkg/foo', ['second/pkg/foo.less', 'node_modules/pkg/foo.less'], 'second/pkg/foo.less'],
     ['a file in a package', 'pkg/foo', ['node_modules/pkg/foo.less'], 'node_modules/pkg/foo.less'],
+    ['a dotted name in a package before a script Node would add', 'pkg/foo.v2', ['node_modules/pkg/foo.v2.js', 'node_modules/pkg/foo.v2.less'], 'node_modules/pkg/foo.v2.less'],
     ['the main file of a package', 'pkg', ['node_modules/pkg/package.json', 'node_modules/pkg/main.less'], 'node_modules/pkg/main.less']
   ])('finds %s', async (_what, name, files, expected) => {
     expect(await found('less', name, files)).toEqual([expected]);
@@ -68,6 +69,14 @@ describe('Less import names', () => {
     ['another language', 'src/foo.scss']
   ])('does not find %s', async (_what, file) => {
     expect(await found('less', 'foo', [file])).toEqual(['import/not-found']);
+  });
+
+  it('says that a package whose main file is a script is not a stylesheet', async () => {
+    write('node_modules/pkg/package.json', '{ "main": "main.js" }');
+    write('node_modules/pkg/main.js', 'module.exports = {};');
+    write('src/main.less', '@import "pkg";');
+    const { errors } = await new Compiler().renderToResult(path.join(root, 'src/main.less'), { suppressWarnings: true });
+    expect(errors.map(error => error.reason)).toEqual([expect.stringContaining('No plugin found for extension ".js"')]);
   });
 });
 
@@ -93,15 +102,30 @@ describe('SCSS import names', () => {
     ['a dotted name with .scss added', '@use', 'foo.v2', ['src/foo.v2', 'src/foo.v2.scss'], 'src/foo.v2.scss'],
     ['the partial of a dotted name', '@forward', 'foo.v2', ['src/_foo.v2.scss'], 'src/_foo.v2.scss'],
     ['the index of a dotted folder', '@use', 'foo.v2', ['src/foo.v2/_index.scss'], 'src/foo.v2/_index.scss'],
-    ['the partial of a .css name', '@use', 'foo.css', ['src/_foo.css'], 'src/_foo.css'],
-    ['an import-only file for @import', '@import', 'foo', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.import.scss'],
-    ['an import-only partial for @import', '@import', 'foo', ['src/_foo.scss', 'src/_foo.import.scss'], 'src/_foo.import.scss'],
-    ['an import-only index for @import', '@import', 'foo', ['src/foo/_index.scss', 'src/foo/_index.import.scss'], 'src/foo/_index.import.scss'],
-    ['an import-only file for a name with its extension', '@import', 'foo.scss', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.import.scss'],
-    ['no import-only file for @use', '@use', 'foo', ['src/foo.scss', 'src/foo.import.scss'], 'src/foo.scss'],
-    ['no import-only file alone for @use', '@use', 'foo', ['src/foo.import.scss'], 'import/not-found']
+    ['the partial of a .css name', '@use', 'foo.css', ['src/_foo.css'], 'src/_foo.css']
   ])('finds %s', async (_what, statement, name, files, expected) => {
     expect(await found('scss', name, files, statement)).toEqual([expected]);
+  });
+
+  /* An import-only file forwards another, and `@import` does not yet bring in what a file forwards. */
+  it('does not prefer an import-only file', async () => {
+    expect(await found('scss', 'foo', ['src/foo.scss', 'src/foo.import.scss'])).toEqual(['src/foo.scss']);
+  });
+
+  it('configures a variable of a file the module imports', async () => {
+    write('src/_variables.scss', '$primary: blue !default;');
+    write('src/_theme.scss', '@import "variables"; .btn { color: $primary; }');
+    write('src/main.scss', '@use "theme" with ($primary: red); .a { color: theme.$primary; }');
+    const { css, errors } = await new Compiler().renderToResult(path.join(root, 'src/main.scss'), { suppressWarnings: true });
+    expect(errors).toEqual([]);
+    expect(css.replace(/\s+/g, ' ')).toBe('.btn { color: red; } .a { color: red; } ');
+  });
+
+  it('refuses to configure a variable the module does not have', async () => {
+    write('src/_theme.scss', '$primary: blue !default;');
+    write('src/main.scss', '@use "theme" with ($other: red);');
+    const { errors } = await new Compiler().renderToResult(path.join(root, 'src/main.scss'), { suppressWarnings: true });
+    expect(errors.map(error => error.code)).toEqual(['eval/module-config-rejected']);
   });
 
   it('does not find a Less file', async () => {
