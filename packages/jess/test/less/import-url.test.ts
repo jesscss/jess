@@ -89,4 +89,22 @@ describe('Import URL', () => {
     expect(imported).toBeDefined();
     expect(imported).toBe(declared);
   });
+
+  /* Ledger N8. */
+  it.each([
+    ['@import "a.css";', '@import "a.css?v=1";'],
+    ['@import url(a.css);', '@import url(a.css?v=1);'],
+    ['@import (css) "a.css?x=1" screen;', '@import "a.css?x=1&v=1" screen;'],
+    ['@f: "a"; @import "@{f}.css";', '@import "a.css?v=1";'],
+    ['@f: "a.css"; @import (css) "@{f}" screen;', '@import "a.css?v=1" screen;'],
+    ['@import (css) ~"a.css";', '@import a.css;']
+  ])('adds `urlArgs` to %s', async (source, expected) => {
+    const withArgs = new Compiler({ language: { less: { urlArgs: 'v=1' } } });
+    await expect(withArgs.renderString(source, { language: 'less' })).resolves.toBe(`${expected}\n`);
+  });
+
+  it('puts `rootpath` before a name a variable is part of', async () => {
+    const withRoot = new Compiler({ language: { less: { rootpath: '/r/' } } });
+    await expect(withRoot.renderString('@f: "a"; @import "@{f}.css" print;', { language: 'less' })).resolves.toBe('@import "/r/a.css" print;\n');
+  });
 });

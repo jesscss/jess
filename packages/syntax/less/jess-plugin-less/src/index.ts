@@ -617,7 +617,7 @@ export class LessPlugin implements PluginInterface {
     return lessPolicy(this.#own, lessModeSettings(settings, message => this.#warn(message)));
   }
 
-  transformUrl({ value, quoted, kind, fromFilePath, entryFilePath }: UrlTransformRequest): string {
+  transformUrl({ value, quoted, fromFilePath, entryFilePath }: UrlTransformRequest): string {
     let transformed: string;
     if (isUrlRelative(value)) {
       const rewriteUrls = this.#rewriteUrls;
@@ -650,7 +650,7 @@ export class LessPlugin implements PluginInterface {
     } else {
       transformed = normalizeUrlPath(value);
     }
-    if (this.#addsUrlArgs(value, kind)) {
+    if (this.#addsUrlArgs(value)) {
       const args = `${transformed.includes('?') ? '&' : '?'}${this.opts.urlArgs}`;
       const fragment = transformed.indexOf('#');
       transformed = fragment < 0
@@ -661,14 +661,14 @@ export class LessPlugin implements PluginInterface {
   }
 
   /** `urlArgs`, when {@link transformUrl} would add it to an escaped `url()` body. */
-  escapedUrlSkips({ value, kind }: UrlTransformRequest): string | undefined {
-    return this.#addsUrlArgs(value, kind) ? 'urlArgs' : undefined;
+  escapedUrlSkips({ value }: UrlTransformRequest): string | undefined {
+    return this.#addsUrlArgs(value) ? 'urlArgs' : undefined;
   }
 
-  /** Whether `urlArgs` goes on a `url()` target: never on an import path, a `data:` URI or a fragment of this document. */
-  #addsUrlArgs(value: string, kind: UrlTransformRequest['kind']): boolean {
+  /** Whether `urlArgs` goes on a `url()` or CSS `@import` target (ledger N8): never on a `data:` URI or a fragment of this document. */
+  #addsUrlArgs(value: string): boolean {
     const target = value.trimStart();
-    return Boolean(this.opts.urlArgs) && kind !== 'import' && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
+    return Boolean(this.opts.urlArgs) && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
   }
 
   /** `foo` is `foo.less`, and `theme.txt` that file, then `theme.txt.less`; for a Less document's own imports only. */

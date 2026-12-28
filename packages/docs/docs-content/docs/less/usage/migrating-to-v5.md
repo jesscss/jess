@@ -411,6 +411,10 @@ Use `/* … */` for a comment in a custom property.
 
 Block comments in a custom property's value are kept (`--y: /* c */ blue` is written as is; Less 4.x dropped the comment), and the whitespace around the value is trimmed.
 
+### `urlArgs` on a quoted CSS `@import`
+
+`urlArgs: 'v=1'` writes `@import "a.css"` as `@import "a.css?v=1"`, as it does `@import url(a.css)`. Less 4.x added it only to the `url()` form.
+
 ### Escaped `url()` bodies are left as written
 
 An escaped string inside `url()` — `url(~"img/b.png")`, or a variable holding one — is text you wrote exactly, so `rootpath`, `rewriteUrls` and `urlArgs` all leave it alone:
