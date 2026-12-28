@@ -14057,7 +14057,7 @@ function planImportedFacts(
       }
       if (isCompose) {
         if (loaded.key !== undefined) {
-          const values = st.config?.kind === 'with' ? st.config.bindings : null;
+          const values = st.config?.kind === 'with' && st.config.bindings.length > 0 ? st.config.bindings : null;
           const copies = values === null ? undefined : configured.get(loaded.key) ?? new Map<string, boolean>();
           const known = values !== null && values.every(({ value }) => isWrittenValue(value));
           const copy = values === null

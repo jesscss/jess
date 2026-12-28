@@ -483,6 +483,15 @@ describe('Less @compose stylesheet modules', () => {
     }
   });
 
+  it('treats a `with` that gives no values as none', async () => {
+    const css = '.lib,\n.m,\n.n,\n.dyn {\n  q: red;\n}\n';
+    await expect(render('@compose "m"; @compose "n";', [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n.x() { .dyn:extend(.lib) {} }\n.x();\n'],
+      ['m.less', '@compose "lib" as k with { /* @c: tan; */ }\n.m:extend(.lib) {}\n'],
+      ['n.less', '@compose "lib";\n.n:extend(.lib) {}\n']
+    ])).resolves.toEqual({ css, errors: [] });
+  });
+
   /* Each copy of a module writes the sheets it imports again, and their rules keep the extends that reach them. */
   it('extends what each copy of a module imports', async () => {
     const print = '@media print {\n  .base,\n  .u {\n    b: 1;\n  }\n}\n';
