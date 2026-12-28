@@ -14833,12 +14833,14 @@ function emitDocumentStatements(
       if (!batch.length) {
         return;
       }
+      const placement = nestedPlacement(null, frame);
+      placement.document = rules;
       const current = batch;
       batch = [];
       if (pending) {
-        pending = pending.then(() => Promise.resolve(walkBody(current, frame, nestedPlacement(null, frame), e)));
+        pending = pending.then(() => Promise.resolve(walkBody(current, frame, placement, e)));
       } else {
-        const emitted = walkBody(current, frame, nestedPlacement(null, frame), e);
+        const emitted = walkBody(current, frame, placement, e);
         if (isThenable(emitted)) {
           pending = Promise.resolve(emitted);
         }
@@ -16901,6 +16903,9 @@ interface Placement {
   readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
+  /** [nested] The top-level statements of the document the walk is a run of ({@link emitDocumentStatements}), whose comments it replays. */
+  readonly document: readonly Statement[] | undefined;
+
   /*
    * [V19] Nested write-projection state, used only when the serialize boundary
    * selected `collapseNesting:false` (`nested === true`). The collapsed fields
@@ -16947,6 +16952,7 @@ function makePlacement(
     lambdaBody: false,
     expandBubbledSelectorList: false,
     bodyTrivia: undefined,
+    document: undefined,
     nested: false,
     source: null,
     risenFrom: null,
@@ -17124,11 +17130,12 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
     /*
      * Every root statement of the document, not just this walk's: a document
      * split at its imports is walked in runs, and each run's replay starts at
-     * the document's start.
+     * the document's start. An imported sheet runs in its importer's frame, whose
+     * statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (frame.statements ?? statements).map((statement) => {
+      : (at.document ?? frame.statements ?? statements).map((statement) => {
           const start = statementStartOf(statement);
           const end = statementEndOf(statement);
           return start === undefined || end === undefined ? undefined : { start, end };
