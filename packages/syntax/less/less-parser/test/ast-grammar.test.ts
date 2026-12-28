@@ -1604,6 +1604,23 @@ describe('Less AST grammar facts', () => {
     });
   });
 
+  it('reads the options and conditions of @compose as those of @import', () => {
+    const rule = (source: string) => {
+      const result = runRaw(lessGrammar.Document, source);
+      expect(result.unconsumedFrom).toBeNull();
+      const { rules } = bare(result.value) as { rules: Record<string, unknown>[] };
+      return rules[0];
+    };
+    expect(rule('@compose (reference, less) "m" as ns with { @x: red; }')).toMatchObject({
+      type: 'StyleImport', mode: 'compose', namespace: 'ns', config: { kind: 'with' }, options: { type: 'List', value: [{ value: 'reference' }, { value: 'less' }] }
+    });
+    expect(rule('@compose "m" as ns layer(a) screen;')).toMatchObject({
+      type: 'AtRuleBlock', name: '@media', rules: [{ type: 'AtRuleBlock', name: '@layer', rules: [{ type: 'StyleImport', mode: 'compose', namespace: 'ns' }] }]
+    });
+    expect(rule('@compose (css) "m" screen;')).toMatchObject({ type: 'AtRuleStatement', name: '@import' });
+    expect(parsesCompleteStylesheet('@compose "m" with { @x: red; } screen;')).toBe(false);
+  });
+
   it('constructs bare and dashed @use script modules with a derived namespace', () => {
     for (const source of ['@use "./my-functions.js";', '@-use "./my-functions.js";']) {
       const result = runRaw(lessGrammar.Document, source);

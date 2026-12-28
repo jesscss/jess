@@ -64,6 +64,9 @@ Wrong CSS with no error comes first.
 - [x] **R** `@import (inline, optional)` of a missing file
 - [x] **R** `@compose "x.css"` in `less`, which has no CSS plugin: a file no plugin supports is read as Less (jesscss/jess#782)
 - [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
+- [x] `@compose` takes the options and conditions of `@import` (owner 2026-12-27: "@compose is supposed to be a drop-in replacement")
+- [x] `@t.mk()[@w]`, `@q: @t.mk(); @q();` and `@less.each(@t.mk(), …)`: a mixin's result through a named `@compose`
+- [x] An `@{…}` in `:lang()`, `:nth-*()`, `:host()` or an unknown pseudo-class inside `:not()` and the like was an error, and in `:global(:is(…))` it was dropped
 - [ ] `@import` does not warn towards `@compose` (ledger A2)
 - [x] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist (the sandbox reads only its folders, as ruled; the error now names them)
 - [x] **R** `"@{t.gap}"` in a string prints as written
@@ -129,9 +132,7 @@ The owner approved these for the beta
 | Question | Proposed answer |
 |---|---|
 | Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
-| `(reference)` on `@compose`: no way to load a library without its CSS | Support it |
 | A guard on a selector list: `.a, .b when (@m)` | Support it |
-| `@t.mk()[@w]`: a mixin's result through a named `@compose`; the ledger says no member functions | Support the lookup |
 | `@use` of a CommonJS file that exports functions | Support it |
 | `@l[-1]` as the last item | Support it |
 | `rootpath` and `urlArgs` on CSS `@import` targets | Both apply, in both spellings |

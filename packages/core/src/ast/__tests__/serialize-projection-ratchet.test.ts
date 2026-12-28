@@ -249,12 +249,12 @@ describe('V19 one-evaluator projection ratchet', () => {
   });
 
   it('does not grow the serializer helper or collection-construction surface', () => {
-    /* The last four settle the name a variable gives a rule, for the mixin index; none evaluates a node a second way. */
-    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(609);
+    /* The last three read what an import is: names only, the conditions it is under, and whether its `with` copy is written. None evaluates a node a second way. */
+    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(612);
 
-    /* The last three are made on first need: a mixin index's variable-named rules (twice, sync and async), and a sheet's module names. */
-    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(99);
-    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(39);
+    /* The last of each is one per import plan: the conditions a `@compose` is under, and the modules placed. The `with` copies, the walk's own module placements and each module's edges are held from the first one on. */
+    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(104);
+    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(40);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);
     expect(occurrences(/const group: Leaf\[\] = \[\]/gu)).toBeLessThanOrEqual(9);
