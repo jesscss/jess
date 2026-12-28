@@ -41,8 +41,6 @@
     "is-text: return [a + ' :is(' + values.join(', ') + ')'];",
     "is-text: out.push(a + ' :is(' + list + ')');",
     "comment-scan: const close = src.indexOf('*/', open + 2);",
-    "comment-scan: const close = source.indexOf('*/', index + 2);",
-    "quote-scan: if (char === '\"' || char === '\\'') {",
     "comment-scan: const close = source.indexOf('*/', cursor + 2);",
     "comment-scan: const close = source.indexOf('*/', index + 2);",
     "quote-scan: if (char === '\"' || char === '\\'') {",

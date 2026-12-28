@@ -166,7 +166,7 @@ import type {
 } from './nodes.js';
 
 // [atrule] block + statement at-rule node types
-import { atRuleStatement, isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
+import { atRuleStatement, importSourceEndOf, importSourceStartOf, isCharset, isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement, type UnknownAtRuleBlock, type Plugin } from './at-rule.js';
 
 // typed synchronous value evaluator seam + boundary-clean value domain.
 import {
@@ -11746,9 +11746,16 @@ function buildCommentTable(trivia: TriviaMap): CommentTable {
     const src = run.src;
     let pos = run.start;
     while (pos < run.end) {
-      const open = src.indexOf('/*', pos);
+      /* A run is whitespace and comments, so its first slash opens one; a line comment is never output, nor is what it holds. */
+      const open = src.indexOf('/', pos);
       if (open < 0 || open >= run.end) {
         break;
+      }
+      if (src[open + 1] === '/') {
+        const line = /[\n\r\f]/gu;
+        line.lastIndex = open;
+        pos = (line.exec(src)?.index ?? run.end) + 1;
+        continue;
       }
       const close = src.indexOf('*/', open + 2);
       if (close < 0 || close + 2 > run.end) {
@@ -11999,7 +12006,9 @@ function statementStartOf(node: Statement): number | undefined {
   /* A keyframe block spans the Ruleset but not its selector; read whichever is spanned. */
   const start = node.type === 'Ruleset' && sourceStartOf(node.selector) !== NO_SPAN
     ? sourceStartOf(node.selector)
-    : sourceStartOf(node);
+    : node.type === 'AtRuleStatement' && sourceStartOf(node) === NO_SPAN
+      ? importSourceStartOf(node)
+      : sourceStartOf(node);
   return start === NO_SPAN ? undefined : start;
 }
 
@@ -12014,6 +12023,10 @@ function statementEndOf(node: Statement): number | undefined {
     }
     const bodyEnd = bodyEndOf(node);
     return bodyEnd === NO_SPAN ? undefined : bodyEnd + 1;
+  }
+  if (node.type === 'AtRuleStatement' && end === NO_SPAN) {
+    const importEnd = importSourceEndOf(node);
+    return importEnd === NO_SPAN ? undefined : importEnd;
   }
   return end === NO_SPAN ? undefined : end;
 }
@@ -12036,6 +12049,15 @@ function insideSpan(spans: readonly ReplaySpan[], start: number, end: number): b
     }
   }
   return low > 0 && end <= spans[low - 1]!.end;
+}
+
+/** Where each statement of a body is written: a comment inside one is that statement's to write. */
+function statementSpans(statements: readonly Statement[]): ReplaySpan[] {
+  return statements.map((statement) => {
+    const start = statementStartOf(statement);
+    const end = statementEndOf(statement);
+    return start === undefined || end === undefined ? undefined : { start, end };
+  }).filter(span => span !== undefined);
 }
 
 function emitBlockCommentTriviaBetween(
@@ -12662,49 +12684,6 @@ function valueBoundaryRunIndex(table: CommentTable, range: AstSourceSpan): numbe
   return -1;
 }
 
-function emittedTriviaRunForRange(e: Emit, start: number, end: number): Trivia | undefined {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return undefined;
-  }
-
-  /*
-   * PRE-EXISTING PREFIX SCAN, not converted. This wants the FIRST run enclosing
-   * the range, so it must walk every run before `start` — the `break` below is a
-   * termination condition, NOT a cost bound: the cost is O(runs before `start`),
-   * and both callers sit inside `emitTopLevelBlockCommentsBetween`'s per-comment
-   * loop, making that path O(comments x runs). The rewind argument that forces a
-   * binary search in `emitBlockCommentTriviaBetween` does NOT apply here — that
-   * caller's index is strictly monotonic, so a local cursor threaded through
-   * both helpers would make this O(1) amortized. Left for a follow-up because it
-   * is a caller-side change, not this lane's one-function scope.
-   */
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length; i++) {
-    if (table.runStart[i]! <= start && table.runEnd[i]! >= end) {
-      return e.emittedBlockTrivia.hasIndex(table, i) ? table.runs[i] : undefined;
-    }
-    if (table.runStart[i]! > start) {
-      break;
-    }
-  }
-  return undefined;
-}
-
-function markTriviaRunForRange(e: Emit, start: number, end: number): void {
-  const trivia = e.s.trivia;
-  if (trivia === undefined) {
-    return;
-  }
-  const table = commentTableOf(trivia);
-  for (let i = 0; i < table.runs.length && table.runStart[i]! <= start; i++) {
-    if (table.runEnd[i]! >= end && table.commentAt[i + 1]! - table.commentAt[i]! === 1) {
-      e.emittedBlockTrivia.addIndex(table, i);
-      return;
-    }
-  }
-}
-
 /** Write and own one exact parser-owned boundary gap, omitting line comments. */
 function putValueBoundaryTrivia(
   e: Emit,
@@ -12743,111 +12722,6 @@ function putValueBoundaryTrivia(
     cursor = textEnd;
   }
   e.emittedBlockTrivia.addIndex(table, runIndex);
-}
-
-function emitTopLevelBlockCommentsBetween(
-  e: Emit,
-  start: number,
-  end: number,
-  indent: string
-): number {
-  const source = triviaSource(e.s.trivia);
-  if (source === undefined) {
-    return 0;
-  }
-  let emitted = 0;
-  let index = Math.max(0, start);
-  const limit = Math.min(end, source.length);
-  let parens = 0;
-  let brackets = 0;
-  let braces = 0;
-  let canEmitTopLevelComment = true;
-  while (index < limit) {
-    const char = source[index]!;
-    const next = source[index + 1];
-    if (char === '/' && next === '/') {
-      const newline = source.indexOf('\n', index + 2);
-      index = newline < 0 ? limit : newline + 1;
-      continue;
-    }
-    if (char === '/' && next === '*') {
-      const close = source.indexOf('*/', index + 2);
-      if (close < 0 || close + 2 > limit) {
-        break;
-      }
-      const commentEnd = close + 2;
-      if (
-        canEmitTopLevelComment
-        && parens === 0
-        && brackets === 0
-        && braces === 0
-        && emittedTriviaRunForRange(e, index, commentEnd) === undefined
-        && keepComment(e, source.slice(index, commentEnd))
-      ) {
-        putBlockComment(e, indent, source.slice(index, commentEnd));
-        markTriviaRunForRange(e, index, commentEnd);
-        emitted++;
-      }
-      index = commentEnd;
-      continue;
-    }
-    if (char === '"' || char === '\'') {
-      const quote = char;
-      index++;
-      while (index < limit) {
-        const inner = source[index]!;
-        index += inner === '\\' ? 2 : 1;
-        if (inner === quote) {
-          break;
-        }
-      }
-      continue;
-    }
-    switch (char) {
-      case '(':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        parens++;
-        break;
-      case ')':
-        parens = Math.max(0, parens - 1);
-        break;
-      case '[':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        brackets++;
-        break;
-      case ']':
-        brackets = Math.max(0, brackets - 1);
-        break;
-      case '{':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        braces++;
-        break;
-      case '}':
-        braces = Math.max(0, braces - 1);
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      case ';':
-        if (braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = true;
-        }
-        break;
-      default:
-        if (!isTriviaByte(char.charCodeAt(0)) && braces === 0 && brackets === 0 && parens === 0) {
-          canEmitTopLevelComment = false;
-        }
-        break;
-    }
-    index++;
-  }
-  return emitted;
 }
 
 function withTrivia<T>(e: Lane, next: TriviaMap | undefined, run: () => MaybePromise<T>): MaybePromise<T> {
@@ -14057,18 +13931,8 @@ function planImportedFacts(
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
-  const placeImport = (st: StyleImport, within: object | undefined, at: ImportPlacement): void => {
-    const placements = overlay.importPlacements ??= new Map();
-    let byStatement = placements.get(within);
-    if (byStatement === undefined) {
-      byStatement = new Map();
-      placements.set(within, byStatement);
-    }
-    byStatement.set(st, at);
-  };
-
-  /* Where the first copy of each sheet that a `with` configured is planned: its values are the walk's to compare, so the others share it. */
-  const configured = new Map<string, ImportPlacement>();
+  /* The copies of each sheet a `with` configured, by the key of their boundary, and whether their values are written out. */
+  const configured = new Map<string, Map<string, boolean>>();
   const order = new CssImportOrder();
 
   /* The postlude each top-level `@compose` with one is written with. */
@@ -14191,7 +14055,7 @@ function planImportedFacts(
       /* A plain import of a sheet one placed in another scope already: a copy of its own. */
       let again = false;
       let folded: string | undefined;
-      let configures = false;
+      let configuredCopy: ExtendBoundary | undefined;
       if (loaded.key !== undefined) {
         if (importCycles(expanding, loaded.key, options)) {
           throw ERR.importCycle({ node: st, ...callSiteLocation(st, e.s), meta: { specifier } });
@@ -14199,29 +14063,41 @@ function planImportedFacts(
       }
       if (isCompose) {
         if (loaded.key !== undefined) {
-          const own = st.config?.kind === 'with';
-          const copy = own ? `${loaded.key}\nwith` : loaded.key;
+          const values = st.config?.kind === 'with' && st.config.bindings.length > 0 ? st.config.bindings : null;
+          const copies = values === null ? undefined : configured.get(loaded.key) ?? new Map<string, boolean>();
+          const known = values !== null && values.every(({ value }) => isWrittenValue(value));
+          const copy = values === null
+            ? loaded.key
+            : known ? await moduleIdentity(loaded.key, values, scope, e) : `${loaded.key}\nwith${copies!.size}`;
+          if (copies !== undefined && plansExtend) {
+            configured.set(loaded.key, copies.set(copy, known));
+            configuredCopy = composedModuleBoundary(overlay.moduleBoundaries, copy, boundary);
+
+            /* Only the walk can tell whether a copy whose values it evaluates is another one: the sheets that load either reach both. */
+            for (const [other, otherKnown] of copies) {
+              if (other !== copy && !(known && otherKnown)) {
+                const { parents } = overlay.moduleBoundaries.get(other)!;
+                for (const parent of [...parents, ...configuredCopy.parents]) {
+                  composedModuleBoundary(overlay.moduleBoundaries, copy, parent);
+                }
+                composedModuleBoundary(overlay.moduleBoundaries, other, boundary);
+              }
+            }
+          }
           if (expanding.has(loaded.key) || importIsNoOp(modulesPlaced, expanding, conditions, copy, options, multipleImportDepth, hidden)) {
             /* A module composed again is still loaded from this sheet too (ledger X14). */
-            if (plansExtend && own) {
-              composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
-            } else if (plansExtend) {
+            if (plansExtend && copies === undefined) {
               reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
 
-            /* A copy a `with` configured shares the plan of the first one, and is walked for its names alone: those of the sheets it imports are its own. */
-            const first = own ? configured.get(importedUnder(conditions, loaded.key)) : undefined;
-            if (plansExtend && first !== undefined) {
-              placeImport(st, placement, first);
-            }
+            /* A copy a `with` configured is walked for its names alone: those of the sheets it imports are its own. */
             if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
               return;
             }
             plansExtend = false;
-          } else if (own) {
+          } else if (copies !== undefined) {
             again = seen.has(loaded.key);
             seen.add(loaded.key);
-            configures = true;
           } else if (!options.includes('multiple') && importedSheets.has(importedUnder(conditions, loaded.key))) {
             /* The sheet's rules are the ones an `@import` placed, which this sheet's extends reach too. */
             if (plansExtend) {
@@ -14297,7 +14173,7 @@ function planImportedFacts(
       let sheetPlacement = placement;
       if (plansExtend) {
         if (isCompose) {
-          sheetBoundary = composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+          sheetBoundary = configuredCopy ?? composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
         } else if (folded !== undefined) {
           sheetBoundary = importedCopyBoundary(overlay.importedCopies, folded, boundary);
         }
@@ -14308,12 +14184,15 @@ function planImportedFacts(
         if (apart) {
           sheetPlacement = {};
         }
-        const at: ImportPlacement = { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null };
-        if (apart || folded !== undefined) {
-          placeImport(st, placement, at);
-        }
-        if (configures) {
-          configured.set(importedUnder(conditions, loaded.key!), at);
+        const bounded = reference || folded !== undefined || configuredCopy !== undefined;
+        if (apart || bounded) {
+          const placements = overlay.importPlacements ??= new Map();
+          let byStatement = placements.get(placement);
+          if (byStatement === undefined) {
+            byStatement = new Map();
+            placements.set(placement, byStatement);
+          }
+          byStatement.set(st, { token: sheetPlacement, boundary: bounded ? sheetBoundary : null });
         }
       }
 
@@ -14924,18 +14803,26 @@ function emitDocumentStatements(
      */
     let pending: Promise<void> | undefined;
     let batch: Statement[] = [];
-    const flushBatch = (): void => {
-      if (!batch.length) {
-        return;
-      }
-      const placement = nestedPlacement(null, frame);
-      placement.document = rules;
+    let cursor = 0;
+
+    /* The run since the last import, or the comments alone when no statement is between the two. */
+    const flushBatch = (end: number): void => {
       const current = batch;
+      const start = cursor;
+      const write = (): MaybePromise<void> => {
+        if (current.length === 0) {
+          emitBlockCommentTriviaBetween(e, start, end, '');
+          return;
+        }
+        const placement = nestedPlacement(null, frame);
+        placement.document = { rules, start, end };
+        return walkBody(current, frame, placement, e);
+      };
       batch = [];
       if (pending) {
-        pending = pending.then(() => Promise.resolve(walkBody(current, frame, placement, e)));
+        pending = pending.then(write);
       } else {
-        const emitted = walkBody(current, frame, placement, e);
+        const emitted = write();
         if (isThenable(emitted)) {
           pending = Promise.resolve(emitted);
         }
@@ -14946,7 +14833,8 @@ function emitDocumentStatements(
         batch.push(child);
         continue;
       }
-      flushBatch();
+      flushBatch(statementStartOf(child) ?? cursor);
+      cursor = statementEndOf(child) ?? cursor;
       const emit = () => expandStyleImport(child, frame, e, importDocument);
       if (pending) {
         pending = pending.then(() => Promise.resolve(emit()));
@@ -14957,7 +14845,7 @@ function emitDocumentStatements(
         }
       }
     }
-    flushBatch();
+    flushBatch(Number.MAX_SAFE_INTEGER);
     return pending;
   }
 
@@ -15216,7 +15104,7 @@ function emitDocumentStatements(
   };
   const emitTrailingDocumentTrivia = (): void => {
     if (e.referenceImportDepth === 0) {
-      emitTopLevelBlockCommentsBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, documentTriviaCursor, Number.MAX_SAFE_INTEGER, '', statementSpans(rules));
     }
   };
   const finish = (): MaybePromise<void> => {
@@ -16944,6 +16832,11 @@ interface Partition extends Later {
   lastLeadingEmission?: (additionalBlockComments?: string[]) => MaybePromise<void>;
 }
 
+/** A stretch of a document, and all of the document's top-level statements. */
+interface DocumentRun extends ReplaySpan {
+  readonly rules: readonly Statement[];
+}
+
 /**
  * Where a walked body writes its output: everything {@link walkBody} needs
  * besides the statements, their scope and the render. Every placement is built
@@ -16998,8 +16891,8 @@ interface Placement {
   readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
-  /** [nested] The top-level statements of the document the walk is a run of ({@link emitDocumentStatements}), whose comments it replays. */
-  readonly document: readonly Statement[] | undefined;
+  /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
+  readonly document: DocumentRun | undefined;
 
   /*
    * [V19] Nested write-projection state, used only when the serialize boundary
@@ -17220,21 +17113,17 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       buf.length = 0;
     });
     inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
-    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? 0 : undefined;
+    rootTriviaCursor = frame.parent === null && sharedLeaves === undefined ? at.document?.start ?? 0 : undefined;
 
     /*
      * Every root statement of the document, not just this walk's: a document
-     * split at its imports is walked in runs, and each run's replay starts at
-     * the document's start. An imported sheet runs in its importer's frame, whose
-     * statements are another file's.
+     * split at its imports is walked in runs, and a comment inside a statement
+     * is that statement's in any of them. An imported sheet runs in its
+     * importer's frame, whose statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (at.document ?? frame.statements ?? statements).map((statement) => {
-          const start = statementStartOf(statement);
-          const end = statementEndOf(statement);
-          return start === undefined || end === undefined ? undefined : { start, end };
-        }).filter(span => span !== undefined);
+      : statementSpans(at.document?.rules ?? frame.statements ?? statements);
     emitBeforeRootStatement = (node: Statement): void => {
       if (rootTriviaCursor === undefined) {
         return;
@@ -17251,7 +17140,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
       if (rootTriviaCursor === undefined) {
         return;
       }
-      emitTopLevelBlockCommentsBetween(e, rootTriviaCursor, Number.MAX_SAFE_INTEGER, '');
+      emitBlockCommentTriviaBetween(e, rootTriviaCursor, at.document?.end ?? Number.MAX_SAFE_INTEGER, '', rootTriviaExclusions);
     };
     placeLeaf = (leaf: Leaf): void => {
       const pendingBlockComments = e.pendingLeafBlockCommentOwner === buf
@@ -20920,6 +20809,17 @@ function snapshotModuleConfig(frame: Frame, { bindings, importerFrame }: ModuleC
   }));
 }
 
+/** Whether a value is written out, so that it is known before the walk: nothing in it is read or computed. */
+function isWrittenValue(value: CallValue): boolean {
+  if (isMixinCallValue(value)) {
+    return false;
+  }
+  if (isValueSlotArray(value)) {
+    return value.every(isWrittenValue);
+  }
+  return value.type === 'List' ? value.value.every(isWrittenValue) : isLiteralNode(value);
+}
+
 /**
  * The identity of the module `key` configured with `bindings`, which `frame` binds: `with`
  * gives a module a copy of its own because its values can differ, so the same values, in
@@ -21414,7 +21314,7 @@ function expandStyleImport(
           if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
             if (e.dynamicExtend !== null && identity !== loaded.key) {
-              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
+              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, identity, e.dynamicExtend.boundary);
             } else if (e.dynamicExtend !== null) {
               reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
             }
@@ -21525,12 +21425,16 @@ function expandStyleImport(
               placement = e.importPlacement;
             }
           }
+          const configuredCopy = isCompose && sheetKey !== loaded.key;
           const outer = dyn !== null && isCompose
-            ? composedModuleBoundary(dyn.moduleBoundaries, loaded.key, dyn.boundary)
+            ? (configuredCopy && !ownReference ? planned?.boundary : null) ?? composedModuleBoundary(dyn.moduleBoundaries, sheetKey, dyn.boundary)
             : dyn !== null && folded !== undefined
               ? planned?.boundary ?? importedCopyBoundary(dyn.importedCopies, folded, dyn.boundary)
               : dyn?.boundary ?? null;
           const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer], importer: undefined } : outer;
+          if (dyn !== null && configuredCopy && outer !== null) {
+            dyn.moduleBoundaries.set(sheetKey!, outer);
+          }
 
           /*
            * An imported document executes IN the importing frame, so a `@plugin`

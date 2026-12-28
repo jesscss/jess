@@ -353,7 +353,7 @@ describe('Less modern mode (P36)', () => {
     it('is an at-rule, as before, where the name is no module', async () => {
       await expect(less('@use "#less";\nx { @foo.each(a) { b: c } }\n@foo.if(a > b) { x { y: z } }\n@foo.each(a) b { x: y }'))
         .resolves.toBe('x {\n  @foo .each(a) {\n    b: c;\n  }\n}\n@foo .if(a > b) {\n  x {\n    y: z;\n  }\n}\n@foo .each(a) b {\n  x: y;\n}\n');
-      await expect(less('@foo.bar(a) /* b */ c;')).resolves.toBe('@foo .bar(a) c;\n');
+      await expect(less('@foo.bar(a) /* b */ c;')).resolves.toBe('@foo .bar(a) c;\n/* b */\n');
     });
 
     it.each([
