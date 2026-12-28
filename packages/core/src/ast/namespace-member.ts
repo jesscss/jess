@@ -438,7 +438,7 @@ export function rejectComposedMemberCall(node: Reference, value: CallValue | und
   const reason = !isValueSlotArray(node.base) && node.base.type === 'Lookup' && node.base.kind === 'entry'
     ? `"${symbol}" is not a function of this module, so it cannot be called.`
     : `"${symbol}" cannot be called as a value: a @compose stylesheet module has no member functions `
-      + '(its `.name()` is a mixin call, a statement); functions come from @use script modules.';
+      + '(its `.name()` is a mixin call, a statement or read with `[@name]`); functions come from @use script modules.';
   throw new JessError({
     code: 'eval/invalid-function',
     phase: 'eval',

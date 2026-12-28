@@ -92,7 +92,7 @@ function structurallyEqualIgnoringSpans(a: unknown, b: unknown): boolean {
  * the `with`/`set` spelling is not part of that identity (a `with` that merely
  * restates a recorded `set` is not a reconfiguration).
  */
-export function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): boolean {
+export function sameModuleConfig(a: Pick<StyleImportConfig, 'bindings'>, b: Pick<StyleImportConfig, 'bindings'>): boolean {
   return structurallyEqualIgnoringSpans(a.bindings, b.bindings);
 }
 

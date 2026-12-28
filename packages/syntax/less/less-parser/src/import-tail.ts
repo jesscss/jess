@@ -1,10 +1,10 @@
 /*
  * The postlude of a Less `@import`, and what a loaded sheet is wrapped in for it.
  */
-import { NO_SPAN, atRuleBlock, block, funcCall, generalEnclosedGroup, isNodeType, spaced, valueLayoutOf, withFunctionScope, withSourceSpan, withValueLayout } from '@jesscss/core/ast';
-import type { AtRuleBlock, Block, FunctionCall, Interpolation, List, Quoted, StyleImport, Url, ValueNode } from '@jesscss/core/ast';
+import { NO_SPAN, atRuleBlock, atRuleStatement, block, funcCall, generalEnclosedGroup, importOptionWords, isNodeType, spaced, valueLayoutOf, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withValueLayout } from '@jesscss/core/ast';
+import type { AtRuleBlock, AtRuleStatement, Block, FunctionCall, Interpolation, List, Quoted, StyleImport, StyleImportConfig, Url, ValueNode } from '@jesscss/core/ast';
 import type { Span } from 'parseman';
-import { factOf, functionNameFromOpener, has, isAny, isInterp, isQuoted, isUrl, isValueNode, keywordOrValue, lost } from './grammar-helpers.js';
+import { factOf, functionNameFromOpener, has, isAny, isInterp, isQuoted, isUrl, isValueNode, keywordOrValue, lost, requireToken } from './grammar-helpers.js';
 import { LessImportPostludeError } from './parse-error.js';
 import { functionScopeOf } from './parse-state.js';
 import { valueRunSeparators } from './trivia-layout.js';
@@ -27,11 +27,11 @@ interface ImportTail {
   readonly start: number;
 }
 
-export const NO_IMPORT_TAIL: ImportTail = { fact: 'importTail', parts: [], start: NO_SPAN };
+const NO_IMPORT_TAIL: ImportTail = { fact: 'importTail', parts: [], start: NO_SPAN };
 
-export const isImportTail = (value: unknown): value is ImportTail => factOf(value) === 'importTail';
+const isImportTail = (value: unknown): value is ImportTail => factOf(value) === 'importTail';
 
-export const isImportOptions = (value: unknown): value is List => isNodeType(value, 'List');
+const isImportOptions = (value: unknown): value is List => isNodeType(value, 'List');
 
 export function importTailFrom(children: readonly unknown[], _fields: unknown, span: Span, _rawChildren: unknown, triviaLog: readonly number[], state: unknown): ImportTail {
   const parts = children.filter(child => child !== null).map(keywordOrValue);
@@ -51,9 +51,25 @@ export function importTargetOf(children: readonly unknown[]): Quoted | Url | Int
     ?? lost('No import target.');
 }
 
-/** The prelude of an import that stays CSS: its target, then its postlude. */
-export function importPrelude(target: ValueNode, parts: readonly ValueNode[]): ValueNode {
-  return parts.length === 0 ? target : withValueLayout(spaced([target, ...parts]), [' ', ...valueLayoutOf(parts) ?? []]);
+/** What `@import` and `@compose` both take: a keyword, options, a target and a postlude; `css` is the `(css)` option, which keeps it in the output. */
+export const importPartsOf = (children: readonly unknown[]): { name: string; options: List | null; css: boolean; target: Quoted | Url | Interpolation; tail: ImportTail } => {
+  const options = children.find(isImportOptions) ?? null;
+  return {
+    name: requireToken(children[0]).value,
+    options,
+    css: importOptionWords(options).includes('css'),
+    target: importTargetOf(children),
+    tail: children.find(isImportTail) ?? NO_IMPORT_TAIL
+  };
+};
+
+/** The `with` or `set` block of a `@compose`. */
+export const isImportConfig = (value: unknown): value is StyleImportConfig => has(value, 'bindings');
+
+/** An import that stays CSS: its target, then its postlude. */
+export function cssImport(name: string, target: ValueNode, { parts, start }: ImportTail, span: Span): AtRuleStatement {
+  const prelude = parts.length === 0 ? target : withValueLayout(spaced([target, ...parts]), [' ', ...valueLayoutOf(parts) ?? []]);
+  return withImportSourceSpan(withImportTailStart(atRuleStatement(name, prelude), start), span.start, span.end);
 }
 
 /** Whether a media query list has a `layer` or a `supports()` among its terms, which is one written out of order. */
@@ -67,9 +83,9 @@ function holdsCondition(query: unknown): boolean {
  * loaded sheet: `@import "a" layer(x) supports(b: c) print` is
  * `@media print { @supports (b: c) { @layer x { … } } }`.
  */
-export function wrapImport(statement: StyleImport, tail: readonly ValueNode[], span: Span): AtRuleBlock | StyleImport {
+export function wrapImport(statement: StyleImport, tail: ImportTail, span: Span): AtRuleBlock | StyleImport {
   let last = -1;
-  return tail.reduce<AtRuleBlock | StyleImport>((inner, part) => {
+  return tail.parts.reduce<AtRuleBlock | StyleImport>((inner, part) => {
     const rank = importConditionRank(part);
     const content = part.type === 'FunctionCall' ? part.args[0]?.value : undefined;
     const prelude = isValueNode(content) ? content : null;
@@ -82,5 +98,5 @@ export function wrapImport(statement: StyleImport, tail: readonly ValueNode[], s
       return withSourceSpan(atRuleBlock('@supports', block(prelude), [inner]), span);
     }
     return withSourceSpan(rank === 0 ? atRuleBlock('@layer', prelude, [inner]) : atRuleBlock('@media', part, [inner]), span);
-  }, statement);
+  }, withSourceSpan(statement, span));
 }

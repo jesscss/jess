@@ -1623,13 +1623,10 @@ export interface StyleImport extends SpanSlots {
    * `AtRuleStatement` (tail in the prelude), not a `StyleImport`; valid CSS, so
    * this holds in every dialect including `.jess`. Only a COMPILE-TIME (resolved)
    * import becomes a `StyleImport`, and its resolved content cannot carry a
-   * verbatim tail: a media query is DESUGARED — as Less 4.x does — into a
-   * `@media <query>` `AtRuleBlock` wrapping this postlude-free `StyleImport` (less
-   * grammar `ImportStatement`), while a `supports(...)`/`layer` tail is deferred
-   * as non-trivial (owner-accepted 2026-09-02) and the author wraps it in an
-   * explicit `@media`/`@layer`/`@supports` block. The jess build-time
-   * `@-import`/`@-compose` module directive (not a CSS import) admits no postlude
-   * at all. So no `StyleImport` can ever hold one and nothing downstream may act
+   * verbatim tail: `layer`, `supports(...)` and a media query on a Less
+   * `@import` or `@compose` are DESUGARED into an `AtRuleBlock` each, wrapping
+   * this postlude-free `StyleImport` (Less `wrapImport`, ledger A10). The jess
+   * build-time `@-import`/`@-compose` directive admits no postlude at all. So no `StyleImport` can ever hold one and nothing downstream may act
    * on one.
    */
 

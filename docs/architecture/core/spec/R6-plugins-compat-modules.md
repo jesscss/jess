@@ -491,7 +491,7 @@ value is a namespace. Consequences:
 
 **`.name(args)` = CALL**, and the member KIND is decided by the module type:
 
-- for **`@compose`** → a **mixin** call (statement position);
+- for **`@compose`** → a **mixin** call (a statement, or read with `[@name]`/`[prop]`, as any mixin call is; owner 2026-12-27);
 - for **`@use`** → a **function** call (value position, JS-exported).
 
 **No member functions in Less `@compose`.** `@theme.scale(4)` on a `@compose`
@@ -502,7 +502,7 @@ function in Less." `@use` is the one module kind that brings callable functions.
 
 | module | `head[key]` | `head.name(...)` |
 |---|---|---|
-| `@compose` | variable / custom-prop read | **mixin** call (stmt) |
+| `@compose` | variable / custom-prop read | **mixin** call (stmt, or its result read by key) |
 | `@use` | (JS values, if exported) | **function** call (value) |
 
 This routes onto R4.4's engine: `head[key]` → `MapAccessor`
@@ -668,6 +668,9 @@ wrong "splice a declaration and let the cascade sort it out" framing.
 
 - **`with`** — configure **this import edge only**. The values apply to the module
   as seen through this importer; they do not propagate onward.
+  Each different set of values is a copy of the module, written once under each
+  postlude however many edges give it (owner 2026-12-27, verbatim: "compose twice
+  shouldn't write twice... like import, that's not how it works").
 - **`set`** — the configured values **persist as the module's configuration for
   onward importers** (a downstream `@compose`/`@use` of the same module inherits
   them).

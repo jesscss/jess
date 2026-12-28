@@ -41,6 +41,8 @@ origin: less
 
 Inside `@{…}`, leave out the first `@`: `"@{theme.primary}"`, `.card-@{theme.primary}`.
 
+To read one value a mixin sets, put its name in brackets after the call: `width: @theme.pad(3px)[padding];`, or `[@name]` for a variable. This works as it does [without a module](./mixins-as-functions).
+
 A call on the name runs a mixin of the file. End it with `;`: a call that runs into the next line is an error. As with `@import`, a plain class or id rule is a mixin too, and an id can hold more of them:
 
 | In `theme.less` | The call |
@@ -117,7 +119,27 @@ A value can be a map, too:
 
 A name comes before either one: `@compose "./theme.less" as brand with { … }`.
 
-The file's CSS is written once, however many times it is composed. The exception is `with`: each `with` writes its own copy, because its values can differ.
+The file's CSS is written once, however many times you compose it. There is one more copy for each different set of `with` values, and, as with `@import`, for each different [condition](#options-and-conditions).
+
+## Options and conditions
+
+`@compose` takes the same [options](./imports) and conditions as `@import`:
+
+```less
+@compose (reference) "./theme.less";              // its members, without its CSS
+@compose (optional) "./local-overrides.less";     // no error if there is no such file
+@compose "./print.less" print;                    // its CSS inside @media print
+@compose "./reset.less" layer(reset);             // its CSS inside @layer reset
+```
+
+`(reference)` is the one to reach for when you only want a file's variables and mixins.
+
+Conditions come last, after a name, and in the order CSS gives them: `layer`, `supports()`, then a media query. One `@compose` cannot have both conditions and `with` or `set`. To use both, set the values without writing the CSS, then write it:
+
+```less
+@compose (reference) "./theme.less" set { @primary: red; }
+@compose "./theme.less" as printed print;
+```
 
 ## Rules and limits
 
@@ -129,4 +151,10 @@ The file's CSS is written once, however many times it is composed. The exception
 
 ## `@compose` or `@import`?
 
-Use `@compose` for new code. [`@import`](./imports) still works, but everything it loads shares one set of names, and those names carry on through every further import.
+Use `@compose` for new code. It can replace an `@import` at the top level of a file: it takes the same options and writes the same CSS. What changes is the names. Everything `@import` loads shares one set of names, which carries on through every further import and can be overridden by any of them. A composed file keeps its names to itself, and cannot read yours.
+
+Three things differ:
+
+- `@compose` must be at the top level. [`@import`](./imports) can be inside a rule.
+- `@compose "x.css"` reads the file. `@import "x.css"` leaves the import in your CSS.
+- `@compose` never leaves a URL for the browser to load. Use `@compose (css)` or `@import` for that.

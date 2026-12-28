@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
@@ -1157,13 +1157,6 @@ function hasRulesetTerminator(rawChildren: readonly unknown[]): boolean {
   return isSpannedToken(tail) && tail.value === ';';
 }
 
-// Selector-function pseudos whose static argument is retained as a structured
-// `SelectorList` (P0). Gated on the pseudo NAME (lowercased, colon-stripped),
-// mirroring the CSS grammar. `:global`/`:local` are recognized by
-// `staticSelectorPseudoName` but stay opaque text — they are absent here.
-// `crossable` (a narrower set) is decided in core.
-const STRUCTURED_PSEUDOS = new Set(['is', 'where', 'not', 'has', 'matches']);
-
 const simpleFrom = (child: unknown): SimpleToken =>
   isSimpleToken(child) ? child : simpleSelector(requireToken(child).value);
 
@@ -1193,10 +1186,8 @@ function pseudoNameFromHead(head: string): string {
 }
 
 function staticSelectorPseudoFrom(head: string, arg: unknown): SimpleToken {
-  if (isSelectorList(arg) && STRUCTURED_PSEUDOS.has(pseudoNameFromHead(head).toLowerCase())) {
-    return pseudoSelector(head, arg);
-  }
-  return simpleSelector(`${head}(${requireSelectorList(arg).selectors.map(selectorBranchCanonical).join(',')})`);
+  return structuredPseudoFrom(head, pseudoNameFromHead(head), arg)
+    ?? simpleSelector(`${head}(${requireSelectorList(arg).selectors.map(selectorBranchCanonical).join(',')})`);
 }
 
 function staticNonSelectorPseudoFrom(head: string, arg: string | null): SimpleSelector {
@@ -2470,7 +2461,6 @@ export {
   requireSelectorBranch,
   NO_EXTENSIONS,
   LESS_NODE_TRIVIA_STRIDE,
-  STRUCTURED_PSEUDOS,
   appendInterpolationLiteral,
   callArgumentSource,
   combinatorTailReducer,

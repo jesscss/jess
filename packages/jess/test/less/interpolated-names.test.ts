@@ -44,6 +44,22 @@ describe('Interpolated Names', () => {
         .toBe('q .r {\n  a: b;\n}\n');
     });
 
+    it.each([
+      ['.a:not(:lang(@{l}))', '.a:not(:lang(fr))'],
+      ['.a:not(:nth-child(@{n}n + 1)):hover', '.a:not(:nth-child(3n + 1)):hover'],
+      ['.a:is(:nth-child(@{n}), .c)', '.a:is(:nth-child(3), .c)'],
+      ['.a:not(:host(@{q}))', '.a:not(:host(.b))'],
+      ['.a:global(:is(.@{s}), .c)', '.a:global(:is(.b), .c)'],
+      ['.a:global(.c:not(@{q}))', '.a:global(.c:not(.b))']
+    ])('should read an interpolation inside a pseudo-class inside another: %s', async (selector, written) => {
+      for (const collapseNesting of [true, false]) {
+        const { css, errors } = await new Compiler({ output: { collapseNesting } })
+          .renderToResult({ source: `@l: fr; @n: 3; @s: b; @q: ~".b"; ${selector} { a: b; }`, filePath: '/virtual/pseudo.less', language: 'less' });
+        expect(errors).toEqual([]);
+        expect(css).toBe(`${written} {\n  a: b;\n}\n`);
+      }
+    });
+
     it('should write an interpolated namespace prefix as the namespace', async () => {
       expect(await compiler.renderString('@ns: svg; @{ns}|a { c: 1; } .x @{ns}|* { c: 2; }', { language: 'less' }))
         .toBe('svg|a {\n  c: 1;\n}\n.x svg|* {\n  c: 2;\n}\n');

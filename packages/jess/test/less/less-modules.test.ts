@@ -203,7 +203,7 @@ describe('Less @compose stylesheet modules', () => {
     expect(css).toBe('.theme-base {\n  color: red;\n  border-color: #cc0000;\n}\n.a {\n  c: red;\n  e: #cc0000;\n}\n');
   });
 
-  it('emits a shared module once and each per-edge `with` once per edge', async () => {
+  it('emits a shared module once and a `with` copy once for each set of values', async () => {
     expect((await render('@compose "./theme.less";\n@compose "./theme.less" as again;')).css)
       .toBe('.theme-base {\n  color: blue;\n  border-color: #0000cc;\n}\n');
     expect((await render('@compose "./theme.less" with { @primary: red; }\n@compose "./theme.less" as t2 with { @primary: green; }')).css)
@@ -227,17 +227,16 @@ describe('Less @compose stylesheet modules', () => {
     expect(errors).toEqual(['Module "./theme.less" is already configured with a different set of values; a module can only be configured once.']);
   });
 
-  it('has no member functions: a value-position call on any compose member is an error', async () => {
+  it('has no member functions: a value-position call on a compose member is an error', async () => {
     const memberCall = (name: string) => `"${name}" cannot be called as a value: a @compose stylesheet module has no member functions `
-      + '(its `.name()` is a mixin call, a statement); functions come from @use script modules.';
+      + '(its `.name()` is a mixin call, a statement or read with `[@name]`); functions come from @use script modules.';
     const scale: SourceFile = ['scale.less', '@scale: 2;\n@box: { width: 1px; }\n.grow(@n) { width: @n; }\n'];
-    for (const member of ['scale', 'box', 'grow']) {
+    for (const member of ['scale', 'box']) {
       const { css, errors } = await render(`@compose "./scale.less";\n.a { v: @scale.${member}(4); }`, [scale]);
       expect(errors).toEqual([memberCall(member)]);
       expect(css).toBe('');
     }
     expect((await render('@compose "./scale.less";\n.a { v: @scale.nope(4); }', [scale])).errors).toEqual(['"nope" is undefined in "@scale".']);
-    expect((await render('@compose "./ids.less";\n.a { v: @ids.idd(4); }', [['ids.less', '#idd(@x) { a: @x; }\n']])).errors).toEqual([memberCall('idd')]);
   });
 
   /*
@@ -488,14 +487,125 @@ describe('Less @compose stylesheet modules', () => {
     expect(css.replace(/\s+/g, ' ').trim()).toBe(expected);
   });
 
-  it('says a class rule of a module is no value', async () => {
-    expect((await render('@compose "./m.less" as t;\n.z { a: @t.btn(); }', [['m.less', '.btn { a: 1; }']])).errors[0])
-      .toContain('"btn" cannot be called as a value');
+  it.each(['.btn', '#btn', '.btn(@x: 1)'])('says a mixin of a module, %s, is no value', async (rule) => {
+    expect((await render('@compose "./m.less" as t;\n.z { a: @t.btn(); }', [['m.less', `${rule} { a: 1; }`]])).errors)
+      .toEqual(['@t.btn() writes out a mixin. Called or not, a mixin gives a set of rules, not a value.']);
   });
 
   it('reports an unknown member', async () => {
     expect((await render('@compose "./theme.less";\n.a { v: @theme.nope; }')).errors)
       .toEqual(['"nope" is undefined in "@theme".']);
+  });
+});
+
+/*
+ * Owner 2026-12-27, verbatim: "@compose is supposed to be a drop-in replacement,
+ * it just doesn't leak and can't read parents vars".
+ */
+describe('@compose takes what @import takes', () => {
+  const files: SourceFile[] = [
+    ['lib.less', '@c: red;\n.lib { color: @c; }\n.mk(@n: 1) { @r: @n * 2px; v: @r; }\n@w: { a: 1px; };\n'],
+    ['x.css', '.x { a: b; }\n'],
+    ['wrap.less', '@compose "./lib" with { @c: blue; }\n']
+  ];
+
+  const both = async (entry: string): Promise<{ css: string; errors: string[] }[]> => {
+    const directory = project([...files, ['entry.less', entry]]);
+    const results = [];
+    for (const collapseNesting of [true, false]) {
+      const compiler = new Compiler({ output: { collapseNesting } });
+      try {
+        const { css, errors } = await compiler.renderToResult(path.join(directory, 'entry.less'));
+        results.push({ css, errors: errors.map(({ code }) => code) });
+      } finally {
+        compiler.dispose();
+      }
+    }
+    return results;
+  };
+
+  it.each([
+    ['(reference) "lib";', ''],
+    ['(inline) "x.css";', '.x { a: b; }'],
+    ['(less) "x.css";', '.x {\n  a: b;\n}'],
+    ['(css) "x.css" screen;', '@import "x.css" screen;'],
+    ['(optional) "nope";', ''],
+    ['(optional, reference) "nope";', ''],
+    ['(once) "lib";', '.lib {\n  color: red;\n}'],
+    ['url("lib.less");', '.lib {\n  color: red;\n}'],
+    ['"lib" screen;', '@media screen {\n  .lib {\n    color: red;\n  }\n}'],
+    ['"lib" layer(a) supports(display: grid) print;', '@media print {\n  @supports (display: grid) {\n    @layer a {\n      .lib {\n        color: red;\n      }\n    }\n  }\n}'],
+    ['(reference) "lib" screen;', '']
+  ])('%s', async (rest, css) => {
+    const composed = await both(`@compose ${rest}`);
+    expect(composed).toEqual(await both(`@import ${rest}`));
+    expect(composed.map(result => [result.css.trim(), result.errors])).toEqual([[css, []], [css, []]]);
+  });
+
+  it.each([
+    ['(multiple) "lib"; DIRECTIVE (multiple) "lib";', 2],
+    ['"lib"; DIRECTIVE "lib";', 1],
+    ['"lib"; DIRECTIVE (reference) "lib";', 1],
+    ['(reference) "lib"; DIRECTIVE "lib";', 1],
+    ['"lib" screen; DIRECTIVE "lib" print;', 2],
+    ['"lib" screen; DIRECTIVE "lib" screen;', 1],
+    ['"lib" screen; DIRECTIVE (reference) "lib";', 1]
+  ])('writes a sheet loaded twice as often: %s', async (rest, times) => {
+    const write = (directive: string) => both(`${directive} ${rest.replace('DIRECTIVE', directive)}`);
+    const composed = await write('@compose');
+    expect(composed).toEqual(await write('@import'));
+    expect(composed.map(({ css }) => css.split('.lib').length - 1)).toEqual([times, times]);
+  });
+
+  /* Owner 2026-12-27, verbatim: "compose twice shouldn't write twice... like import, that's not how it works". */
+  it.each([
+    ['"lib" with { @c: blue; }; @compose "lib" as b with { @c: blue; };', 1],
+    ['"lib" as * with { @c: blue; }; @compose "lib" as b with { @c: blue; };', 1],
+    ['"wrap"; @compose "lib" as b with { @c: blue; };', 1],
+    ['"lib" with { @w: { a: 2px; }; }; @compose "lib" as b with { @w: { a: 2px; }; };', 1],
+    ['"lib" with { }; @compose "lib" as b;', 1],
+    ['(reference) "lib" with { @c: blue; }; @compose "lib" as b with { @c: blue; };', 1],
+    ['"lib" with { @c: blue; }; @compose "lib" as b with { @c: green; };', 2],
+    ['(multiple) "lib" with { @c: blue; }; @compose (multiple) "lib" as b with { @c: blue; };', 2]
+  ])('writes a module configured twice once unless its values differ: @compose %s', async (rest, times) => {
+    for (const { css, errors } of await both(`@compose ${rest}\n.u { a: @b.c; }`)) {
+      expect(errors).toEqual([]);
+      expect(css.split('.lib').length - 1).toBe(times);
+      expect(css).toMatch(/\.u \{\n {2}a: (?:blue|green|red);\n\}/);
+    }
+  });
+
+  it('extends a rule of a `(reference)` module, which then writes only the extender', async () => {
+    const [flat] = await both('@compose (reference) "lib";\n.u:extend(.lib) {}');
+    expect(flat).toEqual({ css: '.u {\n  color: red;\n}\n', errors: [] });
+  });
+
+  it('takes options and a configuration together', async () => {
+    const [flat] = await both('@compose (reference) "lib" with { @c: blue; }\n.u { a: @lib.c; }');
+    expect(flat).toEqual({ css: '.u {\n  a: blue;\n}\n', errors: [] });
+  });
+
+  it('refuses conditions out of order, as @import does', async () => {
+    expect((await both('@compose "lib" screen, layer(a);'))[0]!.errors).toEqual(['parse/import-postlude-on-compile-time-import']);
+  });
+
+  /* A mixin's result, through the module's name as directly: the arguments are the caller's, the definition the module's. */
+  it.each([
+    ['.mk(@z)[@r]', '@lib.mk(@z)[@r]', '.u { a: CALL; }', '.u {\n  a: 10px;\n}'],
+    ['.mk(@z)[v]', '@lib.mk(@z)[v]', '.u { a: CALL + 1px; }', '.u {\n  a: 11px;\n}'],
+    ['.mk(@z)', '@lib.mk(@z)', '@q: CALL; .u { @z: 8; a: @q[@r]; }', '.u {\n  a: 10px;\n}'],
+    ['.mk(@z)', '@lib.mk(@z)', '@q: CALL; .u { @q(); }', '.u {\n  v: 10px;\n}'],
+    ['.mk(@k)[@r]', '@lib.mk(@k)[@r]', '.m(@k) { a: CALL; } .u { .m(4); }', '.u {\n  a: 8px;\n}'],
+    ['.mk(9)', '@lib.mk(9)', '@m: { @k: CALL; }; .u { a: @m[@k][@r]; }', '.u {\n  a: 18px;\n}']
+  ])('%s reads as %s: %s', async (direct, member, use, css) => {
+    const composed = await both(`@z: 5; @compose (reference) "lib"; ${use.replace('CALL', member)}`);
+    expect(composed).toEqual(await both(`@z: 5; @import (reference) "lib"; ${use.replace('CALL', direct)}`));
+    expect(composed[0]).toEqual({ css: `${css}\n`, errors: [] });
+  });
+
+  it('loops over what a mixin of a module gives', async () => {
+    expect((await both('@use "#less"; @compose (reference) "lib"; @less.each(@lib.mk(), { .a-@{key} { v: @value; } });'))[0])
+      .toEqual({ css: '.a-v {\n  v: 2px;\n}\n', errors: [] });
   });
 });
 

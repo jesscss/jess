@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, importOptionWords, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -153,7 +153,7 @@ import { operatorRun, runOperand, valuePieceReducerWithTrivia } from './delim-ru
 import { callArgumentsFrom, type FallbackRest } from './fallback-rest.js';
 import { lessParenBlock } from './paren-list.js';
 import { plainUrlBodyFrom } from './url-argument.js';
-import { NO_IMPORT_TAIL, importConditionFrom, importPrelude, importTailFrom, importTargetOf, isImportOptions, isImportTail, wrapImport } from './import-tail.js';
+import { cssImport, importConditionFrom, importPartsOf, importTailFrom, importTargetOf, isImportConfig, wrapImport } from './import-tail.js';
 import { atRulePreludeFrom, gluedTerm, layerNameFrom, layerNamesFrom, preludePiecesFrom } from './at-rule-prelude.js';
 import { callbackFrom, eachLoop, valueFormFrom } from './special-forms.js';
 import { atRuleAfterReferenceCall, atRuleBlockTailFrom, callStatementFrom, genericAtRuleFrom, unknownAtRuleBlockTailFrom } from './reference-call-at-rule.js';
@@ -194,7 +194,7 @@ type LessRules = {
   VarDeclaration: Combinator<VariableDeclaration>;
   ImportStatement: Combinator<StyleImport | AtRuleStatement | AtRuleBlock>;
   UseStatement: Combinator<ModuleImport>;
-  ComposeStatement: Combinator<StyleImport>;
+  ComposeStatement: Combinator<StyleImport | AtRuleStatement | AtRuleBlock>;
   ComposeStatementNamespace: Combinator<string>;
   ComposeStatementConfig: Combinator<StyleImportConfig>;
   ExposeStatement: Combinator<VariableExpose | VariableDeclaration>;
@@ -926,6 +926,18 @@ const inlineJavaScriptBracket = balanced(
     strict: true
   }
 );
+/** What a scan of the removed JavaScript steps over whole; a `{` is left to the scan, since in an at-rule header it can open the CSS block. */
+const inlineJavaScriptPiece = choice(
+  inlineJavaScriptDoubleQuoted,
+  inlineJavaScriptSingleQuoted,
+  lineComment,
+  blockComment,
+  sequence(backslash, regex(/[^\n\r]/)),
+  inlineJavaScriptInterpolation,
+  inlineJavaScriptParen,
+  inlineJavaScriptBracket,
+  inlineJavaScriptRegexLiteral
+);
 const inlineJavaScriptEscapedLineEnd = sequence(
   backslash,
   choice(literal('\r\n'), literal('\n'), literal('\r'))
@@ -1527,7 +1539,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * this reducer stays on its original children/fields/span ABI.
    *
    * A compile-time import's postlude becomes blocks around it (ledger A10), so
-   * `StyleImport` itself has none. `@-import` and `@compose` take no postlude.
+   * `StyleImport` itself has none. `@-import` takes no postlude.
    */
   /**
    * `@compose "m" [ (with|set) { @x: red; … } ]` — the v5 module form (spec R6
@@ -1572,19 +1584,28 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /**
    * A quoted or URL stylesheet module plus its optional namespace and typed
    * configuration. The reducer retains the accepted dashed or plain keyword.
+   * It takes what `@import` takes, its options and its postlude (owner
+   * 2026-12-27: "@compose is supposed to be a drop-in replacement"); the
+   * postlude and a configuration block do not go together.
    */
   const ComposeStatement = node(
     'ComposeStatement',
-    sequence(composeKeyword, g.ImportTarget, optional(g.ComposeStatementNamespace), optional(g.ComposeStatementConfig), optionalSemicolon),
+    sequence(
+      composeKeyword,
+      optional(g.ImportOptions),
+      g.ImportTarget,
+      optional(g.ComposeStatementNamespace),
+      choice(sequence(g.ComposeStatementConfig, optionalSemicolon), semicolon, sequence(g.ImportTail, optionalSemicolon))
+    ),
     (children, _fields, span, _rawChildren, _triviaLog, state) => {
-      const target = importTargetOf(children);
+      const parts = importPartsOf(children);
       closeAmbientFunctions(state);
+      if (parts.css) {
+        return cssImport('@import', parts.target, parts.tail, span);
+      }
       const namespace = children.find((child): child is string => typeof child === 'string') ?? null;
-      const config = children.find(
-        (child): child is StyleImportConfig =>
-          typeof child === 'object' && child !== null && !('type' in child) && 'kind' in child && 'bindings' in child
-      ) ?? null;
-      return withSourceSpan(styleImport(requireToken(children[0]).value, target, { mode: 'compose', namespace, config }), span);
+      const config = children.find(isImportConfig) ?? null;
+      return wrapImport(styleImport(parts.name, parts.target, { options: parts.options, mode: 'compose', namespace, config }), parts.tail, span);
     }
   );
   // `;` separates block-list items, so the final item in a braced body may omit
@@ -1664,28 +1685,18 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'ImportStatement',
     sequence(importKeyword, optional(g.ImportOptions), g.ImportTarget, choice(semicolon, sequence(g.ImportTail, semicolon))),
     (children, _fields, span) => {
-      const keyword = requireToken(children[0]);
-      const options = children.find(isImportOptions) ?? null;
-      const target = importTargetOf(children);
-      const tail = children.find(isImportTail) ?? NO_IMPORT_TAIL;
+      const parts = importPartsOf(children);
       // `@-import` never detects a CSS import. Only `(css)` asks for one, and
       // then the rest parses and emits as a plain CSS `@import`; without it a
       // CSS postlude is an error rather than a silent `@media` wrapper.
-      const isSourceImport = keyword.value.toLowerCase() === '@-import';
-      if (isSourceImport && tail.parts.length > 0 && !importOptionWords(options).includes('css')) {
+      const isSourceImport = parts.name.toLowerCase() === '@-import';
+      if (isSourceImport && parts.tail.parts.length > 0 && !parts.css) {
         throw new LessSourceImportSyntaxError(span.start, span.end);
       }
-      if (importIsCompileTime(keyword.value, target, options)) {
-        return wrapImport(withSourceSpan(styleImport(keyword.value, target, { options, mode: 'import' }), span), tail.parts, span);
+      if (importIsCompileTime(parts.name, parts.target, parts.options)) {
+        return wrapImport(styleImport(parts.name, parts.target, { options: parts.options, mode: 'import' }), parts.tail, span);
       }
-      return withImportSourceSpan(
-        withImportTailStart(
-          atRuleStatement(isSourceImport ? '@import' : keyword.value, importPrelude(target, tail.parts)),
-          tail.start
-        ),
-        span.start,
-        span.end
-      );
+      return cssImport(isSourceImport ? '@import' : parts.name, parts.target, parts.tail, span);
     }
   );
   /**
@@ -1765,18 +1776,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     {
       recoverAt: inlineJavaScriptRecoveryBoundary,
       stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
-      skip: [
-        inlineJavaScriptDoubleQuoted,
-        inlineJavaScriptSingleQuoted,
-        lineComment,
-        blockComment,
-        sequence(backslash, regex(/[^\n\r]/)),
-        inlineJavaScriptInterpolation,
-        inlineJavaScriptParen,
-        inlineJavaScriptBracket,
-        inlineJavaScriptBrace,
-        inlineJavaScriptRegexLiteral
-      ]
+      skip: [inlineJavaScriptPiece, inlineJavaScriptBrace]
     }
   );
   // In a generic at-rule header, an unmatched `{` belongs to the surrounding
@@ -1790,17 +1790,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       {
         recoverAt: inlineJavaScriptRecoveryBoundary,
         stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
-        skip: [
-          inlineJavaScriptDoubleQuoted,
-          inlineJavaScriptSingleQuoted,
-          lineComment,
-          blockComment,
-          sequence(backslash, regex(/[^\n\r]/)),
-          inlineJavaScriptInterpolation,
-          inlineJavaScriptParen,
-          inlineJavaScriptBracket,
-          inlineJavaScriptRegexLiteral
-        ]
+        skip: [inlineJavaScriptPiece]
       }
     )
   );
@@ -5077,7 +5067,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'PseudoArgumentCompound',
     parser(
       { trivia: compoundSelectorTrivia },
-      oneOrMore(choice(g.NamespaceTypeSelector, staticSimpleSelector, staticAmpersand, g.PseudoSelector, g.NthPseudoSelector, g.AttributeSelector))
+      oneOrMore(choice(g.NamespaceTypeSelector, staticSimpleSelector, staticAmpersand, g.PseudoSelector, g.InterpolatedNthPseudo, g.NthPseudoSelector, g.InterpolatedArgumentPseudo, g.AttributeSelector))
     ),
     compoundFromChildren
   );
@@ -5286,27 +5276,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // function openers, every pseudo-function opener is glued, so
   // `:extend /*...*/ (` must not fall through as a generic pseudo or reparsed
   // selector surface.
-  const staticPseudoDispatch = dispatch(
-    pseudoOpen,
-    caseOf([':is(', '::is(', ':where(', '::where('], forgivingPseudoRouted),
-    caseOf(
-      [':not(', '::not(', ':has(', '::has(', ':matches(', '::matches(', ':host(', '::host(', ':host-context(', '::host-context(', ':slotted(', '::slotted(', ':global(', '::global(', ':local(', '::local('],
-      choice(
-        { gate: state => selectorCaptureOfState(state) !== undefined, combinator: capturedPseudoRouted },
-        pseudoSelectorRouted
-      )
-    ),
-    caseOf(':lang(', langPseudoRouted),
-    caseOf(':dir(', dirPseudoRouted),
-    when(
-      endsWith('('),
-      staticNonSelectorPseudoRouted
-    ),
-    otherwise(staticBarePseudoRouted)
-  );
   const PseudoSelector = node(
     'PseudoSelector',
-    staticPseudoDispatch,
+    pseudo,
     children => children.find(isSimpleToken)!
   );
   // A Less pseudo name may itself be interpolated (`:@{pseudo}` / `::@{pseudo}`)

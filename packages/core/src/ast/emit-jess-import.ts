@@ -26,6 +26,10 @@ export interface ImportSpeller {
  */
 export function styleImportText(node: StyleImport, speller: ImportSpeller): string {
   const { gap } = speller;
+  if (node.options !== null) {
+    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'raw' in o ? String(o.raw).trim() : '?')).join(', ');
+    return gap('StyleImport', `import option \`(${words})\`: \`@-import\` and \`@-compose\` take no option clause (\`@-reference\` parses only as an inert at-rule)`);
+  }
   if (node.mode !== 'import' || node.alias !== null || node.config !== null || node.forward) {
     /* In `.less` every compiler at-rule is spelled with or without the dash; `.jess` requires it (ledger A1). */
     const name = node.name.toLowerCase() === '@compose' ? '@-compose' : node.name;
@@ -37,10 +41,6 @@ export function styleImportText(node: StyleImport, speller: ImportSpeller): stri
       return `${name} ${importTarget(node, false, speller) ?? gap('StyleImport', 'a module import that stays a CSS `@import`')}${as}${config}`;
     }
     return gap('StyleImport', 'module import semantics (`as`/`with`/forward) outside `@-compose`/`@-export`');
-  }
-  if (node.options !== null) {
-    const words = node.options.value.map(o => (!isValueSlotArray(o) && 'raw' in o ? String(o.raw).trim() : '?')).join(', ');
-    return gap('StyleImport', `import option \`(${words})\`: \`@-import\` takes no option clause (\`@-reference\` parses only as an inert at-rule)`);
   }
   const target = importTarget(node, node.name !== '@-import', speller);
   if (target === null && !speller.prologue()) {
