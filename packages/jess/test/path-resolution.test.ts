@@ -316,11 +316,13 @@ describe('Less path resolution', () => {
       expect(await render()).toContain('color: red');
     });
 
-    it('adds .less to a package path written without it', () => {
+    it('looks for the names it tries in a package', () => {
       const packaged = path.join(projectDir, 'node_modules/pkg/tokens.less');
       write(packaged, '');
 
-      expect(lessPlugin().resolve('pkg/tokens', projectDir, [])).toEqual([
+      const names = lessPlugin().tryImport({ specifier: 'pkg/tokens', importer: 'less' })!;
+      expect(lessPlugin().resolve(names, projectDir, [])).toEqual([
+        path.join(projectDir, 'pkg/tokens.less'),
         path.join(projectDir, 'pkg/tokens'),
         fs.realpathSync(packaged)
       ]);

@@ -45,10 +45,10 @@ The fields and methods the compiler looks for:
 | Member | Purpose |
 | --- | --- |
 | `name` | Identifier for the plugin, e.g. `'less'`. |
-| `supportedExtensions` | Extensions this plugin can parse, e.g. `['.less']`. |
+| `supportedExtensions` | Extensions this plugin reads, e.g. `['.less']`. |
+| `tryImport({ specifier, importer })` | The file names to try for an import, or nothing. |
 | `safeParse(filePath, source, opts)` | Parse a file once, returning a canonical document result plus diagnostics (never throws). |
-| `expandImport(importPath, currentDir)` | Turn an import specifier into candidate paths. |
-| `resolve(path, currentDir, searchPaths)` | Map a specifier to absolute path(s). |
+| `resolve(paths, currentDir, searchPaths, request)` | Map names to absolute paths. `request` is the import as written. |
 | `locate(candidates, currentDir)` | Answer with the candidate this plugin supplies, or `null`. |
 | `getSource(absolutePath)` | The text of a file this plugin located. |
 
@@ -106,11 +106,43 @@ stylesheet document every other dialect hands it. Jess is designed as a common
 stylesheet runtime in that sense, not as a set of parallel compilers with
 parallel output semantics.
 
-**Customizes import resolution.** `expandImport` turns a bare specifier into the
-candidate filenames to try (e.g. `foo` → `./foo.less`), and `resolve` maps
-specifiers to concrete paths. A plugin whose sole job is resolution can implement
-just these — `@jesscss/plugin-node-modules` implements `import()` to load npm
-packages and is composed alongside a language plugin:
+**Finds the file an import names.** Jess asks two questions about an import, in this
+order:
+
+1. *Which plugin supports this extension?* Jess reads `supportedExtensions`. When the
+   importing language does not support the extension and another plugin does, Jess looks
+   for exactly the file that is written.
+2. *Which file names would you try?* When there is no such plugin or no such file, Jess
+   calls `tryImport`, the importing language's first and then the others as they are listed.
+   It takes the first name that is a file.
+
+The plugin that supports the found file's extension reads it. When none does, the plugin
+that named it does. This is all of Less's import naming:
+
+```ts
+tryImport({ specifier, importer }: ImportRequest) {
+  if (importer !== 'less') {
+    return;                                  // not for another language's imports
+  }
+  const extension = path.extname(specifier);
+  if (extension === '.less') {
+    return [specifier];
+  }
+  return extension
+    ? [specifier, `${specifier}.less`]       // theme.txt, then theme.txt.less
+    : [`${specifier}.less`, specifier];      // foo.less, then foo
+}
+```
+
+- `specifier` is the import as the stylesheet writes it.
+- `importer` is the `name` of the plugin whose stylesheet has the import.
+
+A plugin that only reads its own extension needs no `tryImport`, and neither does a language
+where a file name is written in full, like `.jess`. A script or a data file is always named
+in full, so `tryImport` is not asked about one.
+
+`resolve` maps each name to the paths it could be at. A plugin whose sole job is resolution
+can implement just that:
 
 ```ts
 const compiler = new Compiler({
@@ -131,8 +163,9 @@ plugin with only `locate` names a file that is read from disk, and a `getSource`
 own lookup can use the same functions: `resolvePaths`, `locateFile` and
 `readSourceFile` from `@jesscss/core`.
 
-Plugins are consulted in order, so a resolution-only plugin can extend how another
-plugin's language finds its imports.
+Every question about an import goes to the importing language's plugin first, then to the
+others in the order they are listed. So where a language is in the list never changes what
+its imports find.
 
 ## Options
 

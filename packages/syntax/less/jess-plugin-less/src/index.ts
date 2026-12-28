@@ -18,7 +18,7 @@ import {
   readSourceFile,
   resolvePaths,
   UNIT_MODES,
-  logger, recordPluginModule, type PluginHost, type ValueEvaluator } from '@jesscss/core';
+  logger, recordPluginModule, type ImportRequest, type PluginHost, type ValueEvaluator } from '@jesscss/core';
 import { makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
 import { LessApiBridge, type NativeLessFileManager, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
@@ -558,9 +558,6 @@ export class LessPlugin implements PluginInterface {
   /** `plugins`, installed for this compile, with the file managers they added. */
   #installed: LessApiBridge | undefined;
 
-  /** The names of the import now being resolved, when a Less document wrote it. */
-  #expanded: readonly string[] | undefined;
-
   /** Text a file manager supplied, by its file, for one import: `resolve` adds it, `locate` answers for it once, `getSource` gives it. */
   readonly #supplied = new Map<string, { readonly text: string; readonly located: boolean }>();
 
@@ -674,11 +671,9 @@ export class LessPlugin implements PluginInterface {
     return Boolean(this.opts.urlArgs) && kind !== 'import' && !target.startsWith('#') && !target.toLowerCase().startsWith('data:');
   }
 
-  expandImport(importPath: string, currentDir: string) {
-    void currentDir;
-
-    // Keep import expansion in sync with the language service.
-    return (this.#expanded = expandLessImportCandidates(importPath));
+  /** `foo` is `foo.less`, and `theme.txt` that file, then `theme.txt.less`; for a Less document's own imports only. */
+  tryImport({ specifier, importer }: ImportRequest): string[] | undefined {
+    return importer === this.name ? expandLessImportCandidates(specifier) : undefined;
   }
 
   /** Claims a name that looks like a URL (`npm://pkg/a.less`) for the file manager that supports it. */
@@ -784,16 +779,13 @@ export class LessPlugin implements PluginInterface {
     return undefined;
   }
 
-  resolve(filePath: string | string[], currentDir: string, searchPaths: string[]): string[] | Promise<string[]> {
+  resolve(filePath: string | string[], currentDir: string, searchPaths: string[], request?: ImportRequest): string[] | Promise<string[]> {
     const candidates = Array.isArray(filePath) ? filePath : [filePath];
 
-    /*
-     * The last candidate is the name as written. Another language's import gets here
-     * too, already made absolute: only a name that looks like a URL is still as written.
-     */
-    const name = candidates.at(-1) ?? '';
-    const asks = this.#installed !== undefined && this.#installed.fileManagers.length > 0
-      && (filePath === this.#expanded || EXTERNAL_IMPORT_SPECIFIER.test(name));
+    /* A file manager is asked for the name as written: any a Less document writes, and a URL from another. */
+    const name = request?.specifier;
+    const asks = name !== undefined && candidates.includes(name) && this.#installed !== undefined && this.#installed.fileManagers.length > 0
+      && (request?.importer === this.name || EXTERNAL_IMPORT_SPECIFIER.test(name));
     return asks
       ? this.#load(name, currentDir, searchPaths).then(file =>
           file === undefined ? this.#resolveOnDisk(candidates, currentDir, searchPaths) : [file])
@@ -877,6 +869,7 @@ export class LessPlugin implements PluginInterface {
       return resolved;
     }
     const bases = [currentDir, ...searchPaths, process.cwd()];
+    const guessed: string[] = [];
     for (const candidate of bare) {
       for (const base of bases) {
         const baseDir = path.isAbsolute(base) ? base : path.resolve(currentDir, base);
@@ -889,20 +882,16 @@ export class LessPlugin implements PluginInterface {
         try {
           resolvedModule = req.resolve(candidate);
         } catch {
-          try {
-            resolvedModule = req.resolve(`${candidate}.less`);
-          } catch {
-            // keep trying other base dirs
-            continue;
-          }
+          // keep trying other base dirs
+          continue;
         }
-        if (!resolved.includes(resolvedModule)) {
-          resolved.push(resolvedModule);
-        }
+
+        /* Node adds `.js` to a name and reads a folder's main file; a file with the name's own extension comes first. */
+        (path.extname(resolvedModule) === path.extname(candidate) ? resolved : guessed).push(resolvedModule);
         break;
       }
     }
-    return resolved;
+    return [...new Set([...resolved, ...guessed])];
   }
 
   /**

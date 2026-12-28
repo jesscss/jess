@@ -1,20 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { Context, serialize, type ImportDocument } from '@jesscss/core';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Context, serialize } from '@jesscss/core';
 import { parse } from '@jesscss/jess-parser';
 import jessPlugin from '../src/index.js';
 
-const loadModule = (specifier: string, source: string) => ({
-  importDocument: ({ specifier: s }: { specifier: string }): ImportDocument | undefined =>
-    s === specifier ? { document: parse(source), key: specifier } : undefined
+let root: string;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-module-config-'));
 });
 
-const render = (importerSource: string, module: { specifier: string; source: string }): Promise<string> =>
-  Promise.resolve(
-    serialize(parse(importerSource), {
-      context: new Context({}, [jessPlugin()]),
-      ...loadModule(module.specifier, module.source)
-    })
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+const render = (importerSource: string, module: { specifier: string; source: string }): Promise<string> => {
+  fs.writeFileSync(path.join(root, module.specifier), module.source);
+  return Promise.resolve(
+    serialize(parse(importerSource), { context: new Context({ searchPaths: [root] }, [jessPlugin()]) })
   ).then(result => result.css);
+};
 
 describe('jess module configuration (with)', () => {
   const knobModule = { specifier: 'm.jess', source: '$x?: blue;\n.a { color: $x; }' };
@@ -45,7 +52,6 @@ describe('jess module configuration (with)', () => {
       .resolves.toBe('.a {\n  color: red;\n}\n.a {\n  color: green;\n}\n');
   });
 
-  /* This harness parses the module again for every request, as a non-caching driver does. */
   it('binds a later edge of a shared `set` module to the one configured evaluation', async () => {
     await expect(render('@-compose "m.jess" set { $x: red; }\n@-compose "m.jess" as again;\n.b { color: $again.x; }', knobModule))
       .resolves.toBe('.a {\n  color: red;\n}\n.b {\n  color: red;\n}\n');

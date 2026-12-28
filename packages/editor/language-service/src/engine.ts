@@ -2778,6 +2778,8 @@ export function createEngine(): JessLanguageServiceEngine {
           } else {
             candidates.push(`${resolvedBase}.css`);
           }
+        } else if (tracked.lang === 'less' && ext !== '.less') {
+          candidates.push(`${resolvedBase}.less`);
         }
 
         const found = candidates.find(p => fs.existsSync(p));

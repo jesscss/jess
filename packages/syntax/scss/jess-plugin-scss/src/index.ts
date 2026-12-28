@@ -1,6 +1,7 @@
 import {
   type Plugin,
   AbstractPlugin,
+  type ImportRequest,
   type ISafeParseResult,
   type ModuleConfigRejection,
   type ModuleConfigRequest,
@@ -50,9 +51,9 @@ export class ScssPlugin extends AbstractPlugin {
     this.#dialectDefaults = Object.freeze({ unitMode: opts.unitMode ?? 'preserve' });
   }
 
-  expandImport(importPath: string) {
-    // Keep import expansion in sync with the language service.
-    return expandScssImportCandidates(importPath);
+  /** The names Sass gives a stylesheet (`_foo.scss`, `foo/_index.scss`, …), for a Sass document's own imports only. */
+  tryImport({ specifier, importer }: ImportRequest): string[] | undefined {
+    return importer === this.name ? expandScssImportCandidates(specifier) : undefined;
   }
 
   override resolve(filePath: string | string[], currentDir: string, searchPaths: string[]) {
@@ -79,6 +80,9 @@ export class ScssPlugin extends AbstractPlugin {
    * and the grammar states it directly (`cssBaseMathOutsideParens`).
    */
   safeParse(filePath: string, source: string): ISafeParseResult {
+    if (filePath.endsWith('.sass')) {
+      throw new Error(`${filePath} is in Sass's indented syntax, which Jess does not read. Convert it to .scss.`);
+    }
     try {
       const { document, recovered } = parseRecovering(source);
       return {
@@ -101,6 +105,10 @@ export class ScssPlugin extends AbstractPlugin {
    * Configuring a name not declared `!default` is rejected.
    */
   applyModuleConfig(request: ModuleConfigRequest): ModuleConfigRejection[] {
+    /* A file the module imports or forwards can declare the variable. */
+    if (request.moduleRules.some(statement => statement.type === 'StyleImport')) {
+      return [];
+    }
     const knobs = new Set<string>();
     for (const statement of request.moduleRules) {
       if (statement.type === 'VariableDeclaration' && statement.write.mode === 'if-absent') {

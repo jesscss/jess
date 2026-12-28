@@ -14073,7 +14073,7 @@ function planImportedFacts(
        * published early into the activation as N10 publishes the document's.
        */
       const activation = st.mode === 'compose' && publishFrame !== null && publishRank === null && rank !== null
-        ? activateComposeEdge(st, loaded.key, loaded.document.rules, specifier, publishFrame, e, [...rank, at], true)
+        ? activateComposeEdge(st, loaded.key, loaded.document, specifier, publishFrame, e, [...rank, at], true)
         : undefined;
       if (activation !== undefined) {
         (e.composeActivations ??= new Map()).set(st, activation);
@@ -20626,35 +20626,21 @@ function emitAtRuleStatementRaw(
 }
 
 /**
- * Ask the module's PROVIDING plugin (matched by the module specifier's extension)
+ * Ask the module's PROVIDING plugin (the one that parsed `document`)
  * whether the configured names are valid knobs (spec R6 Part E §E.4). A provider
  * that does not implement the hook — `plugin-less`, which is permissive — accepts
  * every name. Rejections become an eval diagnostic. Core owns the scope write.
  */
 function validateModuleConfig(
   node: StyleImport,
-  specifier: string,
   config: StyleImportConfig,
-  moduleRules: readonly Statement[],
+  document: Stylesheet | null,
   e: Emit
 ): void {
-  const plugins = e.s.context?.plugins;
-  if (!plugins || plugins.length === 0) {
-    return;
-  }
-
-  /* The module specifier's extension (with leading dot), matched only within the
-     final path segment so it never runs back across a `/` or `.`. */
-  const extMatch = /\.[^./\\]+$/.exec(specifier);
-  const ext = extMatch ? extMatch[0].toLowerCase() : '';
-  if (ext === '') {
-    return;
-  }
-  const provider = plugins.find(plugin =>
-    plugin.supportedExtensions?.some(supported => supported.toLowerCase() === ext));
+  const provider = document === null ? undefined : e.s.context?.pluginOf(document);
   const rejections: readonly ModuleConfigRejection[] | void = provider?.applyModuleConfig?.({
     kind: config.kind,
-    moduleRules,
+    moduleRules: document?.rules ?? [],
     bindings: config.bindings.map(binding => ({ name: binding.name }))
   });
   if (rejections && rejections.length > 0) {
@@ -20907,7 +20893,7 @@ interface ComposeActivation {
 function activateComposeEdge(
   node: StyleImport,
   key: string | undefined,
-  children: Statement[],
+  document: Stylesheet | null,
   specifier: string,
   importerFrame: Frame,
   e: Emit,
@@ -20967,15 +20953,15 @@ function activateComposeEdge(
   let configures = configuresPlanned;
   if (frame === undefined) {
     if (config !== null) {
-      validateModuleConfig(node, specifier, config, children, e);
+      validateModuleConfig(node, config, document, e);
     }
-    frame = moduleFrame(children, config, importerFrame);
+    frame = moduleFrame(document?.rules ?? [], config, importerFrame);
     configures = config !== null;
     if (emitOnceKey !== undefined) {
       (e.moduleActivations ??= new Map()).set(emitOnceKey, frame);
     }
   } else if (configuresPlanned) {
-    validateModuleConfig(node, specifier, authoredConfig!, children, e);
+    validateModuleConfig(node, authoredConfig!, document, e);
     for (const binding of authoredConfig!.bindings) {
       seedModuleConfig(frame, binding, importerFrame);
     }
@@ -21135,7 +21121,7 @@ function expandStyleImport(
           activation = e.composeActivations?.get(node);
           if (activation === undefined) {
             activation = activateComposeEdge(
-              node, loaded.key, children, request.specifier, frame, e, importSiteRank(frame, node), false
+              node, loaded.key, loaded.document, request.specifier, frame, e, importSiteRank(frame, node), false
             );
           } else {
             e.composeActivations!.delete(node);

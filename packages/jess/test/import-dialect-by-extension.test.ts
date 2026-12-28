@@ -8,6 +8,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { parse } from '@jesscss/less-parser';
+import lessPlugin from '@jesscss/plugin-less';
+import type { PluginInterface } from '@jesscss/core';
 import { Compiler } from '../src/index.js';
 
 const tempDirs: string[] = [];
@@ -97,29 +100,86 @@ describe('an imported stylesheet is parsed by its own extension', () => {
   });
 
   it.each([
-    ['less', '@import', 'txt', THEME.less!],
-    ['less', '@compose', 'php', THEME.less!],
-    ['jess', '@-import', 'txt', THEME.jess!]
-  ])('.%s %s reads one whose extension names no language (.%s) as its own', async (entryExt, name, themeExt, theme) => {
-    await expect(render(entryExt, `${name} "./theme.${themeExt}";\n`, themeExt, theme)).resolves.toBe(BUTTON);
+    ['@import', 'txt'],
+    ['@import', 'styl'],
+    ['@compose', 'php']
+  ])('.less %s reads a file no plugin supports (.%s) as Less', async (name, themeExt) => {
+    await expect(render('less', `${name} "./theme.${themeExt}";\n`, themeExt, THEME.less!)).resolves.toBe(BUTTON);
   });
 
-  it.each([
-    ['less first', '@import "./l.less"; @import "./s.scss";', ['"#{1 + 1}"', '"2"']],
-    ['scss first', '@import "./s.scss"; @import "./l.less";', ['"2"', '"#{1 + 1}"']]
-  ])('and in each importer\'s language where two import it, %s', async (_name, entry, values) => {
+  /* Sass never tries `theme.txt` itself, only its own names, and `.jess` and `.css` add none. */
+  it('.scss @use of one is only a Sass name', async () => {
+    await expect(render('scss', '@use "./theme.txt";\n', 'txt', '.button { color: red; }\n')).rejects.toThrow('not found');
+    await expect(render('scss', '@use "./theme.txt";\n', 'txt.scss', '.button { color: red; }\n')).resolves.toBe(BUTTON);
+  });
+
+  it('.jess @-import of one names the extension nothing supports', async () => {
+    await expect(render('jess', '@-import "./theme.txt";\n', 'txt', THEME.jess!)).rejects.toThrow('No plugin found for extension ".txt"');
+  });
+
+  it('.scss @use of a .sass file says that syntax is not read', async () => {
+    await expect(render('scss', '@use "./theme";\n', 'sass', '.button\n  color: red\n')).rejects.toThrow('indented syntax');
+  });
+});
+
+describe('an import two plugins could take', () => {
+  /** A compile of `source` in a folder of `files`, with `plugins` configured in that order. */
+  async function compile(language: string, source: string, files: ReadonlyArray<readonly [string, string]>, plugins: PluginInterface[]): Promise<string> {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-import-dialect-'));
     tempDirs.push(directory);
-    const write = (name: string, text: string) => fs.writeFileSync(path.join(directory, name), text, 'utf8');
-    write('theme.txt', '.p { c: "#{1 + 1}"; }');
-    write('l.less', '@import (multiple) "./theme.txt";');
-    write('s.scss', '@import "./theme.txt";');
-    write('entry.less', entry.replaceAll('@import "', '@import (multiple) "'));
-    const css = await new Compiler().render(path.join(directory, 'entry.less'));
-    expect(Array.from(css.matchAll(/c: (.*);/g), match => match[1])).toEqual(values);
+    for (const [name, text] of files) {
+      fs.writeFileSync(path.join(directory, name), text, 'utf8');
+    }
+    const compiler = new Compiler({ compile: { plugins } });
+    try {
+      return await compiler.renderString(source, { filePath: path.join(directory, `entry.${language}`), language });
+    } finally {
+      compiler.dispose();
+    }
+  }
+
+  /** Reads `.txt` as a sheet of one rule named after the plugin. */
+  const text = (name: string): PluginInterface => ({
+    name,
+    supportedExtensions: ['.txt'],
+    safeParse: () => ({ document: parse(`.${name} { a: b; }`), errors: [], warnings: [] })
   });
 
-  it('but not one that names a language nothing here parses', async () => {
-    await expect(render('less', '@import "./theme.styl";\n', 'styl', THEME.less!)).rejects.toThrow();
+  it('goes to the first listed one that supports it, wherever the importing language is listed', async () => {
+    const files = [['theme.txt', '.less { a: b; }'], ['theme.txt.less', '.added { a: b; }']] as const;
+    for (const plugins of [
+      () => [text('one'), text('two')],
+      () => [lessPlugin(), text('one'), text('two')],
+      () => [text('one'), lessPlugin(), text('two')],
+      () => [text('one'), text('two'), lessPlugin()]
+    ]) {
+      await expect(compile('less', '@import "./theme.txt";', files, plugins())).resolves.toBe('.one {\n  a: b;\n}\n');
+    }
+  });
+
+  it('is tried by the importing language when the plugin that supports it has no such file', async () => {
+    await expect(compile('less', '@import "./theme.txt";', [['theme.txt.less', '.added { a: b; }']], [text('one')])).resolves.toBe('.added {\n  a: b;\n}\n');
+  });
+
+  it('is tried by the importing language first, then by the others as listed', async () => {
+    const asked: string[] = [];
+    const tries = (name: string, names?: string[]): PluginInterface => ({
+      name,
+      tryImport: ({ specifier, importer }) => {
+        asked.push(`${name}: ${importer} ${specifier}`);
+        return names;
+      },
+      safeParse: () => ({ document: parse(`.${name} { a: b; }`), errors: [], warnings: [] })
+    });
+    const files = [['theme.txt', '.less { a: b; }'], ['own.jess', '.own { a: b; }'], ['theme.two', ''], ['theme.three', '']] as const;
+    const plugins = () => [tries('one'), tries('two', ['theme.none', 'theme.two']), tries('three', ['theme.three'])];
+
+    await expect(compile('less', '@import "./theme.txt";', files, plugins())).resolves.toBe('.less {\n  a: b;\n}\n');
+    await expect(compile('jess', '@-import "./theme.txt";', files, [tries('any', ['theme.txt'])])).resolves.toBe('.any {\n  a: b;\n}\n');
+    asked.length = 0;
+    await expect(compile('jess', '@-compose "./own.jess";', files, plugins())).resolves.toBe('.own {\n  a: b;\n}\n');
+    expect(asked).toEqual([]);
+    await expect(compile('jess', '@-compose "./theme.v2";', files, plugins())).resolves.toBe('.two {\n  a: b;\n}\n');
+    expect(asked).toEqual(['one: jess ./theme.v2', 'two: jess ./theme.v2']);
   });
 });

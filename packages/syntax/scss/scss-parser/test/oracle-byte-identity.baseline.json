@@ -5,8 +5,8 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "c3b1292232793a824cf2f005eef7b8bc791f0d10d56a56e9801934e23e97c5ad",
-      "threw": 462
+      "aggregate": "d1755482dc55388c7c6f96c2a4a11ee3040a3fc885ed88c8de71a5d6a08be46a",
+      "threw": 437
     },
     {
       "name": "cst",
@@ -1272,7 +1272,7 @@
       "cst": "027d78741108dcd3"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/15b31267f327c3c0.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "ec7d7150479c0a41",
       "cst": "4138de876087bbd5"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/15d51ca719742221.scss": {
@@ -1308,7 +1308,7 @@
       "cst": "5398aeed37dafeb1"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/16b73365c837bcc4.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "d5d78318b4de432d",
       "cst": "5f71c7f344dc5f39"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/16bc1712f45008a5.scss": {
@@ -1420,7 +1420,7 @@
       "cst": "00b10cffeb51ea5f"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/19ad3aa8580876eb.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "932bd88152a48d6f",
       "cst": "35f7f215f1b7f81c"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/19c50006bb5c0c0d.scss": {
@@ -1460,7 +1460,7 @@
       "cst": "59b1215f077fa2aa"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1aec63a668f2bb6a.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "04b1e3cf704ed32b",
       "cst": "a9d34526bc75b01e"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1b20112e7958c59c.scss": {
@@ -1540,7 +1540,7 @@
       "cst": "8019981ddeadfb19"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1cd493495637c61a.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "fc975a0023843304",
       "cst": "f646dcb66a693a23"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1ce35d8ca1f1e0d1.scss": {
@@ -1600,7 +1600,7 @@
       "cst": "f75c86aea5a360b6"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1dead3d7f3c44636.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "b2892138b3a14f0d",
       "cst": "d7f1aea063a8c750"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/1e112eadb3ae7ec0.scss": {
@@ -3176,7 +3176,7 @@
       "cst": "344cb38c0a9dcb65"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/48d99ab9acaa5650.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "cc2b82a4bb7c693a",
       "cst": "3cfee546c46a0488"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4909b3bd2a8f0763.scss": {
@@ -3416,7 +3416,7 @@
       "cst": "b94e673881af0365"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4e8f44113f58b1be.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "e273b548e65be8cf",
       "cst": "1795f876a3f8c05b"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4ec77e00df7c2dac.scss": {
@@ -3456,7 +3456,7 @@
       "cst": "29636822306cc79e"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4fc7aa1f0c77eb0f.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "569ae65d5793b717",
       "cst": "6bc10d24ee57d049"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/4fdb6b7a2b713d36.scss": {
@@ -3512,7 +3512,7 @@
       "cst": "c192dee67ca8b58e"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/51b00b4947b4a7bf.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "981f8f272fed5f1f",
       "cst": "64ca74ae2f3b2887"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/51cead8d71e73be3.scss": {
@@ -3724,7 +3724,7 @@
       "cst": "a9172576db537e22"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/572da79d32008b79.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "faaa161f4f143da5",
       "cst": "799b8ea20a3a00fe"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/57631513c4ae9b3b.scss": {
@@ -5088,7 +5088,7 @@
       "cst": "1e9f19a0c227fd2d"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/7c31220925bd9574.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "f83b548ef5dc41cf",
       "cst": "45f64bea0497f420"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/7c526e0d5a627776.scss": {
@@ -5476,7 +5476,7 @@
       "cst": "9a372df2bdc0aaaf"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/876c6165ad3d1486.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "3c1d2cf273dc116d",
       "cst": "da430f98b90f81df"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8773080f321e5181.scss": {
@@ -5732,7 +5732,7 @@
       "cst": "ee9aa134a5d0b0fb"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8f40505cee0e4a00.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "4e9aa2c92f76da53",
       "cst": "6986fd920f0bf2c4"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8f8b3a58459a58c1.scss": {
@@ -5752,7 +5752,7 @@
       "cst": "2b8551867ddfdbaa"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8ff840fdcfff8856.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "d7d563d351528a50",
       "cst": "91b126decd0ae9c7"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/8ffdc3ec685a1c02.scss": {
@@ -5940,7 +5940,7 @@
       "cst": "eb09662d354464e9"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/959a5e63c9fdd02f.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "2c40262a417ac919",
       "cst": "e711c50bc5d040f0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/95a8c08a40c8e182.scss": {
@@ -6048,7 +6048,7 @@
       "cst": "abf0d6423fe255bf"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/985b00e772c9ed0b.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "d616bc7877c97206",
       "cst": "81f25a89964dc7fa"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9867ceb9d7564840.scss": {
@@ -6132,7 +6132,7 @@
       "cst": "d9c1a8ac2d1589e2"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9a5f42dd8b16332f.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "5fbcc0b16afd842b",
       "cst": "7aa05fb95a8d77a3"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/9a65aff6daa6b856.scss": {
@@ -6572,7 +6572,7 @@
       "cst": "a5fa4692f30e4f2a"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/a5c2448ebe71ce4d.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "23d8cc2f5e0c212c",
       "cst": "ceebf32d80980b0d"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/a5c57961b4bdaf76.scss": {
@@ -7040,7 +7040,7 @@
       "cst": "7e24aa19fa13f4e4"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/b17f2ffdb6178798.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "b517164fc2dd08a1",
       "cst": "e6e6746b6f33b120"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/b18e3d5ae08128b3.scss": {
@@ -8384,7 +8384,7 @@
       "cst": "1e9f19a0c227fd2d"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/d2fc73283af81210.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "cab8085c49ebe5d7",
       "cst": "79a2079f69620ae0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/d32ceb049be05aa7.scss": {
@@ -8696,7 +8696,7 @@
       "cst": "b3f7756d79508906"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/dc0bf96dbbc9f00e.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "f48de4c3b5b06228",
       "cst": "7fa5c5ca76e7a0f0"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/dc16181f63752011.scss": {
@@ -9036,7 +9036,7 @@
       "cst": "0ce774a8e9fa7417"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e512a183b4b3c2ab.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "6e5df441e82f88be",
       "cst": "818041a0d23ed5da"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/e53ab2a8c303a83a.scss": {
@@ -9252,7 +9252,7 @@
       "cst": "9f8a3a1f66e168aa"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/eaa5567c8e9136b8.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "3b2d8aa58485f990",
       "cst": "18657b5a4f34c4b9"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/eaaada96e55f1f45.scss": {
@@ -9476,7 +9476,7 @@
       "cst": "73441f2a626bca2f"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/f0848686ab239171.scss": {
-      "ast": "d2925db6fc50948d",
+      "ast": "81ecdd8010cb731e",
       "cst": "763e609d1756a4ce"
     },
     "packages/syntax/scss/scss-parser/.cache/sass-spec/inputs/f0aaebd09e042b56.scss": {
@@ -10128,5 +10128,5 @@
       "cst": "4726777c9c42d920"
     }
   },
-  "authority": "owner 2026-12-25, verbatim: \"Yes update this\", asked whether to update the saved SCSS parser output for the 2,011 SCSS and CSS files of the rename to `raw`. Field names only: `src` and `bytes` are `raw`, and `Any` and keywords have `.value`; with the old names put back every entry is identical."
+  "authority": "Owner 2026-12-27, verbatim: \"sure, build a good DX shape and fix scss loading behavior\". The 25 moved entries are @import with a query, which Sass keeps as CSS (J10); each was an error and now parses."
 }

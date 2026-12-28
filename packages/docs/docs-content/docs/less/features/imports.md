@@ -22,16 +22,16 @@ Example:
 `@import` statements may be treated differently by Less depending on the file extension:
 
 * If the file has a `.css` extension it will be treated as CSS and the `@import` statement left as-is (see the [inline option](#inline) below).
-* If its extension names another language Jess parses, such as `.scss` or `.jess`, it is read in that language when its plugin is installed, and is an error when it is not.
-* If it has _any other extension_, such as `.txt` or `.php`, it will be treated as Less and imported.
-* If it does not have an extension, `.less` will be appended and it will be included as a imported Less file.
+* If a plugin is installed for its extension, as for `.scss` and `.jess`, that file is imported and read in that plugin's language.
+* If it has _any other extension_, such as `.txt` or `.php`, Less looks for the file as you wrote it, then for that name with `.less` added: `theme.txt`, then `theme.txt.less`. Either one is read as Less.
+* If it does not have an extension, Less looks for the name with `.less` added.
 
 Examples:
 
 ```less
 @import "./foo";      // ./foo.less is imported
 @import "./foo.less"; // ./foo.less is imported
-@import "./foo.php";  // ./foo.php imported as a Less file
+@import "./foo.php";  // ./foo.php is imported as Less, or ./foo.php.less when there is no ./foo.php
 @import "./foo.css";  // statement left in place, as-is
 ```
 

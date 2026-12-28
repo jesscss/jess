@@ -87,7 +87,7 @@ shape as `plugin-node-modules`:
 | Capability | Behavior |
 | --- | --- |
 | `canResolveImport(specifier, …, mustLoad)` | `false` for anything that is not an `http:`/`https:`/protocol-relative URL. For such a URL, `true` when it is `https:` and its host is on `allow`. Otherwise — not fetched — it is `false` (a CSS terminal) for an extensionless URL that may stay CSS, and **throws** for one that has an extension or must load (§6). No request is made. |
-| `resolve` / `expandImport` | Not implemented: a URL passes through unchanged. Core never expands a URL into `.less`/`_partial` candidates — expansion is filesystem probing, and a URL names exactly one resource — and the filesystem `locate` skips URL candidates. |
+| `resolve` / `tryImport` | Not implemented: a URL passes through unchanged. Core never asks for other names for a URL — they are filesystem probing, and a URL names exactly one resource — and the filesystem `locate` skips URL candidates. |
 | `locate` | Returns the first candidate that is an allowed `https:` URL (protocol-relative normalized to `https:`). Never a request. |
 | `getSource(url)` | The **only** method that touches the network (§5). Context asks the plugin whose `locate` returned the path, so no other plugin's `getSource`, and not the disk, is handed a URL. |
 

@@ -359,7 +359,7 @@ describe('SCSS canonical-AST grammar', () => {
    * protocol-relative or `http://` / `https://` URL is a plain CSS import,
    * quoted or in `url()`, with or without a media query. The scheme test is
    * case-sensitive and a target under five characters is never plain, so those
-   * stay partial imports, as does a local `url()` target.
+   * stay Sass files. Anything in `url()` and anything with a query is plain CSS.
    */
   it('classifies a protocol-relative or http(s) URL import as a plain CSS AtRuleStatement', () => {
     for (const source of [
@@ -368,7 +368,12 @@ describe('SCSS canonical-AST grammar', () => {
       '@import "//cdn.example/theme";',
       '@import url("https://fonts.example/css?family=Roboto");',
       '@import url(https://fonts.example/x);',
-      '@import "https://fonts.example/x" screen;'
+      '@import "https://fonts.example/x" screen;',
+      '@import url(theme);',
+      '@import url("theme");',
+      '@import "theme" screen;',
+      '@import "theme" layer(base);',
+      '@import "theme" supports(display: grid);'
     ]) {
       const result = run(scssGrammar.Stylesheet, source, { trivia: scssGrammar.whitespace });
       expect(result.ok, source).toBe(true);
@@ -376,7 +381,7 @@ describe('SCSS canonical-AST grammar', () => {
       expect(result.value, source).toMatchObject({ type: 'Stylesheet', rules: [{ type: 'AtRuleStatement', name: '@import' }] });
       expect(isStylesheet(result.value) ? serialize(result.value).css : undefined, source).toBe(`${source}\n`);
     }
-    for (const source of ['@import url(theme);', '@import \'HTTPS://fonts.example/x\';', '@import "Http://x/y";', '@import "//a";', '@import "httpx://theme";']) {
+    for (const source of ['@import \'HTTPS://fonts.example/x\';', '@import "Http://x/y";', '@import "//a";', '@import "httpx://theme";']) {
       const result = run(scssGrammar.Stylesheet, source, { trivia: scssGrammar.whitespace });
       expect(result.value, source).toMatchObject({ type: 'Stylesheet', rules: [{ type: 'StyleImport', name: '@import' }] });
     }
@@ -412,13 +417,7 @@ describe('SCSS canonical-AST grammar', () => {
     expect(result.unconsumedFrom).toBeNull();
     expect(bare(result.value)).toEqual({
       type: 'Stylesheet',
-
-      // An empty target spells no `.css`, so it takes the compile-time branch.
-      rules: [{
-        type: 'StyleImport', name: '@import', options: null,
-        target: { type: 'Url', value: { type: 'Any', value: '', raw: '' } },
-        alias: null, mode: 'import', namespace: null, forward: false, config: null
-      }]
+      rules: [{ type: 'AtRuleStatement', name: '@import', prelude: { type: 'Url', value: { type: 'Any', value: '', raw: '' } } }]
     });
     expect(isStylesheet(result.value) ? serialize(result.value).css : undefined).toBe('@import url();\n');
   });

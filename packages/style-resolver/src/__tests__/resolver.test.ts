@@ -24,19 +24,16 @@ describe('@jesscss/style-resolver', () => {
   it('matches Less candidate expansion (plugin parity)', () => {
     expect(expandLessImportCandidates('foo/bar')).toEqual(['foo/bar.less', 'foo/bar']);
     expect(expandLessImportCandidates('foo/bar.less')).toEqual(['foo/bar.less']);
+    expect(expandLessImportCandidates('foo/bar.txt')).toEqual(['foo/bar.txt', 'foo/bar.txt.less']);
   });
 
   it('matches SCSS candidate expansion (plugin parity)', () => {
-    expect(expandScssImportCandidates('foo/bar')).toEqual([
-      'foo/bar.scss',
-      path.join('foo', '_bar.scss'),
-      path.join('foo/bar', 'index.scss'),
-      path.join('foo/bar', '_index.scss')
-    ]);
-    expect(expandScssImportCandidates('foo/bar.scss')).toEqual([
-      'foo/bar.scss',
-      path.join('foo', '_bar.scss')
-    ]);
+    const partials = (...names: string[]) => names.flatMap(name => [path.join('foo', name), path.join('foo', path.dirname(name), `_${path.basename(name)}`)]);
+    const names = ['bar.scss', 'bar.sass', 'bar.css', 'bar/index.scss', 'bar/index.sass', 'bar/index.css'];
+    expect(expandScssImportCandidates('foo/bar')).toEqual(partials(...names));
+    expect(expandScssImportCandidates('foo/bar.v2').slice(0, 2)).toEqual(partials('bar.v2.scss'));
+    expect(expandScssImportCandidates('foo/bar.scss')).toEqual(partials('bar.scss'));
+    expect(expandScssImportCandidates('foo/_bar.css')).toEqual(partials('_bar.css'));
   });
 
   it('resolves via loadPaths for scss', () => {
