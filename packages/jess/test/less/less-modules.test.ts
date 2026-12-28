@@ -459,6 +459,30 @@ describe('Less @compose stylesheet modules', () => {
     }
   });
 
+  /* A copy has the extends of the files that load it with its values. Values read from a variable are known only later: such a copy keeps the extends of every file that may load it. */
+  it('keeps the extends of two themes apart', async () => {
+    const theme = (name: string, value: string): SourceFile => [`${name}.less`, `@compose "lib" with { @c: ${value}; }\n.${name}:extend(.lib) {}\n`];
+    const files: SourceFile[] = [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n'],
+      theme('dark', 'black'),
+      theme('night', 'black'),
+      theme('light', 'white'),
+      ['read.less', '@bg: black;\n@compose "lib" with { @c: @bg; }\n.read:extend(.lib) {}\n']
+    ];
+    const lib = (value: string, ...names: string[]) => `${['lib', ...names].map(name => `.${name}`).join(',\n')} {\n  q: ${value};\n}\n`;
+    for (const [entry, css] of [
+      ['@compose "dark"; @compose "light";', lib('black', 'dark') + lib('white', 'light')],
+      ['@compose "lib"; @compose "dark";', lib('red') + lib('black', 'dark')],
+      ['@compose "dark"; @compose "lib";', lib('black', 'dark') + lib('red')],
+      ['@compose "dark"; @compose "light"; @compose "night";', lib('black', 'dark', 'night') + lib('white', 'light')],
+      ['@compose "dark"; @compose "light"; .page:extend(.lib) {}', lib('black', 'page', 'dark') + lib('white', 'page', 'light')],
+      ['@compose "read"; @compose "dark";', lib('black', 'read', 'dark')],
+      ['@compose "dark"; @compose "read";', lib('black', 'dark', 'read')]
+    ] as const) {
+      await expect(render(entry, files), entry).resolves.toEqual({ css, errors: [] });
+    }
+  });
+
   /* Each copy of a module writes the sheets it imports again, and their rules keep the extends that reach them. */
   it('extends what each copy of a module imports', async () => {
     const print = '@media print {\n  .base,\n  .u {\n    b: 1;\n  }\n}\n';

@@ -14057,18 +14057,8 @@ function planImportedFacts(
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
-  const placeImport = (st: StyleImport, within: object | undefined, at: ImportPlacement): void => {
-    const placements = overlay.importPlacements ??= new Map();
-    let byStatement = placements.get(within);
-    if (byStatement === undefined) {
-      byStatement = new Map();
-      placements.set(within, byStatement);
-    }
-    byStatement.set(st, at);
-  };
-
-  /* Where the first copy of each sheet that a `with` configured is planned: its values are the walk's to compare, so the others share it. */
-  const configured = new Map<string, ImportPlacement>();
+  /* The copies of each sheet a `with` configured, by the key of their boundary, and whether their values are written out. */
+  const configured = new Map<string, Map<string, boolean>>();
   const order = new CssImportOrder();
 
   /* The postlude each top-level `@compose` with one is written with. */
@@ -14191,7 +14181,7 @@ function planImportedFacts(
       /* A plain import of a sheet one placed in another scope already: a copy of its own. */
       let again = false;
       let folded: string | undefined;
-      let configures = false;
+      let configuredCopy: ExtendBoundary | undefined;
       if (loaded.key !== undefined) {
         if (importCycles(expanding, loaded.key, options)) {
           throw ERR.importCycle({ node: st, ...callSiteLocation(st, e.s), meta: { specifier } });
@@ -14199,29 +14189,41 @@ function planImportedFacts(
       }
       if (isCompose) {
         if (loaded.key !== undefined) {
-          const own = st.config?.kind === 'with';
-          const copy = own ? `${loaded.key}\nwith` : loaded.key;
+          const values = st.config?.kind === 'with' ? st.config.bindings : null;
+          const copies = values === null ? undefined : configured.get(loaded.key) ?? new Map<string, boolean>();
+          const known = values !== null && values.every(({ value }) => isWrittenValue(value));
+          const copy = values === null
+            ? loaded.key
+            : known ? await moduleIdentity(loaded.key, values, scope, e) : `${loaded.key}\nwith${copies!.size}`;
+          if (copies !== undefined && plansExtend) {
+            configured.set(loaded.key, copies.set(copy, known));
+            configuredCopy = composedModuleBoundary(overlay.moduleBoundaries, copy, boundary);
+
+            /* Only the walk can tell whether a copy whose values it evaluates is another one: the sheets that load either reach both. */
+            for (const [other, otherKnown] of copies) {
+              if (other !== copy && !(known && otherKnown)) {
+                const { parents } = overlay.moduleBoundaries.get(other)!;
+                for (const parent of [...parents, ...configuredCopy.parents]) {
+                  composedModuleBoundary(overlay.moduleBoundaries, copy, parent);
+                }
+                composedModuleBoundary(overlay.moduleBoundaries, other, boundary);
+              }
+            }
+          }
           if (expanding.has(loaded.key) || importIsNoOp(modulesPlaced, expanding, conditions, copy, options, multipleImportDepth, hidden)) {
             /* A module composed again is still loaded from this sheet too (ledger X14). */
-            if (plansExtend && own) {
-              composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
-            } else if (plansExtend) {
+            if (plansExtend && copies === undefined) {
               reachWrittenSheet(overlay, conditions, loaded.key, boundary);
             }
 
-            /* A copy a `with` configured shares the plan of the first one, and is walked for its names alone: those of the sheets it imports are its own. */
-            const first = own ? configured.get(importedUnder(conditions, loaded.key)) : undefined;
-            if (plansExtend && first !== undefined) {
-              placeImport(st, placement, first);
-            }
+            /* A copy a `with` configured is walked for its names alone: those of the sheets it imports are its own. */
             if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
               return;
             }
             plansExtend = false;
-          } else if (own) {
+          } else if (copies !== undefined) {
             again = seen.has(loaded.key);
             seen.add(loaded.key);
-            configures = true;
           } else if (!options.includes('multiple') && importedSheets.has(importedUnder(conditions, loaded.key))) {
             /* The sheet's rules are the ones an `@import` placed, which this sheet's extends reach too. */
             if (plansExtend) {
@@ -14297,7 +14299,7 @@ function planImportedFacts(
       let sheetPlacement = placement;
       if (plansExtend) {
         if (isCompose) {
-          sheetBoundary = composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+          sheetBoundary = configuredCopy ?? composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
         } else if (folded !== undefined) {
           sheetBoundary = importedCopyBoundary(overlay.importedCopies, folded, boundary);
         }
@@ -14308,12 +14310,15 @@ function planImportedFacts(
         if (apart) {
           sheetPlacement = {};
         }
-        const at: ImportPlacement = { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null };
-        if (apart || folded !== undefined) {
-          placeImport(st, placement, at);
-        }
-        if (configures) {
-          configured.set(importedUnder(conditions, loaded.key!), at);
+        const bounded = reference || folded !== undefined || configuredCopy !== undefined;
+        if (apart || bounded) {
+          const placements = overlay.importPlacements ??= new Map();
+          let byStatement = placements.get(placement);
+          if (byStatement === undefined) {
+            byStatement = new Map();
+            placements.set(placement, byStatement);
+          }
+          byStatement.set(st, { token: sheetPlacement, boundary: bounded ? sheetBoundary : null });
         }
       }
 
@@ -20910,6 +20915,17 @@ function snapshotModuleConfig(frame: Frame, { bindings, importerFrame }: ModuleC
   }));
 }
 
+/** Whether a value is written out, so that it is known before the walk: nothing in it is read or computed. */
+function isWrittenValue(value: CallValue): boolean {
+  if (isMixinCallValue(value)) {
+    return false;
+  }
+  if (isValueSlotArray(value)) {
+    return value.every(isWrittenValue);
+  }
+  return value.type === 'List' ? value.value.every(isWrittenValue) : isLiteralNode(value);
+}
+
 /**
  * The identity of the module `key` configured with `bindings`, which `frame` binds: `with`
  * gives a module a copy of its own because its values can differ, so the same values, in
@@ -21404,7 +21420,7 @@ function expandStyleImport(
           if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
             if (e.dynamicExtend !== null && identity !== loaded.key) {
-              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
+              composedModuleBoundary(e.dynamicExtend.moduleBoundaries, identity, e.dynamicExtend.boundary);
             } else if (e.dynamicExtend !== null) {
               reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
             }
@@ -21515,12 +21531,16 @@ function expandStyleImport(
               placement = e.importPlacement;
             }
           }
+          const configuredCopy = isCompose && sheetKey !== loaded.key;
           const outer = dyn !== null && isCompose
-            ? composedModuleBoundary(dyn.moduleBoundaries, loaded.key, dyn.boundary)
+            ? (configuredCopy && !ownReference ? planned?.boundary : null) ?? composedModuleBoundary(dyn.moduleBoundaries, sheetKey, dyn.boundary)
             : dyn !== null && folded !== undefined
               ? planned?.boundary ?? importedCopyBoundary(dyn.importedCopies, folded, dyn.boundary)
               : dyn?.boundary ?? null;
           const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer], importer: undefined } : outer;
+          if (dyn !== null && configuredCopy && outer !== null) {
+            dyn.moduleBoundaries.set(sheetKey!, outer);
+          }
 
           /*
            * An imported document executes IN the importing frame, so a `@plugin`
