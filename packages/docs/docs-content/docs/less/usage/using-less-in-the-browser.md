@@ -78,7 +78,8 @@ document.querySelector('input[type=color]').addEventListener('input', (event) =>
 
 With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 `@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
-which you link from the page yourself. There is no webpack plugin yet.
+which you link from the page yourself. For webpack or another
+bundler, see [With another bundler](#with-another-bundler).
 
 In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
 page. The page reloads when the edit changes what `set()` does.
@@ -210,10 +211,23 @@ word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compare
 numbers adds about 5 KB, or 7 KB with math in the condition. One that calls your own
 function adds 9 to 16 KB. No parser or compiler is included.
 
+## With another bundler
+
+`less.render()` returns the script as `js` when you ask for it. If the stylesheet has
+no `@expose`, there is no `js`.
+
+```js
+const { css, js } = await less.render(source, { filename: 'theme.less', js: true });
+```
+
+`js` is a JavaScript module that exports `set()` and `vars()`. It imports parts of the
+`less` package, so give it to your bundler, for example by writing it to a `theme.js`
+that your page's code imports. It does not work in a `<script>` tag as it is. If the
+stylesheet calls your own functions, `js` imports their files by full path.
+
 ## Without a bundler
 
-`lessc` and `less.render()` write the same CSS, but no script. You can set the
-custom property yourself:
+`lessc` writes the same CSS, but no script. You can set the custom property yourself:
 
 ```js
 document.documentElement.style.setProperty('--brand', '#08f');

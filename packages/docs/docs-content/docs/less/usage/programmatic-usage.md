@@ -13,6 +13,7 @@ less.render(lessInput, options)
         // output.css = string of css
         // output.map = string of sourcemap
         // output.imports = array of string filenames of the imports referenced
+        // output.js = string of the script for `@expose`d variables, with `js: true`
     },
     function(error) {
     });
