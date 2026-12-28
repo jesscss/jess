@@ -68,6 +68,8 @@ Wrong CSS with no error comes first.
 - [x] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist (the sandbox reads only its folders, as ruled; the error now names them)
 - [x] **R** `"@{t.gap}"` in a string prints as written
 - [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)
+- [x] Two composed files with the same derived name: the second won silently; it is an error that says to name one with `as`
+- [x] `@t > .m();` was written into the CSS; it is an error that gives `@t.m()`
 
 ### `@expose`
 
@@ -127,15 +129,11 @@ The owner approved these for the beta
 
 | Question | Proposed answer |
 |---|---|
-| **R** `alpha(opacity=50)` prints `alpha(false)`; the ledger reads it as an ordinary call (V11, P47) | Error: the value can only be wrong |
 | Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
 | `(reference)` on `@compose`: no way to load a library without its CSS | Support it |
 | A guard on a selector list: `.a, .b when (@m)` | Support it |
 | `@t.mk()[@w]`: a mixin's result through a named `@compose`; the ledger says no member functions | Support the lookup |
-| `@t > .m();` is written into the CSS | Error, naming `@t.m()` |
-| Two composed files with the same derived name: the second wins silently | Error, naming `as` |
 | `@expose` of a map fails with an untrue message | Refuse it at the `@expose`, with the reason |
-| `@use "./x.js" with { … }` is accepted and ignored | Error |
 | `@use` of a CommonJS file that exports functions | Support it |
 | `.scss` and `.jess` imports from the `less` package | Error that names the plugin to install |
 | `@l[-1]` as the last item | Support it |
@@ -155,7 +153,9 @@ in the tables.
 - **`$prop`:** nested and flattened output differ when a nested rule reads it before an `@import` in the same rule and the property is set again after that, and in an at-rule whose `if()` picks a ruleset that sets it.
 - **Values:** a string with an escaped line break, two identical `content: "+"` declarations, division inside a guard comparison, `{…}` around a function argument, `fade(#333, ~"var(--a)")`, `@less.e("a: b")` as a statement, `@less.if()` with maths inside `and`, `d: a*`, and other declarations that are not CSS.
 - **Mixins:** `.m(url(@{b}.png))[@r]`, an `if()` that picks a ruleset and is then read with `[c]`, a captured selector list passed through a variable, the message for `b: .m()`.
-- **Other:** comments in odd places, `image-width()` of a missing file, the message for a missing entry file, `lessc --ie-compat` and `--insecure`, npm 12 and the Deno install script (not run).
+- **Other:** `@use "./x.js" with { … }` (the `with { … }` reads as an empty rule), comments in odd places, `image-width()` of a missing file, the message for a missing entry file, `lessc --ie-compat` and `--insecure`, npm 12 and the Deno install script (not run).
+
+`alpha(opacity=50)` prints `alpha(false)` as ruled (ledger V11): Less reads it as any other call.
 
 ## Not covered
 

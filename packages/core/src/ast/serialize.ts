@@ -226,7 +226,7 @@ import { CssImportOrder, cssImportTarget, importPostlude, importedLayer, type Cs
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
 import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
-import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
+import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
@@ -237,7 +237,7 @@ import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeywor
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
-import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
+import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleName, composedVariableMembers, composeNotTopLevel, withoutCompose, deriveModuleNamespace, hasVariableMember, isNamespaceCall, isOwnMember, memberNotFound, moduleCallNode, moduleConfigRejected, moduleFormCall, namespaceMemberCall, readsNamespaceMember, receiverMissed, recordNamespace, rejectComposedMemberCall, rejectModuleCall, rejectUnreadCall, stepMissed, type ClaimedName, type ModuleMemberCall, type NamespaceImport, type StepMiss } from './namespace-member.js';
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
@@ -859,6 +859,81 @@ interface OrderedMixinCandidate {
 
 interface OrderedMixinIndex {
   readonly byName: Map<string, OrderedMixinCandidate[]>;
+
+  /**
+   * The rules a variable names, each with its place and the names it is filed under. A
+   * call can still bind or rebind the variable (`.m(1); .b-@{n} {} .m(2);`), so each is
+   * settled once ({@link settleName}). Null with none.
+   */
+  readonly interpolated: Map<Ruleset, { readonly place: number; readonly names: ReadonlySet<string> }> | null;
+
+  /** {@link scopedWriteCount} when the names were read. */
+  readonly writes: number;
+}
+
+/** Whether a read failed because nothing binds its name, which a call or an import still to run may do. */
+function isUnboundName(error: unknown): error is JessError {
+  return error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed');
+}
+
+/** The name of interpolated branch `c` in `f`, or null while it reads a variable nothing binds yet. The rule itself reports one that never is. */
+function interpolatedKey(c: SelectorBranch, f: Frame, e: Lane): MaybePromise<string | null> {
+  const unread = (error: unknown): null => {
+    if (!isUnboundName(error)) {
+      throw error;
+    }
+    return null;
+  };
+  try {
+    const key = mapMaybe(resolveSelectorBranch(c, f, e), oneText);
+    return isThenable(key) ? key.then(null, unread) : key;
+  } catch (error) {
+    return unread(error);
+  }
+}
+
+/** The names a rule answers to, of its branches' `keys`: each, and without the combinator that leads it. */
+function answeredNames(keys: ReadonlyArray<string | null>): Set<string> {
+  const names = new Set<string>();
+  for (const key of keys) {
+    if (key !== null) {
+      names.add(key).add(key.replace(/^[>+~]\s*/u, ''));
+    }
+  }
+  return names;
+}
+
+/**
+ * Settles the name a variable gives `rule`, as the rule is written or as the mixin
+ * body it stands in ends, whichever is first. It is read again only where a variable
+ * was written since the index read it.
+ */
+function settleName(rule: Ruleset, f: Frame, e: Lane): MaybePromise<void> {
+  if (f.orderedMixins === undefined && (f.activation?.leaked ?? f.activation?.passedOn) !== undefined && rule.selector.selectors.some(selectorBranchHasInterp)) {
+    return mapMaybe(ensureFrameIndex(f, e), () => settleName(rule, f, e));
+  }
+  const index = f.orderedMixins;
+  const filed = index?.interpolated?.get(rule);
+  if (!index || !filed) {
+    return undefined;
+  }
+  index.interpolated!.delete(rule);
+  if (index.writes === scopedWriteCount()) {
+    return undefined;
+  }
+  const { place, names } = filed;
+  return combineAll(rule.selector.selectors.map(c => (selectorBranchHasInterp(c) ? interpolatedKey(c, f, e) : selectorBranchCanonical(c))), (keys) => {
+    const { byName } = index;
+    for (const name of names) {
+      byName.set(name, byName.get(name)!.filter(({ rank }) => rank[0] !== place));
+    }
+    for (const name of answeredNames(keys)) {
+      const list = byName.get(name) ?? [];
+      const after = list.findIndex(({ rank }) => rank[0]! > place);
+      list.splice(after === -1 ? list.length : after, 0, { definition: rulesetMixin(rule, name), rank: [place] });
+      byName.set(name, list);
+    }
+  });
 }
 
 /** A control statement and its place in the frame it runs in. */
@@ -2192,7 +2267,9 @@ function orderedMixinsForStatements(
    * Reused across statements: the key buffer never escapes `addRuleKeys`, so the
    * all-static index build allocates nothing per rule.
    */
-  const scratchKeys: string[] = [];
+  const scratchKeys: Array<string | null> = [];
+  const writes = scopedWriteCount();
+  let named: Map<Ruleset, { place: number; names: Set<string> }> | null = null;
 
   /*
    * The names this rule answers to as a zero-arg mixin: each selector's canonical
@@ -2203,25 +2280,16 @@ function orderedMixinsForStatements(
    * name in this frame (`.@{a1}` with `@a1: foo` answers to `.foo()`), so a call
    * dispatches on the concrete name the parser could not know statically.
    */
-  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: readonly string[]): void => {
-    let keys: Set<string> | null = null;
-    for (const key of resolvedKeys) {
-      (keys ??= new Set<string>()).add(key);
-      const stripped = key.replace(/^[>+~]\s*/u, '');
-      if (stripped !== key) {
-        keys.add(stripped);
-      }
-    }
-    if (!keys) {
-      return;
-    }
-    for (const key of keys) {
+  const addRuleKeys = (rule: Ruleset, index: number, resolvedKeys: ReadonlyArray<string | null>): Set<string> => {
+    const names = answeredNames(resolvedKeys);
+    for (const key of names) {
       /*
        * one synthesized candidate per name, interleaved at the rule's source position.
        * [guards] a guarded ruleset called as a zero-arg mixin filters on its guard.
        */
       add(key, rulesetMixin(rule, key), [index]);
     }
+    return names;
   };
 
   /**
@@ -2262,7 +2330,7 @@ function orderedMixinsForStatements(
        * allocate: resolve its keys, then continue the fold from the next statement.
        */
       const parts = s.selector.selectors.map(c =>
-        (selectorBranchHasInterp(c) ? mapMaybe(resolveSelectorBranch(c, f, e), oneText) : selectorBranchCanonical(c)));
+        (selectorBranchHasInterp(c) ? interpolatedKey(c, f, e) : selectorBranchCanonical(c)));
       let pending = false;
       for (const part of parts) {
         if (isThenable(part)) {
@@ -2274,7 +2342,7 @@ function orderedMixinsForStatements(
         const rule = s;
         const at = index;
         return Promise.all(parts).then((resolvedKeys) => {
-          addRuleKeys(rule, at, resolvedKeys);
+          (named ??= new Map()).set(rule, { place: at, names: addRuleKeys(rule, at, resolvedKeys) });
           return run(at + 1);
         });
       }
@@ -2284,12 +2352,12 @@ function orderedMixinsForStatements(
           scratchKeys.push(part);
         }
       }
-      addRuleKeys(s, index, scratchKeys);
+      (named ??= new Map()).set(s, { place: index, names: addRuleKeys(s, index, scratchKeys) });
     }
     return undefined;
   };
 
-  return mapMaybe(run(0), () => (byName.size === 0 ? null : { byName }));
+  return mapMaybe(run(0), () => (byName.size === 0 && named === null ? null : { byName, interpolated: named, writes }));
 }
 
 /**
@@ -3246,7 +3314,16 @@ function findPathInScope(
          * explicit mixin activation which supplied its parameters.
          */
         const selectorFrame = placement?.parent ?? home;
-        const el = selectorBranchHasInterp(c) ? resolvedBranchAtoms(c, selectorFrame, e) : selectorBranchAtoms(c);
+        let el: string[];
+        try {
+          el = selectorBranchHasInterp(c) ? resolvedBranchAtoms(c, selectorFrame, e) : selectorBranchAtoms(c);
+        } catch (error) {
+          /* A name that a call still to run gives (`#u.m(); .b-@{n} {}`) answers to no path yet. */
+          if (isUnboundName(error)) {
+            continue;
+          }
+          throw error;
+        }
         if (el.length === 0 || !atomsArePrefix(el, remaining)) {
           continue;
         }
@@ -14160,6 +14237,15 @@ function planImportedFacts(
         }
       }
     };
+    const moduleNames = new Map<string, ClaimedName>();
+    const bringIn = async (st: StyleImport, plan: CssImportPlan | null, at: number): Promise<void> => {
+      await visitImport(st, plan, at);
+      e.composeActivations?.get(st)?.publishStar();
+      if (st.mode === 'compose') {
+        const loaded = e.plannedImportDocuments?.get(st)?.loaded;
+        claimModuleName(moduleNames, st, loaded && 'key' in loaded ? loaded.key : undefined, e.s);
+      }
+    };
     for (let at = 0; at < statements.length; at++) {
       const st = statements[at]!;
       if (cssPlan !== null) {
@@ -14170,7 +14256,7 @@ function planImportedFacts(
         activateVariableDeclaration(st, st.type === 'VariableDeclaration' ? scope : publishFrame ?? scope, e, statements);
       } else if (st.type === 'StyleImport') {
         try {
-          await visitImport(st, cssPlan, at).then(() => e.composeActivations?.get(st)?.publishStar());
+          await bringIn(st, cssPlan, at);
         } catch (error) {
           if (!(error instanceof ImportPathNotReady)) {
             throw error;
@@ -14184,6 +14270,7 @@ function planImportedFacts(
         const { module } = await e.s.context.getModule(st.path.value).catch(moduleLoadFailed(st, e));
         e.s.plannedModuleImports?.set(st, module);
         bindModuleImport(st, module, scope, e);
+        claimModuleName(moduleNames, st, undefined, e.s);
       } else if (st.type === 'AtRuleBlock') {
         /*
          * [import-fold] An at-rule body is a scope of its own, so its imports publish
@@ -14207,7 +14294,7 @@ function planImportedFacts(
       const pending = deferred[index]!;
       const plan: CssImportPlan | null = cssPlan && [];
       try {
-        await visitImport(pending, plan, deferredSites[index]!).then(() => e.composeActivations?.get(pending)?.publishStar());
+        await bringIn(pending, plan, deferredSites[index]!);
         deferredPlaces[index]!.push(...plan?.flat() ?? []);
       } catch (error) {
         if (error instanceof ImportPathNotReady) {
@@ -15211,7 +15298,7 @@ function preselectControlFlow(frame: Frame, e: Lane): void {
     try {
       body = ifReadsInOrder(statement) ? undefined : selectedIfBody(statement, frame, ctx ??= deriveLane(e, 'statement'));
     } catch (error) {
-      if (!(error instanceof JessError) || (error.code !== 'resolve/name-not-found' && error.code !== 'resolve/namespace-shadowed')) {
+      if (!isUnboundName(error)) {
         throw error;
       }
     }
@@ -15278,7 +15365,16 @@ function isSelfComposed(rule: Ruleset, parent: string[], frame: Frame, e: Emit):
   if (rule.extendInstructions !== undefined) {
     return false;
   }
-  const composed = compose(parent, rule.selector, frame, e);
+  let composed;
+  try {
+    composed = compose(parent, rule.selector, frame, e);
+  } catch (error) {
+    /* A name that a call after the rule gives (`.b-@{n} {} .m();`) is read when the rule is written. */
+    if (isUnboundName(error)) {
+      return false;
+    }
+    throw error;
+  }
   if (isThenable(composed)) {
     return false;
   }
@@ -15846,7 +15942,8 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
   }
 
   // [guards] a guarded ruleset emits its block only when the guard is true.
-  return mapMaybe(ruleGuardPasses(rule, frame, e), (passes) => {
+  const settled = settleName(rule, frame, e);
+  return mapMaybe(isThenable(settled) ? settled.then(() => ruleGuardPasses(rule, frame, e)) : ruleGuardPasses(rule, frame, e), (passes) => {
     if (!passes) {
       return;
     }
@@ -17709,12 +17806,14 @@ function expandCall(
           if (isThenable(emitted)) {
             return emitted.then(() => {
               closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-              publishMixinBody(frame, def, callFrame, e);
-              return run(index + 1);
+              return mapMaybe(publishMixinBody(frame, def, callFrame, e), () => run(index + 1));
             });
           }
           closeBodyTrivia(bodyTrivia, leaves, inline === undefined ? at.partition : null, e);
-          publishMixinBody(frame, def, callFrame, e);
+          const published = publishMixinBody(frame, def, callFrame, e);
+          if (isThenable(published)) {
+            return published.then(() => run(index + 1));
+          }
         }
       };
 
@@ -17922,8 +18021,15 @@ function finishDefaultMixinValues(
  * already-synthesized def+ruleMixin map (explicit MixinDefs and paren-less
  * rulesets, interleaved) rather than re-scanning the body.
  */
-function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): void {
+function publishMixinBody(caller: Frame, def: MixinDefinition, callFrame: Frame, e: Emit): MaybePromise<void> {
   if (leaksToCaller(callFrame.sourceOwner, e)) {
+    const named = callFrame.orderedMixins?.interpolated;
+    if (named?.size) {
+      const settled = combineAll([...named.keys()].map(rule => settleName(rule, callFrame, e)), () => {});
+      if (isThenable(settled)) {
+        return settled.then(() => publishMixinBody(caller, def, callFrame, e));
+      }
+    }
     const frame = importingFrame(caller);
 
     /* What the body's calls left it, the direct ones last, as they are read first; of each name only the last is read. */
@@ -21205,7 +21311,7 @@ function importSpecifier(node: StyleImport, frame: Frame, e: Emit): string {
   } catch (error) {
     if (
       error instanceof ReferenceError
-      || (error instanceof JessError && (error.code === 'resolve/name-not-found' || error.code === 'resolve/namespace-shadowed'))
+      || isUnboundName(error)
     ) {
       throw new ImportPathNotReady(error);
     }

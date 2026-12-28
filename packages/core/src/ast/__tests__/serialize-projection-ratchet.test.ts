@@ -249,11 +249,12 @@ describe('V19 one-evaluator projection ratchet', () => {
   });
 
   it('does not grow the serializer helper or collection-construction surface', () => {
-    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(606);
+    /* The last four settle the name a variable gives a rule, for the mixin index; none evaluates a node a second way. */
+    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(609);
 
-    /* The hoisted CSS imports' set became a map to their reserved chunks: one fewer Set for each Map. */
-    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(96);
-    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(42);
+    /* The last three are made on first need: a mixin index's variable-named rules (twice, sync and async), and a sheet's module names. */
+    expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(99);
+    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(39);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);
     expect(occurrences(/const group: Leaf\[\] = \[\]/gu)).toBeLessThanOrEqual(9);

@@ -965,6 +965,13 @@ export const ERR = {
       ...args
     });
   },
+  moduleNameTaken(args: Common & { meta: { name: string; path: string; first: string } }) {
+    return makeJessError({
+      code: 'compose/name-taken',
+      phase: 'import',
+      ...args
+    });
+  },
   importCycle(args: Common & { meta: { specifier: string } }) {
     return makeJessError({
       code: 'import/cycle',
