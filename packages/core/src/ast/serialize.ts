@@ -16953,6 +16953,11 @@ interface Partition extends Later {
   lastLeadingEmission?: (additionalBlockComments?: string[]) => MaybePromise<void>;
 }
 
+/** A stretch of a document, and all of the document's top-level statements. */
+interface DocumentRun extends ReplaySpan {
+  readonly rules: readonly Statement[];
+}
+
 /**
  * Where a walked body writes its output: everything {@link walkBody} needs
  * besides the statements, their scope and the render. Every placement is built
@@ -16960,10 +16965,6 @@ interface Partition extends Later {
  * builder then assigns, by name, the fields in which its body differs (a
  * {@link PlacementDraft}), and hands it to a walk, which only reads it.
  */
-interface DocumentRun extends ReplaySpan {
-  readonly rules: readonly Statement[];
-}
-
 interface Placement {
   /** [nesting] The selector list the body's rules compose against; null outside any rule. */
   readonly composed: string[] | null;
@@ -17238,8 +17239,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
     /*
      * Every root statement of the document, not just this walk's: a document
      * split at its imports is walked in runs, and a comment inside a statement
-     * is that statement's in any of them. An imported sheet runs in its importer's frame, whose
-     * statements are another file's.
+     * is that statement's in any of them. An imported sheet runs in its
+     * importer's frame, whose statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
