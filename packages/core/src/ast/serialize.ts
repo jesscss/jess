@@ -4550,6 +4550,9 @@ interface EvalSession extends BindingOrderState {
   /** Each module namespace binding (`@use … as ns`, `@-compose … as ns`) → the import that bound it. */
   namespaceImports: WeakMap<object, NamespaceImport> | undefined;
 
+  /** The module activation each call {@link composedMemberCall} makes finds its definitions in, wherever the call is bound, passed or run. */
+  moduleCallHomes: Map<MixinCall, Frame> | undefined;
+
   /** The last lookup step that read nothing, for its error (`stepMissed`). */
   missedStep: StepMiss | undefined;
 
@@ -7523,9 +7526,6 @@ export const evalFormChannel = (slot: ValueSlot, frame: Frame, e: Lane): MaybePr
 /** A form's `result:` over the values its cells hold. */
 export const evalFormResult = (form: FormActivation, e: Lane): MaybePromise<ValueGroup> => evalTypedSlot(form.result, form.frame, e);
 
-/** The module activation each call {@link composedMemberCall} makes finds its definitions in, wherever the call is bound, passed or run. */
-const moduleCallHomes = new WeakMap<MixinCall, Frame>();
-
 /**
  * The call a statement `@ns.a.b(args);` makes in the composed module `activation`, whose
  * member steps start at `from`, and the index of its call step: of the module's `.a` or
@@ -7551,7 +7551,7 @@ function composedMemberCall(node: Reference, from: number, activation: Frame, e:
   }
   const path = [head, ...names.slice(1).map(name => `.${name}`)].map(selector => mixinPathSegment(' ', selector));
   const value = withSpan(withArgs(withMixinPath(mixinCall(path.at(-1)!.selector), path.slice(0, -1)), call.args), node._s, node._e);
-  moduleCallHomes.set(value, activation);
+  e.s.moduleCallHomes!.set(value, activation);
   return { value, end };
 }
 
@@ -11355,6 +11355,7 @@ function scratchEmit(e: Lane): Emit {
       moduleFns: e.s.moduleFns,
       moduleReferenceValues: e.s.moduleReferenceValues,
       namespaceImports: e.s.namespaceImports,
+      moduleCallHomes: e.s.moduleCallHomes,
       missedStep: undefined,
       plannedModuleImports: e.s.plannedModuleImports,
       pendingPlannedModuleImports: undefined,
@@ -13948,8 +13949,8 @@ function planImportedFacts(
     };
   }
 
-  /* Each document loaded once, by identity: true when an `@import` loaded it, false a `@compose`. */
-  const seen = new Map<string, boolean>();
+  /* The sheets a visible `once` import placed, anywhere. */
+  const seen = new Set<string>();
 
   /*
    * The sheets each scope's `@import`s placed ({@link importIsNoOp}), a scope keyed by its
@@ -14014,9 +14015,8 @@ function planImportedFacts(
 
   const order = new CssImportOrder();
 
-  /* The postlude each top-level `@compose` with one is written with, and the modules a visible one placed so far. */
+  /* The postlude each top-level `@compose` with one is written with. */
   const composeConditions = new Map<StyleImport, string>();
-  const composedKeys = new Set<string>();
   const visit = async (
     statements: readonly Statement[],
     scope: Frame,
@@ -14153,20 +14153,19 @@ function planImportedFacts(
             /* A copy configured for this edge has names of its own, those of the sheets it imports among them: it is walked for them alone. */
             plansExtend = false;
           } else if (once) {
-            again = composedKeys.has(loaded.key);
-            composedKeys.add(loaded.key);
-            if (conditions === '') {
-              seen.set(loaded.key, false);
-            }
+            again = seen.has(loaded.key);
+            seen.add(loaded.key);
           }
         }
       } else if (loaded.key !== undefined) {
-        if ((once && seen.get(loaded.key) === false) || importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
+        const under = typeof importScope === 'string' ? importScope : 'type' in importScope ? null : conditions;
+        if ((once && under !== null && modulesPlaced.get(under)?.get(loaded.key) === true)
+          || importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
           return;
         }
         if (once) {
-          again = seen.get(loaded.key) === true;
-          seen.set(loaded.key, true);
+          again = seen.has(loaded.key);
+          seen.add(loaded.key);
         }
       }
 
@@ -14463,6 +14462,7 @@ function createRenderSession(
       moduleFns: undefined,
       moduleReferenceValues: undefined,
       namespaceImports: undefined,
+      moduleCallHomes: undefined,
       missedStep: undefined,
       plannedModuleImports: entry.plannedModuleImports,
       pendingPlannedModuleImports: entry.pendingPlannedModuleImports,
@@ -17771,7 +17771,7 @@ function expandCall(
    * definition scope; a bare `.m()` may resolve a def in an ANCESTOR frame.
    */
   const homes = new Map<MixinDefinition, Frame>();
-  const from = callee?.from ?? (e.s.namespaceImports === undefined ? undefined : moduleCallHomes.get(call)) ?? frame;
+  const from = callee?.from ?? e.s.moduleCallHomes?.get(call) ?? frame;
 
   const leaves = inline?.leaves ?? at.group;
 
@@ -18350,7 +18350,7 @@ function expandReferenceCall(
   if (isMixinCallValue(resolved.value)) {
     /* The arguments are read where they are written: here for `@ns.name(args)`, where the variable is bound for a call it holds. */
     const home = resolved.frame ?? frame;
-    return expandCall(calledAt(resolved.value, call), resolved.value.args === step.args ? frame : home, at, e, inline, { from: moduleCallHomes.get(resolved.value) ?? home });
+    return expandCall(calledAt(resolved.value, call), resolved.value.args === step.args ? frame : home, at, e, inline, { from: e.s.moduleCallHomes?.get(resolved.value) ?? home });
   }
   const dr = resolveValueBlock(resolved.value, resolved.frame, e);
   if (!dr) {
@@ -20821,9 +20821,9 @@ function moduleIdentity(key: string, bindings: readonly VariableDeclaration[], f
     ? frame.activation!.bindingValueFrames!.get(value)!
     : null;
   return combineAll(byName.map((binding): MaybePromise<ModuleCopy['value']> => home(binding) === null && !isMixinCallValue(binding.value)
-    ? evalTypedSlot(binding.value, frame, e)
+    ? (!isValueSlotArray(binding.value) && e.s.snapshotValues?.get(binding.value)) || evalTypedSlot(binding.value, frame, e)
     : binding.value), (values) => {
-    const copy = byName.map((binding, index): ModuleCopy => ({ name: binding.name, value: values[index]!, frame: home(binding) }));
+    const copy = byName.map((binding, index): ModuleCopy => ({ name: binding.name, value: values[index]!, frame: home(binding), module: isMixinCallValue(binding.value) ? e.s.moduleCallHomes?.get(binding.value) : undefined }));
     const copies = (e.moduleCopies ??= new Map<string, ModuleCopy[][]>()).get(key) ?? [];
     let index = copies.findIndex(other => sameModuleValues(other, copy));
     if (index === -1) {
@@ -20874,6 +20874,7 @@ function publishComposedModule(
       e.s
     );
   }
+  e.s.moduleCallHomes ??= new Map();
   const block = anonymousMixin(bodyFrame.statements!);
   recordNamespace(e.s, block, node);
   publishImportedVariableDeclaration(importerFrame, variableDeclaration(namespace, block, { mode: 'declare' }), rank);
@@ -20966,6 +20967,9 @@ interface ModuleCopy {
   readonly name: string;
   readonly value: ValueGroup | CallValue;
   readonly frame: Frame | null;
+
+  /** The module a composed module's mixin call belongs to. */
+  readonly module: Frame | undefined;
 }
 
 /**
@@ -21274,13 +21278,16 @@ function expandStyleImport(
         } else if (loaded.key !== undefined) {
           rejectCycle(loaded.key);
 
-          /* A sheet composed as a module is written there: `@import` brings in its names alone. */
-          const composed = once ? e.loadedImports?.get(loaded.key) : undefined;
-          if ((composed !== undefined && composed !== null) || importIsNoOp(e.importScopes ??= new Map(), expanding, importContextKey(importScopeOf(frame)), loaded.key, options, inMultiple, hidden)) {
+          /* Where a `@compose` wrote the sheet, under the same conditions, `@import` brings in its names alone. */
+          const scope = importScopeOf(frame);
+          const context = importContextKey(scope);
+          const under = typeof context === 'string' ? context : scope.outputOf === undefined ? conditions : null;
+          if ((once && under !== null && e.modulePlacements?.get(under)?.get(loaded.key) === true)
+            || importIsNoOp(e.importScopes ??= new Map(), expanding, context, loaded.key, options, inMultiple, hidden)) {
             return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
           }
           holdsNames(e.sheetHolders ??= new Map(), loaded.key, into);
-          if (once && composed === undefined) {
+          if (once && !e.loadedImports?.has(loaded.key)) {
             (e.loadedImports ??= new Map()).set(loaded.key, null);
           }
         }

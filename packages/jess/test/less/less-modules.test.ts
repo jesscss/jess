@@ -506,6 +506,8 @@ describe('@compose takes what @import takes', () => {
   const files: SourceFile[] = [
     ['lib.less', '@c: red;\n.lib { color: @c; }\n.mk(@n: 1) { @r: @n * 2px; v: @r; }\n@w: { a: 1px; };\n'],
     ['x.css', '.x { a: b; }\n'],
+    ['one.less', '.m() { a: 1px; }\n'],
+    ['two.less', '.m() { a: 2px; }\n'],
     ['wrap.less', '@compose "./lib" with { @c: blue; }\n'],
     ['outer.less', 'DIRECTIVE "lib"; .outer { x: y; }\n'],
     ['other.less', 'DIRECTIVE "lib"; .other { x: y; }\n'],
@@ -583,6 +585,17 @@ describe('@compose takes what @import takes', () => {
     expect(composed.map(({ css }) => css.split('.lib').length - 1)).toEqual([times, times]);
   });
 
+  it.each([
+    ['', 1],
+    [' print', 2]
+  ])('writes a composed sheet imported again where it is not written yet: @import "lib"%s;', async (conditions, times) => {
+    for (const write of [`@import "lib"${conditions};`, conditions && '.r { @import "lib"; }'].filter(Boolean)) {
+      const composed = await both(`@compose "lib"; ${write}`);
+      expect(composed).toEqual(await both(`@import "lib"; ${write}`));
+      expect(composed[0]!.css.split('.lib').length - 1).toBe(times);
+    }
+  });
+
   it('writes the extender of a sheet referenced twice once', async () => {
     const write = (directive: string) => both(`${directive} (reference) "lib"; ${directive} (reference) "lib"; .u:extend(.lib) {}`);
     const composed = await write('@compose');
@@ -644,12 +657,16 @@ describe('@compose takes what @import takes', () => {
     ['"lib" with { }; @compose "lib" as b;', 1],
     ['(reference) "lib" with { @c: blue; }; @compose "lib" as b with { @c: blue; };', 1],
     ['"lib" with { @c: blue; }; @compose "lib" as b with { @c: green; };', 2],
+    ['"lib" with { @c: Arial, sans-serif; }; @compose "lib" as b with { @c: @fonts; };', 1],
+    ['"lib" with { @c: 0 auto; }; @compose "lib" as b with { @c: 0 @auto; };', 1],
+    ['"one"; @compose "two"; @compose "lib" as a with { @w: @one.m(); }; @compose "lib" as b with { @w: @two.m(); };', 2],
+    ['"one"; @compose "lib" as a with { @w: @one.m(); }; @compose "lib" as b with { @w: @one.m(); };', 1],
     ['(multiple) "lib" with { @c: blue; }; @compose (multiple) "lib" as b with { @c: blue; };', 2]
   ])('writes a module configured twice once unless its values differ: @compose %s', async (rest, times) => {
-    for (const { css, errors } of await both(`@compose ${rest}\n.u { a: @b.c; }`)) {
+    for (const { css, errors } of await both(`@fonts: Arial, sans-serif; @auto: auto; @compose ${rest}\n.u { a: @b.c; }`)) {
       expect(errors).toEqual([]);
       expect(css.split('.lib').length - 1).toBe(times);
-      expect(css).toMatch(/\.u \{\n {2}a: (?:blue|green|red);\n\}/);
+      expect(css).toMatch(/\.u \{\n {2}a: (?:blue|green|red|Arial, sans-serif|0 auto);\n\}/);
     }
   });
 
