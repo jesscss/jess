@@ -394,15 +394,101 @@ describe('Less @compose stylesheet modules', () => {
       .resolves.toEqual({ css: '.theme-base {\n  color: blue;\n  border-color: #0000cc;\n}\n.a {\n  c: blue;\n}\n', errors: [] });
   });
 
-  /* Ruling J6(b): an identity an @import folded into the stylesheet cannot also be composed. */
-  it('rejects composing a module that @import already folded into the stylesheet', async () => {
-    for (const entry of [
-      '@import "./theme.less";\n@compose "./theme.less";\n.a { c: @theme.primary; }',
-      '.wrap { @import "./theme.less"; }\n@compose "./theme.less";\n'
-    ]) {
-      const { errors } = await render(entry);
-      expect(errors).toEqual(['Module "./theme.less" was already loaded by @import, which folds it into the importing scope; it cannot also be composed as an isolated module.']);
+  /* Ruling J6(b), owner 2026-12-27: whichever loads the file first writes its CSS, and each file keeps its own view of its names. */
+  it('composes a file that is also imported', async () => {
+    const files: SourceFile[] = [
+      ['lib.less', '@c: red;\n.lib { color: @c; }\n.m() { w: @c; }\n'],
+      ['imports.less', '@import "lib";\n.i { a: @c; }\n'],
+      ['composes.less', '@compose "lib";\n.c:extend(.lib) { a: @lib.c; }\n']
+    ];
+    for (const [entry, css] of [
+      ['@import "lib"; @c: blue; @compose "lib"; .x { a: @c; b: @lib.c; @lib.m(); }', '.lib {\n  color: blue;\n}\n.x {\n  a: blue;\n  b: red;\n  w: red;\n}\n'],
+      ['@import "lib"; @compose "lib" as a; @compose "lib" as b; .x { a: @a.c; b: @b.c; }', '.lib {\n  color: red;\n}\n.x {\n  a: red;\n  b: red;\n}\n'],
+      ['@import "lib"; @compose "lib" as a with { @c: tan; }; .x { a: @a.c; }', '.lib {\n  color: red;\n}\n.lib {\n  color: tan;\n}\n.x {\n  a: tan;\n}\n'],
+      ['@import "lib" print; @compose "lib";', '@media print {\n  .lib {\n    color: red;\n  }\n}\n.lib {\n  color: red;\n}\n'],
+      ['@import "lib"; @compose "lib"; .u:extend(.lib) {}', '.lib,\n.u {\n  color: red;\n}\n'],
+
+      /* Neither file knows of the other, and an extend in each reaches the one copy. */
+      ['@compose "imports"; @compose "composes";', '.lib,\n.c {\n  color: red;\n}\n.i {\n  a: red;\n}\n.c {\n  a: red;\n}\n'],
+      ['@compose "composes"; @compose "imports";', '.lib,\n.c {\n  color: red;\n}\n.c {\n  a: red;\n}\n.i {\n  a: red;\n}\n']
+    ] as const) {
+      await expect(render(entry, files), entry).resolves.toEqual({ css, errors: [] });
     }
+  });
+
+  it('keeps the extends of a module out of a sheet it does not compose', async () => {
+    const { css } = await render('@compose "a"; @compose "b"; @compose "c";', [
+      ['lib.less', '.lib { x: y; }\n'], ['a.less', '@import "lib";\n'], ['b.less', '@compose "lib";\n'], ['c.less', '.c:extend(.lib) {}\n']
+    ]);
+    expect(css).toBe('.lib {\n  x: y;\n}\n');
+  });
+
+  /* Each file that imports a sheet folds in a copy of its own: neither the sheet's extends nor the importer's cross into another. */
+  it('keeps the copies of a sheet two modules import apart', async () => {
+    const lib: SourceFile = ['lib.less', '.lib:extend(.r) { x: y; }\n'];
+    for (const [entry, files, css] of [
+      ['@compose "a"; @compose "b";', [['a.less', '@import "lib"; .r { a: b; }\n'], ['b.less', '@import "lib"; .r { c: d; }\n']],
+        '.lib {\n  x: y;\n}\n.r,\n.lib {\n  a: b;\n}\n.lib {\n  x: y;\n}\n.r,\n.lib {\n  c: d;\n}\n'],
+      ['@compose "a"; @import "lib"; .r { c: d; }', [['a.less', '@import "lib";\n']],
+        '.lib {\n  x: y;\n}\n.lib {\n  x: y;\n}\n.r,\n.lib {\n  c: d;\n}\n'],
+      ['@compose "a"; @compose "b";', [['a.less', '@import "lib"; .a:extend(.lib) {}\n'], ['b.less', '@import "lib"; .m() { .b:extend(.lib) {} } .m();\n']],
+        '.lib,\n.a {\n  x: y;\n}\n.lib,\n.b {\n  x: y;\n}\n']
+    ] as const) {
+      await expect(render(entry, [lib, ...files as readonly SourceFile[]]), entry).resolves.toEqual({ css, errors: [] });
+    }
+  });
+
+  /* A copy a `with` configured is not the one an `@import` placed: each keeps the extends of the files that load it. */
+  it('keeps a configured copy of an imported sheet apart', async () => {
+    const files: SourceFile[] = [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n'],
+      ['dark.less', '@compose "lib" with { @c: black; }\n.dark:extend(.lib all) {}\n'],
+      ['k.less', '@import "lib";\n.k:extend(.lib) {}\n']
+    ];
+    const plain = '.lib {\n  q: red;\n}\n';
+    const dark = '.lib,\n.dark {\n  q: black;\n}\n';
+    const k = '.lib,\n.k {\n  q: red;\n}\n';
+    for (const [entry, css] of [
+      ['@import "lib"; @compose "dark";', plain + dark],
+      ['@compose "dark"; @import "lib";', dark + plain],
+      ['@import "lib" print; @import "lib"; @compose "dark";', `@media print {\n  .lib {\n    q: red;\n  }\n}\n${plain}${dark}`],
+      ['@compose "k"; @compose "dark";', k + dark],
+      ['@compose "dark"; @compose "k";', dark + k]
+    ] as const) {
+      await expect(render(entry, files), entry).resolves.toEqual({ css, errors: [] });
+    }
+  });
+
+  /* Each copy of a module writes the sheets it imports again, and their rules keep the extends that reach them. */
+  it('extends what each copy of a module imports', async () => {
+    const print = '@media print {\n  .base,\n  .u {\n    b: 1;\n  }\n}\n';
+    await expect(render('@compose "lib"; @compose "lib" as a with { @c: tan; } .u:extend(.base) {}', [
+      ['base.less', '.base { b: 1; }\n'],
+      ['lib.less', '@c: red;\n@import "base" print;\n.lib { q: @c; }\n']
+    ])).resolves.toEqual({ css: `${print}.lib {\n  q: red;\n}\n${print}.lib {\n  q: tan;\n}\n`, errors: [] });
+  });
+
+  /* The reference shows only what extends it. */
+  it('extends a configured copy whose first one was a reference', async () => {
+    await expect(render('@import "f2"; .u:extend(.lib) {}', [
+      ['lib.less', '@c: red;\n.lib { q: @c; }\n.o:extend(.lib) {}\n'],
+      ['f3.less', '@compose (reference) "lib" as a with { @c: red; }\n@compose "lib" as b with { @c: tan; }\n'],
+      ['f2.less', '@compose "f3";\n@compose "lib" as c with { @c: red; }\n']
+    ])).resolves.toEqual({ css: '.u,\n.o {\n  q: red;\n}\n.lib,\n.u,\n.o {\n  q: tan;\n}\n.lib,\n.u,\n.o {\n  q: red;\n}\n', errors: [] });
+  });
+
+  it('reaches a sheet written already with the extends of a later importer', async () => {
+    const files: SourceFile[] = [['lib.less', '.lib { x: y; }\n'], ['composes.less', '@compose "lib";\n'], ['between.less', '@import "lib";\n']];
+    for (const importer of ['@import "lib"; .k:extend(.lib) {}', '@import "between"; .k:extend(.lib) {}', '@import "lib"; .m() { .k:extend(.lib) {} } .m();']) {
+      for (const entry of ['@compose "composes"; @compose "k";', '@compose "k"; @compose "composes";', '@import "lib"; @compose "composes"; @compose "k";']) {
+        await expect(render(entry, [...files, ['k.less', importer]]), `${entry} ${importer}`).resolves.toEqual({ css: '.lib,\n.k {\n  x: y;\n}\n', errors: [] });
+      }
+    }
+  });
+
+  it('rejects a `set` on a file an @import wrote already', async () => {
+    const { errors } = await render('@import "./theme.less";\n@compose "./theme.less" set { @primary: red; }');
+    expect(errors).toEqual(['Module "./theme.less" was already loaded without configuration; only the first import of a module can configure it with "set".']);
   });
 
   /*

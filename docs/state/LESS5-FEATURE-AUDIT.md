@@ -67,7 +67,8 @@ Wrong CSS with no error comes first.
 - [x] `@compose` takes the options and conditions of `@import` (owner 2026-12-27: "@compose is supposed to be a drop-in replacement")
 - [x] `@t.mk()[@w]`, `@q: @t.mk(); @q();` and `@less.each(@t.mk(), …)`: a mixin's result through a named `@compose`
 - [x] An `@{…}` in `:lang()`, `:nth-*()`, `:host()` or an unknown pseudo-class inside `:not()` and the like was an error, and in `:global(:is(…))` it was dropped
-- [ ] `@import` does not warn towards `@compose` (ledger A2)
+- [x] `@import` does not warn towards `@compose`: intended for Less 5 (owner 2026-12-27; ledger A2)
+- [x] One file imported in one place and composed in another was an error if the `@import` came first (owner 2026-12-27; ledger J6)
 - [x] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist (the sandbox reads only its folders, as ruled; the error now names them)
 - [x] **R** `"@{t.gap}"` in a string prints as written
 - [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)

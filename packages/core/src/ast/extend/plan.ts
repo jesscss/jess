@@ -50,9 +50,14 @@ export interface PlanInstruction {
  * import placement, or a `@compose`d module. A module is ONE boundary per identity,
  * however many sheets compose it, so `parents` holds every boundary it was loaded
  * from (null for the root document's graph): the module graph is a DAG, not a tree.
+ * Each copy an `@import` placed is a boundary too, for the other sheets that load it
+ * to reach its rules. Its extends are those of the module or `(reference)` sheet it is
+ * folded into, its `importer` (null for the root document's graph; undefined for a
+ * boundary no `@import` placed).
  */
 export interface ExtendBoundary {
   readonly parents: Array<ExtendBoundary | null>;
+  readonly importer: ExtendBoundary | null | undefined;
 }
 
 /**
@@ -64,6 +69,9 @@ export interface ExtendBoundary {
  * stays inside it.
  */
 export function boundaryReaches(inst: ExtendBoundary | null, subject: ExtendBoundary | null): boolean {
+  if (inst !== null && inst.importer !== undefined) {
+    inst = inst.importer;
+  }
   if (inst === null || inst === subject) {
     return true;
   }

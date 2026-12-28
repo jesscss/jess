@@ -671,6 +671,9 @@ function importIsNoOp(
   return false;
 }
 
+/** The sheet `key` as an `@import` places it at the root of its output, or under `conditions` there. */
+const importedUnder = (conditions: string, key: string): string => `${conditions}\n${key}`;
+
 /**
  * Whether `@import` of the sheet `key` with `options` asks for a `(multiple)` copy of a
  * sheet an enclosing import is still placing: each copy would import another without end
@@ -11200,17 +11203,19 @@ interface Emit extends Lane {
   lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
 
   /**
-   * Emit-once registry of loaded module identities, filled as each import or
-   * compose renders: `null` for a module an `@import` folded in, the activation
-   * frame for a shared `@compose`d module.
+   * The files loaded so far, filled as each import or compose renders: a `set`
+   * after one comes too late (ruling J6a).
    */
-  loadedImports: Map<string, Frame | null> | null;
+  loadedImports: Set<string> | null;
 
   /** The values of each `with` copy of a composed module, whose index is part of the copy's identity ({@link moduleIdentity}). */
   moduleCopies: Map<string, ModuleCopy[][]> | null;
 
   /** The modules placed under each chain of conditions ({@link importIsNoOp}). */
   modulePlacements: Map<string, Map<string, boolean>> | null;
+
+  /** The sheets an `@import` placed, each under its conditions ({@link importedUnder}): a `@compose` of one there brings in its members alone. */
+  importedSheets: Set<string> | null;
 
   /** The conditions of every import and `@compose` the walk is inside, outermost first ({@link importConditions}). */
   moduleConditions: string;
@@ -11411,6 +11416,7 @@ function scratchEmit(e: Lane): Emit {
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
+    importedSheets: null,
     moduleConditions: '',
     importScopes: null,
     importsExpanding: null,
@@ -13690,6 +13696,9 @@ interface ImportPlanOverlay {
   /** The ONE boundary of each composed module, by module identity (ledger X14). */
   moduleBoundaries: Map<string, ExtendBoundary>;
 
+  /** The boundary of each copy of a sheet the `@import`s placed, by {@link importedUnder}. */
+  importedCopies: Map<string, ExtendBoundary[]>;
+
   /** The render placement of each `(reference)` or `(multiple)` import. */
   importPlacements: ImportPlacements | null;
 
@@ -13710,7 +13719,7 @@ interface ImportPlanOverlay {
 type ImportPlacements = Map<object | undefined, Map<StyleImport, ImportPlacement>>;
 
 interface ImportPlacement {
-  token: object;
+  token: object | undefined;
   boundary: ExtendBoundary | null;
 }
 
@@ -13727,7 +13736,7 @@ function composedModuleBoundary(
 ): ExtendBoundary {
   let boundary = key === undefined ? undefined : boundaries.get(key);
   if (boundary === undefined) {
-    boundary = { parents: [composer] };
+    boundary = { parents: [composer], importer: undefined };
     if (key !== undefined) {
       boundaries.set(key, boundary);
     }
@@ -13735,6 +13744,36 @@ function composedModuleBoundary(
     boundary.parents.push(composer);
   }
   return boundary;
+}
+
+/** The boundary of a copy of `sheet` ({@link importedUnder}) an `@import` in `importer` places. */
+function importedCopyBoundary(copies: Map<string, ExtendBoundary[]>, sheet: string, importer: ExtendBoundary | null): ExtendBoundary {
+  const boundary: ExtendBoundary = { parents: [importer], importer: importer?.importer === undefined ? importer : importer.importer };
+  const placed = copies.get(sheet);
+  if (placed === undefined) {
+    copies.set(sheet, [boundary]);
+  } else {
+    placed.push(boundary);
+  }
+  return boundary;
+}
+
+/**
+ * `loader` loads a sheet whose rules are written already, by a `@compose` or an
+ * `@import` under the same conditions: its extends reach those copies (ledgers X14, J6).
+ */
+function reachWrittenSheet(
+  { moduleBoundaries, importedCopies }: Pick<ImportPlanOverlay, 'moduleBoundaries' | 'importedCopies'>,
+  conditions: string,
+  key: string,
+  loader: ExtendBoundary | null
+): void {
+  composedModuleBoundary(moduleBoundaries, key, loader);
+  for (const { parents } of importedCopies.get(importedUnder(conditions, key)) ?? []) {
+    if (!parents.includes(loader)) {
+      parents.push(loader);
+    }
+  }
 }
 
 /**
@@ -13955,12 +13994,16 @@ function planImportedFacts(
   /*
    * The sheets each scope's `@import`s placed ({@link importIsNoOp}), a scope keyed by its
    * at-rule block, or by the document root the walk began at. The planner never walks into
-   * a ruleset, and no import it plans shares a ruleset's scope.
+   * a ruleset, and no import it plans shares a ruleset's scope. Each placement of a
+   * module has scopes of its own, as in the walk ({@link Emit.importScopes}).
    */
-  const placed = new Map<object | string, Map<string, boolean>>();
+  let placed = new Map<object | string, Map<string, boolean>>();
 
   /* The modules placed under each chain of conditions, as the walk keeps them ({@link Emit.modulePlacements}). */
   const modulesPlaced = new Map<string, Map<string, boolean>>();
+
+  /* The sheets an `@import` placed, as the walk keeps them ({@link Emit.importedSheets}). */
+  const importedSheets = new Set<string>();
 
   /* The sheets the imports enclosing the walk's position are placing ({@link importIsNoOp}). */
   const expanding = new Set<string>();
@@ -13970,6 +14013,7 @@ function planImportedFacts(
     bubbles: [],
     atRuleScopes: new Map(),
     moduleBoundaries: new Map(),
+    importedCopies: new Map(),
     importPlacements: null,
     dynamicTargetAtoms: null,
     importingRules: null
@@ -14013,6 +14057,18 @@ function planImportedFacts(
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
+  const placeImport = (st: StyleImport, within: object | undefined, at: ImportPlacement): void => {
+    const placements = overlay.importPlacements ??= new Map();
+    let byStatement = placements.get(within);
+    if (byStatement === undefined) {
+      byStatement = new Map();
+      placements.set(within, byStatement);
+    }
+    byStatement.set(st, at);
+  };
+
+  /* Where the first copy of each sheet that a `with` configured is planned: its values are the walk's to compare, so the others share it. */
+  const configured = new Map<string, ImportPlacement>();
   const order = new CssImportOrder();
 
   /* The postlude each top-level `@compose` with one is written with. */
@@ -14134,6 +14190,8 @@ function planImportedFacts(
 
       /* A plain import of a sheet one placed in another scope already: a copy of its own. */
       let again = false;
+      let folded: string | undefined;
+      let configures = false;
       if (loaded.key !== undefined) {
         if (importCycles(expanding, loaded.key, options)) {
           throw ERR.importCycle({ node: st, ...callSiteLocation(st, e.s), meta: { specifier } });
@@ -14141,16 +14199,34 @@ function planImportedFacts(
       }
       if (isCompose) {
         if (loaded.key !== undefined) {
-          if (importIsNoOp(modulesPlaced, expanding, conditions, loaded.key, options, multipleImportDepth, hidden)) {
+          const own = st.config?.kind === 'with';
+          const copy = own ? `${loaded.key}\nwith` : loaded.key;
+          if (expanding.has(loaded.key) || importIsNoOp(modulesPlaced, expanding, conditions, copy, options, multipleImportDepth, hidden)) {
             /* A module composed again is still loaded from this sheet too (ledger X14). */
-            if (plansExtend) {
+            if (plansExtend && own) {
               composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+            } else if (plansExtend) {
+              reachWrittenSheet(overlay, conditions, loaded.key, boundary);
+            }
+
+            /* A copy a `with` configured shares the plan of the first one, and is walked for its names alone: those of the sheets it imports are its own. */
+            const first = own ? configured.get(importedUnder(conditions, loaded.key)) : undefined;
+            if (plansExtend && first !== undefined) {
+              placeImport(st, placement, first);
             }
             if (activation === undefined || activation.emitOnceKey !== undefined || expanding.has(loaded.key)) {
               return;
             }
-
-            /* A copy configured for this edge has names of its own, those of the sheets it imports among them: it is walked for them alone. */
+            plansExtend = false;
+          } else if (own) {
+            again = seen.has(loaded.key);
+            seen.add(loaded.key);
+            configures = true;
+          } else if (!options.includes('multiple') && importedSheets.has(importedUnder(conditions, loaded.key))) {
+            /* The sheet's rules are the ones an `@import` placed, which this sheet's extends reach too. */
+            if (plansExtend) {
+              reachWrittenSheet(overlay, conditions, loaded.key, boundary);
+            }
             plansExtend = false;
           } else if (once) {
             again = seen.has(loaded.key);
@@ -14159,13 +14235,22 @@ function planImportedFacts(
         }
       } else if (loaded.key !== undefined) {
         const under = typeof importScope === 'string' ? importScope : 'type' in importScope ? null : conditions;
-        if ((once && under !== null && modulesPlaced.get(under)?.get(loaded.key) === true)
-          || importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
+        if (once && under !== null && modulesPlaced.get(under)?.get(loaded.key) === true) {
+          if (plansExtend) {
+            reachWrittenSheet(overlay, under, loaded.key, boundary);
+          }
+          return;
+        }
+        if (importIsNoOp(placed, expanding, importScope, loaded.key, options, multipleImportDepth, hidden)) {
           return;
         }
         if (once) {
           again = seen.has(loaded.key);
           seen.add(loaded.key);
+          if (under !== null) {
+            folded = importedUnder(under, loaded.key);
+            importedSheets.add(folded);
+          }
         }
       }
 
@@ -14213,19 +14298,22 @@ function planImportedFacts(
       if (plansExtend) {
         if (isCompose) {
           sheetBoundary = composedModuleBoundary(overlay.moduleBoundaries, loaded.key, boundary);
+        } else if (folded !== undefined) {
+          sheetBoundary = importedCopyBoundary(overlay.importedCopies, folded, boundary);
         }
         if (reference) {
-          sheetBoundary = { parents: [sheetBoundary] };
+          sheetBoundary = { parents: [sheetBoundary], importer: undefined };
         }
-        if (reference || again || options.includes('multiple')) {
+        const apart = reference || again || options.includes('multiple');
+        if (apart) {
           sheetPlacement = {};
-          const placements = overlay.importPlacements ??= new Map();
-          let byStatement = placements.get(placement);
-          if (byStatement === undefined) {
-            byStatement = new Map();
-            placements.set(placement, byStatement);
-          }
-          byStatement.set(st, { token: sheetPlacement, boundary: reference ? sheetBoundary : null });
+        }
+        const at: ImportPlacement = { token: sheetPlacement, boundary: reference || folded !== undefined ? sheetBoundary : null };
+        if (apart || folded !== undefined) {
+          placeImport(st, placement, at);
+        }
+        if (configures) {
+          configured.set(importedUnder(conditions, loaded.key!), at);
         }
       }
 
@@ -14283,9 +14371,14 @@ function planImportedFacts(
       if (key !== undefined) {
         expanding.add(key);
       }
+      const around = placed;
+      if (isCompose) {
+        placed = new Map();
+      }
       try {
         await inDocument(e, loaded.withinDocument, collect);
       } finally {
+        placed = around;
         plansExtend = plans;
         if (key !== undefined) {
           expanding.delete(key);
@@ -14521,6 +14614,7 @@ function createRenderSession(
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
+    importedSheets: null,
     moduleConditions: '',
     importScopes: null,
     importsExpanding: null,
@@ -14679,6 +14773,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
         scope: EMPTY_SCOPE,
         boundary: null,
         moduleBoundaries: planned.imports?.moduleBoundaries ?? new Map(),
+        importedCopies: planned.imports?.importedCopies ?? new Map(),
         pathRules: [],
         pathHeaders: [],
         pathKinds: [],
@@ -14833,12 +14928,14 @@ function emitDocumentStatements(
       if (!batch.length) {
         return;
       }
+      const placement = nestedPlacement(null, frame);
+      placement.document = rules;
       const current = batch;
       batch = [];
       if (pending) {
-        pending = pending.then(() => Promise.resolve(walkBody(current, frame, nestedPlacement(null, frame), e)));
+        pending = pending.then(() => Promise.resolve(walkBody(current, frame, placement, e)));
       } else {
-        const emitted = walkBody(current, frame, nestedPlacement(null, frame), e);
+        const emitted = walkBody(current, frame, placement, e);
         if (isThenable(emitted)) {
           pending = Promise.resolve(emitted);
         }
@@ -16901,6 +16998,9 @@ interface Placement {
   readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
+  /** [nested] The top-level statements of the document the walk is a run of ({@link emitDocumentStatements}), whose comments it replays. */
+  readonly document: readonly Statement[] | undefined;
+
   /*
    * [V19] Nested write-projection state, used only when the serialize boundary
    * selected `collapseNesting:false` (`nested === true`). The collapsed fields
@@ -16947,6 +17047,7 @@ function makePlacement(
     lambdaBody: false,
     expandBubbledSelectorList: false,
     bodyTrivia: undefined,
+    document: undefined,
     nested: false,
     source: null,
     risenFrom: null,
@@ -17124,11 +17225,12 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
     /*
      * Every root statement of the document, not just this walk's: a document
      * split at its imports is walked in runs, and each run's replay starts at
-     * the document's start.
+     * the document's start. An imported sheet runs in its importer's frame, whose
+     * statements are another file's.
      */
     const rootTriviaExclusions = rootTriviaCursor === undefined
       ? []
-      : (frame.statements ?? statements).map((statement) => {
+      : (at.document ?? frame.statements ?? statements).map((statement) => {
           const start = statementStartOf(statement);
           const end = statementEndOf(statement);
           return start === undefined || end === undefined ? undefined : { start, end };
@@ -21265,30 +21367,29 @@ function expandStyleImport(
             throw ERR.importCycle({ node, ...callSiteLocation(node, e.s), meta: { specifier: request.specifier } });
           }
         };
-        if (isCompose) {
-          if (loaded.key !== undefined && activation!.emitOnceKey !== undefined && !options.includes('multiple')
-            && e.loadedImports?.get(loaded.key) === null) {
-            throw moduleConfigRejected(
-              node,
-              `Module "${request.specifier}" was already loaded by @import, which folds it into the importing scope; it cannot also be composed as an isolated module.`,
-              request.specifier,
-              e.s
-            );
-          }
-        } else if (loaded.key !== undefined) {
+        let folded: string | undefined;
+        if (!isCompose && loaded.key !== undefined) {
           rejectCycle(loaded.key);
 
           /* Where a `@compose` wrote the sheet, under the same conditions, `@import` brings in its names alone. */
           const scope = importScopeOf(frame);
           const context = importContextKey(scope);
           const under = typeof context === 'string' ? context : scope.outputOf === undefined ? conditions : null;
-          if ((once && under !== null && e.modulePlacements?.get(under)?.get(loaded.key) === true)
+          const written = once && under !== null && e.modulePlacements?.get(under)?.get(loaded.key) === true;
+          if (written && e.dynamicExtend !== null) {
+            reachWrittenSheet(e.dynamicExtend, under, loaded.key, e.dynamicExtend.boundary);
+          }
+          if (written
             || importIsNoOp(e.importScopes ??= new Map(), expanding, context, loaded.key, options, inMultiple, hidden)) {
             return published ? undefined : publishRepeatedSheet(loaded, into, importSiteRank(into, node), e, importDocument);
           }
           holdsNames(e.sheetHolders ??= new Map(), loaded.key, into);
-          if (once && !e.loadedImports?.has(loaded.key)) {
-            (e.loadedImports ??= new Map()).set(loaded.key, null);
+          if (once) {
+            (e.loadedImports ??= new Set()).add(loaded.key);
+            if (under !== null) {
+              folded = importedUnder(under, loaded.key);
+              (e.importedSheets ??= new Set()).add(folded);
+            }
           }
         }
 
@@ -21302,13 +21403,26 @@ function expandStyleImport(
           const again = expanding.has(identity);
           if (importIsNoOp(e.modulePlacements ??= new Map(), expanding, conditions, identity, options, inMultiple, hidden)) {
             /* The module is loaded from this sheet too, so this sheet's extends reach it (ledger X14). */
-            if (e.dynamicExtend !== null) {
+            if (e.dynamicExtend !== null && identity !== loaded.key) {
               composedModuleBoundary(e.dynamicExtend.moduleBoundaries, loaded.key, e.dynamicExtend.boundary);
+            } else if (e.dynamicExtend !== null) {
+              reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
             }
             quiet = activation!.emitOnceKey === undefined && !again;
             skipped = !quiet;
+          } else if (!options.includes('multiple') && e.importedSheets?.has(importedUnder(conditions, identity))) {
+            /* The CSS is written already, so a `set` comes too late for it (ruling J6a). */
+            if (activation!.configured !== null && activation!.emitOnceKey !== undefined) {
+              throw alreadyLoadedUnconfigured(node, request.specifier, e.s);
+            }
+
+            /* An `@import` placed the sheet's rules, which this sheet's extends reach too: the module runs for its members alone. */
+            if (e.dynamicExtend !== null) {
+              reachWrittenSheet(e.dynamicExtend, conditions, identity, e.dynamicExtend.boundary);
+            }
+            quiet = true;
           } else if (once && conditions === '' && activation!.emitOnceKey !== undefined) {
-            (e.loadedImports ??= new Map()).set(loaded.key!, bodyFrame);
+            (e.loadedImports ??= new Set()).add(loaded.key!);
           }
         };
         const publishChildren = mapMaybe(configured, (bindings): MaybePromise<void> => {
@@ -21403,8 +21517,10 @@ function expandStyleImport(
           }
           const outer = dyn !== null && isCompose
             ? composedModuleBoundary(dyn.moduleBoundaries, loaded.key, dyn.boundary)
-            : dyn?.boundary ?? null;
-          const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer] } : outer;
+            : dyn !== null && folded !== undefined
+              ? planned?.boundary ?? importedCopyBoundary(dyn.importedCopies, folded, dyn.boundary)
+              : dyn?.boundary ?? null;
+          const boundary = dyn !== null && ownReference ? planned?.boundary ?? { parents: [outer], importer: undefined } : outer;
 
           /*
            * An imported document executes IN the importing frame, so a `@plugin`
