@@ -698,7 +698,7 @@ const importCycles = (expanding: ReadonlySet<string>, key: string, options: stri
  * under owner delegation 2026-10-07).
  */
 function importsOnce(options: string | null): boolean {
-  return options === null || (!importHasOption(options, 'multiple') && !importHasOption(options, 'reference'));
+  return options === null || (!placesOwnCopy(options) && !importHasOption(options, 'reference'));
 }
 
 /**
@@ -14225,7 +14225,7 @@ function planImportedFacts(
         if (reference) {
           sheetBoundary = { parents: [sheetBoundary] };
         }
-        if (reference || again || importHasOption(options, 'multiple')) {
+        if (reference || again || placesOwnCopy(options)) {
           sheetPlacement = {};
           const placements = overlay.importPlacements ??= new Map();
           let byStatement = placements.get(placement);
@@ -14271,7 +14271,7 @@ function planImportedFacts(
           childFrame,
           reference ? null : importCssPlan,
           loaded.withinDocument ?? withinDocument,
-          multipleImportDepth || importHasOption(options, 'multiple'),
+          multipleImportDepth || placesOwnCopy(options),
           atRules,
           isCompose ? activation?.frame ?? null : publishFrame,
           isCompose ? null : publishSite,
@@ -21259,7 +21259,7 @@ function expandStyleImport(
         const bodyFrame = activation?.frame ?? frame;
         const inMultiple = e.multipleImportDepth !== 0;
         const hidden = e.referenceImportDepth !== 0;
-        const ownReference = importOptionWords(node.options).includes('reference');
+        const ownReference = importHasOption(request.options, 'reference');
         const once = !inMultiple && !hidden && importsOnce(request.options);
         const conditions = e.moduleConditions + importConditions(frame, into);
         const expanding = e.importsExpanding ??= new Set();
@@ -21392,7 +21392,7 @@ function expandStyleImport(
           const dyn = e.dynamicExtend = quiet ? null : dynamicExtend;
           let placement = quiet ? {} : planned?.token;
           if (placement === undefined) {
-            if (ownReference || importHasOption(request.options, 'multiple') || (inRule && !isCompose)) {
+            if (ownReference || placesOwnCopy(request.options) || (inRule && !isCompose)) {
               placement = {};
               if (dyn !== null) {
                 (dyn.walkPlacements ??= new Set()).add(placement);
@@ -21431,7 +21431,7 @@ function expandStyleImport(
                 }
                 return mapMaybe(withImportPlacement(e, placement, boundary, emitDocument), () => activation?.publishStar());
               }));
-          const multiple = importHasOption(request.options, 'multiple');
+          const multiple = placesOwnCopy(request.options);
           const reference = hidden || quiet || ownReference;
           e.multipleImportDepth += Number(multiple);
           e.referenceImportDepth += Number(reference);

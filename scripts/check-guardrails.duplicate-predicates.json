@@ -28,7 +28,6 @@
   ],
   "packages/core/src/ast/serialize.ts": [
     "import-option-split: function importHasOption(options: string | null, option: string): boolean {",
-    "import-option-split: return options === null || (!importHasOption(options, 'multiple') && !importHasOption(options, 'reference'));",
     "import-option-split: if (importHasOption(options, 'inline')) {",
     "import-option-split: if (importHasOption(options, 'optional') && error instanceof JessError && error.code === 'import/not-found') {",
     "name-code-point: || code === 0x5F /* _ */",
@@ -54,8 +53,6 @@
     "quote-scan: if (char === '\"' || char === '\\'') {",
     "import-option-split: if (importHasOption(options, 'inline')) {",
     "import-option-split: const reference = importHasOption(options, 'reference');",
-    "import-option-split: if (reference || again || importHasOption(options, 'multiple')) {",
-    "import-option-split: multipleImportDepth || importHasOption(options, 'multiple'),",
     "import-option-split: if (importHasOption(options, 'inline')) {",
     "emit-literal: const e: Emit = {",
     "import-option-split: && importHasOption(importRequestOptions(node.options), 'inline')) {",
@@ -66,14 +63,15 @@
     "custom-property-bytes: const isCustom = name.startsWith('--');",
     "import-option-split: if (importHasOption(opts, 'inline') && !importHasOption(opts, 'reference')) {",
     "import-option-split: if (e.referenceImportDepth === 0 && !importHasOption(request.options, 'reference')) {",
-    "import-option-split: if (ownReference || importHasOption(request.options, 'multiple') || (inRule && !isCompose)) {",
-    "import-option-split: const multiple = importHasOption(request.options, 'multiple');",
     "quote-scan: if (c === '\"' || c === '\\'') {",
     "comment-scan: const close = p.indexOf('*/', i + 2);",
     "comment-scan: const end = p.indexOf('*/', i + 2);",
     "quote-scan: if (c === '\"' || c === '\\'') {",
     "quote-scan: if (d === '\"' || d === '\\'') {",
     "import-option-split: if (importHasOption(options, 'inline')) {",
-    "custom-property-bytes: const isCustom = name.startsWith('--');"
+    "custom-property-bytes: const isCustom = name.startsWith('--');",
+    "import-option-split: const placesOwnCopy = (options: string | null): boolean => importHasOption(options, 'multiple');",
+    "import-option-split: return options === null || (!placesOwnCopy(options) && !importHasOption(options, 'reference'));",
+    "import-option-split: const ownReference = importHasOption(request.options, 'reference');"
   ]
 }
