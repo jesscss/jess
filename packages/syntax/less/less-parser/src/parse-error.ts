@@ -64,6 +64,9 @@ export class LessParseError extends SyntaxError {
   readonly reason?: string;
   readonly fix?: string;
 
+  /** `offset` is the text the parser could not read, not the start of the statement it gave up on. */
+  readonly exact?: boolean;
+
   constructor(
     offset: number,
     expected: readonly string[],
@@ -75,6 +78,7 @@ export class LessParseError extends SyntaxError {
       column?: number;
       endLine?: number;
       endColumn?: number;
+      exact?: boolean;
     } = {}
   ) {
     super(options.message ?? expectedMessage(expected));
@@ -87,6 +91,7 @@ export class LessParseError extends SyntaxError {
     this.endColumn = options.endColumn;
     this.reason = options.reason;
     this.fix = options.fix;
+    this.exact = options.exact;
   }
 }
 

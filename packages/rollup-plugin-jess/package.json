@@ -6,7 +6,7 @@
     "directory": "packages/rollup-plugin-jess"
   },
   "type": "module",
-  "version": "2.0.0-alpha.38",
+  "version": "2.0.0-alpha.39",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },

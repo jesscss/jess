@@ -62,6 +62,9 @@ export interface ParserFailure {
   readonly expected?: readonly string[];
   readonly reason?: string;
   readonly fix?: string;
+
+  /** `offset` is the text the parser could not read, not the start of the statement it gave up on. */
+  readonly exact?: boolean;
 }
 
 export type ParserDiagnosticOptions = {
@@ -117,7 +120,8 @@ function parserFailureFrom(error: unknown): ParserFailure | undefined {
       : undefined;
   const fix =
     'fix' in error && typeof error.fix === 'string' ? error.fix : undefined;
-  return { code, offset, endOffset, line, column, endLine, endColumn, expected, reason, fix };
+  const exact = 'exact' in error && error.exact === true;
+  return { code, offset, endOffset, line, column, endLine, endColumn, expected, reason, fix, exact };
 }
 
 type ParserExpectedSummary = {
@@ -444,7 +448,10 @@ function sourceSyntaxSummary(
   if (expectedSyntaxSummary(dialect, failure.expected) !== undefined) {
     return undefined;
   }
-  return delimiterConflictSummary(dialect, source);
+  const summary = delimiterConflictSummary(dialect, source);
+
+  /* The first problem in the source is the one to report. */
+  return summary !== undefined && failure.exact === true && failure.offset < summary.offset ? undefined : summary;
 }
 
 /**

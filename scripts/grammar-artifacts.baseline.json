@@ -61,12 +61,12 @@
     },
     "less": {
       "source": "packages/syntax/less/less-parser/src/grammar.ts",
-      "sourceBytes": 271916,
+      "sourceBytes": 271666,
       "artifacts": {
         "lib/grammar/ast.js": {
           "bytes": 539983,
           "ratio": 1.99,
-          "assemblyFunctions": 75
+          "assemblyFunctions": 77
         },
         "lib/grammar/ast/positions.js": {
           "bytes": 410695,
@@ -153,7 +153,7 @@
     },
     "jess": {
       "source": "packages/syntax/jess/jess-parser/src/grammar.ts",
-      "sourceBytes": 224460,
+      "sourceBytes": 224490,
       "tablesOnly": "Built with assemblyBudget 0 (packages/syntax/jess/jess-parser/tsdown.config.ts): under selective assembly every budget measured parses at the same speed and each step up costs import time. https://github.com/jesscss/jess/issues/508",
       "artifacts": {
         "lib/grammar/ast.js": {
