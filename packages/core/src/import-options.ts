@@ -23,9 +23,6 @@ export interface ImportOptions {
   /** Retain repeated imports rather than the default once behavior. */
   multiple?: boolean;
 
-  /** Permit extends to cross this import boundary. */
-  mutable?: boolean;
-
   /** Sass forwarding and member-filter facts. */
   forward?: boolean;
   forwardAsPrefix?: string;

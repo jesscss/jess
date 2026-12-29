@@ -952,7 +952,9 @@ describe('public Less parse()', () => {
    */
   it.each([
     ['@t: selector(.a:not(@{t}));\n.g { h: i; }', 'selector(.a:not(@{t}))', 21],
-    ['@t: selector(.a:is(@{t}));\n.g { h: i; }', 'selector(.a:is(@{t}))', 20]
+    ['@t: selector(.a:is(@{t}));\n.g { h: i; }', 'selector(.a:is(@{t}))', 20],
+    ['@t: selector(.a:lang(@{t}));\n.g { h: i; }', 'selector(.a:lang(@{t}))', 5],
+    ['@t: selector(.a:hover(@{t}));\n.g { h: i; }', 'selector(.a:hover(@{t}))', 5]
   ])('parses `%s` and reports the pseudo argument', (source, written, column) => {
     const result = safeParse('/entry.less', source);
     expect(result.document?.rules).toHaveLength(2);
@@ -994,11 +996,10 @@ describe('public Less parse()', () => {
   });
 
   /*
-   * P45 residuals inside selector() (ledger P49 NOTES): `:lang()`, `:dir()`
-   * and a non-selector pseudo read their own arguments, which take no
-   * non-identifier or interpolation there.
+   * P45 residuals inside selector() (ledger P49 NOTES): `:lang()` and `:dir()`
+   * read their own arguments, which take no non-identifier there.
    */
-  it.fails.each(['@t: selector(.a:lang(1px));', '@t: selector(.a:dir(1px));', '@t: selector(.a:lang(@{t}));', '@t: selector(.a:hover(@{t}));'])('parses `%s`', (source) => {
+  it.fails.each(['@t: selector(.a:lang(1px));', '@t: selector(.a:dir(1px));'])('parses `%s`', (source) => {
     expect(safeParse('/entry.less', source).document).toBeDefined();
   });
 

@@ -377,14 +377,6 @@
     },
     {
       "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-speculative-allocation-predicate",
-      "fingerprint": "9b24daf0295ac916",
-      "ordinal": 0,
-      "snippet": "options.toLowerCase().split(',')",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-node-keyed-side-map",
       "fingerprint": "6211e3d7b054dcc4",
       "ordinal": 0,
@@ -538,17 +530,17 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "dd65be98e54d2b7f",
+      "fingerprint": "5c0ec95519382c5e",
       "ordinal": 0,
-      "snippet": "src.indexOf('/*', pos)",
+      "snippet": "src.indexOf('/', pos)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-source-text-rescan",
-      "fingerprint": "dd65be98e54d2b7f",
+      "fingerprint": "5c0ec95519382c5e",
       "ordinal": 0,
-      "snippet": "src.indexOf('/*', pos)",
+      "snippet": "src.indexOf('/', pos)",
       "owner": "comment/trivia replay rewrite in flight"
     },
     {
@@ -794,22 +786,6 @@
     {
       "file": "packages/core/src/ast/serialize.ts",
       "rule": "no-rescan-in-loop",
-      "fingerprint": "4626e901f07faaa3",
-      "ordinal": 1,
-      "snippet": "source.indexOf('\\n', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "4626e901f07faaa3",
-      "ordinal": 1,
-      "snippet": "source.indexOf('\\n', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-rescan-in-loop",
       "fingerprint": "621aae949d3278e1",
       "ordinal": 1,
       "snippet": "source.indexOf('*/', index + 2)",
@@ -820,38 +796,6 @@
       "rule": "no-source-text-rescan",
       "fingerprint": "621aae949d3278e1",
       "ordinal": 1,
-      "snippet": "source.indexOf('*/', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "50da42f8dbfd0bd8",
-      "ordinal": 0,
-      "snippet": "source.slice(index, commentEnd)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "50da42f8dbfd0bd8",
-      "ordinal": 1,
-      "snippet": "source.slice(index, commentEnd)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-rescan-in-loop",
-      "fingerprint": "621aae949d3278e1",
-      "ordinal": 2,
-      "snippet": "source.indexOf('*/', index + 2)",
-      "owner": "comment/trivia replay rewrite in flight"
-    },
-    {
-      "file": "packages/core/src/ast/serialize.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "621aae949d3278e1",
-      "ordinal": 2,
       "snippet": "source.indexOf('*/', index + 2)",
       "owner": "comment/trivia replay rewrite in flight"
     },

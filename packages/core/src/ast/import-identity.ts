@@ -96,6 +96,19 @@ export function sameModuleConfig(a: StyleImportConfig, b: StyleImportConfig): bo
   return structurallyEqualIgnoringSpans(a.bindings, b.bindings);
 }
 
+/** Whether two copies of a module are configured alike: the same names, each with an equal value, read in the same frame and module when it has one. */
+export function sameModuleValues(a: readonly ModuleValue[], b: readonly ModuleValue[]): boolean {
+  return a.length === b.length && a.every(({ name, value, frame, module }, index) =>
+    name === b[index]!.name && frame === b[index]!.frame && module === b[index]!.module && structurallyEqualIgnoringSpans(value, b[index]!.value));
+}
+
+interface ModuleValue {
+  readonly name: string;
+  readonly value: unknown;
+  readonly frame: object | null;
+  readonly module: object | undefined;
+}
+
 /** Records that `frame` has the names of the sheet `key`; false when it, or a frame it reads through, had them. */
 export function holdsNames<F extends { readonly parent: F | null }>(sheets: Map<string, Set<F>>, key: string, frame: F): boolean {
   const holders = sheets.get(key) ?? new Set();

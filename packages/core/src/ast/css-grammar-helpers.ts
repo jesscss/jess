@@ -31,6 +31,7 @@ import {
   operation,
   pseudoSelector,
   selectorBranchCanonical,
+  selectorBranchHasInterp,
   simpleSelector,
   spaced,
   compoundSelectorOf,
@@ -781,7 +782,9 @@ export function structuredPseudoFrom(head: string, name: string, arg: unknown): 
   if (isInterpolation(arg)) {
     return interpolatedSimpleSelector(interpolationFromTemplateChildren([{ value: `${head}(` }, arg, { value: ')' }]));
   }
-  if (isSelectorList(arg) && STRUCTURED_PSEUDOS.has(name.toLowerCase())) {
+
+  // An interpolated member has no text until evaluation, so its list stays structured whatever the pseudo.
+  if (isSelectorList(arg) && (STRUCTURED_PSEUDOS.has(name.toLowerCase()) || arg.selectors.some(selectorBranchHasInterp))) {
     return pseudoSelector(head, arg);
   }
   return null;

@@ -43,6 +43,23 @@ describe('Less path resolution', () => {
     expect(css).not.toContain('color: blue');
   });
 
+  it('looks for the name a plugin gives in place of the one written, and leaves the entry file alone', async () => {
+    fs.writeFileSync(path.join(includeDir, 'tokens.less'), '@tone: blue;');
+    const entryFile = path.join(projectDir, 'entry.less');
+    fs.writeFileSync(entryFile, '@import "@/tokens";\n.entry { color: @tone; }');
+    const names: string[] = [];
+    const renames = {
+      name: 'renames',
+      renameImport(name: string) {
+        names.push(name);
+        return name.startsWith('@/') ? path.join(includeDir, name.slice(2)) : undefined;
+      }
+    };
+
+    expect(await new Compiler({ compile: { plugins: [renames] } }).render(entryFile)).toContain('color: blue');
+    expect(names).toEqual(['@/tokens']);
+  });
+
   it('falls back to Less include paths when the current directory has no match', async () => {
     fs.writeFileSync(path.join(includeDir, 'tokens.less'), '@tone: blue;');
     const entryFile = path.join(projectDir, 'entry.less');

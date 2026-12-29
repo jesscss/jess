@@ -64,7 +64,11 @@ Wrong CSS with no error comes first.
 - [x] **R** `@import (inline, optional)` of a missing file
 - [x] **R** `@compose "x.css"` in `less`, which has no CSS plugin: a file no plugin supports is read as Less (jesscss/jess#782)
 - [x] **R** A CSS `@import` with no file extension that comes before a `.css` one is written after it; a `@layer` statement before an import is too
-- [ ] `@import` does not warn towards `@compose` (ledger A2)
+- [x] `@compose` takes the options and conditions of `@import` (owner 2026-12-27: "@compose is supposed to be a drop-in replacement")
+- [x] `@t.mk()[@w]`, `@q: @t.mk(); @q();` and `@less.each(@t.mk(), …)`: a mixin's result through a named `@compose`
+- [x] An `@{…}` in `:lang()`, `:nth-*()`, `:host()` or an unknown pseudo-class inside `:not()` and the like was an error, and in `:global(:is(…))` it was dropped
+- [x] `@import` does not warn towards `@compose`: intended for Less 5 (owner 2026-12-27; ledger A2)
+- [x] One file imported in one place and composed in another was an error if the `@import` came first (owner 2026-12-27; ledger J6)
 - [x] A library that uses `@plugin` cannot import a file outside its folder, and the error says the file does not exist (the sandbox reads only its folders, as ruled; the error now names them)
 - [x] **R** `"@{t.gap}"` in a string prints as written
 - [x] A byte order mark in an imported file breaks its first selector (jesscss/jess#755)
@@ -95,6 +99,8 @@ Wrong CSS with no error comes first.
 - [ ] Relative `--include-path` resolves from the source file, not the working directory
 - [ ] Source maps written to another folder name the wrong source
 - [x] A source outside the source map base folder, or a relative base path, leaks full paths
+- [x] `urlArgs` on a quoted CSS `@import` (owner 2026-12-28, "yes do urlArgs on both"; ledger N8)
+- [ ] The `@expose` setter script from `less.render`, asked for with an option (owner 2026-12-28)
 - [x] `urlArgs` breaks `url(#id)`; a CDN `rootpath` loses its host on `../` (jesscss/jess#755)
 - [ ] `styles.config` beats an explicit option; `compile.mathMode` and the URL settings are ignored
 - [x] **R** `allowLeakyScope: false` does nothing
@@ -123,22 +129,18 @@ The owner approved these for the beta
 - [x] Variables and mixins of `@import "lib" screen` are visible outside the media query
 - [ ] `@import` inside a page's `<style>` in the development browser build
 - [x] Vue `<style lang="less">` through the Vite plugin (jesscss/jess#758)
+- [x] Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import`, through the Vite plugin (jesscss/jess#788)
 
 ## Needs an owner decision
 
 | Question | Proposed answer |
 |---|---|
-| Vite aliases (`@/x.less`) and `~pkg/x.less` in `@import` | Follow the aliases Vite is given |
-| `(reference)` on `@compose`: no way to load a library without its CSS | Support it |
 | A guard on a selector list: `.a, .b when (@m)` | Support it |
-| `@t.mk()[@w]`: a mixin's result through a named `@compose`; the ledger says no member functions | Support the lookup |
 | `@use` of a CommonJS file that exports functions | Support it |
-| `@l[-1]` as the last item | Support it |
-| `rootpath` and `urlArgs` on CSS `@import` targets | Both apply, in both spellings |
-| The `@expose` setter script from `lessc` and `less.render`, for other bundlers | After 5.0; Vite and Rollup first |
+| The `@expose` setter script from `lessc` | After 5.0 |
 | `less.parse`, unknown option names, `$brand.value`, one variable of two kinds | After 5.0 |
 
-Answered since: reading a part of an exposed map is an error that says why;
+Answered since: `@l[-1]` is not added to Less (owner 2026-12-27, "in Less? no", "if we don't have it today"); reading a part of an exposed map is an error that says why;
 `.scss` and `.jess` files are read as Less by the `less` package, which has no
 plugin for them; `length(1px 2px, 3px 4px)` is 2; `default()` in a namespace's
 guard is an error, and its example is out of the docs.

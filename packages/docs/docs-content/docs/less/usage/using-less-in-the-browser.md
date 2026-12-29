@@ -81,6 +81,9 @@ With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
 which you link from the page yourself. For webpack or another
 bundler, see [With another bundler](#with-another-bundler).
 
+Imports follow the aliases in your Vite config. With `resolve: { alias: { '@': '/src' } }`,
+`@import "@/theme.less"` loads `src/theme.less`.
+
 In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
 page. The page reloads when the edit changes what `set()` does.
 

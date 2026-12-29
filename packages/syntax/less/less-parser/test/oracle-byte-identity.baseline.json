@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "4f4b18d64282d6351fad5d03da5d3181488eceb2b37d1b822b5f3ec72f0b9b0d",
+      "aggregate": "f6e5b661df5b3978b4f9a36e28df760bd06a685cec050e828b414c81fdf1aa9f",
       "threw": 102
     },
     {
@@ -1204,15 +1204,15 @@
       "cst": "16968e8c9fd720c0"
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.css": {
-      "ast": "6b51ea27ddb964c0",
+      "ast": "8ae9809133f502aa",
       "cst": "6479f2269eaca7d9"
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.less": {
-      "ast": "6ca73c14d8403b68",
+      "ast": "4cbf78f87b020fa4",
       "cst": "fd2293c5d3696cd4"
     },
     "node_modules/@less/test-data/tests-unit/css-3/legacy/css-3.css": {
-      "ast": "a5ae23c133669bda",
+      "ast": "705313be973b75b7",
       "cst": "d62cc407b10b42a7"
     },
     "node_modules/@less/test-data/tests-unit/css-escapes/css-escapes.css": {
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "owner OK 2026-12-27 for these 7 entries: \"yeah man, if they're genuine fixes and you don't need me to answer anything, why are you asking me\", to: update the saved parser output for mixins-interpolated.less and the six files where only a label changes"
+  "authority": "ledger G39 (SETTLED): \":host(), :host-context() and ::slotted() keep their selector argument structured (STRUCTURED_PSEUDOS)\"; Less read a shorter copy of that shared list. Merged under owner 2026-12-27, verbatim: \"yeah man, if they're genuine fixes and you don't need me to answer anything, why are you asking me, you work until we ship the beta\""
 }

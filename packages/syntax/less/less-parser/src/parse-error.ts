@@ -471,13 +471,13 @@ export class LessImportPostludeError extends SyntaxError {
   readonly offset: number;
   readonly endOffset: number;
   readonly reason =
-    'After its file, an @import takes `layer` or `layer(…)`, then `supports(…)`, then a media query. Each is optional.';
+    'After its file, an import takes `layer` or `layer(…)`, then `supports(…)`, then a media query. Each is optional.';
 
   readonly fix =
-    'Put the conditions in that order.';
+    'Put the conditions in that order, or end the import with `;` if they are another statement.';
 
   constructor(offset: number, endOffset: number) {
-    super('An @import condition is out of place.');
+    super('An import condition is out of place.');
     this.name = 'LessImportPostludeError';
     this.offset = offset;
     this.endOffset = endOffset;

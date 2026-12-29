@@ -113,10 +113,9 @@ function cstNodesAt(tree: CstLike, index: number): CstLike[] {
  * absence. The `?? false` def-field collapse that made an unset `trackLines`
  * indistinguishable from an explicit `false` moves one of these two.
  *
- * `rootEnd` is supplied by the caller because the root-span convention SPLITS
- * 2-2 across the dialects and that split is a known, already-pinned defect:
- * css and Less cover the whole document, scss stops short of the final newline,
- * jess stops at the last statement. See the PINNED DEFECT block in
+ * `rootEnd` is supplied by the caller because the root-span convention differs
+ * across the dialects, a known, already-pinned defect: css, Less and jess cover
+ * the whole document, scss stops short of the final newline. See the PINNED DEFECT block in
  * `scss-parser/test/body-span-trivia.test.ts`. Each dialect states its own
  * value so that unifying the convention fails these tests loudly rather than
  * letting a lowering change move a root span unnoticed.

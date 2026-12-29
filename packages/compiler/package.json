@@ -32,6 +32,11 @@
       "import": "./lib/config.js",
       "require": "./lib/config.cjs"
     },
+    "./page-module": {
+      "types": "./lib/page-module.d.ts",
+      "import": "./lib/page-module.js",
+      "require": "./lib/page-module.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

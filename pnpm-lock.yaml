@@ -724,6 +724,9 @@ importers:
 
   packages/rollup-plugin-jess:
     dependencies:
+      '@jesscss/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@jesscss/core':
         specifier: workspace:*
         version: link:../core

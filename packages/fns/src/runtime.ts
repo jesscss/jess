@@ -268,12 +268,10 @@ function readWord<T>(word: string, literal: (word: string) => T): T {
 export { compareNumber, equalNumber, hasUnit, holdsKeptOperation, isColor, isKeyword, isNumber, isString, isTruthy, numericGround } from '@jesscss/core/value';
 
 /** What text built from an exposed variable writes of a string: `quotedBytes` puts it in quotes, {@link unquoted} takes what a page is given out of them, as `@{x}` does. */
-export { quotedBytes, quotedText } from '@jesscss/core/value';
+export { quotedBytes, quotedText, unquoted } from '@jesscss/core/value';
 
 /** Math on an exposed variable that a function, a condition or text reads. */
 export { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from '@jesscss/core/value';
-
-export const unquoted = (text: string): string => text.trim().replace(/^(["'])((?:\\.|(?!\1)[^\\])*)\1$/s, '$2');
 
 /** An export's text as a condition reads it, as {@link readUnnamed} does; a list's text is its items', so no value writer comes with it. */
 export const readGiven = (text: string): ValueGroup => givenBy(literalOf(sniffUnnamed), text);

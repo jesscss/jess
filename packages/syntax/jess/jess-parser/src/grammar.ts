@@ -6336,7 +6336,8 @@ const jessFactory = (g: JessRules & SharedSyntax) => {
         g.AtRuleStatement
       ))
     ),
-    children => stylesheet(requireStatements(children.flatMap(child => isMixinCallArray(child) ? child : Array.isArray(child) ? [] : [child])))
+    children => stylesheet(requireStatements(children.flatMap(child => isMixinCallArray(child) ? child : Array.isArray(child) ? [] : [child]))),
+    { trailingTrivia: true }
   );
 
   return {
