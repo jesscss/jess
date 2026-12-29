@@ -9,7 +9,7 @@
 import type { Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
 import type { BareVariableRejection, ForgivenSelectorItem, FunctionScope, SelectorCaptureProblem } from '@jesscss/core/ast';
-import { deriveModuleNamespace } from '@jesscss/core/ast';
+import { deriveModuleNamespace, dropStatementStop } from '@jesscss/core/ast';
 import { LessBareVariableInterpolationError, LessMissingSemicolonError, type LessRecoveredError } from './parse-error.js';
 
 /** A held bare variable's start, end and name: what {@link rejectBareVariable} takes. */
@@ -40,6 +40,9 @@ export interface LessDocumentFacts {
 
   /** Each `:is()` / `:where()` item that is not a selector, for the compiler's warning (`forgivingSelectorItem`). */
   readonly forgivenSelectorItems?: ForgivenSelectorItem[];
+
+  /** The furthest text in a block that nothing read, or -1 ({@link noteUnread}). */
+  unread?: number;
 }
 
 export interface LessParseState extends Partial<BareVariableRejection> {
@@ -100,6 +103,28 @@ export interface LessParseState extends Partial<BareVariableRejection> {
    * Like {@link valueStop}, it exists only on derived states.
    */
   readonly context?: LessContext;
+}
+
+/** The reducer of text in a block that nothing read: it notes the place, for the error of a run that stops there. */
+export function noteUnread(_children: unknown, _fields: unknown, span: Span, _rawChildren: unknown, _triviaLog: unknown, state: unknown): undefined {
+  const document = stateOf(state)?.document;
+  if (document !== undefined) {
+    document.unread = Math.max(document.unread ?? -1, span.start);
+  }
+  return undefined;
+}
+
+/** The start {@link noteUnread} noted, or -1. */
+export function unreadOf(state: unknown): number {
+  return stateOf(state)?.document?.unread ?? -1;
+}
+
+/** Entering a body read as text: a place noted in it, unread or where a declaration stopped, is no error. */
+export function dropUnread(state: LessParseState | undefined): LessParseState | undefined {
+  if (state?.document !== undefined) {
+    state.document.unread = -1;
+  }
+  return dropStatementStop(state);
 }
 
 /** A grammar context ({@link LessParseState.context}). */

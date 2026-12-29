@@ -9,7 +9,7 @@
 import { buildLineIndex, offsetToLineCol, run, type RunResult } from 'parseman/run';
 import type { Span } from 'parseman';
 import type { ISafeParseResult, MathMode, ModuleMode, TriviaMap } from '@jesscss/core';
-import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBareVariable, type LessDocumentFacts, type LessParseState } from './parse-state.js';
+import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBareVariable, unreadOf, type LessDocumentFacts, type LessParseState } from './parse-state.js';
 /*
  * `parserDiagnostic` comes from the narrow `./diagnostics` entry, not the root:
  * the root entry pulls the evaluator, functions, and legacy tree runtime onto
@@ -92,7 +92,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[] };
+  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[]; unread: number };
 }
 
 /*
@@ -104,7 +104,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], statementStop: -1 },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], statementStop: -1, unread: -1 },
     rejectBareVariable
   };
 }
@@ -370,18 +370,34 @@ const UNENDED_DECLARATION = {
   fix: 'End the declaration before it with a `;`, or correct the value. If this is a selector, give it a `{ … }` block.'
 };
 
+const UNREAD = {
+  message: 'Unexpected Less syntax.',
+  reason: 'The text here does not go on with the statement before it, and does not start a new one.',
+  fix: 'Look for a missing `:`, `;`, quote or bracket here or just before.'
+};
+
 /**
  * The failure `parse()` throws for a run that stopped short, or `null` when the
  * run completed: no recovery error, a value, and no input left unconsumed.
  */
-function runFailure(run: RunResult, input: string, state: unknown): LessParseError | null {
+function runFailure(result: RunResult, input: string, state: unknown): LessParseError | null {
   /*
-   * The run says where the outermost statement it gave up on starts. A declaration inside
-   * that statement which did not end is what stopped it.
+   * The run says where the outermost statement it gave up on starts, or where a token it
+   * expected is missing. Text further on, in a block, that nothing read is what stopped it.
    */
-  const stop = statementStopOf(state);
-  const unended = stop > ((run.ok ? run.unconsumedFrom : run.span.start) ?? input.length);
-  const result = unended ? { ...run, unconsumedFrom: stop } : run;
+  const stoppedAt = result.errors[0]?.span.start ?? (result.ok ? result.unconsumedFrom : result.span.start);
+  const declarationStop = statementStopOf(state);
+  const stop = Math.max(declarationStop, unreadOf(state));
+  if (stoppedAt !== null && stop > stoppedAt) {
+    // NOT-WELL-FORMED: no statement, declaration or `}` can be read here (CSS Syntax 3 §5.5.5).
+    return new LessParseError(stop, [], {
+      ...(stop === declarationStop ? UNENDED_DECLARATION : UNREAD),
+      ...positionAt(input, stop),
+
+      /* A value stops at the `(`, `[` or `{` it cannot close; which one that is, the source tells better. */
+      exact: stop !== declarationStop
+    });
+  }
 
   /*
    * A recovery error outranks the two branches below, exactly as it does in the
@@ -399,7 +415,7 @@ function runFailure(run: RunResult, input: string, state: unknown): LessParseErr
     );
   }
 
-  if (!result.ok && !unended) {
+  if (!result.ok) {
     return new LessParseError(result.span.start, result.expected, lineOptions(input, result.span));
   }
   if (result.unconsumedFrom !== null) {
@@ -411,7 +427,7 @@ function runFailure(run: RunResult, input: string, state: unknown): LessParseErr
      * Rules are also independent of whether a dialect's root span covers
      * trailing trivia, which is a convention the four parsers do not share.
      */
-    if (!unended && isStylesheet(result.value) && result.value.rules.length > 0) {
+    if (isStylesheet(result.value) && result.value.rules.length > 0) {
       return new LessParseError(result.unconsumedFrom, [], {
         message: 'Unexpected Less input after a complete stylesheet.',
         reason:
@@ -421,7 +437,7 @@ function runFailure(run: RunResult, input: string, state: unknown): LessParseErr
       });
     }
     return new LessParseError(result.unconsumedFrom, [], {
-      ...(unended ? UNENDED_DECLARATION : UNEXPECTED_SYNTAX),
+      ...UNEXPECTED_SYNTAX,
       ...positionAt(input, result.unconsumedFrom)
     });
   }

@@ -29,9 +29,9 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { dropStatementStop, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
-import { closeAmbientFunctions, contextOf, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
+import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
 import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
@@ -374,6 +374,7 @@ type LessRules = {
   ImportCondition: Combinator<FunctionCall | Block>;
   whitespace: Combinator<unknown>;
   blockBody: Combinator<unknown>;
+  Unread: Combinator<unknown>;
   BareVariableInterpolation: Combinator<string>;
   terminalValuePiece: Combinator<unknown>;
   valuePiece: Combinator<unknown>;
@@ -522,6 +523,8 @@ const closeBracket = literal(']');
 const comma = literal(',');
 const colon = literal(':');
 const semicolon = literal(';');
+const commaAndSpace = regex(/,[ \t\n\r\f]*/);
+const argumentSeparator = regex(/[;,][ \t\n\r\f]*/);
 const doubleQuote = literal('"');
 const singleQuote = literal('\'');
 const hyphen = literal('-');
@@ -2087,8 +2090,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // argument. Block comments on argument boundaries stay in that trivia stream
   // and are replayed through ValueLayout; only comments inside a value sequence
   // still reach the argument's ValueSequence.
-  const functionArgumentSeparator = field('separator', regex(/[;,][ \t\n\r\f]*/));
-  const trailingFunctionArgumentSeparator = field('trailingSeparator', noTrivia(regex(/[;,][ \t\n\r\f]*/)));
+  const functionArgumentSeparator = field('separator', argumentSeparator);
+  const trailingFunctionArgumentSeparator = field('trailingSeparator', noTrivia(argumentSeparator));
   // A Less function argument: a quoted argument, a detached ruleset (a `{`
   // is always a declaration list here — ledger P37, "LATER" for `{}`-wrapped
   // values), or a Less value/condition/keyword argument. It is also CSS's
@@ -2176,8 +2179,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       noTrivia(literal('%(')),
       optional(sequence(not(openBrace), g.ValueSequence)),
-      many(noTrivia(sequence(regex(/,[ \t\n\r\f]*/), not(openBrace), g.ValueSequence))),
-      optional(noTrivia(regex(/,[ \t\n\r\f]*/))),
+      many(noTrivia(sequence(commaAndSpace, not(openBrace), g.ValueSequence))),
+      optional(noTrivia(commaAndSpace)),
       closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) =>
@@ -2337,7 +2340,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )
   );
   /** The `,` between the items of a value comma list, and the gap after it. */
-  const commaSeparator = field('separator', regex(/,[ \t\n\r\f]*/));
+  const commaSeparator = field('separator', commaAndSpace);
   /*
    * A bare `(...)` is a math grouping in Less. Function/mixin argument lists
    * have their own productions above; do not widen this value position into a
@@ -3681,11 +3684,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // emitted AST and PEG priority are unchanged.
   const rulesetNotDeclaration = not(regex(/[-\w]+[ \t]*:[ \t\n\r\f]/));
   const guardedRuleset = sequence(rulesetNotDeclaration, g.RulesetWithExtends);
+  const noToken = regex(/(?!)/);
+
+  /**
+   * Text in a block that neither starts a statement nor goes on with the one before it,
+   * the last arm where either could be. It notes the place, for the error, and never
+   * matches: only a parse that then fails reaches it.
+   */
+  const Unread = sequence(node('Unread', regex(/[^;}]/), noteUnread), noToken);
   const declarationItem = node(
     'DeclarationItem',
     sequence(
       g.Declaration,
-      choice(semicolon, peek(closeBrace), g.DeclarationPreludeBlock)
+      choice(semicolon, peek(closeBrace), g.DeclarationPreludeBlock, g.Unread)
     ),
     declarationOrRuleFrom,
     { collapse: true }
@@ -3718,7 +3729,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // (ledgers X16, X19). An extend head never matches `;` or a shared arm, so the
   // shared arms keep their precedence. The reducer of the node that owns the
   // body hoists the extends; a body with no rule to land in extends nothing.
-  const blockBody = many(choice(blockItem, g.ExtendStatement));
+  // The ruleset rules read it inlined, for speed; every other block reads `g.blockBody`.
+  const blockBody = many(choice(blockItem, g.ExtendStatement, g.Unread));
+
+  const preludeBlockOpen = regex(/(?<!@)\{|\{(?![-\w])/); // the `{` of an `@{name}` opens no block
 
   /**
    * The block after a statement that reads as a declaration up to a token no
@@ -3732,7 +3746,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'DeclarationPreludeBlock',
     sequence(
       optional(g.RulePreludeRest),
-      openBrace,
+      preludeBlockOpen,
       g.blockBody,
       closeBrace
     ),
@@ -3759,7 +3773,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const BodyStatement = choice(punctuationMapDeclarationItem, atStatement, mixinStatement, nestedGuardedRuleset, g.FunctionStatement, declarationItem, semicolon);
   // A body-form `&:extend()` in either container extends the rule each call or
   // iteration lands in (ledger X19).
-  const detachedBody = many(choice(g.BodyStatement, g.ExtendStatement));
+  const detachedBody = many(choice(g.BodyStatement, g.ExtendStatement, g.Unread));
   const ValueBlock = node(
     'ValueBlock',
     sequence(openBrace, detachedBody, closeBrace),
@@ -4392,7 +4406,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         comma
       ),
       openBrace,
-      many(choice(declarationItem, g.FunctionStatement, semicolon)),
+      many(choice(declarationItem, g.FunctionStatement, semicolon, g.Unread)),
       closeBrace
     ),
     (children, _fields, span, rawChildren) => {
@@ -4420,7 +4434,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       // Less permits a detached-ruleset call as a keyframes-body entry. Keep
       // that as the existing typed Reference fact so a parameterized keyframe
       // name and its body are both grammar-owned.
-      many(choice(g.ReferenceCall, g.KeyframeBlock)),
+      many(choice(g.ReferenceCall, g.KeyframeBlock, g.Unread)),
       closeBrace
     ),
     (children, fields, span, rawChildren) => {
@@ -4469,7 +4483,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const AtRulePreludeLineComment = node(
     'AtRulePreludeLineComment',
-    regex(/\/\/[^\n\r]*/),
+    lineComment,
     () => preludePiecesFrom([' '])
   );
   /** A prelude string: its bytes, and each `@{…}` in it. */
@@ -4771,8 +4785,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     not(typedStatementAtRuleName),
     g.AtIdentifier
   )));
-  const opaqueAtRuleBody = noTrivia(withCtx((state: LessParseState | undefined) => dropStatementStop(state), sequence(openBrace, field('opaque', unknownAtRuleBody), closeBrace)));
-  const genericAtRuleTail = choice(atRuleBlockBody, opaqueAtRuleBody, semicolon);
+  const opaqueAtRuleBody = noTrivia(withCtx((state: LessParseState | undefined) => dropUnread(state), sequence(openBrace, field('opaque', unknownAtRuleBody), closeBrace)));
+  const genericAtRuleBlock = choice(atRuleBlockBody, opaqueAtRuleBody);
+  const genericAtRuleTail = choice(genericAtRuleBlock, semicolon);
   /*
    * A generic at-rule's prelude. Only a pseudo-page may open it with a `:`, and only
    * before a block: any other `@name:` is a variable declaration (ledger P40) that lost
@@ -4789,7 +4804,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const AtRuleBlock = node(
     'AtRuleBlock',
-    sequence(typedStatementAtRuleName, genericAtRulePrelude, choice(atRuleBlockBody, opaqueAtRuleBody)),
+    sequence(typedStatementAtRuleName, genericAtRulePrelude, genericAtRuleBlock),
     genericAtRuleFrom
   );
   /**
@@ -5751,7 +5766,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         sequence(g.MixinGuard, optional(mixinSignatureGap), openBrace),
         openBrace
       ),
-      blockBody,
+      g.blockBody,
       closeBrace,
       optionalSemicolon
     )),
@@ -6104,6 +6119,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ImportTail,
     ImportCondition,
     blockBody,
+    Unread,
     BareVariableInterpolation,
     terminalValuePiece,
     valuePiece,
