@@ -393,7 +393,9 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
     return new LessParseError(stop, [], {
       ...(stop === declarationStop ? UNENDED_DECLARATION : UNREAD),
       ...positionAt(input, stop),
-      exact: true
+
+      /* A value stops at the `(`, `[` or `{` it cannot close; which one that is, the source tells better. */
+      exact: stop !== declarationStop
     });
   }
 
