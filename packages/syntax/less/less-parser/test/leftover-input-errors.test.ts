@@ -77,10 +77,29 @@ describe('Less leftover-input errors', () => {
     }
   });
 
+  it.each([
+    ['a missing colon', '.a {\n  color: red;\n  ^width 10px;\n}'],
+    ['a missing colon in the last line', '.a {\n  color: red;\n  ^width 10px\n}'],
+    ['a missing colon in a nested rule', '.x { y: z; }\n.a {\n  .b {\n    ^width 10px;\n  }\n}'],
+    ['a missing colon in @media', '@media print {\n  .a {\n    ^width 10px;\n  }\n}'],
+    ['a missing colon in a mixin', '.m() {\n  ^width 10px;\n}'],
+    ['a missing colon in a detached ruleset', '@d: {\n  ^width 10px;\n};'],
+    ['a missing colon in a keyframe', '@keyframes k {\n  to {\n    ^width 10px;\n  }\n}'],
+    ['a stray token', '.a {\n  color: red;\n  ^$$$;\n}'],
+    ['an extra parenthesis', '.a {\n  width: (1px + 2px)^);\n}'],
+    ['a string with no end', '.a {\n  b: ^"abc;\n  c: d;\n}']
+  ])('points at %s', (_label, marked) => {
+    const source = marked.replace('^', '');
+    const before = marked.slice(0, marked.indexOf('^')).split('\n');
+    for (const entry of [parse, parseWithPositions]) {
+      expect(failureOf(source, entry)).toMatchObject({ line: before.length, column: before.at(-1)!.length + 1, message: 'Unexpected Less syntax.' });
+    }
+  });
+
   it.each(['@foo', '@foo bar', '@foo (bar)', '@page'])('keeps a %s body no declaration reads as text, and does not blame it for a later error', (name) => {
     const body = `${name} {\n  color: red\n  width: 1px;\n}`;
     expect(() => parse(body)).not.toThrow();
-    expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 1, column: 1 });
+    expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 6, column: 1 });
   });
 
   it('does not claim a complete stylesheet when nothing was parsed', () => {

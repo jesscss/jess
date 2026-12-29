@@ -998,10 +998,10 @@
       "line": 5783,
       "const": "MixinStatementTail",
       "construct": "attempt(MixinDefinitionContinuation)",
-      "resolved": "fbb30aed2a826260",
+      "resolved": "e751b3979919d8b6",
       "why": "attempt() tries a parse and rolls it back on failure: backtracking",
       "issue": "jesscss/jess#576",
-      "changed": "It reads a body that no longer ends in a trailing `optional(g.Call)`: a call last in a body is a statement call (jesscss/jess#657), so that arm could not match. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text."
+      "changed": "It reads a body that no longer ends in a trailing `optional(g.Call)`: a call last in a body is a statement call (jesscss/jess#657), so that arm could not match. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. The body it reads now ends its choices with `Unread`, which notes where a failed parse stopped and never matches, so it accepts the same text."
     },
     {
       "rule": "dialect-prefix",
