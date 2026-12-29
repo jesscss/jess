@@ -428,6 +428,7 @@ Rewriting the body could write a broken URL: for `url(~"'b.png'")`, Less 4.x wro
 
 ### Selectors
 
+- **A top-level selector cannot start with a combinator.** `> .container { … }` outside any rule is an error, since it has nothing to be a child of. Inside a rule (`.navbar { > .container { … } }`) it works as before. Bootstrap's Less port 2.5.1 has one such rule in `_navbar.less`; wrap it in `.navbar { … }`.
 - **Slashed combinators are invalid selectors.** `/deep/`, `/shadow/` and any other `/word/` between selectors are not CSS, and `.a /deep/ .b { … }` is a parse error. Less 4.x passed them through. A `/word/` inside a declaration value (`src: local(Foo/Bar/Baz)`) is unaffected.
 - **Attribute selectors keep their spelling.** `a[href="y"i]` stays tight; Less 4.x inserted a space before the flag.
 - **`An+B` arguments are written without spaces.** `:nth-child(2n + 1)` is `:nth-child(2n+1)` and `:nth-child( odd )` is `:nth-child(odd)`; Less 4.x kept your spacing.
