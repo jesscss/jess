@@ -61,12 +61,12 @@
     },
     "less": {
       "source": "packages/syntax/less/less-parser/src/grammar.ts",
-      "sourceBytes": 271423,
+      "sourceBytes": 271666,
       "artifacts": {
         "lib/grammar/ast.js": {
           "bytes": 539983,
           "ratio": 1.99,
-          "assemblyFunctions": 76
+          "assemblyFunctions": 77
         },
         "lib/grammar/ast/positions.js": {
           "bytes": 410695,

@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "f6e5b661df5b3978b4f9a36e28df760bd06a685cec050e828b414c81fdf1aa9f",
+      "aggregate": "1a25def51e86b960fbe91afc14decb1566af261ee1ecefe5a649084e9714c230",
       "threw": 102
     },
     {
@@ -48,7 +48,7 @@
       "cst": "fecd7b0ab7d9410f"
     },
     "node_modules/@less/test-data/tests-config/debug/all/linenumbers-all.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "a37e436408efae56"
     },
     "node_modules/@less/test-data/tests-config/debug/all/linenumbers-all.less": {
@@ -72,7 +72,7 @@
       "cst": "4de4c7d291a839b3"
     },
     "node_modules/@less/test-data/tests-config/debug/mediaquery/linenumbers-mediaquery.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "29745de534ab42fc"
     },
     "node_modules/@less/test-data/tests-config/debug/mediaquery/linenumbers-mediaquery.less": {
@@ -1388,7 +1388,7 @@
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-unit/functions/legacy/functions.less": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "927e7967dfc522a2"
     },
     "node_modules/@less/test-data/tests-unit/ie-filters-REMOVED/legacy/ie-filters.css": {
@@ -1484,7 +1484,7 @@
       "cst": "9265f68b28fad3e9"
     },
     "node_modules/@less/test-data/tests-unit/import/import-reference.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "1b6785faf1f88d07"
     },
     "node_modules/@less/test-data/tests-unit/import/import-reference.less": {
@@ -1628,7 +1628,7 @@
       "cst": "9f307763e77b5265"
     },
     "node_modules/@less/test-data/tests-unit/import/legacy/import-reference.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "55f35fcb5e098ffe"
     },
     "node_modules/@less/test-data/tests-unit/javascript-REMOVED/legacy/javascript.css": {
@@ -1964,11 +1964,11 @@
       "cst": "74af450be57c86ab"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/legacy/property-name-interp.css": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "ceeb234fa10b8920"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/property-name-interp.css": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "e118469957166ab1"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/property-name-interp.less": {
@@ -3324,15 +3324,15 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-block-no-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-dimension-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-number-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/media-decl.css": {
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "ledger G39 (SETTLED): \":host(), :host-context() and ::slotted() keep their selector argument structured (STRUCTURED_PSEUDOS)\"; Less read a shorter copy of that shared list. Merged under owner 2026-12-27, verbatim: \"yeah man, if they're genuine fixes and you don't need me to answer anything, why are you asking me, you work until we ship the beta\""
+  "authority": "Error position and message only, on 10 inputs that failed before and still fail; no accepted input moved. Category ruled by the owner 2026-12-24, verbatim: \"oh. so we just improved the error messages. yes if that's all you mean, by all means\""
 }

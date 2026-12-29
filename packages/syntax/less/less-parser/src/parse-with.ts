@@ -392,7 +392,8 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
     // NOT-WELL-FORMED: no statement, declaration or `}` can be read here (CSS Syntax 3 §5.5.5).
     return new LessParseError(stop, [], {
       ...(stop === declarationStop ? UNENDED_DECLARATION : UNREAD),
-      ...positionAt(input, stop)
+      ...positionAt(input, stop),
+      exact: true
     });
   }
 

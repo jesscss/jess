@@ -119,7 +119,7 @@ export function unreadOf(state: unknown): number {
   return stateOf(state)?.document?.unread ?? -1;
 }
 
-/** Entering a body read as text: what no statement read in it is no error. */
+/** Entering a body read as text: a place noted in it, unread or where a declaration stopped, is no error. */
 export function dropUnread(state: LessParseState | undefined): LessParseState | undefined {
   if (state?.document !== undefined) {
     state.document.unread = -1;

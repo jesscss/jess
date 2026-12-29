@@ -523,6 +523,8 @@ const closeBracket = literal(']');
 const comma = literal(',');
 const colon = literal(':');
 const semicolon = literal(';');
+const commaAndSpace = regex(/,[ \t\n\r\f]*/);
+const argumentSeparator = regex(/[;,][ \t\n\r\f]*/);
 const doubleQuote = literal('"');
 const singleQuote = literal('\'');
 const hyphen = literal('-');
@@ -2088,8 +2090,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // argument. Block comments on argument boundaries stay in that trivia stream
   // and are replayed through ValueLayout; only comments inside a value sequence
   // still reach the argument's ValueSequence.
-  const functionArgumentSeparator = field('separator', regex(/[;,][ \t\n\r\f]*/));
-  const trailingFunctionArgumentSeparator = field('trailingSeparator', noTrivia(regex(/[;,][ \t\n\r\f]*/)));
+  const functionArgumentSeparator = field('separator', argumentSeparator);
+  const trailingFunctionArgumentSeparator = field('trailingSeparator', noTrivia(argumentSeparator));
   // A Less function argument: a quoted argument, a detached ruleset (a `{`
   // is always a declaration list here — ledger P37, "LATER" for `{}`-wrapped
   // values), or a Less value/condition/keyword argument. It is also CSS's
@@ -2177,8 +2179,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     sequence(
       noTrivia(literal('%(')),
       optional(sequence(not(openBrace), g.ValueSequence)),
-      many(noTrivia(sequence(regex(/,[ \t\n\r\f]*/), not(openBrace), g.ValueSequence))),
-      optional(noTrivia(regex(/,[ \t\n\r\f]*/))),
+      many(noTrivia(sequence(commaAndSpace, not(openBrace), g.ValueSequence))),
+      optional(noTrivia(commaAndSpace)),
       closeParen
     ),
     (children, _fields, _span, _rawChildren, _triviaLog, state) =>
@@ -2338,7 +2340,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     )
   );
   /** The `,` between the items of a value comma list, and the gap after it. */
-  const commaSeparator = field('separator', regex(/,[ \t\n\r\f]*/));
+  const commaSeparator = field('separator', commaAndSpace);
   /*
    * A bare `(...)` is a math grouping in Less. Function/mixin argument lists
    * have their own productions above; do not widen this value position into a
@@ -3727,7 +3729,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // (ledgers X16, X19). An extend head never matches `;` or a shared arm, so the
   // shared arms keep their precedence. The reducer of the node that owns the
   // body hoists the extends; a body with no rule to land in extends nothing.
+  // The ruleset rules read it inlined, for speed; every other block reads `g.blockBody`.
   const blockBody = many(choice(blockItem, g.ExtendStatement, g.Unread));
+
+  const preludeBlockOpen = regex(/(?<!@)\{|\{(?![-\w])/); // the `{` of an `@{name}` opens no block
 
   /**
    * The block after a statement that reads as a declaration up to a token no
@@ -3741,7 +3746,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'DeclarationPreludeBlock',
     sequence(
       optional(g.RulePreludeRest),
-      openBrace,
+      preludeBlockOpen,
       g.blockBody,
       closeBrace
     ),
@@ -4478,7 +4483,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const AtRulePreludeLineComment = node(
     'AtRulePreludeLineComment',
-    regex(/\/\/[^\n\r]*/),
+    lineComment,
     () => preludePiecesFrom([' '])
   );
   /** A prelude string: its bytes, and each `@{…}` in it. */

@@ -62,7 +62,7 @@ Paths: `LO` = `packages/docs/docs-content/docs/less/usage/less-options.md`; `PU`
 | TypeScript types | `L5/lib/options.d.ts` exists | `import less from 'less'` in strict TS | MISSING | TS7016, no `types` in package.json. `@types/less` rejects `unitMode`, `renderFile`, `warnings` and numeric `modifyVars` |
 | **Errors as a user sees them** | | | | |
 | Undefined name, missing import, error in an imported file | `L5/V5-STATUS.md:69` "Precise diagnostics" | render and `lessc` | PARTIAL | Position and extract are right, but the message is only "Name not found" / "Import not found", never the name |
-| Syntax error inside a rule | same | missing semicolon, missing colon, stray token, extra `)`, string with no end | OK (2026-12-29) | `.a {⏎ color: red;⏎ width 10px;⏎}` → `Unexpected Less syntax.` at `width`, on its own line |
+| Syntax error inside a rule | same | missing semicolon, missing colon, stray token, extra `)`, string with no end | OK (2026-12-28) | `.a {⏎ color: red;⏎ width 10px;⏎}` → `Unexpected Less syntax.` at `width`, on its own line |
 | Unbalanced `}`/string/`)` | same | each | WORKS | Missing `)`/`}` is reported on the next line or at the end |
 | Warning extract | same | `w: 1px + 1em` in `lessc --verbose` | PARTIAL | The source line is blank (`lines: undefined`). The everyday `100% - 10px` warns "Unit has no CSS spelling" although the output is right |
 | UTF-8 BOM in an imported file | none | file starting with a BOM | WRONG | BOM is copied mid-CSS, so the first selector never matches |
