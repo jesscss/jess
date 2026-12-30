@@ -17670,34 +17670,28 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
  * answers it, as the nearest declaration answers a variable read. Candidate lookup
  * (a namespaced call by path, a bare one by name) gives one scope at a time, then
  * dispatch (arity, patterns, guards, `default()`) runs with `frame` as the call
- * site; a scope whose definitions are all of another arity or pattern leaves the
- * call to the scopes around it, one whose guards fail does not. `tracked` is
- * whether that dispatch tracked plugin-bound sources. A first pass that starts
- * elsewhere is a member call of the composed module `from`, which finds the
- * module's own definitions alone ({@link isOwnMember}).
- * [R20] A chain that selects nothing hands the call to the caller chain the gate
- * allows ({@link callerPass}) as a separate set, never merged with this one.
- * `null` is a miss to report: no chain had a candidate of that name, or the last
- * chain to have one had none of the right arity or pattern. A chain whose
- * candidates all failed their guards ends in an empty selection however the
- * later chains miss.
+ * site. A scope whose definitions are all of another arity or pattern leaves the
+ * call to the scopes around it. One whose guards all fail answers it with nothing:
+ * a loop that ends must not go on in another loop of its name. `tracked` is whether
+ * the dispatch tracked plugin-bound sources. A search that starts elsewhere than at
+ * `frame` is a member call of the composed module `from`, which finds the module's
+ * own definitions alone ({@link isOwnMember}).
+ * [R20] A chain with no answer hands the call to the caller chain the gate allows
+ * ({@link callerPass}). `null` is a miss to report: no scope of any chain had a
+ * definition of that name that takes the arguments.
  */
-function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, pass: Frame | CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
-  const caller = 'walked' in pass ? pass : null;
-  const from = 'walked' in pass ? pass.from : pass;
-
+function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, from: Frame): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
   /* [mixin-match] a namespaced or compound call's element-value atoms (`#ns > .m()`, `.a.b()`), path segments then name, once per call */
-  const elements = caller
-    ? caller.elements
-    : call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
+  const elements = call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
 
-  /* The chain so far held only the ruleset being expanded, which declined ([parent-exclusion]). */
+  /* A ruleset being expanded declined the call ([parent-exclusion]); a scope had only definitions for other arguments. */
   let declined = false;
+  let missed = false;
 
-  const fromScope = (scope: Frame | null): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> => mapMaybe(elements
-    ? findPathCandidates(scope, elements, e, homes, caller ?? undefined)
-    : lookupCandidates(scope, call.name, e, homes, caller ?? undefined), ({ found, above }) => {
-    const rawCandidates = caller !== null || from === frame ? found : found.filter(definition => isOwnMember(from, definition));
+  const search = (scope: Frame | null, caller?: CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> => mapMaybe(elements
+    ? findPathCandidates(scope, elements, e, homes, caller)
+    : lookupCandidates(scope, call.name, e, homes, caller), ({ found, above }) => {
+    const rawCandidates = caller || from === frame ? found : found.filter(definition => isOwnMember(from, definition));
 
     /*
      * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
@@ -17719,40 +17713,32 @@ function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinD
       ? rawCandidates.filter(d => d.ruleMixin !== true || !parentExcludes(frame, d.rules))
       : rawCandidates;
 
-    /*
-     * No candidate of the name is a miss like one of no viable arity. A ruleset
-     * currently expanding may deliberately exclude itself; that is the recursion
-     * terminator, not a resolution miss.
-     */
-    if (candidates.length === 0 && found.length > 0) {
+    if (candidates.length === 0) {
       declined ||= rawCandidates.length > 0;
-      return fromScope(above);
+      if (found.length > 0) {
+        return search(above, caller);
+      }
+
+      /*
+       * The chain is over. A ruleset that excluded itself is the recursion
+       * terminator, not a resolution miss, unless the call also missed.
+       */
+      if (declined && !missed) {
+        return { selected: [], tracked: false };
+      }
+      const next = callerPass(caller ?? from, elements, e);
+      return next && search(next.from, next);
     }
-    if (candidates.length === 0 && declined) {
-      return { selected: [], tracked: false };
-    }
-    let arityMiss = candidates.length === 0;
 
     /* Read after lookup, which can run a body that loads a plugin, as `dispatch` reads it. */
     const tracked = e.pluginHost?.invokeRawFunction !== undefined && (e.s.scopedFunctionNames?.size ?? 0) > 0;
-    return mapMaybe(arityMiss
-      ? []
-      : dispatch(candidates, call, frame, e, homes, () => {
-          arityMiss = true;
-        }), (selected) => {
-      if (arityMiss && above) {
-        declined = false;
-        return fromScope(above);
-      }
-      const next = selected.length === 0 ? callerPass(pass, elements, e) : null;
-      return !next
-        ? selected.length === 0 && arityMiss ? null : { selected, tracked }
-        : arityMiss
-          ? selectInChain(call, frame, e, homes, next)
-          : mapMaybe(selectInChain(call, frame, e, homes, next), later => later ?? { selected, tracked });
-    });
+    let viable = true;
+    return mapMaybe(dispatch(candidates, call, frame, e, homes, () => {
+      viable = false;
+      missed = true;
+    }), selected => viable ? { selected, tracked } : search(above, caller));
   });
-  return fromScope(from);
+  return search(from);
 }
 
 /**

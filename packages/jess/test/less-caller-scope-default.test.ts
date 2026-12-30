@@ -296,14 +296,14 @@ describe.each([true, false])('R20 two passes by match, collapseNesting: %s', (co
     ['P3 both define .k()', shape('.k() { v: def; }', '.k();', '.k() { v: caller; }'), 'def'],
     ['P4 definition arity mismatch', shape('.k(@a) { v: def; }', '.k();', '.k() { v: caller; }'), 'caller'],
     ['P4b definition arity mismatch, caller takes the argument', shape('.k() { v: def; }', '.k(1);', '.k(@a) { v: caller; }'), 'caller'],
-    ['P5 definition guard false', shape('.k() when (false) { v: def; }', '.k();', '.k() { v: caller; }'), 'caller'],
+    ['P5 definition guard false', shape('.k() when (false) { v: def; }', '.k();', '.k() { v: caller; }'), null],
     ['P6 definition default() selects', shape('.k() when (default()) { v: def-default; }', '.k();', '.k() when (true) { v: caller; }'), 'def-default'],
-    ['P6b caller default() selects', shape('.k() when (false) { v: def; }', '.k();', '.k() when (default()) { v: caller-default; }'), 'caller-default'],
+    ['P6b caller default() selects', shape('.k() when (false) { v: def; }', '.k();', '.k() when (default()) { v: caller-default; }'), null],
     ['P8 #ns.k() defined in both', shape('#ns { .k() { v: def; } }', '#ns.k();', '#ns { .k() { v: caller; } }'), 'def']
   ] as const;
 
   it.each(rows)('legacy, unset: %s', async (_name, source, v) => {
-    await expect(less(source)).resolves.toBe(out(v));
+    await expect(less(source)).resolves.toBe(v === null ? '' : out(v)); // a guard that fails is an answer: the caller is not asked
   });
 
   it('R1 a (reference) import in the definition chain wins over the caller', async () => {
