@@ -328,14 +328,14 @@ function splitPseudoElement(parent: Branch): { body: Branch; pseudo: readonly Si
  * `.c :is(.a .b)::before`), as the serializer writes it (`serialize.ts` `parentUnit`).
  */
 function parentUnit(parent: Branch, end: readonly Simple[]): Simple[] {
-  const { body, pseudo } = splitPseudoElement(parent);
+  const { body, pseudo } = splitExtender(parent);
   return [isSimple([body], false), ...pseudo.map(cloneSimple), ...end];
 }
 
 /* The element of a pseudo-element that is a whole compound (`.a ::before`), once that is split off. */
 const ANY_ELEMENT = textSimple('*');
 
-/** {@link splitPseudoElement} for an extender that becomes an `:is()` unit, where an empty last compound is `*`. */
+/** {@link splitPseudoElement} for a selector that becomes an `:is()` unit, where an empty last compound is `*`. */
 export function splitExtender(member: Branch): { body: Branch; pseudo: readonly Simple[] } {
   const split = splitPseudoElement(member);
   const { value } = split.body.segments[split.body.segments.length - 1]!.compound;
@@ -387,15 +387,14 @@ function placeFusedAmp(seg: SelectorPart, head: boolean, parent: Branch, outSegs
   const value = seg.compound.value;
   const first = value[0]!;
   const named = head && first.t === 'text' && textHoldsParentRef(first.text) && pseudoWithArgs(first) === null ? namedParent(parent, first) : null;
-  const { body, pseudo } = named === null ? { body: null, pseudo: NO_END } : splitPseudoElement(named);
-  const ps = body?.segments;
-  const last = ps === undefined ? 0 : ps.length - 1;
-  const trailing = pseudo.length === 0 ? value.length : trailingUserAction(value, 0);
-  if (named === null || ps === undefined) {
+  if (named === null) {
     outSegs.push({ combinator: seg.combinator, compound: { value: withParentUnits(value, parent) } });
     outBnd.push(0);
     return;
   }
+  const { body: { segments: ps }, pseudo } = splitPseudoElement(named);
+  const last = ps.length - 1;
+  const trailing = pseudo.length === 0 ? value.length : trailingUserAction(value, 0);
   const others: Simple[] = [];
   for (let p = 1; p < trailing; p++) {
     others.push(withParent(value[p]!, parent));
@@ -428,7 +427,7 @@ function withParentUnits(value: readonly Simple[], parent: Branch): Simple[] {
   let pseudo: readonly Simple[] = NO_END;
   for (const s of value) {
     if (holdsAmp(s) && pseudoWithArgs(s) === null && pseudo.length === 0) {
-      const split = splitPseudoElement(namedParent(parent, s));
+      const split = splitExtender(namedParent(parent, s));
       if (split.pseudo.length > 0) {
         out.push(isSimple([split.body], false));
         pseudo = split.pseudo;
@@ -513,7 +512,8 @@ function argsWithParent(branches: readonly Branch[], parent: Branch): Branch[] {
 }
 
 /** The selector a `&` token stands for: the parent itself, or for `&-x` the parent with
- * `-x` continuing its last simple (`.b .p-x`), one the grouping knows only where that simple stands alone (ledger X17). */
+ * `-x` continuing its last simple (`.b .p-x`), or that of each arm of the `:is()` it ends in
+ * (`../selector-text.ts` `joinName`), one the grouping knows only where that simple stands alone (ledger X17). */
 function namedParent(parent: Branch, s: Simple): Branch {
   const text = simpleText(s);
   if (text.length === 1) {
@@ -523,7 +523,9 @@ function namedParent(parent: Branch, s: Simple): Branch {
   const last = segments.length - 1;
   const value = segments[last]!.compound.value.slice();
   const tail = value[value.length - 1]!;
-  value[value.length - 1] = joinedSimple(simpleText(tail) + text.slice(1), text, value.length === 1 ? tail : undefined);
+  value[value.length - 1] = tail.t === 'is'
+    ? { ...tail, branches: tail.branches.map(arm => namedParent(arm, s)) }
+    : joinedSimple(simpleText(tail) + text.slice(1), text, value.length === 1 ? tail : undefined);
   segments[last] = { combinator: segments[last]!.combinator, compound: { value } };
   return mkBranch(segments);
 }

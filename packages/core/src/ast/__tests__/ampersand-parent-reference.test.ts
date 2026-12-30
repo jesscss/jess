@@ -189,6 +189,25 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
     expect(headers(`@e: li; @any: "*"; @pe: before; ${parent} { K }`, '.on&')).toEqual({ own: written, extended: written });
   });
 
+  it.each([
+    ['.a, .b', '.dark&', '&-t', '.dark:is(.a-t, .b-t)'],
+    ['.sel .box', '.x&', '&-t', '.x:is(.sel .box-t)'],
+    ['a', '.btn&', '&-t:hover', '.btn:is(a-t):hover'],
+    ['.a, .b', '.c &', '&__t', '.c :is(.a__t, .b__t)'],
+    ['.a', '.x&', '&-t', '.x.a-t'],
+    ['.a', '&:not(.b)', '& .c-t', '.a:not(.b) .c-t']
+  ])('continues each parent\'s name: %s { %s { %s {} } }', (parent, middle, child, written) => {
+    expect(headers(`${parent} { ${middle} { K } }`, child)).toEqual({ own: written, extended: written });
+  });
+
+  it.each([
+    ['.a ::before', '.x&', '.x:is(.a *)::before'],
+    ['.a > ::before', '.x&', '.x:is(.a > *)::before'],
+    ['.a ::-webkit-scrollbar', '.dark &', '.dark :is(.a *)::-webkit-scrollbar']
+  ])('keeps the element of a pseudo-element that is a whole compound: %s { %s {} }', (parent, child, written) => {
+    expect(headers(`${parent} { K }`, child)).toEqual({ own: written, extended: written });
+  });
+
   it('writes escaped text a `&` references as written (owner 2026-10-09: "everywhere that is text should print AS WRITTEN")', () => {
     expect(headers('@s: ~".a .b"; @{s} { K }', '.active&').own).toBe('.active.a .b');
     expect(headers('@s: ~".a .b::before"; @{s} { K }', '.active&').own).toBe('.active.a .b::before');
