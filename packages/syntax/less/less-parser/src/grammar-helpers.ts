@@ -168,7 +168,7 @@ function textField(value: unknown, key: string): string | undefined {
 }
 
 function requireToken(value: unknown): Token {
-  return has(value, 'value') && typeof value.value === 'string' ? { value: value.value } : lost('Less grammar produced a non-token child.');
+  return { value: textField(value, 'value') ?? lost('Less grammar produced a non-token child.') };
 }
 
 function functionNameFromOpener(value: unknown): string {
@@ -263,7 +263,12 @@ function trailingCombinatorFrom(children: readonly unknown[], _fields: unknown, 
  * mistaken for the bare slash/sign/percent operator terminal.
  */
 function lessTerminalText(value: unknown): string | null {
-  return typeof value === 'string' ? value : has(value, 'type') ? null : textField(value, 'value') ?? null;
+  if (typeof value === 'string') {
+    return value;
+  }
+  return typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && typeof value.value === 'string'
+    ? value.value
+    : null;
 }
 
 /** Whether `value` is the raw grammar terminal `text` ({@link lessTerminalText}). */
@@ -313,8 +318,9 @@ function staticText(value: unknown): string {
   // Parseman may retain a terminal capture as its token object when a
   // boundary is wrapped in `field(...)`.  It is still grammar-owned static
   // text, not a dynamic import fragment.
-  if (has(value, 'value') && typeof value.value === 'string') {
-    return value.value;
+  const text = textField(value, 'value');
+  if (text !== undefined) {
+    return text;
   }
   if (Array.isArray(value)) {
     return value.map(staticText).join('');
@@ -821,7 +827,7 @@ function lessQueryComparisonOperators(children: readonly unknown[]): string[] {
 function customStringFrom(children: readonly unknown[], _fields: FieldMap | undefined, span: Span): { readonly value: string } | Quoted {
   return children.some(isInterpolationFact)
     ? withSourceSpan(quotedFromChildren(children, false), span)
-    : { value: children.map(child => requireToken(child).value).join('') };
+    : { value: children.map(staticText).join('') };
 }
 
 /** Turn grammar-owned custom-property leaves into a canonical value without a source scan. */
@@ -854,10 +860,10 @@ function customValueFrom(
   // rather than being re-typed as a `Quoted` string.
   const value = withSourceSpan(textFrom(pieces, any), span);
 
-  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` (below `@:`) is text. */
-  const texts = pieces.map(piece => textField(piece, 'value') ?? '');
-  const written = texts[0] === '{' ? undefined : texts.find(text => text.startsWith('@') && text > '@:');
-  if (written !== undefined) {
+  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` (below `@:`) and one glued to text (`a@b.c`) are text. Only a `@name` sorts between `@:` and `A`. */
+  const texts = pieces.map(piece => lessTerminalText(piece) ?? '');
+  const written = texts[0] !== '{' && texts.find((text, i) => text > '@:' && text < 'A' && ' \t\n(,'.includes(texts[i - 1]?.at(-1) ?? ' '));
+  if (written) {
     deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written, at: value });
   }
   return value;
