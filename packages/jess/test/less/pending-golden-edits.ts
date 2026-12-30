@@ -23,6 +23,14 @@ const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string,
       '.amp-test-c :is(.amp-test-a, .amp-test-b).amp-test-d:is(.amp-test-a, .amp-test-b).amp-test-e.amp-test-f +',
       '.amp-test-f:is(.amp-test-c :is(.amp-test-a, .amp-test-b).amp-test-d:is(.amp-test-a, .amp-test-b).amp-test-e) +'
     ]
+  ]],
+
+  /* Owner 2026-12-30: "the goal is that "collapsed" matches exactly like un-collapsed would": the children of an extended rule weigh as they do nested. */
+  ['tests-config/3rd-party/bootstrap4.less', [
+    ['.bs-tooltip-top .arrow::before,\n.bs-tooltip-auto[x-placement^="top"] .arrow::before {', ':is(.bs-tooltip-top .arrow, .bs-tooltip-auto[x-placement^="top"] .arrow)::before {'],
+    ['.bs-tooltip-right .arrow::before,\n.bs-tooltip-auto[x-placement^="right"] .arrow::before {', ':is(.bs-tooltip-right .arrow, .bs-tooltip-auto[x-placement^="right"] .arrow)::before {'],
+    ['.bs-tooltip-bottom .arrow::before,\n.bs-tooltip-auto[x-placement^="bottom"] .arrow::before {', ':is(.bs-tooltip-bottom .arrow, .bs-tooltip-auto[x-placement^="bottom"] .arrow)::before {'],
+    ['.bs-tooltip-left .arrow::before,\n.bs-tooltip-auto[x-placement^="left"] .arrow::before {', ':is(.bs-tooltip-left .arrow, .bs-tooltip-auto[x-placement^="left"] .arrow)::before {']
   ]]
 ]);
 

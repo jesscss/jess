@@ -112,7 +112,7 @@ const split: Row[] = [
   [
     '.o { .a { .b { .c { x: 1; .k { y: 1; } } } } } .y .z:extend(.a .b all) {} .x:extend(.o .a .b .c) {}',
     '.o { .a .b, :is(.y .z) { .c { x: 1; .k { y: 1; } } } } .x { x: 1; }',
-    '.o .a .b .c, .o :is(.y .z) .c, .x { x: 1; } .o .a .b .c .k, .o :is(.y .z) .c .k { y: 1; }'
+    ':is(.o .a .b, .o :is(.y .z)) .c, .x { x: 1; } :is(.o .a .b, .o :is(.y .z)) .c .k { y: 1; }'
   ],
   [
     '.t { p: 1; .k { p: 2; } @media print { .c { p: 3; } } p: 4; } .x:extend(.t) {} .y:extend(.t .c) {}',
