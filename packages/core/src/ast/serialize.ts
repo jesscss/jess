@@ -10441,7 +10441,7 @@ function pseudoElementStart(text: string, at: number): number {
  */
 function parentUnit(parent: string, written: string, kind: number): string {
   const pe = (kind & PARENT_PSEUDO) === 0 ? written.length : pseudoElementStart(parent, lastCompoundStart(parent));
-  return ':is(' + written.slice(0, pe) + (pe === lastCompoundStart(written) ? '*' : '') + ')' + written.slice(pe);
+  return isUnit(written.slice(0, pe) + (pe === lastCompoundStart(written) ? '*' : '')) + written.slice(pe);
 }
 
 /** [nesting] One `&`-bearing token resolved against `parents`, position-aware.
