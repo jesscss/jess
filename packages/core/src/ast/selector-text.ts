@@ -119,8 +119,8 @@ function listSpecificity(selector: string, at: number): { most: number; end: num
  * `:nth-child(… of S)` counts as nothing.
  */
 export function isEvenlySpecific(list: readonly string[]): boolean {
-  const first = listSpecificity(list[0]!, 0).most;
-  return list.every(selector => listSpecificity(selector, 0).most === first);
+  const scores = list.map(selector => listSpecificity(selector, 0).most);
+  return scores.every(score => score === scores[0]);
 }
 
 /** `lists` read across: the first item of each, then the second of each, and on. */
