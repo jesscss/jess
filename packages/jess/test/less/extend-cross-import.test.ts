@@ -22,6 +22,8 @@
  * renders the same bytes except where v5 grafts `:is()` instead of duplicating (ledger X3).
  */
 import { describe, it, expect } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { Compiler } from '../../src/index.js';
 import lessPlugin from '@jesscss/plugin-less';
@@ -35,7 +37,7 @@ const mkCompiler = (collapseNesting: boolean) =>
   });
 
 async function renderFile(rel: string, collapseNesting = true): Promise<string> {
-  const result = await mkCompiler(collapseNesting).renderToResult(path.join(fixtures, rel));
+  const result = await mkCompiler(collapseNesting).renderToResult(path.resolve(fixtures, rel));
   return result.css.trim();
 }
 
@@ -439,7 +441,14 @@ describe('extend across @import', () => {
     });
 
     it.each([true, false])('keeps a (reference) sheet hidden where it extends itself (collapsed: %s)', async (collapseNesting) => {
-      expect(await renderFile('ruleset-reference-main.less', collapseNesting)).toBe('.w {\n  inside: 1;\n}');
+      const dir = await mkdtemp(path.join(tmpdir(), 'jess-extend-'));
+      try {
+        await writeFile(path.join(dir, 'lib.less'), '.k { hidden: 1; }\n.y { &:extend(.k all); }\n');
+        await writeFile(path.join(dir, 'main.less'), '.w { @import (reference) "lib.less"; inside: 1; }\n');
+        expect(await renderFile(path.join(dir, 'main.less'), collapseNesting)).toBe('.w {\n  inside: 1;\n}');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     /*
