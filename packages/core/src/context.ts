@@ -239,7 +239,7 @@ export interface ContextOptions {
    */
   scriptSandbox?: ScriptSandboxRoute;
 
-  /** Whether Less's inline JavaScript may run, as in Less 4. Off by default. */
+  /** Whether Less's inline JavaScript may run (ledger A25). Off by default. */
   javascriptEnabled?: boolean;
 
   /**
@@ -1007,7 +1007,7 @@ export class Context {
   /**
    * Gets the runtime of inline JavaScript ready, so evaluating it need not wait:
    * the script plugin's, which moves this render into the sandbox first. Whether
-   * it may run is `javascriptEnabled`, as in Less 4, and `disableScriptModules`.
+   * it may run is `javascriptEnabled` (ledger A25) and `disableScriptModules`.
    */
   private async prepareInlineJavaScript(): Promise<void> {
     if (this.opts.javascriptEnabled !== true) {

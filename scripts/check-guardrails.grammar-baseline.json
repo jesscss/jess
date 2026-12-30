@@ -158,10 +158,10 @@
       "line": 578,
       "const": "lessCustomOuterContent",
       "construct": "regex(/(?:(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*important(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*[;}])(?:\\\\[\\s\\S]|[ \\t\\n\\r\\f]+(?=[^ \\t\\…",
-      "resolved": "a3dd3732b9916c65",
+      "resolved": "30c6398733d57b2f",
       "why": "its lookaround `(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\s)*important(?:[ \\t\\n\\r\\f]|\\s)*[;}])` reads past the token it consumes",
       "issue": "jesscss/jess#576",
-      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
     },
     {
       "rule": "dialect-prefix",
@@ -178,10 +178,10 @@
       "line": 579,
       "const": "lessCustomInnerContent",
       "construct": "regex(/(?:\\\\[\\s\\S]|(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\]|\\.[-_a-zA-Z0-9\\u0080-\\uffff]+)*\\})(?!@[-_a-…",
-      "resolved": "004aafae2bdb7905",
+      "resolved": "3e2c669f1278449c",
       "why": "its lookaround `(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\]|\\.[-_a-zA-Z0-9\\u0080-\\uffff]+)*\\})` reads past the token it consumes",
       "issue": "jesscss/jess#576",
-      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
     },
     {
       "rule": "dialect-prefix",
@@ -619,7 +619,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 764,
+      "line": 770,
       "const": "staticDataUrlText",
       "construct": "regex(/data:(?:[^\"'()\\\\\\x00-\\x08\\x0B\\x0E-\\x1F\\x7F]|\\\\(?:[0-9a-fA-F]{1,6}[ \\t\\n\\r\\f]?|[^\\n\\r\\f]))+?(?=[ \\t\\n\\r\\f]*\\))/i)",
       "resolved": "64be9389f42eacd4",
@@ -629,7 +629,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 878,
+      "line": 884,
       "const": "lessSupportedVariableName",
       "construct": "lessSupportedVariableName",
       "why": "rule name `lessSupportedVariableName`",
@@ -638,16 +638,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 879,
-      "const": "lessUnsupportedNumericVariableName",
-      "construct": "lessUnsupportedNumericVariableName",
-      "why": "rule name `lessUnsupportedNumericVariableName`",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "dialect-prefix",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 885,
+      "line": 892,
       "const": "lessDashVariableName",
       "construct": "lessDashVariableName",
       "why": "rule name `lessDashVariableName`",
@@ -656,7 +647,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 889,
+      "line": 896,
       "const": "lessVariableName",
       "construct": "lessVariableName",
       "why": "rule name `lessVariableName`",
@@ -665,7 +656,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1037,
+      "line": 983,
       "const": "lessDimensionUnit",
       "construct": "lessDimensionUnit",
       "why": "rule name `lessDimensionUnit`",
@@ -674,7 +665,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1060,
+      "line": 1006,
       "const": "lessOwnAtKeyword",
       "construct": "lessOwnAtKeyword",
       "why": "rule name `lessOwnAtKeyword`",
@@ -683,7 +674,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1085,
+      "line": 1031,
       "const": "syntaxTypeOpen",
       "construct": "regex(/<(?=-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*>)/)",
       "resolved": "0e7433a09e4636a3",
@@ -693,7 +684,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1172,
+      "line": 1118,
       "const": "lessWord",
       "construct": "lessWord",
       "why": "rule name `lessWord`",
@@ -702,7 +693,7 @@
     {
       "rule": "dialect-prefix",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1173,
+      "line": 1119,
       "const": "lessCaseWord",
       "construct": "lessCaseWord",
       "why": "rule name `lessCaseWord`",
@@ -711,7 +702,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1445,
+      "line": 1391,
       "const": "plainUrlArgument",
       "construct": "field('body', choice(g.EscapedQuoted, g.Quoted, staticDataUrlText, staticUrlText))",
       "resolved": "4e4234cf9529403d",
@@ -722,7 +713,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1469,
+      "line": 1415,
       "const": "UrlInterpolation",
       "construct": "staticUrlText",
       "resolved": "e904a69713183236",
@@ -732,7 +723,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1470,
+      "line": 1416,
       "const": "UrlInterpolation",
       "construct": "staticUrlText",
       "resolved": "e904a69713183236",
@@ -742,18 +733,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1747,
-      "const": "inlineJavaScriptFollowingDeclaration",
-      "construct": "peek(choice(closeBrace, sequence(choice(variableName, g.PunctuationMapKeyToken, sequence(choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationProp…",
-      "resolved": "a615c3995cd45574",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. The Less value rules it reaches by name now read `@@name` and `@name[key]` in a `url()`, and in a `var()` fallback the css left in a group, up to that group's `)`. Its own pattern is unchanged. It reaches the shared `@{name}` rule, which now also reads the `.member` steps of `@{theme.gap}` (owner, 2026-12-26). Its own pattern is unchanged. It now reads `@name` from the shared `atName` const instead of an inline copy. The site reads the same text.",
-      "why": "`variableNameEscape` — a sequence of more than one token",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "lookahead",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 1830,
+      "line": 1718,
       "const": "MixinReferenceValue",
       "construct": "not(regex(/#[0-9a-fA-F]+[ \\t\\n\\r\\f]*[;}!]/))",
       "resolved": "153861d1e1f7e19f",
@@ -763,7 +743,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2021,
+      "line": 1909,
       "const": "functionConditionNotAhead",
       "construct": "peek(choice(parser({ trivia: functionTrivia }, sequence(functionConditionNot, openParen)), noTrivia(sequence(functionConditionNot, whitespaceRun, regex(/[^,;)]…",
       "resolved": "de0771b8baf63dd5",
@@ -774,7 +754,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2031,
+      "line": 1919,
       "const": "keywordArgumentKey",
       "construct": "regex(/@[-_a-zA-Z\\u0080-\\uffff][-\\w\\u0080-\\uffff]*(?=[ \\t\\n\\r\\f]*:(?!:))/)",
       "resolved": "f11e009f72f3c432",
@@ -784,18 +764,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2304,
-      "const": "BacktickJavaScript",
-      "construct": "{ gate: state => contextOf(state) === 'at-rule-javascript', combinator: atRuleInlineJavaScriptBody }",
-      "resolved": "27f1345ccd46462b",
-      "changed": "jesscss/jess#645: the fingerprint no longer reads a reducer-local `const` named like a grammar definition (it skips the reducers passed to `node(…)`), so this site stopped reading such locals. The site reads the same grammar. It reaches the Less bracket accessor, whose interpolation, variable-chain and namespace-chain copies are now one set of glued arms. The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. The Less value rules it reaches by name now read `@@name` and `@name[key]` in a `url()`, and in a `var()` fallback the css left in a group, up to that group's `)`. Its own pattern is unchanged. It reaches the shared `@{name}` rule, which now also reads the `.member` steps of `@{theme.gap}` (owner, 2026-12-26). Its own pattern is unchanged. It now reads `@name` from the shared `atName` const instead of an inline copy. The site reads the same text. What its scan steps over is now one shared list instead of two copies. The site reads the same text.",
-      "why": "this arm starts by reading past one token: `scanTo(backtick, { recoverAt: inlineJavaScriptRecoveryBoundary, stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration), skip: [in…`",
-      "issue": "jesscss/jess#576"
-    },
-    {
-      "rule": "lookahead",
-      "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2683,
+      "line": 2556,
       "const": "combinator",
       "construct": "not(syntaxTypeOpen)",
       "resolved": "157fb6080ac90af4",
@@ -805,7 +774,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 2699,
+      "line": 2572,
       "const": "valueTriviaBoundary",
       "construct": "not(valueRunEndAhead)",
       "resolved": "67a6d33cddcca2c9",
@@ -816,7 +785,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3095,
+      "line": 2962,
       "const": "interpolatedPropertyAhead",
       "construct": "peek(regex(/[^:;{}]*[@$]\\{/))",
       "resolved": "5f96cccf796d5635",
@@ -826,7 +795,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3348,
+      "line": 3215,
       "const": "ReferenceTailFromDelimiter",
       "construct": "choice(literal('[]'), openBracket, dot, openParen)",
       "resolved": "50aadf2bd07d9b26",
@@ -837,7 +806,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3511,
+      "line": 3378,
       "const": "MixinGuardOperand",
       "construct": "mixinGuardDefaultOperand",
       "resolved": "88d09d40a9f2d506",
@@ -847,7 +816,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3550,
+      "line": 3417,
       "const": "unparenthesizedMixinGuard",
       "construct": "sequence(optional(lessCaseWord('not')), choice(mixinGuardDefaultOperand, g.Call), optional(sequence(mixinGuardOperator, g.MixinGuardOperand)))",
       "resolved": "b4bd8e3f68b3887a",
@@ -858,7 +827,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3552,
+      "line": 3419,
       "const": "unparenthesizedMixinGuard",
       "construct": "mixinGuardDefaultOperand",
       "resolved": "88d09d40a9f2d506",
@@ -868,7 +837,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3682,
+      "line": 3549,
       "const": "rulesetNotDeclaration",
       "construct": "not(regex(/[-\\w]+[ \\t]*:[ \\t\\n\\r\\f]/))",
       "resolved": "d8a53b22591bbad7",
@@ -878,7 +847,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3878,
+      "line": 3756,
       "const": "enclosedRaw",
       "construct": "enclosedText",
       "resolved": "4d87586bf3fdbcc3",
@@ -888,7 +857,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 3891,
+      "line": 3769,
       "const": "enclosedContentItems",
       "construct": "enclosedRaw",
       "resolved": "aa60bac2a3f11be6",
@@ -898,7 +867,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 4156,
+      "line": 4034,
       "const": "MediaTypeTerm",
       "construct": "attempt(g.MixinReferenceChain)",
       "resolved": "124e510a1fd3faaf",
@@ -909,7 +878,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 4284,
+      "line": 4162,
       "const": "ContainerName",
       "construct": "not(g.QueryFunctionOpen)",
       "resolved": "57ea0e5a73219aab",
@@ -920,7 +889,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5134,
+      "line": 5004,
       "const": "capturedArgument",
       "construct": "InvalidSelectorCaptureArgument",
       "resolved": "39f9cab33a2a4231",
@@ -931,7 +900,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5256,
+      "line": 5126,
       "const": "pseudo",
       "construct": "pseudoOpen",
       "resolved": "15e28a9c2e0c4f7d",
@@ -942,7 +911,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5555,
+      "line": 5431,
       "const": "extendAllFlagAhead",
       "construct": "regex(/[ \\t\\n\\r\\f]*!?all(?=[ \\t\\n\\r\\f]*(?:,|\\)))/i)",
       "resolved": "4c82090aa268fdb8",
@@ -952,7 +921,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5573,
+      "line": 5449,
       "const": "ExtendComplex",
       "construct": "not(extendAllFlagAhead)",
       "resolved": "09f891154e9019d7",
@@ -963,7 +932,7 @@
     {
       "rule": "lookahead",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5584,
+      "line": 5460,
       "const": "ExtendTargetComplex",
       "construct": "not(extendAllFlagAhead)",
       "resolved": "09f891154e9019d7",
@@ -973,7 +942,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5718,
+      "line": 5594,
       "const": "RulesetWithExtends",
       "construct": "attempt(selectorListWithExtends, { contain: true })",
       "resolved": "9449e17e8238ce93",
@@ -984,7 +953,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5731,
+      "line": 5608,
       "const": "NestedRulesetWithExtends",
       "construct": "attempt(relativeSelectorListWithExtends, { contain: true })",
       "resolved": "42b956db9179c934",
@@ -995,7 +964,7 @@
     {
       "rule": "attempt",
       "file": "packages/syntax/less/less-parser/src/grammar.ts",
-      "line": 5783,
+      "line": 5661,
       "const": "MixinStatementTail",
       "construct": "attempt(MixinDefinitionContinuation)",
       "resolved": "e751b3979919d8b6",
@@ -1660,7 +1629,6 @@
       "Identifier",
       "RoutedCustomPropertyValue",
       "IdentifierOrFunction",
-      "BacktickJavaScript",
       "EscapedParen",
       "Paren",
       "QueryColonFeature",

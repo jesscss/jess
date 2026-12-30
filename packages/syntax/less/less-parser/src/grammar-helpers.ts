@@ -208,12 +208,14 @@ function numericVariableName(children: readonly unknown[], _fields: unknown, spa
   return name;
 }
 
-function requireSupportedVariableName(value: unknown, start: number, end: number): string {
+/** The variable name read, in full; one `@expose` hands to scripts (`exposed`) cannot start with a digit there. */
+function requireSupportedVariableName(value: unknown, start: number, end: number, exposed = false): string {
   const name = variableNamePayload(value);
-  if (typeof name === 'string') {
+  const digitLed = exposed && typeof name === 'string' && name >= '0' && name < ':';
+  if (typeof name === 'string' && !digitLed) {
     return name;
   }
-  const unsupported = has(name, 'unsupportedVariableName') ? name.unsupportedVariableName : undefined;
+  const unsupported = digitLed ? name : has(name, 'unsupportedVariableName') ? name.unsupportedVariableName : undefined;
   if (typeof unsupported === 'string') {
     throw new LessUnsupportedVariableNameError(start, end, unsupported);
   }
@@ -221,15 +223,6 @@ function requireSupportedVariableName(value: unknown, start: number, end: number
     return name.variableName;
   }
   return requireTerminalText(value);
-}
-
-/** The name of a variable `@expose` hands to scripts, which cannot start with a digit there. */
-function requireExposableName(value: unknown, start: number, end: number): string {
-  const name = requireSupportedVariableName(value, start, end);
-  if (name >= '0' && name < ':') {
-    throw new LessUnsupportedVariableNameError(start, end, name);
-  }
-  return name;
 }
 
 /** Inline JavaScript, noted on the document for the compiler, which warns and gets its runtime ready. */
@@ -1341,6 +1334,7 @@ function combinatorOnNestedRules(token: unknown, branches: number, extensions: n
   const combinator = requireCombinator(token);
   const start = isSpannedToken(token) ? token.span.start : 0;
   const unreadable = (): never => {
+    // NOT-WELL-FORMED: no selector ends with a combinator (Selectors 4 §17).
     throw new LessParseError(start, [], {
       message: 'A selector cannot end with a combinator here.',
       reason: `The \`${combinator}\` needs a selector after it.`,
@@ -2661,7 +2655,6 @@ export {
   requireString,
   numericVariableName,
   javaScriptFrom,
-  requireExposableName,
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,

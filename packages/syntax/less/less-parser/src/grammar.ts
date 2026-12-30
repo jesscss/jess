@@ -133,7 +133,6 @@ import {
   requireString,
   numericVariableName,
   javaScriptFrom,
-  requireExposableName,
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,
@@ -884,7 +883,7 @@ const escapedVariableName = sourceLeaf(
 /** A Less variable name using either the raw-string fast path or decoded escapes. */
 const lessSupportedVariableName = choice(plainSupportedVariableName, escapedVariableName);
 /** A name led by a digit (`@14px`), which CSS has no at-keyword for: read as any name, and deprecated (owner 2026-12-30). */
-const lessNumericVariableName = node(
+const digitLedVariableName = node(
   'NumericVariableName',
   regex(/[0-9][-_a-zA-Z0-9\u0080-\uffff]*/),
   numericVariableName
@@ -894,7 +893,7 @@ const lessDashVariableName = leaf(
   noTrivia(hyphen),
   () => ({ unsupportedVariableName: '-' })
 );
-const lessVariableName = choice(lessNumericVariableName, lessSupportedVariableName, lessDashVariableName);
+const lessVariableName = choice(digitLedVariableName, lessSupportedVariableName, lessDashVariableName);
 const atName = sequence(atSign, lessVariableName);
 // Math productions run under `noTrivia`, so their operators own precisely the
 // gap that distinguishes arithmetic from a Less space-list. `leaf()` keeps the
@@ -1597,7 +1596,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       }
       const names = fields?.name === undefined
         ? []
-        : requireFields(fields, 'name').map(name => withSourceSpan(exposedName(requireExposableName(name.value, name.span.start, name.span.end)), name.span));
+        : requireFields(fields, 'name').map(name => withSourceSpan(exposedName(requireSupportedVariableName(name.value, name.span.start, name.span.end, true)), name.span));
       const rest = fields?.rest === undefined ? null : requireField(fields, 'rest').value;
       const exposed = withSourceSpan(variableExpose(names, LESS_EXPOSE), span);
       if (names.length === 0 || rest !== null || fields?.block !== undefined) {
@@ -2183,15 +2182,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     otherwise(Identifier)
   );
   /**
-   * Less 4's inline JavaScript, `` `…` `` or `` ~`…` `` for a string without its
+   * Inline JavaScript, `` `…` `` or `` ~`…` `` for a string without its
    * quotes: any text to the next backtick, with `@{…}` in it. Deprecated (owner
-   * 2026-12-30), and run where it can reach nothing (ledger note A3).
+   * 2026-12-30), and run where it can reach nothing (ledger A25).
    */
   const JavaScript = node(
     'JavaScript',
     noTrivia(sequence(
       choice(literal('`'), literal('~`')),
-      many(choice(regex(/(?:[^`@]|@(?!\{))+/), g.VariableInterpolation)),
+      many(choice(g.VariableInterpolation, atSign, regex(/[^`@]+/))),
       literal('`')
     )),
     javaScriptFrom

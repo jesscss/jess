@@ -6716,7 +6716,7 @@ function evalCollection(
 }
 
 /**
- * Inline JavaScript, as Less 4 ran it: each `@{…}` in the code is its value's CSS,
+ * Inline JavaScript (ledger A25): each `@{…}` in the code is its value's CSS,
  * a list of several values an array of them, and `this.name.toJS()` is the CSS of
  * `@name`. A number is a number, a string a string, and an array its items between
  * commas. Where it runs is the script plugin's (`Context.inlineJavaScript`).
@@ -13101,7 +13101,7 @@ function evaluateLeafStatement(
 
 /**
  * A variable declaration in source order. One that holds inline JavaScript runs it
- * here, read or not, as in Less 4: Ant Design defines the functions its later code
+ * here, read or not (ledger A25): Ant Design defines the functions its later code
  * calls in variables nothing reads. A rejection is the read's to report.
  */
 function passVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Emit): void {
