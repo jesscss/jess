@@ -73,6 +73,56 @@ export function joinName(parent: string, after: string): string {
   return parent.slice(0, open + 1) + arms.join(',') + ')' + after.slice(end);
 }
 
+const ID = 2 ** 32;
+const CLASS = 2 ** 16;
+
+/** The highest specificity among the comma-separated selectors of `selector` from `at` to its end or its closing `)`. */
+function listSpecificity(selector: string, at: number): { most: number; end: number } {
+  let most = 0;
+  let own = 0;
+  let i = at;
+  for (; i < selector.length && selector[i] !== ')'; i++) {
+    const c = selector[i]!;
+    if (c === ',') {
+      most = Math.max(most, own);
+      own = 0;
+    } else if (c === '[') {
+      own += CLASS;
+      while (i < selector.length && selector[i] !== ']') {
+        i = isQuote(selector[i]!) ? stringEnd(selector, i) + 1 : i + 1;
+      }
+    } else if (c === '#' || c === '.' || c === '%' || c === ':' || isNameCode(selector.charCodeAt(i))) {
+      const start = i;
+      i += c === ':' && selector[i + 1] === ':' ? 2 : c === '\\' ? 0 : 1;
+      while (i < selector.length && isNameCode(selector.charCodeAt(i))) {
+        i += selector[i] === '\\' ? 2 : 1;
+      }
+      const name = selector.slice(start, i).toLowerCase();
+      const args = c === ':' && selector[i] === '(' ? listSpecificity(selector, i + 1) : null;
+      if (name === ':is' || name === ':not' || name === ':has' || name === ':matches') {
+        own += args === null ? 0 : args.most;
+      } else if (name !== ':where') {
+        own += c === '#' ? ID : name.startsWith('::') || isNameCode(c.charCodeAt(0)) ? 1 : CLASS;
+      }
+      i = args === null ? i - 1 : args.end;
+    }
+  }
+  return { most: Math.max(most, own), end: i };
+}
+
+/**
+ * Whether the selectors of a composed list all have one specificity (Selectors 4 §17), so
+ * that a `&` standing for it, which weighs as its most specific one, can be written as the
+ * list itself.
+ *
+ * ponytail: reads composed text, as parents reach their children as text; an argument of
+ * `:nth-child(… of S)` counts as nothing.
+ */
+export function isEvenlySpecific(list: readonly string[]): boolean {
+  const scores = list.map(selector => listSpecificity(selector, 0).most);
+  return scores.every(score => score === scores[0]);
+}
+
 /** `lists` read across: the first item of each, then the second of each, and on. */
 export function interleave(lists: readonly (readonly string[])[]): string[] {
   const out: string[] = [];

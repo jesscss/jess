@@ -52,8 +52,9 @@ import {
 } from './ir.js';
 import type { Branch, Level, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
-import { branchHasAmp, composePath, PARENT_LEVEL } from './compose.js';
-import { extendBranchSpecificity, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
+import { isEvenlySpecific } from '../selector-text.js';
+import { branchHasAmp, buildsParentName, composeLevel, composePath, PARENT_LEVEL } from './compose.js';
+import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, crossHoist, spanHitsLevel } from './match.js';
 import type { CrossHoist } from './match.js';
 import { dedupBranchTexts, holdSpecificity, otherAlternatives, placeArm, spliceMember, withSimple, writtenBranches } from './place.js';
@@ -839,17 +840,19 @@ function underWrappers(b: Branch, drop: number): Branch[] {
 
 /* ---------------------------------------------------------------- top level */
 
+/** How rules are written: in their blocks, or flat with the guarded (`'native'`) or unguarded (`'compact'`) nesting fold. */
+export type CollapseMode = 'nested' | 'native' | 'compact';
+
 /**
  * Compute extend results for a parsed AST root. Returns `null` when the
  * document has NO `:extend()` at all (the serializer's zero-cost gate).
- * `guardedNesting` is false under `collapseNesting: 'compact'`, whose nesting fold
- * an extended header keeps ({@link nestingFold}); extend's own groups are guarded in
- * every mode.
+ * Under `mode` `'compact'` an extended header keeps the unguarded nesting fold
+ * ({@link nestingFold}); extend's own groups are guarded in every mode.
  */
 export function computeExtends(
   root: Stylesheet,
   overlay?: PlanOverlay,
-  guardedNesting = true,
+  mode: CollapseMode = 'native',
   resolved?: ReadonlyMap<SelectorList, SelectorList>,
   units?: ReadonlyMap<SelectorList, Int32Array>
 ): ExtendResults | null {
@@ -860,6 +863,7 @@ export function computeExtends(
   if (!documentHasExtend(root) && (!overlay || overlay.instructions.length === 0)) {
     return null;
   }
+  const guardedNesting = mode !== 'compact';
   const plan = collectPlan(root, overlay, resolved);
   if (plan.instructions.length === 0) {
     return null;
@@ -980,7 +984,7 @@ export function computeExtends(
 
   /*
    * ---- decl-less `&&` self-collapse (`.e { && {…} }` → `.e.e { … }`) ----
-   * A decl-less parent whose ONLY emitting statement is a single child rule whose
+   * A top-level decl-less parent whose ONLY emitting statement is a single child rule whose
    * own-local is a pure-`&` self-compound (`&&`, `&&&`) is TRANSPARENT: it emits
    * no wrapper; the child is emitted at the parent's level with `&` composed
    * against the parent (so the child behaves like a top-level rule keyed on its
@@ -1001,6 +1005,9 @@ export function computeExtends(
     return value.length >= 2 && value.every(x => x.t === 'text' && x.text === '&');
   };
   for (const p of plan.subjects) {
+    if (p.parent !== null) {
+      continue; // written inside its own parent, where the composed complex would nest again
+    }
     let onlyRule: Statement | null = null;
     let bail = false;
     for (const st of p.rule.rules) {
@@ -1307,9 +1314,10 @@ export function computeExtends(
     (childrenOf.get(s) ?? []).some(c => !isFlattened(c));
 
   /** {@link splitExact} for a rule that rises out of a block with its children nested in it; a split is a top-level selector. */
-  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; splits: string[][] } => {
+  const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; beside: Branch[]; splits: string[][] } => {
     const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
-    return { header, splits: dedupBranchTexts(groupedBranches(splits, true), false).map(t => [t]) };
+    const beside = groupedBranches(splits, true);
+    return { header, beside, splits: dedupBranchTexts(beside, false).map(t => [t]) };
   };
 
   for (const s of plan.subjects) {
@@ -1339,6 +1347,69 @@ export function computeExtends(
   const ahead = (s: PlanSubject, splits: readonly Branch[] = flatBySubject.get(s)!.slice(rawOf(s).length)): boolean =>
     tiesChild(s, splits, kid => flatBySubject.get(kid) ?? rawOf(kid), kid => (childrenOf.get(kid) ?? []).filter(c => !isFlattened(c)));
 
+  /*
+   * ---- the flat header of a rule nested output keeps in place ----
+   * Flat output matches what nested output does, at the same specificity (owner
+   * 2026-12-30: "the goal is that "collapsed" matches exactly like un-collapsed would"),
+   * so it is the nested header composed under the header its parent is written with:
+   * `.b.k { .p {} } #x:extend(.b all) {}` is `.b.k, #x.k { .p {} }`, so `:is(.b.k, #x.k) .p`.
+   *
+   * ponytail: a rule of a `(reference)` sheet keeps the header of its own flat solve, whose
+   * per-branch visibility (`hiddenByRule`) this does not carry.
+   */
+  const nestUnder = new Map<PlanSubject, Branch[]>();
+  const sameBranches = (a: Branch[], b: Branch[]): boolean => a.length === b.length && a.every((branch, i) => branchOut(branch) === branchOut(b[i]!));
+
+  /*
+   * `header` under the parents `under`, compacted first (`.n :is(.a, .b)`), while the parent
+   * is one `&`: that never splits the parents, which weigh as one. Under
+   * `'compact'` the branches of `s` itself fold first, unguarded, where they differ in specificity
+   * ({@link nestingFold}). Nothing is below a
+   * pseudo-element, so a branch without a `&` composes under the parents that end with none.
+   */
+  const composeUnder = (s: PlanSubject, header: Branch[], under: Branch[]): Branch[] => {
+    const hosts = under.filter(b => !irEndsWithPseudoElement(b));
+    if (hosts.length !== under.length && hosts.length > 0) {
+      return header.flatMap(b => composeLevel([b], branchHasAmp(b) ? under : hosts));
+    }
+    const placed = header.flatMap(b => branchHasAmp(b) ? [b] : composeLevel([b], PARENT_LEVEL));
+    const own = placed.slice(0, s.ownLocal.length);
+    const folded = guardedNesting || isEvenlySpecific(own.map(branchOut)) ? placed : nestingFold(placed, s, own, false, units?.get(s.rule.selector));
+    return composeLevel(groupedBranches(siblingCompact(folded, true), true), under);
+  };
+  const headerOf = (s: PlanSubject | null): Branch[] | null => s === null ? null : nestUnder.get(s) ?? rawOf(s);
+
+  /* The rules nested output writes flat: one whose `&` builds a name or that an extend raises, and what is in it. */
+  const risen = new Set<PlanSubject>();
+  const flattenUnder = (s: PlanSubject, parent: PlanSubject | null, header: Branch[], splits: Branch[], rootSplits: readonly Branch[]): void => {
+    if (mode === 'nested') {
+      if (!buildsParentName(s.ownLocal) && (parent === null || !risen.has(parent))) {
+        return;
+      }
+      risen.add(s);
+    }
+    const under = headerOf(parent);
+    if (under === null) {
+      nestUnder.set(s, header);
+      return;
+    }
+
+    /* An extend adds no name a `&` builds (`.btn { &-icon {} }` is no `.link-icon`): the rule keeps its flat solve, and its children the part of it that carries them. */
+    if (buildsParentName(s.ownLocal)) {
+      if (hasChildSubjects(s)) {
+        nestUnder.set(s, splitExact(rawOf(s), flatBySubject.get(s)!, hasSurvivingChild(s) ? reachingOf(s) : [], contribMemo).header);
+      }
+      return;
+    }
+    const composed = composeUnder(s, header, under);
+    nestUnder.set(s, composed);
+    const projection = projectionFor(s);
+    if (s.hidden || projection.hiddenByRule.has(s.rule) || (!projection.flatByRule.has(s.rule) && sameBranches(composed, rawOf(s)))) {
+      return;
+    }
+    projection.flatByRule.set(s.rule, extendedHeaderTexts(s, written([...composed, ...composeUnder(s, splits, under), ...rootSplits])));
+  };
+
   // ---- per-subject nested header + splits ----
   for (const s of plan.subjects) {
     if (!candidate.has(s)) {
@@ -1360,8 +1431,8 @@ export function computeExtends(
       }
       continue;
     }
-    const mode = flattenModeOf.get(s);
-    if (mode !== undefined) {
+    const flattens = flattenModeOf.get(s);
+    if (flattens !== undefined) {
       /*
        * hoisted header = flat solve with sibling :is()-compaction.
        * Flattened nested rule: its hoisted header carries a shared parent-composition
@@ -1390,9 +1461,13 @@ export function computeExtends(
        * The flat writer reads neither for a collapsed rule; the deferred fold does,
        * since the walk wrote that rule with its children nested in it.
        */
-      const { header, splits } = splitRisen(s, mode === 'collapse' ? hasChildSubjects(s) : undefined);
+      const { header, splits } = splitRisen(s, flattens === 'collapse' ? hasChildSubjects(s) : undefined);
+      if ((mode !== 'nested' || flattens === 'collapse') && hasChildSubjects(s)) {
+        nestUnder.set(s, groupedBranches(siblingCompact(header, true), true));
+        risen.add(s);
+      }
       projectionFor(s).nestedPlan.set(s.rule, {
-        flatten: true, hoistNested: mode === 'renest', header: splits.length === 0 && !s.hidden ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
+        flatten: true, hoistNested: flattens === 'renest', header: splits.length === 0 && !s.hidden ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
       });
       continue;
     }
@@ -1407,9 +1482,15 @@ export function computeExtends(
        * full flat header, exactly like the trigger-P/X path.
        */
       const atRoot = cross.drop === 0;
-      const { header: solved, splits } = splitRisen(s, atRoot ? undefined : hasChildSubjects(s));
+      const { header: solved, beside, splits } = splitRisen(s, atRoot ? undefined : hasChildSubjects(s));
       const subPath = cross.drop > 0 ? solved.flatMap(b => underWrappers(b, cross.drop)) : solved;
-      const header = extendedHeaderTexts(s, visibleOnly(written(groupedBranches(siblingCompact(subPath, true), atRoot), !atRoot)));
+      const risen = groupedBranches(siblingCompact(subPath, true), atRoot);
+      const header = extendedHeaderTexts(s, visibleOnly(written(risen, !atRoot)));
+      let block: PlanSubject | null = atRoot ? null : s.parent;
+      for (let up = 0; up < cross.bubble && block !== null; up++) {
+        block = block.parent;
+      }
+      flattenUnder(s, block, risen, [], beside);
       projectionFor(s).nestedPlan.set(s.rule, {
         flatten: true, hoistNested: true, header, splits: atRoot ? splits : [], rootSplits: atRoot ? NO_ROOT_SPLITS : splits, ahead: atRoot && splits.length > 0 && ahead(s), rootAhead: !atRoot && splits.length > 0 && ahead(s), hoistBubble: cross.bubble
       });
@@ -1460,6 +1541,7 @@ export function computeExtends(
     const rewritten = asTop
       ? projectionFor(s).flatByRule.has(s.rule)
       : header.length !== own.length || header.some((b, i) => branchOut(b) !== branchOut(own[i]!));
+    flattenUnder(s, asTop ? null : s.parent, header, splits, rootSplits ?? []);
     projectionFor(s).nestedPlan.set(s.rule, {
       flatten: false,
       header: rewritten ? extendedHeaderTexts(s, visibleOnly(header)) : visibleOnly(header).map(branchOut),

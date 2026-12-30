@@ -127,6 +127,27 @@ so the other selectors keep matching only in a rule without it:
 This holds in **every** output mode — nested, `'native'` and `'compact'`. Only the
 nesting fold of `'compact'` groups selectors of different specificity.
 
+The rules nested inside an extended rule belong to its whole selector list, as in native
+CSS nesting, where `&` weighs as much as the most specific selector it stands for. With
+nesting turned off they keep that weight, so both outputs behave the same:
+
+```less
+.b.k { .p { margin: 1px; } color: red; }
+#x:extend(.b all) {}
+```
+
+```css
+/* nested (the default) */
+.b.k, #x.k {
+  .p { margin: 1px; }
+  color: red;
+}
+
+/* collapseNesting: true */
+:is(.b.k, #x.k) .p { margin: 1px; }
+.b.k, #x.k { color: red; }
+```
+
 A selector you wrote with `:is()` keeps its own list. When an extend inside one of its
 arms adds an alternative of a different specificity, that alternative gets its own
 selector instead of joining your list, so the elements your list already matched keep

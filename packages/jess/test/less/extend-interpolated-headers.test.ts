@@ -104,7 +104,7 @@ describe('an extend of a selector an interpolated header resolves to', () => {
     ['scss', '#{&} before a BEM suffix',
       '.card, .panel {\n  #{&}__title { font-weight: bold; }\n}\n.headline { @extend .card__title; }',
       '.card, .panel {\n  .card__title, .panel__title { font-weight: bold; }\n}\n.headline { @extend .card__title; }',
-      ':is(.card, .panel) :is(.card__title, .headline),\n:is(.card, .panel) .panel__title {\n  font-weight: bold;\n}\n'],
+      ':is(.card, .panel) :is(.card__title, .panel__title, .headline) {\n  font-weight: bold;\n}\n'],
     ['jess', 'a list continuing a name',
       '$sizes: sm, md;\n.col-${sizes} { float: left; }\n.span-half { $extend .col-sm; width: 50%; }',
       '.col-sm, .col-md { float: left; }\n.span-half { $extend .col-sm; width: 50%; }',

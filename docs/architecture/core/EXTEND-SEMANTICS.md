@@ -295,10 +295,9 @@ the extend engine both call it.
   keeps the earlier splice, since `:is()` cannot hold it (O17).
   Under a parent of one compound each simple of the parent can be extended in the child
   too: `button.btn { &:hover {} }` + `button.primary:extend(.btn all)` gives
-  `button.btn:hover, button.primary:hover`. Not yet where an argument beside the `&`
-  holds one (`&:not(&.off)`): no extend reaches an argument, so a copy for the extender
-  would exclude `button.btn.off` and not `button.primary.off`, and flat output leaves
-  that child as authored.
+  `:is(button.btn, button.primary):hover`, and `&:not(&.off)` gives
+  `:is(button.btn, button.primary):not(:is(button.btn, button.primary).off)`: the child
+  composes under the header its parent is written with (§6).
 - An `all` match of a whole authored or nesting `:is()` arm appends the extender to
   that list; the append is extend's own grouping and follows the same guard
   (orchestrator judgment 2026-10-05). The extender joins the list only at the list's
@@ -480,7 +479,12 @@ pinned"):
   `:is()` for the children, so they gain the extender's specificity
   (`.b.k { a: 1; .p { m: 1; } } #x:extend(.b all) {}` → `.b.k, #x.k { … .p {…} }`, where
   `.b.k .p` scores (1,2,0) instead of (0,3,0)); X3's guard holds in the header itself
-  only. Flat output writes `.b.k .p, #x.k .p`.
+  only. Flat output writes the same thing, `:is(.b.k, #x.k) .p` (owner 2026-12-30: "the goal
+  is that "collapsed" matches exactly like un-collapsed would"): a rule nested output keeps
+  in place is flattened by composing its nested header under the header its parent is
+  written with (`emit.ts` `flattenUnder`). A rule whose `&` builds a name (`&-icon`) keeps
+  its own flat solve, since an extend adds no built name; so does a rule of a `(reference)`
+  sheet.
 
 Extend across `@compose` follows Sass module semantics (ledger X14): the composing
 sheet's extend reaches the composed module's rules, and a module's extend reaches only

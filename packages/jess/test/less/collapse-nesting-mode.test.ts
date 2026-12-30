@@ -260,9 +260,9 @@ describe('collapseNesting native vs compact', () => {
       await expect(compressed.renderString('.a::before, .b { &:hover { x: 1 } }', { extension: '.less', suppressWarnings: true }).then(String))
         .resolves.toBe('.a::before:hover{x:1}.b:hover{x:1}');
 
-      // An at-rule bubbled out of the rule writes a branch per parent.
+      // An at-rule bubbled out of the rule writes its rules under the same unit.
       await expect(render('.a::before, .b { @media print { .c { x: 1 } } }', mode))
-        .resolves.toBe('@media print {\n  :is(.a::before) .c,\n  .b .c {\n    x: 1;\n  }\n}\n');
+        .resolves.toBe('@media print {\n  :is(.a::before, .b) .c {\n    x: 1;\n  }\n}\n');
 
       // A rule an extend writes takes the same units, its own `:is()` grouping kept outside the pseudo-element.
       const extended: Array<[string, string]> = [
