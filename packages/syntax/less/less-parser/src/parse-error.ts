@@ -111,25 +111,6 @@ export class LessDynamicCharsetError extends SyntaxError {
   }
 }
 
-/** Executable inline backtick JavaScript is recognized so diagnostics can be precise. */
-export class LessInlineJavaScriptError extends SyntaxError {
-  readonly code = 'parse/unsupported-inline-javascript' as const;
-  readonly offset: number;
-  readonly endOffset: number;
-  readonly reason = 'Backtick JavaScript expressions cannot be enabled or evaluated.';
-  readonly fix =
-    'Move it to a module loaded with @use.';
-
-  constructor(offset: number, endOffset: number) {
-    super(
-      'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.'
-    );
-    this.name = 'LessInlineJavaScriptError';
-    this.offset = offset;
-    this.endOffset = endOffset;
-  }
-}
-
 /** Syntax/prelude slots require explicit @{name} interpolation. */
 export class LessBareVariableInterpolationError extends SyntaxError {
   readonly code = 'parse/unsupported-bare-variable-interpolation' as const;
@@ -154,7 +135,7 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   readonly code = 'parse/unsupported-variable-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Less variable names must not be numeric-leading or dash-only.';
+  readonly reason = 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.';
   readonly fix: string;
 
   constructor(offset: number, endOffset: number, name: string) {

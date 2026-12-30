@@ -87,9 +87,8 @@ describe('Less @expose (A20)', () => {
       expect(() => parse(`${keyword} ${rest}`.replace(' ;', ';'))).toThrow(expect.objectContaining({ code: 'parse/malformed-expose', offset: 0 }));
     });
 
-    it.each(['1x', '-'])('reports the name %s as a variable declaration would', (name) => {
+    it.each(['1x', '-'])('reports the name %s', (name) => {
       expect(() => parse(`${keyword} ${name};`)).toThrow(expect.objectContaining({ code: 'parse/unsupported-variable-name' }));
-      expect(() => parse(`@${name}: 1;`)).toThrow(expect.objectContaining({ code: 'parse/unsupported-variable-name' }));
     });
   });
 });

@@ -86,27 +86,12 @@ describe("@jesscss/plugin-less", () => {
     expect(result.errors[0]?.lines?.[2]).toBe('@charset "UTF-@{Eight}";');
   });
 
-  it("reports inline backtick JavaScript as recognized unsupported Less syntax", () => {
+  it('reads inline backtick JavaScript, noted as deprecated', () => {
     const source = ".entry { value: `1 + 1`; }";
     const result = lessPlugin().safeParse!("entry.less", source);
 
-    expect(result.document).toBeUndefined();
-    expect(result.errors).toMatchObject([
-      {
-        code: "parse/unsupported-inline-javascript",
-        phase: "parse",
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        filePath: "entry.less",
-        line: 1,
-        column: source.indexOf("`") + 1,
-        file: { source },
-      },
-    ]);
-    expect(result.errors[0]?.lines?.[1]).toBe(source);
+    expect(result.errors).toEqual([]);
+    expect(result.document).toMatchObject({ _deprecated: [{ id: 'inline-javascript' }] });
   });
 
   it("reports removed bare variable interpolation with the @{name} fix", () => {
@@ -133,7 +118,7 @@ describe("@jesscss/plugin-less", () => {
 
   it('reports unsupported legacy Less variable names', () => {
     for (const { source, name } of [
-      { source: '.entry { color: @1; }', name: '@1' },
+      { source: '.entry { color: @-; }', name: '@-' },
       { source: '@-: red;', name: '@-' }
     ]) {
       const result = lessPlugin().safeParse!('entry.less', source);
@@ -144,7 +129,7 @@ describe("@jesscss/plugin-less", () => {
           code: 'parse/unsupported-variable-name',
           phase: 'parse',
           message: 'This Less variable name is not supported.',
-          reason: 'Less variable names must not be numeric-leading or dash-only.',
+          reason: 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.',
           fix: expect.stringContaining('descriptive variable name'),
           filePath: 'entry.less',
           line: 1,

@@ -580,6 +580,9 @@ function walkNode(
     case 'PseudoSelector':
       walkPseudoSelector(node, hooks, depth);
       break;
+    case 'JavaScript':
+      walkNode(node.code, hooks, 'value.url.value', node, 0, depth + 1);
+      break;
     case 'Url':
       walkNode(node.value, hooks, 'value.url.value', node, 0, depth + 1);
       break;

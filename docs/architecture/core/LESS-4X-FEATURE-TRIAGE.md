@@ -255,15 +255,12 @@ Bare `@var` in a non-value at-rule prelude is a **hard error** in v5 where 4.x
 warned — settled **P7**. `DELIBERATE`; the two upstream fixtures that use the
 bare form are kept running and asserted to fail (`all-less.test.ts:290-299`).
 
-### 3.11 JavaScript evaluation — DELIBERATE
+### 3.11 JavaScript evaluation — SUPPORTED, DEPRECATED
 
-Backtick `` `expr` `` raises `parse/unsupported-inline-javascript: Inline
-JavaScript was removed in Less v5.` with its complete source range, **including
-with `javascriptEnabled: true`**. The compiler stops before evaluation; the
-tolerant CST retains the node so editors can underline it and keep parsing the
-rest of the document. This is ledger **A3** (removed entirely in v5, not opt-in),
-and the diagnostic directs migration to a JavaScript module loaded with `@use`
-and called through its namespace.
+Backtick `` `expr` `` runs with `javascriptEnabled: true` and `@jesscss/plugin-js`, in a
+Deno thread with no permissions, and warns `deprecation/inline-javascript` at each use
+(ledger **A25**, which replaces A3). `packages/jess/test/less/inline-javascript.test.ts`
+proves what it cannot reach.
 
 ---
 
@@ -445,7 +442,7 @@ Do not file any of these as gaps.
 
 | Area | v5 behaviour | Ledger |
 | --- | --- | --- |
-| Inline backtick JavaScript | removed entirely, recognized only to diagnose | **A3** |
+| Inline backtick JavaScript | supported, deprecated; runs isolated | **A25** |
 | `@plugin` | superseded by `@use`/`@-use` as the script-module route | **A2** |
 | Default output shape | nested (`collapseNesting:false`); 4.x flatten is opt-in | **O1** |
 | `@media` merging | not performed | **O2** |

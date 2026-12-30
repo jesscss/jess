@@ -754,7 +754,7 @@ const KNOWN = new Map<string, Known>([
   ['all-less:tests-unit/javascript-REMOVED/legacy/javascript.less', {
     cause: 'no-arm-a',
     outcome: 'arm-a-error',
-    reason: 'the Less arm itself does not render: parse/unsupported-inline-javascript: Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.'
+    reason: 'the Less arm itself does not render: inline JavaScript is off unless a compile sets `javascriptEnabled`, and `.jess` has none (ledger A25).'
   }],
   ['all-less:tests-unit/layer/layer.less', {
     cause: 'cannot-express',

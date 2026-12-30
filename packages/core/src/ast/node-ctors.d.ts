@@ -3,7 +3,7 @@
  * from its node type, so a factory that returns the node type still fails to compile
  * when the type gains a required key the constructor does not set.
  */
-import type { AnPlusB, AnonymousMixin, Any, Apply, Block, Branch, Collection, CollectionEntry, CollectionSpread, Color, Comment, ComplexSelector, CompoundSelector, Condition, Declaration, Dimension, Expression, For, FunctionCall, If, IfValue, Important, Interpolation, Keyword, List, Lookup, LookupStep, MixinCall, MixinDefinition, ModuleImport, NestedPropertyBlock, Null, Operation, PseudoSelector, Quoted, Range, Reference, RelativeSelector, SelectorCapture, SelectorList, Sequence, SimpleSelector, StyleImport, Stylesheet, Url, VariableDeclaration, VariableExpose, While } from './nodes.js';
+import type { AnPlusB, AnonymousMixin, Any, Apply, Block, Branch, Collection, CollectionEntry, CollectionSpread, Color, Comment, ComplexSelector, CompoundSelector, Condition, Declaration, Dimension, Expression, For, FunctionCall, If, IfValue, Important, Interpolation, Keyword, List, Lookup, LookupStep, MixinCall, MixinDefinition, ModuleImport, NestedPropertyBlock, Null, Operation, PseudoSelector, Quoted, Range, Reference, RelativeSelector, SelectorCapture, SelectorList, Sequence, SimpleSelector, StyleImport, Stylesheet, JavaScript, Url, VariableDeclaration, VariableExpose, While } from './nodes.js';
 import type { AtRuleBlock, AtRuleStatement, Plugin, UnknownAtRuleBlock } from './at-rule.js';
 import type { CallArg, CallValue, ExposedName, MixinPathSegment, ReferenceCall, Ruleset as RulesetType, ValueSlot } from './nodes.js';
 import type { GuardNode } from './guard-node.js';
@@ -14,6 +14,7 @@ type Of<R, T extends string> = Extract<R, { readonly type: T }>;
 export declare const KeywordNode: new (raw: Of<Keyword, 'Keyword'>['raw']) => Pick<Of<Keyword, 'Keyword'>, 'type' | 'value' | 'raw'>;
 export declare const AnyNode: new (raw: Of<Any, 'Any'>['raw'], _s: Of<Any, 'Any'>['_s'], _e: Of<Any, 'Any'>['_e']) => Pick<Of<Any, 'Any'>, 'type' | 'value' | 'raw' | '_s' | '_e'>;
 export declare const UrlNode: new (value: Of<Url, 'Url'>['value'], _s: Of<Url, 'Url'>['_s'], _e: Of<Url, 'Url'>['_e']) => Pick<Of<Url, 'Url'>, 'type' | 'value' | '_s' | '_e'>;
+export declare const JavaScriptNode: new (code: Of<JavaScript, 'JavaScript'>['code'], escaped: boolean, _s: Of<JavaScript, 'JavaScript'>['_s'], _e: Of<JavaScript, 'JavaScript'>['_e']) => Pick<Of<JavaScript, 'JavaScript'>, 'type' | 'code' | 'escaped' | '_s' | '_e'>;
 export declare const SelectorCaptureNode: new (branches: Of<SelectorCapture, 'SelectorCapture'>['branches'], components: Of<SelectorCapture, 'SelectorCapture'>['components'], raw: Of<SelectorCapture, 'SelectorCapture'>['raw']) => Pick<Of<SelectorCapture, 'SelectorCapture'>, 'type' | 'branches' | 'components' | 'raw'>;
 export declare const ColorNode: new (raw: Of<Color, 'Color'>['raw']) => Pick<Of<Color, 'Color'>, 'type' | 'raw'>;
 export declare const QuotedNode: new (raw: Of<Quoted, 'Quoted'>['raw'], value: Of<Quoted, 'Quoted'>['value'], quote: Of<Quoted, 'Quoted'>['quote'], escaped: Of<Quoted, 'Quoted'>['escaped'], interp: Of<Quoted, 'Quoted'>['interp']) => Pick<Of<Quoted, 'Quoted'>, 'type' | 'raw' | 'value' | 'quote' | 'escaped' | 'interp'>;

@@ -31,14 +31,16 @@ This page lists the ones that most often need attention.
 
 </AudienceGate>
 
-## Removed: inline backtick JavaScript
+## Deprecated: inline backtick JavaScript
 
-Inline backtick JavaScript is **removed entirely**. It now reports a fatal
-unsupported-syntax diagnostic — not a flag you can opt back into.
+Inline JavaScript still works in `.less` files with `javascriptEnabled: true` and the
+`@jesscss/plugin-js` package. Every use prints a warning, and it will be removed in a
+future version. It runs with no access to your files, environment variables or the
+network. `.jess` files do not have it, so a file that uses it cannot be converted.
 
 ```less
-// No longer valid — this reports an unsupported-syntax diagnostic:
-@columns: `Math.max(12, 8) `;
+// Deprecated:
+@columns: `Math.max(12, 8)`;
 ```
 
 <AudienceGate include={['less']}>
@@ -170,6 +172,33 @@ toolchain supports it.
 
 Less-style parent suffixes still work: `&-1` adds `-1` to the parent's name
 (`.col { &-1 {…} }` → `.col-1`).
+
+### A class written before `&`
+
+`.disabled&` adds `.disabled` to the element the parent selects, as CSS nesting does. Less 4.x
+joined the text, which put the class on the outermost element instead:
+
+```less
+.select {
+  .box {
+    .disabled& { color: gray; }
+  }
+}
+
+// Less 4.x:            .disabled.select .box     (`.disabled` is on `.select`)
+// Less 5.x, flattened: .disabled:is(.select .box) (`.disabled` is on `.box`)
+```
+
+With one parent (`.select { .disabled& {…} }`) both mean `.disabled.select`. To put the class on
+the outer element, write it there, which gives the same CSS in both versions:
+
+```less
+.select {
+  &.disabled {
+    .box { color: gray; }
+  }
+}
+```
 
 ## At-rule variables require interpolation
 

@@ -307,8 +307,8 @@ const nameInRaised: Row[] = [
   ],
   [
     '.card, .box { .btn { &-icon { w: 1; } } } .link:extend(.card .btn all) {}',
-    '.card .btn-icon, .box .btn-icon { w: 1; }',
-    '.card .btn-icon, .box .btn-icon { w: 1; }'
+    ':is(.card, .box) .btn-icon { w: 1; }',
+    ':is(.card, .box) .btn-icon { w: 1; }'
   ],
   [
     '.card { .btn { &-icon { w: 1; } } } .link:extend(.card .btn-icon all) {}',

@@ -25,7 +25,8 @@
  * holds with zero source-position tracking.
  */
 
-import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
+import type { DeprecatedSyntaxId } from '../deprecation.js';
+import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, JavaScriptNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
 import { Combinator, renderCombinator } from './node.js';
 import type { GuardNode } from './guard.js'; // [guards]
 import type { ExposeSpelling } from '../error/diagnostics.js';
@@ -141,6 +142,13 @@ export interface Any extends SpanSlots {
 export interface Url extends SpanSlots {
   readonly type: 'Url';
   readonly value: ValueNode;
+}
+
+/** Less 4's inline JavaScript, `` `…` ``; `escaped` for `` ~`…` ``, whose string result has no quotes. Deprecated. */
+export interface JavaScript extends SpanSlots {
+  readonly type: 'JavaScript';
+  readonly code: Interpolation;
+  readonly escaped: boolean;
 }
 
 /**
@@ -756,6 +764,7 @@ export type ValueNode =
   | Any
   | Comment
   | Url
+  | JavaScript
   | SelectorCapture
   | Dimension
   | Sequence
@@ -1682,6 +1691,13 @@ export interface ModuleImport extends SpanSlots {
   readonly imports: readonly ModuleImportSpecifier[];
 }
 
+/** A deprecated spelling a parse read: the deprecation it is, its text where the warning quotes it, and where. */
+export interface DeprecatedSyntax {
+  readonly id: DeprecatedSyntaxId;
+  readonly written?: string;
+  readonly at: object;
+}
+
 /** The document stylesheet: an ordered list of top-level statements. */
 export interface Stylesheet extends SpanSlots, TriviaSlot {
   readonly type: 'Stylesheet';
@@ -1693,6 +1709,9 @@ export interface Stylesheet extends SpanSlots, TriviaSlot {
    * (`withForgivenSelectorItems`).
    */
   _forgiven?: readonly ForgivenSelectorItem[];
+
+  /** Each deprecated spelling the parse read, for the compiler's `deprecation/…` warnings. */
+  _deprecated?: readonly DeprecatedSyntax[];
 
   /** The document's extend facts, built on the first read (`documentExtendClass`). Declared by {@link stylesheet}. */
   _extend?: ExtendClass;
@@ -1742,6 +1761,7 @@ export const keyword = (src: string): Keyword => (new KeywordNode(src));
 export const NULL_NODE: Null = new NullNode('null');
 export const any = (src: string): Any => (new AnyNode(src, NO_SPAN, NO_SPAN));
 export const url = (value: ValueNode): Url => (new UrlNode(value, NO_SPAN, NO_SPAN));
+export const javaScript = (code: Interpolation, escaped: boolean): JavaScript => (new JavaScriptNode(code, escaped, NO_SPAN, NO_SPAN));
 export const selectorCapture = (branches: readonly string[], components: readonly (readonly string[])[], src: string): SelectorCapture =>
   (new SelectorCaptureNode(branches, components, src));
 export const color = (src: string): Color => (new ColorNode(src));

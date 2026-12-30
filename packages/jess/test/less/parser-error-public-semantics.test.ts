@@ -2,33 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { Compiler } from '../../src/index.js';
 
 describe('Less parser errors through the public AST route', () => {
-  it('reports the full inline JavaScript span instead of only the start offset', async () => {
-    const source = '.entry { value: `1 + 1`; }';
-    const result = await new Compiler().renderToResult(
-      { source, filePath: 'entry.less', extension: '.less' },
-      { breakOnError: false }
-    );
-
-    const start = source.indexOf('`') + 1;
-    const end = source.lastIndexOf('`') + 2;
-
-    expect(result.errors).toHaveLength(1);
-    expect(result.errors[0]).toMatchObject({
-      code: 'parse/unsupported-inline-javascript',
-      phase: 'parse',
-      message:
-        'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-      reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-      fix:
-        'Move it to a module loaded with @use.',
-      line: 1,
-      column: start,
-      endLine: 1,
-      endColumn: end,
-      file: { source }
-    });
-  });
-
   it('preserves targeted bare at-variable interpolation ranges on result and throw paths', async () => {
     const source = '@smartphone: (max-width: 600px);\n@media @smartphone { .entry { color: red; } }';
     const compiler = new Compiler();
@@ -131,7 +104,7 @@ describe('Less parser errors through the public AST route', () => {
         source: [
           '@theme: red;',
           '.entry {',
-          '  color: @1;',
+          '  color: @-;',
           '}'
         ].join('\n'),
         line: 3,
@@ -170,7 +143,7 @@ describe('Less parser errors through the public AST route', () => {
         code: 'parse/unsupported-variable-name',
         phase: 'parse',
         message: 'This Less variable name is not supported.',
-        reason: 'Less variable names must not be numeric-leading or dash-only.',
+        reason: 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.',
         fix: expect.stringContaining('descriptive variable name'),
         line: testCase.line,
         column: testCase.column,
@@ -196,7 +169,7 @@ describe('Less parser errors through the public AST route', () => {
     const compiler = new Compiler();
     const cases = [
       {
-        source: '.@{1} { color: red; }',
+        source: '.@{-} { color: red; }',
         code: 'parse/unsupported-variable-name',
         message: 'This Less variable name is not supported.',
         column: 2,

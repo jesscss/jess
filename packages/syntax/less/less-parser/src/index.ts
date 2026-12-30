@@ -13,7 +13,6 @@ export {
   LessDynamicCharsetError,
   LessImportantMixinReferenceError,
   LessImportPostludeError,
-  LessInlineJavaScriptError,
   LessLeadingSeparatorValueError,
   LessMissingSemicolonError,
   LessMixinArgumentError,

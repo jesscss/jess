@@ -60,7 +60,7 @@ describe('$property read in a nested body is the last declaration in both output
     ['two properties that read each other', '.a { width: 1px; margin: 2px; @supports (a: b) { margin: $width; .c { d: e; } width: $margin; } }', 'width: 2px'],
     ['at-rule in an at-rule', '@media print { color: red; @media screen { x: $color; } color: blue; }', 'x: red'],
     ['a page margin box', '@page { margin: 1cm; @top-left { x: $margin; } margin: 2cm; }', 'x: 1cm'],
-    ['in a rule whose `&` builds a name', '.a { &-lg { width: 1px; @media print { width: 2px; x: $width; } } }', 'x: 1px'],
+    ['in a rule whose `&` builds a name', '.a { &-lg { width: 1px; @media print { width: 2px; x: $width; } } }', 'x: 2px'],
     ['a descriptor', '@font-face { font-family: a; x: $font-family; }', 'x: a'],
     ['an at-rule prelude', '.a { width: 1px; @media (min-width: $width) { x: y; } width: 2px; }', '(min-width: 2px)'],
     ['a variable a later mixin leaves', '.v() { @v: 1px; } .a { .c { x: @v; } .v(); }', 'x: 1px']

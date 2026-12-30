@@ -3,7 +3,7 @@
  * nested rule's selector list into, one per branch.
  */
 
-import { isQuote, stringEnd } from './css-syntax.js';
+import { isNameCode, isQuote, stringEnd } from './css-syntax.js';
 import { makeKeyword, makeList, makeNull } from './value-factory.js';
 import { isValueGroupArray, type List, type ValueGroup } from './value-eval.js';
 import type { InterpPart } from './nodes.js';
@@ -24,6 +24,53 @@ export function hasTopLevelComma(text: string): boolean {
     }
   }
   return false;
+}
+
+/**
+ * `parent` with what follows its `&` (`after`). A name there continues the parent's last
+ * name (`.a` and `-t` → `.a-t`), so where the parent ends in the `:is()` a `&` wrote for its
+ * own parents, it continues the last name of each (`.dark:is(.a, .b)` and `-t` →
+ * `.dark:is(.a-t, .b-t)`): `:is(…)-t` is no selector.
+ */
+export function joinName(parent: string, after: string): string {
+  if (!parent.endsWith(')') || !isNameCode(after.charCodeAt(0))) {
+    return parent + after;
+  }
+  let depth = 0;
+  let open = 0;
+  let commas: number[] = [];
+  for (let i = 0; i < parent.length; i++) {
+    const c = parent[i]!;
+    if (c === '\\') {
+      i++;
+    } else if (isQuote(c)) {
+      i = stringEnd(parent, i);
+    } else if (c === '(' || c === '[') {
+      if (depth++ === 0) {
+        open = i;
+        commas = [];
+      }
+    } else if (c === ')' || c === ']') {
+      depth--;
+    } else if (depth === 1 && c === ',') {
+      commas.push(i);
+    }
+  }
+  if (!parent.endsWith(':is', open)) {
+    return parent + after;
+  }
+  let end = 0;
+  while (isNameCode(after.charCodeAt(end))) {
+    end += after[end] === '\\' ? 2 : 1;
+  }
+  const name = after.slice(0, end);
+  let at = open + 1;
+  const arms = [...commas, parent.length - 1].map((comma) => {
+    const arm = joinName(parent.slice(at, comma), name);
+    at = comma + 1;
+    return arm;
+  });
+  return parent.slice(0, open + 1) + arms.join(',') + ')' + after.slice(end);
 }
 
 /** `lists` read across: the first item of each, then the second of each, and on. */

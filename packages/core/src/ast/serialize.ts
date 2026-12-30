@@ -96,6 +96,7 @@ import {
   crossTexts,
   hasTopLevelComma,
   interleave,
+  joinName,
   isOneText,
   isSelectorItem,
   isSelectorValue,
@@ -131,6 +132,7 @@ import type {
   IfValue,
   FunctionCall,
   Interpolation,
+  JavaScript,
   Keyword,
   Reference,
   ReferenceCall,
@@ -2631,8 +2633,12 @@ function publishImportedVariableDeclaration(
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
-  /* A stack's first entry needs a rank only to be placed against a `$if`/`$while` body. */
-  if (rank !== null && (declarations !== undefined || index.controlFlow)) {
+  /*
+   * Every entry keeps its rank, a stack's first too: a sheet's own facts are published
+   * before those of the sheets it imports, whose place is above them (`dark.less` =
+   * `@import "base"; @c: black;`).
+   */
+  if (rank !== null) {
     (activationOf(frame).factRanks ??= new Map()).set(declaration, rank);
   }
   if (!declarations) {
@@ -3647,6 +3653,8 @@ function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C
   switch (value.type) {
     case 'Lookup':
       return test(value, context) || (typeof value.name !== 'string' && callValueHasLookup(value.name, test, context));
+    case 'JavaScript':
+      return callValueHasLookup(value.code, test, context);
     case 'Url':
       return callValueHasLookup(value.value, test, context);
     case 'Sequence':
@@ -5320,6 +5328,8 @@ function evalTyped(
           : node.escaped ? makeAny(content, node.quote) : quotedText(content, node.quote), TEXT), force);
       }
       return node.escaped ? makeAny(node.value, node.quote) : materializeNode(node, e);
+    case 'JavaScript':
+      return mapMaybe(evalJavaScript(node, frame, e), force);
     case 'Url':
       /*
        * A URL becomes a typed value only when a typed consumer asks for it.
@@ -6126,6 +6136,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           : keptInString(content, node));
       }
       return literal(node.escaped ? node.value : node.raw);
+    case 'JavaScript':
+      return evalJavaScript(node, frame, e);
     case 'Url': {
       /*
        * Quoting is syntax, not a URL-path inference problem. Preserve it
@@ -6702,6 +6714,54 @@ function evalCollection(
     evalCollectionEntries(node, frame, e, projectMixinValues),
     resolved => makeCollection(resolved.items)
   );
+}
+
+/**
+ * Inline JavaScript (ledger A25): each `@{…}` in the code is its value's CSS,
+ * a list of several values an array of them, and `this.name.toJS()` is the CSS of
+ * `@name`. A number is a number, a string a string, and an array its items between
+ * commas. Where it runs is the script plugin's (`Context.inlineJavaScript`).
+ */
+function evalJavaScript(node: JavaScript, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
+  const failed = (reason: string, fix: string): never => {
+    throw ERR.invalidFunction({ node, ...callSiteLocation(node, e.s), fix, meta: { name: 'Inline JavaScript', reason } });
+  };
+  const runtime = e.s.context?.inlineJavaScript;
+  if (typeof runtime !== 'function') {
+    return failed(runtime?.reason ?? 'it runs only in a compile.', runtime?.fix ?? 'Compile the file with a compiler.');
+  }
+  const pieces = node.code.parts.map(part => 'lit' in part ? part.lit : evalTyped(part.ref, frame, e));
+  return combine(e, node, pieces, (values) => {
+    const code = values.map((value, index) => {
+      if ('lit' in node.code.parts[index]! || isLiteral(value)) {
+        return value;
+      }
+      let items: readonly ValueGroup[] = [value];
+      while (items.length === 1) {
+        const only = items[0]!;
+        const inner = isValueGroupArray(only) ? only : only.type === 'List' ? only.value : null;
+        if (inner === null) {
+          break;
+        }
+        items = inner;
+      }
+      return items.length > 1 ? `[${items.map(item => emitValue(item)).join(', ')}]` : emitValue(value);
+    }).join('');
+    const names = [...new Set([...code.matchAll(/\bthis\.([\w$-]+)\.toJS\(/g)].map(match => match[1]!))];
+    return combine(e, node, names.map(name => evalTyped(variableReference(name, 'scoped'), frame, e)), (read) => {
+      const result = runtime(code, Object.fromEntries(names.map((name, index) => [name, emitValue(read[index]!)])));
+      if ('error' in result) {
+        return failed(result.error, 'Correct the JavaScript, or write a function in a JavaScript file and load it with `@use`.');
+      }
+      if ('number' in result) {
+        return makeDimension(result.number);
+      }
+      if ('text' in result) {
+        return makeAny(result.text);
+      }
+      return node.escaped ? makeAny(result.string, '"') : quotedText(result.string, '"');
+    });
+  });
 }
 
 /**
@@ -9953,7 +10013,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
   const holes = segs.length - 1; // number of `&` occurrences (>= 1 here)
   const n = parents.length;
   if (n === 1) {
-    return [segs.join(parents[0]!)];
+    return [segs.reduce((joined, after) => joined + joinName(parents[0]!, after))];
   }
   const total = n ** holes;
   const out: string[] = new Array(total);
@@ -9961,7 +10021,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
     let s = segs[0]!;
     for (let h = 0; h < holes; h++) {
       const digit = Math.floor(i / n ** (holes - 1 - h)) % n;
-      s += parents[digit]! + segs[h + 1]!;
+      s += joinName(parents[digit]!, segs[h + 1]!);
     }
     out[i] = s;
   }
@@ -10376,11 +10436,12 @@ function pseudoElementStart(text: string, at: number): number {
 /**
  * [nesting] `parent` as one unit, `:is(parent)`, `text` being what the `&` was written
  * in (`&`, or `&-x`, which continues the parent's name); a pseudo-element the parent
- * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it.
+ * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it, and one
+ * that is a whole compound leaves `*` inside (`.a ::before` → `:is(.a *)::before`).
  */
 function parentUnit(parent: string, written: string, kind: number): string {
   const pe = (kind & PARENT_PSEUDO) === 0 ? written.length : pseudoElementStart(parent, lastCompoundStart(parent));
-  return ':is(' + written.slice(0, pe) + ')' + written.slice(pe);
+  return isUnit(written.slice(0, pe) + (pe === lastCompoundStart(written) ? '*' : '')) + written.slice(pe);
 }
 
 /** [nesting] One `&`-bearing token resolved against `parents`, position-aware.
@@ -10418,9 +10479,14 @@ function resolveTokenAmp(
     if (at === 0 && !continuesName(tokens[1]) && text === '&') {
       return kinds !== null && parents.length === 1 && (kinds[0]! & PARENT_SEVERAL) !== 0 ? [parentUnit(subs[0]!, subs[0]!, kinds[0]!)] : subs;
     }
+
+    /* A list glued after another simple is one unit too (`.x&` under `.a, #b` → `.x:is(.a, #b)`), so each match weighs what it weighs nested. */
+    if (text === '&' && parents.length > 1 && !continuesName(tokens[at + 1]) && !e.s.pseudoElementLists.has(parents)) {
+      return subs;
+    }
     return parents.map((p, i) => {
       const kind = kinds === null ? PARENT_AS_WRITTEN : kinds[i]!;
-      const written = p + text.slice(1);
+      const written = joinName(p, text.slice(1));
       return (kind & PARENT_SEVERAL) !== 0 || ((kind & PARENT_ELEMENT) !== 0 && at > 0) ? parentUnit(p, written, kind) : written;
     });
   }));
@@ -10479,18 +10545,15 @@ function resolveCompoundAmp(
       return acc;
     }
 
-    /* The first simple of a `before`, where it is an element; the leftmost is the most significant. */
-    const lead = (first: string): string => ref > 0 && leadsWithElement(first, 0) ? first : '';
-
     /* One variant per parent where the `&` distributes; else one unit of them all, written as it is. */
     const placed = lists[ref]!;
     const aligned = kinds !== null && placed.length === parents.length;
     const out: string[] = [];
-    for (let k = 0; k < before.length; k++) {
+    for (const first of before) {
       for (let j = 0; j < placed.length; j++) {
         for (const after of acc) {
           for (const end of tail) {
-            out.push(placeParent(placed[j]!, before[k]!, lead(lists[0]![Math.floor(k * lists[0]!.length / before.length)]!), after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
+            out.push(placeParent(placed[j]!, first, after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
           }
         }
       }
@@ -10520,37 +10583,29 @@ const continuesAfter = (following: InterpPart | undefined, next: SimpleToken | u
  * to the parent, which follows CSS nesting"): it stands for `:is(parent)`, and
  * a selector glued before it is never a name prefix (owner 2026-10-09, of
  * `.fruit-cap-&`: "how do you know it's a prefix? that's why we can't do that").
- * The compound's other simples (`before` and `after` the `&`) describe the parent's
- * element, so they join the parent's LAST compound: `.active&` under `.a .b` is
- * `.a .b.active`, `&.x` is `.a .b.x`, under `li` `.active&` is `li.active` — the
- * meaning and specificity of `.active:is(parent)`. A type or universal selector
- * leads that compound, as only it may (Selectors 4 §3.1): from the parent (`li`),
- * or from `before` (`lead`, `div&` under `.a .b` is `.a div.b`); where both name an
- * element the parent stays one unit (`div:is(li)`). A parent of several compounds is
- * written in place only in the compound that opens the selector (`head`); anywhere
- * else it is one unit (`.c .x&` → `.c .x:is(.a .b)`), since `.c .a .b.x` would move
- * `.c` above `.a`. A one-compound parent that does not open with an element is
- * written as it was (`.x&` under `.a` → `.x.a`). A pseudo-element the parent ends
- * with stays last, the compound's other simples joining it before it (`.x&` under
- * `.a .b::before` → `.a .b.x::before`, never `.x` on `.a`), but for the user-action
- * pseudo-classes that end the compound (`end`), which may follow it. A name built
- * on the parent (`&-x`, `parent` is then `.a .b-x`) is placed the same way; escaped
- * text is written as it is ({@link PSEUDO_TEXT}).
+ *
+ * What is glued before the `&` stays first, as written (owner 2026-12-30: `.disabled&`
+ * under `.select .box` "should be .disabled:is(.select .box)"): `.x&` under `.a .b` is
+ * `.x:is(.a .b)`, under `li` `.x:is(li)`, since `.xli` is another class. A parent of
+ * several compounds is written in place only where the `&` opens the selector (`head`:
+ * `&.x` → `.a .b.x`); after a combinator it is one unit too (`.c &.x` → `.c :is(.a .b).x`),
+ * since `.c .a .b.x` would put `.c` above `.a`. A one-compound parent that does not open
+ * with an element is written as it is (`.x&` under `.a` → `.x.a`). A pseudo-element the
+ * parent ends with stays last and outside the `:is()`, which cannot hold one (`.x&` under
+ * `.a .b::before` → `.x:is(.a .b)::before`), but for the user-action pseudo-classes that
+ * end the compound (`end`), which may follow it. A name built on the parent (`&-x`,
+ * `parent` is then `.a .b-x`) is placed the same way; escaped text is written as it is
+ * ({@link PSEUDO_TEXT}).
  */
-function placeParent(parent: string, before: string, lead: string, after: string, end: string, head: boolean, kind: number): string {
+function placeParent(parent: string, before: string, after: string, end: string, head: boolean, kind: number): string {
   if (kind === PARENT_AS_WRITTEN) {
     return before + parent + after + end;
   }
-  const at = lastCompoundStart(parent);
-  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, at);
-  const named = (kind & PARENT_ELEMENT) !== 0;
-  if (((kind & PARENT_SEVERAL) !== 0 && !head) || (lead.length > 0 && named)) {
-    return before + ':is(' + parent.slice(0, pe) + ')' + after + parent.slice(pe) + end;
-  }
-  if (at === 0 && !named) {
-    return before + parent.slice(0, pe) + after + parent.slice(pe) + end;
-  }
-  return parent.slice(0, at) + lead + parent.slice(at, pe) + before.slice(lead.length) + after + parent.slice(pe) + end;
+  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, lastCompoundStart(parent));
+  const unit = before.length > 0 ? (kind & (PARENT_SEVERAL | PARENT_ELEMENT)) !== 0 : (kind & PARENT_SEVERAL) !== 0 && !head;
+  const placed = unit ? parentUnit(parent, parent, kind) : parent;
+  const pseudo = parent.slice(pe);
+  return before + placed.slice(0, placed.length - pseudo.length) + after + pseudo + end;
 }
 
 /**
@@ -11041,7 +11096,7 @@ function opaqueJoin(a: string, child: SelectorList, frame: Frame | null, e: Emit
 }
 
 function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> {
-  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => values.flat());
+  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => recordPseudoElementBranches(values, list.selectors, null, undefined, frame, e));
 }
 
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {
@@ -13040,6 +13095,22 @@ function evaluateLeafStatement(
   }
 }
 
+/**
+ * A variable declaration in source order. One that holds inline JavaScript runs it
+ * here, read or not (ledger A25): Ant Design defines the functions its later code
+ * calls in variables nothing reads. A rejection is the read's to report.
+ */
+function passVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Emit): void {
+  activateVariableDeclaration(node, frame, e);
+  markSilentStatementBlockCommentTrivia(node, e);
+  if (node.type === 'VariableDeclaration' && !isValueSlotArray(node.value) && node.value.type === 'JavaScript') {
+    const ran = evalJavaScript(node.value, frame, e);
+    if (isThenable(ran)) {
+      ran.then(undefined, () => undefined);
+    }
+  }
+}
+
 /** Publish a definition/variable independently of the selected writer. */
 function evaluateSilentStatement(
   node: MixinDefinition | VariableDeclaration | VariableExpose,
@@ -13048,10 +13119,10 @@ function evaluateSilentStatement(
 ): void {
   if (node.type === 'MixinDefinition') {
     publishSelectedMixinDefinition(frame, node);
+    markSilentStatementBlockCommentTrivia(node, e);
   } else {
-    activateVariableDeclaration(node, frame, e);
+    passVariableDeclaration(node, frame, e);
   }
-  markSilentStatementBlockCommentTrivia(node, e);
 }
 
 /** The resolved property name of a declaration (interp names resolve sync). */
@@ -14952,8 +15023,7 @@ function emitDocumentStatements(
         break;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(child, frame, e);
-        markSilentStatementBlockCommentTrivia(child, e);
+        passVariableDeclaration(child, frame, e);
         break;
       case 'MixinCall': {
         if (e.referenceImportDepth !== 0) {
@@ -15987,6 +16057,25 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * block's (ledger J13, O17).
    */
   if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
+    return riseOut(e, Infinity, () => {
+      if (extendProjection(e)?.nestedPlan.has(rule) || e.dynamicExtend !== null) {
+        return emitHoisted(rule, frame, e, source, at.important);
+      }
+
+      /* Its rules stay nested in it: written flat, one would weigh less than the same rule nested in a sibling. */
+      const landing = nestedPlacement(null, frame);
+      landing.important = at.important;
+      landing.risenFrom = source;
+      return expandRule(rule, frame, landing, e);
+    });
+  }
+
+  /*
+   * CSS nesting gives a `&` under a pseudo-element no meaning (CSS Nesting 1 §4), so a
+   * browser drops the rule (`&::after { & { … } }`): it is written flattened.
+   */
+  if (nested && source !== null && selectorListHasAmpersand(rule.selector)
+    && source.selector.selectors.some(c => pseudoElementFlag(c, source.frame, e) === PSEUDO_LAST)) {
     return riseOut(e, Infinity, () => emitHoisted(rule, frame, e, source, at.important));
   }
   if (nested) {
@@ -16060,9 +16149,10 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
 function flattenRule(rule: Ruleset, resolved: SelectorList | null, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const written = writtenSelectorList(resolved ?? rule.selector);
   const selector = written ?? resolved ?? rule.selector;
+  const parent = at.factored && selectorBuildsName(selector) ? [at.ancestor!] : at.composed;
   return mapMaybe(
-    at.composed === null ? rootStrings(selector, frame, e) : compose(at.composed, selector, frame, e),
-    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, frame, at, e,
+    parent === null ? rootStrings(selector, frame, e) : compose(parent, selector, frame, e),
+    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, parent, frame, at, e,
       noteUnmatched(rawComposed, written === null || isUnmatched(at.composed, e.s.placeholderLists), e.s.placeholderLists))
   );
 }
@@ -16075,13 +16165,12 @@ function flattenResolved(
   rule: Ruleset,
   selector: SelectorList,
   resolved: SelectorList | undefined,
+  parent: string[] | null,
   frame: Frame,
   at: Placement,
   e: Emit,
   rawComposed: string[]
 ): MaybePromise<void> {
-  const parent = at.composed;
-
   /*
    * [nesting] `rawComposed` is the fully-cartesian parent-list carried into nested
    * `&` composition (each `&` substitutes over every parent branch). The EMITTED
@@ -16144,8 +16233,10 @@ function flattenResolved(
     noteUnmatched(headerComposed, isUnmatched(rawComposed, e.s.placeholderLists), e.s.placeholderLists);
     const dyn = e.dynamicExtend;
     const ancestorOfChildren = childAncestor ?? wrapIsList(headerComposed);
+    const factored = childAncestor === null && parent !== null && parent.length > 1 && rawComposed.length === parent.length
+      && selector.selectors.length === 1 && !e.s.pseudoElementLists.has(rawComposed) && !e.s.pseudoElementLists.has(parent);
     if (dyn === null) {
-      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren);
+      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored);
     }
 
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
@@ -16154,7 +16245,7 @@ function flattenResolved(
       openDynamicPath(dyn, rule, parent === null, headerComposed, false, innermostExtendPlacement(frame, e), resolved),
       dyn.scope,
       dyn.boundary,
-      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
+      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored)
     );
   });
 }
@@ -16241,7 +16332,8 @@ function flattenWithHeader(
    */
   childComposed: string[] | null,
   headerComposed: string[],
-  childAncestor: string
+  childAncestor: string,
+  factored: boolean
 ): MaybePromise<void> {
   /*
    * [extend] the rule's HEADER uses its fully-extended composed branches;
@@ -16319,6 +16411,7 @@ function flattenWithHeader(
   if (referenceAncestor) {
     const hidden = makePlacement(noteShown(childComposed, false, e), MOOT_LEAVES, MOOT_FLUSH, childFrame);
     hidden.ancestor = childComposed === null ? null : childAncestor;
+    hidden.factored = factored;
     hidden.important = at.important;
     hidden.expandBubbledSelectorList = at.expandBubbledSelectorList;
     const executeReferenceAncestor = () => mapMaybe(
@@ -16409,9 +16502,10 @@ function flattenWithHeader(
     const bodyTrivia = bodyTriviaReplay(rule, e);
     const body = makePlacement(
       noteShown(childComposed, true, e), group, flush, childFrame,
-      at.ownUnread || (at.composed !== null && selectorBuildsName(rule.selector)) || projection?.nestedPlan.get(rule)?.flatten === true
+      at.ownUnread || projection?.nestedPlan.get(rule)?.flatten === true
     );
     body.ancestor = childComposed === null ? null : childAncestor;
+    body.factored = factored;
     body.partition = partition;
     body.important = at.important;
     body.expandBubbledSelectorList = at.expandBubbledSelectorList;
@@ -16864,6 +16958,9 @@ interface Placement {
    */
   readonly ancestor: string | null;
 
+  /** Whether {@link ancestor} is one selector over a parent list (`:is(.a, #b) .c`), which a name is built on as {@link nameParents} says. */
+  readonly factored: boolean;
+
   /** [partition] The direct leaves of the block the body writes into, and their writer. */
   readonly group: Leaf[];
   readonly flush: () => MaybePromise<void>;
@@ -16938,6 +17035,7 @@ function makePlacement(
   return {
     composed,
     ancestor: null,
+    factored: false,
     group,
     flush,
     partition: null,
@@ -16977,6 +17075,7 @@ function splicePlacement(
 ): PlacementDraft {
   const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope, at.ownUnread);
   body.ancestor = at.ancestor;
+  body.factored = at.factored;
   body.partition = at.partition;
   body.later = at.later;
   body.within = within;
@@ -17630,8 +17729,7 @@ function walkReferenceAncestorBody(
           break;
         case 'VariableExpose':
         case 'VariableDeclaration':
-          activateVariableDeclaration(node, frame, e);
-          markSilentStatementBlockCommentTrivia(node, e);
+          passVariableDeclaration(node, frame, e);
           emitted = undefined;
           break;
         default:
@@ -22688,8 +22786,7 @@ function emitAtRuleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
         return undefined;
       default:
         return undefined;
@@ -22908,8 +23005,7 @@ function emitBubbleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
     }
   };
 
@@ -23347,6 +23443,20 @@ function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
   );
 }
 
+/**
+ * [nesting] The parents a name is built on under `source`: the list around a rule of one
+ * selector stays one `:is()`, as it is in the header of a rule beside it (`.a, #b { .c {
+ * &-on {} .d {} } }` → `:is(.a, #b) .c-on`), so neither weighs more than the other.
+ */
+function nameParents(source: NestedHeaderSource, e: Lane): string[] {
+  const outer = source.parent === null ? null : nameParents(source.parent, e);
+  if (outer === null || e.s.pseudoElementLists.has(outer) || source.selector.selectors.length > 1 || selectorListHasAmpersand(source.selector)) {
+    return nestedSourceStrings(source, e);
+  }
+  const one = composeSync([wrapIsList(outer)], writtenSelectorList(source.selector) ?? source.selector, source.frame, e);
+  return one.length === 1 && !e.s.pseudoElementLists.has(one) ? one : nestedSourceStrings(source, e);
+}
+
 /** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
 type Selection = DispatchSelection<Frame>;
 
@@ -23525,8 +23635,22 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
  * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
  * at all, while an extended one reaches output through its plan's header.
  */
-function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
+function nestedOwnStrings(
+  own: SelectorList,
+  source: NestedHeaderSource | null,
+  unmatched: boolean,
+  frame: Frame,
+  e: Emit,
+  risenFrom: NestedHeaderSource | null = null
+): MaybePromise<string[]> {
   const written = writtenSelectorList(own);
+  if (risenFrom !== null && selectorBuildsName(own)) {
+    const parents = nameParents(risenFrom, e);
+    return mapMaybe(
+      compose(parents, written ?? own, frame, e),
+      list => noteUnmatched(list, written === null || isUnmatched(parents, e.s.placeholderLists), e.s.placeholderLists)
+    );
+  }
 
   /*
    * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
@@ -23585,7 +23709,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       })
     : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 
@@ -23703,6 +23827,11 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
   const parent = source === null ? null : nestedSourceStrings(source, e);
   const flat = makePlacement(parent, MOOT_LEAVES, MOOT_FLUSH, frame);
   flat.important = imp;
+  if (source !== null && selectorBuildsName(rule.selector)) {
+    const built = nameParents(source, e);
+    flat.factored = built.length === 1;
+    flat.ancestor = built[0]!;
+  }
   const emitted = expandRule(rule, frame, flat, e);
   const done = (): void => {
     e.hoistMode = prev;

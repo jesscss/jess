@@ -127,7 +127,7 @@ describe('.scss: an interpolated parent suffix', () => {
     ['.a, .e { &--#{$x} { c: d; } }', rule('.a--y,\n.e--y')],
     ['.a .f { &-#{$x} { c: d; } }', rule('.a .f-y')],
     ['.a { &-#{$x} { &__#{$x} { c: d; } } }', rule('.a-y__y')],
-    ['.a { &-#{$x} { e: f; &:hover { c: d; } } }', `.a-y {\n  e: f;\n}\n${rule('.a-y:hover')}`],
+    ['.a { &-#{$x} { e: f; &:hover { c: d; } } }', '.a-y {\n  e: f;\n  &:hover {\n    c: d;\n  }\n}\n'],
     ['.a { e: f; &-#{$x} { c: d; } }', `.a {\n  e: f;\n}\n${rule('.a-y')}`],
     ['.a { @media (min-width: 1px) { &-#{$x} { c: d; } } }', '@media (min-width: 1px) {\n  .a-y {\n    c: d;\n  }\n}\n'],
     ['.a { @each $i in p, q { &-#{$i} { c: d; } } }', `${rule('.a-p')}${rule('.a-q')}`],

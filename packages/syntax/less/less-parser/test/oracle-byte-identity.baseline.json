@@ -5,12 +5,12 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "1a25def51e86b960fbe91afc14decb1566af261ee1ecefe5a649084e9714c230",
-      "threw": 102
+      "aggregate": "e913d5f8773aeeaf175a1cccdf0efbc700e10cafde48fba3459f6f206a4a148c",
+      "threw": 97
     },
     {
       "name": "cst",
-      "aggregate": "20fa4d86f24700819ac6309f175f5f03bf3a734d88b144fdcfd8bf1f04b5c043",
+      "aggregate": "45b1390bde48767914790fd0123b00380133e243c3aa0d9250efab9b54b586b9",
       "threw": 0
     }
   ],
@@ -136,16 +136,16 @@
       "cst": "a6c0d8b5a5ce10b5"
     },
     "node_modules/@less/test-data/tests-config/js-type-errors/js-type-error.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "6e66f4e99089645b"
+      "ast": "3184a63b636c0109",
+      "cst": "ab10e81f23dfdac4"
     },
     "node_modules/@less/test-data/tests-config/math-always/mixins-guards.less": {
       "ast": "65e50ca8c9113933",
       "cst": "30ab64d7e2a974fd"
     },
     "node_modules/@less/test-data/tests-config/math-always/no-sm-operations.less": {
-      "ast": "47a1783144848205",
-      "cst": "09e73f786d9140a2"
+      "ast": "d97c7ed63a8d96e0",
+      "cst": "4e9c429c242253f8"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/media-math.less": {
       "ast": "9a4a7b05d066fd0e",
@@ -336,8 +336,8 @@
       "cst": "275f6630df9daa08"
     },
     "node_modules/@less/test-data/tests-config/no-js-errors/no-js-errors.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "adaf2b68d6f1444c"
+      "ast": "e8dc4f7b1fa79662",
+      "cst": "846d70dbab30ab90"
     },
     "node_modules/@less/test-data/tests-config/postProcessorPlugin/postProcessor.css": {
       "ast": "0e8131add7b8ca74",
@@ -704,8 +704,8 @@
       "cst": "93f684e06d811fd4"
     },
     "node_modules/@less/test-data/tests-error/eval/javascript-undefined-var.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "395078fb2e5c365b"
+      "ast": "c4841d3130e26066",
+      "cst": "531603a67480d195"
     },
     "node_modules/@less/test-data/tests-error/eval/mixin-as-value.less": {
       "ast": "d97c7ed63a8d96e0",
@@ -1636,8 +1636,8 @@
       "cst": "f41ecc7962dc4a2c"
     },
     "node_modules/@less/test-data/tests-unit/javascript-REMOVED/legacy/javascript.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "dd20c6a4b14eeaba"
+      "ast": "e053cf145e25df84",
+      "cst": "55763fa126a3df59"
     },
     "node_modules/@less/test-data/tests-unit/layer/assets/import/layer-import.less": {
       "ast": "058cbc4677503c13",
@@ -2045,7 +2045,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/actual.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "42b7d961127ecadd"
+      "cst": "2a7d47c43be21cce"
     },
     "node_modules/@less/test-data/tests-unit/urls/assets/nested-gradient-with-svg-gradient/mixin-consumer.less": {
       "ast": "7201d0a151d4379a",
@@ -3260,16 +3260,16 @@
       "cst": "5d445c5b4a0e1252"
     },
     "packages/syntax/css/css-parser/test/css/errors/atrule-numeric-name.css": {
-      "ast": "47a1783144848205",
+      "ast": "05ff841cacec261a",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-empty.css": {
       "ast": "05875765c152f691",
-      "cst": "b6f53ac30f296cd3"
+      "cst": "76103dc6e899d3ad"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-lone-operator.css": {
       "ast": "05875765c152f691",
-      "cst": "b6f53ac30f296cd3"
+      "cst": "76103dc6e899d3ad"
     },
     "packages/syntax/css/css-parser/test/css/errors/charset.css": {
       "ast": "733703c285609637",
@@ -3412,8 +3412,8 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-trailing-combinator.css": {
-      "ast": "05ff841cacec261a",
-      "cst": "39f5d31244bddce6"
+      "ast": "adbe01c0301ab77d",
+      "cst": "ad7a507ba3a6bdae"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-type-numeric.css": {
       "ast": "05ff841cacec261a",
@@ -3429,15 +3429,15 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/url-interior-whitespace.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-bare-quote.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-open-paren.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-stray-close-bracket.css": {
       "ast": "05ff841cacec261a",
@@ -3581,7 +3581,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-rejects.css": {
       "ast": "05875765c152f691",
-      "cst": "35bf9e5000e0b410"
+      "cst": "cf228477a980c90b"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-sequence.css": {
       "ast": "0c6d80784aa24dc4",
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Error position and message only, on 10 inputs that failed before and still fail; no accepted input moved. Category ruled by the owner 2026-12-24, verbatim: \"oh. so we just improved the error messages. yes if that's all you mean, by all means\""
+  "authority": "Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected."
 }

@@ -33,7 +33,7 @@ import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRang
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
-import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessInlineJavaScriptError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
+import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
   combinatorTailReducer,
   selectorBranchFactFrom,
@@ -114,6 +114,9 @@ import {
   requireClassIdTailFact,
   requireMixinInteriorFact,
   requireMixinStatementFact,
+  combinatorOnNestedRules,
+  isTrailingCombinator,
+  trailingCombinatorFrom,
   rulesetFromChildren,
   NO_EXTEND_TARGETS,
   requireDeclaration,
@@ -129,6 +132,8 @@ import {
   requireSelectorList,
   selectorListWithExtendsFrom,
   requireString,
+  numericVariableName,
+  javaScriptFrom,
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,
@@ -535,7 +540,6 @@ const dollar = literal('$');
 const atSign = literal('@');
 const dot = literal('.');
 const bang = literal('!');
-const backtick = literal('`');
 const backslash = literal('\\');
 const hash = literal('#');
 const ellipsis = literal('...');
@@ -879,79 +883,19 @@ const escapedVariableName = sourceLeaf(
 );
 /** A Less variable name using either the raw-string fast path or decoded escapes. */
 const lessSupportedVariableName = choice(plainSupportedVariableName, escapedVariableName);
-const lessUnsupportedNumericVariableName = node(
-  'UnsupportedVariableName',
+/** A name led by a digit (`@14px`), which CSS has no at-keyword for: read as any name, and deprecated (owner 2026-12-30). */
+const digitLedVariableName = node(
+  'NumericVariableName',
   regex(/[0-9][-_a-zA-Z0-9\u0080-\uffff]*/),
-  children => ({ unsupportedVariableName: requireToken(children[0]).value })
+  numericVariableName
 );
 /** The unsupported lone-dash diagnostic route. */
 const lessDashVariableName = leaf(
   noTrivia(hyphen),
   () => ({ unsupportedVariableName: '-' })
 );
-const lessVariableName = choice(lessUnsupportedNumericVariableName, lessSupportedVariableName, lessDashVariableName);
+const lessVariableName = choice(digitLedVariableName, lessSupportedVariableName, lessDashVariableName);
 const atName = sequence(atSign, lessVariableName);
-const inlineJavaScriptDoubleQuoted = noTrivia(sequence(
-  doubleQuote,
-  regex(/(?:[^"\\]|\\[\s\S])*/),
-  doubleQuote
-));
-const inlineJavaScriptSingleQuoted = noTrivia(sequence(
-  singleQuote,
-  regex(/(?:[^'\\]|\\[\s\S])*/),
-  singleQuote
-));
-const inlineJavaScriptRegexLiteral = noTrivia(sequence(
-  slash,
-  regex(/(?:[^/\\`\n\r]|\\[^\n\r])*/),
-  slash,
-  regex(/[a-z]*/i)
-));
-const inlineJavaScriptBrace = balanced(
-  '{', '}', {
-    skip: [inlineJavaScriptDoubleQuoted, inlineJavaScriptSingleQuoted, lineComment, blockComment, inlineJavaScriptRegexLiteral],
-    strict: true
-  }
-);
-const inlineJavaScriptInterpolation = sequence(
-  atSign,
-  inlineJavaScriptBrace
-);
-const inlineJavaScriptParen = balanced(
-  '(', ')', {
-    skip: [inlineJavaScriptDoubleQuoted, inlineJavaScriptSingleQuoted, lineComment, blockComment, inlineJavaScriptRegexLiteral],
-    strict: true
-  }
-);
-const inlineJavaScriptBracket = balanced(
-  '[', ']', {
-    skip: [inlineJavaScriptDoubleQuoted, inlineJavaScriptSingleQuoted, lineComment, blockComment, inlineJavaScriptRegexLiteral],
-    strict: true
-  }
-);
-/** What a scan of the removed JavaScript steps over whole; a `{` is left to the scan, since in an at-rule header it can open the CSS block. */
-const inlineJavaScriptPiece = choice(
-  inlineJavaScriptDoubleQuoted,
-  inlineJavaScriptSingleQuoted,
-  lineComment,
-  blockComment,
-  sequence(backslash, regex(/[^\n\r]/)),
-  inlineJavaScriptInterpolation,
-  inlineJavaScriptParen,
-  inlineJavaScriptBracket,
-  inlineJavaScriptRegexLiteral
-);
-const inlineJavaScriptEscapedLineEnd = sequence(
-  backslash,
-  choice(literal('\r\n'), literal('\n'), literal('\r'))
-);
-const inlineJavaScriptRecoveryBoundary = choice(
-  semicolon,
-  closeBrace,
-  closeParen,
-  closeBracket,
-  openBrace
-);
 // Math productions run under `noTrivia`, so their operators own precisely the
 // gap that distinguishes arithmetic from a Less space-list. `leaf()` keeps the
 // comment-aware structural gap hidden from `lessMathRun`: it receives a flat
@@ -1653,7 +1597,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       }
       const names = fields?.name === undefined
         ? []
-        : requireFields(fields, 'name').map(name => withSourceSpan(exposedName(requireSupportedVariableName(name.value, name.span.start, name.span.end)), name.span));
+        : requireFields(fields, 'name').map(name => withSourceSpan(exposedName(requireSupportedVariableName(name.value, name.span.start, name.span.end, true)), name.span));
       const rest = fields?.rest === undefined ? null : requireField(fields, 'rest').value;
       const exposed = withSourceSpan(variableExpose(names, LESS_EXPOSE), span);
       if (names.length === 0 || rest !== null || fields?.block !== undefined) {
@@ -1738,64 +1682,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'VariableName',
     noTrivia(atName),
     (children, _fields, span) => `@${requireSupportedVariableName(children[1], span.start, span.end)}`
-  );
-  // Once removed inline JavaScript is unfinished, a later backtick is
-  // ambiguous: it may close this expression or open one in the next
-  // declaration. Reuse the declaration grammar's names and trivia so escaped
-  // and interpolated properties, variables, and comment-separated heads all
-  // establish the same recovery boundary as their real productions.
-  const inlineJavaScriptFollowingDeclaration = noTrivia(sequence(
-    semicolon,
-    optionalWhitespace,
-    peek(choice(
-      closeBrace,
-      sequence(
-        choice(
-          variableName,
-          g.PunctuationMapKeyToken,
-          sequence(
-            choice(g.InterpolatedProperty, g.NumericMapKeyToken, g.DeclarationPropertyToken),
-            optionalWhitespace,
-            optional(sequence(
-              choice(literal('+_'), plus),
-              optionalWhitespace
-            ))
-          )
-        ),
-        optionalWhitespace,
-        colon,
-        optionalWhitespace,
-        backtick
-      )
-    ))
-  ));
-  // Scan the removed expression once. The enclosing Less boundary is retained
-  // as a recovery checkpoint while Parseman continues toward the real closing
-  // tick. Its paired-sentinel parity keeps complete statements and object
-  // literals intact without joining an unfinished value to a later
-  // declaration's ticks.
-  const inlineJavaScriptBody = scanTo(
-    backtick,
-    {
-      recoverAt: inlineJavaScriptRecoveryBoundary,
-      stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
-      skip: [inlineJavaScriptPiece, inlineJavaScriptBrace]
-    }
-  );
-  // In a generic at-rule header, an unmatched `{` belongs to the surrounding
-  // CSS block. Keep that boundary visible to recovery. A leading object literal
-  // is still unambiguous and is consumed structurally before the recovery scan,
-  // which preserves the common complete ``@legacy `{...}` { ... }`` form.
-  const atRuleInlineJavaScriptBody = sequence(
-    optional(inlineJavaScriptBrace),
-    scanTo(
-      backtick,
-      {
-        recoverAt: inlineJavaScriptRecoveryBoundary,
-        stopAt: choice(inlineJavaScriptEscapedLineEnd, inlineJavaScriptFollowingDeclaration),
-        skip: [inlineJavaScriptPiece]
-      }
-    )
   );
   /*
    * Two value starts Less rejects, recognized only so the diagnostic sits on
@@ -2296,26 +2182,19 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     when(startsWith('--'), RoutedCustomPropertyValue),
     otherwise(Identifier)
   );
-  // Less 5 removed inline backtick JavaScript. Recognize the complete legacy
-  // value shape so public diagnostics can point at the removed construct instead
-  // of reporting a generic value-position expected-token failure.
-  const BacktickJavaScript = node(
-    'BacktickJavaScript',
+  /**
+   * Inline JavaScript, `` `…` `` or `` ~`…` `` for a string without its
+   * quotes: any text to the next backtick, with `@{…}` in it. Deprecated (owner
+   * 2026-12-30), and run where it can reach nothing (ledger A25).
+   */
+  const JavaScript = node(
+    'JavaScript',
     noTrivia(sequence(
-      backtick,
-      choice(
-        {
-          gate: state => contextOf(state) === 'at-rule-javascript',
-          combinator: atRuleInlineJavaScriptBody
-        },
-        inlineJavaScriptBody
-      ),
-      optional(backslash),
-      optional(backtick)
+      choice(literal('`'), literal('~`')),
+      many(choice(g.VariableInterpolation, atSign, regex(/[^`@]+/))),
+      literal('`')
     )),
-    (_children, _fields, span) => {
-      throw new LessInlineJavaScriptError(span.start, span.end);
-    }
+    javaScriptFrom
   );
   /*
    * `~(...)` passes the complete inner list as one value (rather than a math
@@ -2504,8 +2383,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     noTrivia(sequence(openParen, optionalWhitespace, optional(parser({ trivia: whitespace }, g.ValueList)), closeParen)),
     children => unicodeRangeGroup(children.find(isLessValueSlotValue))
   );
-  const calcValueWithoutBacktick = choice(
+  const calcValue = choice(
     g.MixinReference,
+    JavaScript,
     g.InterpolatedValue,
     g.EscapedQuoted,
     g.Quoted,
@@ -2520,18 +2400,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.EscapeValue,
     PercentEscape
   );
-  // Less 4 admitted inline JavaScript as a glued fragment inside calc values,
-  // for example `calc(foo`x`bar)`. Keep the whole legacy shape reachable so
-  // both strict parsing and tolerant diagnostics encounter the typed removed
-  // construct instead of failing later on calc's closing delimiter.
-  const calcBacktickTail = noTrivia(sequence(
-    BacktickJavaScript,
-    many(choice(BacktickJavaScript, calcValueWithoutBacktick))
-  ));
   const calcValueAtom = choice(
-    calcBacktickTail,
     node('MathUnary', sequence(unaryMinus, g.CalcValue), negationFrom),
-    noTrivia(sequence(calcValueWithoutBacktick, optional(calcBacktickTail)))
+    calcValue
   );
   /** In a `var()` fallback `@media` is text, not a variable. */
   const fallbackText = label('"@"', node(
@@ -2544,7 +2415,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.InterpolatedValue,
     g.EscapedQuoted,
     g.Quoted,
-    BacktickJavaScript,
+    JavaScript,
     choice({ gate: insideFallback, combinator: fallbackText }, g.IndirectVariableReference, g.VariableReferenceChain),
     g.PropertyReference,
     g.Dimension,
@@ -2746,10 +2617,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     })),
     g.valuePiece
   );
-  const gluedBacktickValueBoundary = noTrivia(sequence(
-    BacktickJavaScript,
-    optional(g.valuePiece)
-  ));
   /*
    * A glued piece of either kind, behind one test, so a value's end pays one
    * failed peek for both.
@@ -2760,8 +2627,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const valueContinuation = choice(
     valueTriviaBoundary,
-    gluedContinuation,
-    gluedBacktickValueBoundary
+    gluedContinuation
   );
   /**
    * An operand of a comparison or a paren group: a math run, and the component
@@ -2964,14 +2830,13 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.CustomGroup,
     g.CustomValueAtName
   );
-  const customHole = choice(g.Interpolation, BacktickJavaScript);
   const CustomInnerPart: Combinator<CustomValuePart> = choice(
-    customHole,
+    g.Interpolation,
     g.CustomValueInnerContent,
     customEnclosedPart
   );
   const CustomPart: Combinator<CustomValuePart> = choice(
-    customHole,
+    g.Interpolation,
     g.CustomValueOuterContent,
     customEnclosedPart
   );
@@ -4460,11 +4325,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       ), span);
     }
   );
-  /* A removed backtick JavaScript body in an at-rule prelude, reported where it stands. */
-  const atPreludeJavaScript = withCtx(
-    (state: LessParseState | undefined) => ({ ...state, context: 'at-rule-javascript' as const }),
-    BacktickJavaScript
-  );
   const atPreludeWhitespace = noTrivia(whitespaceRun);
   const atPreludeComma = noTrivia(comma);
   /*
@@ -4597,8 +4457,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
                 atPreludeGroupContent
               )
             ))
-          ),
-          atPreludeJavaScript
+          )
         )),
         atPreludeGroupContent,
         atPreludeStrayCloses,
@@ -4628,14 +4487,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * interpolation over its bytes. A bare `@name` there is the bare-variable
    * diagnostic (ledger P7), whose advice is that `@{…}` form. A `//` is a Less
    * line comment, but right after a `:` or an `@{…}`, as in `http://a` and `@{scheme}//a`,
-   * it is text. A backtick that opens an at-rule's prelude, or follows only names there,
-   * is the removed inline JavaScript; any other is text.
+   * it is text, as a backtick is.
    */
   const AtRulePrelude = node(
     'AtRulePrelude',
     parser({ trivia: compoundSelectorTrivia }, sequence(
       many(choice(g.AtRulePreludeUrl, atPreludeComma, atPreludeWhitespace, atPreludeName)),
-      optional(choice({ gate: state => contextOf(state) !== 'at-rule-rest', combinator: atPreludeJavaScript })),
       many(choice(atPreludePiece, atPreludeText))
     )),
     atRulePreludeFrom
@@ -4670,7 +4527,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.AtRulePreludeGroup,
       g.AtRulePreludeQuoted,
       g.BareVariableInterpolation,
-      atPreludeJavaScript,
       layerText
     ))),
     layerNamesFrom
@@ -5082,7 +4938,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'PseudoArgumentCompound',
     parser(
       { trivia: compoundSelectorTrivia },
-      oneOrMore(choice(g.NamespaceTypeSelector, staticSimpleSelector, staticAmpersand, g.PseudoSelector, g.InterpolatedNthPseudo, g.NthPseudoSelector, g.InterpolatedArgumentPseudo, g.AttributeSelector))
+      oneOrMore(choice(g.NamespaceTypeSelector, staticSimpleSelector, staticAmpersand, g.PseudoSelector, g.InterpolatedNthPseudo, g.NthPseudoSelector, g.InterpolatedArgumentPseudo, g.AttributeSelector, g.InterpolatedAttributeSelector))
     ),
     compoundFromChildren
   );
@@ -5355,6 +5211,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     variableHoleString,
     interpolatedName
   );
+  /** `[class^=~'@{prefix}-']`: an escaped string, whose text is the attribute's value as written. */
+  const EscapedAttributeValue = node(
+    'EscapedAttributeValue',
+    noTrivia(sequence(literal('~'), variableHoleString)),
+    children => interpolatedName(children.slice(2, -1))
+  );
   /*
    * Inside `[` … `]` whitespace is trivia, exactly as it is in the CSS base.
    * selectors-4 §6 puts optional whitespace on both sides of the matcher and
@@ -5407,7 +5269,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
             g.InterpolatedAttributeToken,
             optional(sequence(
               g.AttributeOperator,
-              choice(g.InterpolatedAttributeValueToken, g.InterpolatedAttributeQuoted, g.LessIdentifier, g.LiteralQuoted),
+              choice(g.InterpolatedAttributeValueToken, g.InterpolatedAttributeQuoted, EscapedAttributeValue, g.LessIdentifier, g.LiteralQuoted),
               optional(g.AttributeModifier)
             ))
           ),
@@ -5415,7 +5277,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
             optional(g.AttributeNamespace),
             staticIdentifier,
             g.AttributeOperator,
-            choice(g.InterpolatedAttributeValueToken, g.InterpolatedAttributeQuoted),
+            choice(g.InterpolatedAttributeValueToken, g.InterpolatedAttributeQuoted, EscapedAttributeValue),
             optional(g.AttributeModifier)
           )
         ),
@@ -5716,6 +5578,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     selectorListWithExtendsFrom
   );
+  /** The combinator a selector ends in (`table > { thead { … } }`), deprecated: `combinatorOnNestedRules`. */
+  const TrailingCombinator = node('TrailingCombinator', staticCombinator, trailingCombinatorFrom);
   /**
    * A statement-position rule. It is tried before the declaration (ledger P44),
    * and a glued `<ident>:` head reads as both up to a point no token decides
@@ -5731,7 +5595,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Ruleset',
     sequence(
       attempt(selectorListWithExtends, { contain: true }),
-      optional(g.MixinGuard),
+      optional(choice(TrailingCombinator, g.MixinGuard)),
       openBrace,
       blockBody,
       closeBrace,
@@ -5744,7 +5608,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // The nested twin of `RulesetWithExtends`, its selector list contained the same way.
     sequence(
       attempt(relativeSelectorListWithExtends, { contain: true }),
-      optional(g.MixinGuard),
+      optional(choice(TrailingCombinator, g.MixinGuard)),
       openBrace,
       blockBody,
       closeBrace,
@@ -5820,7 +5684,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const RulesetTail = node(
     'Ruleset',
     sequence(
-      selectorBranchContinuation,
+      choice(selectorBranchContinuation, TrailingCombinator),
       many(g.SelectorBranchTail),
       optional(g.MixinGuard),
       openBrace,
@@ -5829,11 +5693,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       optionalSemicolon
     ),
     (children, _fields, _span, rawChildren): RulesetTailFact => {
-      // In order: the first branch's inline `:extend()` targets when written, the
+      // In order: the first branch's inline `:extend()` targets or the combinator it ends in when written, the
       // later branches, the guard when there is one, `{`, then the body.
       const head = children[0];
       const firstExtensions = isExtendTargetsFact(head) ? head.targets : NO_EXTEND_TARGETS;
-      let at = isExtendTargetsFact(head) ? 1 : 0;
+      const ends = isTrailingCombinator(head);
+      let at = ends || isExtendTargetsFact(head) ? 1 : 0;
       const branches: SelectorBranchFact[] = [];
       for (let child = children[at]; isSelectorBranchFact(child); child = children[++at]) {
         branches.push(child);
@@ -5848,7 +5713,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         branches,
         selectorEnd: requiredTokenStart(rawChildren, '{'),
         guard,
-        rules,
+        rules: ends ? combinatorOnNestedRules(head, branches.length + 1, extensions.length, rules) : rules,
         extensions,
         bodySpan: bodySpanFromRaw(rawChildren),
         terminated: hasRulesetTerminator(rawChildren)

@@ -942,7 +942,7 @@ export function isValue(value: unknown): value is ValueNode {
     return false;
   }
   switch (value.type) {
-    case 'Keyword': case 'Color': case 'Dimension': case 'Quoted': case 'Url':
+    case 'Keyword': case 'Color': case 'Dimension': case 'Quoted': case 'Url': case 'JavaScript':
     case 'FunctionCall': case 'Block': case 'Branch': case 'Operation': case 'Sequence': case 'List':
     case 'Any': case 'Null': case 'Lookup': case 'Reference': case 'Interpolation':
     case 'Expression': case 'Condition': case 'IfValue': case 'Important':

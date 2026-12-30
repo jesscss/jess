@@ -128,6 +128,13 @@ const EXCEPTIONS = [
   })),
   {
     file: 'packages/core/src/ast/serialize.ts',
+    rule: 'no-source-text-rescan',
+    snippet: 'code.matchAll(/\\bthis\\.([\\w$-]+)\\.toJS\\(/g)',
+    reason: 'evalJavaScript reads which variables inline JavaScript asks for (`this.name.toJS()`). The receiver is JavaScript with its `@{…}` '
+      + 'already spliced in, which no Less parse reads, and it is read once per backtick expression, only when the option that runs one is on.'
+  },
+  {
+    file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-loop-invariant-accessor',
     snippet: 'composed.slice()',
     reason: 'expandCall copies the composed parent selectors once per mixin expansion on purpose: '

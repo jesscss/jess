@@ -897,6 +897,13 @@ export class Compiler {
         }
         return plugin.import(absoluteFilePath, route);
       },
+      inlineJavaScript: async (route) => {
+        const plugin = await getPlugin();
+        if (!plugin.inlineJavaScript) {
+          throw new Error('The installed @jesscss/plugin-js is too old to run inline JavaScript. Update it to the version of the compiler.');
+        }
+        return plugin.inlineJavaScript(route);
+      },
       importPlugin: async (absoluteFilePath: string, options?: string | null, route?: ScriptSandboxRoute) => {
         const plugin = await getScriptRuntimePlugin();
         if (!isExecutablePluginInterface(plugin)) {

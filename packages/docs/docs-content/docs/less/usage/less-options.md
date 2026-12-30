@@ -307,9 +307,7 @@ Less 5 accepts `ieCompat` and ignores it, reporting a `deprecation/ie-compat-opt
 |---|---|
 | `lessc --js` | `{ javascriptEnabled: true }` |
 
-False by default starting in v3.0.0. Enables evaluation of JavaScript inline in `.less` files. This created a security problem for some developers who didn't expect user input for style sheets to have executable code.
-
-Replaced with the `@plugin` option.
+False by default. Runs [inline JavaScript](../advanced/inline-javascript.md) in `.less` files, with no access to files, environment variables or the network. It needs the `@jesscss/plugin-js` package. Inline JavaScript is deprecated and will be removed in a future version; write a function in a JavaScript file and load it with `@use`.
 
 #### Global Variables
 

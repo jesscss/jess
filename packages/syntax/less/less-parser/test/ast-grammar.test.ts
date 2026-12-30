@@ -21,7 +21,6 @@ import {
   LessBareVariableInterpolationError,
   LessDynamicCharsetError,
   LessImportPostludeError,
-  LessInlineJavaScriptError,
   LessMixinArgumentError,
   LessUnsupportedMixinNameError,
   LessUnsupportedVariableNameError
@@ -5162,72 +5161,15 @@ describe('Less AST grammar facts', () => {
     });
   });
 
-  it('recognizes inline backtick JavaScript as removed Less syntax', () => {
-    for (const source of [
-      '.entry { value: `1 + 1`; }',
-      '.entry { value: fn(`1 + 1`); }',
-      '.entry { value: foo`1 + 1`bar; }',
-      '.entry { value: calc(`1 + 1`); }',
-      '.entry { value: calc(foo`1 + 1`); }',
-      '.entry { value: calc(`1 + 1`bar); }',
-      '.entry { value: calc(foo`1 + 1`bar); }',
-      '.entry { --value: `1 + 1`; }',
-      '.entry { --value: fn(`1 + 1`); }',
-      '.entry { --value: foo`1 + 1`bar; }',
-      '.entry { --value: fn(foo`1 + 1`bar); }',
-      '@legacy foo`1 + 1`bar;',
-      '.entry { value: `1 + 1; }\n.after { color: red; }',
-      '.entry { value: fn(`1 + 1); }\n.after { color: red; }',
-      '.entry { value: calc(`1 + 1); }\n.after { color: red; }',
-      '.entry { --value: fn(`1 + 1); }\n.after { color: red; }',
-      '.entry { value: `(function(){var x = 1 + 1;\nreturn x})()`; }',
-      '.entry { value: `let x = 1; x`; }',
-      '.entry { value: `let x = 1; label: x`; }',
-      '.entry { value: `let x = 1; obj: {a: 1}`; }',
-      '.entry { value: fn(`let x = 1; label: x`); }',
-      '.entry { value: calc(`let x = 1; label: x`); }',
-      '.entry { --value: `let x = 1; label: x`; }',
-      '.entry { value: `{a: 1, b: 2}`; }',
-      '.entry { value: `a, b`; }',
-      '.entry { value: `/[;})]/.test(value)`; }',
-      '.entry { value: `a / b`; }',
-      '.entry { value: `"a\\\nb"`; }',
-      '@legacy `{a: 1}` { color: red; }',
-      '@legacy-label `let x = 1; label: x` { color: red; }',
-      '@legacy foo`1 + 1 { color: red; }\n.after { color: blue; }'
-    ]) {
-      expect(
-        () => runRaw(lessGrammar.Document, source),
-        source
-      ).toThrow(LessInlineJavaScriptError);
-    }
-  });
-
-  it('reports the complete span of delimiter-bearing backtick JavaScript', () => {
-    for (const source of [
-      '@a: `@{b}`;\n.after {}',
-      '.entry { value: `let x = 1; x`; }',
-      '.entry { value: `let x = 1; label: x`; }',
-      '.entry { value: `let x = 1; obj: {a: 1}`; }',
-      '.entry { value: fn(`let x = 1; label: x`); }',
-      '.entry { value: calc(`let x = 1; label: x`); }',
-      '.entry { --value: `let x = 1; label: x`; }',
-      '@legacy-label `let x = 1; label: x` { color: red; }',
-      '@legacy `{a: 1}` { color: red; }'
-    ]) {
-      let error: unknown;
-
-      try {
-        runRaw(lessGrammar.Document, source);
-      } catch (caught) {
-        error = caught;
+  it('reads backtick JavaScript as one value, whatever delimiters it holds', () => {
+    for (const code of ['1 + 1', 'let x = 1; x', '{a: 1, b: 2}', 'a, b', '/[;})]/.test(value)', '"a\\\nb"', '(function () { // ) ] }\n return 1; })()']) {
+      for (const [source, escaped] of [[`@a: \`${code}\`;`, false], [`@a: ~\`${code}\`;`, true]] as const) {
+        const [declaration] = parse(source).rules;
+        expect(declaration, source).toMatchObject({ type: 'VariableDeclaration', value: { type: 'JavaScript', escaped } });
       }
-
-      expect(error, source).toMatchObject({
-        name: 'LessInlineJavaScriptError',
-        offset: source.indexOf('`'),
-        endOffset: source.lastIndexOf('`') + 1
-      });
+    }
+    for (const source of ['@a: `1', '.a { b: `1; }\n.b { c: d; }', '.a { b: 1`2`; }']) {
+      expect(() => parse(source), source).toThrow();
     }
   });
 
@@ -5256,10 +5198,7 @@ describe('Less AST grammar facts', () => {
 
   it('recognizes unsupported legacy Less variable and mixin names', () => {
     for (const source of [
-      '@1: red;',
-      '.entry { color: @1; }',
       '.entry { color: @@-; }',
-      '@{1}: red;',
       '@-: red;',
       '.entry { color: @-; }',
       '@{-}: red;',
