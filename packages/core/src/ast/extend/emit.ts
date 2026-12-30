@@ -52,6 +52,7 @@ import {
 } from './ir.js';
 import type { Branch, Level, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
+import { isEvenlySpecific } from '../selector-text.js';
 import { branchHasAmp, buildsParentName, composeLevel, composePath, PARENT_LEVEL } from './compose.js';
 import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, crossHoist, spanHitsLevel } from './match.js';
@@ -1359,7 +1360,8 @@ export function computeExtends(
   /*
    * `header` under the parents `under`, compacted first (`.n :is(.a, .b)`), while the parent
    * is one `&`: that never splits the parents, which weigh as one. Under
-   * `'compact'` the branches of `s` itself fold first, unguarded ({@link nestingFold}). Nothing is below a
+   * `'compact'` the branches of `s` itself fold first, unguarded, where they differ in specificity
+   * ({@link nestingFold}). Nothing is below a
    * pseudo-element, so a branch without a `&` composes under the parents that end with none.
    */
   const composeUnder = (s: PlanSubject, header: Branch[], under: Branch[]): Branch[] => {
@@ -1368,7 +1370,8 @@ export function computeExtends(
       return header.flatMap(b => composeLevel([b], branchHasAmp(b) ? under : hosts));
     }
     const placed = header.flatMap(b => branchHasAmp(b) ? [b] : composeLevel([b], PARENT_LEVEL));
-    const folded = guardedNesting ? placed : nestingFold(placed, s, placed.slice(0, s.ownLocal.length), false, units?.get(s.rule.selector));
+    const own = placed.slice(0, s.ownLocal.length);
+    const folded = guardedNesting || isEvenlySpecific(own.map(branchOut)) ? placed : nestingFold(placed, s, own, false, units?.get(s.rule.selector));
     return composeLevel(groupedBranches(siblingCompact(folded, true), true), under);
   };
   const headerOf = (s: PlanSubject | null): Branch[] | null => s === null ? null : nestUnder.get(s) ?? rawOf(s);

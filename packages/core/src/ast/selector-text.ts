@@ -76,29 +76,29 @@ export function joinName(parent: string, after: string): string {
 const ID = 2 ** 32;
 const CLASS = 2 ** 16;
 
-/** The highest specificity among the comma-separated selectors of `text` from `at` to its end or its closing `)`. */
-function listSpecificity(text: string, at: number): { most: number; end: number } {
+/** The highest specificity among the comma-separated selectors of `selector` from `at` to its end or its closing `)`. */
+function listSpecificity(selector: string, at: number): { most: number; end: number } {
   let most = 0;
   let own = 0;
   let i = at;
-  for (; i < text.length && text[i] !== ')'; i++) {
-    const c = text[i]!;
+  for (; i < selector.length && selector[i] !== ')'; i++) {
+    const c = selector[i]!;
     if (c === ',') {
       most = Math.max(most, own);
       own = 0;
     } else if (c === '[') {
       own += CLASS;
-      while (i < text.length && text[i] !== ']') {
-        i = isQuote(text[i]!) ? stringEnd(text, i) + 1 : i + 1;
+      while (i < selector.length && selector[i] !== ']') {
+        i = isQuote(selector[i]!) ? stringEnd(selector, i) + 1 : i + 1;
       }
-    } else if (c === '#' || c === '.' || c === '%' || c === ':' || isNameCode(text.charCodeAt(i))) {
+    } else if (c === '#' || c === '.' || c === '%' || c === ':' || isNameCode(selector.charCodeAt(i))) {
       const start = i;
-      i += c === ':' && text[i + 1] === ':' ? 2 : c === '\\' ? 0 : 1;
-      while (i < text.length && isNameCode(text.charCodeAt(i))) {
-        i += text[i] === '\\' ? 2 : 1;
+      i += c === ':' && selector[i + 1] === ':' ? 2 : c === '\\' ? 0 : 1;
+      while (i < selector.length && isNameCode(selector.charCodeAt(i))) {
+        i += selector[i] === '\\' ? 2 : 1;
       }
-      const name = text.slice(start, i).toLowerCase();
-      const args = c === ':' && text[i] === '(' ? listSpecificity(text, i + 1) : null;
+      const name = selector.slice(start, i).toLowerCase();
+      const args = c === ':' && selector[i] === '(' ? listSpecificity(selector, i + 1) : null;
       if (name === ':is' || name === ':not' || name === ':has' || name === ':matches') {
         own += args === null ? 0 : args.most;
       } else if (name !== ':where') {
@@ -120,7 +120,7 @@ function listSpecificity(text: string, at: number): { most: number; end: number 
  */
 export function isEvenlySpecific(list: readonly string[]): boolean {
   const first = listSpecificity(list[0]!, 0).most;
-  return list.every(text => listSpecificity(text, 0).most === first);
+  return list.every(selector => listSpecificity(selector, 0).most === first);
 }
 
 /** `lists` read across: the first item of each, then the second of each, and on. */
