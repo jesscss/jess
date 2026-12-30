@@ -215,6 +215,6 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
 
   it('keeps a complex alternative an extend splits out of a one-unit parent wrapped', () => {
     expect(flat('.a .b { .c & { m: 1 } } #z:extend(.a all) {}'))
-      .toBe('.c :is(.a .b),\n.c :is(#z .b) {\n  m: 1;\n}\n');
+      .toBe('.c :is(.a .b, #z .b) {\n  m: 1;\n}\n');
   });
 });

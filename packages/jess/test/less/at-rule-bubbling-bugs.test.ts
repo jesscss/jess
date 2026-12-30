@@ -229,7 +229,7 @@ describe('At-rule bubbling selector bugs', () => {
     `));
   });
 
-  it.each(['@media', '@container'])('hoists direct declarations before child rules in bubbled %s blocks', async (atRule) => {
+  it.each(['@media', '@container'])('writes the declarations after a child rule after it in bubbled %s blocks', async (atRule) => {
     const css = await render(`
 .container {
   ${atRule} (min-width: 500px) {
@@ -242,11 +242,11 @@ describe('At-rule bubbling selector bugs', () => {
     `);
     expect(trimLines(css)).toBe(trimLines(`
 ${atRule} (min-width: 500px) {
-  .container {
-    color: red;
-  }
   .container .child {
     color: blue;
+  }
+  .container {
+    color: red;
   }
 }
     `));
@@ -266,8 +266,7 @@ ${atRule} (min-width: 500px) {
     `);
     expect(trimLines(css)).toBe(trimLines(`
 @container (max-width: 350px) {
-  .one .cite .authors,
-  .two .cite .authors {
+  :is(.one, .two) .cite .authors {
     display: none;
   }
 }

@@ -22,6 +22,8 @@
  * renders the same bytes except where v5 grafts `:is()` instead of duplicating (ledger X3).
  */
 import { describe, it, expect } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { Compiler } from '../../src/index.js';
 import lessPlugin from '@jesscss/plugin-less';
@@ -35,7 +37,7 @@ const mkCompiler = (collapseNesting: boolean) =>
   });
 
 async function renderFile(rel: string, collapseNesting = true): Promise<string> {
-  const result = await mkCompiler(collapseNesting).renderToResult(path.join(fixtures, rel));
+  const result = await mkCompiler(collapseNesting).renderToResult(path.resolve(fixtures, rel));
   return result.css.trim();
 }
 
@@ -438,13 +440,24 @@ describe('extend across @import', () => {
       expect(await renderFile('ruleset-import-extender-main.less', false)).toBe(expected);
     });
 
+    it.each([true, false])('keeps a (reference) sheet hidden where it extends itself (collapsed: %s)', async (collapseNesting) => {
+      const dir = await mkdtemp(path.join(tmpdir(), 'jess-extend-'));
+      try {
+        await writeFile(path.join(dir, 'lib.less'), '.k { hidden: 1; }\n.y { &:extend(.k all); }\n');
+        await writeFile(path.join(dir, 'main.less'), '.w { @import (reference) "lib.less"; inside: 1; }\n');
+        expect(await renderFile(path.join(dir, 'main.less'), collapseNesting)).toBe('.w {\n  inside: 1;\n}');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
     /*
      * The sheet's path is interpolated, so it is known only where the walk resolves it:
      * the walk records what it places. (Nested output does not yet rewrite a target
      * inside a parent block, EXTEND-SEMANTICS §6.)
      */
     it('carries an extend that is only in a sheet imported through an interpolated path', async () => {
-      const expected = ['.w .k,', '.w .y {', '  k: 1;', '}'].join('\n');
+      const expected = ['.w :is(.k, .y) {', '  k: 1;', '}'].join('\n');
       expect(await renderFile('ruleset-interp-path-main.less')).toBe(expected);
       expect(await renderFile('ruleset-local-interp-path-main.less')).toBe(expected);
     });

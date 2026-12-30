@@ -73,7 +73,7 @@ const rows: [string, string, string][] = [
   [
     '.a { .b { x: 1; .k { y: 2 } } } .p:extend(.a .b) {} .a { .q { &:extend(.p); } }',
     '.a { .b { x: 1; .k { y: 2; } } .q { x: 1; } } .p { x: 1; }',
-    '.a .b, .p, .a .q { x: 1; } .a .b .k { y: 2; }'
+    '.a .b, .a .q, .p { x: 1; } .a .b .k { y: 2; }'
   ],
 
   // A nested target without children, and an extender written under its parent.
@@ -85,7 +85,7 @@ const rows: [string, string, string][] = [
   [
     '.w { .k { x: 1 } .y { &:extend(.w .k); } .q { &:extend(.w .y); } }',
     '.w { .k, .y, .q { x: 1; } }',
-    '.w .k, .w .y, .w .q { x: 1; }'
+    '.w :is(.k, .y, .q) { x: 1; }'
   ],
   [
     '.w { .k { x: 1; .j { y: 2 } } .y { &:extend(.w .k); } } .q:extend(.w .y) {}',
@@ -100,7 +100,7 @@ const rows: [string, string, string][] = [
   [
     '.h { .n { x: 1; &:before { y: 1 } } } .f { .m { &:extend(.h .n all); } }',
     '.h .n, .f .m { x: 1; &:before { y: 1; } }',
-    '.h .n, .f .m { x: 1; } .h .n:before, .f .m:before { y: 1; }'
+    '.h .n, .f .m { x: 1; } :is(.h .n, .f .m):before { y: 1; }'
   ],
 
   // The extender shares only some of the levels the target nests in, so its block is written outside them.
@@ -136,7 +136,7 @@ const rows: [string, string, string][] = [
   [
     '.m() { .c:extend(.d all) {} } .m(); .c { .d { &:extend(.c .c all); } } .d { x: 1; .d { y: 2; .j { z: 3 } } }',
     '.d, .c { x: 1; .d, .c { y: 2; .j { z: 3; } } } .c :is(.d, .c) { y: 2; } .c .d { y: 2; }',
-    '.d, .c { x: 1; } :is(.d, .c) :is(.d, .c), .c :is(.d, .c) { y: 2; } :is(.d, .c) :is(.d, .c) .j { z: 3; }'
+    '.d, .c { x: 1; } :is(.d, .c) :is(.d, .c), .c :is(.d, .c), .c .d { y: 2; } :is(.d, .c) :is(.d, .c) .j { z: 3; }'
   ],
 
   // The extends a mixin places move a rule written in place out of its block.
@@ -260,7 +260,7 @@ const rows: [string, string, string][] = [
   [
     '.q:extend(.e all) {} .a { .a .e { p: 1; .b { } } } .e { &:extend(.a .a .e); }',
     '.a { .a :is(.e, .q) { p: 1; } } .q { p: 1; } .e { p: 1; }',
-    '.a .a :is(.e, .q), .e, .q { p: 1; }'
+    '.a .a :is(.e, .q), .q, .e { p: 1; }'
   ],
   [
     '.e { &:extend(.a .a .e); } .a { .a .e { p: 1; .b { } } } .q:extend(.e all) {}',
@@ -282,12 +282,12 @@ const rows: [string, string, string][] = [
   [
     '.a { .t { p: 1; .k { q: 1 } } } .a .x:extend(.a .t all) {}',
     '.a :is(.t, .x) { p: 1; .k { q: 1; } }',
-    '.a .t, .a .x { p: 1; } :is(.a .t, .a .x) .k { q: 1; }'
+    '.a .t, .a .x { p: 1; } .a :is(.t, .x) .k { q: 1; }'
   ],
   [
     '.a { .t { p: 1; .k { q: 1 } } } .m() { .a .x:extend(.a .t all) {} } .m();',
     '.a :is(.t, .x) { p: 1; .k { q: 1; } }',
-    '.a .t, .a .x { p: 1; } :is(.a .t, .a .x) .k { q: 1; }'
+    '.a .t, .a .x { p: 1; } .a :is(.t, .x) .k { q: 1; }'
   ],
   [
     '.a { .t { p: 1; .k { q: 1 } } .x.y:extend(.a .t) {} } .q:extend(.a .x all) {}',
@@ -353,7 +353,7 @@ const rows: [string, string, string][] = [
   [
     '.a { .b { p: 1; .c { x: 1 } } } .y .z:extend(.a .b all) {} .m() { .q:extend(.a .b all) {} } .m();',
     '.a .b, .y .z, .q { p: 1; .c { x: 1; } }',
-    '.a .b, .y .z, .q { p: 1; } :is(.a .b, .y .z) .c, .q .c { x: 1; }'
+    '.a .b, .y .z, .q { p: 1; } :is(.a .b, .y .z, .q) .c { x: 1; }'
   ]
 ];
 

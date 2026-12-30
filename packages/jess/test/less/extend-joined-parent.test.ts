@@ -21,19 +21,18 @@ const less: Row[] = [
   ...children.map(([child, suffix]): Row => [
     `button.btn { ${child} { x: y } } button.primary:extend(.btn all) {}`,
     `button.btn, button.primary { ${child} { x: y; } }`,
-    `button.btn${suffix}, button.primary${suffix} { x: y; }`
+    `:is(button.btn, button.primary)${suffix} { x: y; }`
   ]),
 
-  // Known gap: flat should be `.on:is(button.btn, button.primary)`, which weighs what the nested rule does.
   [
     'button.btn { .on& { x: y } } button.primary:extend(.btn all) {}',
     'button.btn, button.primary { .on& { x: y; } }',
-    '.on:is(button.btn), button.on.primary { x: y; }'
+    '.on:is(button.btn, button.primary) { x: y; }'
   ],
   [
     'button.btn { &:hover { &.on { x: y } } } button.primary:extend(.btn all) {}',
     'button.btn, button.primary { &:hover { &.on { x: y; } } }',
-    'button.btn:hover.on, button.primary:hover.on { x: y; }'
+    ':is(button.btn, button.primary):hover.on { x: y; }'
   ],
   [
     '.c.btn { &:hover, &.on { x: y } } .primary:extend(.btn all) {}',
@@ -45,11 +44,12 @@ const less: Row[] = [
     'li:is(.x, .z) { & + &.k { x: y; } }',
     'li:is(.x, .z) + li:is(.x, .z).k { x: y; }'
   ],
+  ['.n { .a { && { x: y } } } .q:extend(.z all) {}', '.n { .a { && { x: y; } } }', '.n .a:is(.n .a) { x: y; }'],
   ['.a.x { && { x: y } } .z:extend(.x all) {}', '.a:is(.x, .z).a:is(.x, .z) { x: y; }', '.a:is(.x, .z).a:is(.x, .z) { x: y; }'],
   [
     '.a.x { &:hover { x: y } } .p .z:extend(.x all) {}',
     '.a.x, .p .z.a { &:hover { x: y; } }',
-    '.a.x:hover, .p .z.a:hover { x: y; }'
+    ':is(.a.x, .p .z.a):hover { x: y; }'
   ],
 
   // The parent keeps its own order where the `&` follows another simple.
@@ -93,7 +93,7 @@ const less: Row[] = [
   [
     'li.x { &:not(&.q) { x: y } } li.z:extend(.x all) {}',
     'li.x, li.z { &:not(&.q) { x: y; } }',
-    'li.x:not(li.x.q) { x: y; }'
+    ':is(li.x, li.z):not(:is(li.x, li.z).q) { x: y; }'
   ]
 ];
 
@@ -107,7 +107,7 @@ const partsOfParent: Row[] = [
   [
     '.card { .btn { &.lg { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.btn.lg all) {}',
     '.card { .btn.lg, .link { p: 1; .icon { p: 2; } } .btn { .tab { p: 3; } } }',
-    '.card .btn.lg, .card .link { p: 1; } .card .btn.lg .icon, .card .link .icon { p: 2; } .card .btn .tab { p: 3; }'
+    '.card .btn.lg, .card .link { p: 1; } :is(.card .btn.lg, .card .link) .icon { p: 2; } .card .btn .tab { p: 3; }'
   ],
   [
     '.card { .btn { &.lg .icon { p: 1; } } } .link:extend(.btn .icon all) {}',
@@ -167,7 +167,7 @@ const partsOfParent: Row[] = [
   [
     '.card { .head .btn { p: 1; .icon { p: 2; } } } .link:extend(.head .btn all) {}',
     '.card { .head .btn, .link { p: 1; .icon { p: 2; } } }',
-    '.card .head .btn, .card .link { p: 1; } .card .head .btn .icon, .card .link .icon { p: 2; }'
+    '.card .head .btn, .card .link { p: 1; } :is(.card .head .btn, .card .link) .icon { p: 2; }'
   ],
   [
     '.card { .btn { &.lg .icon { p: 1; } } } .link:extend(.lg .icon all) {}',
@@ -187,12 +187,12 @@ const partsOfParent: Row[] = [
   [
     '.card { > .head .btn { p: 1; .icon { p: 2; } } .tab { &:extend(.head .btn all); } }',
     '.card { > .head .btn, > .tab { p: 1; .icon { p: 2; } } }',
-    '.card > .head .btn, .card > .tab { p: 1; } .card > .head .btn .icon, .card > .tab .icon { p: 2; }'
+    '.card > .head .btn, .card > .tab { p: 1; } :is(.card > .head .btn, .card > .tab) .icon { p: 2; }'
   ],
   [
     '.card { &.lg .btn { p: 1; } .tab { &:extend(.lg .btn all); } }',
     '.card { &.lg .btn, .tab { p: 1; } }',
-    ':is(.card.lg .btn, .card.card .tab) { p: 1; }'
+    '.card.lg .btn, .card .tab { p: 1; }'
   ]
 ];
 
@@ -235,22 +235,22 @@ const replacedParent: Row[] = [
   [
     '.page { .card { .btn { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.card .btn all) {} .nav .link:extend(.page .link all) {}',
     '.page .card .btn, .page .link, .nav .link { p: 1; .icon { p: 2; } } .page { .card { .tab { p: 3; } } }',
-    '.page .card .btn, .page .link, .nav .link { p: 1; } .page .card .btn .icon, .page .link .icon { p: 2; } .page .card .tab { p: 3; }'
+    '.page .card .btn, .page .link, .nav .link { p: 1; } :is(.page .card .btn, .page .link, .nav .link) .icon { p: 2; } .page .card .tab { p: 3; }'
   ],
   [
     '.page { .card { .btn { p: 1; .icon { p: 2; } } .tab { p: 3; } } } .link:extend(.card .btn all) {} .nav .link:extend(.page .link) {}',
     '.page { .card .btn, .link { p: 1; .icon { p: 2; } } } .nav .link { p: 1; } .page { .card { .tab { p: 3; } } }',
-    '.page .card .btn, .page .link, .nav .link { p: 1; } .page .card .btn .icon, .page .link .icon { p: 2; } .page .card .tab { p: 3; }'
+    '.page .card .btn, .page .link, .nav .link { p: 1; } :is(.page .card .btn, .page .link) .icon { p: 2; } .page .card .tab { p: 3; }'
   ],
   [
     '.page { .card { .btn { p: 1; .icon { p: 2; } } } } .link:extend(.card .btn all) {} .main:extend(.page all) {}',
     ':is(.page, .main) .card .btn, :is(.page, .main) .link { p: 1; .icon { p: 2; } }',
-    ':is(.page, .main) .card .btn, :is(.page, .main) .link { p: 1; } :is(.page, .main) .card .btn .icon, :is(.page, .main) .link .icon { p: 2; }'
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link { p: 1; } :is(:is(.page, .main) .card .btn, :is(.page, .main) .link) .icon { p: 2; }'
   ],
   [
     '.page { .card { .btn { p: 1; .icon { p: 2; } } } } .link:extend(.card .btn all) {} .main:extend(.page all) {} .nav .link:extend(.page .link all) {}',
     ':is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link { p: 1; .icon { p: 2; } }',
-    ':is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link { p: 1; } :is(.page, .main) .card .btn .icon, :is(.page, .main) .link .icon { p: 2; }'
+    ':is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link { p: 1; } :is(:is(.page, .main) .card .btn, :is(.page, .main) .link, .nav .link) .icon { p: 2; }'
   ],
   [
     '.m() { .btn { &.lg { p: 1; } } } .page { .card { .m(); } } .link:extend(.card .btn all) {} .link.tab:extend(.page .link all) {}',
@@ -302,7 +302,7 @@ const scss: Row[] = [
   [
     'button.btn { &:hover { x: y } } button.primary { @extend .btn; }',
     'button.btn, button.primary { &:hover { x: y; } }',
-    'button.btn:hover, button.primary:hover { x: y; }'
+    ':is(button.btn, button.primary):hover { x: y; }'
   ],
   ['.btn%btn { &:hover { z: 1 } } .primary { @extend %btn; }', '.btn.primary { &:hover { z: 1; } }', '.btn.primary:hover { z: 1; }']
 ];

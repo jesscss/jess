@@ -620,7 +620,7 @@ function composeOne(parent: Branch, child: Branch): Branch {
  * (owner 2026-10-06: an output transformation never makes output more invalid or match
  * fewer elements).
  */
-function composeLevel(childBranches: Branch[], parentBranches: Branch[]): Branch[] {
+export function composeLevel(childBranches: Branch[], parentBranches: Branch[]): Branch[] {
   const token = parentToken(parentBranches);
   let units: Branch[] | undefined;
   const out: Branch[] = [];

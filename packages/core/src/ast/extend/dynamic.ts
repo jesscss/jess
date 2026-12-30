@@ -17,7 +17,7 @@ import type { ExtendInstruction, Ruleset, SelectorList, Stylesheet } from '../no
 import type { AtRuleBlock } from '../at-rule.js';
 import type { SelectorUnits } from '../selector-text.js';
 import { computeExtends } from './emit.js';
-import type { ExtendPlacementResults, ExtendResults, NestedRulePlan } from './emit.js';
+import type { CollapseMode, ExtendPlacementResults, ExtendResults, NestedRulePlan } from './emit.js';
 import { branchFromSelector, branchSharesAtom, collectBranchAtoms, descendantBranch, levelFromSelectorList, selectorLevel, textSimple } from './ir.js';
 import type { Level } from './ir.js';
 import { buildsSharedName } from './compose.js';
@@ -1090,7 +1090,7 @@ export function ownSharesAtom(s: PlanSubject, atoms: Set<string>): boolean {
  * argument), so it is left out; with none left and no recorded extend, the static
  * results already stand and nothing is re-solved.
  */
-export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResults | null, guardedNesting: boolean): ExtendResults | null {
+export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResults | null, mode: CollapseMode | undefined): ExtendResults | null {
   for (const { at, count, read } of dyn.unread.reverse()) {
     const recorded = dyn.instructions[at]!;
     dyn.instructions.splice(at, count, ...selectorLevel(read()).map(target => ({ ...recorded, target })));
@@ -1111,7 +1111,7 @@ export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResul
     bubbles: dyn.baseOverlay.bubbles,
     atRuleScopes: dyn.atRuleScopes
   };
-  return computeExtends(dyn.root, overlay, guardedNesting, dyn.resolvedSelectors, dyn.resolvedUnits);
+  return computeExtends(dyn.root, overlay, mode, dyn.resolvedSelectors, dyn.resolvedUnits);
 }
 
 /** [extend/dynamic] Byte-array header-branch equality (change detection for a slot). */
