@@ -161,6 +161,12 @@ function has<K extends string>(value: unknown, key: K): value is Readonly<Record
 
 const factOf = (value: unknown): unknown => has(value, 'fact') ? value.fact : undefined;
 
+/** The text in field `key` of `value`, if it holds one. */
+function textField(value: unknown, key: string): string | undefined {
+  const text = has(value, key) ? value[key] : undefined;
+  return typeof text === 'string' ? text : undefined;
+}
+
 function requireToken(value: unknown): Token {
   return has(value, 'value') && typeof value.value === 'string' ? { value: value.value } : lost('Less grammar produced a non-token child.');
 }
@@ -188,16 +194,9 @@ function variableNamePayload(value: unknown): unknown {
 
 function variableNameText(value: unknown): string {
   const name = variableNamePayload(value);
-  if (typeof name === 'string') {
-    return name;
-  }
-  if (has(name, 'unsupportedVariableName') && typeof name.unsupportedVariableName === 'string') {
-    return name.unsupportedVariableName;
-  }
-  if (has(name, 'variableNameSource') && typeof name.variableNameSource === 'string') {
-    return name.variableNameSource;
-  }
-  return requireTerminalText(value);
+  return typeof name === 'string'
+    ? name
+    : textField(name, 'unsupportedVariableName') ?? textField(name, 'variableNameSource') ?? requireTerminalText(value);
 }
 
 /** A digit-led variable name, noted on the document for the compiler's deprecation warning. */
@@ -214,14 +213,11 @@ function requireSupportedVariableName(value: unknown, start: number, end: number
   if (typeof name === 'string' && !digitLed) {
     return name;
   }
-  const unsupported = digitLed ? name : has(name, 'unsupportedVariableName') ? name.unsupportedVariableName : undefined;
-  if (typeof unsupported === 'string') {
+  const unsupported = digitLed ? name : textField(name, 'unsupportedVariableName');
+  if (unsupported !== undefined) {
     throw new LessUnsupportedVariableNameError(start, end, unsupported);
   }
-  if (has(name, 'variableName') && typeof name.variableName === 'string') {
-    return name.variableName;
-  }
-  return requireTerminalText(value);
+  return textField(name, 'variableName') ?? requireTerminalText(value);
 }
 
 /** Inline JavaScript, noted on the document for the compiler, which warns and gets its runtime ready. */
@@ -260,25 +256,19 @@ function trailingCombinatorFrom(children: readonly unknown[], _fields: unknown, 
   return { trailingCombinator: requireCombinator(children[0]), at: span, noted: deprecatedSyntaxOf(state) };
 }
 
-function isLessTerminalText(value: unknown, text: string): boolean {
-  /*
-   * A raw grammar terminal is a string or a `{ value }` token; an AST value
-   * node also carries a string `value` (a `Quoted` body is the notable one), so
-   * excluding anything with a `type` field keeps a quoted `"/"`/`"-"`/`"%"` from
-   * being mistaken for the bare slash/sign/percent operator terminal.
-   */
-  return (typeof value === 'string' && value === text)
-    || (typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && value.value === text);
+/**
+ * The text of a raw grammar terminal, a string or a `{ value }` token, or `null` for anything
+ * else. An AST value node may also carry a string `value` (a `Quoted` body is the notable
+ * one), so excluding anything with a `type` field keeps a quoted `"/"`/`"-"`/`"%"` from being
+ * mistaken for the bare slash/sign/percent operator terminal.
+ */
+function lessTerminalText(value: unknown): string | null {
+  return typeof value === 'string' ? value : has(value, 'type') ? null : textField(value, 'value') ?? null;
 }
 
-/** The text of a raw grammar terminal ({@link isLessTerminalText}), or `null` for anything else. */
-function lessTerminalText(value: unknown): string | null {
-  if (typeof value === 'string') {
-    return value;
-  }
-  return typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && typeof value.value === 'string'
-    ? value.value
-    : null;
+/** Whether `value` is the raw grammar terminal `text` ({@link lessTerminalText}). */
+function isLessTerminalText(value: unknown, text: string): boolean {
+  return lessTerminalText(value) === text;
 }
 
 /**
@@ -863,26 +853,14 @@ function customValueFrom(
   // evaluated (css-syntax-3 §7.2), so even a wholly-quoted value stays `Any`
   // rather than being re-typed as a `Quoted` string.
   const value = withSourceSpan(textFrom(pieces, any), span);
-  noteVariableAsText(pieces, value, state);
-  return value;
-}
 
-/** The first `@name` a custom property writes without the braces that read a variable, noted for a warning. In a `{…}` it may be an at-rule, and glued to a name it is an address (`a@b.c`). */
-function noteVariableAsText(pieces: readonly unknown[], at: ValueNode, state: unknown): void {
-  let depth = 0;
-  let before = '';
-  for (const piece of pieces) {
-    const text = isInterpolationFact(piece) ? '}' : requireToken(piece).value;
-    if (text === '{') {
-      depth++;
-    } else if (text === '}' && !isInterpolationFact(piece)) {
-      depth--;
-    } else if (depth === 0 && text.length > 1 && text.startsWith('@') && (before === '' || ' \t\n(,/'.includes(before))) {
-      deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written: text, at });
-      return;
-    }
-    before = text.slice(-1);
+  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule. */
+  const texts = pieces.map(piece => textField(piece, 'value') ?? '');
+  const written = texts[0] === '{' ? undefined : texts.find(text => text.length > 1 && text.startsWith('@'));
+  if (written !== undefined) {
+    deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written, at: value });
   }
+  return value;
 }
 
 function isValueNode(value: unknown): value is ValueNode {

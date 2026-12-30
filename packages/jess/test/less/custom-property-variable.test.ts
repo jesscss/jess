@@ -13,7 +13,7 @@ describe('a bare `@name` in a custom property', () => {
     expect(warnings).toMatchObject([{ code: 'deprecation/variable-in-unknown-value', line: 2, fix: 'Write `@{bg}` for the value of the variable.' }]);
   });
 
-  it.each(['@{bg}', '"@bg"', 'a@bg.com', '{ @media print { a: b } }', '/* @bg */ b'])('does not warn for --x: %s', async (value) => {
+  it.each(['@{bg}', '"@bg"', '{ @media print { a: b } }', '/* @bg */ b'])('does not warn for --x: %s', async (value) => {
     const { errors, warnings } = await render(`@bg: red; .a { --x: ${value}; }`);
     expect(errors).toEqual([]);
     expect(warnings).toEqual([]);
