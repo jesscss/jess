@@ -20280,27 +20280,6 @@ function emitLeaf(leaf: Leaf, e: Emit, atRoot = false): void {
   emitLeafOwned(leaf, e, atRoot);
 }
 
-/* A bare `@name`: not `@{name}`, `@@name`, the `@` of an address (`a@b.c`), or in a string. */
-const BARE_VARIABLE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?<![\w@-])@([a-z_-][\w-]*)/gi;
-
-/**
- * Warns where a custom property's value writes a variable of this scope without the braces
- * that read it (`--x: @bg`): the value is any tokens (CSS Variables 1 §2), so it is written
- * as text. A name that is no variable is taken for text (`@media` in a block).
- */
-function warnBareVariables(node: Declaration, frame: Frame, e: Lane): void {
-  const { value } = node;
-  const text = isValueSlotArray(value) ? '' : value.type === 'Any' ? value.value : value.type === 'Interpolation' ? value.parts.map(part => 'lit' in part ? part.lit : '').join(' ') : '';
-  if (!text.includes('@')) {
-    return;
-  }
-  for (const [, name] of text.matchAll(BARE_VARIABLE)) {
-    if (name !== undefined && lookupScopedBinding(frame, name) !== undefined) {
-      e.s.context?.warnAtNode('eval/variable-as-text', 'eval', value, { name });
-    }
-  }
-}
-
 /**
  * Write a declaration's value, for both writers. A custom property's value is
  * its authored text, comments included; any other value is evaluated. Returns
@@ -20318,9 +20297,6 @@ function putDeclarationValue(
 ): boolean {
   const prevChecks = e.checks;
   e.checks = isCustom ? customChecks(e.s.exports, node.name) : node; // [P47/P48] a value a reference reaches is this declaration's
-  if (isCustom) {
-    warnBareVariables(node, frame, e);
-  }
   const customValue = isCustom ? customPropertyValueWithTrivia(node.value, frame, e, e.emittedBlockTrivia) : null;
   if (customValue === null) {
     const prevElide = e.elideSink;

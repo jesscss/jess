@@ -97,11 +97,13 @@ export class Deprecation {
 }
 
 /** A deprecated spelling a parser reads and notes, warned about by the compiler and by editors. */
-export type DeprecatedSyntaxId = 'numeric-variable-name' | 'trailing-combinator' | 'inline-javascript';
+export type DeprecatedSyntaxId = 'variable-in-unknown-value' | 'numeric-variable-name' | 'trailing-combinator' | 'inline-javascript';
 
 /** How a warning names a deprecated spelling, `written` being its text, and what to write instead. */
 export function deprecatedSpelling(id: DeprecatedSyntaxId, written = ''): { what: string; fix: string } {
   switch (id) {
+    case 'variable-in-unknown-value':
+      return { what: `\`${written}\` in a custom property`, fix: `Write \`@{${written.slice(1)}}\` for the value of the variable.` };
     case 'numeric-variable-name':
       return { what: `The variable name \`${written}\``, fix: 'Start the name with a letter, `-` or `_`.' };
     case 'trailing-combinator':

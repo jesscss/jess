@@ -840,7 +840,8 @@ function customValueFrom(
   _fields: FieldMap | undefined,
   span: Span,
   _rawChildren: readonly unknown[],
-  triviaLog: readonly number[]
+  triviaLog: readonly number[],
+  state: unknown
 ): ValueNode {
   const pieces: unknown[] = children.flat();
   /*
@@ -861,7 +862,27 @@ function customValueFrom(
   // A custom-property value is verbatim `<declaration-value>` text that is never
   // evaluated (css-syntax-3 §7.2), so even a wholly-quoted value stays `Any`
   // rather than being re-typed as a `Quoted` string.
-  return withSourceSpan(textFrom(pieces, any), span);
+  const value = withSourceSpan(textFrom(pieces, any), span);
+  noteVariableAsText(pieces, value, state);
+  return value;
+}
+
+/** The first `@name` a custom property writes without the braces that read a variable, noted for a warning. In a `{…}` it may be an at-rule, and glued to a name it is an address (`a@b.c`). */
+function noteVariableAsText(pieces: readonly unknown[], at: ValueNode, state: unknown): void {
+  let depth = 0;
+  let before = '';
+  for (const piece of pieces) {
+    const text = isInterpolationFact(piece) ? '}' : requireToken(piece).value;
+    if (text === '{') {
+      depth++;
+    } else if (text === '}' && !isInterpolationFact(piece)) {
+      depth--;
+    } else if (depth === 0 && text.length > 1 && text.startsWith('@') && (before === '' || ' \t\n(,/'.includes(before))) {
+      deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written: text, at });
+      return;
+    }
+    before = text.slice(-1);
+  }
 }
 
 function isValueNode(value: unknown): value is ValueNode {

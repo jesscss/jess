@@ -77,7 +77,7 @@ export type JessErrorCode =
   | 'eval/unexpressible-unit'
   | 'eval/unresolved-builtin'
   | 'eval/url-option-skipped'
-  | 'eval/variable-as-text'
+  | 'parse/variable-as-text'
   | 'eval/charset-not-utf8'
   | 'css/nested-import'
   | 'eval/incomparable-operands'
@@ -676,11 +676,11 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
-    'eval/variable-as-text',
+    'parse/variable-as-text',
     {
-      summary: '`@${name}` is text here, not the variable',
-      reason: 'A custom property\'s value can be any text, so `@${name}` is written as it is. Less 4 wrote the variable\'s value.',
-      fix: 'Write `@{${name}}` for the value of the variable.'
+      summary: '${what} is text, not a variable',
+      reason: 'A custom property\'s value can be any text, so it is written as it is.',
+      fix: '${fix}'
     }
   ],
   [
