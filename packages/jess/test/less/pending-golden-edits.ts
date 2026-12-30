@@ -26,11 +26,15 @@ const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string,
   ]],
 
   /* Owner 2026-12-30: "the goal is that "collapsed" matches exactly like un-collapsed would": the children of an extended rule weigh as they do nested. */
+  ['tests-unit/container/container.less', [
+    ['.widget.discoverresults .cite .wdr-authors,\n  .widget.repositoriesresults .cite .wdr-authors {', ':is(.widget.discoverresults, .widget.repositoriesresults) .cite .wdr-authors {']
+  ]],
   ['tests-config/3rd-party/bootstrap4.less', [
     ['.bs-tooltip-top .arrow::before,\n.bs-tooltip-auto[x-placement^="top"] .arrow::before {', ':is(.bs-tooltip-top .arrow, .bs-tooltip-auto[x-placement^="top"] .arrow)::before {'],
     ['.bs-tooltip-right .arrow::before,\n.bs-tooltip-auto[x-placement^="right"] .arrow::before {', ':is(.bs-tooltip-right .arrow, .bs-tooltip-auto[x-placement^="right"] .arrow)::before {'],
     ['.bs-tooltip-bottom .arrow::before,\n.bs-tooltip-auto[x-placement^="bottom"] .arrow::before {', ':is(.bs-tooltip-bottom .arrow, .bs-tooltip-auto[x-placement^="bottom"] .arrow)::before {'],
-    ['.bs-tooltip-left .arrow::before,\n.bs-tooltip-auto[x-placement^="left"] .arrow::before {', ':is(.bs-tooltip-left .arrow, .bs-tooltip-auto[x-placement^="left"] .arrow)::before {']
+    ['.bs-tooltip-left .arrow::before,\n.bs-tooltip-auto[x-placement^="left"] .arrow::before {', ':is(.bs-tooltip-left .arrow, .bs-tooltip-auto[x-placement^="left"] .arrow)::before {'],
+    ['  .carousel-fade .carousel-item-next,\n  .carousel-fade .carousel-item-prev,\n  .carousel-fade .carousel-item.active,\n  .carousel-fade .active.carousel-item-left,\n  .carousel-fade .active.carousel-item-prev {', '  .carousel-fade :is(.carousel-item-next, .carousel-item-prev),\n  .carousel-fade :is(.carousel-item.active, .active.carousel-item-left, .active.carousel-item-prev) {']
   ]]
 ]);
 

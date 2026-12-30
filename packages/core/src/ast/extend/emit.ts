@@ -840,17 +840,19 @@ function underWrappers(b: Branch, drop: number): Branch[] {
 
 /* ---------------------------------------------------------------- top level */
 
+/** How rules are written: in their blocks, or flat with the guarded (`'native'`) or unguarded (`'compact'`) nesting fold. */
+export type CollapseMode = 'nested' | 'native' | 'compact';
+
 /**
  * Compute extend results for a parsed AST root. Returns `null` when the
  * document has NO `:extend()` at all (the serializer's zero-cost gate).
- * `guardedNesting` is false under `collapseNesting: 'compact'`, whose nesting fold
- * an extended header keeps ({@link nestingFold}); extend's own groups are guarded in
- * every mode.
+ * Under `mode` `'compact'` an extended header keeps the unguarded nesting fold
+ * ({@link nestingFold}); extend's own groups are guarded in every mode.
  */
 export function computeExtends(
   root: Stylesheet,
   overlay?: PlanOverlay,
-  guardedNesting = true,
+  mode: CollapseMode = 'native',
   resolved?: ReadonlyMap<SelectorList, SelectorList>,
   units?: ReadonlyMap<SelectorList, Int32Array>
 ): ExtendResults | null {
@@ -861,6 +863,7 @@ export function computeExtends(
   if (!documentHasExtend(root) && (!overlay || overlay.instructions.length === 0)) {
     return null;
   }
+  const guardedNesting = mode !== 'compact';
   const plan = collectPlan(root, overlay, resolved);
   if (plan.instructions.length === 0) {
     return null;
@@ -1375,7 +1378,13 @@ export function computeExtends(
     return composeLevel(groupedBranches(siblingCompact(folded, true), true), under);
   };
   const headerOf = (s: PlanSubject | null): Branch[] | null => s === null ? null : nestUnder.get(s) ?? rawOf(s);
+
+  /* Nested output writes a rule flat only where one rises out of its blocks. */
+  const writesFlat = mode !== 'nested' || flattenModeOf.size > 0 || crossOf.size > 0;
   const flattenUnder = (s: PlanSubject, parent: PlanSubject | null, header: Branch[], splits: Branch[], rootSplits: readonly Branch[]): void => {
+    if (!writesFlat) {
+      return;
+    }
     const under = headerOf(parent);
     if (under === null) {
       nestUnder.set(s, header);
@@ -1390,7 +1399,7 @@ export function computeExtends(
     const composed = composeUnder(s, header, under);
     nestUnder.set(s, composed);
     const projection = projectionFor(s);
-    if (projection.hiddenByRule.has(s.rule) || (!projection.flatByRule.has(s.rule) && sameBranches(composed, rawOf(s)))) {
+    if (s.hidden || projection.hiddenByRule.has(s.rule) || (!projection.flatByRule.has(s.rule) && sameBranches(composed, rawOf(s)))) {
       return;
     }
     projection.flatByRule.set(s.rule, extendedHeaderTexts(s, written([...composed, ...composeUnder(s, splits, under), ...rootSplits])));

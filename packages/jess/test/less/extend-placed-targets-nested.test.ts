@@ -61,7 +61,7 @@ const cases: Array<[string, 'less' | 'scss' | 'jess', string, string | null, str
     '.w { @import "t.less"; }',
     '.w { .y { &:extend(.w .k); } .k { k: 1; } }',
     '.w {\n  .k,\n  .y {\n    k: 1;\n  }\n}\n',
-    '.w .k,\n.w .y {\n  k: 1;\n}\n'
+    '.w :is(.k, .y) {\n  k: 1;\n}\n'
   ],
   [
     'a (reference) @import inside a rule (jess#376): the extender reveals the hidden rule',

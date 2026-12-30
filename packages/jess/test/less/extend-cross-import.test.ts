@@ -438,13 +438,17 @@ describe('extend across @import', () => {
       expect(await renderFile('ruleset-import-extender-main.less', false)).toBe(expected);
     });
 
+    it.each([true, false])('keeps a (reference) sheet hidden where it extends itself (collapsed: %s)', async (collapseNesting) => {
+      expect(await renderFile('ruleset-reference-main.less', collapseNesting)).toBe('.w {\n  inside: 1;\n}');
+    });
+
     /*
      * The sheet's path is interpolated, so it is known only where the walk resolves it:
      * the walk records what it places. (Nested output does not yet rewrite a target
      * inside a parent block, EXTEND-SEMANTICS §6.)
      */
     it('carries an extend that is only in a sheet imported through an interpolated path', async () => {
-      const expected = ['.w .k,', '.w .y {', '  k: 1;', '}'].join('\n');
+      const expected = ['.w :is(.k, .y) {', '  k: 1;', '}'].join('\n');
       expect(await renderFile('ruleset-interp-path-main.less')).toBe(expected);
       expect(await renderFile('ruleset-local-interp-path-main.less')).toBe(expected);
     });

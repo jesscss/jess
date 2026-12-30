@@ -200,7 +200,7 @@ const anonymousLayer: Row[] = [
   [
     '.a { x: 1; @layer { .b.z { p: 1; } .c { p: 2; } q: 1; } y: 2; } .t:extend(.a .b.z) {}',
     '.a { x: 1; } @layer { .a .b.z, .t { p: 1; } .a { .c { p: 2; } q: 1; } } .a { y: 2; }',
-    '.a { x: 1; } @layer { .a { q: 1; } .a .b.z, .t { p: 1; } .a .c { p: 2; } } .a { y: 2; }'
+    '.a { x: 1; } @layer { .a .b.z, .t { p: 1; } .a .c { p: 2; } .a { q: 1; } } .a { y: 2; }'
   ],
   [
     '.a { @media print { .d { @layer { .b { p: 1; } .c { p: 2; } } } } } .t:extend(.a .d .b) {}',
@@ -215,7 +215,7 @@ const anonymousLayer: Row[] = [
   [
     '.a { @layer { .k { p: 1; } p: 2; } } .t:extend(.a) {}',
     '@layer { .a { .k { p: 1; } p: 2; } .t { p: 2; } }',
-    '@layer { .a, .t { p: 2; } .a .k { p: 1; } }'
+    '@layer { .a .k { p: 1; } .a, .t { p: 2; } }'
   ]
 ];
 
@@ -254,7 +254,7 @@ const raisedAfterHoist: Row[] = [
   [
     '.states() { &.k { a: 1; @layer { .z { c: 3; } } } } .card { .head { .btn { .states(); } } } .link:extend(.head .btn all) {}',
     '.card { .head .btn.k, .link.k { a: 1; } } @layer { .card { .head .btn.k, .link.k { .z { c: 3; } } } }',
-    '.card .head .btn.k, .card .link.k { a: 1; } @layer { .card .head .btn.k .z, .card .link.k .z { c: 3; } }'
+    '.card .head .btn.k, .card .link.k { a: 1; } @layer { :is(.card .head .btn.k, .card .link.k) .z { c: 3; } }'
   ],
   [
     '.card { .head { .btn { @layer { .k { c: 3; } } } } } .link:extend(.head .btn all) {} .alt:extend(.head .btn .k all) {}',

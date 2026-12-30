@@ -251,7 +251,7 @@ import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, 
 import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { guardValue } from './guard-node.js';
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
-import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
+import { computeExtends, type CollapseMode, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
 import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
 import {
   arraysEqualText,
@@ -11203,7 +11203,7 @@ interface Emit extends Lane {
    * every descendant child branch into one `:is(…)`; anything else — incl. unset
    * — is `'native'`, folding only equal-specificity branches (see `opaqueJoin`).
    * Read only via `!== 'compact'`, so unset == native. */
-  collapseMode?: 'native' | 'compact';
+  collapseMode?: CollapseMode;
 
   /*
    * [extend] per-rule extend overrides, or null when the document has no
@@ -14566,7 +14566,7 @@ function createRenderSession(
     drops: [], // [null] declarations that may still elide on the async lane
     depth: 0, // [atrule]
     collapse: options?.collapseNesting !== false, // [nested/R0] default = flatten
-    collapseMode: options?.collapseNesting === 'compact' ? 'compact' : 'native', // [nested] unguarded vs specificity-guarded fold
+    collapseMode: options?.collapseNesting === false ? 'nested' : options?.collapseNesting ?? 'native', // [nested] unguarded vs specificity-guarded fold
     extends: null, // [extend] computed by serialize() after the selector-interp pre-pass
     dynamicExtend: null,
     importedStaticExtendRules: null,
@@ -14708,7 +14708,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       || (planned.imports?.dynamicTargetAtoms?.size ?? 0) > 0 || e.importedWalkPlacement) {
       resolveSelectorInterpForExtend(plannedRoot.rules, rootFrame, e);
     }
-    e.extends = computeExtends(plannedRoot, planned.overlay, e.collapseMode !== 'compact', e.s.resolvedSelectors, e.s.resolvedUnits); // [extend] null when no `:extend()` anywhere
+    e.extends = computeExtends(plannedRoot, planned.overlay, e.collapseMode, e.s.resolvedSelectors, e.s.resolvedUnits); // [extend] null when no `:extend()` anywhere
     e.importPlacements = planned.imports?.importPlacements ?? null;
 
     /*
@@ -15856,7 +15856,7 @@ function foldDynamicExtends(e: Emit): void {
   if (!dyn) {
     return e.splitSlots === null ? undefined : restructureNestedSlots(e, e.splitSlots, false, nestedWriter(e));
   }
-  const resolved = resolveDynamicExtends(dyn, e.extends, e.collapseMode !== 'compact');
+  const resolved = resolveDynamicExtends(dyn, e.extends, e.collapseMode);
   if (resolved !== null) {
     e.extends = resolved;
   }
@@ -16216,16 +16216,15 @@ function flattenResolved(
     }
     childAncestor = childComposed === null ? '' : wrapIsList(childComposed);
   } else if (selectorListHasAmpersand(selector)) {
-    headerComposed = parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
+    const asWritten = at.ancestor !== null && parent.length > 1 && isLoneAmpersandList(selector) && !e.s.pseudoElementLists.has(parent) && !isEvenlySpecific(parent);
+    headerComposed = asWritten ? [at.ancestor] : parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
 
     /*
      * `headerComposed` can be pending only for an interpolated selector. The
-     * raw composed list is already the correct parent context for children.
+     * raw composed list is already the correct parent context for children. A lone `&`
+     * is the parent as it is written, `:is(.a, #b) :is(.c, .d)`, not the pairs it stands for.
      */
-    childAncestor = wrapIsList(rawComposed);
-  } else if (at.expandBubbledSelectorList) {
-    headerComposed = rawComposed;
-    childAncestor = wrapIsList(rawComposed);
+    childAncestor = asWritten ? at.ancestor : wrapIsList(rawComposed);
   } else {
     headerComposed = opaqueJoin(at.ancestor ?? wrapIsList(parent), selector, frame, e);
 
@@ -16377,7 +16376,12 @@ function flattenWithHeader(
       : flat ?? headerComposed;
   const recorded = dyn !== null && (!isStatic || viaCall);
   if (dyn !== null) {
-    (recorded ? recordOpenRule : recordWalkTargets)(dyn, frame, e);
+    if (recorded) {
+      /* It nests under the rule it is placed in, whose header its own is written under; where that is opaque it keeps its whole path. */
+      recordOpenRule(dyn, frame, e, nestedSubjectParent(dyn, dyn.pathRules.length - 1) || null);
+    } else {
+      recordWalkTargets(dyn, frame, e);
+    }
   }
 
   /*
@@ -16417,7 +16421,6 @@ function flattenWithHeader(
     hidden.ancestor = childComposed === null ? null : childAncestor;
     hidden.factored = factored;
     hidden.important = at.important;
-    hidden.expandBubbledSelectorList = at.expandBubbledSelectorList;
     const executeReferenceAncestor = () => mapMaybe(
       activateBodyDependencies(rule.rules, childFrame, e),
       () => walkReferenceAncestorBody(rule.rules, childFrame, hidden, e)
@@ -16430,12 +16433,13 @@ function flattenWithHeader(
   const split = splitFlags(rule, visible, headerComposed, projection, e);
 
   /*
-   * [extend] An at-rule bubbled out of a rule an extend reached writes the rule's
-   * declarations in it under the extended header: an extend reaches its target's
+   * An at-rule bubbled out of a rule writes the rule's declarations in it under the
+   * header the rule is written with: `:is(.a, #b) .c`, not the pairs it stands for, and
+   * [extend] the extended one, as an extend reaches its target's
    * scope and every scope nested in it (EXTEND-SEMANTICS §8), so `.q:extend(.b all)`
    * gives `@media print { .b, .q { … } }` for `.b { @media print { … } }`.
    */
-  if (visible !== headerComposed && childComposed !== null) {
+  if (childComposed !== null && (visible !== headerComposed || visible.length !== childComposed.length)) {
     (e.extendedContexts ??= new Map()).set(childComposed, visible);
     if (split !== undefined) {
       e.s.pseudoElementLists.set(visible, split);
@@ -16512,7 +16516,6 @@ function flattenWithHeader(
     body.factored = factored;
     body.partition = partition;
     body.important = at.important;
-    body.expandBubbledSelectorList = at.expandBubbledSelectorList;
     body.bodyTrivia = bodyTrivia;
     return mapMaybe(
       mapMaybe(
@@ -16999,7 +17002,6 @@ interface Placement {
    * it, so the walk skips them.
    */
   readonly lambdaBody: boolean;
-  readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
 
   /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
@@ -17050,7 +17052,6 @@ function makePlacement(
     propertyScope,
     applyExpansion: false,
     lambdaBody: false,
-    expandBubbledSelectorList: false,
     bodyTrivia: undefined,
     document: undefined,
     nested: false,
@@ -22865,31 +22866,6 @@ function emitBubbleBody(
   const own = writesOwn(ctx, e);
   const group: Leaf[] = [];
 
-  /*
-   * Less hoists direct declarations in a bubbled conditional block ahead of
-   * nested rules, even when those declarations occur after a child rule in
-   * authored order (`.a { @media/@container { .b { … } color: blue; } }`).
-   * Keep this narrow: only a static declaration/comment/rule/at-rule body can
-   * be safely staged without executing dynamic mixin/loop/import expansion
-   * twice or changing live-binding activation order. Dynamic bodies retain the
-   * existing streaming path below.
-   */
-  const isStatic = ctx !== null && statements.every(statement =>
-    statement.type === 'Declaration'
-    || statement.type === 'Comment'
-    || statement.type === 'Ruleset'
-    || statement.type === 'AtRuleBlock'
-    || statement.type === 'AtRuleStatement');
-  const staged: Trailing | null = isStatic ? { trailing: [], trailingWithin: null } : null;
-
-  /*
-   * [V19] A staged child, and the declarations before it, read the properties
-   * declared so far, as they do where a body streams. So the declarations after it
-   * are evaluated in a frame of their own, `reads`, whose list adds to a copy of the
-   * one the child was placed under and gives the body's frame when it is written.
-   */
-  let reads = frame;
-  let runs = -1; // how many staged children `reads` stands after
   const flushDirect = (): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
     if (group.length === 0 && trailingBlockComments.length === 0) {
@@ -22928,37 +22904,21 @@ function emitBubbleBody(
    * base first, keeping those declarations one level in (not two).
    */
   const at = makePlacement(ctx, group, () => atDepth(e, -1, flushDirect), frame, outer.ownUnread);
-  at.expandBubbledSelectorList = ctx !== null; // [nesting] its rules compose under the context as a list
   at.bodyTrivia = bodyTrivia;
   at.important = outer.important;
 
-  /** Write one nested child one level in: where it stands, or after the direct declarations. */
-  const nested = (write: () => MaybePromise<void>): MaybePromise<void> => {
-    if (staged === null) {
-      return mapMaybe(flushDirect(), () => atDepth(e, 1, write));
-    }
-    const seen = reads.propertyTimeline;
-    queueTrailing(staged, () => {
-      frame.propertyTimeline = seen;
-      return atDepth(e, 1, write);
-    }, undefined);
-  };
+  /** Write one nested child one level in, after the direct declarations before it. */
+  const nested = (write: () => MaybePromise<void>): MaybePromise<void> => mapMaybe(flushDirect(), () => atDepth(e, 1, write));
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        if (staged !== null && staged.trailing.length !== runs) {
-          const before = reads;
-          runs = staged.trailing.length;
-          reads = makeFrame(frame, undefined, null, null, null);
-          reads.propertyTimeline = before.propertyTimeline?.map(fact => fact.frame === before ? { ...fact, frame: reads } : fact);
-        }
         if (!at.ownUnread) {
-          recordPropertyDeclaration(reads, node, reads);
+          recordPropertyDeclaration(frame, node, frame);
         }
 
         // fallthrough
       case 'Comment':
-        addLeaf(group, null, evaluatedLeaf(node, reads, at.important), e);
+        addLeaf(group, null, evaluatedLeaf(node, frame, at.important), e);
         return undefined;
       case 'FunctionCall':
         return placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e));
@@ -23035,11 +22995,7 @@ function emitBubbleBody(
     if (owner !== undefined) {
       closeBodyTrivia(bodyTrivia, group, null, e);
     }
-    return staged === null
-      ? flushDirect()
-      : mapMaybe(mapMaybe(flushDirect(), () => runTrailing(staged, 0, e.s)), () => {
-          frame.propertyTimeline = reads.propertyTimeline;
-        });
+    return flushDirect();
   });
 }
 
