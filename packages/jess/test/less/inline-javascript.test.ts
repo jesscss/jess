@@ -98,6 +98,18 @@ describe.skipIf(!packagesBuilt)('inline JavaScript', () => {
     expect(errors[0]!.reason).toContain('missing is not defined');
   });
 
+  it.each([
+    ['a value with no text', '(() => { throw Object.create(null); })()', 'has no text'],
+    ['an error whose message cannot be read', '(() => { const e = new Error(); e.message = Symbol(); throw e; })()', 'has no text'],
+    ['a result too long to send', '"x".repeat(3e8)', ''],
+    ['a result longer than the reply holds', '"x".repeat(2e7)', 'too long']
+  ])('reports %s, and the next expression runs', async (_name, code, reason) => {
+    const { errors } = await render(`.a { b: \`${code}\`; }`);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.reason).toContain(reason);
+    expect((await render('.a { b: `1 + 1`; }')).css).toContain('b: 2');
+  });
+
   const outside = (): string => JSON.stringify(path.join(root, 'outside.txt'));
   it.each([
     ['Deno', () => 'Deno.readTextFileSync(".env")'],

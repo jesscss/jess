@@ -48,6 +48,21 @@ const isolate = () => {
     }
     return typeof result === 'string' ? { string: result } : { text: Array.isArray(result) ? result.join(', ') : String(result) };
   };
+
+  /* Nothing the code throws or returns may escape: the engine waits for a reply. */
+  const answer = (bytes, length) => {
+    let encoded;
+    try {
+      encoded = encoder.encode(stringify(run(parse(decoder.decode(bytes.slice(0, length))))));
+    } catch (error) {
+      let reason = 'it threw a value that has no text.';
+      try {
+        reason = (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 1000);
+      } catch {}
+      encoded = encoder.encode(stringify({ error: reason }));
+    }
+    return encoded.length > bytes.length ? encoder.encode(stringify({ error: 'the result is too long.' })) : encoded;
+  };
   self.onmessage = ({ data }) => {
     const state = new Int32Array(data, 0, 2);
     const bytes = new Uint8Array(data, 8);
@@ -56,16 +71,7 @@ const isolate = () => {
       for (let now = load(state, 0); now !== 1; now = load(state, 0)) {
         wait(state, 0, now);
       }
-      let reply;
-      try {
-        reply = run(parse(decoder.decode(bytes.slice(0, state[1]))));
-      } catch (error) {
-        reply = { error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) };
-      }
-      let encoded = encoder.encode(stringify(reply));
-      if (encoded.length > bytes.length) {
-        encoded = encoder.encode(stringify({ error: 'the result is too long.' }));
-      }
+      const encoded = answer(bytes, state[1]);
       bytes.set(encoded);
       state[1] = encoded.length;
       store(state, 0, 2);
