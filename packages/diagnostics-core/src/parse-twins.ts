@@ -355,25 +355,14 @@ export function pushParseTwinDiagnostics(
     push('parse/at-root-placement', 'error', error.message, node.span, { phase: 'parse', reason: error.reason, fix: error.fix });
   }
 
-  /*
-   * Less v5 removes executable backtick values, but the tolerant CST keeps the
-   * complete legacy construct as one node. Report from that node so editors
-   * underline exactly the removed expression and retain the rest of the tree.
-   * The compiler's strict AST entry throws the matching parser error before
-   * evaluation; this path is the non-halting editor/diagnostic twin.
-   */
-  if (language === 'less' && gt === 'BacktickJavaScript') {
-    push(
-      'parse/unsupported-inline-javascript',
-      'error',
-      'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-      node.span,
-      {
-        phase: 'parse',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix: 'Move it to a module loaded with @use.'
-      }
-    );
+  /* The compiler's `deprecation/…` warnings, where the deprecated spelling is. */
+  const deprecated = language === 'less' ? deprecatedSyntax(node, source) : undefined;
+  if (deprecated !== undefined) {
+    push(`deprecation/${deprecated.id}`, 'warning', 'Deprecated syntax', node.span, {
+      phase: 'parse',
+      reason: `${deprecated.what} is deprecated and will be removed in a future version.`,
+      fix: deprecated.fix
+    });
   }
 
   /* Legacy IE syntax and invalid value punctuation: the compiler fails at the declaration, so the editor underlines the declaration. */
@@ -526,6 +515,22 @@ function coverInvalidPseudos(node: CssCstNode): void {
     if (isCstNode(part)) {
       coverInvalidPseudos(part);
     }
+  }
+}
+
+/** What the Less parser notes as deprecated at `node`, in the compiler's words. */
+function deprecatedSyntax(node: CssCstNode, source: string): { id: string; what: string; fix: string } | undefined {
+  switch (node.grammarType) {
+    case 'JavaScript':
+      return { id: 'inline-javascript', what: 'Inline JavaScript', fix: 'Write a function in a JavaScript file and load it with `@use`.' };
+    case 'NumericVariableName':
+      return {
+        id: 'numeric-variable-name',
+        what: `The variable name \`@${source.slice(absoluteStart(node), absoluteEnd(node))}\``,
+        fix: 'Start the name with a letter, `-` or `_`.'
+      };
+    default:
+      return undefined;
   }
 }
 

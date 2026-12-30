@@ -1,5 +1,6 @@
 import {
   type Plugin,
+  type InlineJavaScript,
   type ScriptSandboxRoute,
   AbstractPlugin,
   recordPluginModule
@@ -30,6 +31,7 @@ import {
 
 /** The script runtime (`plugin-runtime.ts`), loaded only inside the compile engine. */
 type InProcessRuntime = {
+  inlineJavaScript(): Promise<InlineJavaScript>;
   loadModule(modulePath: string): Promise<Array<{ name: string; kind: 'function' | 'value'; value?: unknown }>>;
   invokeExport(modulePath: string, exportName: string, args: readonly unknown[]): unknown;
   loadLessPlugin(modulePath: string, options: string | null): Promise<string[]>;
@@ -856,6 +858,14 @@ export class JsPlugin extends AbstractPlugin {
     capabilities: PluginCallCapabilities
   ): unknown {
     return capabilities.callFunction?.(need.name, need.args) ?? null;
+  }
+
+  /** What runs Less's inline JavaScript: `inline-javascript.ts`, in the sandbox alone. */
+  async inlineJavaScript(route?: ScriptSandboxRoute): Promise<InlineJavaScript> {
+    if (inEngine()) {
+      return (await this.runtime()).inlineJavaScript();
+    }
+    return (route ?? noRoute('Inline JavaScript')).reroute();
   }
 
   /** Context-facing executable-plugin capability used by the direct AST path. */

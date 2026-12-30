@@ -27,7 +27,7 @@ const handleRequest = async (computeResponse, req) => {
  * The worker thread: stdin arrives from the main thread in chunks, and each
  * request line is answered in order, one at a time.
  */
-function serve({ computeResponse, answerFromHost }) {
+function serve({ computeResponse, answerFromHost, isolateStarted }) {
   /*
    * On a worker thread `Deno.exit()` (which `process.exit()` calls) and
    * `close()` would end only the thread and leave every later request
@@ -43,6 +43,10 @@ function serve({ computeResponse, answerFromHost }) {
   let buffer = '';
   let previous = Promise.resolve();
   self.onmessage = (event) => {
+    if (event.data.isolate) {
+      isolateStarted(event.data.isolate);
+      return;
+    }
     buffer += decoder.decode(event.data, { stream: true });
     for (let idx = buffer.indexOf('\n'); idx >= 0; idx = buffer.indexOf('\n')) {
       const line = buffer.slice(0, idx).trim();
@@ -82,6 +86,8 @@ async function relay() {
   runtime.onmessage = ({ data }) => {
     if (typeof data === 'string') {
       Deno.stdout.writeSync(encoder.encode(data));
+    } else if (data.isolate) {
+      void import('./inline-javascript.js').then(({ startIsolate }) => startIsolate(runtime));
     } else {
       Deno.exit(data.exit);
     }

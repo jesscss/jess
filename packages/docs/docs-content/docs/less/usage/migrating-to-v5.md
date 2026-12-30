@@ -501,13 +501,23 @@ If you convert Less files to `.jess`, note that `.jess` math is strict about uni
 
 These are the migration-impact items that frequently break older workflows:
 
-### Inline JavaScript removed
+### Deprecated, but still working
 
-- Inline backtick JavaScript is removed entirely.
-- It reports a fatal unsupported-syntax diagnostic; `javascriptEnabled` does not
-  opt it back in.
-- Existing code that relies on backtick JS must move to a plain Less expression
-  or a JavaScript module loaded with `@use` and called through its namespace.
+Each of these prints a warning and will be removed in a future version:
+
+- **Variable names that start with a digit** (`@14px: 1rem;`). Start the name with a
+  letter, `-` or `_`.
+- **A combinator at the end of a selector** (`table > { thead { … } }`). Move it to the
+  nested rules: `table { > thead { … } }`. Less 5 keeps the combinator, where Less 4
+  dropped it from the output.
+- **Inline JavaScript** in backticks. It needs `javascriptEnabled: true` and the
+  `@jesscss/plugin-js` package, and it can no longer reach files, environment variables
+  or the network. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+### Moving away from inline JavaScript
+
+Use a plain Less expression, or a JavaScript module loaded with `@use` and called through
+its namespace.
 
 Example:
 

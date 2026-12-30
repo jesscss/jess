@@ -59,6 +59,15 @@ export class Deprecation {
     new Deprecation('property-in-unknown-value', {
       description: '$property in custom property values is treated as literal text.'
     }),
+    new Deprecation('numeric-variable-name', {
+      description: 'A Less variable name that starts with a digit (e.g. @14px) is deprecated.'
+    }),
+    new Deprecation('trailing-combinator', {
+      description: 'A selector that ends in a combinator is deprecated. Put the combinator on each nested rule instead.'
+    }),
+    new Deprecation('inline-javascript', {
+      description: 'Inline JavaScript (in backticks) is deprecated. Use a JavaScript module with @use instead.'
+    }),
     new Deprecation('less-plugin', {
       description: 'Less @plugin is deprecated. Use @use / @-use for script integration in .less files.'
     }),

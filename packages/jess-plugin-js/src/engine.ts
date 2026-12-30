@@ -605,6 +605,9 @@ export const denoRunArgs = (
     ...imports,
     '--unstable-bare-node-builtins',
 
+    /* To start the thread of inline JavaScript without a permission (`inline-javascript.ts`). */
+    '--unstable-worker-options',
+
     /* A compiler run from its TypeScript sources (a workspace test run) imports `./x.js` for `./x.ts`. */
     '--unstable-sloppy-imports',
     workerScriptPath,

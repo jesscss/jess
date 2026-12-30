@@ -131,6 +131,7 @@ import type {
   IfValue,
   FunctionCall,
   Interpolation,
+  JavaScript,
   Keyword,
   Reference,
   ReferenceCall,
@@ -2631,8 +2632,12 @@ function publishImportedVariableDeclaration(
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
-  /* A stack's first entry needs a rank only to be placed against a `$if`/`$while` body. */
-  if (rank !== null && (declarations !== undefined || index.controlFlow)) {
+  /*
+   * Every entry keeps its rank, a stack's first too: a sheet's own facts are published
+   * before those of the sheets it imports, whose place is above them (`dark.less` =
+   * `@import "base"; @c: black;`).
+   */
+  if (rank !== null) {
     (activationOf(frame).factRanks ??= new Map()).set(declaration, rank);
   }
   if (!declarations) {
@@ -3647,6 +3652,8 @@ function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C
   switch (value.type) {
     case 'Lookup':
       return test(value, context) || (typeof value.name !== 'string' && callValueHasLookup(value.name, test, context));
+    case 'JavaScript':
+      return callValueHasLookup(value.code, test, context);
     case 'Url':
       return callValueHasLookup(value.value, test, context);
     case 'Sequence':
@@ -5320,6 +5327,8 @@ function evalTyped(
           : node.escaped ? makeAny(content, node.quote) : quotedText(content, node.quote), TEXT), force);
       }
       return node.escaped ? makeAny(node.value, node.quote) : materializeNode(node, e);
+    case 'JavaScript':
+      return mapMaybe(evalJavaScript(node, frame, e), force);
     case 'Url':
       /*
        * A URL becomes a typed value only when a typed consumer asks for it.
@@ -6126,6 +6135,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           : keptInString(content, node));
       }
       return literal(node.escaped ? node.value : node.raw);
+    case 'JavaScript':
+      return evalJavaScript(node, frame, e);
     case 'Url': {
       /*
        * Quoting is syntax, not a URL-path inference problem. Preserve it
@@ -6702,6 +6713,54 @@ function evalCollection(
     evalCollectionEntries(node, frame, e, projectMixinValues),
     resolved => makeCollection(resolved.items)
   );
+}
+
+/**
+ * Inline JavaScript, as Less 4 ran it: each `@{…}` in the code is its value's CSS,
+ * a list of several values an array of them, and `this.name.toJS()` is the CSS of
+ * `@name`. A number is a number, a string a string, and an array its items between
+ * commas. Where it runs is the script plugin's (`Context.inlineJavaScript`).
+ */
+function evalJavaScript(node: JavaScript, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
+  const failed = (reason: string, fix: string): never => {
+    throw ERR.invalidFunction({ node, ...callSiteLocation(node, e.s), fix, meta: { name: 'Inline JavaScript', reason } });
+  };
+  const runtime = e.s.context?.inlineJavaScript;
+  if (typeof runtime !== 'function') {
+    return failed(runtime?.reason ?? 'it runs only in a compile.', runtime?.fix ?? 'Compile the file with a compiler.');
+  }
+  const pieces = node.code.parts.map(part => 'lit' in part ? part.lit : evalTyped(part.ref, frame, e));
+  return combine(e, node, pieces, (values) => {
+    const code = values.map((value, index) => {
+      if ('lit' in node.code.parts[index]! || isLiteral(value)) {
+        return value;
+      }
+      let items: readonly ValueGroup[] = [value];
+      while (items.length === 1) {
+        const only = items[0]!;
+        const inner = isValueGroupArray(only) ? only : only.type === 'List' ? only.value : null;
+        if (inner === null) {
+          break;
+        }
+        items = inner;
+      }
+      return items.length > 1 ? `[${items.map(item => emitValue(item)).join(', ')}]` : emitValue(value);
+    }).join('');
+    const names = [...new Set([...code.matchAll(/\bthis\.([\w$-]+)\.toJS\(/g)].map(match => match[1]!))];
+    return combine(e, node, names.map(name => evalTyped(variableReference(name, 'scoped'), frame, e)), (read) => {
+      const result = runtime(code, Object.fromEntries(names.map((name, index) => [name, emitValue(read[index]!)])));
+      if ('error' in result) {
+        return failed(result.error, 'Correct the JavaScript, or write a function in a JavaScript file and load it with `@use`.');
+      }
+      if ('number' in result) {
+        return makeDimension(result.number);
+      }
+      if ('text' in result) {
+        return makeAny(result.text);
+      }
+      return node.escaped ? makeAny(result.string, '"') : quotedText(result.string, '"');
+    });
+  });
 }
 
 /**
@@ -13040,6 +13099,22 @@ function evaluateLeafStatement(
   }
 }
 
+/**
+ * A variable declaration in source order. One that holds inline JavaScript runs it
+ * here, read or not, as in Less 4: Ant Design defines the functions its later code
+ * calls in variables nothing reads. A rejection is the read's to report.
+ */
+function passVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Emit): void {
+  activateVariableDeclaration(node, frame, e);
+  markSilentStatementBlockCommentTrivia(node, e);
+  if (node.type === 'VariableDeclaration' && !isValueSlotArray(node.value) && node.value.type === 'JavaScript') {
+    const ran = evalJavaScript(node.value, frame, e);
+    if (isThenable(ran)) {
+      ran.then(undefined, () => undefined);
+    }
+  }
+}
+
 /** Publish a definition/variable independently of the selected writer. */
 function evaluateSilentStatement(
   node: MixinDefinition | VariableDeclaration | VariableExpose,
@@ -13048,10 +13123,10 @@ function evaluateSilentStatement(
 ): void {
   if (node.type === 'MixinDefinition') {
     publishSelectedMixinDefinition(frame, node);
+    markSilentStatementBlockCommentTrivia(node, e);
   } else {
-    activateVariableDeclaration(node, frame, e);
+    passVariableDeclaration(node, frame, e);
   }
-  markSilentStatementBlockCommentTrivia(node, e);
 }
 
 /** The resolved property name of a declaration (interp names resolve sync). */
@@ -14952,8 +15027,7 @@ function emitDocumentStatements(
         break;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(child, frame, e);
-        markSilentStatementBlockCommentTrivia(child, e);
+        passVariableDeclaration(child, frame, e);
         break;
       case 'MixinCall': {
         if (e.referenceImportDepth !== 0) {
@@ -15987,6 +16061,25 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * block's (ledger J13, O17).
    */
   if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
+    return riseOut(e, Infinity, () => {
+      if (extendProjection(e)?.nestedPlan.has(rule) || e.dynamicExtend !== null) {
+        return emitHoisted(rule, frame, e, source, at.important);
+      }
+
+      /* Its rules stay nested in it: written flat, one would weigh less than the same rule nested in a sibling. */
+      const landing = nestedPlacement(null, frame);
+      landing.important = at.important;
+      landing.risenFrom = source;
+      return expandRule(rule, frame, landing, e);
+    });
+  }
+
+  /*
+   * CSS nesting gives a `&` under a pseudo-element no meaning (CSS Nesting 1 §4), so a
+   * browser drops the rule (`&::after { & { … } }`): it is written flattened.
+   */
+  if (nested && source !== null && selectorListHasAmpersand(rule.selector)
+    && source.selector.selectors.some(c => pseudoElementFlag(c, source.frame, e) === PSEUDO_LAST)) {
     return riseOut(e, Infinity, () => emitHoisted(rule, frame, e, source, at.important));
   }
   if (nested) {
@@ -16060,9 +16153,10 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
 function flattenRule(rule: Ruleset, resolved: SelectorList | null, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const written = writtenSelectorList(resolved ?? rule.selector);
   const selector = written ?? resolved ?? rule.selector;
+  const parent = at.factored && selectorBuildsName(selector) ? [at.ancestor!] : at.composed;
   return mapMaybe(
-    at.composed === null ? rootStrings(selector, frame, e) : compose(at.composed, selector, frame, e),
-    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, frame, at, e,
+    parent === null ? rootStrings(selector, frame, e) : compose(parent, selector, frame, e),
+    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, parent, frame, at, e,
       noteUnmatched(rawComposed, written === null || isUnmatched(at.composed, e.s.placeholderLists), e.s.placeholderLists))
   );
 }
@@ -16075,13 +16169,12 @@ function flattenResolved(
   rule: Ruleset,
   selector: SelectorList,
   resolved: SelectorList | undefined,
+  parent: string[] | null,
   frame: Frame,
   at: Placement,
   e: Emit,
   rawComposed: string[]
 ): MaybePromise<void> {
-  const parent = at.composed;
-
   /*
    * [nesting] `rawComposed` is the fully-cartesian parent-list carried into nested
    * `&` composition (each `&` substitutes over every parent branch). The EMITTED
@@ -16144,8 +16237,10 @@ function flattenResolved(
     noteUnmatched(headerComposed, isUnmatched(rawComposed, e.s.placeholderLists), e.s.placeholderLists);
     const dyn = e.dynamicExtend;
     const ancestorOfChildren = childAncestor ?? wrapIsList(headerComposed);
+    const factored = childAncestor === null && parent !== null && parent.length > 1 && rawComposed.length === parent.length
+      && selector.selectors.length === 1 && !e.s.pseudoElementLists.has(rawComposed) && !e.s.pseudoElementLists.has(parent);
     if (dyn === null) {
-      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren);
+      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored);
     }
 
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
@@ -16154,7 +16249,7 @@ function flattenResolved(
       openDynamicPath(dyn, rule, parent === null, headerComposed, false, innermostExtendPlacement(frame, e), resolved),
       dyn.scope,
       dyn.boundary,
-      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
+      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored)
     );
   });
 }
@@ -16241,7 +16336,8 @@ function flattenWithHeader(
    */
   childComposed: string[] | null,
   headerComposed: string[],
-  childAncestor: string
+  childAncestor: string,
+  factored: boolean
 ): MaybePromise<void> {
   /*
    * [extend] the rule's HEADER uses its fully-extended composed branches;
@@ -16319,6 +16415,7 @@ function flattenWithHeader(
   if (referenceAncestor) {
     const hidden = makePlacement(noteShown(childComposed, false, e), MOOT_LEAVES, MOOT_FLUSH, childFrame);
     hidden.ancestor = childComposed === null ? null : childAncestor;
+    hidden.factored = factored;
     hidden.important = at.important;
     hidden.expandBubbledSelectorList = at.expandBubbledSelectorList;
     const executeReferenceAncestor = () => mapMaybe(
@@ -16409,9 +16506,10 @@ function flattenWithHeader(
     const bodyTrivia = bodyTriviaReplay(rule, e);
     const body = makePlacement(
       noteShown(childComposed, true, e), group, flush, childFrame,
-      at.ownUnread || (at.composed !== null && selectorBuildsName(rule.selector)) || projection?.nestedPlan.get(rule)?.flatten === true
+      at.ownUnread || projection?.nestedPlan.get(rule)?.flatten === true
     );
     body.ancestor = childComposed === null ? null : childAncestor;
+    body.factored = factored;
     body.partition = partition;
     body.important = at.important;
     body.expandBubbledSelectorList = at.expandBubbledSelectorList;
@@ -16864,6 +16962,9 @@ interface Placement {
    */
   readonly ancestor: string | null;
 
+  /** Whether {@link ancestor} is one selector over a parent list (`:is(.a, #b) .c`), which a name is built on as {@link nameParents} says. */
+  readonly factored: boolean;
+
   /** [partition] The direct leaves of the block the body writes into, and their writer. */
   readonly group: Leaf[];
   readonly flush: () => MaybePromise<void>;
@@ -16938,6 +17039,7 @@ function makePlacement(
   return {
     composed,
     ancestor: null,
+    factored: false,
     group,
     flush,
     partition: null,
@@ -16977,6 +17079,7 @@ function splicePlacement(
 ): PlacementDraft {
   const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope, at.ownUnread);
   body.ancestor = at.ancestor;
+  body.factored = at.factored;
   body.partition = at.partition;
   body.later = at.later;
   body.within = within;
@@ -17630,8 +17733,7 @@ function walkReferenceAncestorBody(
           break;
         case 'VariableExpose':
         case 'VariableDeclaration':
-          activateVariableDeclaration(node, frame, e);
-          markSilentStatementBlockCommentTrivia(node, e);
+          passVariableDeclaration(node, frame, e);
           emitted = undefined;
           break;
         default:
@@ -22688,8 +22790,7 @@ function emitAtRuleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
         return undefined;
       default:
         return undefined;
@@ -22908,8 +23009,7 @@ function emitBubbleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
     }
   };
 
@@ -23347,6 +23447,20 @@ function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
   );
 }
 
+/**
+ * [nesting] The parents a name is built on under `source`: the list around a rule of one
+ * selector stays one `:is()`, as it is in the header of a rule beside it (`.a, #b { .c {
+ * &-on {} .d {} } }` → `:is(.a, #b) .c-on`), so neither weighs more than the other.
+ */
+function nameParents(source: NestedHeaderSource, e: Lane): string[] {
+  const outer = source.parent === null ? null : nameParents(source.parent, e);
+  if (outer === null || e.s.pseudoElementLists.has(outer) || source.selector.selectors.length > 1 || selectorListHasAmpersand(source.selector)) {
+    return nestedSourceStrings(source, e);
+  }
+  const one = composeSync([wrapIsList(outer)], writtenSelectorList(source.selector) ?? source.selector, source.frame, e);
+  return one.length === 1 && !e.s.pseudoElementLists.has(one) ? one : nestedSourceStrings(source, e);
+}
+
 /** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
 type Selection = DispatchSelection<Frame>;
 
@@ -23525,8 +23639,22 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
  * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
  * at all, while an extended one reaches output through its plan's header.
  */
-function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
+function nestedOwnStrings(
+  own: SelectorList,
+  source: NestedHeaderSource | null,
+  unmatched: boolean,
+  frame: Frame,
+  e: Emit,
+  risenFrom: NestedHeaderSource | null = null
+): MaybePromise<string[]> {
   const written = writtenSelectorList(own);
+  if (risenFrom !== null && selectorBuildsName(own)) {
+    const parents = nameParents(risenFrom, e);
+    return mapMaybe(
+      compose(parents, written ?? own, frame, e),
+      list => noteUnmatched(list, written === null || isUnmatched(parents, e.s.placeholderLists), e.s.placeholderLists)
+    );
+  }
 
   /*
    * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
@@ -23585,7 +23713,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       })
     : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 

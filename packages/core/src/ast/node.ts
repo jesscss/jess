@@ -30,7 +30,7 @@ import type {
   Color,
   Quoted,
   Any,
-  Url,
+  JavaScript, Url,
   Dimension,
   List,
   Lookup,
@@ -65,7 +65,7 @@ import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock, Plugin } from '.
 /** Every tree2 node's PascalCase `type` discriminant (Less-matching). */
 export type NodeType =
   | 'Stylesheet' | 'Ruleset' | 'Declaration' | 'Comment' | 'SelectorList'
-  | 'ComplexSelector' | 'RelativeSelector' | 'CompoundSelector' | 'SimpleSelector' | 'Keyword' | 'Null' | 'Color' | 'Quoted' | 'Any' | 'Url' | 'SelectorCapture' | 'Dimension'
+  | 'ComplexSelector' | 'RelativeSelector' | 'CompoundSelector' | 'SimpleSelector' | 'Keyword' | 'Null' | 'Color' | 'Quoted' | 'Any' | 'Url' | 'JavaScript' | 'SelectorCapture' | 'Dimension'
   | 'Sequence' | 'List' | 'Lookup' | 'MixinDefinition' | 'MixinCall' | 'VariableDeclaration' | 'VariableExpose'
   | 'Important' | 'Operation' | 'FunctionCall' | 'Block' | 'Branch' | 'Expression' | 'Condition' | 'IfValue'
   | 'AtRuleBlock' | 'AtRuleStatement' | 'Plugin' | 'UnknownAtRuleBlock' | 'Interpolation'
@@ -89,7 +89,7 @@ export function renderCombinator(comb: Combinator): string {
  */
 export type Node =
   | Stylesheet | Ruleset | Declaration | Comment | SelectorList | ComplexSelector | RelativeSelector | CompoundSelector
-  | SimpleSelector | SelectorCapture | Keyword | Null | Color | Quoted | Any | Url | Dimension | Sequence | List | Lookup | MixinDefinition | MixinCall
+  | SimpleSelector | SelectorCapture | Keyword | Null | Color | Quoted | Any | Url | JavaScript | Dimension | Sequence | List | Lookup | MixinDefinition | MixinCall
   | VariableDeclaration | Important | Operation | FunctionCall | Block | Branch | Expression | Condition | IfValue
   | AtRuleBlock | AtRuleStatement | Plugin | UnknownAtRuleBlock | Interpolation | AnonymousMixin | Collection | NestedPropertyBlock
   | CollectionEntry | CollectionSpread | Reference | Range | For | If | While | StyleImport | ModuleImport;
@@ -110,7 +110,7 @@ export type Node =
  */
 export const AST_NODE_TYPES: ReadonlySet<string> = new Set<NodeType>([
   'Stylesheet', 'Ruleset', 'Declaration', 'Comment', 'SelectorList',
-  'ComplexSelector', 'RelativeSelector', 'CompoundSelector', 'SimpleSelector', 'Keyword', 'Null', 'Color', 'Quoted', 'Any', 'Url', 'SelectorCapture', 'Dimension',
+  'ComplexSelector', 'RelativeSelector', 'CompoundSelector', 'SimpleSelector', 'Keyword', 'Null', 'Color', 'Quoted', 'Any', 'Url', 'JavaScript', 'SelectorCapture', 'Dimension',
   'Sequence', 'List', 'Lookup', 'MixinDefinition', 'MixinCall', 'VariableDeclaration', 'VariableExpose',
   'Important', 'Operation', 'FunctionCall', 'Block', 'Expression', 'Condition', 'IfValue',
   'AtRuleBlock', 'AtRuleStatement', 'Plugin', 'UnknownAtRuleBlock', 'Interpolation',

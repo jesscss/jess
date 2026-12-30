@@ -205,8 +205,8 @@ describe('a Less at-rule with no grammar of its own: its prelude is tokens', () 
     expect(await render('.mx(@a) { c: "@{a}" } @d: .mx; .q { @d(a:b); }')).toMatch(/^\.q \{\n  c: "a ?: ?b";\n\}\n$/);
   });
 
-  it.each(['`js`', 'a`js` b', 'a, `js`', '(`js`)', 'z (`js`)', 'fn(`js`)'])('still reports removed inline JavaScript in %s', async (prelude) => {
-    await expect(render(`@foo ${prelude} { c: d }`)).rejects.toMatchObject({ code: 'parse/unsupported-inline-javascript' });
+  it.each(['`js`', 'a`js` b', 'a, `js`', '(`js`)', 'z (`js`)', 'fn(`js`)'])('prints a backtick in an unknown at-rule as written: %s', async (prelude) => {
+    expect(await render(`@foo ${prelude} { c: d }`)).toBe(`@foo ${prelude} {\n  c: d;\n}\n`);
   });
 
   it.each([
@@ -346,8 +346,8 @@ describe('a Less `@layer` header', () => {
     ['~a', 'parse/syntax-error'],
     ['a ~b', 'parse/syntax-error'],
     ['~`js`', 'parse/syntax-error'],
-    ['`js`', 'parse/unsupported-inline-javascript'],
-    ['"a" `js`', 'parse/unsupported-inline-javascript'],
+    ['`js`', 'parse/syntax-error'],
+    ['"a" `js`', 'parse/syntax-error'],
     ['@x', 'parse/unsupported-bare-variable-interpolation'],
     ['a, @x', 'parse/unsupported-bare-variable-interpolation']
   ])('rejects `%s`', async (header, code) => {

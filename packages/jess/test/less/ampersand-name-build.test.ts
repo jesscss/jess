@@ -38,8 +38,9 @@ describe('a name a & builds', () => {
   });
 
   it('keeps the declarations around it before and after it, its children under it', async () => {
-    const css = '.block {\n  a: 1;\n}\n.block__el {\n  b: 2;\n}\n.block__el:hover {\n  c: 3;\n}\n.block__el .i {\n  d: 4;\n}\n.block {\n  e: 5;\n}\n';
-    await expect(everyMode('.block { a: 1; &__el { b: 2; &:hover { c: 3; } .i { d: 4; } } e: 5; }')).resolves.toEqual(same(css));
+    const flat = '.block {\n  a: 1;\n}\n.block__el {\n  b: 2;\n}\n.block__el:hover {\n  c: 3;\n}\n.block__el .i {\n  d: 4;\n}\n.block {\n  e: 5;\n}\n';
+    const nested = '.block {\n  a: 1;\n}\n.block__el {\n  b: 2;\n  &:hover {\n    c: 3;\n  }\n  .i {\n    d: 4;\n  }\n}\n.block {\n  e: 5;\n}\n';
+    await expect(everyMode('.block { a: 1; &__el { b: 2; &:hover { c: 3; } .i { d: 4; } } e: 5; }')).resolves.toEqual({ ...same(flat), nested });
 
     // A modifier on the same element as its block wins as it is written: after it here, before it there.
     await expect(render('.btn { &--primary { color: white; } color: black; }', false))
@@ -75,6 +76,18 @@ describe('a name a & builds', () => {
       .resolves.toBe('.a {\n  &.x {\n    b: 1;\n  }\n  &:hover {\n    c: 2;\n  }\n  & > .c {\n    d: 3;\n  }\n  .y& {\n    e: 4;\n  }\n}\n');
   });
 
+  /*
+   * Ant Design's disabled link button and active card tab: each turned grey, since the
+   * rule under the built name weighed less than the same rule nested in its block.
+   */
+  it('weighs what the rules nested beside it weigh', async () => {
+    await expect(render('.d() { &[disabled] { &, &:hover { x: 1; } } } .b { .d(); &-link { .d(); } }', false))
+      .resolves.toBe('.b {\n  &[disabled] {\n    &,\n    &:hover {\n      x: 1;\n    }\n  }\n}\n.b-link {\n  &[disabled] {\n    &,\n    &:hover {\n      x: 1;\n    }\n  }\n}\n');
+    await expect(everyMode('.k { > .n, > div > .n { .t { &-on { x: 1; } } } }'))
+      .resolves.toEqual(same(':is(.k > .n, .k > div > .n) .t-on {\n  x: 1;\n}\n'));
+    await expect(everyMode('.a, #b { .c { .d { &-on { x: 1; } } } }')).resolves.toEqual(same(':is(.a, #b) .c .d-on {\n  x: 1;\n}\n'));
+  });
+
   /* Built on a parent list as one `:is()` it would be no selector (`:is(.a, .b)__el`). */
   it('is built on each parent of a list, in .scss as in Less and .jess', async () => {
     for (const extension of ['.scss', '.less', '.jess']) {
@@ -84,6 +97,18 @@ describe('a name a & builds', () => {
     await expect(everyMode('.a .b, .c { &-m { x: 1; } }', '.scss')).resolves.toEqual(same('.a .b-m,\n.c-m {\n  x: 1;\n}\n'));
     await expect(everyMode('.t { m: 1; } .a, .b { &__el { @extend .t; } }', '.scss'))
       .resolves.toEqual(same('.t,\n.a__el,\n.b__el {\n  m: 1;\n}\n'));
+  });
+});
+
+/* CSS Nesting 1 §4: "The nesting selector cannot represent pseudo-elements", so a browser drops such a rule. */
+describe('a & under a pseudo-element', () => {
+  it.each([
+    ['.a { &::after { & when (1 = 1) { c: d; } x: y; } }', '.a::after {\n  c: d;\n}\n.a {\n  &::after {\n    x: y;\n  }\n}\n'],
+    ['.a { &::after { .rtl & { c: d; } } }', '.rtl .a::after {\n  c: d;\n}\n'],
+    ['.a::before { &:hover { c: d; } }', '.a::before:hover {\n  c: d;\n}\n'],
+    ['.a { &:hover { & { c: d; } } }', '.a {\n  &:hover {\n    & {\n      c: d;\n    }\n  }\n}\n']
+  ])('%s', async (source, css) => {
+    await expect(render(source, false)).resolves.toBe(css);
   });
 });
 

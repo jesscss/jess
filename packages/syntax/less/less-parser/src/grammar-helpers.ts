@@ -24,13 +24,14 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
-import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
+import { deprecatedSyntaxOf } from './parse-state.js';
+import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
@@ -179,9 +180,8 @@ function requireTerminalText(value: unknown): string {
 
 /**
  * What `lessVariableName` put in a name's place, read once: a plain name's leaf
- * holds its text; an escaped name's leaf holds its decoded fact; an unsupported
- * name is a fact, bare (a digit-led name) or in its leaf (a lone `-`). A field
- * capture passes the text itself.
+ * holds its text; an escaped name's leaf holds its decoded fact; a lone `-` is a
+ * fact in its leaf. A digit-led name and a field capture pass the text itself.
  */
 function variableNamePayload(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'value' in value ? value.value : value;
@@ -201,6 +201,13 @@ function variableNameText(value: unknown): string {
   return requireTerminalText(value);
 }
 
+/** A digit-led variable name, noted on the document for the compiler's deprecation warning. */
+function numericVariableName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): string {
+  const name = requireToken(children[0]).value;
+  deprecatedSyntaxOf(state)?.push({ id: 'numeric-variable-name', what: `The variable name \`@${name}\``, fix: 'Start the name with a letter, `-` or `_`.', at: withSourceSpan({}, span) });
+  return name;
+}
+
 function requireSupportedVariableName(value: unknown, start: number, end: number): string {
   const name = variableNamePayload(value);
   if (typeof name === 'string') {
@@ -216,6 +223,25 @@ function requireSupportedVariableName(value: unknown, start: number, end: number
   return requireTerminalText(value);
 }
 
+/** The name of a variable `@expose` hands to scripts, which cannot start with a digit there. */
+function requireExposableName(value: unknown, start: number, end: number): string {
+  const name = requireSupportedVariableName(value, start, end);
+  if (name >= '0' && name < ':') {
+    throw new LessUnsupportedVariableNameError(start, end, name);
+  }
+  return name;
+}
+
+/** Inline JavaScript, noted on the document for the compiler, which warns and gets its runtime ready. */
+function javaScriptFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): JavaScript {
+  const node = withSourceSpan(javaScript(
+    interpolation(interpolationPartsFrom(children.slice(1, -1), false)),
+    requireToken(children[0]).value === '~`'
+  ), span);
+  deprecatedSyntaxOf(state)?.push({ id: 'inline-javascript', what: 'Inline JavaScript', fix: 'Write a function in a JavaScript file and load it with `@use`.', at: node });
+  return node;
+}
+
 function requireString(value: unknown): string {
   return typeof value === 'string' ? value : lost('Less grammar produced a non-string child.');
 }
@@ -227,6 +253,8 @@ function requireCombinator(value: unknown): SelectorCombinator {
   }
   return ' ';
 }
+
+const isStaticCombinatorToken = (value: unknown): boolean => ['>', '+', '~', '|', '||'].includes(lessTerminalText(value) ?? '');
 
 function isLessTerminalText(value: unknown, text: string): boolean {
   /*
@@ -842,6 +870,7 @@ function isValueNode(value: unknown): value is ValueNode {
     case 'Color':
     case 'Dimension':
     case 'Url':
+    case 'JavaScript':
     case 'FunctionCall':
     case 'Sequence':
     case 'List':
@@ -1303,14 +1332,63 @@ function requireSelectorBranchFact(value: unknown): SelectorBranchFact {
 }
 
 /**
- * `RulesetWithExtends` and `NestedRulesetWithExtends`, one reducer for both: the
- * selector list, the guard when there is one, `{`, then the body.
+ * `table > { thead { … } }`, a selector that ends in a combinator: Ant Design 4
+ * writes it. It is `table { > thead { … } }`, so the combinator goes to the
+ * nested rules, and the compiler warns. A block that has no such other spelling
+ * is an error: `table >` alone selects nothing.
  */
-function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | undefined, span: Span, rawChildren: readonly unknown[]): Ruleset {
+function combinatorOnNestedRules(token: unknown, branches: number, extensions: number, rules: Statement[], state: unknown): Statement[] {
+  const combinator = requireCombinator(token);
+  const start = isSpannedToken(token) ? token.span.start : 0;
+  const unreadable = (): never => {
+    throw new LessParseError(start, [], {
+      message: 'A selector cannot end with a combinator here.',
+      reason: `The \`${combinator}\` needs a selector after it.`,
+      fix: `Write the selector after the \`${combinator}\`, or put it on each nested rule: \`a { ${combinator} b { … } }\`.`,
+      exact: true
+    });
+  };
+  if (branches !== 1 || extensions !== 0) {
+    unreadable();
+  }
+  deprecatedSyntaxOf(state)?.push({
+    id: 'trailing-combinator',
+    what: `A selector that ends in a combinator (\`${combinator}\`)`,
+    fix: `Put the combinator on each nested rule: \`a { ${combinator} b { … } }\`.`,
+    at: withSourceSpan({}, { start, end: start + combinator.length })
+  });
+  return rules.map((nested) => {
+    if (nested.type !== 'Ruleset') {
+      return nested.type === 'Comment' || nested.type === 'VariableDeclaration' ? nested : unreadable();
+    }
+    if (nested.extendInstructions?.some(extend => extend.subject !== undefined)) {
+      return unreadable();
+    }
+    const { selector } = nested;
+    const moved = selist(...selector.selectors.map((branch) => {
+      const segments = branch.type === 'RelativeSelector' ? unreadable() : branchSegments(branch);
+      return selectorBranchCanonical(branch).includes('&') ? unreadable() : withSourceSpan(relativeSelector(combinator, segments), sourceSpanOf(branch) ?? { start, end: start });
+    }));
+    const span = sourceSpanOf(selector);
+    return withFields(nested, { selector: span === undefined ? moved : withSourceSpan(moved, span) });
+  });
+}
+
+/**
+ * `RulesetWithExtends` and `NestedRulesetWithExtends`, one reducer for both: the
+ * selector list, the combinator it ends in when there is one, the guard when there
+ * is one, `{`, then the body.
+ */
+function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | undefined, span: Span, rawChildren: readonly unknown[], _triviaLog: unknown, state: unknown): Ruleset {
   const selectorFact = requireSelectorListWithExtendsFact(children[0]);
-  const guard = isMixinGuard(children[1]) ? children[1] : undefined;
-  const rules: Statement[] = [];
-  const bodyExtensions = readBody(children, guard === undefined ? 2 : 3, rules);
+  const ends = isStaticCombinatorToken(children[1]);
+  const at = ends ? 2 : 1;
+  const guard = isMixinGuard(children[at]) ? children[at] : undefined;
+  let rules: Statement[] = [];
+  const bodyExtensions = readBody(children, guard === undefined ? at + 1 : at + 2, rules);
+  if (ends) {
+    rules = combinatorOnNestedRules(children[1], selectorFact.selector.selectors.length, selectorFact.extensions.length + bodyExtensions.length, rules, state);
+  }
   const node = withBlockBody(
     rule(selectorFact.selector, rules, rulesetExtensions(selectorFact.extensions, bodyExtensions), guard),
     rawChildren
@@ -2575,10 +2653,15 @@ export {
   requireMixinInteriorFact,
   requireMixinStatementFact,
   readBody,
+  combinatorOnNestedRules,
+  isStaticCombinatorToken,
   rulesetFromChildren,
   NO_EXTEND_TARGETS,
   selectorListWithExtendsFrom,
   requireString,
+  numericVariableName,
+  javaScriptFrom,
+  requireExposableName,
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,

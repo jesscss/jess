@@ -1,5 +1,5 @@
 import { type ImportOptions, EXTERNAL_IMPORT_SPECIFIER } from './import-options.js';
-import { type ISafeParseResult, type ParsedDocument, type ImportRequest, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
+import { type ISafeParseResult, type InlineJavaScript, type ParsedDocument, type ImportRequest, type PluginInterface, type ScriptSandboxRoute, type UrlTransformRequest, locateFile, readSourceFile } from './plugin.js';
 import type { Stylesheet } from './ast/nodes.js';
 import type { ImportTargets } from './import-targets.js';
 import type { TriviaMap } from './types/index.js';
@@ -32,6 +32,9 @@ import {
 /** Extensions of script modules and executable `@plugin` scripts. */
 const SCRIPT_MODULE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts']);
 const SCRIPT_RUNTIME_MISSING_MESSAGE = 'Feature not supported. Install @jesscss/plugin-js where the compiler is installed (beside @jesscss/jess or less) to enable script execution features.';
+const holdsInlineJavaScript = (document: Stylesheet): boolean =>
+  document._deprecated?.some(({ id }) => id === 'inline-javascript') === true;
+
 const SCRIPT_MODULES_DISABLED_MESSAGE = 'Script modules are disabled by disableScriptModules.';
 
 /**
@@ -235,6 +238,9 @@ export interface ContextOptions {
    * the compiler per render.
    */
   scriptSandbox?: ScriptSandboxRoute;
+
+  /** Whether Less's inline JavaScript may run, as in Less 4. Off by default. */
+  javascriptEnabled?: boolean;
 
   /**
    * Awaited before a source file is parsed, so the settings it is about to read
@@ -992,6 +998,29 @@ export class Context {
     return resolved;
   }
 
+  /**
+   * Runs one inline JavaScript expression, or says why this compile cannot. Set
+   * when a document that holds one loads ({@link prepareInlineJavaScript}).
+   */
+  inlineJavaScript?: InlineJavaScript | { readonly reason: string; readonly fix: string };
+
+  /**
+   * Gets the runtime of inline JavaScript ready, so evaluating it need not wait:
+   * the script plugin's, which moves this render into the sandbox first. Whether
+   * it may run is `javascriptEnabled`, as in Less 4, and `disableScriptModules`.
+   */
+  private async prepareInlineJavaScript(): Promise<void> {
+    if (this.opts.javascriptEnabled !== true) {
+      this.inlineJavaScript = { reason: 'it is off unless a compile turns it on.', fix: 'Set `javascriptEnabled: true`, or write a function in a JavaScript file and load it with `@use`.' };
+    } else if (this.opts.disableScriptModules || this.opts.disablePluginRule) {
+      this.inlineJavaScript = { reason: SCRIPT_MODULES_DISABLED_MESSAGE, fix: 'Stop setting disableScriptModules for this compile.' };
+    } else {
+      const plugin = await this.pluginModuleLoaderFor('.js');
+      this.inlineJavaScript = await plugin?.inlineJavaScript?.(this.opts.scriptSandbox)
+        ?? { reason: 'no script plugin is installed.', fix: 'Install @jesscss/plugin-js where the compiler is installed (beside @jesscss/jess or less).' };
+    }
+  }
+
   /** Record the parser/source identity once, when an AST document enters this session. */
   private rememberDocumentContext(
     document: Stylesheet,
@@ -1022,6 +1051,14 @@ export class Context {
       void this.withSourceOwner(documentContext, () => {
         for (const { item, written } of forgiven) {
           this.warnAtNode('css/forgiving-selector-item', 'parse', item, { item: written === '' ? 'An empty item' : `\`${written}\`` });
+        }
+      });
+    }
+    const deprecated = document._deprecated;
+    if (deprecated !== undefined) {
+      void this.withSourceOwner(documentContext, () => {
+        for (const { id, what, fix, at } of deprecated) {
+          this.warnAtNode('parse/deprecated-syntax', 'parse', at, { what, fix }, { code: `deprecation/${id}` });
         }
       });
     }
@@ -1453,6 +1490,9 @@ export class Context {
         this.document = document;
       }
       this.rememberDocumentContext(document, resolvedPath, source, plugin, this.policyFor(settings, parseResult.dialectDefaults));
+      if (holdsInlineJavaScript(document)) {
+        await this.prepareInlineJavaScript();
+      }
 
       this.documentLocators.set(document, locator);
       this.parsedSourceTrees.set(parsedSourceKey, document);
@@ -1658,6 +1698,9 @@ export class Context {
       sourceOffset,
       sourceEnd
     );
+    if (holdsInlineJavaScript(document)) {
+      await this.prepareInlineJavaScript();
+    }
 
     return {
       node: document,

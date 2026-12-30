@@ -31,14 +31,16 @@ This page lists the ones that most often need attention.
 
 </AudienceGate>
 
-## Removed: inline backtick JavaScript
+## Deprecated: inline backtick JavaScript
 
-Inline backtick JavaScript is **removed entirely**. It now reports a fatal
-unsupported-syntax diagnostic — not a flag you can opt back into.
+Inline JavaScript still works in `.less` files with `javascriptEnabled: true` and the
+`@jesscss/plugin-js` package. Every use prints a warning, and it will be removed in a
+future version. It runs with no access to your files, environment variables or the
+network. `.jess` files do not have it, so a file that uses it cannot be converted.
 
 ```less
-// No longer valid — this reports an unsupported-syntax diagnostic:
-@columns: `Math.max(12, 8) `;
+// Deprecated:
+@columns: `Math.max(12, 8)`;
 ```
 
 <AudienceGate include={['less']}>

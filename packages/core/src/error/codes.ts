@@ -17,9 +17,9 @@ export type JessErrorCode =
   | 'parse/syntax-error'
   | 'parse/invalid-value'
   | 'parse/dynamic-charset'
-  | 'parse/unsupported-inline-javascript'
   | 'parse/unsupported-bare-variable-interpolation'
   | 'parse/unsupported-variable-name'
+  | 'parse/deprecated-syntax'
   | 'parse/unsupported-mixin-name'
   | 'parse/unparenthesized-mixin-guard'
   | 'parse/leading-separator-value'
@@ -180,15 +180,6 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
-    'parse/unsupported-inline-javascript',
-    {
-      summary:
-        'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-      reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-      fix: 'Move it to a module loaded with @use.'
-    }
-  ],
-  [
     'parse/unsupported-bare-variable-interpolation',
     {
       summary: 'Bare variable interpolation is not valid here',
@@ -198,10 +189,18 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
+    'parse/deprecated-syntax',
+    {
+      summary: 'Deprecated syntax',
+      reason: '${what} is deprecated and will be removed in a future version.',
+      fix: '${fix}'
+    }
+  ],
+  [
     'parse/unsupported-variable-name',
     {
       summary: 'Unsupported Less variable name',
-      reason: 'Less variable names must not be numeric-leading or dash-only.',
+      reason: 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.',
       fix: 'Rename the variable to a descriptive name and update its references.'
     }
   ],
