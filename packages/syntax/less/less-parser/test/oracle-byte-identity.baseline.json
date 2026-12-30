@@ -10,7 +10,7 @@
     },
     {
       "name": "cst",
-      "aggregate": "2fac95ecb8116a05707ef5e4f4c05abce8d73a2edbb350236d6d76f85c3b8499",
+      "aggregate": "45b1390bde48767914790fd0123b00380133e243c3aa0d9250efab9b54b586b9",
       "threw": 0
     }
   ],
@@ -3413,7 +3413,7 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-trailing-combinator.css": {
       "ast": "adbe01c0301ab77d",
-      "cst": "9a05bd87e1700117"
+      "cst": "ad7a507ba3a6bdae"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-type-numeric.css": {
       "ast": "05ff841cacec261a",
