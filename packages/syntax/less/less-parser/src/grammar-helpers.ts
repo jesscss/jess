@@ -240,13 +240,26 @@ function requireString(value: unknown): string {
 
 function requireCombinator(value: unknown): SelectorCombinator {
   const text = requireTerminalText(value);
-  return isStaticCombinator(text) ? text : ' ';
+  if (text === '>' || text === '+' || text === '~' || text === '|' || text === '||') {
+    return text;
+  }
+  return ' ';
 }
 
-const isStaticCombinator = (text: string | undefined): text is SelectorCombinator =>
-  text === '>' || text === '+' || text === '~' || text === '|' || text === '||';
+/** The combinator a ruleset's selector ends in, where it stands. */
+interface TrailingCombinatorFact { readonly trailingCombinator: SelectorCombinator; readonly start: number }
 
-const isStaticCombinatorToken = (value: unknown): boolean => isStaticCombinator(lessTerminalText(value) ?? undefined);
+const isTrailingCombinator = (value: unknown): value is TrailingCombinatorFact => has(value, 'trailingCombinator');
+
+/**
+ * Notes the combinator for the compiler's deprecation warning. Its own reducer, so that
+ * only it takes the parse state: a reducer that does makes parseman log the trivia of its node.
+ */
+function trailingCombinatorFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): TrailingCombinatorFact {
+  const trailingCombinator = requireCombinator(children[0]);
+  deprecatedSyntaxOf(state)?.push({ id: 'trailing-combinator', written: trailingCombinator, at: withSourceSpan({}, span) });
+  return { trailingCombinator, start: span.start };
+}
 
 function isLessTerminalText(value: unknown, text: string): boolean {
   /*
@@ -1329,9 +1342,7 @@ function requireSelectorBranchFact(value: unknown): SelectorBranchFact {
  * nested rules, and the compiler warns. A block that has no such other spelling
  * is an error: `table >` alone selects nothing.
  */
-function combinatorOnNestedRules(token: unknown, branches: number, extensions: number, rules: Statement[], state: unknown): Statement[] {
-  const combinator = requireCombinator(token);
-  const start = isSpannedToken(token) ? token.span.start : 0;
+function combinatorOnNestedRules({ trailingCombinator: combinator, start }: TrailingCombinatorFact, branches: number, extensions: number, rules: Statement[]): Statement[] {
   const unreadable = (): never => {
     // NOT-WELL-FORMED: no selector ends with a combinator (Selectors 4 §17).
     throw new LessParseError(start, [], {
@@ -1344,11 +1355,6 @@ function combinatorOnNestedRules(token: unknown, branches: number, extensions: n
   if (branches !== 1 || extensions !== 0) {
     unreadable();
   }
-  deprecatedSyntaxOf(state)?.push({
-    id: 'trailing-combinator',
-    written: combinator,
-    at: withSourceSpan({}, { start, end: start + combinator.length })
-  });
   return rules.map((nested) => {
     if (nested.type !== 'Ruleset') {
       return nested.type === 'Comment' || nested.type === 'VariableDeclaration' ? nested : unreadable();
@@ -1368,18 +1374,17 @@ function combinatorOnNestedRules(token: unknown, branches: number, extensions: n
 
 /**
  * `RulesetWithExtends` and `NestedRulesetWithExtends`, one reducer for both: the
- * selector list, the combinator it ends in when there is one, the guard when there
- * is one, `{`, then the body.
+ * selector list, the combinator it ends in or its guard when there is one, `{`,
+ * then the body.
  */
-function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | undefined, span: Span, rawChildren: readonly unknown[], _triviaLog: unknown, state: unknown): Ruleset {
+function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | undefined, span: Span, rawChildren: readonly unknown[]): Ruleset {
   const selectorFact = requireSelectorListWithExtendsFact(children[0]);
-  const ends = isStaticCombinatorToken(children[1]);
-  const at = ends ? 2 : 1;
-  const guard = isMixinGuard(children[at]) ? children[at] : undefined;
+  const ends = isTrailingCombinator(children[1]) ? children[1] : undefined;
+  const guard = isMixinGuard(children[1]) ? children[1] : undefined;
   let rules: Statement[] = [];
-  const bodyExtensions = readBody(children, guard === undefined ? at + 1 : at + 2, rules);
-  if (ends) {
-    rules = combinatorOnNestedRules(children[1], selectorFact.selector.selectors.length, selectorFact.extensions.length + bodyExtensions.length, rules, state);
+  const bodyExtensions = readBody(children, guard === undefined && ends === undefined ? 2 : 3, rules);
+  if (ends !== undefined) {
+    rules = combinatorOnNestedRules(ends, selectorFact.selector.selectors.length, selectorFact.extensions.length + bodyExtensions.length, rules);
   }
   const node = withBlockBody(
     rule(selectorFact.selector, rules, rulesetExtensions(selectorFact.extensions, bodyExtensions), guard),
@@ -2646,7 +2651,8 @@ export {
   requireMixinStatementFact,
   readBody,
   combinatorOnNestedRules,
-  isStaticCombinatorToken,
+  isTrailingCombinator,
+  trailingCombinatorFrom,
   rulesetFromChildren,
   NO_EXTEND_TARGETS,
   selectorListWithExtendsFrom,

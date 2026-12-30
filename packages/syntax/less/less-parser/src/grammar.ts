@@ -115,7 +115,8 @@ import {
   requireMixinInteriorFact,
   requireMixinStatementFact,
   combinatorOnNestedRules,
-  isStaticCombinatorToken,
+  isTrailingCombinator,
+  trailingCombinatorFrom,
   rulesetFromChildren,
   NO_EXTEND_TARGETS,
   requireDeclaration,
@@ -5577,6 +5578,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     selectorListWithExtendsFrom
   );
+  /** The combinator a selector ends in (`table > { thead { … } }`), deprecated: `combinatorOnNestedRules`. */
+  const TrailingCombinator = node('TrailingCombinator', staticCombinator, trailingCombinatorFrom);
   /**
    * A statement-position rule. It is tried before the declaration (ledger P44),
    * and a glued `<ident>:` head reads as both up to a point no token decides
@@ -5592,8 +5595,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'Ruleset',
     sequence(
       attempt(selectorListWithExtends, { contain: true }),
-      optional(staticCombinator),
-      optional(g.MixinGuard),
+      optional(choice(TrailingCombinator, g.MixinGuard)),
       openBrace,
       blockBody,
       closeBrace,
@@ -5606,8 +5608,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     // The nested twin of `RulesetWithExtends`, its selector list contained the same way.
     sequence(
       attempt(relativeSelectorListWithExtends, { contain: true }),
-      optional(staticCombinator),
-      optional(g.MixinGuard),
+      optional(choice(TrailingCombinator, g.MixinGuard)),
       openBrace,
       blockBody,
       closeBrace,
@@ -5683,7 +5684,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const RulesetTail = node(
     'Ruleset',
     sequence(
-      choice(selectorBranchContinuation, staticCombinator),
+      choice(selectorBranchContinuation, TrailingCombinator),
       many(g.SelectorBranchTail),
       optional(g.MixinGuard),
       openBrace,
@@ -5691,12 +5692,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       closeBrace,
       optionalSemicolon
     ),
-    (children, _fields, _span, rawChildren, _triviaLog, state): RulesetTailFact => {
+    (children, _fields, _span, rawChildren): RulesetTailFact => {
       // In order: the first branch's inline `:extend()` targets or the combinator it ends in when written, the
       // later branches, the guard when there is one, `{`, then the body.
       const head = children[0];
       const firstExtensions = isExtendTargetsFact(head) ? head.targets : NO_EXTEND_TARGETS;
-      const ends = isStaticCombinatorToken(head);
+      const ends = isTrailingCombinator(head);
       let at = ends || isExtendTargetsFact(head) ? 1 : 0;
       const branches: SelectorBranchFact[] = [];
       for (let child = children[at]; isSelectorBranchFact(child); child = children[++at]) {
@@ -5712,7 +5713,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         branches,
         selectorEnd: requiredTokenStart(rawChildren, '{'),
         guard,
-        rules: ends ? combinatorOnNestedRules(head, branches.length + 1, extensions.length, rules, state) : rules,
+        rules: ends ? combinatorOnNestedRules(head, branches.length + 1, extensions.length, rules) : rules,
         extensions,
         bodySpan: bodySpanFromRaw(rawChildren),
         terminated: hasRulesetTerminator(rawChildren)
