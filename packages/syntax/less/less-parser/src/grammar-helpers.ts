@@ -854,9 +854,9 @@ function customValueFrom(
   // rather than being re-typed as a `Quoted` string.
   const value = withSourceSpan(textFrom(pieces, any), span);
 
-  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule. */
+  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` (below `@:`) is text. */
   const texts = pieces.map(piece => textField(piece, 'value') ?? '');
-  const written = texts[0] === '{' ? undefined : texts.find(text => text.length > 1 && text.startsWith('@'));
+  const written = texts[0] === '{' ? undefined : texts.find(text => text.startsWith('@') && text > '@:');
   if (written !== undefined) {
     deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written, at: value });
   }
