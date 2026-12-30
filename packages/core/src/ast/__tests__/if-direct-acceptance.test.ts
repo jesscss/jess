@@ -133,8 +133,8 @@ describe('If canonical AST emission', () => {
       rule('.after', [mixinCall('.inner')])
     ]);
 
-    expect(serialize(document, { evaluator }).css).toBe('.one {\n  color: red;\n  fallback: root;\n  color: base;\n}\n'
-      + '.two {\n  color: blue;\n  fallback: root;\n  color: base;\n}\n'
+    expect(serialize(document, { evaluator }).css).toBe('.one {\n  color: red;\n  color: base;\n}\n'
+      + '.two {\n  color: blue;\n  color: base;\n}\n'
       + '.after {\n  fallback: root;\n}\n');
   });
 
