@@ -47,8 +47,8 @@ const less: Row[] = [
   ],
 
   // The parent keeps its own order where the `&` follows another simple.
-  ['li.x { .on& { x: y } } .z:extend(.on all) {}', 'li.x { :is(.on, .z)& { x: y; } }', 'li.x:is(.on, .z) { x: y; }'],
-  ['li.x::before { .on& { x: y } } .z:extend(.on all) {}', 'li.x:is(.on, .z)::before { x: y; }', 'li.x:is(.on, .z)::before { x: y; }'],
+  ['li.x { .on& { x: y } } .z:extend(.on all) {}', 'li.x { :is(.on, .z)& { x: y; } }', ':is(.on, .z):is(li.x) { x: y; }'],
+  ['li.x::before { .on& { x: y } } .z:extend(.on all) {}', ':is(.on, .z):is(li.x)::before { x: y; }', ':is(.on, .z):is(li.x)::before { x: y; }'],
 
   /*
    * A `&` matches nothing under a pseudo-element (CSS Nesting 1 §4), so both outputs write these flat.

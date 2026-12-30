@@ -43,8 +43,8 @@ describe('Less selector-capture output boundaries', () => {
 
   it('references every captured branch from a `&` glued after `.fruit-` when explicitly collapsed', async () => {
     await expect(render(captured, true)).resolves.toBe([
-      'apple.fruit-,',
-      'satsuma.fruit- {',
+      '.fruit-:is(apple),',
+      '.fruit-:is(satsuma) {',
       '  content: "Capture";',
       '}',
       ''

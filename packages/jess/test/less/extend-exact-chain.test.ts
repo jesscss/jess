@@ -340,8 +340,8 @@ const rows: [string, string, string][] = [
   ],
   [
     'li.x { .b&-k { c: 1 } } .z:extend(li all) {}',
-    'li.x-k.b, .z.x-k.b { c: 1; }',
-    'li.x-k.b, .z.x-k.b { c: 1; }'
+    '.b:is(li.x-k), .b.z.x-k { c: 1; }',
+    '.b:is(li.x-k), .b.z.x-k { c: 1; }'
   ],
   [
     '.a.x { &-k { c: 1 } } .z:extend(.x all) {}',

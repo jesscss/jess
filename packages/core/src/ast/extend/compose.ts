@@ -231,7 +231,7 @@ function substituteAmp(child: Branch, parent: Branch): Branch {
       }
     }
     if (ref > 0) {
-      refEnd = leadParentElement(value, ref, refEnd, parent, refToken!);
+      refEnd = wrapParentElement(value, ref, refEnd, parent, refToken!);
     }
     if (ref !== -1) {
       keepPseudoElementLast(value, ref, refEnd);
@@ -260,27 +260,19 @@ function keepPseudoElementLast(value: Simple[], ref: number, refEnd: number): vo
 
 /**
  * A one-compound parent a `&` glued after other simples stands for (`value[ref..refEnd)`),
- * placed as the serializer places it (`serialize.ts` `placeParent`; owner 2026-10-09:
- * `.active&` "doesn't form a new name, so it's a plain reference to the parent"): where it
- * opens with a type or universal selector it leads the compound (Selectors 4 §3.1), its
- * pseudo-element aside, so `.active&` under `li.x` is `li.x.active`, and under `li` is
- * `li.active`, never the class `.activeli`; where the simples before it open with one too,
- * the parent is one unit (`div&` under `li` → `div:is(li)`), its pseudo-element after it
- * ({@link parentUnit}). Returns where the placed parent ends.
+ * placed as the serializer places it (`serialize.ts` `placeParent`): where it opens with a
+ * type or universal selector it is one unit (`.active&` under `li` → `.active:is(li)`),
+ * never the class `.activeli`, its pseudo-element after it ({@link parentUnit}). Returns
+ * where the placed parent ends.
  */
-function leadParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): number {
+function wrapParentElement(value: Simple[], ref: number, refEnd: number, parent: Branch, token: Simple): number {
   const element = value[ref]!;
   if (element.t !== 'text' || !leadsWithElement(element.text, 0)) {
     return refEnd;
   }
-  const first = value[0]!;
-  if (first.t === 'text' && leadsWithElement(first.text, 0)) {
-    const unit = parentUnit(namedParent(parent, token), NO_END);
-    value.splice(ref, refEnd - ref, ...unit);
-    return ref + unit.length;
-  }
-  value.unshift(...value.splice(ref, pseudoElementAt(value.slice(ref, refEnd))));
-  return refEnd;
+  const unit = parentUnit(namedParent(parent, token), NO_END);
+  value.splice(ref, refEnd - ref, ...unit);
+  return ref + unit.length;
 }
 
 export function compoundHasAmp(value: readonly Simple[]): boolean {
@@ -381,13 +373,11 @@ function trailingUserAction(value: readonly Simple[], at: number): number {
 
 /**
  * A `&` fused into `seg`'s compound under a parent of several compounds, as the serializer
- * composes it (`serialize.ts` `placeParent`; owner 2026-10-09): the `&` is a plain reference
- * to the parent, `:is(parent)`. In the compound that opens the selector (`head`) the first
- * `&` writes the parent in place, the compound's other simples joined to its LAST compound,
- * a type or universal selector leading it — `.q&` and `&.q` under `.b .p` are `.b .p.q`,
- * `div&` is `.b div.p`. Every other `&` is one `:is(parent)` simple where it stands
- * (`.c .q&` → `.c .q:is(.b .p)`), as is the first where the parent's last compound and the
- * simples before the `&` both hold an element selector (`div&` under `.b span`). A `&-x`
+ * composes it (`serialize.ts` `placeParent`): the `&` is a plain reference to the parent,
+ * `:is(parent)`. One that opens the selector (`head`) writes the parent in place, the
+ * compound's other simples joined to its LAST compound: `&.q` under `.b .p` is `.b .p.q`.
+ * Every other `&` is one `:is(parent)` simple where it stands (`.q&` → `.q:is(.b .p)`,
+ * `.c &.q` → `.c :is(.b .p).q`). A `&-x`
  * stands for the parent with `-x` continuing its last simple ({@link namedParent}). A pseudo
  * whose argument holds a `&` composes that argument ({@link withParent}). A segment holding
  * the child's own simples is own-local (`bnd = 0`); a parent compound written alone keeps
@@ -395,35 +385,23 @@ function trailingUserAction(value: readonly Simple[], at: number): number {
  */
 function placeFusedAmp(seg: SelectorPart, head: boolean, parent: Branch, outSegs: SelectorPart[], outBnd: number[]): void {
   const value = seg.compound.value;
-  let at = -1;
-  for (let p = 0; p < value.length; p++) {
-    const s = value[p]!;
-    if (s.t !== 'text' || !textHoldsParentRef(s.text) || pseudoWithArgs(s) !== null) {
-      continue;
-    }
-    if (head && at === -1) {
-      at = p;
-    }
-  }
-  const named = at === -1 ? null : namedParent(parent, value[at]!);
+  const first = value[0]!;
+  const named = head && first.t === 'text' && textHoldsParentRef(first.text) && pseudoWithArgs(first) === null ? namedParent(parent, first) : null;
   const { body, pseudo } = named === null ? { body: null, pseudo: NO_END } : splitPseudoElement(named);
   const ps = body?.segments;
   const last = ps === undefined ? 0 : ps.length - 1;
-  const lead = at > 0 && leadsWithElement(simpleText(value[0]!), 0);
-  const trailing = pseudo.length === 0 ? value.length : trailingUserAction(value, at);
-  if (named === null || ps === undefined || (lead && leadsWithElement(simpleText(ps[last]!.compound.value[0]!), 0))) {
+  const trailing = pseudo.length === 0 ? value.length : trailingUserAction(value, 0);
+  if (named === null || ps === undefined) {
     outSegs.push({ combinator: seg.combinator, compound: { value: withParentUnits(value, parent) } });
     outBnd.push(0);
     return;
   }
   const others: Simple[] = [];
-  for (let p = 0; p < trailing; p++) {
-    if (p !== at) {
-      others.push(withParent(value[p]!, parent));
-    }
+  for (let p = 1; p < trailing; p++) {
+    others.push(withParent(value[p]!, parent));
   }
 
-  /* No element selector meets another here (checked above), so it is placed. */
+  /* Only the parent can name an element here, so it is placed. */
   const placed = placeComplex(ps, others, seg.combinator)!;
   for (let k = 0; k < last; k++) {
     outSegs.push(placed[k]!);

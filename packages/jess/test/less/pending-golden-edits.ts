@@ -9,10 +9,22 @@
  * An edit no ruling decides yet is NOT applied: the harness would assert it as if the
  * owner had accepted it. Such an edit is listed here, in a comment, and its fixture is
  * an expected failure in `all-less.test.ts` until the owner decides. Awaiting the owner:
- * none. No edit is pending now; the tests keep reading goldens through this file so the
- * next golden that lags a fix has one place to be listed.
+ * none.
  */
-const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>();
+const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
+  /* Ledger J13 (owner 2026-12-30: "Less v5, collapsed, should be .disabled:is(.select .box)"): what is written before a `&` stays first. */
+  ['tests-unit/selectors/selectors.less', [
+    ['.foo .bar.qux,\n.foo .baz.qux {', '.qux:is(.foo .bar),\n.qux:is(.foo .baz) {'],
+    ['.foo:not(.only-nested .level2.tst:hover)', '.foo:not(.tst:is(.only-nested .level2):hover)'],
+    ['.first-level .second-level.active,', '.active:is(.first-level .second-level),']
+  ]],
+  ['tests-unit/extend-nest/extend-nest.less', [
+    [
+      '.amp-test-c :is(.amp-test-a, .amp-test-b).amp-test-d:is(.amp-test-a, .amp-test-b).amp-test-e.amp-test-f +',
+      '.amp-test-f:is(.amp-test-c :is(.amp-test-a, .amp-test-b).amp-test-d:is(.amp-test-a, .amp-test-b).amp-test-e) +'
+    ]
+  ]]
+]);
 
 export function applyPendingGoldenEdits(file: string, golden: string): string {
   let edited = golden;

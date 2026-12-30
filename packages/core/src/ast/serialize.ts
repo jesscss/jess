@@ -10538,18 +10538,15 @@ function resolveCompoundAmp(
       return acc;
     }
 
-    /* The first simple of a `before`, where it is an element; the leftmost is the most significant. */
-    const lead = (first: string): string => ref > 0 && leadsWithElement(first, 0) ? first : '';
-
     /* One variant per parent where the `&` distributes; else one unit of them all, written as it is. */
     const placed = lists[ref]!;
     const aligned = kinds !== null && placed.length === parents.length;
     const out: string[] = [];
-    for (let k = 0; k < before.length; k++) {
+    for (const first of before) {
       for (let j = 0; j < placed.length; j++) {
         for (const after of acc) {
           for (const end of tail) {
-            out.push(placeParent(placed[j]!, before[k]!, lead(lists[0]![Math.floor(k * lists[0]!.length / before.length)]!), after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
+            out.push(placeParent(placed[j]!, first, after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
           }
         }
       }
@@ -10579,37 +10576,28 @@ const continuesAfter = (following: InterpPart | undefined, next: SimpleToken | u
  * to the parent, which follows CSS nesting"): it stands for `:is(parent)`, and
  * a selector glued before it is never a name prefix (owner 2026-10-09, of
  * `.fruit-cap-&`: "how do you know it's a prefix? that's why we can't do that").
- * The compound's other simples (`before` and `after` the `&`) describe the parent's
- * element, so they join the parent's LAST compound: `.active&` under `.a .b` is
- * `.a .b.active`, `&.x` is `.a .b.x`, under `li` `.active&` is `li.active` — the
- * meaning and specificity of `.active:is(parent)`. A type or universal selector
- * leads that compound, as only it may (Selectors 4 §3.1): from the parent (`li`),
- * or from `before` (`lead`, `div&` under `.a .b` is `.a div.b`); where both name an
- * element the parent stays one unit (`div:is(li)`). A parent of several compounds is
- * written in place only in the compound that opens the selector (`head`); anywhere
- * else it is one unit (`.c .x&` → `.c .x:is(.a .b)`), since `.c .a .b.x` would move
- * `.c` above `.a`. A one-compound parent that does not open with an element is
- * written as it was (`.x&` under `.a` → `.x.a`). A pseudo-element the parent ends
- * with stays last, the compound's other simples joining it before it (`.x&` under
- * `.a .b::before` → `.a .b.x::before`, never `.x` on `.a`), but for the user-action
- * pseudo-classes that end the compound (`end`), which may follow it. A name built
- * on the parent (`&-x`, `parent` is then `.a .b-x`) is placed the same way; escaped
- * text is written as it is ({@link PSEUDO_TEXT}).
+ *
+ * What is glued before the `&` stays first, as written (owner 2026-12-30: `.disabled&`
+ * under `.select .box` "should be .disabled:is(.select .box)"): `.x&` under `.a .b` is
+ * `.x:is(.a .b)`, under `li` `.x:is(li)`, since `.xli` is another class. A parent of
+ * several compounds is written in place only where the `&` opens the selector (`head`:
+ * `&.x` → `.a .b.x`); after a combinator it is one unit too (`.c &.x` → `.c :is(.a .b).x`),
+ * since `.c .a .b.x` would put `.c` above `.a`. A one-compound parent that does not open
+ * with an element is written as it is (`.x&` under `.a` → `.x.a`). A pseudo-element the
+ * parent ends with stays last and outside the `:is()`, which cannot hold one (`.x&` under
+ * `.a .b::before` → `.x:is(.a .b)::before`), but for the user-action pseudo-classes that
+ * end the compound (`end`), which may follow it. A name built on the parent (`&-x`,
+ * `parent` is then `.a .b-x`) is placed the same way; escaped text is written as it is
+ * ({@link PSEUDO_TEXT}).
  */
-function placeParent(parent: string, before: string, lead: string, after: string, end: string, head: boolean, kind: number): string {
+function placeParent(parent: string, before: string, after: string, end: string, head: boolean, kind: number): string {
   if (kind === PARENT_AS_WRITTEN) {
     return before + parent + after + end;
   }
-  const at = lastCompoundStart(parent);
-  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, at);
-  const named = (kind & PARENT_ELEMENT) !== 0;
-  if (((kind & PARENT_SEVERAL) !== 0 && !head) || (lead.length > 0 && named)) {
-    return before + ':is(' + parent.slice(0, pe) + ')' + after + parent.slice(pe) + end;
-  }
-  if (at === 0 && !named) {
-    return before + parent.slice(0, pe) + after + parent.slice(pe) + end;
-  }
-  return parent.slice(0, at) + lead + parent.slice(at, pe) + before.slice(lead.length) + after + parent.slice(pe) + end;
+  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, lastCompoundStart(parent));
+  const unit = before.length > 0 ? (kind & (PARENT_SEVERAL | PARENT_ELEMENT)) !== 0 : (kind & PARENT_SEVERAL) !== 0 && !head;
+  const placed = parent.slice(0, pe);
+  return before + (unit ? ':is(' + placed + ')' : placed) + after + parent.slice(pe) + end;
 }
 
 /**

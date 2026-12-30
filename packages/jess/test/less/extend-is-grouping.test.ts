@@ -77,7 +77,7 @@ describe('extend :is() grouping keeps native specificity in every output mode', 
     const src = '.a .b { .x& { m: 1 } } .p .q:extend(.b all) {}';
     expect(headerOf(await render(src, false), '.x&')).toBe('.a .b, .a :is(.p .q)');
     for (const mode of ['native', 'compact'] as const) {
-      expect(headerOf(await render(src, mode), 'm: 1')).toBe('.a .b.x, .a :is(.p .q).x');
+      expect(headerOf(await render(src, mode), 'm: 1')).toBe('.x:is(.a .b), .x:is(.a :is(.p .q))');
     }
   });
 
