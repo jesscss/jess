@@ -1,4 +1,4 @@
-import { ERR, PROGID_IE_SYNTAX, makeJessError, invalidValuePunctuation, invalidValueSyntaxError, nameArguments, nameValueIeSyntax, type InvalidValueSyntax } from '@jesscss/core';
+import { ERR, PROGID_IE_SYNTAX, deprecatedSpelling, makeJessError, invalidValuePunctuation, invalidValueSyntaxError, nameArguments, nameValueIeSyntax, type DeprecatedSyntaxId, type InvalidValueSyntax } from '@jesscss/core';
 import type { CssCstNode } from '@jesscss/css-parser/cst-host';
 import {
   CUSTOM_DECLARATION_TYPES,
@@ -356,12 +356,13 @@ export function pushParseTwinDiagnostics(
   }
 
   /* The compiler's `deprecation/…` warnings, where the deprecated spelling is. */
-  const deprecated = language === 'less' ? deprecatedSyntax(node, source) : undefined;
+  const deprecated = language === 'less' ? DEPRECATED_NODES[gt] : undefined;
   if (deprecated !== undefined) {
-    push(`deprecation/${deprecated.id}`, 'warning', 'Deprecated syntax', node.span, {
+    const { what, fix } = deprecatedSpelling(deprecated, `@${source.slice(absoluteStart(node), absoluteEnd(node))}`);
+    push(`deprecation/${deprecated}`, 'warning', 'Deprecated syntax', node.span, {
       phase: 'parse',
-      reason: `${deprecated.what} is deprecated and will be removed in a future version.`,
-      fix: deprecated.fix
+      reason: `${what} is deprecated and will be removed in a future version.`,
+      fix
     });
   }
 
@@ -518,21 +519,11 @@ function coverInvalidPseudos(node: CssCstNode): void {
   }
 }
 
-/** What the Less parser notes as deprecated at `node`, in the compiler's words. */
-function deprecatedSyntax(node: CssCstNode, source: string): { id: string; what: string; fix: string } | undefined {
-  switch (node.grammarType) {
-    case 'JavaScript':
-      return { id: 'inline-javascript', what: 'Inline JavaScript', fix: 'Write a function in a JavaScript file and load it with `@use`.' };
-    case 'NumericVariableName':
-      return {
-        id: 'numeric-variable-name',
-        what: `The variable name \`@${source.slice(absoluteStart(node), absoluteEnd(node))}\``,
-        fix: 'Start the name with a letter, `-` or `_`.'
-      };
-    default:
-      return undefined;
-  }
-}
+/** The Less nodes that are deprecated spellings. */
+const DEPRECATED_NODES: Partial<Record<string, DeprecatedSyntaxId>> = {
+  JavaScript: 'inline-javascript',
+  NumericVariableName: 'numeric-variable-name'
+};
 
 /* The editor twin of `parse/invalid-rule-prelude`, at the prelude as written. */
 function pushInvalidRulePreludeTwin(node: CssCstNode, source: string, push: ParseTwinPusher): void {

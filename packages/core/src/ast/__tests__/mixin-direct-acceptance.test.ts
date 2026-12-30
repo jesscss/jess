@@ -463,10 +463,10 @@ describe('Mixin canonical AST emission', () => {
     expect(nested).toContain('.host-one {\n  .inside {\n    x: 1;\n  }\n}\n');
     expect(nested).toContain('.host-two {\n  .inside {\n    x: 1;\n  }\n}\n');
 
-    // Any other rule whose `&` builds a name is written flattened, the name built (ledger J13).
+    // Any other rule whose `&` builds a name is raised, the name built, with its own rules nested in it (ledger J13).
     expect(nested).toContain('.authored-literal {\n  x: 3;\n}\n');
     expect(nested).toContain('.explicit-host-literal {\n  x: 2;\n}\n');
-    expect(nested).toContain('.multi-literal .inside {\n  x: 1;\n}\n.multi-literal .inside {\n  x: 1;\n}\n');
+    expect(nested).toContain('.multi-literal {\n  .inside {\n    x: 1;\n  }\n  .inside {\n    x: 1;\n  }\n}\n');
     expect(render(document)).toContain('.host-one .inside {\n  x: 1;\n}\n');
   });
 

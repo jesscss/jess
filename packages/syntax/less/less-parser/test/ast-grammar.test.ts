@@ -5164,12 +5164,12 @@ describe('Less AST grammar facts', () => {
   it('reads backtick JavaScript as one value, whatever delimiters it holds', () => {
     for (const code of ['1 + 1', 'let x = 1; x', '{a: 1, b: 2}', 'a, b', '/[;})]/.test(value)', '"a\\\nb"', '(function () { // ) ] }\n return 1; })()']) {
       for (const [source, escaped] of [[`@a: \`${code}\`;`, false], [`@a: ~\`${code}\`;`, true]] as const) {
-        const [declaration] = (runRaw(lessGrammar.Document, source) as { rules: unknown[] }).rules;
+        const [declaration] = parse(source).rules;
         expect(declaration, source).toMatchObject({ type: 'VariableDeclaration', value: { type: 'JavaScript', escaped } });
       }
     }
     for (const source of ['@a: `1', '.a { b: `1; }\n.b { c: d; }', '.a { b: 1`2`; }']) {
-      expect(() => runRaw(lessGrammar.Document, source), source).toThrow();
+      expect(() => parse(source), source).toThrow();
     }
   });
 

@@ -23831,6 +23831,11 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
   const parent = source === null ? null : nestedSourceStrings(source, e);
   const flat = makePlacement(parent, MOOT_LEAVES, MOOT_FLUSH, frame);
   flat.important = imp;
+  if (source !== null && selectorBuildsName(rule.selector)) {
+    const built = nameParents(source, e);
+    flat.factored = built.length === 1;
+    flat.ancestor = built[0]!;
+  }
   const emitted = expandRule(rule, frame, flat, e);
   const done = (): void => {
     e.hoistMode = prev;

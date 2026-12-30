@@ -25,6 +25,7 @@
  * holds with zero source-position tracking.
  */
 
+import type { DeprecatedSyntaxId } from '../deprecation.js';
 import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, JavaScriptNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
 import { Combinator, renderCombinator } from './node.js';
 import type { GuardNode } from './guard.js'; // [guards]
@@ -1690,11 +1691,10 @@ export interface ModuleImport extends SpanSlots {
   readonly imports: readonly ModuleImportSpecifier[];
 }
 
-/** A deprecated spelling a parse read: the {@link Deprecation} it is, what the author wrote, what to write, and where. */
+/** A deprecated spelling a parse read: the deprecation it is, its text where the warning quotes it, and where. */
 export interface DeprecatedSyntax {
-  readonly id: string;
-  readonly what: string;
-  readonly fix: string;
+  readonly id: DeprecatedSyntaxId;
+  readonly written?: string;
   readonly at: object;
 }
 

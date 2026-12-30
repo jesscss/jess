@@ -16,7 +16,7 @@ import { forgivenSelectorItemsOf } from './ast/forgiving-selector.js';
 import { INJECTED_TEXT_NOTE, extractRelevantLines, fileAt, lineColAt } from './error/code-frame.js';
 import { inAuthoredFile } from './error/diagnostics.js';
 import { type JessErrorCode, type Phase, resolveTemplate } from './error/codes.js';
-import type { Deprecation } from './deprecation.js';
+import { deprecatedSpelling, type Deprecation } from './deprecation.js';
 import {
   type WarningsConfigInput,
   type ErrorsConfigInput,
@@ -1057,8 +1057,8 @@ export class Context {
     const deprecated = document._deprecated;
     if (deprecated !== undefined) {
       void this.withSourceOwner(documentContext, () => {
-        for (const { id, what, fix, at } of deprecated) {
-          this.warnAtNode('parse/deprecated-syntax', 'parse', at, { what, fix }, { code: `deprecation/${id}` });
+        for (const { id, written, at } of deprecated) {
+          this.warnAtNode('parse/deprecated-syntax', 'parse', at, deprecatedSpelling(id, written), { code: `deprecation/${id}` });
         }
       });
     }

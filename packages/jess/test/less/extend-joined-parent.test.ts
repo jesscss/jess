@@ -48,27 +48,30 @@ const less: Row[] = [
 
   // The parent keeps its own order where the `&` follows another simple.
   ['li.x { .on& { x: y } } .z:extend(.on all) {}', 'li.x { :is(.on, .z)& { x: y; } }', 'li.x:is(.on, .z) { x: y; }'],
-  ['li.x::before { .on& { x: y } } .z:extend(.on all) {}', 'li.x::before { :is(.on, .z)& { x: y; } }', 'li.x:is(.on, .z)::before { x: y; }'],
+  ['li.x::before { .on& { x: y } } .z:extend(.on all) {}', 'li.x:is(.on, .z)::before { x: y; }', 'li.x:is(.on, .z)::before { x: y; }'],
 
-  // After another element the parent is one unit, its pseudo-element after it: `:is()` cannot hold one.
+  /*
+   * A `&` matches nothing under a pseudo-element (CSS Nesting 1 §4), so both outputs write these flat.
+   * After another element the parent is one unit, its pseudo-element after it: `:is()` cannot hold one.
+   */
   [
     'a.x { &::before { a& { c: 1 } } } .z:extend(.x all) {}',
-    'a:is(.x, .z) { &::before { a& { c: 1; } } }',
+    'a:is(a:is(.x, .z))::before { c: 1; }',
     'a:is(a:is(.x, .z))::before { c: 1; }'
   ],
   [
     'a.x::before { a& { c: 1 } } .z:extend(.x all) {}',
-    'a:is(.x, .z)::before { a& { c: 1; } }',
+    'a:is(a:is(.x, .z))::before { c: 1; }',
     'a:is(a:is(.x, .z))::before { c: 1; }'
   ],
   [
     'a.x { &::before { a&:hover { c: 1 } } } .z:extend(.x all) {}',
-    'a:is(.x, .z) { &::before { a&:hover { c: 1; } } }',
+    'a:is(a:is(.x, .z))::before:hover { c: 1; }',
     'a:is(a:is(.x, .z))::before:hover { c: 1; }'
   ],
   [
     'a.x::before { a&.k:hover { c: 1 } } .z:extend(.x all) {}',
-    'a:is(.x, .z)::before { a&.k:hover { c: 1; } }',
+    'a:is(a:is(.x, .z)).k::before:hover { c: 1; }',
     'a:is(a:is(.x, .z)).k::before:hover { c: 1; }'
   ],
 

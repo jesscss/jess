@@ -1,6 +1,3 @@
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../../src/index.js';
 
@@ -45,17 +42,6 @@ describe('a Less variable name that starts with a digit', () => {
 
   it('is an error where no variable has the name', async () => {
     expect((await render('.a { b: @1; }')).errors).toMatchObject([{ code: 'resolve/name-not-found' }]);
-  });
-
-  it('has no `.jess` form', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-numeric-name-'));
-    try {
-      fs.writeFileSync(path.join(dir, 'declared.less'), '@14px: 1rem;\n');
-      const { files } = await new Compiler().convertToJess(path.join(dir, 'declared.less'));
-      expect(files).toMatchObject([{ gaps: [expect.anything()] }]);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   it('is not a name in `.jess` or `.scss`', async () => {

@@ -28,9 +28,8 @@ import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray,
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
-import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
-import { deprecatedSyntaxOf } from './parse-state.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
@@ -204,7 +203,7 @@ function variableNameText(value: unknown): string {
 /** A digit-led variable name, noted on the document for the compiler's deprecation warning. */
 function numericVariableName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): string {
   const name = requireToken(children[0]).value;
-  deprecatedSyntaxOf(state)?.push({ id: 'numeric-variable-name', what: `The variable name \`@${name}\``, fix: 'Start the name with a letter, `-` or `_`.', at: withSourceSpan({}, span) });
+  deprecatedSyntaxOf(state)?.push({ id: 'numeric-variable-name', written: `@${name}`, at: withSourceSpan({}, span) });
   return name;
 }
 
@@ -231,7 +230,7 @@ function javaScriptFrom(children: readonly unknown[], _fields: unknown, span: So
     interpolation(interpolationPartsFrom(children.slice(1, -1), false)),
     requireToken(children[0]).value === '~`'
   ), span);
-  deprecatedSyntaxOf(state)?.push({ id: 'inline-javascript', what: 'Inline JavaScript', fix: 'Write a function in a JavaScript file and load it with `@use`.', at: node });
+  deprecatedSyntaxOf(state)?.push({ id: 'inline-javascript', at: node });
   return node;
 }
 
@@ -241,13 +240,13 @@ function requireString(value: unknown): string {
 
 function requireCombinator(value: unknown): SelectorCombinator {
   const text = requireTerminalText(value);
-  if (text === '>' || text === '+' || text === '~' || text === '|' || text === '||') {
-    return text;
-  }
-  return ' ';
+  return isStaticCombinator(text) ? text : ' ';
 }
 
-const isStaticCombinatorToken = (value: unknown): boolean => ['>', '+', '~', '|', '||'].includes(lessTerminalText(value) ?? '');
+const isStaticCombinator = (text: string | undefined): text is SelectorCombinator =>
+  text === '>' || text === '+' || text === '~' || text === '|' || text === '||';
+
+const isStaticCombinatorToken = (value: unknown): boolean => isStaticCombinator(lessTerminalText(value) ?? undefined);
 
 function isLessTerminalText(value: unknown, text: string): boolean {
   /*
@@ -1347,8 +1346,7 @@ function combinatorOnNestedRules(token: unknown, branches: number, extensions: n
   }
   deprecatedSyntaxOf(state)?.push({
     id: 'trailing-combinator',
-    what: `A selector that ends in a combinator (\`${combinator}\`)`,
-    fix: `Put the combinator on each nested rule: \`a { ${combinator} b { … } }\`.`,
+    written: combinator,
     at: withSourceSpan({}, { start, end: start + combinator.length })
   });
   return rules.map((nested) => {
