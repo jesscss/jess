@@ -22904,6 +22904,8 @@ function emitBubbleBody(
    * base first, keeping those declarations one level in (not two).
    */
   const at = makePlacement(ctx, group, () => atDepth(e, -1, flushDirect), frame, outer.ownUnread);
+  at.ancestor = ctx === null ? null : outer.ancestor;
+  at.factored = ctx !== null && outer.factored;
   at.bodyTrivia = bodyTrivia;
   at.important = outer.important;
 

@@ -1379,11 +1379,14 @@ export function computeExtends(
   };
   const headerOf = (s: PlanSubject | null): Branch[] | null => s === null ? null : nestUnder.get(s) ?? rawOf(s);
 
-  /* Nested output writes a rule flat only where one rises out of its blocks. */
-  const writesFlat = mode !== 'nested' || flattenModeOf.size > 0 || crossOf.size > 0;
+  /* The rules nested output writes flat: one whose `&` builds a name or that an extend raises, and what is in it. */
+  const risen = new Set<PlanSubject>();
   const flattenUnder = (s: PlanSubject, parent: PlanSubject | null, header: Branch[], splits: Branch[], rootSplits: readonly Branch[]): void => {
-    if (!writesFlat) {
-      return;
+    if (mode === 'nested') {
+      if (!buildsParentName(s.ownLocal) && (parent === null || !risen.has(parent))) {
+        return;
+      }
+      risen.add(s);
     }
     const under = headerOf(parent);
     if (under === null) {
@@ -1391,9 +1394,11 @@ export function computeExtends(
       return;
     }
 
-    /* An extend adds no name a `&` builds (`.btn { &-icon {} }` is no `.link-icon`): the rule keeps its flat solve. */
+    /* An extend adds no name a `&` builds (`.btn { &-icon {} }` is no `.link-icon`): the rule keeps its flat solve, and its children the part of it that carries them. */
     if (buildsParentName(s.ownLocal)) {
-      nestUnder.set(s, flatBySubject.get(s)!);
+      if (hasChildSubjects(s)) {
+        nestUnder.set(s, splitExact(rawOf(s), flatBySubject.get(s)!, hasSurvivingChild(s) ? reachingOf(s) : [], contribMemo).header);
+      }
       return;
     }
     const composed = composeUnder(s, header, under);
@@ -1426,8 +1431,8 @@ export function computeExtends(
       }
       continue;
     }
-    const mode = flattenModeOf.get(s);
-    if (mode !== undefined) {
+    const flattens = flattenModeOf.get(s);
+    if (flattens !== undefined) {
       /*
        * hoisted header = flat solve with sibling :is()-compaction.
        * Flattened nested rule: its hoisted header carries a shared parent-composition
@@ -1456,10 +1461,13 @@ export function computeExtends(
        * The flat writer reads neither for a collapsed rule; the deferred fold does,
        * since the walk wrote that rule with its children nested in it.
        */
-      const { header, splits } = splitRisen(s, mode === 'collapse' ? hasChildSubjects(s) : undefined);
-      nestUnder.set(s, groupedBranches(siblingCompact(header, true), true));
+      const { header, splits } = splitRisen(s, flattens === 'collapse' ? hasChildSubjects(s) : undefined);
+      if ((mode !== 'nested' || flattens === 'collapse') && hasChildSubjects(s)) {
+        nestUnder.set(s, groupedBranches(siblingCompact(header, true), true));
+        risen.add(s);
+      }
       projectionFor(s).nestedPlan.set(s.rule, {
-        flatten: true, hoistNested: mode === 'renest', header: splits.length === 0 && !s.hidden ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
+        flatten: true, hoistNested: flattens === 'renest', header: splits.length === 0 && !s.hidden ? hoisted : hoistedHeader(header), splits, ahead: splits.length > 0 && ahead(s), hoistBubble
       });
       continue;
     }

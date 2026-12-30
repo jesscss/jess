@@ -38,6 +38,18 @@ describe('collapsed output weighs and orders as nested output does', () => {
       '@media all { .a { p: 1; } .a.x { o: 1; } .a { o: 2; } }'
     ],
     [
+      'an exact extend of a built name, which leaves the rules in it',
+      '.btn { &-icon { q: 2; .l { o: 1; } } } .d:extend(.btn-icon) {}',
+      '.btn-icon, .d { q: 2; } .btn-icon .l { o: 1; }',
+      '.btn-icon, .d { q: 2; } .btn-icon .l { o: 1; }'
+    ],
+    [
+      'rules in an at-rule under two lists',
+      '.a, #b { .c, .d { @media print { & { o: 1; } .e { o: 2; } } } }',
+      '.a, #b { .c, .d { @media print { & { o: 1; } .e { o: 2; } } } }',
+      '@media print { :is(.a, #b) :is(.c, .d) { o: 1; } :is(.a, #b) :is(.c, .d) .e { o: 2; } }'
+    ],
+    [
       'a lone `&` under a rule in parents of different specificity',
       '.a, #b { .c, .d { & { o: 1; } } }',
       '.a, #b { .c, .d { & { o: 1; } } }',
