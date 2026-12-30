@@ -3,7 +3,7 @@
  * nested rule's selector list into, one per branch.
  */
 
-import { isQuote, stringEnd } from './css-syntax.js';
+import { isNameCode, isQuote, stringEnd } from './css-syntax.js';
 import { makeKeyword, makeList, makeNull } from './value-factory.js';
 import { isValueGroupArray, type List, type ValueGroup } from './value-eval.js';
 import type { InterpPart } from './nodes.js';
@@ -24,6 +24,56 @@ export function hasTopLevelComma(text: string): boolean {
     }
   }
   return false;
+}
+
+const ID = 2 ** 32;
+const CLASS = 2 ** 16;
+
+/** The highest specificity among the comma-separated selectors of `text` from `at` to its end or its closing `)`. */
+function listSpecificity(text: string, at: number): { most: number; end: number } {
+  let most = 0;
+  let own = 0;
+  let i = at;
+  for (; i < text.length && text[i] !== ')'; i++) {
+    const c = text[i]!;
+    if (c === ',') {
+      most = Math.max(most, own);
+      own = 0;
+    } else if (c === '[') {
+      own += CLASS;
+      while (i < text.length && text[i] !== ']') {
+        i = isQuote(text[i]!) ? stringEnd(text, i) + 1 : i + 1;
+      }
+    } else if (c === '#' || c === '.' || c === '%' || c === ':' || isNameCode(text.charCodeAt(i))) {
+      const start = i;
+      i += c === ':' && text[i + 1] === ':' ? 2 : c === '\\' ? 0 : 1;
+      while (i < text.length && isNameCode(text.charCodeAt(i))) {
+        i += text[i] === '\\' ? 2 : 1;
+      }
+      const name = text.slice(start, i).toLowerCase();
+      const args = c === ':' && text[i] === '(' ? listSpecificity(text, i + 1) : null;
+      if (name === ':is' || name === ':not' || name === ':has' || name === ':matches') {
+        own += args === null ? 0 : args.most;
+      } else if (name !== ':where') {
+        own += c === '#' ? ID : name.startsWith('::') || isNameCode(c.charCodeAt(0)) ? 1 : CLASS;
+      }
+      i = args === null ? i - 1 : args.end;
+    }
+  }
+  return { most: Math.max(most, own), end: i };
+}
+
+/**
+ * Whether the selectors of a composed list all have one specificity (Selectors 4 §17), so
+ * that a `&` standing for it, which weighs as its most specific one, can be written as the
+ * list itself.
+ *
+ * ponytail: reads composed text, as parents reach their children as text; an argument of
+ * `:nth-child(… of S)` counts as nothing.
+ */
+export function isEvenlySpecific(list: readonly string[]): boolean {
+  const first = listSpecificity(list[0]!, 0).most;
+  return list.every(text => listSpecificity(text, 0).most === first);
 }
 
 /** `lists` read across: the first item of each, then the second of each, and on. */

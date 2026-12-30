@@ -96,6 +96,7 @@ import {
   crossTexts,
   hasTopLevelComma,
   interleave,
+  isEvenlySpecific,
   isOneText,
   isSelectorItem,
   isSelectorValue,
@@ -10724,7 +10725,9 @@ function resolveTermAmp(
 /** [nesting] Resolve one `&`-bearing complex against MULTIPLE `parents` with
  *  position-aware substitution — the spec-faithful CSS-Nesting parent resolution
  *  that replaces the old context-blind cartesian odometer. A whole selector branch
- *  that is a bare `&` expands to the parent list itself (branch-multiplying); every
+ *  that is a bare `&` expands to the parent list itself (branch-multiplying), or to its
+ *  `:is()` where the parents differ in specificity, which a `&` takes the highest of (CSS
+ *  Nesting 1 §3.2) and a pseudo's `argument` does anyway; every
  *  interior `&` resolves by role in `resolveCompoundAmp`. A parent a `&` cannot take
  *  as written (`kinds`, {@link PARENT_AS_WRITTEN}) is placed by the first `&` of its compound
  *  ({@link placeParent}), a pseudo-element it ends with (`flags`) kept last. */
@@ -10733,13 +10736,14 @@ function resolveSelectorBranchAmp(
   parents: string[],
   frame: Frame | null,
   e: Lane,
-  flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(parents)
+  flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(parents),
+  argument = false
 ): MaybePromise<string[]> {
   const terms = selectorBranchTerms(c);
   const combinators = selectorBranchCombinators(c);
   if (c.type !== 'RelativeSelector' && terms.length === 1 && combinators.length === 0) {
     if (termIsBareAmp(terms[0]!)) {
-      return parents.slice();
+      return argument || flags !== undefined || isEvenlySpecific(parents) ? parents.slice() : [wrapIsList(parents)];
     }
   }
   const subs = [ampSub(parents)];
@@ -10785,7 +10789,7 @@ function resolveSelectorBranchAmp(
  *  list-accepting pseudo both match the same elements at the same specificity. Carry
  *  `within` through the `&` resolvers if the byte form must agree. */
 function resolveSelectorListAmp(list: SelectorList, parents: string[], frame: Frame | null, e: Lane): MaybePromise<string[]> {
-  return combineAll(list.selectors.map(c => resolveSelectorBranchAmp(c, parents, frame, e)), values => values.flat());
+  return combineAll(list.selectors.map(c => resolveSelectorBranchAmp(c, parents, frame, e, undefined, true)), values => values.flat());
 }
 
 /**
