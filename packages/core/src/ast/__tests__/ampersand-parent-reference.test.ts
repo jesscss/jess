@@ -86,9 +86,9 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
     expect(headers('.a.b { K }', '& + &')).toEqual({ own: '.a.b + .a.b', extended: '.a.b + .a.b' });
   });
 
-  it('writes each complex parent of a list by the same rule', () => {
-    expect(headers('.a, .c .d { K }', '.x&').own).toBe('.x.a, .x:is(.c .d)');
-    expect(headers('.a, .c .d { K }', '.z .x&').own).toBe('.z .x.a, .z .x:is(.c .d)');
+  it('writes a parent list after a glued selector as one unit', () => {
+    expect(headers('.a, .c .d { K }', '.x&').own).toBe('.x:is(.a, .c .d)');
+    expect(headers('.a, .c .d { K }', '.z .x&').own).toBe('.z .x:is(.a, .c .d)');
   });
 
   it('is matched by extend as written', () => {
@@ -132,10 +132,9 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
     });
   }
 
-  it('places a selector glued before `&` on each parent of a list that opens with an element', () => {
-    /* Extend holds a parent list as one `:is()` unit (J11): the same elements. */
-    expect(headers('apple, pear { K }', '.fruit-cap-&')).toEqual({ own: '.fruit-cap-:is(apple), .fruit-cap-:is(pear)', extended: '.fruit-cap-:is(apple, pear)' });
-    expect(headers('li, .a { K }', '.x&').own).toBe('.x:is(li), .x.a');
+  it('places a parent list after a selector glued before `&` as one `:is()`, as nested CSS weighs it', () => {
+    expect(headers('apple, pear { K }', '.fruit-cap-&')).toEqual({ own: '.fruit-cap-:is(apple, pear)', extended: '.fruit-cap-:is(apple, pear)' });
+    expect(headers('li, .a { K }', '.x&').own).toBe('.x:is(li, .a)');
   });
 
   /*
@@ -174,7 +173,7 @@ describe('a `&` is a plain reference to a parent of several compounds', () => {
   });
 
   it('places a selector glued before `&` on each branch of a selector capture', () => {
-    expect(headers('@list: selector(apple, pear); @{list} { K }', '.fruit-cap-&').own).toBe('.fruit-cap-:is(apple), .fruit-cap-:is(pear)');
+    expect(headers('@list: selector(apple, pear); @{list} { K }', '.fruit-cap-&').own).toBe('.fruit-cap-:is(apple, pear)');
   });
 
   it.each([

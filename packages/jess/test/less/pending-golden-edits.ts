@@ -14,7 +14,7 @@
 const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
   /* Ledger J13 (owner 2026-12-30: "Less v5, collapsed, should be .disabled:is(.select .box)"): what is written before a `&` stays first. */
   ['tests-unit/selectors/selectors.less', [
-    ['.foo .bar.qux,\n.foo .baz.qux {', '.qux:is(.foo .bar),\n.qux:is(.foo .baz) {'],
+    ['.foo .bar.qux,\n.foo .baz.qux {', '.qux:is(.foo .bar, .foo .baz) {'],
     ['.foo:not(.only-nested .level2.tst:hover)', '.foo:not(.tst:is(.only-nested .level2):hover)'],
     ['.first-level .second-level.active,', '.active:is(.first-level .second-level),']
   ]],

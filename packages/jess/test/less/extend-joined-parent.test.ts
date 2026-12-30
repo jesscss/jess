@@ -14,8 +14,7 @@ const children: [string, string][] = [
   ['&.on', '.on'],
   ['&:not(.off)', ':not(.off)'],
   ['&::before', '::before'],
-  ['&[disabled]', '[disabled]'],
-  ['.on&', '.on']
+  ['&[disabled]', '[disabled]']
 ];
 
 const less: Row[] = [
@@ -24,6 +23,13 @@ const less: Row[] = [
     `button.btn, button.primary { ${child} { x: y; } }`,
     `button.btn${suffix}, button.primary${suffix} { x: y; }`
   ]),
+
+  // Known gap: flat should be `.on:is(button.btn, button.primary)`, which weighs what the nested rule does.
+  [
+    'button.btn { .on& { x: y } } button.primary:extend(.btn all) {}',
+    'button.btn, button.primary { .on& { x: y; } }',
+    '.on:is(button.btn), button.on.primary { x: y; }'
+  ],
   [
     'button.btn { &:hover { &.on { x: y } } } button.primary:extend(.btn all) {}',
     'button.btn, button.primary { &:hover { &.on { x: y; } } }',

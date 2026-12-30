@@ -10477,6 +10477,11 @@ function resolveTokenAmp(
     if (at === 0 && !continuesName(tokens[1]) && text === '&') {
       return kinds !== null && parents.length === 1 && (kinds[0]! & PARENT_SEVERAL) !== 0 ? [parentUnit(subs[0]!, subs[0]!, kinds[0]!)] : subs;
     }
+
+    /* A list glued after another simple is one unit too (`.x&` under `.a, #b` → `.x:is(.a, #b)`), so each match weighs what it weighs nested. */
+    if (text === '&' && parents.length > 1 && !continuesName(tokens[at + 1]) && !e.s.pseudoElementLists.has(parents)) {
+      return subs;
+    }
     return parents.map((p, i) => {
       const kind = kinds === null ? PARENT_AS_WRITTEN : kinds[i]!;
       const written = p + text.slice(1);
@@ -10596,8 +10601,8 @@ function placeParent(parent: string, before: string, after: string, end: string,
   }
   const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, lastCompoundStart(parent));
   const unit = before.length > 0 ? (kind & (PARENT_SEVERAL | PARENT_ELEMENT)) !== 0 : (kind & PARENT_SEVERAL) !== 0 && !head;
-  const placed = parent.slice(0, pe);
-  return before + (unit ? ':is(' + placed + ')' : placed) + after + parent.slice(pe) + end;
+  const placed = unit ? parentUnit(parent, parent, kind) : parent;
+  return before + placed.slice(0, placed.length - parent.length + pe) + after + parent.slice(pe) + end;
 }
 
 /**
