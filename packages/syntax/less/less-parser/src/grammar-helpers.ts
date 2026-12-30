@@ -860,9 +860,9 @@ function customValueFrom(
   // rather than being re-typed as a `Quoted` string.
   const value = withSourceSpan(textFrom(pieces, any), span);
 
-  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` (below `@:`) and one glued to text (`a@b.c`) are text. Only a `@name` sorts between `@:` and `A`. */
+  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` and `@@name` are text. Only a `@name` sorts between `@A` and `A`. */
   const texts = pieces.map(piece => lessTerminalText(piece) ?? '');
-  const written = texts[0] !== '{' && texts.find((text, i) => text > '@:' && text < 'A' && ' \t\n(,'.includes(texts[i - 1]?.at(-1) ?? ' '));
+  const written = texts[0] !== '{' && texts.find(text => text >= '@A' && text < 'A');
   if (written) {
     deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written, at: value });
   }
