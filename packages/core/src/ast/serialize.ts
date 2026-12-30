@@ -97,6 +97,7 @@ import {
   hasTopLevelComma,
   interleave,
   isEvenlySpecific,
+  joinName,
   isOneText,
   isSelectorItem,
   isSelectorValue,
@@ -10013,7 +10014,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
   const holes = segs.length - 1; // number of `&` occurrences (>= 1 here)
   const n = parents.length;
   if (n === 1) {
-    return [segs.join(parents[0]!)];
+    return [segs.reduce((joined, after) => joined + joinName(parents[0]!, after))];
   }
   const total = n ** holes;
   const out: string[] = new Array(total);
@@ -10021,7 +10022,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
     let s = segs[0]!;
     for (let h = 0; h < holes; h++) {
       const digit = Math.floor(i / n ** (holes - 1 - h)) % n;
-      s += parents[digit]! + segs[h + 1]!;
+      s += joinName(parents[digit]!, segs[h + 1]!);
     }
     out[i] = s;
   }
@@ -10436,11 +10437,12 @@ function pseudoElementStart(text: string, at: number): number {
 /**
  * [nesting] `parent` as one unit, `:is(parent)`, `text` being what the `&` was written
  * in (`&`, or `&-x`, which continues the parent's name); a pseudo-element the parent
- * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it.
+ * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it, and one
+ * that is a whole compound leaves `*` inside (`.a ::before` → `:is(.a *)::before`).
  */
 function parentUnit(parent: string, written: string, kind: number): string {
   const pe = (kind & PARENT_PSEUDO) === 0 ? written.length : pseudoElementStart(parent, lastCompoundStart(parent));
-  return ':is(' + written.slice(0, pe) + ')' + written.slice(pe);
+  return isUnit(written.slice(0, pe) + (pe === lastCompoundStart(written) ? '*' : '')) + written.slice(pe);
 }
 
 /** [nesting] One `&`-bearing token resolved against `parents`, position-aware.
@@ -10485,7 +10487,7 @@ function resolveTokenAmp(
     }
     return parents.map((p, i) => {
       const kind = kinds === null ? PARENT_AS_WRITTEN : kinds[i]!;
-      const written = p + text.slice(1);
+      const written = joinName(p, text.slice(1));
       return (kind & PARENT_SEVERAL) !== 0 || ((kind & PARENT_ELEMENT) !== 0 && at > 0) ? parentUnit(p, written, kind) : written;
     });
   }));
@@ -10603,7 +10605,8 @@ function placeParent(parent: string, before: string, after: string, end: string,
   const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, lastCompoundStart(parent));
   const unit = before.length > 0 ? (kind & (PARENT_SEVERAL | PARENT_ELEMENT)) !== 0 : (kind & PARENT_SEVERAL) !== 0 && !head;
   const placed = unit ? parentUnit(parent, parent, kind) : parent;
-  return before + placed.slice(0, placed.length - parent.length + pe) + after + parent.slice(pe) + end;
+  const pseudo = parent.slice(pe);
+  return before + placed.slice(0, placed.length - pseudo.length) + after + pseudo + end;
 }
 
 /**

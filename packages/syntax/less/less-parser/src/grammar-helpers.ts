@@ -25,7 +25,7 @@ import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from '
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
 import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
@@ -247,18 +247,17 @@ function requireCombinator(value: unknown): SelectorCombinator {
 }
 
 /** The combinator a ruleset's selector ends in, where it stands. */
-interface TrailingCombinatorFact { readonly trailingCombinator: SelectorCombinator; readonly start: number }
+interface TrailingCombinatorFact { readonly trailingCombinator: SelectorCombinator; readonly at: SourceSpan; readonly noted: DeprecatedSyntax[] | undefined }
 
 const isTrailingCombinator = (value: unknown): value is TrailingCombinatorFact => has(value, 'trailingCombinator');
 
 /**
- * Notes the combinator for the compiler's deprecation warning. Its own reducer, so that
- * only it takes the parse state: a reducer that does makes parseman log the trivia of its node.
+ * The combinator, and where the ruleset notes it for the compiler's deprecation warning
+ * once it is read whole (`box-shadow+: …` opens as one too). Its own reducer, so that only it
+ * takes the parse state: a reducer that does makes parseman log the trivia of its node.
  */
 function trailingCombinatorFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): TrailingCombinatorFact {
-  const trailingCombinator = requireCombinator(children[0]);
-  deprecatedSyntaxOf(state)?.push({ id: 'trailing-combinator', written: trailingCombinator, at: withSourceSpan({}, span) });
-  return { trailingCombinator, start: span.start };
+  return { trailingCombinator: requireCombinator(children[0]), at: span, noted: deprecatedSyntaxOf(state) };
 }
 
 function isLessTerminalText(value: unknown, text: string): boolean {
@@ -1342,7 +1341,8 @@ function requireSelectorBranchFact(value: unknown): SelectorBranchFact {
  * nested rules, and the compiler warns. A block that has no such other spelling
  * is an error: `table >` alone selects nothing.
  */
-function combinatorOnNestedRules({ trailingCombinator: combinator, start }: TrailingCombinatorFact, branches: number, extensions: number, rules: Statement[]): Statement[] {
+function combinatorOnNestedRules({ trailingCombinator: combinator, at, noted }: TrailingCombinatorFact, branches: number, extensions: number, rules: Statement[]): Statement[] {
+  const { start } = at;
   const unreadable = (): never => {
     // NOT-WELL-FORMED: no selector ends with a combinator (Selectors 4 §17).
     throw new LessParseError(start, [], {
@@ -1355,6 +1355,7 @@ function combinatorOnNestedRules({ trailingCombinator: combinator, start }: Trai
   if (branches !== 1 || extensions !== 0) {
     unreadable();
   }
+  noted?.push({ id: 'trailing-combinator', written: combinator, at: withSourceSpan({}, at) });
   return rules.map((nested) => {
     if (nested.type !== 'Ruleset') {
       return nested.type === 'Comment' || nested.type === 'VariableDeclaration' ? nested : unreadable();
@@ -1364,8 +1365,10 @@ function combinatorOnNestedRules({ trailingCombinator: combinator, start }: Trai
     }
     const { selector } = nested;
     const moved = selist(...selector.selectors.map((branch) => {
-      const segments = branch.type === 'RelativeSelector' ? unreadable() : branchSegments(branch);
-      return selectorBranchCanonical(branch).includes('&') ? unreadable() : withSourceSpan(relativeSelector(combinator, segments), sourceSpanOf(branch) ?? { start, end: start });
+      if (branch.type === 'RelativeSelector' || selectorBranchCanonical(branch).includes('&')) {
+        return unreadable();
+      }
+      return withSourceSpan(relativeSelector(combinator, branchSegments(branch)), sourceSpanOf(branch) ?? { start, end: start });
     }));
     const span = sourceSpanOf(selector);
     return withFields(nested, { selector: span === undefined ? moved : withSourceSpan(moved, span) });
