@@ -575,8 +575,8 @@ const lessCustomProperty = regex(/--[-_a-zA-Z0-9\u0080-\uffff]+/);
  * §5.5.6, ledger F12). The `i` flag is inert for the rest of the pattern — its
  * remaining classes are punctuation or already span both cases.
  */
-const lessCustomOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[\s\S]|[-@\w\u0080-\uffff\/]@(?!\{)|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\]|\.[-_a-zA-Z0-9\u0080-\uffff]+)*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\];'"\/\\ \t\n\r\f]))+|\/(?!\*)/i);
-const lessCustomInnerContent = regex(/(?:\\[\s\S]|[-@\w\u0080-\uffff\/]@(?!\{)|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\]|\.[-_a-zA-Z0-9\u0080-\uffff]+)*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\]'"\/\\])+|\/(?!\*)/i);
+const lessCustomOuterContent = regex(/(?:(?![ \t\n\r\f]*!(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*important(?:[ \t\n\r\f]|\/\*(?:[^*]|\*(?!\/))*\*\/)*[;}])(?:\\[\s\S]|[-@\w\u0080-\uffff\/]@\w|[ \t\n\r\f]+(?=[^ \t\n\r\f;}])|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\]|\.[-_a-zA-Z0-9\u0080-\uffff]+)*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\];'"\/\\ \t\n\r\f]))+|\/(?!\*)/i);
+const lessCustomInnerContent = regex(/(?:\\[\s\S]|[-@\w\u0080-\uffff\/]@\w|(?!@\{-?[_a-zA-Z0-9\u0080-\uffff][-_a-zA-Z0-9\u0080-\uffff]*(?:\[[-_a-zA-Z0-9@$\u0080-\uffff]+\]|\.[-_a-zA-Z0-9\u0080-\uffff]+)*\})(?!@[-_a-zA-Z0-9\u0080-\uffff]+)[^(){}[\]'"\/\\])+|\/(?!\*)/i);
 
 /* The bare `@name` the two leaves above stop before, read whole as text. One glued to a name or a `/` (`a@b.c`, `npm/@scope`, `@@b`) stays in their run. */
 const lessCustomAtName = regex(/@[-_a-zA-Z0-9\u0080-\uffff]+/);
