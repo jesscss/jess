@@ -11100,7 +11100,7 @@ function opaqueJoin(a: string, child: SelectorList, frame: Frame | null, e: Emit
 }
 
 function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> {
-  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => values.flat());
+  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => recordPseudoElementBranches(values, list.selectors, null, undefined, frame, e));
 }
 
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {

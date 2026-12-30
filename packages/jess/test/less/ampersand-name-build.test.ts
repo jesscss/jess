@@ -106,6 +106,9 @@ describe('a & under a pseudo-element', () => {
     ['.a { &::after { & when (1 = 1) { c: d; } x: y; } }', '.a::after {\n  c: d;\n}\n.a {\n  &::after {\n    x: y;\n  }\n}\n'],
     ['.a { &::after { .rtl & { c: d; } } }', '.rtl .a::after {\n  c: d;\n}\n'],
     ['.a::before { &:hover { c: d; } }', '.a::before:hover {\n  c: d;\n}\n'],
+    ['.a::before, .a::after { .rtl & { c: d; } }', '.rtl .a::before,\n.rtl .a::after {\n  c: d;\n}\n'],
+    ['.a::before, .b::before { &:hover { c: d; } }', '.a::before:hover {\n  c: d;\n}\n.b::before:hover {\n  c: d;\n}\n'],
+    ['.a::before, .b { .x & { c: d; } }', '.x .a::before,\n.x .b {\n  c: d;\n}\n'],
     ['.a { &:hover { & { c: d; } } }', '.a {\n  &:hover {\n    & {\n      c: d;\n    }\n  }\n}\n']
   ])('%s', async (source, css) => {
     await expect(render(source, false)).resolves.toBe(css);
