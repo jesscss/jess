@@ -11502,9 +11502,10 @@ interface Emit extends Lane {
    * The chunk of the output prelude that a CSS import no plan has goes to the end of: one
    * a mixin, a detached ruleset or a root `& { … }` writes at the document root. It is the
    * last chunk an import was written into, so the imports stay in document order. `null`
-   * when nothing is hoisted.
+   * when nothing is hoisted. The document's body starts at chunk {@link bodyStart}.
    */
   cssImportEnd: number | null;
+  bodyStart: number;
 
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
@@ -11629,6 +11630,7 @@ function scratchEmit(e: Lane): Emit {
     prepublishedImportFacts: null,
     hoistedCssImports: null,
     cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -14724,6 +14726,7 @@ function createRenderSession(
     prepublishedImportFacts: null,
     hoistedCssImports: null,
     cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -20711,8 +20714,16 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
     order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
+  e.bodyStart = e.chunks.length;
   e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
+
+/**
+ * Whether only `@layer a;`, `@import` and comments are written yet, so an import written
+ * now loads where it stands. Moved, it would name its layer before the `@layer` does.
+ */
+const opensBody = (e: Emit): boolean =>
+  e.chunks.slice(e.bodyStart).join('').replace(/\/\*[^]*?\*\/|@layer[^{;]*;|@import[^;]*;/gu, '').trim() === '';
 
 /**
  * Whether `node` is a hoisted CSS import reached at the document root (`root`:
@@ -20733,7 +20744,7 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
     return false;
   }
   const slots = e.hoistedCssImports?.get(node);
-  if (slots === undefined && node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) {
+  if (slots === undefined && ((node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) || opensBody(e))) {
     return false;
   }
   let slot = e.cssImportEnd;

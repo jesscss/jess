@@ -721,5 +721,6 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 An import no document plan has is moved too when it is written at the document root: by a mixin or
 detached ruleset called there, or in a root `& { … }`. It follows the imports written before it.
 CSS reads `@import` only before every rule (css-cascade-5 §2), so left in place it loads nothing.
-Semantic UI loads its font this way. One written in a rule or an at-rule block stays there, with the
+Semantic UI loads its font this way. One that only `@layer a;` statements and imports come
+before stays where it is: it loads there, and moving it would change the layer order. One written in a rule or an at-rule block stays there, with the
 `css/nested-import` warning.

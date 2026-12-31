@@ -25,6 +25,7 @@ describe.each([false, 'native', 'compact', 'concat'] as const)('collapseNesting:
     ['each()', '.x { y: z; } each(1 2, { @import url("f@{value}.css"); });', '@import url("f1.css"); @import url("f2.css"); .x { y: z; }'],
     ['document order', '@import url("a.css"); .x { y: z; } .m(); @import url("b.css"); .m() { @import url("m.css"); }', '@import url("a.css"); @import url("m.css"); @import url("b.css"); .x { y: z; }'],
     ['media', '.x { y: z; } .m(); .m() { @import url("m.css") print; }', '@import url("m.css") print; .x { y: z; }'],
+    ['a layer order before it', '@layer base, util; .m(); .m() { @import url("m.css") layer(util); } .x { y: z; }', '@layer base, util; @import url("m.css") layer(util); .x { y: z; }'],
     ['a hidden sheet', '.x { y: z; } @import (reference) "site";', '.x { y: z; }']
   ])('%s', async (_name, source, css) => {
     const result = await new Compiler({ output: { collapseNesting } })
