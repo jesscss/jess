@@ -461,6 +461,29 @@ Each sheet is still imported once, with these differences from Less 4.x:
 - A `(multiple)` import of a file that is still being imported around it (a file that imports itself with `(multiple)`) is an `import/cycle` error, where Less 4.x never finished.
 - A root `@import "t.less"` that comes after the same sheet was imported inside a ruleset or an at-rule block (`.wrap { @import "t.less"; }` or `@media print { @import "t.less"; }`) still renders the sheet at the root. Less 4.x skipped the root import.
 
+### Ant Design, NG-ZORRO and Semantic UI
+
+These libraries compile with Less 5's defaults, but some of their components rely on how Less 4.x joined selectors or divided units. Without these options, Ant Design 4 and NG-ZORRO lose their right-to-left layouts, Ant Design 4's disabled selects look enabled, and Semantic UI's dropdown arrows move to the corner.
+
+| Library | Add |
+| --- | --- |
+| Ant Design 3 and 4, NG-ZORRO | `collapseNesting: 'concat'`, `unitMode: 'loose'` |
+| Semantic UI | `unitMode: 'loose'` |
+
+```js
+await less.render(source, {
+  filename,
+  math: 'always',
+  javascriptEnabled: true, // Ant Design and NG-ZORRO
+  collapseNesting: 'concat',
+  unitMode: 'loose'
+});
+```
+
+`javascriptEnabled` needs the `@jesscss/plugin-js` package. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+Two small differences remain in Ant Design 4, and both come from its source. `--x: @var` is written as is, so tooltips and popovers have no arrow. Declarations stay where they were written, so a borderless number input keeps its border.
+
 ### Options can also come from a `styles.config`
 
 In Less 4.x the options passed to `less.render()` or `lessc` were the whole configuration. Less 5 also reads a `styles.config.*` file, and works the options out for each file it compiles, imported files included:
