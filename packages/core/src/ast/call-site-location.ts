@@ -60,10 +60,13 @@ export function unitFix(value: Dimension, site: object | Operation, s: { readonl
     return `Remove ${which}.`;
   }
   const { right } = site;
+
+  /* The number whose unit goes has to be one that is left over: `(8px / 2em) / 3px` still divides by `em` without its `px`. */
+  const extra = (under === 0 ? value.numerator : value.denominator) ?? [];
   const source = s.context?.sourceContext?.file?.source;
   const span = sourceSpanOf(site);
   const written = source === undefined || span === undefined ? undefined : source.slice(span.start, span.end);
-  return written === undefined || right.type !== 'Dimension' || right.unit === '' || !written.endsWith(right.raw)
+  return written === undefined || right.type !== 'Dimension' || !extra.includes(right.unit) || !written.endsWith(right.raw)
     ? `Remove ${which}.`
     : `Remove ${which}: \`${written.slice(0, -right.unit.length)}\`.`;
 }

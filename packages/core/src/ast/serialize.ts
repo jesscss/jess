@@ -235,7 +235,7 @@ import { collectNestedProperty, isNestedPropertyValue } from './nested-property.
 import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -4857,6 +4857,12 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
     && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
     return bound;
   }
+
+  /* An argument whose unit CSS does not have warns where the body writes it, not where it computes with it. */
+  const unfit = bound === undefined ? undefined : findFinalValue(bound, isUnfitNumber);
+  if (unfit !== undefined) {
+    warnUnexpressibleUnit(unfit, node, e);
+  }
   return literal(node.raw);
 }
 
@@ -5074,7 +5080,7 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
  * resolves: `1px * 1px / 1px` is an honest `1px`, and warning about the `1px * 1px`
  * inside it is a false positive about an expression the author got right.
  */
-function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, read = false, written = value.raw): void {
+function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, written = value.raw): void {
   const context = e.s.context;
   if (context === undefined) {
     return;
@@ -5097,7 +5103,7 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, read = fals
     unitMode: e.modes.unitMode ?? 'preserve',
     units: kept.type === 'Dimension' ? unitsWritten(kept) : undefined,
     ...(kept.type === 'Dimension' && { fix: unitFix(kept, site, e.s) }),
-    as: depends(e.s.exports, value) ? undefined : read ? 'compared' : 'output',
+    output: depends(e.s.exports, value) ? undefined : written,
     meta: { expr: written }
   }));
 }
@@ -5150,11 +5156,12 @@ function validateValueGroupUnits(
   value: ValueGroup,
   modes: EvalModes,
   owner: object,
-  e: Lane
+  e: Lane,
+  warns = isUnexpressible
 ): void {
   if (isValueGroupArray(value)) {
     for (const item of value) {
-      validateValueGroupUnits(item, modes, owner, e);
+      validateValueGroupUnits(item, modes, owner, e, warns);
     }
     return;
   }
@@ -5174,7 +5181,7 @@ function validateValueGroupUnits(
    * as it does there.
    */
   const unexpressible = modes.unitMode !== 'strict'
-    ? findFinalValue(value, isUnexpressible)
+    ? findFinalValue(value, warns)
     : e.s.context?.mixedPolicies === true ? findFinalValue(value, isKeptOperation) : undefined;
   if (unexpressible !== undefined) {
     warnUnexpressibleUnit(unexpressible, owner, e);
@@ -5211,31 +5218,36 @@ const warnedUnitValues = new WeakSet<Value>();
  * guard that takes one as an operand reads nothing from it: `percentage(1px + 3em)`
  * is written out as-is, a guard comparing it does not match. Unless the
  * consumer hands the kept value on to a later boundary, this is the last place
- * that can say so. A number whose unit CSS does not have (`2px * 3px`) is one
- * the consumer can read, so it warns unless the result is a number whose unit the
- * call decided: `unit(2px * 3px)`, but not `round(2px * 3px)`. A SCSS function
- * computes the units (`math.div(1px * 1px, 1px)`).
+ * that can say so. A number whose unit CSS does not have (`2px * 3px`) is one the
+ * consumer can read, so it warns only where the call writes it out
+ * (`max(2px * 3px, 1vw)`) or is a rounding of it.
  */
 function warnConsumedKept(operands: ValueGroup, passedOn: EvalValue | undefined, owner: object, e: Lane): void {
   if (e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true) {
     return;
   }
-  const result = passedOn === undefined || isLiteral(passedOn) ? undefined : passedOn;
-  const computed = result !== undefined && !isValueGroupArray(result) && result.type === 'Dimension' ? result : undefined;
-  const decided = computed !== undefined && (e.ev?.sassOperands === true || ('name' in owner && owner.name === 'unit'));
-  const warns = e.modes.unitMode === 'strict' || decided
-    ? isKeptOperation
-    : computed === undefined ? isUnexpressible : (v: Value) => isUnexpressible(v) && (v.type !== 'Dimension' || v.unit === computed.unit);
-  if (result !== undefined && findFinalValue(result, warns) !== undefined) {
+  if (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isUnexpressible) !== undefined) {
     return;
   }
   for (const operand of isValueGroupArray(operands) ? operands : [operands]) {
-    const kept = findFinalValue(operand, warns);
-    if (kept !== undefined) {
-      warnUnexpressibleUnit(kept, owner, e, passedOn === undefined, computed?.raw);
+    const kept = findFinalValue(operand, isKeptOperation) ?? (passedOn === undefined ? undefined : findFinalValue(operand, isUnexpressible));
+    if (kept === undefined) {
+      continue;
+    }
+    if (kept.type !== 'Dimension') {
+      warnUnexpressibleUnit(kept, owner, e);
+    } else if (passedOn !== undefined) {
+      const written = isLiteral(passedOn) ? passedOn : emitValue(passedOn);
+      const rounded = !isLiteral(passedOn) && !isValueGroupArray(passedOn) && passedOn.type === 'Dimension';
+      if (rounded ? e.ev?.sassOperands !== true && 'name' in owner && typeof owner.name === 'string' && ROUNDING.test(owner.name) : written.includes(kept.raw)) {
+        warnUnexpressibleUnit(kept, owner, e, rounded ? written : kept.raw);
+      }
     }
   }
 }
+
+/** The Less functions whose number has the unit of the one they are given. */
+const ROUNDING = /^(?:round|ceil|floor|abs)$/i;
 
 /** A typed value that is no function argument. */
 const ARG_NONE = 0;
@@ -8707,7 +8719,7 @@ function carryCompressed(bound: Any, value: ValueGroup, e: Lane): void {
  */
 function eagerSnapshot(source: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<Any> {
   return mapMaybe(evalArgument(source, frame, spliceCtx(e), ARG_NONE), (value) => {
-    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e);
+    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e, isKeptOperation);
     const bytes = emitValue(value);
     const bound = argumentSnapshot(bytes, source, frame, e, value);
     carrySnapshot(bound, value, e, bound.raw !== bytes);

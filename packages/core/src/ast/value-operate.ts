@@ -235,6 +235,10 @@ export function isUnexpressible(value: Value): boolean {
 export const unitsWritten = (value: Dimension): string =>
   [value.numerator?.join(' * ') || '1', ...value.denominator ?? []].join(' / ');
 
+/** Whether `value` is a number whose unit CSS does not have, or one computed from it; no other number pays the lookup. */
+export const isUnfitNumber = (value: Value): boolean =>
+  value.type === 'Dimension' && value.numerator !== undefined && isUnexpressible(value);
+
 /** Whether `value` holds an operation `preserve` kept unevaluated ({@link preservedUnitClashes}). */
 export function holdsKeptOperation(value: ValueGroup): boolean {
   return findFinalValue(value, isKeptOperation) !== undefined;
@@ -350,7 +354,7 @@ function dimensionOperate(a: Dimension, b: Dimension, op: string, modes: EvalMod
     }
   } else if (op === '*' || op === '/') {
     value *= composeUnits(u, bu, op, sassUnits);
-    if (op === '*' && modes.unitMode === 'preserve') {
+    if (op === '*' && modes.unitMode === 'preserve' && !sassUnits) {
       u.backup ??= bu.backup;
     }
   }

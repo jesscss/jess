@@ -65,26 +65,49 @@ describe('unitMode preserve = strict without the error (V18)', () => {
     }
   });
 
-  it('warns once where a function, a calc() or a comparison reads such a value, at the operation that made it', async () => {
+  it('warns once where a function or a calc() writes such a value, at the operation that made it', async () => {
     for (const [expr, written] of [
       ['max(@a, 1vw)', 'max(8px, 1vw)'],
       ['translate(@a, 0)', 'translate(8px, 0)'],
       ['round(@a)', '8px'],
       ['calc(@a)', 'calc(8px)'],
-      ['calc(@a + 1vw)', 'calc(8px + 1vw)'],
-      ['if((@a > 5px), 1, 2)', '2']
+      ['calc(@a + 1vw)', 'calc(8px + 1vw)']
     ] as const) {
       const r = await render(`@a: 2px * 4px;\n.a { width: ${expr}; }`);
       expect(value(r.css), expr).toBe(written);
       expect(r.warnings.map(w => [w.code, w.line, w.fix]), expr).toEqual([['eval/unexpressible-unit', 1, 'Remove one unit: `2px * 4`.']]);
     }
-    const guard = await render('.a when (2px * 4px > 5px) { width: 1px; }');
-    expect(guard.css).toBe('');
-    expect(guard.warnings[0]?.reason).toBe('A comparison with it is never true.');
   });
 
-  it('is silent where unit() decides the unit, or math the browser does may cancel it', async () => {
+  it('warns where a mixin body writes an argument, not where it computes with it', async () => {
+    for (const [body, written] of [
+      ['@area', '16px'],
+      ['@arguments', '16px'],
+      ['1px @area', '1px 16px'],
+      ['foo(@area)', 'foo(16px)'],
+      ['@area * 2', '32px']
+    ] as const) {
+      const r = await render(`.m(@area) { width: ${body}; }\n.a { .m(4px * 4px); }`);
+      expect(value(r.css), body).toBe(written);
+      expect(r.warnings.map(w => [w.code, w.line, w.fix]), body).toEqual([['eval/unexpressible-unit', 2, 'Remove one unit: `4px * 4`.']]);
+    }
+  });
+
+  it('is silent where the number is only read, or its units cancel later', async () => {
+    const sheets = [
+      ['.a when (2px * 3px > 0) { width: 1px; }', '1px'],
+      ['@a: 2px * 3px; .a when (isnumber(@a)) { width: unit(@a, px); }', '6px'],
+      ['.m(@area) { width: (@area / 2px); } .a { .m(4px * 4px); }', '8px']
+    ] as const;
+    for (const [source, written] of sheets) {
+      const r = await render(source);
+      expect(value(r.css), source).toBe(written);
+      expect(codes(r), source).toEqual([]);
+    }
     for (const [expr, written] of [
+      ['extract(2px * 3px 1px, 2)', '1px'],
+      ['get-unit(2px * 3px)', 'px'],
+      ['if((2px * 3px > 5), 1px, 2px)', '1px'],
       ['unit(2px * 3px)', '6'],
       ['unit(2px * 3px, px)', '6px'],
       ['calc((1px * 2px))', 'calc((1px * 2px))']
