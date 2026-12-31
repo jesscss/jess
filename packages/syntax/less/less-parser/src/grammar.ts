@@ -33,7 +33,7 @@ import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRang
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
-import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError } from './parse-error.js';
+import { LESS_EXPOSE, LessDynamicCharsetError, LessImportantMixinReferenceError, LessLeadingSeparatorValueError, LessSourceImportSyntaxError, LessUncalledMixinReferenceError, LessUnparenthesizedMixinGuardError, LessUnsupportedVariableNameError } from './parse-error.js';
 import {
   combinatorTailReducer,
   selectorBranchFactFrom,
@@ -133,6 +133,7 @@ import {
   selectorListWithExtendsFrom,
   requireString,
   numericVariableName,
+  unsupportedMixinName,
   javaScriptFrom,
   requireSupportedVariableName,
   requireTerminalText,
@@ -729,7 +730,6 @@ const customSingleText = regex(/(?:[^'\n\\@]|\\[\s\S])+|@/);
  * selector may not, so `--x:…` stays a custom property's.
  */
 const staticSimpleSelector = regex(/(?:(?:[.#]?-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))|[.#]--)(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*|\*)/);
-const staticIdentifier = regex(/-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 // A selector simple that contains Less interpolation stays one selector atom.
 // Its literal runs deliberately exclude `.`, `#`, `[`, `:`, whitespace, and
 // combinators: those have separate selector grammar roles and must not be
@@ -1525,7 +1525,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const ComposeStatementNamespace = node<string>(
     'ComposeStatementNamespace',
-    sequence(lessWord('as'), choice(star, staticIdentifier)),
+    sequence(lessWord('as'), choice(star, g.Identifier)),
     children => requireToken(children[1]).value
   );
   /**
@@ -3514,24 +3514,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // Class/id statement starts are resolved by `ClassIdStatement` below. It
   // parses the selector prefix once, then the literal-led continuation decides
   // whether the retained structure is a mixin definition/call or a ruleset.
-  // Keep the unsupported spellings (`.-`, `.1`) separate because they have a dedicated
-  // public diagnostic and cannot form the shared selector prefix.
-  /**
-   * A `.` / `#` statement. The arms share their first character and part on
-   * the second: `mixinName` needs a name after the optional `-`, where a name
-   * CSS does not have is a digit there, or ends at the dash, so no input reaches
-   * both. The common arm goes first, so `.r { }` never enters the other node.
-   */
-  const mixinStatement = choice(
-    g.ClassIdStatement,
-    node(
-      'UnsupportedMixinName',
-      regex(/[.#](?:-?[0-9][-_a-zA-Z0-9]*|-[ \t\n\r\f]*[({;}])/),
-      (children, _fields, span) => {
-        throw new LessUnsupportedMixinNameError(span.start, requireTerminalText(children[0]));
-      }
-    )
-  );
   // Chevrotain disambiguated a nested rule from a declaration on the colon's
   // trailing trivia, not a full selector speculation: `foo: bar` (colon then
   // whitespace) is always a declaration, never a selector, because a selector
@@ -3584,7 +3566,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     { collapse: true }
   );
   const nestedGuardedRuleset = sequence(rulesetNotDeclaration, g.NestedRulesetWithExtends);
-  const blockItem = choice(atStatement, mixinStatement, g.FunctionStatement, nestedGuardedRuleset, declarationItem, semicolon);
+  const blockItem = choice(atStatement, g.ClassIdStatement, g.FunctionStatement, nestedGuardedRuleset, declarationItem, semicolon);
   // Every braced statement body — a ruleset's, a mixin definition's, an
   // at-rule block's — takes a body-form `&:extend()` after the shared arms
   // (ledgers X16, X19). An extend head never matches `;` or a shared arm, so the
@@ -3631,7 +3613,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   // a detached-ruleset body is a nested context, so a child selector may lead
   // with a combinator (`> td { … }`). Only `Stylesheet` keeps the absolute
   // `guardedRuleset`, where a leading combinator stays an error.
-  const BodyStatement = choice(punctuationMapDeclarationItem, atStatement, mixinStatement, nestedGuardedRuleset, g.FunctionStatement, declarationItem, semicolon);
+  const BodyStatement = choice(punctuationMapDeclarationItem, atStatement, g.ClassIdStatement, nestedGuardedRuleset, g.FunctionStatement, declarationItem, semicolon);
   // A body-form `&:extend()` in either container extends the rule each call or
   // iteration lands in (ledger X19).
   const detachedBody = many(choice(g.BodyStatement, g.ExtendStatement, g.Unread));
@@ -5174,7 +5156,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'NamespaceTypeSelector',
     sequence(
       choice(g.AttributeNamespace, noTrivia(sequence(g.VariableInterpolation, literal('|')))),
-      choice(staticIdentifier, star)
+      choice(g.Identifier, star)
     ),
     children => children.some(isInterpolationFact)
       ? interpolatedSimple(children)
@@ -5219,7 +5201,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * before the modifier, so `[data-x = y i]` is valid CSS and every superset
    * must accept it, as it accepts the tight `[a="x"i]`. The separation of the
    * unquoted value from the modifier is carried by ident tokenization —
-   * `[a=yi]` is one greedy `staticIdentifier`, `[a=y i]` is two. The `[` is
+   * `[a=yi]` is one greedy identifier, `[a=y i]` is two. The `[` is
    * the bracket block's first token, so the block reads trivia only AFTER it
    * (`[ ns|x]`, as in the CSS base); what precedes it is the ambient compound
    * trivia's, so a comment before it still joins one compound and `a [b]`
@@ -5237,10 +5219,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       sequence(
         openBracket,
         optional(g.AttributeNamespace),
-        staticIdentifier,
+        g.Identifier,
         optional(sequence(
           g.AttributeOperator,
-          choice(staticIdentifier, g.LiteralQuoted),
+          choice(g.Identifier, g.LiteralQuoted),
           optional(g.AttributeModifier)
         )),
         closeBracket
@@ -5271,7 +5253,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           ),
           sequence(
             optional(g.AttributeNamespace),
-            staticIdentifier,
+            g.Identifier,
             g.AttributeOperator,
             choice(g.InterpolatedAttributeValueToken, g.InterpolatedAttributeQuoted, EscapedAttributeValue),
             optional(g.AttributeModifier)
@@ -5366,9 +5348,15 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * class/id-only mixin name, while the rest of the compound and complex path
    * retain the ordinary selector productions and their exact AST structure.
    */
+  /** A name CSS does not have (`.-`, `.1`): read as any mixin's, and reported (owner 2026-12-30: "parse it but error it"). */
+  const UnsupportedMixinName = node(
+    'UnsupportedMixinName',
+    regex(/[.#](?:-?[0-9][-_a-zA-Z0-9]*|-(?!@))/),
+    unsupportedMixinName
+  );
   const ClassIdCompound = node(
     'CompoundSelector',
-    parser({ trivia: compoundSelectorTrivia }, sequence(mixinName, many(compoundSimple))),
+    parser({ trivia: compoundSelectorTrivia }, sequence(choice(mixinName, UnsupportedMixinName), many(compoundSimple))),
     compoundFromChildren
   );
   const ClassIdSelectorPrefix = node(
@@ -5785,7 +5773,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const Stylesheet = node(
     'Stylesheet',
-    many(choice(g.UseStatement, atStatement, mixinStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, semicolon)),
+    many(choice(g.UseStatement, atStatement, g.ClassIdStatement, g.FunctionStatement, guardedRuleset, rootDeclarationItem, semicolon)),
     children => stylesheet(children.filter(isStatement)),
     { trailingTrivia: true }
   );

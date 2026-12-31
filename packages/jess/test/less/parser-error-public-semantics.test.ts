@@ -183,7 +183,7 @@ describe('Less parser errors through the public AST route', () => {
         endColumn: 3
       },
       {
-        source: '.a { .-1(); }',
+        source: '.a { .-1() { b: c; } }',
         code: 'parse/unsupported-mixin-name',
         message: 'This Less mixin name is not supported.',
         column: 6,

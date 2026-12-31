@@ -5220,17 +5220,16 @@ describe('Less AST grammar facts', () => {
       '#-;',
       '.-() { color: red; }',
       '.- { color: red; }',
-      '.a { .- }',
+      '.a { .-(); }',
       '.1() { color: red; }',
       '.-1() { color: red; }',
       '#1a { color: red; }',
       '.a { .2x(1px); }'
     ]) {
-      expect(
-        () =>
-          runRaw(lessGrammar.Document, source),
-        source
-      ).toThrow(LessUnsupportedMixinNameError);
+      const state = createLessParseState(source);
+      const result = run(lessGrammar.Document, source, { trivia: lessGrammar.whitespace, state });
+      expect(result.unconsumedFrom, source).toBeNull();
+      expect(recoveredProblemsOf(state, result), source).toEqual([expect.any(LessUnsupportedMixinNameError)]);
     }
   });
 
