@@ -11499,6 +11499,14 @@ interface Emit extends Lane {
    */
   hoistedCssImports: Map<CssImport, number[]> | null;
 
+  /*
+   * The chunk of the output prelude that a CSS import no plan has goes to the end of: one
+   * a mixin, a detached ruleset or a root `& { … }` writes at the document root. It is the
+   * last chunk an import was written into, so the imports stay in document order. `null`
+   * when nothing is hoisted.
+   */
+  cssImportEnd: number | null;
+
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
 
@@ -11621,6 +11629,7 @@ function scratchEmit(e: Lane): Emit {
     plannedImportDocuments: null,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -14773,6 +14782,7 @@ function createRenderSession(
     plannedImportDocuments: entry.plannedImportDocuments,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -20806,6 +20816,8 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
       order.read(child, order.plan, keys);
     }
   }
+  e.cssImportEnd = e.chunks.length;
+  put(e, '');
   for (const node of order.plan.flat()) {
     order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
@@ -20821,20 +20833,29 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
  * condition reads what is declared before it (`$bp: 600px; @import "a.css"
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
- * hoisted one, and is written where it stands, as before. `query` is what a
+ * hoisted one, and is written where it stands, as before. An import no plan has, written
+ * at the root by a call or a root `& { … }`, goes after the last one written: a browser
+ * loads none that follows a rule (css-cascade-5 §2). `query` is what a
  * {@link conditionedCssImport} import carries. An `@layer` block is written as the
  * statement that names its layer ({@link importedLayer}).
  */
 function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
-  const slots = e.hoistedCssImports?.get(node);
-  if (slots === undefined || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
+  if (e.cssImportEnd === null || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
     return false;
   }
-  const slot = slots.shift();
+  const slots = e.hoistedCssImports?.get(node);
+  if (slots === undefined && node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) {
+    return false;
+  }
+  let slot = e.cssImportEnd;
+  if (slots !== undefined) {
+    const reserved = slots.shift();
 
-  /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
-    return true;
+    /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
+    if (e.s.context?.importTargets?.hoist(node, reserved, e.chunks) ?? reserved === undefined) {
+      return true;
+    }
+    slot = reserved;
   }
   const from = e.chunks.length;
   const marked = e.positions?.length ?? 0;
@@ -20845,7 +20866,8 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   } else {
     emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, importTargetOf(node, frame, e), e.s));
   }
-  e.chunks[slot] = e.chunks.splice(from).join('');
+  e.chunks[slot] += e.chunks.splice(from).join('');
+  e.cssImportEnd = slot;
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
     e.positions![index]!.start = slot;
     e.positions![index]!.end = slot + 1;
