@@ -11189,41 +11189,39 @@ const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): Ma
      */
     expandSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e)), values => values.flat());
 
+/** What is written against the first `&` of `text` in its compound (`.a .x&` → `.x`), or `''`. */
+function gluedBeforeAmp(text: string): string {
+  for (let at = text.indexOf('&'); at !== -1; at = text.indexOf('&', at + 1)) {
+    const before = text.slice(0, at);
+    const glued = before.slice(lastCompoundStart(before));
+
+    /* An open bracket or parenthesis: this `&` is in a string or a pseudo-class's argument. */
+    if (glued !== '' && !glued.includes('&') && glued.split('[').length === glued.split(']').length && glued.split('(').length === glued.split(')').length) {
+      return glued;
+    }
+  }
+  return '';
+}
+
 /**
  * A class glued before a `&` (`.x&`) whose parent has several parts: it is on the
  * parent's last part, as in CSS nesting, where Less 4 wrote the two texts together,
- * which put it on the first. Called only for a header that holds a `&` after its start.
+ * which put it on the first. `own` is the rule's selectors as they are written.
  */
-function warnParentNotJoined(selector: SelectorList, parents: readonly string[], e: Emit): void {
+function warnParentNotJoined(selector: SelectorList, own: readonly string[], parents: readonly string[], e: Emit): void {
   const several = parents.find(parent => !hasTopLevelComma(parent) && lastCompoundStart(parent) > 0);
-  if (several === undefined || e.s.context === undefined || !isLessDocument(e)) {
+  if (several === undefined || !isLessDocument(e)) {
     return;
   }
-  for (const branch of selector.selectors) {
-    for (const term of selectorBranchTerms(branch)) {
-      if (term.type !== 'CompoundSelector') {
-        continue;
-      }
-      let glued = '';
-      for (const sim of term.value) {
-        if (termIsBareAmp(sim) || sim.type !== 'SimpleSelector' || sim.text === null || selectorTermHasAmpersand(sim)) {
-          glued = termIsBareAmp(sim) ? glued : '';
-          break;
-        }
-        glued += sim.text;
-      }
-      if (glued === '' || !selectorTermHasAmpersand(term)) {
-        continue;
-      }
-      e.s.context.warnAtNode('eval/parent-not-joined', 'eval', branch, {
-        written: `${glued}&`,
-        setting: e.collapseMode === 'nested' ? 'false' : `'${e.collapseMode}'`,
-        matches: `${glued}:is(${several})`,
-        kept: `&${glued}`,
-        joined: glued + several
-      });
-      return;
-    }
+  const at = own.findIndex(text => gluedBeforeAmp(text) !== '');
+  if (at !== -1) {
+    const glued = gluedBeforeAmp(own[at]!);
+    e.s.context?.warnAtNode('eval/parent-not-joined', 'eval', selector.selectors[own.length === selector.selectors.length ? at : 0]!, {
+      written: `${glued}&`,
+      setting: e.collapseMode === 'nested' ? 'false' : `'${e.collapseMode}'`,
+      matches: `${glued}:is(${several})`,
+      joined: glued + several
+    });
   }
 }
 
@@ -16314,7 +16312,12 @@ function flattenResolved(
     headerComposed = rawComposed;
     childAncestor = '';
   } else if (selectorListHasAmpersand(selector)) {
-    warnParentNotJoined(selector, parent, e);
+    if (selector.selectors.some(ampNeedsPlacement)) {
+      const own = ownStrings(selector, frame, e);
+      if (!isThenable(own)) {
+        warnParentNotJoined(selector, own, parent, e);
+      }
+    }
     const asWritten = at.ancestor !== null && parent.length > 1 && isLoneAmpersandList(selector) && !e.s.pseudoElementLists.has(parent) && !isEvenlySpecific(parent);
     headerComposed = asWritten ? [at.ancestor] : parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
 
@@ -23757,7 +23760,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
     if (at.source !== null && own.some(text => text.indexOf('&', 1) !== -1)) {
-      warnParentNotJoined(rule.selector, nestedSourceStrings(at.source, e), e);
+      warnParentNotJoined(rule.selector, own, nestedSourceStrings(at.source, e), e);
     }
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 

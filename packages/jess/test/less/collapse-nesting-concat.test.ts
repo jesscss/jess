@@ -42,8 +42,13 @@ describe('a class before `&` under a parent of several parts warns outside `conc
       line: 3,
       column: 5,
       reason: `With \`collapseNesting: ${setting}\` (current), this matches \`.disabled:is(.select .box)\`.`,
-      fix: 'To keep that, write `&.disabled`. For `.disabled.select .box`, as in Less 4, set `collapseNesting: \'concat\'`.'
+      fix: 'For `.disabled.select .box`, as in Less 4, write that selector or set `collapseNesting: \'concat\'`.'
     }]);
+  });
+
+  it('names the class a variable builds', async () => {
+    const { warnings } = await render('@p: btn; .@{p} > span { .@{p}-rtl& { x: 1; } }', false);
+    expect(warnings.map(w => w.reason)).toEqual(['With `collapseNesting: false` (current), this matches `.btn-rtl:is(.btn > span)`.']);
   });
 
   it.each([

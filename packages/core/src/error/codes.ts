@@ -672,7 +672,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     {
       summary: '`${written}` applies to the last part of its parent',
       reason: 'With `collapseNesting: ${setting}` (current), this matches `${matches}`.',
-      fix: 'To keep that, write `${kept}`. For `${joined}`, as in Less 4, set `collapseNesting: \'concat\'`.'
+      fix: 'For `${joined}`, as in Less 4, write that selector or set `collapseNesting: \'concat\'`.'
     }
   ],
   [
