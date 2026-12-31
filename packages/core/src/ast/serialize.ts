@@ -4983,8 +4983,15 @@ function replayedLayoutOf(node: object): readonly string[] | undefined {
 function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation, operands: readonly EvalValue[]): Value {
   if (isUnexpressible(value)) {
     /* `(10px * 8px) * 2` has the units its first `*` gave it. */
-    const from = value.type === 'Dimension' ? operands.find(v => typeof v === 'object' && !isValueGroupArray(v) && v.type === 'Dimension' && isUnexpressible(v) && unitsWritten(v) === unitsWritten(value)) : undefined;
-    unitOwners.set(value, (from && unitOwners.get(from)) ?? node);
+    const units = value.type === 'Dimension' ? unitsWritten(value) : undefined;
+    let owner = node;
+    for (const from of units === undefined ? [] : operands) {
+      if (!isLiteral(from) && !isValueGroupArray(from) && from.type === 'Dimension' && isUnexpressible(from) && unitsWritten(from) === units) {
+        owner = unitOwners.get(from) ?? owner;
+        break;
+      }
+    }
+    unitOwners.set(value, owner);
   }
   return value;
 }
