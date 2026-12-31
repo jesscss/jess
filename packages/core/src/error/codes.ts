@@ -645,9 +645,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/unexpressible-unit',
     {
-      summary: 'Unit has no CSS spelling',
-      reason:
-        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      summary: 'Not a valid CSS unit',
+      reason: 'The units combine into one that CSS does not have, so this was output as `${expr}`.',
       fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],

@@ -347,10 +347,9 @@ Most values compile exactly as before. These are the changes you can see in the 
 | --- | --- | --- |
 | `1px + 1em` | `2px` | `calc(1px + 1em)` |
 | `100% - 10px` | `90%` | `calc(100% - 10px)` |
-| `(1px * 2px)` | `2px` | `calc(1px * 2px)` |
 | `@x * 2` with `@x: 1px + 1em` | `4px` | `calc((1px + 1em) * 2)` |
 
-Each kept operation reports an `eval/unexpressible-unit` warning. `unitMode: 'strict'` makes it an error, and `unitMode: 'loose'` gives the Less 4.x answer. See [Unit Mode](./less-options#unit-mode).
+Each kept operation reports an `eval/unexpressible-unit` warning. So does multiplying or dividing two units into one CSS doesn't have: `(1px * 2px)` is `2px`, as in Less 4.x, and the warning tells you to remove one unit. `unitMode: 'strict'` makes it an error, and `unitMode: 'loose'` gives the Less 4.x answer. See [Unit Mode](./less-options#unit-mode).
 
 **Math functions keep math they cannot compute.** `min(100% - 30px)` stays `min(100% - 30px)` (Less 4.x wrote `70%`), with the same warning. In `min()` and `max()`, a unitless argument compares as if it had the other arguments' unit and takes that unit when it wins: `max(4, 3px)` is `4px` (Less 4.x wrote `4`). Arguments in two different units cannot be compared, so the call is written out as you wrote it: `min(6em, 5, 4ex)` stays as written, where Less 4.x reduced it to `min(5, 4ex)`.
 
@@ -650,7 +649,7 @@ Migration guidance:
 ## Migration checklist
 
 1. Upgrade on a feature branch and run your full Less compile + snapshot diff suite.
-2. Resolve parser/runtime deprecation warnings first, then look at every `eval/unexpressible-unit` warning: each marks math Less 4.x guessed at and Less 5.x keeps as `calc()`.
+2. Resolve parser/runtime deprecation warnings first, then look at every `eval/unexpressible-unit` warning: each marks math whose units don't work out.
 3. Search custom properties (`--name: …`) and `style()` queries for a bare `@variable`: Less 5.x writes it as is (and warns in a custom property), so write `@{variable}` where you want its value.
 4. Re-test nesting and `extend` output in selector-heavy code.
 5. Verify plugin behavior, especially if JS execution was used previously.

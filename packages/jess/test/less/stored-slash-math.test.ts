@@ -53,7 +53,7 @@ describe('a stored slash divides once it is used in math', () => {
       expect(await render('@d: 10px/2; .x { r: @d + 1px; }', 'parens-division', unitMode)).toBe('.x { r: 6px; }');
     }
     const clash = '@d: 10px/2em; .x { r: @d + 1px; }';
-    expect(await render(clash, 'parens-division', 'preserve')).toBe('.x { r: calc(10px / 2em + 1px); }');
+    expect(await render(clash, 'parens-division', 'preserve')).toBe('.x { r: 6px; }');
     expect(await render(clash, 'parens-division', 'loose')).toBe('.x { r: 6px; }');
 
     /* Reported at the operation's operator, the `+`. */
