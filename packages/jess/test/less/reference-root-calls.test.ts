@@ -83,4 +83,20 @@ describe.each([false, 'native'] as const)('calls elsewhere in a hidden sheet: %s
     const css = await render({ lib }, '@import (reference) "lib"; .x:extend(.control all) {}', mode);
     expect(css.replace(/\.form \{ (.*) \}$/, '$1').replaceAll('.form ', '')).toBe('.x { b: 2; } @media print { .x { c: 3; } }');
   });
+
+  it.each([
+    ['a rule called as a mixin, as `.clearfix();` is', '.fix { &:after { a: 1; } } .row { .fix(); } .fix; @media print { .fix(); }', '.fix all', '.x:after { a: 1; }'],
+    ['a rule called in a loop', '.fix { .in { a: 1; } } each(1 2, { .t@{value} { .fix(); } });', '.fix all', '.x .in { a: 1; }'],
+    ['the rules it places', '.fix { .in { a: 1; } } .t { .fix(); }', '.in all', '.fix .x { a: 1; } .t .x { a: 1; }'],
+    ['a property the call reads', '.m(@a) { .q { c: @a; } } .t { w: 5px; .m($w); }', '.q all', '.t .x { c: 5px; }'],
+    ['a detached ruleset in a rule', '@d: { b: 2; .q { a: 1; } }; .t { @d(); }', '.q all', '.t .x { a: 1; }'],
+    ['a detached ruleset in an at-rule', '@d: { b: 2; .q { a: 1; } }; @media print { @d(); }', '.q all', '@media print { .x { a: 1; } }']
+  ])('nothing hidden is written: %s', async (_name, lib, target, css) => {
+    expect(await render({ lib }, `@import (reference) "lib"; .x:extend(${target}) {}`, mode)).toBe(css);
+  });
+
+  it('defines mixins for a rule in an at-rule in a rule', async () => {
+    const css = await render({ lib: '.n() { a: 1; } b: 2;' }, '.w { @media print { @import (reference) "lib"; .n(); } }', mode);
+    expect(css).toBe(mode === false ? '.w { @media print { a: 1; } }' : '@media print { .w { a: 1; } }');
+  });
 });

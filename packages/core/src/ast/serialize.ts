@@ -13962,7 +13962,7 @@ function planImportedStaticExtend(
           (overlay.importingRules ??= new Set()).add(parent.rule);
         }
       }
-    } else if (statement.type === 'MixinCall' || statement.type === 'Apply') {
+    } else if (statement.type === 'MixinCall' || statement.type === 'Apply' || (hidden && statement.type === 'Reference')) {
       /* A call or `$apply` places its callee's rules where it lands (see ExtendClass). */
       e.importedWalkPlacement = true;
       if (hidden && (referenceAtRule !== null || parent !== null)) {
@@ -16608,7 +16608,8 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
+  const placedHidden = viaCall && e.referenceImportDepth > 0; // the plan's answer is for the rule where it is written, not for a copy a call placed
+  let header = placedHidden || (header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists)) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
@@ -17997,13 +17998,20 @@ function walkReferenceAncestorBody(
         case 'For':
           emitted = expandReferenceAncestorFor(node, frame, at, e);
           break;
+        case 'Declaration':
+          recordPropertyDeclaration(frame, node, frame);
+          emitted = undefined;
+          break;
         case 'MixinCall':
-        case 'Apply': {
+        case 'Apply':
+        case 'Reference': {
           /* What the call declares is the hidden rule's own: only the rules it places are kept. */
           const dropped: Leaf[] = [];
           const placement = makePlacement(at.composed, dropped, () => void (dropped.length = 0), frame);
           placement.source = at.source;
-          emitted = node.type === 'MixinCall' ? expandCall(node, frame, placement, e) : expandApply(node, frame, placement, e);
+          emitted = node.type === 'MixinCall'
+            ? expandCall(node, frame, placement, e)
+            : node.type === 'Apply' ? expandApply(node, frame, placement, e) : expandReferenceCall(node, frame, placement, e);
           break;
         }
         case 'MixinDefinition':
@@ -23280,7 +23288,7 @@ function emitBubbleBody(
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
 
       /* An arm's statements are tested one by one. A call runs for what it defines, which a hidden rule keeps to itself, or for a rule an extend may reveal. */
-      if (!own && node.type !== 'If' && !((ctx === null || e.dynamicExtend !== null) && CALL_STATEMENTS.has(node.type)) && OWN_STATEMENTS.has(node.type)) {
+      if (!own && node.type !== 'If' && !CALL_STATEMENTS.has(node.type) && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
