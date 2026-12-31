@@ -11304,7 +11304,7 @@ interface Emit extends Lane {
    * block dedup). ONE preallocated record, mutated per block flush (no per-block
    * allocation); its seed `parentKey: null` matches nothing (merge needs pk !== null).
    */
-  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
+  lastBlock: { parentKey: object | null; header: string; depth: number; hidden: boolean; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
 
   /**
    * The files loaded so far, filled as each import or compose renders: a `set`
@@ -11516,7 +11516,7 @@ function scratchEmit(e: Lane): Emit {
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false,
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, hidden: false, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
@@ -14503,10 +14503,15 @@ function planImportedFacts(
       const prepared = e.plannedImportDocuments?.get(st);
       let loaded = prepared?.loaded;
       if (prepared === undefined) {
+        const errors = e.s.context?.errors;
+        const reported = errors?.length;
         try {
           loaded = await importDocument(request);
         } catch {
-          /* The walk reports a sheet that fails to load, if it reaches the import. */
+          /* The walk reports a sheet that fails to load, if it reaches the import: a mixin nothing calls does not. */
+          if (errors !== undefined) {
+            errors.length = reported!;
+          }
           continue;
         }
         e.plannedImportDocuments?.set(st, { request, loaded });
@@ -14648,7 +14653,7 @@ function createRenderSession(
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false, // [extend]
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, hidden: false, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
@@ -15747,7 +15752,10 @@ function referenceAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[]
  * [import:reference] Where a hidden at-rule block about to be written starts, when only a
  * walk-recorded extend may reveal a rule in it (a RESERVED container); else -1.
  * {@link endRevealContainer} records the range, so the deferred fold blanks it if
- * nothing in it is revealed after all.
+ * nothing in it is revealed after all. An at-rule written nested in a rule is none: the
+ * fold drops it when its hidden rules leave it empty ({@link restructureNestedSlots}), and
+ * a rule that rises out of the rule closes and reopens both inside the range. The at-rules
+ * written around such a rule ({@link insideAtRules}) are one.
  */
 function revealContainerStart(node: AtRuleBlock, e: Emit): number {
   return e.dynamicExtend === null || e.referenceImportDepth === 0
@@ -17542,8 +17550,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             break;
           }
           if (nested) {
-            /* One in a reserved rule is part of that rule's block, which the fold keeps, empties or drops. */
-            const emitted = placeStatement(node, () => endRevealContainer(e.reservedRules > 0 ? -1 : revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
+            /* No reserved container ({@link revealContainerStart}): the fold drops a block its hidden rules leave empty. */
+            const emitted = placeStatement(node, () => expandAtRuleBlock(node, frame, at, e));
             if (isThenable(emitted)) {
               return emitted.then(() => walk(list, index + 1));
             }
@@ -17599,7 +17607,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
 
           /* [import:reference] One in no rule, a `@layer a;` or a CSS import is no part of a rule, so no extend reveals it. */
-          if (e.referenceImportDepth !== 0 && ((nested ? source : composed) === null || !staysNested(node.name) || importedName(node) !== null)) {
+          if (e.referenceImportDepth !== 0 && ((nested ? e.reservedRules === 0 : composed === null) || !staysNested(node.name) || importedName(node) !== null)) {
             break;
           }
           const emitStatement = (): void => emitAtRuleStatement(node, frame, e);
@@ -19822,11 +19830,14 @@ function flushBlock(
      * under a common parent (see `Emit.lastBlock`): a non-null parent-expansion key
      * matching the prior block's, same header+depth, and strict adjacency (nothing
      * emitted since it closed) reopen the prior block rather than starting a new one.
+     * A hidden `(reference)` rule and a visible one never share a block: the fold drops
+     * or shows a block whole.
      */
     const pk = parentKey ?? null;
     const lb = e.lastBlock;
     const reopen = pk !== null && lb.parentKey === pk
-      && lb.depth === e.depth && lb.header === header && lb.endChunks === e.chunks.length;
+      && lb.depth === e.depth && lb.header === header && lb.endChunks === e.chunks.length
+      && lb.hidden === (e.referenceImportDepth > 0);
     let splitBlock: SplitBlock | undefined;
     let reopenedSlot: DynExtendSlot | undefined;
     if (reopen) {
@@ -19891,6 +19902,7 @@ function flushBlock(
     lb.parentKey = pk;
     lb.header = header;
     lb.depth = e.depth;
+    lb.hidden = e.referenceImportDepth > 0;
     lb.endChunks = e.chunks.length;
   };
   const mergeMode = mergeGroupMode(group);
@@ -23417,7 +23429,10 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
   });
 }
 
-/** Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds nothing. */
+/**
+ * Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds
+ * nothing: a hidden `(reference)` rule's, when nothing reveals the rule.
+ */
 function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
   while (index < blocks.length && blocks[index]!.atRule === null) {
     index++;
@@ -23426,7 +23441,8 @@ function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, bod
     return body();
   }
   const { atRule, prelude } = blocks[index]!;
-  return nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body));
+  const start = e.referenceImportDepth > 0 ? e.chunks.length : -1;
+  return endRevealContainer(start, e, nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body)));
 }
 
 /**
@@ -23721,7 +23737,7 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
     return 0;
   }
   const parent = recorded && at.source !== null ? nestedSubjectParent(dyn, depth) : null;
-  block.slot = parent !== false;
+  block.slot = parent !== false || e.referenceImportDepth > 0;
   block.leaves = block.slot && (block.leaves === null || e.compress === true || e.referenceImportDepth > 0 || mayBeTarget(dyn, block.rule!, e.extends)) ? null : undefined;
   if (recorded) {
     recordOpenRule(dyn, block.frame!, e, parent);
@@ -23847,7 +23863,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       && rule.selector.selectors.some(selectorBranchHasInterp);
     const lb = e.lastBlock;
     const reopen = rootSibling && lb.parentKey === frame && lb.depth === e.depth
-      && lb.header === header && lb.endChunks === e.chunks.length;
+      && lb.header === header && lb.endChunks === e.chunks.length && lb.hidden === (e.referenceImportDepth > 0);
     let headerChunkIndex = -1;
     if (reopen) {
       popClose(e, idt);
@@ -23901,6 +23917,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
           lb.parentKey = frame;
           lb.header = header;
           lb.depth = e.depth;
+          lb.hidden = e.referenceImportDepth > 0;
           lb.endChunks = e.chunks.length;
         }
 

@@ -156,7 +156,10 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   if (plan === undefined || plan.flatten) {
     return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
-  return slot.hiddenRef && projection!.hiddenByRule.get(slot.rule)?.includes(false) !== true ? null : writtenHeader(plan.header);
+
+  /* As in {@link visibleHeaderCore}: a rule the solve changed that has no mask is visible in every branch. */
+  const shown = !slot.hiddenRef || (projection!.flatByRule.has(slot.rule) && projection!.hiddenByRule.get(slot.rule)?.includes(false) !== false);
+  return shown ? writtenHeader(plan.header) : null;
 }
 
 /**

@@ -39,7 +39,18 @@ const files = [
   ['sub/own.css', '.own { order: 6; }'],
   ['hidden.less', '@import (reference) "hidden-rules"; .z:extend(.c all) {}'],
   ['hidden-rules.less', '@unknown a; .q { order: 1; } @media print { .c { order: 2; } @unknown b; }'],
-  ['between.less', '.a { order: 1; } @import (reference) "cf-target"; .b { order: 2; &:extend(.cf all); }']
+  ['between.less', '.a { order: 1; } @import (reference) "cf-target"; .b { order: 2; &:extend(.cf all); }'],
+
+  /* Hidden rules beside visible ones: a kit that takes its core by `(reference)`. */
+  ['core.less', '.cf { &:after { clear: both; } } .btn { order: 9; }'],
+  ['kit.less', '@import (reference) "core"; .btn { order: 1; } @import "cf-uses";'],
+  ['kit-reversed.less', '.btn { order: 1; } @import (reference) "core"; @import "cf-uses";'],
+  ['names.less', '@media print { .card { order: 9; &-title { order: 9; } } }'],
+  ['kit-names.less', '@import (reference) "names"; .btn { order: 1; } @import "clearfix";'],
+  ['tags.less', '@tag: html; @{tag} { order: 9; .in { order: 9; } } @{tag}, body { order: 9; } @list: ~".x, .y"; @{list} { order: 9; } .cf { order: 1; }'],
+  ['button.less', '@tailwind utilities; .btn { order: 1; &:hover { order: 2; } } .btn.big { order: 3; } .other { order: 9; }'],
+  ['broken.less', '.a { order: 1; } .b { color: ; ) }'],
+  ['broken-inside.less', '@import "broken";']
 ] as const;
 
 let dir: string;
@@ -92,6 +103,28 @@ describe.each([false, 'native'] as const)('a library imported in a rule, collaps
     expect(await render('.never() { @import "missing"; } .a { order: 1; }', mode)).toBe('.a { order: 1; }');
   });
 
+  it('a mixin no one calls may import a sheet that does not parse', async () => {
+    expect(await render('.never() { @import "broken-inside"; } .a { order: 1; } .b:extend(.a) {}', mode)).toBe('.a, .b { order: 1; }');
+  });
+
+  it.each(['broken', 'broken-inside'])('an error in "%s" is reported once', async (name) => {
+    const { errors } = await new Compiler({ output: { collapseNesting: mode } })
+      .renderToResult({ source: `.scope { @import "${name}"; } .a:extend(.b) {}`, filePath: path.join(dir, 'entry.less'), language: 'less' }, { suppressWarnings: true });
+    expect(errors.map(error => path.basename(error.filePath!))).toEqual(['broken.less']);
+  });
+
+  it.each(['&', '.scope'])('%s { … } shows a hidden rule its own extender names', async (scope) => {
+    const css = await render(`${scope} { @import (reference) "button"; .btn:extend(.btn all) {} }`, mode);
+    const root = await render('@import (reference) "button"; .btn:extend(.btn all) {}', mode);
+    expect(root).toBe('.btn { order: 1; } .btn:hover { order: 2; } .btn.big { order: 3; }');
+    expect(css).toBe(scope === '&'
+      ? root
+      : mode
+        ? '.scope .btn { order: 1; } .scope .btn:hover { order: 2; } .scope .btn.big { order: 3; }'
+        : '.scope { .btn { order: 1; &:hover { order: 2; } } .btn.big { order: 3; } }');
+    expect(await render('& { @import (reference) "button"; .btn:extend(.btn) {} }', mode)).toBe('.btn { order: 1; }');
+  });
+
   it('a variable the scope sets after the import wins', async () => {
     expect(await render('.scope { @import "late"; @brand: blue; }', mode))
       .toBe(mode ? '.scope .nav { float: left; color: blue; }' : '.scope { .nav { float: left; color: blue; } }');
@@ -115,9 +148,34 @@ describe('a library scoped to a class', () => {
       'text',
       '.scope { .a { order: 1; } .plain { order: 5; } .in { .x { order: 3; } .own { order: 6; } .y { order: 4; } } .b { order: 2; } }',
       '.scope .a { order: 1; } .scope { .plain { order: 5; } } .scope .in .x { order: 3; } .scope .in { .own { order: 6; } } .scope .in .y { order: 4; } .scope .b { order: 2; }'
+    ],
+    [
+      'kit',
+      '.scope { .row { &:after { clear: both; } } .btn { order: 1; } .row { order: 2; } }',
+      '.scope .row:after { clear: both; } .scope .btn { order: 1; } .scope .row { order: 2; }'
+    ],
+    [
+      'kit-reversed',
+      '.scope { .btn { order: 1; } .row { &:after { clear: both; } } .row { order: 2; } }',
+      '.scope .btn { order: 1; } .scope .row:after { clear: both; } .scope .row { order: 2; }'
+    ],
+    [
+      'kit-names',
+      '.scope { .btn { order: 1; } .cf, .row { order: 1; &:after { clear: both; } } .row { order: 2; } }',
+      '.scope .btn { order: 1; } .scope :is(.cf, .row) { order: 1; } .scope :is(.cf, .row):after { clear: both; } .scope .row { order: 2; }'
     ]
   ])('%s', async (name, nested, native) => {
     expect(await render(`.scope { @import "${name}"; }`, false)).toBe(nested);
     expect(await render(`.scope { @import "${name}"; }`, 'native')).toBe(native);
+  });
+
+  it('a hidden rule named by a variable stays hidden', async () => {
+    const source = '.scope { @import (reference) "tags"; .my { &:extend(.cf all); } }';
+    expect(await render(source, false)).toBe('.scope { .my { order: 1; } }');
+    expect(await render(source, 'native')).toBe('.scope .my { order: 1; }');
+  });
+
+  it('an unknown at-rule beside the hidden rule an extender shows stays hidden', async () => {
+    expect(await render('.scope { @import (reference) "button"; .my { &:extend(.other all); } }', false)).toBe('.scope { .my { order: 9; } }');
   });
 });
