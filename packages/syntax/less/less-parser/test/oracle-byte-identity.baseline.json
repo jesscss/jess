@@ -10,14 +10,14 @@
     },
     {
       "name": "cst",
-      "aggregate": "45daa19b3cfa4ff0aeab37a975931e05906aec7df1ea51b2a24a81ee13cfda31",
+      "aggregate": "c2e2d76ab78a0f777de91466bd27e12e66e0b9d26845a138e9a08c84fcea323c",
       "threw": 0
     }
   ],
   "perEntry": {
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.css": {
       "ast": "35431e59ffec26b1",
-      "cst": "6af060a1bb7aefe6"
+      "cst": "b0fc2c4c807477dc"
     },
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.less": {
       "ast": "37f6b45341a023d6",
@@ -25,27 +25,27 @@
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.css": {
       "ast": "165cf78c8f5cbd87",
-      "cst": "7a390f5bff63a503"
+      "cst": "00cae06873c2cb0a"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.less": {
       "ast": "83ac1137374fd26e",
-      "cst": "4a6bb480a49dea57"
+      "cst": "c145a8d966285d40"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed/at-rules-compressed.css": {
       "ast": "98ffe86899f5235f",
-      "cst": "8d4a7e0f1d7d1368"
+      "cst": "ecfbccf0a9037704"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed/at-rules-compressed.less": {
       "ast": "92922d515e4fcf6c",
-      "cst": "0694bf8348bc77ee"
+      "cst": "1fdff9610fe91486"
     },
     "node_modules/@less/test-data/tests-config/compression/compression.css": {
       "ast": "3aa048b3915eb7ac",
-      "cst": "3e103a2ac5be98c7"
+      "cst": "239bf96cd8a02625"
     },
     "node_modules/@less/test-data/tests-config/compression/compression.less": {
       "ast": "3b5dec1b10f4180b",
-      "cst": "fecd7b0ab7d9410f"
+      "cst": "b8c8b5903765371f"
     },
     "node_modules/@less/test-data/tests-config/debug/all/linenumbers-all.css": {
       "ast": "05ff841cacec261a",
@@ -165,7 +165,7 @@
     },
     "node_modules/@less/test-data/tests-config/math-strict/css.less": {
       "ast": "75ad856a488cd7e3",
-      "cst": "ef5512e286db4aaf"
+      "cst": "15da5dbfbdc91739"
     },
     "node_modules/@less/test-data/tests-config/math-strict/media-math.less": {
       "ast": "25f84e5bb0832c28",
@@ -205,7 +205,7 @@
     },
     "node_modules/@less/test-data/tests-config/math/strict/css.css": {
       "ast": "9204329f1a61ef19",
-      "cst": "bf524f1f24ef993f"
+      "cst": "eda950d660868a64"
     },
     "node_modules/@less/test-data/tests-config/math/strict/media-math.css": {
       "ast": "7f155e80723a5031",
@@ -501,11 +501,11 @@
     },
     "node_modules/@less/test-data/tests-config/static-urls/urls.css": {
       "ast": "79aea97fc2e4ce31",
-      "cst": "25fece73a99a6d6c"
+      "cst": "c7cd4a137bd2f002"
     },
     "node_modules/@less/test-data/tests-config/static-urls/urls.less": {
       "ast": "9e851198957a7bb1",
-      "cst": "b7a21f879157cdb0"
+      "cst": "9e8f244b63158c61"
     },
     "node_modules/@less/test-data/tests-config/strict-imports/imported.less": {
       "ast": "ca40f24e49b52ecf",
@@ -553,15 +553,15 @@
     },
     "node_modules/@less/test-data/tests-config/url-args/legacy/urls.css": {
       "ast": "3422e79c1fec49d8",
-      "cst": "aec974b5e4da8fd6"
+      "cst": "fe381ac69aa6355e"
     },
     "node_modules/@less/test-data/tests-config/url-args/urls.css": {
       "ast": "9e352ea11859c2d2",
-      "cst": "d2f0d224be06f28f"
+      "cst": "7de10be46522cf57"
     },
     "node_modules/@less/test-data/tests-config/url-args/urls.less": {
       "ast": "92176ccecf89f36b",
-      "cst": "150934530fc7504e"
+      "cst": "aa894189d197f978"
     },
     "node_modules/@less/test-data/tests-config/visitorPlugin/visitor.css": {
       "ast": "9b7723292e120d96",
@@ -989,23 +989,23 @@
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/at-rules-bubbling.css": {
       "ast": "d17bc885c81cd199",
-      "cst": "18abb8515af9c3d3"
+      "cst": "70bc4fa8a7612b5e"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/at-rules-bubbling.less": {
       "ast": "c679d8db9b4fee47",
-      "cst": "602c8167954818d4"
+      "cst": "fba051590d9b082a"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/legacy/at-rules-bubbling.css": {
       "ast": "0bb846cf1131f5f2",
-      "cst": "9ee9b0f47cc357e8"
+      "cst": "f7c80f01793d5946"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-declarations/at-rules-declarations.css": {
       "ast": "0b94bb5879af7997",
-      "cst": "ee841da6332921cc"
+      "cst": "4765597551ee33db"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-declarations/at-rules-declarations.less": {
       "ast": "f5c43a1149bd79d2",
-      "cst": "a5cdf4c296c8e780"
+      "cst": "f991b7a51d039f34"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-empty-block/at-rules-empty-block.css": {
       "ast": "798261dc8b7b26be",
@@ -1037,27 +1037,27 @@
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/at-rules-targeted.css": {
       "ast": "c94de793cd35f704",
-      "cst": "78f3f4cb630eceab"
+      "cst": "d239f866aea3ee8c"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/at-rules-targeted.less": {
       "ast": "e4e14ada69128782",
-      "cst": "31ef45f5d8cb4f52"
+      "cst": "46b225cd989b03f3"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/legacy/at-rules-targeted.css": {
       "ast": "1dcf3856eeed75d0",
-      "cst": "db7edab6a6c7a62a"
+      "cst": "367c025e96787725"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/at-rules.css": {
       "ast": "9f810811f683576f",
-      "cst": "d1d8f9180a7937f7"
+      "cst": "d8ab74a0d316d5d8"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/at-rules.less": {
       "ast": "1147b952a10ebbf1",
-      "cst": "b73c73a93cd805a7"
+      "cst": "5478d2fb9bacdb09"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/legacy/at-rules.css": {
       "ast": "66c762f074d83bc7",
-      "cst": "927ca7b0dfce0545"
+      "cst": "2ee2176400267861"
     },
     "node_modules/@less/test-data/tests-unit/calc/calc.css": {
       "ast": "061d1d7649ab7c06",
@@ -1205,15 +1205,15 @@
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.css": {
       "ast": "8ae9809133f502aa",
-      "cst": "6479f2269eaca7d9"
+      "cst": "724013b448c0f54a"
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.less": {
       "ast": "4cbf78f87b020fa4",
-      "cst": "fd2293c5d3696cd4"
+      "cst": "734ca5fbb8da449f"
     },
     "node_modules/@less/test-data/tests-unit/css-3/legacy/css-3.css": {
       "ast": "705313be973b75b7",
-      "cst": "d62cc407b10b42a7"
+      "cst": "8404e45467e17455"
     },
     "node_modules/@less/test-data/tests-unit/css-escapes/css-escapes.css": {
       "ast": "c1e35c0182288d89",
@@ -1261,7 +1261,7 @@
     },
     "node_modules/@less/test-data/tests-unit/directives-bubbling/directives-bubbling.css": {
       "ast": "d17bc885c81cd199",
-      "cst": "18abb8515af9c3d3"
+      "cst": "70bc4fa8a7612b5e"
     },
     "node_modules/@less/test-data/tests-unit/empty/empty.css": {
       "ast": "798261dc8b7b26be",
@@ -1581,7 +1581,7 @@
     },
     "node_modules/@less/test-data/tests-unit/import/import/imports/font.less": {
       "ast": "2bbce06873c4d9e8",
-      "cst": "616cc08ccf7e1315"
+      "cst": "49e299c702c2be3b"
     },
     "node_modules/@less/test-data/tests-unit/import/import/imports/logo.less": {
       "ast": "17c432207bebcf57",
@@ -1685,15 +1685,15 @@
     },
     "node_modules/@less/test-data/tests-unit/media/legacy/media.css": {
       "ast": "fc6139a872abbfbf",
-      "cst": "d9ff2e4acf834bf1"
+      "cst": "274ae4723d2dec1e"
     },
     "node_modules/@less/test-data/tests-unit/media/media.css": {
       "ast": "fac1a7638fa534b5",
-      "cst": "5f55a27aa3d3eb3c"
+      "cst": "0778570fc91e6ceb"
     },
     "node_modules/@less/test-data/tests-unit/media/media.less": {
       "ast": "0db121b0a2f8ee05",
-      "cst": "6807a9d66c8a16f4"
+      "cst": "3296b5745ee84fa4"
     },
     "node_modules/@less/test-data/tests-unit/merge/merge.css": {
       "ast": "bf7786e58607ed7f",
@@ -1913,7 +1913,7 @@
     },
     "node_modules/@less/test-data/tests-unit/permissive-parse/permissive-parse.css": {
       "ast": "0a8a5d19c2dec744",
-      "cst": "daccc9a2208fb9ed"
+      "cst": "c67642dfcc3ba9b9"
     },
     "node_modules/@less/test-data/tests-unit/permissive-parse/permissive-parse.less": {
       "ast": "3723f4512753fd7f",
@@ -1945,11 +1945,11 @@
     },
     "node_modules/@less/test-data/tests-unit/plugin/plugin.css": {
       "ast": "a12d46ccea52fb8a",
-      "cst": "4967a181e0bcc161"
+      "cst": "7f3d27c38cc379ef"
     },
     "node_modules/@less/test-data/tests-unit/plugin/plugin.less": {
       "ast": "8695037575236d33",
-      "cst": "6ceb056c0230661c"
+      "cst": "37796eb020689c40"
     },
     "node_modules/@less/test-data/tests-unit/property-accessors/legacy/property-accessors.css": {
       "ast": "11f290a350ec7010",
@@ -2021,11 +2021,11 @@
     },
     "node_modules/@less/test-data/tests-unit/starting-style/starting-style.css": {
       "ast": "f2f1a3921c955707",
-      "cst": "18ee1d593fb99cc3"
+      "cst": "8b0a4ecc484015e5"
     },
     "node_modules/@less/test-data/tests-unit/starting-style/starting-style.less": {
       "ast": "a2402da376ae0632",
-      "cst": "5c558150b5998835"
+      "cst": "5b9fb3d15a1a4c66"
     },
     "node_modules/@less/test-data/tests-unit/strings/strings.css": {
       "ast": "cdc578cd73a5cd20",
@@ -2069,7 +2069,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/import/imports/font.less": {
       "ast": "2bbce06873c4d9e8",
-      "cst": "616cc08ccf7e1315"
+      "cst": "49e299c702c2be3b"
     },
     "node_modules/@less/test-data/tests-unit/urls/import/imports/logo.less": {
       "ast": "bffee15605d4790b",
@@ -2085,11 +2085,11 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/urls.css": {
       "ast": "e6d19cac54a1014c",
-      "cst": "0ecacd3ee13b9f96"
+      "cst": "24b53103282324a4"
     },
     "node_modules/@less/test-data/tests-unit/urls/urls.less": {
       "ast": "a283370112f4f97e",
-      "cst": "a0952e22504f9c4b"
+      "cst": "6dfe3d09fe159c13"
     },
     "node_modules/@less/test-data/tests-unit/variables-in-at-rules/variables-in-at-rules.css": {
       "ast": "29c7fc294b877c62",
@@ -2233,7 +2233,7 @@
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_print.less": {
       "ast": "1c537772e80d1d0e",
-      "cst": "36cb88309184a75e"
+      "cst": "c280839ce03e7f65"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_progress.less": {
       "ast": "107d904fb83cec47",
@@ -3129,7 +3129,7 @@
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css": {
       "ast": "4ad2f1ef78f599ee",
-      "cst": "e1d08e1934a6ce57"
+      "cst": "17b37a6f656568a8"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-statement.css": {
       "ast": "60462521828eb79e",
@@ -3201,7 +3201,7 @@
     },
     "packages/syntax/css/css-parser/test/css/atrule-decls.css": {
       "ast": "7a0dff90318e5571",
-      "cst": "3c7377511ed9841a"
+      "cst": "689fce0c6b487d36"
     },
     "packages/syntax/css/css-parser/test/css/atrule-empty.css": {
       "ast": "44a3101186724f73",
@@ -3225,7 +3225,7 @@
     },
     "packages/syntax/css/css-parser/test/css/atrule-rules.css": {
       "ast": "95d89bfc3290211a",
-      "cst": "51a0e1db939428cf"
+      "cst": "f87a06013694dfa9"
     },
     "packages/syntax/css/css-parser/test/css/atrule-unknown.css": {
       "ast": "550d50e42d035f60",
@@ -3469,7 +3469,7 @@
     },
     "packages/syntax/css/css-parser/test/css/font-face.css": {
       "ast": "beb33f4967c988f5",
-      "cst": "e4ecef5487528f2f"
+      "cst": "50d82a7511616440"
     },
     "packages/syntax/css/css-parser/test/css/function.css": {
       "ast": "ba438c71169cdac3",
@@ -3501,7 +3501,7 @@
     },
     "packages/syntax/css/css-parser/test/css/nesting.css": {
       "ast": "1150a7c0d016547e",
-      "cst": "c496576e9c7d1863"
+      "cst": "2d164c4090437fc4"
     },
     "packages/syntax/css/css-parser/test/css/prop.css": {
       "ast": "41cc25757039deb9",
@@ -3605,10 +3605,10 @@
     },
     "packages/syntax/less/less-parser/test/fixtures/prelude-less-at-rules.less": {
       "ast": "a3852a9a25c2bedc",
-      "cst": "2ee30746643e7e1b"
+      "cst": "d35afc86073807b7"
     }
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, asked about these two entries: \"If the parser is more accurate then yes you may always update\". plugin-preeval.less and custom-properties.css: a bare `@name` in a custom property is noted for the warning that it is text; the parsed values and the CST are unchanged. Before it: Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected. | 2026-12-30, owner: 'If the parser is more accurate then yes you may always update'. One entry, css/errors/selector-class-numeric.css (.1foo): a class name starting with a number is read and reported at the name instead of as unexpected syntax."
+  "authority": "Owner 2026-12-30, on saved parser output that only gained notes: 'If the parser is more accurate then yes you may always update'. Editor tree only: each node inside an at-rule Less has no grammar for now records that context (state.context at-rule-body); every other field, the compiler tree and the CSS are the same, compared node by node. Asked for by owner 2026-12-30 (a name CSS does not have in an unknown at-rule: 'probably can't / shouldn't error on them'). Entries: tests-config/3rd-party/bootstrap4.css, tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.css, tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.less, tests-config/at-rules-compressed/at-rules-compressed.css, tests-config/at-rules-compressed/at-rules-compressed.less, tests-config/compression/compression.css, tests-config/compression/compression.less, tests-config/math-strict/css.less, tests-config/math/strict/css.css, tests-config/static-urls/urls.css, tests-config/static-urls/urls.less, tests-config/url-args/legacy/urls.css, tests-config/url-args/urls.css, tests-config/url-args/urls.less, tests-unit/at-rules-bubbling/at-rules-bubbling.css, tests-unit/at-rules-bubbling/at-rules-bubbling.less, tests-unit/at-rules-bubbling/legacy/at-rules-bubbling.css, tests-unit/at-rules-declarations/at-rules-declarations.css, tests-unit/at-rules-declarations/at-rules-declarations.less, tests-unit/at-rules-targeted/at-rules-targeted.css, tests-unit/at-rules-targeted/at-rules-targeted.less, tests-unit/at-rules-targeted/legacy/at-rules-targeted.css, tests-unit/at-rules/at-rules.css, tests-unit/at-rules/at-rules.less, tests-unit/at-rules/legacy/at-rules.css, tests-unit/css-3/css-3.css, tests-unit/css-3/css-3.less, tests-unit/css-3/legacy/css-3.css, tests-unit/directives-bubbling/directives-bubbling.css, tests-unit/import/import/imports/font.less, tests-unit/media/legacy/media.css, tests-unit/media/media.css, tests-unit/media/media.less, tests-unit/permissive-parse/permissive-parse.css, tests-unit/plugin/plugin.css, tests-unit/plugin/plugin.less, tests-unit/starting-style/starting-style.css, tests-unit/starting-style/starting-style.less, tests-unit/urls/import/imports/font.less, tests-unit/urls/urls.css, tests-unit/urls/urls.less, packages/jess/node_modules/bootstrap-less-port/less/_print.less, packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css, packages/syntax/css/css-parser/test/css/atrule-decls.css, packages/syntax/css/css-parser/test/css/atrule-rules.css, packages/syntax/css/css-parser/test/css/font-face.css, packages/syntax/css/css-parser/test/css/nesting.css, packages/syntax/less/less-parser/test/fixtures/prelude-less-at-rules.less."
 }
