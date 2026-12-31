@@ -9,7 +9,8 @@
  * output under LESS4_SETTINGS (a count only), and our nested output with our collapsed
  * output, each on one element per selector. Then Less 4 with the first two on `markup/`,
  * the library's own components: what a page would show. A difference that is not in accepted.json fails, and so does a
- * recorded one that is gone. Needs built packages and an installed Google Chrome
+ * recorded one that is gone. Each entry is also imported hidden (`@import (reference)`), hidden with
+ * its `extend` class extended, and in a rule, and the rules written are counted. Needs built packages and an installed Google Chrome
  * (PUPPETEER_EXECUTABLE_PATH names another browser; it must support CSS nesting).
  */
 import { execFile } from 'node:child_process';
@@ -19,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import * as csstree from 'css-tree';
 
 const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -37,21 +39,21 @@ const LESS4 = 'less@4.9.1';
 
 /** Each library's pinned package, its entry files, and the options it is written for. */
 const LIBRARIES = [
-  { pkg: 'bootstrap@3.4.1', entries: ['less/bootstrap.less', 'less/theme.less'], markup: ['bootstrap3.html'] },
-  { pkg: 'antd@4.24.16', entries: ['dist/antd.less', 'dist/antd.dark.less'], less: { javascriptEnabled: true }, markup: ['antd-ltr.html', 'antd-rtl.html'] },
-  { pkg: 'antd@3.26.20', entries: ['dist/antd.less'], less: { javascriptEnabled: true, math: 'always' } },
-  { pkg: 'ng-zorro-antd@15.1.0', entries: ['ng-zorro-antd.less'], less: { javascriptEnabled: true } },
+  { pkg: 'bootstrap@3.4.1', extend: '.btn', entries: ['less/bootstrap.less', 'less/theme.less'], markup: ['bootstrap3.html'] },
+  { pkg: 'antd@4.24.16', extend: '.ant-btn', entries: ['dist/antd.less', 'dist/antd.dark.less'], less: { javascriptEnabled: true }, markup: ['antd-ltr.html', 'antd-rtl.html'] },
+  { pkg: 'antd@3.26.20', extend: '.ant-btn', entries: ['dist/antd.less'], less: { javascriptEnabled: true, math: 'always' } },
+  { pkg: 'ng-zorro-antd@15.1.0', extend: '.ant-btn', entries: ['ng-zorro-antd.less'], less: { javascriptEnabled: true } },
 
   // UIkit's own build passes `rewriteUrls`, which `data-uri()` needs to find its images.
-  { pkg: 'uikit@3.21.13', entries: ['src/less/uikit.less', 'src/less/uikit.theme.less'], less: { rewriteUrls: 'all' } },
-  { pkg: 'font-awesome@4.7.0', entries: ['less/font-awesome.less'] },
-  { pkg: '@fortawesome/fontawesome-free@5.15.4', entries: ['less/fontawesome.less'] },
-  { pkg: 'ionicons@2.0.1', entries: ['less/ionicons.less'] },
-  { pkg: 'admin-lte@2.4.18', entries: ['build/less/AdminLTE.less', 'build/bootstrap-less/bootstrap.less'] },
+  { pkg: 'uikit@3.21.13', extend: '.uk-button', entries: ['src/less/uikit.less', 'src/less/uikit.theme.less'], less: { rewriteUrls: 'all' } },
+  { pkg: 'font-awesome@4.7.0', extend: '.fa', entries: ['less/font-awesome.less'] },
+  { pkg: '@fortawesome/fontawesome-free@5.15.4', extend: '.fa-lg', entries: ['less/fontawesome.less'] },
+  { pkg: 'ionicons@2.0.1', extend: '.ion-ionic', entries: ['less/ionicons.less'] },
+  { pkg: 'admin-lte@2.4.18', extend: '.btn', entries: ['build/less/AdminLTE.less', 'build/bootstrap-less/bootstrap.less'] },
 
   // Its install guide has you copy `theme.config.example`.
-  { pkg: 'semantic-ui-less@2.5.0', entries: ['semantic.less'], less: { math: 'always' }, copy: ['theme.config.example', 'theme.config'], markup: ['semantic.html'] },
-  { pkg: 'view-design@4.7.0', entries: ['src/styles/index.less'], less: { javascriptEnabled: true, math: 'always' } }
+  { pkg: 'semantic-ui-less@2.5.0', extend: '.ui.button', entries: ['semantic.less'], less: { math: 'always' }, copy: ['theme.config.example', 'theme.config'], markup: ['semantic.html'] },
+  { pkg: 'view-design@4.7.0', extend: '.ivu-btn', entries: ['src/styles/index.less'], less: { javascriptEnabled: true, math: 'always' } }
 ];
 
 /** In a `node_modules`, as in a project: the sandbox a stylesheet with inline JavaScript compiles in reads the folder around it. */
@@ -82,23 +84,49 @@ async function installLess4() {
   }
 }
 
-/** Compile one entry four ways. Runs in a process of its own, so entries compile in parallel. */
+/** The rules of flat `css`. */
+export function rulesOf(css) {
+  const rules = [];
+  csstree.walk(csstree.parse(css), {
+    visit: 'Rule',
+    enter: rule => void rules.push({ header: csstree.generate(rule.prelude), body: csstree.generate(rule.block) })
+  });
+  return rules;
+}
+
+/** Compile one entry each way. Runs in a process of its own, so entries compile in parallel. */
 async function compile(pkg, entry) {
-  const { less: options } = LIBRARIES.find(library => library.pkg === pkg);
+  const { less: options, extend: selector } = LIBRARIES.find(library => library.pkg === pkg);
   const filename = path.join(folderOf(pkg), entry);
   const source = readFileSync(filename, 'utf8');
   const less4 = createRequire(path.join(folderOf(LESS4), 'package.json'))('less');
   const { Compiler } = await import(pathToFileURL(path.join(root, 'packages/jess/lib/index.js')).href);
-  const less5 = async ({ output = {}, less = {} }) => {
+  const less5 = async ({ output = {}, less = {}, code = source }) => {
     const compiler = new Compiler({ language: { less: { ...options, ...less } }, output: { collapseNesting: false, ...output } });
-    const result = await compiler.renderToResult({ source, filePath: filename, language: 'less' }, { suppressWarnings: true });
+    const result = await compiler.renderToResult({ source: code, filePath: filename, language: 'less' }, { suppressWarnings: true });
     if (result.errors.length > 0) {
       const [{ reason, message, filePath, line }] = result.errors;
       throw new Error(`${pkg} ${entry}: ${reason ?? message} (${filePath}:${line})`);
     }
     return result.css;
   };
+
+  /* The same entry as a project imports it: hidden, hidden and extended, and in a rule. */
+  const imported = async code => rulesOf(await less5({ code, output: { collapseNesting: true } }));
+  const sheet = `"${path.basename(filename)}"`;
+  const extended = `.library-check:extend(${selector} all) {}`;
+  const byExtend = rules => rules.filter(({ header }) => header.includes('.library-check')).map(({ body }) => body);
+  const [hidden, revealed, shown, scoped, plain] = await Promise.all([
+    `@import (reference) ${sheet};`,
+    `@import (reference) ${sheet}; ${extended}`,
+    `@import ${sheet}; ${extended}`,
+    `.scope { @import ${sheet}; }`,
+    `@import ${sheet};`
+  ].map(imported));
+  const [had, wants] = [byExtend(revealed), byExtend(shown)];
+  const imports = `hidden writes ${hidden.length} rules; extending ${selector} in it ${had.join() === wants.join() ? `the ${had.length} a plain import gives` : `${had.length} of ${wants.length}`}; in a rule ${scoped.length} of ${plain.length}`;
   return {
+    imports,
     less4: (await less4.render(source, { ...options, filename })).css,
     nested: await less5({}),
     collapsed: await less5({ output: { collapseNesting: true } }),
@@ -198,6 +226,7 @@ async function main() {
       if (update) {
         accepted[name] = {
           less4Settings: count(settings),
+          imports: css.imports,
           ...Object.fromEntries(Object.entries(measured).map(([key, found]) => [key, record(known[key] ?? {}, found)]))
         };
       }
@@ -206,6 +235,9 @@ async function main() {
         ...changes(now[key] ?? {}, found).map(line => `${key}, ${line}`),
         ...(now[key]?.[UNEXPLAINED] ? [`${key}, ${Object.keys(now[key][UNEXPLAINED]).length} recorded with no reason`] : [])
       ]);
+      if (now.imports !== css.imports) {
+        lines.push(`imports, was: ${now.imports}\n      now: ${css.imports}`);
+      }
       if (now.less4Settings !== count(settings)) {
         lines.push(`less4Settings, was on ${now.less4Settings} elements, now ${count(settings)}. Among them:`, ...Object.entries(merge(settings)).slice(0, 5).map(([selector, found]) => `  ${selector}: ${found}`));
       }
