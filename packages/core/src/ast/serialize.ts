@@ -17509,7 +17509,9 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
           const emitStatement = (): void => emitAtRuleStatement(node, frame, e);
           if (nested) {
-            void placeStatement(node, emitStatement);
+            /* No style rule may hold a `@layer a;` or a `@namespace`, and a root `& { … }` holds only its declarations ({@link DIRECTIVE_ATRULES}). */
+            const rises = source !== null && (!staysNested(node.name) || (source.transparent && rootAmpersandScopes(e.s)));
+            void placeStatement(node, rises ? () => riseOut(e, Infinity, emitStatement) : emitStatement);
             break;
           }
 

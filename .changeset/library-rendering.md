@@ -1,6 +1,5 @@
 ---
 "@jesscss/core": patch
-"@jesscss/less-parser": patch
 ---
 
 Fixes found by loading published Less libraries in a browser:

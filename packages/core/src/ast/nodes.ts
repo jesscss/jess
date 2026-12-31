@@ -433,7 +433,7 @@ export function colorAlphaSlash(node: FunctionCall): Operation | null {
 }
 
 /** The `/` of a computation the author wrote with no parens around it (`14px/1` under Less `math: always`), else `null`. */
-export function bareDivision(node: ValueSlot): Operation | null {
+function bareDivision(node: ValueSlot): Operation | null {
   if (isSlotList(node) || node.type !== 'Expression' || isSlotList(node.value) || node.value.type !== 'Operation'
     || isAuthoredGroupExpression(node)) {
     return null;
@@ -2032,16 +2032,40 @@ export function writtenToken(token: SimpleToken): SimpleToken | null {
 export const emptiedPseudo = (pseudo: PseudoSelector): SimpleSelector | null =>
   pseudo.name.toLowerCase() === ':not' ? ANY_ELEMENT : null;
 
+/**
+ * A `font` value with the slash before its line height as a slash, not a division: the
+ * shorthand's own separator (css-fonts-4 §2.7), which Less `math: always` reads as math
+ * like any other ({@link bareDivision}; no other dialect or mode reads it so).
+ */
+function fontValue(value: ValueSlot): ValueSlot {
+  if (isSlotList(value)) {
+    return withLayoutOf(value, value.map(fontValue));
+  }
+  if (value.type === 'List' && value.sep === ',') {
+    return withLayoutOf(value, list(value.value.map(fontValue), ','));
+  }
+  const slash = bareDivision(value);
+  return slash === null ? value : list([slash.left, slash.right].map(side => side.type === 'Operation' ? expression(side) : side), '/');
+}
+
+/** `value` with the authored gaps of `from`, which it was rebuilt from. */
+function withLayoutOf(from: ValueSlot, value: ValueSlot): ValueSlot {
+  const layout = valueLayoutOf(from);
+  return layout === undefined ? value : withValueLayout(value, layout);
+}
+
 export const decl = (
   name: string | Interpolation,
   value: ValueSlot,
   merge: null | ',' | ' ' = null,
   important = false,
   valueOnNewLine = false
-): Declaration =>
-  valueOnNewLine
-    ? new ValueOnNewLineDeclarationNode(name, value, merge, important, true, NO_SPAN, NO_SPAN)
-    : new DeclarationNode(name, value, merge, important, NO_SPAN, NO_SPAN);
+): Declaration => {
+  const written = typeof name === 'string' && name.length === 4 && name.toLowerCase() === 'font' ? fontValue(value) : value;
+  return valueOnNewLine
+    ? new ValueOnNewLineDeclarationNode(name, written, merge, important, true, NO_SPAN, NO_SPAN)
+    : new DeclarationNode(name, written, merge, important, NO_SPAN, NO_SPAN);
+};
 
 export const collectionEntry = (
   key: ValueSlot,

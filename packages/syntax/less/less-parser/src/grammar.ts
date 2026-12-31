@@ -137,7 +137,6 @@ import {
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,
-  declaredValue,
   requireValueNode,
   requireValueSlot,
   requiredTokenStart,
@@ -3002,7 +3001,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         optional(choice(g.ValueListWithPriority, rejectedValueStart))
       ))
     )),
-    (children, _fields, span, _rawChildren, _triviaLog, state) => {
+    (children, _fields, span) => {
       // Property, delimiter, and value are independently recognized grammar
       // children; AST construction does not split or reclassify authored text.
       // The head fixes the positions: the name, an optional `+` / `+_`, `:`, the
@@ -3041,8 +3040,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       const name = isInterp(rawName) ? rawName : isToken(rawName) ? rawName.value : requireToken(rawName).value;
       // `lessValueSlot` has already been applied to a non-array value.
       const node = !Array.isArray(value) && isValueNode(value) && value.type === 'Important'
-        ? decl(name, declaredValue(name, lessValueSlot(value.value), state), merge, true, valueOnNewLine)
-        : decl(name, declaredValue(name, value, state), merge, false, valueOnNewLine);
+        ? decl(name, lessValueSlot(value.value), merge, true, valueOnNewLine)
+        : decl(name, value, merge, false, valueOnNewLine);
       return withSourceSpan(node, span);
     }
   );

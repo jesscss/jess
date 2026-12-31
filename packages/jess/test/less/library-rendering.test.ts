@@ -27,6 +27,7 @@ const same = async (source: string, [nested, flat]: readonly [nested: string, fl
 
 describe('a root `& { … }` scopes names and adds no selector to its rules', () => {
   it.each([
+    ['holding a statement', '& { @layer x; @layer { .a { b: c; } } @foo bar; .q { r: s; } }', both('@layer x; @layer { .a { b: c; } } @foo bar; .q { r: s; }')],
     ['holding only rules', '& { @w: 1px; .a { w: @w; } @media print { .b { c: d; } } @font-face { f: q; } }', both('.a { w: 1px; } @media print { .b { c: d; } } @font-face { f: q; }')],
     ['with a guard', '& when (true) { .a { b: c; } } & when (false) { .n { b: c; } }', both('.a { b: c; }')],
     ['in another', '& { & { .a { b: c; } } }', both('.a { b: c; }')],
@@ -59,7 +60,7 @@ describe('an at-rule CSS does not allow in a style rule is written outside it', 
   it.each([
     '@keyframes k { from { a: b; } }', '@-webkit-keyframes k { from { a: b; } }', '@-ms-keyframes k { from { a: b; } }',
     '@font-face { a: b; }', '@page { a: b; }', '@counter-style c { a: b; }', '@property --p { a: b; }',
-    '@font-palette-values --p { a: b; }', '@position-try --p { a: b; }', '@view-transition { a: b; }'
+    '@font-palette-values --p { a: b; }', '@position-try --p { a: b; }', '@view-transition { a: b; }', '@layer x;'
   ])('%s', async (rule) => {
     await same(`.a { p: 1; .b { ${rule} q: 2; } }`, [`.a { p: 1; } ${rule} .a { .b { q: 2; } }`, `.a { p: 1; } ${rule} .a .b { q: 2; }`]);
   });
@@ -108,7 +109,8 @@ describe('the slash before a line height, under math: always', () => {
     ['normal @s/1 X, y', 'normal 14px / 1 X, y'],
     ['14px/1', '14px / 1'],
     ['@s*2/1.5 a !important', '28px / 1.5 a !important'],
-    ['(14px/2) X', '7px X']
+    ['(14px/2) X', '7px X'],
+    ['(@s*2)/(3/2) X', '28px / 1.5 X']
   ])('font: %s', async (value, written) => {
     await same(`@s: 14px; .a { font: ${value}; font-size: 14px/2; }`, both(`.a { font: ${written}; font-size: 7px; }`), 'always');
   });
