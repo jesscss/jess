@@ -84,6 +84,10 @@ describe.each([false, 'native'] as const)('a library imported in a rule, collaps
     expect(shown.match(/\/\*.*?\*\//g)).toEqual(['/* 3 */']);
   });
 
+  it('text imported by (inline, reference) is not written', async () => {
+    expect(await render('.scope { a: 1; @import (inline, reference) "sub/plain.css"; b: 2; }', mode)).toBe('.scope { a: 1; b: 2; }');
+  });
+
   it('a mixin no one calls may hold an import that is not there', async () => {
     expect(await render('.never() { @import "missing"; } .a { order: 1; }', mode)).toBe('.a { order: 1; }');
   });

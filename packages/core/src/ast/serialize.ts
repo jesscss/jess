@@ -17697,7 +17697,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             && importOptionWords(node.options).includes('inline')) {
             const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
             const placed = mapMaybe(e.importDocument?.(request), (loaded) => {
-              if (loaded !== undefined && 'inline' in loaded) {
+              if (loaded !== undefined && 'inline' in loaded && !importOptionWords(node.options).includes('reference')) {
                 addLeaf(group, partition, evaluatedLeaf(node, frame, false, false, null, loaded.inline), e);
               }
             });
