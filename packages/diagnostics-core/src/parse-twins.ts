@@ -355,6 +355,11 @@ export function pushParseTwinDiagnostics(
     push('parse/at-root-placement', 'error', error.message, node.span, { phase: 'parse', reason: error.reason, fix: error.fix });
   }
 
+  if (language === 'less' && gt === 'UnsupportedMixinName') {
+    const error = makeJessError({ code: 'parse/unsupported-mixin-name', phase: 'parse' });
+    push(error.code, 'error', error.message, node.span, { phase: 'parse', reason: error.reason, fix: error.fix });
+  }
+
   /* The compiler's `deprecation/…` warnings, where the deprecated spelling is. */
   const deprecated = language === 'less' ? DEPRECATED_NODES[gt] : undefined;
   if (deprecated !== undefined) {
