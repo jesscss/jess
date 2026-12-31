@@ -327,3 +327,51 @@ export const placeSelectorList = (branches: string[], selector: boolean, place: 
 /** `out` with `text` appended to each of its branches. */
 export const appendText = (out: SelectorText, text: string): SelectorText =>
   typeof out === 'string' ? out + text : out.map(value => value + text);
+
+/**
+ * [nesting] Where the last compound of a composed selector begins: past its last
+ * top-level combinator, `0` for a single compound.
+ *
+ * ponytail: reads a composed parent's text, since parents reach their children as
+ * text (SEMANTIC-INVARIANTS 6); carrying each composed branch's compound boundaries
+ * is the upgrade. Only a `&` that does not open its selector (`ampNeedsPlacement`)
+ * pays for it.
+ */
+export function lastCompoundStart(text: string): number {
+  let depth = 0;
+  let quote = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0x5C /* \ */) {
+      i++;
+    } else if (quote !== 0) {
+      if (c === quote) {
+        quote = 0;
+      }
+    } else if (c === 0x22 /* " */ || c === 0x27 /* ' */) {
+      quote = c;
+    } else if (c === 0x28 /* ( */ || c === 0x5B /* [ */) {
+      depth++;
+    } else if (c === 0x29 /* ) */ || c === 0x5D /* ] */) {
+      depth--;
+    } else if (depth === 0 && (c === 0x20 || c === 0x3E /* > */ || c === 0x2B /* + */ || c === 0x7E /* ~ */ || c === 0x0A || c === 0x09)) {
+      start = i + 1;
+    }
+  }
+  return start;
+}
+
+/** What is written against the first `&` of `text` in its compound (`.a .x&` → `.x`), or `''`. */
+export function gluedBeforeAmp(text: string): string {
+  for (let at = text.indexOf('&'); at !== -1; at = text.indexOf('&', at + 1)) {
+    const before = text.slice(0, at);
+    const glued = before.slice(lastCompoundStart(before));
+
+    /* An open bracket or parenthesis: this `&` is in a string or a pseudo-class's argument. */
+    if (glued !== '' && !glued.includes('&') && glued.split('[').length === glued.split(']').length && glued.split('(').length === glued.split(')').length) {
+      return glued;
+    }
+  }
+  return '';
+}

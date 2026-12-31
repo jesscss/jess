@@ -87,29 +87,7 @@ import serializerNodes, {
   withFields,
   writtenSelectorList
 } from './nodes.js';
-import {
-  type CompoundIn,
-  type SelectorPlace,
-  type SelectorText,
-  type SelectorUnits,
-  appendText,
-  crossTexts,
-  hasTopLevelComma,
-  interleave,
-  isEvenlySpecific,
-  joinName,
-  isOneText,
-  isSelectorItem,
-  isSelectorValue,
-  isUnit,
-  oneText,
-  placeSelectorList,
-  PLACE_WHOLE,
-  selectorPlace,
-  selectorListValue,
-  selectorValue,
-  textBranches
-} from './selector-text.js';
+import { PLACE_WHOLE, appendText, crossTexts, gluedBeforeAmp, hasTopLevelComma, interleave, isEvenlySpecific, isOneText, isSelectorItem, isSelectorValue, isUnit, joinName, lastCompoundStart, oneText, placeSelectorList, selectorListValue, selectorPlace, selectorValue, textBranches, type CompoundIn, type SelectorPlace, type SelectorText, type SelectorUnits } from './selector-text.js';
 import { isNameCode, trailingWhitespace } from './css-syntax.js';
 import type {
   Any,
@@ -10648,40 +10626,6 @@ function placeParent(parent: string, before: string, after: string, end: string,
 }
 
 /**
- * [nesting] Where the last compound of a composed selector begins: past its last
- * top-level combinator, `0` for a single compound.
- *
- * ponytail: reads a composed parent's text, since parents reach their children as
- * text (SEMANTIC-INVARIANTS 6); carrying each composed branch's compound boundaries
- * is the upgrade. Only a `&` that does not open its selector ({@link ampNeedsPlacement})
- * pays for it.
- */
-function lastCompoundStart(text: string): number {
-  let depth = 0;
-  let quote = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c === 0x5C /* \ */) {
-      i++;
-    } else if (quote !== 0) {
-      if (c === quote) {
-        quote = 0;
-      }
-    } else if (c === 0x22 /* " */ || c === 0x27 /* ' */) {
-      quote = c;
-    } else if (c === 0x28 /* ( */ || c === 0x5B /* [ */) {
-      depth++;
-    } else if (c === 0x29 /* ) */ || c === 0x5D /* ] */) {
-      depth--;
-    } else if (depth === 0 && (c === 0x20 || c === 0x3E /* > */ || c === 0x2B /* + */ || c === 0x7E /* ~ */ || c === 0x0A || c === 0x09)) {
-      start = i + 1;
-    }
-  }
-  return start;
-}
-
-/**
  * [nesting] Whether a `&` of `c` sits where a parent of several compounds cannot be
  * written as it is: in a compound after the first or after a leading combinator
  * (`.c &`, `> &`), after another simple of the first compound (`.x&`), or as a second
@@ -11188,20 +11132,6 @@ const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): Ma
      * only the parentless `&`s of an `&`-bearing branch are dropped first.
      */
     expandSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e)), values => values.flat());
-
-/** What is written against the first `&` of `text` in its compound (`.a .x&` → `.x`), or `''`. */
-function gluedBeforeAmp(text: string): string {
-  for (let at = text.indexOf('&'); at !== -1; at = text.indexOf('&', at + 1)) {
-    const before = text.slice(0, at);
-    const glued = before.slice(lastCompoundStart(before));
-
-    /* An open bracket or parenthesis: this `&` is in a string or a pseudo-class's argument. */
-    if (glued !== '' && !glued.includes('&') && glued.split('[').length === glued.split(']').length && glued.split('(').length === glued.split(')').length) {
-      return glued;
-    }
-  }
-  return '';
-}
 
 /**
  * A class glued before a `&` (`.x&`) whose parent has several parts: it is on the
@@ -23759,7 +23689,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       ? plan.header
       : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
-    if (at.source !== null && own.some(text => text.indexOf('&', 1) !== -1)) {
+    if (at.source !== null && rule.selector.selectors.some(ampNeedsPlacement)) {
       warnParentNotJoined(rule.selector, own, nestedSourceStrings(at.source, e), e);
     }
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));

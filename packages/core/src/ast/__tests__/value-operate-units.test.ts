@@ -59,15 +59,14 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
 
   /*
    * §4 row g2. Like units CANCEL, and the cancelled result is a genuine unitless
-   * number in EVERY mode — reaching for `backupUnit` there would re-attach a unit
-   * the value no longer carries. less.js answers `4px`; that is the one row of
-   * this file where every mode diverges from it, because the divergence is the
-   * ruling rather than a mode.
+   * number. `loose` is the opt-in for stylesheets written against Less 4, which kept
+   * the unit (owner 2026-12-30: "let's see if opting into various Less v5 settings can
+   * get us compatible behavior").
    */
-  it('same-unit division cancels to a unitless number in every mode', () => {
+  it('same-unit division cancels to a unitless number, except in loose', () => {
     expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'))).toBe('4');
     expect(bytesOf('/', dim(4, 'em'), dim(2, 'em'))).toBe('2');
-    expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), LOOSE)).toBe('4');
+    expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), LOOSE)).toBe('4px');
     expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), STRICT)).toBe('4');
   });
 
