@@ -1,7 +1,7 @@
 /*
- * Runs in the browser. Builds one element for each selector the first stylesheet (or
- * `extraCss`) mentions, puts it under both stylesheets, and lists every property they
- * declare whose computed value differs. Also lists the `@keyframes` and `@font-face`
+ * Runs in the browser. Builds one element for each selector the stylesheets mention, or
+ * takes the elements of `markup`, puts them under both stylesheets, and lists every
+ * property they declare whose computed value differs. Also lists the `@keyframes` and `@font-face`
  * rules the browser kept from the first stylesheet and not from the second.
  */
 
@@ -19,6 +19,9 @@ const LOGICAL = /-(inline|block)(-|$)|^(inline|block)-size$/;
 
 /** What defaults to `color`, and so changes with it. */
 const COLOR_COPIES = ['outline-color', 'text-decoration-color', '-webkit-text-fill-color', '-webkit-text-stroke-color', 'caret-color', 'column-rule-color', 'text-emphasis-color'];
+
+/** `.x:is(.a > .b)` at the start of a selector: the element is `.a > .x.b`. */
+const JOINED = /^((?:[^\s>+~:()]|\([^()]*\))+):is\(((?:[^()]|\([^()]*\))*)\)/;
 
 const unescaped = text => text.replace(/\\(.)/g, '$1');
 
@@ -61,6 +64,11 @@ function elementFor(document, selector) {
     parent.append(last);
     element = null;
   };
+  selector = selector.replace(JOINED, (all, own, list) => {
+    const [first] = branches(list);
+    const last = first.search(/[^\s>+~]+$/);
+    return last > 0 ? first.slice(0, last) + own + first.slice(last) : all;
+  });
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < selector.length) {
     const groups = TOKEN.exec(selector)?.groups;
@@ -159,13 +167,26 @@ function differences(properties, a, b) {
   return [...found].map(([property, change]) => `${property}: ${change}`).sort();
 }
 
-window.compare = (cssA, cssB, extraCss, width) => {
-  const [a, b, extra] = [cssA, cssB, extraCss].map(css => open(css, width));
-  const [inA, inB, inExtra] = [a, b, extra].map(({ rules }) => read(rules));
-  extra.frame.remove();
-  const properties = [...new Set([inA, inB, inExtra].flatMap(facts => [...facts.properties]))].filter(property => !LOGICAL.test(property));
+/** Both pages' copies of the elements in `markup`, by the element's own name and classes, the first of each. */
+function markupPairs(a, b, markup) {
+  a.holder.innerHTML = markup;
+  b.holder.innerHTML = markup;
+  const other = b.holder.querySelectorAll('*');
   const pairs = new Map([['html', [a.page.documentElement, b.page.documentElement]], ['body', [a.page.body, b.page.body]]]);
-  for (const selector of withVariants([...inA.selectors, ...inExtra.selectors])) {
+  const named = element => [element.localName, ...element.classList].join('.');
+  a.holder.querySelectorAll('*').forEach((element, i) => {
+    const key = `${named(element.parentElement)} > ${named(element)}`;
+    if (!pairs.has(key)) {
+      pairs.set(key, [element, other[i]]);
+    }
+  });
+  return pairs;
+}
+
+/** Both pages' copies of an element for each of `selectors`, by the selector. */
+function selectorPairs(a, b, selectors) {
+  const pairs = new Map([['html', [a.page.documentElement, b.page.documentElement]], ['body', [a.page.body, b.page.body]]]);
+  for (const selector of withVariants(selectors)) {
     const key = selector.replace(UNBUILDABLE, '').trim() || '*';
     if (!pairs.has(key)) {
       const built = [a, b].map(({ page }) => elementFor(page, key));
@@ -176,6 +197,17 @@ window.compare = (cssA, cssB, extraCss, width) => {
       }
     }
   }
+  return pairs;
+}
+
+window.compare = (cssA, cssB, extraCss, width, markup) => {
+  const [a, b, extra] = [cssA, cssB, extraCss].map(css => open(css, width));
+  const [inA, inB, inExtra] = [a, b, extra].map(({ rules }) => read(rules));
+  extra.frame.remove();
+  const properties = [...new Set([inA, inB, inExtra].flatMap(facts => [...facts.properties]))].filter(property => !LOGICAL.test(property));
+  const pairs = markup === undefined
+    ? selectorPairs(a, b, [...inA.selectors, ...inB.selectors, ...inExtra.selectors])
+    : markupPairs(a, b, markup);
   a.page.body.append(a.holder);
   b.page.body.append(b.holder);
 
@@ -194,5 +226,5 @@ window.compare = (cssA, cssB, extraCss, width) => {
   }
   a.frame.remove();
   b.frame.remove();
-  return { elements: pairs.size, differ: differ.size, by, lost: inA.named.filter(rule => !inB.named.includes(rule)) };
+  return { elements: pairs.size, differ: differ.size, by, lost: markup === undefined ? inA.named.filter(rule => !inB.named.includes(rule)) : [] };
 };

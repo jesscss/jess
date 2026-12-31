@@ -5,9 +5,10 @@
  *   pnpm run verify:libraries -- uikit     the entries whose name contains `uikit`
  *   pnpm run verify:libraries -- --update  record what is measured, keeping reasons
  *
- * Three comparisons per library, at two widths: Less 4 with our default output, Less 4
- * with our output under LESS4_SETTINGS (a count only), and our nested output with our
- * collapsed output. A difference that is not in accepted.json fails, and so does a
+ * Compared per library, at two widths: Less 4 with our default output, Less 4 with our
+ * output under LESS4_SETTINGS (a count only), and our nested output with our collapsed
+ * output, each on one element per selector. Then Less 4 with the first two on `markup/`,
+ * the library's own components: what a page would show. A difference that is not in accepted.json fails, and so does a
  * recorded one that is gone. Needs built packages and an installed Google Chrome
  * (PUPPETEER_EXECUTABLE_PATH names another browser; it must support CSS nesting).
  */
@@ -26,7 +27,7 @@ const cache = process.env.JESS_LIBRARY_CACHE ?? path.join(os.tmpdir(), 'jess-lib
 const acceptedFile = path.join(here, 'accepted.json');
 
 /** The Less 5 options that bring Less 4 output back. */
-const LESS4_SETTINGS = { output: { collapseNesting: 'native' }, less: { unitMode: 'loose' } };
+const LESS4_SETTINGS = { output: { collapseNesting: 'concat' }, less: { unitMode: 'loose' } };
 
 const WIDTHS = [1280, 375];
 
@@ -36,8 +37,8 @@ const LESS4 = 'less@4.9.1';
 
 /** Each library's pinned package, its entry files, and the options it is written for. */
 const LIBRARIES = [
-  { pkg: 'bootstrap@3.4.1', entries: ['less/bootstrap.less', 'less/theme.less'] },
-  { pkg: 'antd@4.24.16', entries: ['dist/antd.less', 'dist/antd.dark.less'], less: { javascriptEnabled: true } },
+  { pkg: 'bootstrap@3.4.1', entries: ['less/bootstrap.less', 'less/theme.less'], markup: ['bootstrap3.html'] },
+  { pkg: 'antd@4.24.16', entries: ['dist/antd.less', 'dist/antd.dark.less'], less: { javascriptEnabled: true }, markup: ['antd-ltr.html', 'antd-rtl.html'] },
   { pkg: 'antd@3.26.20', entries: ['dist/antd.less'], less: { javascriptEnabled: true, math: 'always' } },
   { pkg: 'ng-zorro-antd@15.1.0', entries: ['ng-zorro-antd.less'], less: { javascriptEnabled: true } },
 
@@ -49,7 +50,7 @@ const LIBRARIES = [
   { pkg: 'admin-lte@2.4.18', entries: ['build/less/AdminLTE.less', 'build/bootstrap-less/bootstrap.less'] },
 
   // Its install guide has you copy `theme.config.example`.
-  { pkg: 'semantic-ui-less@2.5.0', entries: ['semantic.less'], less: { math: 'always' }, copy: ['theme.config.example', 'theme.config'] },
+  { pkg: 'semantic-ui-less@2.5.0', entries: ['semantic.less'], less: { math: 'always' }, copy: ['theme.config.example', 'theme.config'], markup: ['semantic.html'] },
   { pkg: 'view-design@4.7.0', entries: ['src/styles/index.less'], less: { javascriptEnabled: true, math: 'always' } }
 ];
 
@@ -175,27 +176,29 @@ async function main() {
       const css = JSON.parse(compiled.stdout);
       const page = await browser.newPage();
       await page.addScriptTag({ path: path.join(here, 'page.js') });
-      const compare = async (a, b) => {
+      const compare = async (a, b, markup) => {
         const results = [];
         for (const width of WIDTHS) {
-          results.push(await page.evaluate((x, y, extra, w) => window.compare(x, y, extra, w), css[a], css[b], css.collapsed, width));
+          results.push(await page.evaluate((x, y, extra, w, html) => window.compare(x, y, extra, w, html), css[a], css[b], css.collapsed, width, markup));
         }
         return results;
       };
       const [fromLess4, settings, fromNested] = [await compare('less4', 'nested'), await compare('less4', 'settings'), await compare('nested', 'collapsed')];
+      const markup = LIBRARIES.find(library => library.pkg === pkg).markup?.map(file => readFileSync(path.join(here, 'markup', file), 'utf8')).join('');
+      const [onMarkup, settingsOnMarkup] = markup ? [await compare('less4', 'nested', markup), await compare('less4', 'settings', markup)] : [];
       await page.close();
       const count = results => results.map(({ differ }) => differ).join('/');
-      console.log(`${name.padEnd(58)} ${String(fromLess4[0].elements).padStart(6)} elements | Less 4: ${count(fromLess4)} | Less 4 settings: ${count(settings)} | nested vs collapsed: ${count(fromNested)}`);
+      console.log(`${name.padEnd(58)} ${String(fromLess4[0].elements).padStart(6)} elements | Less 4: ${count(fromLess4)} | Less 4 settings: ${count(settings)} | nested vs collapsed: ${count(fromNested)}${markup ? ` | markup, ${onMarkup[0].elements} elements: ${count(onMarkup)}, with Less 4 settings: ${count(settingsOnMarkup)}` : ''}`);
       const known = accepted[name] ?? {};
       const measured = {
         fromLess4: merge(fromLess4),
-        nestedVsCollapsed: merge(fromNested)
+        nestedVsCollapsed: merge(fromNested),
+        ...(markup ? { onMarkup: merge(onMarkup), settingsOnMarkup: merge(settingsOnMarkup) } : {})
       };
       if (update) {
         accepted[name] = {
           less4Settings: count(settings),
-          fromLess4: record(known.fromLess4 ?? {}, measured.fromLess4),
-          nestedVsCollapsed: record(known.nestedVsCollapsed ?? {}, measured.nestedVsCollapsed)
+          ...Object.fromEntries(Object.entries(measured).map(([key, found]) => [key, record(known[key] ?? {}, found)]))
         };
       }
       const now = accepted[name] ?? {};
