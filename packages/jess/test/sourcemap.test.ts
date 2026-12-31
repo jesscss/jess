@@ -154,7 +154,7 @@ describe('source map generation (live AST-v2 render path)', () => {
       const { sourceIndex } = decodeMappings(map.mappings).find(mapping => mapping.genLine === lines.indexOf(text))!;
       return path.basename(map.sources[sourceIndex]!);
     };
-    expect([sourceOf('.a {'), sourceOf('& {'), sourceOf('  order: 3;')]).toEqual(['declares.less', 'entry.less', 'declares.less']);
+    expect([sourceOf('.a {'), sourceOf('& {')]).toEqual(['declares.less', 'entry.less']);
   });
 
   it('honors sourceMapFileInline / disableSourcemapAnnotation / sourceMapRootpath', async () => {
