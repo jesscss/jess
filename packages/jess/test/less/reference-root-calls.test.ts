@@ -1,0 +1,64 @@
+/**
+ * An `@import (reference)` hides what a sheet writes, not what it does: a mixin it calls at
+ * its root still defines what the importer uses, and a rule named by a variable from another
+ * sheet can still be extended.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { Compiler } from '../../src/index.js';
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const render = async (sheets: Record<string, string>, source: string, collapseNesting: false | 'native' = false): Promise<string> => {
+  const dir = mkdtempSync(join(tmpdir(), 'jess-reference-'));
+  dirs.push(dir);
+  for (const [name, text] of Object.entries(sheets)) {
+    writeFileSync(join(dir, `${name}.less`), text);
+  }
+  const { css, errors } = await new Compiler({ language: { less: { javascriptEnabled: true } }, output: { collapseNesting } })
+    .renderToResult({ source, filePath: join(dir, 'entry.less'), extension: '.less' }, { suppressWarnings: true });
+  expect(errors).toEqual([]);
+  return css.replace(/\s+/g, ' ').trim();
+};
+
+describe('a call at the root of a `(reference)` sheet', () => {
+  it('defines its mixins and variables', async () => {
+    const lib = '.setup() { @size: 2px; .inner() { y: 2; } } .setup(); .shown { z: 1; }';
+    expect(await render({ lib }, '@import (reference) "lib"; .x { width: @size; .inner(); }')).toBe('.x { width: 2px; y: 2; }');
+  });
+
+  it('runs its inline JavaScript, as Ant Design\'s theme needs', async () => {
+    const palette = '.palette() { @f: ~`(function () { this.shade = function (c) { return c + "-dark"; }; })()`; } .palette();';
+    expect(await render({ palette: palette, theme: '@import "palette"; @c: ~`shade("red")`;' }, '@import (reference) "theme"; .x { a: @c; }'))
+      .toBe('.x { a: red-dark; }');
+  });
+
+  it.each([
+    'a: 1;',
+    '.q { a: 1; }',
+    '@media print { .q { a: 1; } }',
+    '@media print { a: 1; }',
+    '@font-face { font-family: x; }',
+    '@keyframes k { from { a: 1; } }',
+    '@import url("x.css");',
+    '/* c */ .q { a: 1; }',
+    'each(1 2, { .e-@{value} { a: 1; } });'
+  ])('writes nothing: %s', async (body) => {
+    for (const lib of [`.m() { ${body} } .m();`, `@d: { ${body} }; @d();`]) {
+      expect(await render({ lib }, '@import (reference) "lib"; .z { y: 0; }')).toBe('.z { y: 0; }');
+    }
+  });
+});
+
+it.each([false, 'native'] as const)('an extend reveals a hidden rule named by another sheet\'s variable: %s', async (mode) => {
+  const lib = '@import "names"; .@{p}-btn { a: 1; > i { b: 2; } } .@{p}-tag { c: 3; } @media print { .wrap { .@{p}-btn { d: 4; } } }';
+  const css = await render({ names: '@p: ant;', lib: lib }, '@import (reference) "lib"; .x:extend(.ant-btn all) {}', mode);
+  expect(css).toBe('.x { a: 1; } .x > i { b: 2; } @media print { .wrap .x { d: 4; } }');
+});

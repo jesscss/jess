@@ -1323,7 +1323,7 @@ export function computeExtends(
   const splitRisen = (s: PlanSubject, nestsChildren = hasSurvivingChild(s)): { header: Branch[]; beside: Branch[]; splits: string[][] } => {
     const { header, splits } = splitExact(rawOf(s), flatBySubject.get(s)!, nestsChildren ? reachingOf(s) : [], contribMemo);
     const beside = groupedBranches(splits, true);
-    return { header, beside, splits: dedupBranchTexts(beside, false).map(t => [t]) };
+    return { header, beside, splits: dedupBranchTexts(visibleOnly(beside), false).map(t => [t]) };
   };
 
   for (const s of plan.subjects) {
@@ -1556,9 +1556,9 @@ export function computeExtends(
     projectionFor(s).nestedPlan.set(s.rule, {
       flatten: false,
       header: rewritten ? extendedHeaderTexts(s, visibleOnly(header)) : visibleOnly(header).map(branchOut),
-      splits: dedupBranchTexts(splits, !asTop).map(t => [t]),
+      splits: dedupBranchTexts(visibleOnly(splits), !asTop).map(t => [t]),
       ahead: splits.length > 0 && ahead(s),
-      rootSplits: rootSplits === null ? NO_ROOT_SPLITS : dedupBranchTexts(rootSplits, false).map(t => [t]),
+      rootSplits: rootSplits === null ? NO_ROOT_SPLITS : dedupBranchTexts(visibleOnly(rootSplits), false).map(t => [t]),
       rootAhead: rootSplits !== null && rootSplits.length > 0 && ahead(s, rootSplits),
       collapseTransparent: collapsedParent.has(s.rule)
     });

@@ -115,8 +115,7 @@ describe('AST extend preflight cost contract', () => {
     expect(css).toBe('.wrap .sm {\n  b: red;\n}\n.a {\n  c: red;\n}\n');
     expect(loads).toBe(1);
     expect(counters['astExtend.preflight.noFeatureBypasses'] ?? 0).toBe(0);
-    expect(counters['astExtend.preflight.bodyAdmissions']).toBe(1);
-    expect(counters['astExtend.preflight.bodyNoFeatureMisses']).toBe(1);
+    expect(counters['astExtend.document.classifyWalks']).toBe(2);
     expect(counters['astExtend.preflight.importsFeatureBearing'] ?? 0).toBe(0);
     expect(counters['astExtend.plan.calls'] ?? 0).toBe(0);
     expect(counters['astExtend.fold.recordedSubjects']).toBeUndefined();
