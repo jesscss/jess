@@ -1,6 +1,7 @@
 import type { Context } from '../context.js';
 import { INJECTED_TEXT_NOTE, fileAt, lineColAt } from '../error/code-frame.js';
 import type { TreeContextLike } from '../error/jess-error.js';
+import type { Operation } from './nodes.js';
 import { sourceSpanOf } from './provenance.js';
 
 type SiteLocation = { ctx: TreeContextLike; line?: number; column?: number; note?: string };
@@ -44,4 +45,18 @@ export function callSiteLocation(node: object, s: { readonly context: Context | 
  */
 export function laneSiteLocation(node: object, s: { readonly context: Context | undefined }): SiteLocation {
   return locationIn(s.context?.sourceContext?.file, node);
+}
+
+/** How to write the `*` or `/` at `site` so CSS has its unit: without the unit of the number on its right. */
+export function unitFix(site: object | Operation, s: { readonly context: Context | undefined }): string {
+  if (!('type' in site) || site.type !== 'Operation' || (site.operator !== '*' && site.operator !== '/')) {
+    return 'Remove one unit.';
+  }
+  const which = site.operator === '*' ? 'one unit' : 'the second unit';
+  const { right } = site;
+  const span = sourceSpanOf(site);
+  const written = span === undefined ? undefined : s.context?.sourceContext?.file?.source?.slice(span.start, span.end);
+  return written === undefined || right.type !== 'Dimension' || right.unit === '' || !written.endsWith(right.raw)
+    ? `Remove ${which}.`
+    : `Remove ${which}: \`${written.slice(0, -right.unit.length)}\`.`;
 }

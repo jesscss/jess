@@ -232,10 +232,10 @@ import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } fr
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
-import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
+import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -5053,11 +5053,10 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
 
 /**
  * §4.7 — NO RUNG OF THE `unitMode` LADDER IS SILENT. A value whose unit CSS
- * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` (which folds to Less
- * 4.x's dimensionally false answer) and in the default `preserve` (which says
- * the expression back as `calc(…)`); only `strict`, which throws, says nothing
- * extra. Silent preservation is the worst of the three: the author gets output
- * that looks fine and never learns the expression was meaningless.
+ * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` and in the default
+ * `preserve`, which both write its number; only `strict`, which throws, says
+ * nothing extra. Two units added (`1px + 1em`) warn in `preserve`, which writes
+ * the `calc()`.
  *
  * Raised at the CONSUMING BOUNDARY, beside the `strict` throw, rather than at
  * each operation. The three rungs are three answers to one question — "may this
@@ -5086,8 +5085,10 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
-    kept: kept.type === 'FunctionCall',
-    meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.raw }
+    unitMode: e.modes.unitMode ?? 'preserve',
+    units: kept.type === 'Dimension' ? unitsWritten(kept) : undefined,
+    ...(kept.type === 'Dimension' && { fix: unitFix(site, e.s) }),
+    meta: { expr: value.raw }
   }));
 }
 

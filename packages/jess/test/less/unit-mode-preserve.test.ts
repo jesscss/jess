@@ -5,10 +5,11 @@ import { logger } from '@jesscss/core';
 
 /*
  * V18 — `unitMode: 'preserve'` (the Less default) is `strict` WITHOUT the error.
- * Everything strict rejects — a non-convertible `+`/`-`, or a final unit
- * multiset CSS cannot express — renders as the authored `calc(…)` AND warns
- * `eval/unexpressible-unit` at the boundary (§4.7: no rung of the ladder is
- * silent); everything strict computes, preserve computes identically.
+ * Everything strict rejects warns `eval/unexpressible-unit` at the boundary
+ * (§4.7: no rung of the ladder is silent). A non-convertible `+`/`-` renders as
+ * the authored `calc(…)`; a unit CSS does not have (`px * px`), which would make
+ * a browser drop the `calc()`, renders as its number. Everything strict computes,
+ * preserve computes identically.
  *
  * The additive case is the one that used to be BOTH wrong and silent: it
  * folded to the Less 4.x guess (`1px + 3em` → `4px`) as a plain Dimension the
@@ -37,15 +38,30 @@ describe('unitMode preserve = strict without the error (V18)', () => {
     }
   });
 
-  it('a surviving ratio preserves as calc() AND warns, as a product already did', async () => {
-    for (const [expr, spelled] of [
-      ['(4em / 2cm)', 'calc(4em / 2cm)'],
-      ['2px * 3s', 'calc(2px * 3s)']
-    ]) {
+  it('a unit CSS does not have is written as its number, and the warning says how to fix it', async () => {
+    for (const [expr, written, units, fix] of [
+      ['(10px / 14) * 8px', '5.714285714px', 'px * px', 'Remove one unit: `(10px / 14) * 8`.'],
+      ['(1em / 2px)', '0.5em', 'em / px', 'Remove the second unit: `1em / 2`.'],
+      ['(1 / 2px)', '0.5px', '1 / px', 'Remove the second unit: `1 / 2`.'],
+      ['2px * 3s', '6px', 'px * s', 'Remove one unit: `2px * 3`.'],
+      ['1px * 2px + 1px', '3px', 'px * px', 'Remove one unit.'],
+      ['1px * 2px + 1em', 'calc(2px + 1em)', 'px * px', 'Remove one unit.']
+    ] as const) {
       const r = await render(`.a { width: ${expr}; }`);
-      expect(value(r.css), expr).toBe(spelled);
-      expect(codes(r), `${expr} must warn`).toContain('eval/unexpressible-unit');
+      expect(value(r.css), expr).toBe(written);
+      expect(r.warnings, expr).toHaveLength(1);
+      expect(r.warnings[0], expr).toMatchObject({
+        code: 'eval/unexpressible-unit',
+        message: `\`${units}\` isn't a valid CSS unit`,
+        reason: `With \`unitMode: 'preserve'\` (current), this was output as \`${written}\`.`,
+        fix
+      });
     }
+  });
+
+  it('the warning names the unitMode in effect', async () => {
+    const r = await render('.a { width: 1px * 2px; }', 'loose');
+    expect(r.warnings[0]?.reason).toBe('With `unitMode: \'loose\'` (current), this was output as `2px`.');
   });
 
   it('what strict computes, preserve computes identically and silently', async () => {

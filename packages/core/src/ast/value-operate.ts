@@ -166,9 +166,8 @@ function composeUnits(u: UnitSet, bu: UnitSet, op: string, sassUnits: boolean): 
  * (`8cats * 9dogs / 4cats` → `dogs`), or the empty set, a genuine unitless
  * number (`2px / 1px` → `2`). Anything else — a unit PRODUCT (`px·px`, `px·%`),
  * a bare reciprocal (`px⁻¹`), or a surviving RATIO (`4em / 2cm` → `em/cm`) — has
- * no CSS unit at all, and naming one means fabricating it out of `backupUnit`
- * or silently dropping the denominator. Under `preserve` this is the gate for
- * spelling the result as the authored `calc(…)` instead.
+ * no CSS unit at all. Under `preserve` this is the gate for keeping the authored
+ * expression, which math that reads the value writes ({@link preservedSpelling}).
  */
 function expressible(u: UnitSet): boolean {
   return u.den.length === 0 && u.num.length <= 1;
@@ -231,6 +230,10 @@ export function isUnexpressible(value: Value): boolean {
   return hasNoCssUnit(value) || preservedUnitClashes.has(value);
 }
 
+/** The units of a value CSS has no unit for, as the author multiplied and divided them: `px * px`, `em / px`, `1 / px`. */
+export const unitsWritten = (value: Dimension): string =>
+  [value.numerator?.join(' * ') || '1', ...value.denominator ?? []].join(' / ');
+
 /** Whether `value` holds an operation `preserve` kept unevaluated ({@link preservedUnitClashes}). */
 export function holdsKeptOperation(value: ValueGroup): boolean {
   return findFinalValue(value, isKeptOperation) !== undefined;
@@ -270,10 +273,12 @@ export function findFinalValue(value: ValueGroup, test: (value: Value) => boolea
  * numerator/denominator multiset and cancel. The modes part company only where
  * the units are incompatible (V18): `loose` folds to the LHS unit like 4.x
  * (`4em / 2cm` → `2em`, `1px + 3em` → `4px`); `strict` and `preserve` both
- * REJECT a non-convertible `+`/`-` here — strict as an error, preserve as the
- * authored `calc(…)` via `operate`'s catch — and a non-singular `*`/`/` result
- * keeps computing so a chain can cancel (`8cats * 9dogs / 4cats` → `18dogs`),
- * with strict validating and preserve spelling it only at the boundary.
+ * REJECT a non-convertible `+`/`-` here — strict as an error, preserve as `null`,
+ * which `operate` keeps ({@link keptSum}) — and a non-singular `*`/`/` result
+ * keeps computing so a chain can cancel (`8cats * 9dogs / 4cats` → `18dogs`).
+ * Strict rejects one that reaches the boundary; preserve writes its number there
+ * and warns, since a browser drops a `calc()` of units CSS does not have
+ * (`calc(0.7px * 8px)`). `.scss` writes the `calc()`, as Dart Sass does.
  *
  * A unitless `+`/`-` operand adopts the other operand's unit in every mode and
  * every dialect (`4 + 3px` → `7px`, `1.5 - 1rem` → `0.5rem`), as Less 4.x
@@ -343,10 +348,11 @@ function dimensionOperate(a: Dimension, b: Dimension, op: string, modes: EvalMod
    * the ladder can afford to keep computing.
    */
   if (u.num.length === 1 && u.den.length === 0) {
-    return makeDimension(value, unit);
+    const kept = a.numerator === undefined && b.numerator === undefined ? undefined : preservedUnitClashes.get(a) ?? preservedUnitClashes.get(b);
+    return kept === undefined ? makeDimension(value, unit) : countedAsNumber(value, unit, kept);
   }
   const spelling = modes.unitMode === 'preserve' && !expressible(u) ? preservedSpelling(a, op, b) : undefined;
-  const out = makeCompoundDimension(value, unit, u.num, u.den, u.backup, spelling);
+  const out = makeCompoundDimension(value, unit, u.num, u.den, u.backup, spelling, sassUnits);
   return spelling !== undefined && (op === '+' || op === '-' || a.preservedSum === true || b.preservedSum === true) ? withFields(out, { preservedSum: true }) : out;
 }
 
@@ -481,6 +487,32 @@ function keptClash(op: string, left: Value, right: Value, compress: boolean | un
   const preserved = calcOf(`${mathSpelling(a, op, false)} ${op} ${mathSpelling(b, op, true)}`, op, left, right, true);
   preservedUnitClashes.set(preserved, preserved);
   return preserved;
+}
+
+/**
+ * A `+` or `-` that `preserve` does not compute, kept as a `calc()` ({@link keptClash}).
+ * An operand whose unit CSS does not have would make that `calc()` invalid
+ * (`calc(1px * 2px + 1px)`), so it counts as the number it is written as, and the
+ * sum carries its warning. `.scss` keeps it, as Dart Sass does.
+ */
+function keptSum(op: string, left: Dimension, right: Dimension, modes: EvalModes, sassUnits: boolean): Value {
+  const unfit = hasNoCssUnit(left) ? left : hasNoCssUnit(right) ? right : undefined;
+  if (sassUnits || unfit === undefined) {
+    return keptClash(op, left, right, modes.compress);
+  }
+  const sum = operate(op, makeDimension(left.number, left.unit), makeDimension(right.number, right.unit), modes);
+  if (sum.type === 'Dimension') {
+    return countedAsNumber(sum.number, sum.unit, unfit);
+  }
+  preservedUnitClashes.set(sum, unfit);
+  return sum;
+}
+
+/** A number computed from `unfit`, a value whose unit CSS does not have, so the boundary still warns about it. Its stored multiset is what a chain on it is recognized by. */
+function countedAsNumber(number: number, unit: string, unfit: Value): Dimension {
+  const out = makeCompoundDimension(number, unit, unit === '' ? [] : [unit], [], undefined);
+  preservedUnitClashes.set(out, unfit);
+  return out;
 }
 
 const calcBytes = (spelling: string, op: string): string => op === '' ? `calc${spelling}` : `calc(${spelling})`;
@@ -1001,7 +1033,8 @@ const writtenOperand = (v: Value, op: string, isRight: boolean, inMath: boolean)
  *   1. a `calc(...)` operand → splice its inner expression (flat calc);
  *      kept math splices its arithmetic ({@link keptMathOf}),
  *   2. an un-operable keyword operand → preserve source `l op r`,
- *   3. a §4.7 unexpressible unit composition in `preserve` mode → `calc(l op r)`,
+ *   3. a §4.7 unexpressible unit composition in `preserve` mode → its number,
+ *      with a warning (`calc(l op r)` in `.scss`),
  *   4. else direct arithmetic; a unit-clash `TypeError` in `preserve` mode →
  *      kept math `calc(l op r)`.
  *
@@ -1012,7 +1045,7 @@ const writtenOperand = (v: Value, op: string, isRight: boolean, inMath: boolean)
  */
 export function operate(op: string, left: Value, right: Value, modes: EvalModes = DEFAULT_MODES, sassUnits = false): Value {
   if (left.type === 'Dimension' && right.type === 'Dimension') {
-    return dimensionOperate(left, right, op, modes, sassUnits) ?? keptClash(op, left, right, modes.compress);
+    return dimensionOperate(left, right, op, modes, sassUnits) ?? keptSum(op, left, right, modes, sassUnits);
   }
 
   /*
@@ -1072,8 +1105,7 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes 
   }
 
   /*
-   * §4.7's ladder is deliberately NOT a guard here. `preserve` governs how an
-   * UNEXPRESSIBLE RESULT IS SPELLED, not whether the arithmetic happens — an
+   * §4.7's ladder is deliberately NOT a guard here: an
    * operated value must compute in every mode, and `dimensionOperate` is what
    * computes it. Declining the operation here instead (returning an opaque
    * `calc(…)` keyword) discarded the magnitude and the unit multiset at the first
@@ -1082,10 +1114,9 @@ export function operate(op: string, left: Value, right: Value, modes: EvalModes 
    * function whose entire job is to read the magnitude and replace the unit — got
    * a keyword it had to decline, emitting `unit(calc(…))` into the stylesheet.
    *
-   * The three rungs part company on the RESULT: `loose` fabricates a unit from
-   * `backupUnit`, `preserve` carries the authored spelling (`Dimension.preserved`),
-   * and `strict` carries neither, so `validateFinalUnits` rejects the non-singular
-   * unit at the consuming boundary. One computation, three spellings.
+   * The rungs part company on the RESULT, at the consuming boundary: `loose` and
+   * `preserve` write its number and warn, and `strict` rejects it
+   * ({@link validateFinalUnits}).
    */
   try {
     if ((left.type === 'Color' && (right.type === 'Color' || right.type === 'Dimension')) || (left.type === 'Dimension' && right.type === 'Color')) {

@@ -343,6 +343,7 @@ Existing notes inside owner rows have not been moved yet, except the rows the 20
 
 ## V18
 
+- 2026-12-30 — implementation note (agent), on fix/unit-product-prints-number. The kept expression is still on the value (`Dimension.preserved`), so math inside a `calc()` the author wrote keeps it (`calc((1px * 2px))`); only a value on its own is written as its number (`makeCompoundDimension` `spelledAsCalc`, true for `.scss`). A `+` or `-` on such a value reads it as that number (`keptSum`: `1px * 2px + 1em` is `calc(2px + 1em)`), and the result carries the warning. Pins: `packages/jess/test/less/unit-mode-preserve.test.ts`, `packages/core/src/ast/__tests__/value-operate-units.test.ts`.
 - 2026-10-28 — implementation note (agent), on fix/scss-operand-error-location-q-unit. The conversion table (`packages/core/src/ast/value-units.ts`) has the quarter-millimetre, css-values-4 §6.2 (1Q = 0.25mm). `.scss` `1q + 1mm` is `5q` and `math.hypot(3mm, 16q)` is `5mm`, as in Dart Sass 1.101.7. Units match case-insensitively in math, `Q` like every other unit (V37). Pin: `packages/jess/test/scss/sass-math-members.test.ts` ("the quarter-millimetre converts").
 
 ## R1

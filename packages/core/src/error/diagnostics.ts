@@ -1496,27 +1496,22 @@ export const WARN = {
   },
 
   /**
-   * §4.7 — a value whose composed unit CSS cannot express. Raised on the
-   * `loose` and `preserve` rungs of the `unitMode` ladder, which both PRODUCE a
-   * value: `loose` folds to Less 4.x's dimensionally false answer and
-   * `preserve` says the authored expression back as `calc(…)`. Neither is
-   * silent, because a plausible-looking wrong answer is worse than a
-   * diagnostic. Only `strict`, which refuses the value outright, reports
-   * through `ERR` instead.
+   * §4.7 — a value whose unit CSS does not have. Raised on the `loose` and
+   * `preserve` rungs of the `unitMode` ladder, which both PRODUCE a value; only
+   * `strict`, which refuses the value outright, reports through `ERR` instead.
    *
-   * `kept` is a `+` or `-` of two units that do not convert, which `calc()` can
-   * hold (`calc(100% - 10px)`): that one is not said to have no CSS spelling.
+   * `units` are the ones multiplied or divided (`px * px`). Without them the
+   * value is a `+` or `-` of two units that do not convert, which `calc()` can
+   * hold (`calc(100% - 10px)`). `expr` is the value as it was output.
    */
-  unexpressibleUnit({ kept, ...args }: Common & { kept: boolean; meta: { expr: string } }) {
+  unexpressibleUnit({ unitMode, units, ...args }: Common & { unitMode: string; units: string | undefined; meta: { expr: string } }) {
     return makeJessError({
       severity: 'warn',
       code: 'eval/unexpressible-unit',
       phase: 'eval',
-      ...(kept && {
-        summary: 'Different units are left to the browser',
-        reason: `The units do not convert into each other, so this is written as ${args.meta.expr}.`,
-        fix: 'Write the calc() yourself if you meant it, or use units that convert.'
-      }),
+      summary: units === undefined ? 'Different units are left to the browser' : `\`${units}\` isn't a valid CSS unit`,
+      reason: `${units === undefined ? 'The units do not convert into each other. ' : ''}With \`unitMode: '${unitMode}'\` (current), this was output as \`${args.meta.expr}\`.`,
+      ...(units === undefined && { fix: 'Write the calc() yourself if you meant it, or use units that convert.' }),
       ...args
     });
   },
