@@ -14,8 +14,8 @@
     "reject": 54,
     "emitError": 2
   },
-  "emittedBytes": 609420,
-  "aggregate": "38fa2a2716ff0c5dab0ba5d732d84ed182b9c3598ad3f04fb116a149be700924",
+  "emittedBytes": 609415,
+  "aggregate": "c2886617288f517832a1fd2a1eb20c68075412e7166c19068dc3b90e5308c323",
   "entries": {
     "bootstrap/bootstrap-grid.css": {
       "bucket": "bootstrap",
@@ -200,8 +200,8 @@
     "repo/packages/jess/test/files/nested.css": {
       "bucket": "repo",
       "status": "ok",
-      "bytes": 670,
-      "fingerprint": "1c68833d35d993e0"
+      "bytes": 665,
+      "fingerprint": "92cc4c87c7b0002a"
     },
     "repo/packages/jess/test/files/simple.css": {
       "bucket": "repo",

@@ -10,6 +10,7 @@ const HEX_RE = /^#([A-Fa-f0-9]{8}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{3,4})$/;
  *    otherwise return it unchanged (verbatim hex passes through).
  *  - a Quoted naming a CSS color → HEX; a quoted hex string → that hex verbatim;
  *    anything else throws.
+ *  - unquoted text (`~"#40a9ff"`, a JavaScript result) reads as a Quoted does.
  *
  * NOTE: the legacy `@jesscss/fns` adapter THROWS on the quoted-string form here
  * (cross-boundary `instanceof` mishandles the reconstructed Quoted), so this fn is
@@ -17,7 +18,7 @@ const HEX_RE = /^#([A-Fa-f0-9]{8}|[A-Fa-f0-9]{6}|[A-Fa-f0-9]{3,4})$/;
  * = Less 4.x for the quoted cases).
  */
 export const color: Fn = /* @__PURE__ */ define('color', {
-  params: [{ type: ['Color', 'Quoted'], check: checkKinds }],
+  params: [{ type: ['Color', 'Quoted', 'Any'], check: checkKinds }],
   body: (arg) => {
     if (arg.type === 'Color') {
       const c = arg;
@@ -27,7 +28,7 @@ export const color: Fn = /* @__PURE__ */ define('color', {
       }
       return c;
     }
-    if (arg.type !== 'Quoted') {
+    if (arg.type !== 'Quoted' && arg.type !== 'Any') {
       throw new TypeError('Expected a color or quoted value');
     }
     const value = arg.value;

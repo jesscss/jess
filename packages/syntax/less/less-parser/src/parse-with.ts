@@ -34,6 +34,7 @@ import {
   withTriviaMap,
   withValueBoundaryTrivia,
   type AtRuleStatement,
+  type DeprecatedSyntax,
   type ForgivenSelectorItem,
   type Stylesheet,
   statementStopOf,
@@ -92,7 +93,7 @@ export interface LessRunState {
 interface CheckedRunState extends LessParseState {
   readonly source: string;
   readonly mathMode: MathMode;
-  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[]; unread: number };
+  readonly document: LessDocumentFacts & StatementStop & { readonly forgivenSelectorItems: ForgivenSelectorItem[]; readonly deprecated: DeprecatedSyntax[]; unread: number };
 }
 
 /*
@@ -104,7 +105,7 @@ function checkedRunState(input: string, options: LessParseOptions): CheckedRunSt
   return {
     source: input,
     mathMode: requireMode('mathMode', options.mathMode, MATH_MODES, DEFAULT_LESS_MATH_MODE),
-    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], statementStop: -1, unread: -1 },
+    document: { functions: { ambient: moduleMode === 'auto' }, diagnostics: [], modules: [], bareVariables: [], forgivenSelectorItems: [], deprecated: [], statementStop: -1, unread: -1 },
     rejectBareVariable
   };
 }
@@ -355,6 +356,10 @@ function parseRecovering(
     withSourceSpan(result.value, result.span),
     triviaMap
   ), forgivenSelectorItems);
+  if (state.document.deprecated.length > 0) {
+    /* A head read again as another statement notes its name again. */
+    document._deprecated = [...new Map(state.document.deprecated.map(use => [sourceStartOf(use.at), use] as const)).values()];
+  }
   return { document, recovered };
 }
 

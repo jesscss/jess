@@ -73,10 +73,9 @@ export interface Dimension {
    * (`1px * 1px / 1px` → `1px`, at which point the unit is expressible again and
    * this field is simply not carried forward).
    *
-   * This is why `preserve` is not "decline to compute". Every rung of the ladder
-   * computes; they differ only in what an unexpressible RESULT is allowed to look
-   * like — `loose` fabricates a unit from `backupUnit`, `preserve` says the
-   * expression back, `strict` refuses at the consuming boundary.
+   * Math the author wrote in a `calc()` prints it (`calc((1px * 2px))`), and so
+   * does `.scss`. A value on its own prints its number in `raw`, because a browser
+   * drops a `calc()` of a unit CSS does not have.
    *
    * The same spelling is carried, in every unit mode, by a `calc()` whose
    * argument is written as a paren group: it stays a `calc()`, whose result the

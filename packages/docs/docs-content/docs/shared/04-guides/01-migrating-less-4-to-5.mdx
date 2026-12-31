@@ -31,14 +31,16 @@ This page lists the ones that most often need attention.
 
 </AudienceGate>
 
-## Removed: inline backtick JavaScript
+## Deprecated: inline backtick JavaScript
 
-Inline backtick JavaScript is **removed entirely**. It now reports a fatal
-unsupported-syntax diagnostic — not a flag you can opt back into.
+Inline JavaScript still works in `.less` files with `javascriptEnabled: true` and the
+`@jesscss/plugin-js` package. Every use prints a warning, and it will be removed in a
+future version. It runs with no access to your files, environment variables or the
+network. `.jess` files do not have it, so a file that uses it cannot be converted.
 
 ```less
-// No longer valid — this reports an unsupported-syntax diagnostic:
-@columns: `Math.max(12, 8) `;
+// Deprecated:
+@columns: `Math.max(12, 8)`;
 ```
 
 <AudienceGate include={['less']}>
@@ -171,6 +173,36 @@ toolchain supports it.
 Less-style parent suffixes still work: `&-1` adds `-1` to the parent's name
 (`.col { &-1 {…} }` → `.col-1`).
 
+### A class written before `&`
+
+`.disabled&` adds `.disabled` to the element the parent selects, as CSS nesting does. Less 4.x
+joined the text, which put the class on the outermost element instead:
+
+```less
+.select {
+  .box {
+    .disabled& { color: gray; }
+  }
+}
+
+// Less 4.x:            .disabled.select .box     (`.disabled` is on `.select`)
+// Less 5.x, flattened: .disabled:is(.select .box) (`.disabled` is on `.box`)
+```
+
+Less 5.x warns about these. If you can't edit the stylesheet, `collapseNesting: 'concat'` flattens
+it by joining the text, as Less 4.x did.
+
+With one parent (`.select { .disabled& {…} }`) both mean `.disabled.select`. To put the class on
+the outer element, write it there, which gives the same CSS in both versions:
+
+```less
+.select {
+  &.disabled {
+    .box { color: gray; }
+  }
+}
+```
+
 ## At-rule variables require interpolation
 
 Where a variable supplies *syntax* rather than a *value*, Less 5.x requires
@@ -292,7 +324,11 @@ side effect does not rewrite an already-evaluated sibling declaration.
 - Under `math=always`, the slash before the alpha in a CSS colour function
   (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`)
   is a separator, never a division: `rgb(0 128 255 / 50%)` stays as written,
-  where Less 4.x divided it. Converted to `.jess`, it stays a separator too.
+  where Less 4.x divided it. Converted to `.jess`, it stays a separator too. So does
+  the slash before the line height in `font`: `font: 14px/1.5 Arial`. Only a slash
+  written in the `font` declaration is one: a variable or a mixin argument is
+  computed first, so `@f: 14px/1.5 Arial; font: @f` still divides. Write
+  `@f: ~"14px/1.5" Arial`, or use `parens-division`.
 - The `./` division operator is removed: `2px ./ 2` is a parse error. Write `(2px / 2)`.
 - Under `math=parens` (and `strict`), parentheses around a function call do not
   reach its arguments: `(foo(1 + 2))` stays `(foo(1 + 2))`, where Less 4.x computed
@@ -375,8 +411,6 @@ The bar for changing an evaluation result is high. Less 5 follows Less 4 unless 
 | `1px > red` | `false` | **error** | No common ground. Ordering a length against a keyword is an author mistake, and Less 4 answered it meaninglessly. |
 | `a = "a"` | `false` | **`true`** | A value equals its own spelling. Less 4 separated text by quoting while coercing numbers — the reverse of Sass, and explicable as neither. |
 | `(2px / 1px)` | `2px` | **`2`** | Like units cancel. A ratio of two lengths *is* a number; Less 4 re-attached a unit the value no longer carried. |
-| `(1px * 2px)` | `2px` | **`calc(1px * 2px)`** | An area has no CSS unit. Less 4 kept the left operand's unit, which is dimensionally false. See *Unit algebra* below. |
-| `(1 / 2px)` | `0.5px` | **`calc(1 / 2px)`** | There is no `px⁻¹` in CSS. Same rule as the row above. |
 | `url(~"b.png")` with `rootpath: 'r/'` | `url(r/b.png)` | **`url(b.png)`** | An escaped string is text you wrote verbatim, so no URL option changes it; rewriting `url(~"'b.png'")` wrote the invalid `url(r/'b.png')`. Write the path into it, or use a quoted string to have it rewritten. |
 | `url(~"'e.png'")` with `urlArgs: 'v=1'` | `url('e.png'?v=1)` | **`url('e.png')`** | The same rule: `urlArgs` adds nothing to an escaped body, where the argument landed after the closing quote and made the URL invalid. That includes `url(~"img.png")`, which Less 4 wrote `url(img.png?v=1)`; use a quoted string to have the argument added. Each such `url()` reports an `eval/url-option-skipped` warning naming it. |
 | `when (~"true")` | truthy | **falsy** | See *Truthiness* below — the one row where Less 4 promoted a **string** to truthy. |
@@ -409,43 +443,40 @@ If you were relying on `when (~"true")`, write `when (true)`.
 
 ### Unit algebra: a unit CSS cannot spell changes the *spelling*, not the arithmetic
 
-Multiplying or dividing two united operands can produce a unit CSS has no name
-for — `1px * 2px` is an area, `1 / 2px` is a reciprocal length. Less 4 invented a
-unit for these, keeping the left operand's (`1px * 2px` → `2px`). That answer
-looks plausible and is dimensionally false.
+Multiplying or dividing two numbers with units can produce a unit CSS doesn't
+have: `1px * 2px` is an area, and `1 / 2px` is a reciprocal length. Less 5 writes
+the same number Less 4 did, and warns, because the math is probably a mistake:
 
-Less 5 keeps the number and the units, and only changes how the result is
-*written*: an unexpressible result is composed as `calc(…)`, in the operand order
-you wrote. **The arithmetic always happens.** That is what lets a chain recover
-the moment a later operation cancels back to a real unit:
+```text
+`px * px` isn't a valid CSS unit
+With `unitMode: 'preserve'` (current), this was output as `5.714285714px`.
+Remove one unit: `(10px / 14) * 8`.
+```
+
+The units are kept while the math goes on, so a later operation can cancel them:
 
 {/* v5-example-table {"template": ".a { v: $$; }"} */}
 | expression | Less 4 | Less 5 |
 | --- | --- | --- |
 | `(2px / 1px)` | `2px` | **`2`** |
-| `(1px * 2px)` | `2px` | **`calc(1px * 2px)`** |
-| `(1 / 2px)` | `0.5px` | **`calc(1 / 2px)`** |
-| `(10% * 1px)` | `10%` | **`calc(10% * 1px)`** |
+| `(1px * 2px)` | `2px` | `2px` |
+| `(1 / 2px)` | `0.5px` | `0.5px` |
+| `(10% * 1px)` | `10%` | `10%` |
 | `(1px * 1px / 1px)` | `1px` | `1px` |
 | `(8cats * 9dogs / 4cats)` | `18dogs` | `18dogs` |
 | `unit((1px * 4em / 2cm))` | `2` | `2` |
 
-The last three rows are the point: they are **unchanged**. `1px * 1px` has no CSS
-spelling, but it is still a computed value carrying `1` and the units `px·px`, so
-dividing by `1px` cancels back to an honest `1px`. Only a result that is
-*emitted* while still unexpressible gets the `calc(…)` spelling.
+Rows two to four give the warning. The last three don't: `1px * 1px` divided by
+`1px` is a plain `1px` again.
 
-An unexpressible result also warns (`eval/unexpressible-unit`), and the
-`unitMode` option decides what happens to it:
+Adding or subtracting two units that don't convert is different, because a browser
+can do that math. The `unitMode` option decides what happens to each:
 
-| `unitMode` | `(1 / 2px)` | |
+| `unitMode` | `(1 / 2px)` | `100% - 10px` |
 | --- | --- | --- |
-| `loose` | `0.5px` | Less 4's answer, **plus a warning** |
-| **`preserve`** (default) | `calc(1 / 2px)` | **plus a warning** |
-| `strict` | rejected | set by the `strict` preset |
-
-No mode is silent. Silent preservation is the worst outcome — the stylesheet
-looks fine and you never learn the expression was meaningless.
+| `loose` | `0.5px`, with a warning | `90%` |
+| **`preserve`** (default) | `0.5px`, with a warning | `calc(100% - 10px)`, with a warning |
+| `strict` | error | error |
 
 <AudienceGate include={['jess']}>
 

@@ -320,7 +320,7 @@ const expectedFailureFixtures = new Map<string, string>([
    */
   [
     'tests-unit/javascript-REMOVED/legacy/javascript.less',
-    'inline backtick JavaScript evaluation is not supported, including javascriptEnabled legacy configurations'
+    'inline JavaScript runs isolated (owner 2026-12-30), so the `typeof process.title` line is an error: `process` does not exist there. test/less/inline-javascript.test.ts renders the rest'
   ],
   [
     'tests-unit/ie-filters-REMOVED/legacy/ie-filters.less',
@@ -384,7 +384,7 @@ const expectedFailureFixtures = new Map<string, string>([
    * the lane started pairing them with their goldens, and are untriaged:
    * jess#351 says what each one does.
    */
-  ['tests-config/math-always/no-sm-operations.less', 'untriaged (jess#351): the digit-led variable name `@3` is rejected'],
+  ['tests-config/math-always/no-sm-operations.less', 'the `./` division operator was removed in v5, so the `.division` rule is a parse error'],
   ['tests-config/math-parens-division/mixins-args.less', 'untriaged (jess#351): the `;` argument groups render (ledger P46); the rest differs: `.slash-vs-math` writes `2px / 5px` for `2px/5px`, and `extract()` over `.aa(@y, @x..., and again, @y...)` counts `and again` as one item'],
   ['tests-config/math-strict/mixins-args.less', 'untriaged (jess#351): the `;` argument groups render (ledger P46); the rest differs: `.slash-vs-math` writes `2px / 5px` for `2px/5px`, and `extract()` over `.aa(@y, @x..., and again, @y...)` counts `and again` as one item'],
   ['tests-config/math-parens-division/new-division.less', 'the `./` division operator was removed in v5, so the `.math` rule is a parse error'],
@@ -436,7 +436,7 @@ const expectedFailureDiagnosticCodes = new Map<string, string>([
   ['tests-config/debug/mediaquery/linenumbers-mediaquery.less', 'deprecation/dump-line-numbers-option'],
   ['tests-unit/ie-filters-REMOVED/legacy/ie-filters.less', 'css/legacy-ie-syntax'],
   ['tests-config/math-always/mixins-guards.less', 'parse/syntax-error'],
-  ['tests-config/math-always/no-sm-operations.less', 'parse/unsupported-variable-name'],
+  ['tests-config/math-always/no-sm-operations.less', 'parse/syntax-error'],
   ['tests-config/math-parens-division/new-division.less', 'parse/syntax-error']
 ]);
 

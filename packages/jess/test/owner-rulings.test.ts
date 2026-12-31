@@ -106,9 +106,9 @@ describe('owner rulings (Less 5)', () => {
     await expect(render('@c: red;\n.a { --x: @c; }')).resolves.toBe('.a {\n  --x: @c;\n}\n');
   });
 
-  it('owner 2026-10-09 (golden review): .active& under a multi-compound parent keeps .active as the subject', async () => {
+  it('owner 2026-12-30: what is written before a `&` stays first, the parent after it in `:is()`', async () => {
     const out = await render('.extend-this { a: b; }\n.first-level {\n  .second-level {\n    .active&:extend(.extend-this) {}\n  }\n}');
-    expect(out).toContain('.first-level .second-level.active');
+    expect(out).toContain('.active:is(.first-level .second-level)');
   });
 
   it('owner 2026-10-09 (golden review): escaped selector text before & is written as authored, not :is()-wrapped', async () => {

@@ -124,11 +124,9 @@ describe('root parentless ampersand', () => {
 });
 
 /*
- * A `&` fused into the compound that opens its selector, under a parent of several
- * compounds, is the parent written in place, as the serializer composes it: the
- * compound's other simples, before or after the `&` (a `&-suffix` too), join the
- * parent's last compound (owner 2026-10-09). Extend matches that composed selector,
- * never a one-arm `:is(parent)` wrap.
+ * Extend matches a `&` fused into a compound as the serializer composes it: one that opens
+ * its selector is the parent written in place, what follows it joining the parent's last
+ * compound; one after another simple is `:is(parent)` (owner 2026-12-30).
  */
 describe('fused ampersand under a multi-compound parent', () => {
   const renderLess = (src: string): string | undefined => flat(parseLess(src));
@@ -136,8 +134,8 @@ describe('fused ampersand under a multi-compound parent', () => {
   it('is matched as the composed selector', () => {
     expect(renderLess('.b { .p { &.q { m: 1 } } } .x:extend(.b .p.q) {}'))
       .toBe('.b .p.q,\n.x {\n  m: 1;\n}\n');
-    expect(renderLess('.b { .p { .q& { m: 1 } } } .z:extend(.b .p.q) {}'))
-      .toBe('.b .p.q,\n.z {\n  m: 1;\n}\n');
+    expect(renderLess('.b { .p { .q& { m: 1 } } } .z:extend(.q:is(.b .p)) {}'))
+      .toBe('.q:is(.b .p),\n.z {\n  m: 1;\n}\n');
     expect(renderLess('.b { .p { &-foo { m: 1 } } } .z:extend(.b .p-foo) {}'))
       .toBe('.b .p-foo,\n.z {\n  m: 1;\n}\n');
   });
@@ -149,7 +147,7 @@ describe('fused ampersand under a multi-compound parent', () => {
    */
   it('keeps the simples around a multi-compound all match on the extender', () => {
     expect(renderLess('.header { .header-nav { a: 1; &:before { b: 2; } } } .footer { .footer-nav { &:extend(.header .header-nav all); } }'))
-      .toBe('.header .header-nav,\n.footer .footer-nav {\n  a: 1;\n}\n.header .header-nav:before,\n.footer .footer-nav:before {\n  b: 2;\n}\n');
+      .toBe('.header .header-nav,\n.footer .footer-nav {\n  a: 1;\n}\n:is(.header .header-nav, .footer .footer-nav):before {\n  b: 2;\n}\n');
     expect(renderLess('div.a .b { m: 1 } .x:extend(.a .b all) {}')).toBe('div.a .b,\ndiv.x {\n  m: 1;\n}\n');
     expect(renderLess('.q .a.k .b.m .z { m: 1 } .x .y:extend(.a .b all) {}'))
       .toBe('.q .a.k .b.m .z,\n.q :is(.k.x .y.m) .z {\n  m: 1;\n}\n');

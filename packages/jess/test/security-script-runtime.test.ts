@@ -29,39 +29,6 @@ describe("Jess restricted script runtime integration", () => {
     }
   });
 
-  it("reports Less inline backtick JavaScript before script runtime startup", async () => {
-    const root = makeTmpDir();
-    const styleFile = path.join(root, "main.less");
-    fs.writeFileSync(styleFile, ".a { js: `1 + 1`; }", "utf8");
-    const compiler = new Compiler({
-      compile: {
-        plugins: [lessPlugin()],
-      },
-      language: {
-        less: {
-          javascriptEnabled: true,
-        },
-      },
-    });
-    const result = await compiler.renderToResult(styleFile, {
-      breakOnError: false,
-    });
-    expect(result.errors).toMatchObject([
-      {
-        code: "parse/unsupported-inline-javascript",
-        phase: "parse",
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        filePath: styleFile,
-        line: 1,
-        column: 10,
-      },
-    ]);
-  });
-
   it("forwards removed bare Less prelude variable diagnostics", async () => {
     const root = makeTmpDir();
     const styleFile = path.join(root, "main.less");

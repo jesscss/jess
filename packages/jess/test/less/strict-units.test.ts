@@ -67,12 +67,10 @@ describe('Less strict-unit final validation', () => {
 
     /*
      * §4.7 row h — `2 / 5em` is a reciprocal, and there is no `em⁻¹` in CSS, so
-     * the sum it feeds carries no expressible unit either. Less 4.x answers
-     * `4.4em`, which is dimensionally false. The value IS computed (0.4, with
-     * `em` in the denominator); `preserve` only declines to pin a unit on it,
-     * and says the authored expression back instead.
+     * the sum it feeds carries no expressible unit either. `preserve` writes
+     * its number and warns.
      */
-    expect(eager).toContain('second: calc(4 + 2 / 5em);');
+    expect(eager).toContain('second: 4.4em;');
 
     // §4.7 row g2 — like units CANCEL, so `2em/1em` is a genuine unitless 2.
     expect(eager).toContain('same-unit: 2;');

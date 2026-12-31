@@ -36,6 +36,5 @@ need the exact rule behind a specific output difference.
   authored alpha-hex preserved, out-of-range channels clamp.
 - **[String Formatting (`%()`)](./string-format.md)** — the `%()` compat alias and how
   it lowers to a string-format call.
-- **[Inline JavaScript Removed](./inline-javascript.md)** — backtick JS is gone; use
-  plain Less expressions or the current plugin bridge while script modules are
-  still planned.
+- **[Inline JavaScript (Deprecated)](./inline-javascript.md)** — backtick JavaScript still
+  runs when you turn it on, with no access to your files; use `@use` instead.

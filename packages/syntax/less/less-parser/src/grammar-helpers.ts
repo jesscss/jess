@@ -24,13 +24,13 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
-import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
-import { contextOf, functionScopeOf, mathModeOf, reportRecovered } from './parse-state.js';
+import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
+import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
-import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
+import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
@@ -161,8 +161,14 @@ function has<K extends string>(value: unknown, key: K): value is Readonly<Record
 
 const factOf = (value: unknown): unknown => has(value, 'fact') ? value.fact : undefined;
 
+/** The text in field `key` of `value`, if it holds one. */
+function textField(value: unknown, key: string): string | undefined {
+  const text = has(value, key) ? value[key] : undefined;
+  return typeof text === 'string' ? text : undefined;
+}
+
 function requireToken(value: unknown): Token {
-  return has(value, 'value') && typeof value.value === 'string' ? { value: value.value } : lost('Less grammar produced a non-token child.');
+  return { value: textField(value, 'value') ?? lost('Less grammar produced a non-token child.') };
 }
 
 function functionNameFromOpener(value: unknown): string {
@@ -179,9 +185,8 @@ function requireTerminalText(value: unknown): string {
 
 /**
  * What `lessVariableName` put in a name's place, read once: a plain name's leaf
- * holds its text; an escaped name's leaf holds its decoded fact; an unsupported
- * name is a fact, bare (a digit-led name) or in its leaf (a lone `-`). A field
- * capture passes the text itself.
+ * holds its text; an escaped name's leaf holds its decoded fact; a lone `-` is a
+ * fact in its leaf. A digit-led name and a field capture pass the text itself.
  */
 function variableNamePayload(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'value' in value ? value.value : value;
@@ -189,31 +194,66 @@ function variableNamePayload(value: unknown): unknown {
 
 function variableNameText(value: unknown): string {
   const name = variableNamePayload(value);
-  if (typeof name === 'string') {
-    return name;
-  }
-  if (has(name, 'unsupportedVariableName') && typeof name.unsupportedVariableName === 'string') {
-    return name.unsupportedVariableName;
-  }
-  if (has(name, 'variableNameSource') && typeof name.variableNameSource === 'string') {
-    return name.variableNameSource;
-  }
-  return requireTerminalText(value);
+  return typeof name === 'string'
+    ? name
+    : textField(name, 'unsupportedVariableName') ?? textField(name, 'variableNameSource') ?? requireTerminalText(value);
 }
 
-function requireSupportedVariableName(value: unknown, start: number, end: number): string {
+/** A digit-led variable name, noted on the document for the compiler's deprecation warning. */
+function numericVariableName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): string {
+  const name = requireToken(children[0]).value;
+  deprecatedSyntaxOf(state)?.push({ id: 'numeric-variable-name', written: `@${name}`, at: withSourceSpan({}, span) });
+  return name;
+}
+
+/** A selector branch with the span it was read at. */
+function selectorBranchReduction(children: readonly unknown[], _fields: unknown, span: SourceSpan): SelectorBranch {
+  return withSourceSpan(selectorBranchFrom(children, 0), span);
+}
+
+/** A pseudo-class with a selector argument: `:is(` … `)`. */
+function argumentPseudo(children: readonly unknown[]): ReturnType<typeof staticSelectorPseudoFrom> {
+  return staticSelectorPseudoFrom(
+    requireToken(children[0]).value.slice(0, -1),
+    children[1]
+  );
+}
+
+/** A functional pseudo-class whose argument is built from a variable: `:nth-child(@{n})`. */
+function interpolatedPseudoFrom(open: string, children: readonly unknown[]): SimpleSelector {
+  const parts = interpolationPartsFrom(children.slice(1, -1), true, open);
+  parts.push({ lit: ')' });
+  return interpolatedSimpleSelector(interpolation(parts));
+}
+
+/** A mixin name CSS does not have, reported at it; the parse carries on with it. */
+function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): unknown {
+  reportRecovered(new LessUnsupportedMixinNameError(span.start, span.end), state);
+  return children[0];
+}
+
+/** The variable name read, in full; one `@expose` hands to scripts (`exposed`) cannot start with a digit there. */
+function requireSupportedVariableName(value: unknown, start: number, end: number, exposed = false): string {
   const name = variableNamePayload(value);
-  if (typeof name === 'string') {
+  const digitLed = exposed && typeof name === 'string' && name >= '0' && name < ':';
+  if (typeof name === 'string' && !digitLed) {
     return name;
   }
-  const unsupported = has(name, 'unsupportedVariableName') ? name.unsupportedVariableName : undefined;
-  if (typeof unsupported === 'string') {
+  const unsupported = digitLed ? name : textField(name, 'unsupportedVariableName');
+  if (unsupported !== undefined) {
     throw new LessUnsupportedVariableNameError(start, end, unsupported);
   }
-  if (has(name, 'variableName') && typeof name.variableName === 'string') {
-    return name.variableName;
-  }
-  return requireTerminalText(value);
+  return textField(name, 'variableName') ?? requireTerminalText(value);
+}
+
+/** Inline JavaScript, noted on the document for the compiler, which warns and gets its runtime ready. */
+function javaScriptFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): JavaScript {
+  const node = withSourceSpan(javaScript(
+    interpolation(interpolationPartsFrom(children.slice(1, -1), false)),
+    requireToken(children[0]).value === '~`'
+  ), span);
+  deprecatedSyntaxOf(state)?.push({ id: 'inline-javascript', at: node });
+  return node;
 }
 
 function requireString(value: unknown): string {
@@ -228,18 +268,26 @@ function requireCombinator(value: unknown): SelectorCombinator {
   return ' ';
 }
 
-function isLessTerminalText(value: unknown, text: string): boolean {
-  /*
-   * A raw grammar terminal is a string or a `{ value }` token; an AST value
-   * node also carries a string `value` (a `Quoted` body is the notable one), so
-   * excluding anything with a `type` field keeps a quoted `"/"`/`"-"`/`"%"` from
-   * being mistaken for the bare slash/sign/percent operator terminal.
-   */
-  return (typeof value === 'string' && value === text)
-    || (typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && value.value === text);
+/** The combinator a ruleset's selector ends in, where it stands. */
+interface TrailingCombinatorFact { readonly trailingCombinator: SelectorCombinator; readonly at: SourceSpan; readonly noted: DeprecatedSyntax[] | undefined }
+
+const isTrailingCombinator = (value: unknown): value is TrailingCombinatorFact => has(value, 'trailingCombinator');
+
+/**
+ * The combinator, and where the ruleset notes it for the compiler's deprecation warning
+ * once it is read whole (`box-shadow+: …` opens as one too). Its own reducer, so that only it
+ * takes the parse state: a reducer that does makes parseman log the trivia of its node.
+ */
+function trailingCombinatorFrom(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): TrailingCombinatorFact {
+  return { trailingCombinator: requireCombinator(children[0]), at: span, noted: deprecatedSyntaxOf(state) };
 }
 
-/** The text of a raw grammar terminal ({@link isLessTerminalText}), or `null` for anything else. */
+/**
+ * The text of a raw grammar terminal, a string or a `{ value }` token, or `null` for anything
+ * else. An AST value node may also carry a string `value` (a `Quoted` body is the notable
+ * one), so excluding anything with a `type` field keeps a quoted `"/"`/`"-"`/`"%"` from being
+ * mistaken for the bare slash/sign/percent operator terminal.
+ */
 function lessTerminalText(value: unknown): string | null {
   if (typeof value === 'string') {
     return value;
@@ -247,6 +295,11 @@ function lessTerminalText(value: unknown): string | null {
   return typeof value === 'object' && value !== null && !('type' in value) && 'value' in value && typeof value.value === 'string'
     ? value.value
     : null;
+}
+
+/** Whether `value` is the raw grammar terminal `text` ({@link lessTerminalText}). */
+function isLessTerminalText(value: unknown, text: string): boolean {
+  return lessTerminalText(value) === text;
 }
 
 /**
@@ -291,8 +344,9 @@ function staticText(value: unknown): string {
   // Parseman may retain a terminal capture as its token object when a
   // boundary is wrapped in `field(...)`.  It is still grammar-owned static
   // text, not a dynamic import fragment.
-  if (has(value, 'value') && typeof value.value === 'string') {
-    return value.value;
+  const text = textField(value, 'value');
+  if (text !== undefined) {
+    return text;
   }
   if (Array.isArray(value)) {
     return value.map(staticText).join('');
@@ -301,11 +355,7 @@ function staticText(value: unknown): string {
 }
 
 function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown, _span: unknown, _rawChildren: unknown, triviaLog: readonly number[]): string {
-  const gapBefore = new Set<number>();
-  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
-    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
-  }
-
+  const gapBefore = gapsBefore(triviaLog);
   let text = '';
   for (let index = 0; index < children.length; index++) {
     if (gapBefore.has(index)) {
@@ -799,7 +849,7 @@ function lessQueryComparisonOperators(children: readonly unknown[]): string[] {
 function customStringFrom(children: readonly unknown[], _fields: FieldMap | undefined, span: Span): { readonly value: string } | Quoted {
   return children.some(isInterpolationFact)
     ? withSourceSpan(quotedFromChildren(children, false), span)
-    : { value: children.map(child => requireToken(child).value).join('') };
+    : { value: children.map(staticText).join('') };
 }
 
 /** Turn grammar-owned custom-property leaves into a canonical value without a source scan. */
@@ -808,7 +858,8 @@ function customValueFrom(
   _fields: FieldMap | undefined,
   span: Span,
   _rawChildren: readonly unknown[],
-  triviaLog: readonly number[]
+  triviaLog: readonly number[],
+  state: unknown
 ): ValueNode {
   const pieces: unknown[] = children.flat();
   /*
@@ -829,7 +880,15 @@ function customValueFrom(
   // A custom-property value is verbatim `<declaration-value>` text that is never
   // evaluated (css-syntax-3 §7.2), so even a wholly-quoted value stays `Any`
   // rather than being re-typed as a `Quoted` string.
-  return withSourceSpan(textFrom(pieces, any), span);
+  const value = withSourceSpan(textFrom(pieces, any), span);
+
+  /* A `@name` without the braces that read a variable, noted for a warning. In a `{…}` value it is an at-rule; `@2x` and `@@name` are text. Only a `@name` sorts between `@A` and `A`. */
+  const texts = pieces.map(piece => lessTerminalText(piece) ?? '');
+  const written = texts[0] !== '{' && texts.find(text => text >= '@A' && text < 'A');
+  if (written) {
+    deprecatedSyntaxOf(state)?.push({ id: 'variable-in-unknown-value', written, at: value });
+  }
+  return value;
 }
 
 function isValueNode(value: unknown): value is ValueNode {
@@ -842,6 +901,7 @@ function isValueNode(value: unknown): value is ValueNode {
     case 'Color':
     case 'Dimension':
     case 'Url':
+    case 'JavaScript':
     case 'FunctionCall':
     case 'Sequence':
     case 'List':
@@ -1303,14 +1363,59 @@ function requireSelectorBranchFact(value: unknown): SelectorBranchFact {
 }
 
 /**
+ * `table > { thead { … } }`, a selector that ends in a combinator: Ant Design 4
+ * writes it. It is `table { > thead { … } }`, so the combinator goes to the
+ * nested rules, and the compiler warns. A block that has no such other spelling
+ * is an error: `table >` alone selects nothing.
+ */
+function combinatorOnNestedRules({ trailingCombinator: combinator, at, noted }: TrailingCombinatorFact, branches: number, extensions: number, rules: Statement[]): Statement[] {
+  const { start } = at;
+  const unreadable = (): never => {
+    // NOT-WELL-FORMED: no selector ends with a combinator (Selectors 4 §17).
+    throw new LessParseError(start, [], {
+      message: 'A selector cannot end with a combinator here.',
+      reason: `The \`${combinator}\` needs a selector after it.`,
+      fix: `Write the selector after the \`${combinator}\`, or put it on each nested rule: \`a { ${combinator} b { … } }\`.`,
+      exact: true
+    });
+  };
+  if (branches !== 1 || extensions !== 0) {
+    unreadable();
+  }
+  noted?.push({ id: 'trailing-combinator', written: combinator, at: withSourceSpan({}, at) });
+  return rules.map((nested) => {
+    if (nested.type !== 'Ruleset') {
+      return nested.type === 'Comment' || nested.type === 'VariableDeclaration' ? nested : unreadable();
+    }
+    if (nested.extendInstructions?.some(extend => extend.subject !== undefined)) {
+      return unreadable();
+    }
+    const { selector } = nested;
+    const moved = selist(...selector.selectors.map((branch) => {
+      if (branch.type === 'RelativeSelector' || selectorBranchCanonical(branch).includes('&')) {
+        return unreadable();
+      }
+      return withSourceSpan(relativeSelector(combinator, branchSegments(branch)), sourceSpanOf(branch) ?? { start, end: start });
+    }));
+    const span = sourceSpanOf(selector);
+    return withFields(nested, { selector: span === undefined ? moved : withSourceSpan(moved, span) });
+  });
+}
+
+/**
  * `RulesetWithExtends` and `NestedRulesetWithExtends`, one reducer for both: the
- * selector list, the guard when there is one, `{`, then the body.
+ * selector list, the combinator it ends in or its guard when there is one, `{`,
+ * then the body.
  */
 function rulesetFromChildren(children: readonly unknown[], _fields: FieldMap | undefined, span: Span, rawChildren: readonly unknown[]): Ruleset {
   const selectorFact = requireSelectorListWithExtendsFact(children[0]);
+  const ends = isTrailingCombinator(children[1]) ? children[1] : undefined;
   const guard = isMixinGuard(children[1]) ? children[1] : undefined;
-  const rules: Statement[] = [];
-  const bodyExtensions = readBody(children, guard === undefined ? 2 : 3, rules);
+  let rules: Statement[] = [];
+  const bodyExtensions = readBody(children, guard === undefined && ends === undefined ? 2 : 3, rules);
+  if (ends !== undefined) {
+    rules = combinatorOnNestedRules(ends, selectorFact.selector.selectors.length, selectorFact.extensions.length + bodyExtensions.length, rules);
+  }
   const node = withBlockBody(
     rule(selectorFact.selector, rules, rulesetExtensions(selectorFact.extensions, bodyExtensions), guard),
     rawChildren
@@ -2536,8 +2641,6 @@ export {
   layoutFromTriviaBoundaries,
   lessConditionGuard,
   lessMathOutsideParens,
-  lessTriviaEntryCount,
-  lessTriviaEntryInsertIndex,
   lowerLogicalCall,
   lowerLogicalCallStatement,
   statementCallFromChildren,
@@ -2575,10 +2678,19 @@ export {
   requireMixinInteriorFact,
   requireMixinStatementFact,
   readBody,
+  combinatorOnNestedRules,
+  isTrailingCombinator,
+  trailingCombinatorFrom,
   rulesetFromChildren,
   NO_EXTEND_TARGETS,
   selectorListWithExtendsFrom,
   requireString,
+  numericVariableName,
+  argumentPseudo,
+  interpolatedPseudoFrom,
+  selectorBranchReduction,
+  unsupportedMixinName,
+  javaScriptFrom,
   requireSupportedVariableName,
   requireTerminalText,
   requireToken,

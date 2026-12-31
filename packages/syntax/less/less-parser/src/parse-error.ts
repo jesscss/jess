@@ -111,25 +111,6 @@ export class LessDynamicCharsetError extends SyntaxError {
   }
 }
 
-/** Executable inline backtick JavaScript is recognized so diagnostics can be precise. */
-export class LessInlineJavaScriptError extends SyntaxError {
-  readonly code = 'parse/unsupported-inline-javascript' as const;
-  readonly offset: number;
-  readonly endOffset: number;
-  readonly reason = 'Backtick JavaScript expressions cannot be enabled or evaluated.';
-  readonly fix =
-    'Move it to a module loaded with @use.';
-
-  constructor(offset: number, endOffset: number) {
-    super(
-      'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.'
-    );
-    this.name = 'LessInlineJavaScriptError';
-    this.offset = offset;
-    this.endOffset = endOffset;
-  }
-}
-
 /** Syntax/prelude slots require explicit @{name} interpolation. */
 export class LessBareVariableInterpolationError extends SyntaxError {
   readonly code = 'parse/unsupported-bare-variable-interpolation' as const;
@@ -154,7 +135,7 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   readonly code = 'parse/unsupported-variable-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Less variable names must not be numeric-leading or dash-only.';
+  readonly reason = 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.';
   readonly fix: string;
 
   constructor(offset: number, endOffset: number, name: string) {
@@ -166,13 +147,13 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   }
 }
 
-/** Legacy dash-only mixin names are recognized so diagnostics can be precise. */
+/** A name CSS does not have (`.-`, `.1`) is read as a mixin's so the diagnostic can sit on it; the parse carries on (P45). */
 export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly code = 'parse/unsupported-mixin-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Dash-only Less mixin names are not supported.';
-  readonly fix = 'Rename the mixin to a descriptive selector-like name, for example .mixin().';
+  readonly reason = 'A mixin, class or id name cannot be just a dash or start with a number.';
+  readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
   constructor(offset: number, endOffset: number) {
     super('This Less mixin name is not supported.');
@@ -440,7 +421,7 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
 export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
   | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
-  | LessMissingSemicolonError | InvalidRulePreludeError;
+  | LessMissingSemicolonError | InvalidRulePreludeError | LessUnsupportedMixinNameError;
 
 /**
  * `@-import` is the dashed spelling of a Less import. Unlike bare `@import`, it

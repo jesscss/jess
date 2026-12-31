@@ -17,7 +17,7 @@ import type { ExtendInstruction, Ruleset, SelectorList, Stylesheet } from '../no
 import type { AtRuleBlock } from '../at-rule.js';
 import type { SelectorUnits } from '../selector-text.js';
 import { computeExtends } from './emit.js';
-import type { ExtendPlacementResults, ExtendResults, NestedRulePlan } from './emit.js';
+import type { CollapseMode, ExtendPlacementResults, ExtendResults, NestedRulePlan } from './emit.js';
 import { branchFromSelector, branchSharesAtom, collectBranchAtoms, descendantBranch, levelFromSelectorList, selectorLevel, textSimple } from './ir.js';
 import type { Level } from './ir.js';
 import { buildsSharedName } from './compose.js';
@@ -156,20 +156,24 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
   if (plan === undefined || plan.flatten) {
     return slot.reserved && (plan === undefined || !slot.hiddenRef) ? null : slot.emitted;
   }
-  return slot.hiddenRef && projection!.hiddenByRule.get(slot.rule)?.includes(false) !== true ? null : writtenHeader(plan.header);
+
+  /* As in {@link visibleHeaderCore}: a rule the solve changed that has no mask is visible in every branch. */
+  const shown = !slot.hiddenRef || (projection!.flatByRule.has(slot.rule) && projection!.hiddenByRule.get(slot.rule)?.includes(false) !== false);
+  return shown ? writtenHeader(plan.header) : null;
 }
 
 /**
  * What an entry `start, end, kind` of a block's record stands for ({@link DynExtendSlot.leaves}):
  * a declaration; a custom property; where a child rule was written; the opening of an
  * at-rule block holding the entries up to its close, its header and `{`; that close, the
- * whole block.
+ * whole block; a comment of a hidden `(reference)` rule, which goes when the rule does.
  */
 export const DECLARATION = 0;
 export const CUSTOM_PROPERTY = 1;
 export const CHILD_RULE = 2;
 const AT_RULE_OPEN = 3;
 const AT_RULE_CLOSE = 4;
+export const HIDDEN_COMMENT = 5;
 
 /** An open block's record: its current part's first chunk and its body's, what it holds (undefined when untracked), and for an at-rule block the entry it opened with, else -1. */
 interface BlockRecord {
@@ -291,13 +295,13 @@ function blockExtents(open: readonly OpenPart[], index: number, end: number): Bl
 interface WalkState {
   readonly openBlocks: readonly OpenPart[] | null;
   readonly dynamicExtend: DynamicExtendState | null;
-  readonly referenceImportDepth: number;
   readonly s: { readonly placeholderLists: ReadonlySet<readonly string[]> };
 }
 
 /** A block whose part closes, and the plan its rule is written under. */
 interface ClosingPart {
   readonly index: number;
+  readonly hidden: boolean;
   readonly slot: boolean;
   readonly tracked: boolean;
   readonly own: readonly string[] | null;
@@ -310,7 +314,7 @@ interface ClosingPart {
  * next may close the blocks around it, too, and open them again, as later parts.
  */
 export function extentsAt(block: ClosingPart, end: number, e: WalkState): BlockExtent[] | null {
-  return block.slot && (e.dynamicExtend === null ? splitsOff(block.plan) : block.tracked || e.referenceImportDepth > 0 || isUnmatched(block.own, e.s.placeholderLists))
+  return block.slot && (e.dynamicExtend === null ? splitsOff(block.plan) : block.tracked || block.hidden || isUnmatched(block.own, e.s.placeholderLists))
     ? blockExtents(e.openBlocks!, block.index, end)
     : null;
 }
@@ -546,7 +550,7 @@ function hide(fold: Fold, slot: DynExtendSlot, last: boolean): void {
     drop(edits, slot.mark, slot.blockEnd);
   } else if (last && leaves !== null) {
     for (let k = 0; k < leaves.length; k += 3) {
-      if (leaves[k + 2]! <= CUSTOM_PROPERTY) {
+      if (leaves[k + 2]! <= CUSTOM_PROPERTY || leaves[k + 2] === HIDDEN_COMMENT) {
         drop(edits, leaves[k]!, leaves[k + 1]!);
       }
     }
@@ -659,7 +663,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
   let first = true;
   for (let k = 0; k < leaves.length; k += 3) {
     const from = leaves[k]!;
-    if (leaves[k + 2] !== CHILD_RULE) {
+    if (leaves[k + 2] !== CHILD_RULE && leaves[k + 2] !== HIDDEN_COMMENT) {
       met.add(from, leaves[k + 1]!, leaves[k + 2]!);
       continue;
     }
@@ -1090,7 +1094,7 @@ export function ownSharesAtom(s: PlanSubject, atoms: Set<string>): boolean {
  * argument), so it is left out; with none left and no recorded extend, the static
  * results already stand and nothing is re-solved.
  */
-export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResults | null, guardedNesting: boolean): ExtendResults | null {
+export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResults | null, mode: CollapseMode | undefined): ExtendResults | null {
   for (const { at, count, read } of dyn.unread.reverse()) {
     const recorded = dyn.instructions[at]!;
     dyn.instructions.splice(at, count, ...selectorLevel(read()).map(target => ({ ...recorded, target })));
@@ -1111,7 +1115,7 @@ export function resolveDynamicExtends(dyn: DynamicExtendState, base: ExtendResul
     bubbles: dyn.baseOverlay.bubbles,
     atRuleScopes: dyn.atRuleScopes
   };
-  return computeExtends(dyn.root, overlay, guardedNesting, dyn.resolvedSelectors, dyn.resolvedUnits);
+  return computeExtends(dyn.root, overlay, mode, dyn.resolvedSelectors, dyn.resolvedUnits);
 }
 
 /** [extend/dynamic] Byte-array header-branch equality (change detection for a slot). */

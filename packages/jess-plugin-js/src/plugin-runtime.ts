@@ -334,6 +334,8 @@ export const invokeExport = (modulePath, exportName, args) =>
     return target(...args);
   });
 
+export { inlineJavaScript, isolateStarted } from './inline-javascript.js';
+
 export const computeResponse = async (req) => {
   try {
     if (req.type === 'render') {

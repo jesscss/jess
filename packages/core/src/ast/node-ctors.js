@@ -41,6 +41,15 @@ export function UrlNode(value, _s, _e) {
 }
 UrlNode.prototype = Object.prototype;
 
+export function JavaScriptNode(code, escaped, _s, _e) {
+  this.type = 'JavaScript';
+  this.code = code;
+  this.escaped = escaped;
+  this._s = _s;
+  this._e = _e;
+}
+JavaScriptNode.prototype = Object.prototype;
+
 export function SelectorCaptureNode(branches, components, raw) {
   this.type = 'SelectorCapture';
   this.branches = branches;
@@ -848,7 +857,7 @@ BlockValueNode.prototype = valueNode;
  */
 let shapes;
 const allShapes = () => shapes ??= shapesOf([
-  KeywordNode, AnyNode, UrlNode, SelectorCaptureNode, ColorNode, QuotedNode, DimensionNode, SequenceNode, ListNode,
+  KeywordNode, AnyNode, UrlNode, JavaScriptNode, SelectorCaptureNode, ColorNode, QuotedNode, DimensionNode, SequenceNode, ListNode,
   SimpleSelectorNode, PseudoSelectorNode, AnPlusBNode, InterpolationNode, LeadQuotingInterpolationNode, AnonymousMixinNode, AnonymousMixinWithParamsNode,
   ForNode, IfNode, WhileNode, RangeNode, ReferenceNode, LookupNode, CompoundSelectorNode, ComplexSelectorNode,
   RelativeSelectorNode, SelectorListNode, ValueOnNewLineDeclarationNode, DeclarationNode, ValueOnNewLineCollectionEntryNode,

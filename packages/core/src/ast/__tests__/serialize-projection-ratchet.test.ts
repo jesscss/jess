@@ -249,12 +249,12 @@ describe('V19 one-evaluator projection ratchet', () => {
   });
 
   it('does not grow the serializer helper or collection-construction surface', () => {
-    /* The last three read what an import is: names only, the conditions it is under, and whether its `with` copy is written. None evaluates a node a second way. */
-    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(612);
+    /* The last five run inline JavaScript, pass an imported variable's declaration by, factor the parents of a built name, and warn for `.x&` (two). None evaluates a node a second way. */
+    expect(occurrences(/^(?:export )?(?:async )?function /gmu)).toBeLessThanOrEqual(618);
 
     /* The last of each is one per import plan: the conditions a `@compose` is under, and the modules placed. The `with` copies, the walk's own module placements and each module's edges are held from the first one on. */
     expect(occurrences(/new Map/gu)).toBeLessThanOrEqual(107);
-    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(44);
+    expect(occurrences(/new Set/gu)).toBeLessThanOrEqual(45);
     expect(occurrences(/new WeakMap/gu)).toBeLessThanOrEqual(11);
     expect(occurrences(/new WeakSet/gu)).toBeLessThanOrEqual(2);
     expect(occurrences(/const group: Leaf\[\] = \[\]/gu)).toBeLessThanOrEqual(9);

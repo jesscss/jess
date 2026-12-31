@@ -68,8 +68,8 @@ describe('direct canonical function-argument math', () => {
     ]);
 
     expect(serialize(document, { evaluator }).css).toBe('.math {\n'
-      + '  parenthesized: calc(100% * 100% * 2);\n'
-      + '  bare: calc(100% * 100% * 2);\n'
+      + '  parenthesized: 20000%;\n'
+      + '  bare: 20000%;\n'
       + '}\n');
   });
 

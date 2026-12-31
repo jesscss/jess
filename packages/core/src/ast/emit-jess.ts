@@ -786,6 +786,8 @@ class JessPrinter {
           return gap('Any', 'opaque bytes containing `$`, which `.jess` reads as a sigil');
         }
         return node.raw;
+      case 'JavaScript':
+        return gap('JavaScript', 'inline JavaScript: `.jess` runs only the functions of a script module (`@-use`)');
       case 'Url':
         if (node.value.type === 'Any' && /[ \t\n\r\f]/u.test(node.value.raw)) {
           return gap('Url', 'an unquoted `url()` body containing whitespace: `UnquotedUrlText` admits none');

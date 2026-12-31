@@ -25,7 +25,8 @@
  * holds with zero source-position tracking.
  */
 
-import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
+import type { DeprecatedSyntaxId } from '../deprecation.js';
+import { AnonymousMixinNode, AnonymousMixinWithParamsNode, AnPlusBNode, AnyNode, ApplyNode, BlockNode, BranchNode, CallArgValue, CollectionEntryNode, CollectionNode, CollectionSpreadNode, ColorNode, CommentNode, ComplexSelectorNode, CompoundSelectorNode, ConditionNode, DeclarationNode, DimensionNode, EscapedBlockNode, ExposedNameNode, ExpressionNode, ForNode, FunctionCallNode, IfNode, IfValueNode, ImportantNode, ImportantReferenceCallNode, IndexedLookupStepNode, InterpolationNode, JavaScriptNode, KeywordNode, LeadQuotingInterpolationNode, ListNode, LookupNode, LookupStepNode, MixinCallNode, MixinDefinitionNode, MixinPathSegmentNode, ModuleImportNode, NestedPropertyBlockNode, NullNode, OperationNode, PseudoSelectorNode, QuotedNode, RangeNode, ReferenceCallNode, ReferenceNode, RelativeSelectorNode, RulesetExtendGuardNode, RulesetExtendNode, RulesetGuardNode, RulesetNode, SelectorCaptureNode, SelectorListNode, SequenceNode, SimpleSelectorNode, StyleImportNode, StylesheetNode, UrlNode, ValueOnNewLineCollectionEntryNode, ValueOnNewLineDeclarationNode, VariableDeclarationNode, VariableExposeNode, WhileNode } from './node-ctors.js';
 import { Combinator, renderCombinator } from './node.js';
 import type { GuardNode } from './guard.js'; // [guards]
 import type { ExposeSpelling } from '../error/diagnostics.js';
@@ -141,6 +142,13 @@ export interface Any extends SpanSlots {
 export interface Url extends SpanSlots {
   readonly type: 'Url';
   readonly value: ValueNode;
+}
+
+/** Less 4's inline JavaScript, `` `…` ``; `escaped` for `` ~`…` ``, whose string result has no quotes. Deprecated. */
+export interface JavaScript extends SpanSlots {
+  readonly type: 'JavaScript';
+  readonly code: Interpolation;
+  readonly escaped: boolean;
 }
 
 /**
@@ -420,13 +428,18 @@ export function colorAlphaSlash(node: FunctionCall): Operation | null {
   if (!Array.isArray(slot) || slot.length < 3) {
     return null;
   }
-  const last = slot[slot.length - 1]!;
-  if (Array.isArray(last) || last.type !== 'Expression' || Array.isArray(last.value) || last.value.type !== 'Operation'
-    || isAuthoredGroupExpression(last)) {
+  const slash = bareDivision(slot[slot.length - 1]!);
+  return slash !== null && CSS_COLOR_FUNCTIONS.has(node.name.toLowerCase()) ? slash : null;
+}
+
+/** The `/` of a computation the author wrote with no parens around it (`14px/1` under Less `math: always`), else `null`. */
+function bareDivision(node: ValueSlot): Operation | null {
+  if (isSlotList(node) || node.type !== 'Expression' || isSlotList(node.value) || node.value.type !== 'Operation'
+    || isAuthoredGroupExpression(node)) {
     return null;
   }
-  const slash = last.value;
-  return slash.operator === '/' && slash.mathOutsideParens && CSS_COLOR_FUNCTIONS.has(node.name.toLowerCase()) ? slash : null;
+  const slash = node.value;
+  return slash.operator === '/' && slash.mathOutsideParens ? slash : null;
 }
 
 /**
@@ -756,6 +769,7 @@ export type ValueNode =
   | Any
   | Comment
   | Url
+  | JavaScript
   | SelectorCapture
   | Dimension
   | Sequence
@@ -1682,6 +1696,13 @@ export interface ModuleImport extends SpanSlots {
   readonly imports: readonly ModuleImportSpecifier[];
 }
 
+/** A deprecated spelling a parse read: the deprecation it is, its text where the warning quotes it, and where. */
+export interface DeprecatedSyntax {
+  readonly id: DeprecatedSyntaxId;
+  readonly written?: string;
+  readonly at: object;
+}
+
 /** The document stylesheet: an ordered list of top-level statements. */
 export interface Stylesheet extends SpanSlots, TriviaSlot {
   readonly type: 'Stylesheet';
@@ -1693,6 +1714,9 @@ export interface Stylesheet extends SpanSlots, TriviaSlot {
    * (`withForgivenSelectorItems`).
    */
   _forgiven?: readonly ForgivenSelectorItem[];
+
+  /** Each deprecated spelling the parse read, for the compiler's `deprecation/…` warnings. */
+  _deprecated?: readonly DeprecatedSyntax[];
 
   /** The document's extend facts, built on the first read (`documentExtendClass`). Declared by {@link stylesheet}. */
   _extend?: ExtendClass;
@@ -1742,6 +1766,7 @@ export const keyword = (src: string): Keyword => (new KeywordNode(src));
 export const NULL_NODE: Null = new NullNode('null');
 export const any = (src: string): Any => (new AnyNode(src, NO_SPAN, NO_SPAN));
 export const url = (value: ValueNode): Url => (new UrlNode(value, NO_SPAN, NO_SPAN));
+export const javaScript = (code: Interpolation, escaped: boolean): JavaScript => (new JavaScriptNode(code, escaped, NO_SPAN, NO_SPAN));
 export const selectorCapture = (branches: readonly string[], components: readonly (readonly string[])[], src: string): SelectorCapture =>
   (new SelectorCaptureNode(branches, components, src));
 export const color = (src: string): Color => (new ColorNode(src));
@@ -2007,16 +2032,40 @@ export function writtenToken(token: SimpleToken): SimpleToken | null {
 export const emptiedPseudo = (pseudo: PseudoSelector): SimpleSelector | null =>
   pseudo.name.toLowerCase() === ':not' ? ANY_ELEMENT : null;
 
+/**
+ * A `font` value with the slash before its line height as a slash, not a division: the
+ * shorthand's own separator (css-fonts-4 §2.7), which Less `math: always` reads as math
+ * like any other ({@link bareDivision}; no other dialect or mode reads it so).
+ */
+function fontValue(value: ValueSlot): ValueSlot {
+  if (isSlotList(value)) {
+    return withLayoutOf(value, value.map(fontValue));
+  }
+  if (value.type === 'List' && value.sep === ',') {
+    return withLayoutOf(value, list(value.value.map(fontValue), ','));
+  }
+  const slash = bareDivision(value);
+  return slash === null ? value : list([slash.left, slash.right].map(side => side.type === 'Operation' ? expression(side) : side), '/');
+}
+
+/** `value` with the authored gaps of `from`, which it was rebuilt from. */
+function withLayoutOf(from: ValueSlot, value: ValueSlot): ValueSlot {
+  const layout = valueLayoutOf(from);
+  return layout === undefined ? value : withValueLayout(value, layout);
+}
+
 export const decl = (
   name: string | Interpolation,
   value: ValueSlot,
   merge: null | ',' | ' ' = null,
   important = false,
   valueOnNewLine = false
-): Declaration =>
-  valueOnNewLine
-    ? new ValueOnNewLineDeclarationNode(name, value, merge, important, true, NO_SPAN, NO_SPAN)
-    : new DeclarationNode(name, value, merge, important, NO_SPAN, NO_SPAN);
+): Declaration => {
+  const written = typeof name === 'string' && name.length === 4 && name.toLowerCase() === 'font' ? fontValue(value) : value;
+  return valueOnNewLine
+    ? new ValueOnNewLineDeclarationNode(name, written, merge, important, true, NO_SPAN, NO_SPAN)
+    : new DeclarationNode(name, written, merge, important, NO_SPAN, NO_SPAN);
+};
 
 export const collectionEntry = (
   key: ValueSlot,

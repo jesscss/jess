@@ -129,7 +129,32 @@ export function applyInstruction(
      * `branchText` + substitute. ~98% of partial candidates on real fixtures are
      * atom-disjoint (measured), so this reject is the fixpoint's dominant lever.
      */
-    if (partial && !extenderKeys.has(bKey) && branchSharesAtom(b, targetAtoms)) {
+    const isExtender = partial && extenderKeys.has(bKey);
+    if (isExtender && b.hidden === true && !effHidden && branchSharesAtom(b, targetAtoms)) {
+      /* [import:reference] A hidden selector its own extender names (`.s .a` by `.s { .a, .q { &:extend(.a all); } }`) is shown as written, and the others take its place. */
+      const self: Branch[] = [];
+      const others: Branch[] = [];
+
+      /* One pass, as each rewrite below makes over the same extenders. */
+      for (const e of extenders) {
+        (branchText(e) === bKey ? self : others).push(e);
+      }
+      const taken = (by: Branch[]): Branch | null =>
+        rewriteBranchPartial(b, target, by, partial, extenderKeys, targetAtoms, outerBefore, outerAfter, false, true);
+      if (taken(self) !== null) {
+        const visible = cloneBranch(b);
+        visible.hidden = false;
+        out ??= list.slice(0, index);
+        out.push(visible);
+        const rewritten = others.length === 0 ? null : taken(others);
+        if (rewritten !== null) {
+          out.push(rewritten);
+        }
+        changed = true;
+        continue;
+      }
+    }
+    if (partial && !isExtender && branchSharesAtom(b, targetAtoms)) {
       /*
        * `all` whole-branch match: a multi-segment target whose every segment matches the
        * aligned branch compound across the WHOLE span with nothing left over (the
@@ -833,7 +858,7 @@ function recurseIntoGrafts(
         continue;
       }
       if (!hidden) {
-        value.push({ t: 'is', branches: inner, fold: s.fold });
+        value.push({ t: 'is', branches: inner, fold: s.fold, authored: s.authored });
         continue;
       }
       let visibleCount = 0;
@@ -850,7 +875,7 @@ function recurseIntoGrafts(
           value.push(visibleValue[simple]!);
         }
       } else if (visibleCount > 0) {
-        value.push({ t: 'is', branches: inner, fold: s.fold });
+        value.push({ t: 'is', branches: inner, fold: s.fold, authored: s.authored });
       }
     }
     return { combinator: seg.combinator, compound: { value } };

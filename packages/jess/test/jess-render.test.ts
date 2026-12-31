@@ -219,8 +219,12 @@ describe('Jess parser plugin render-through', () => {
        */
       expect(await flat('.a, #b { :not(&) { color: red; } }')).toBe(':not(.a, #b) {\n  color: red;\n}\n');
 
-      // A whole-branch `&` substitutes bare, so the parent list is preserved.
-      expect(await flat('.a, #b { & { color: red; } }')).toBe('.a,\n#b {\n  color: red;\n}\n');
+      // A whole-branch `&` weighs as its most specific parent, so only parents of one specificity stay a list.
+      expect(await flat('.a, #b { & { color: red; } }')).toBe(':is(.a, #b) {\n  color: red;\n}\n');
+      expect(await flat('.a, .b { & { color: red; } }')).toBe('.a,\n.b {\n  color: red;\n}\n');
+      expect(await flat('.a, #b { &, &:hover { color: red; } }')).toBe(':is(.a, #b),\n:is(.a, #b):hover {\n  color: red;\n}\n');
+      expect(await flat('a:hover, .b[c="#d"], :is(i.e, u), :where(#f).g:not(p) { & { color: red; } }')).toBe(':is(a:hover, .b[c="#d"], :is(i.e, u), :where(#f).g:not(p)) {\n  color: red;\n}\n');
+      expect(await flat('a:hover, i[c="#d"], :is(u.e, u), :where(#f).g:not(p) { & { color: red; } }')).toBe('a:hover,\ni[c="#d"],\n:is(u.e, u),\n:where(#f).g:not(p) {\n  color: red;\n}\n');
     });
 
     it('concatenates the parent NAME for a glued identifier suffix and its `&("X")` spelling', async () => {

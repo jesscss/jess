@@ -253,7 +253,7 @@ describe('OPERATIONS §4.7 — `.jess` units are strict by default; an explicit 
       }
     }
     await expect(valueIn('$(1px + 3em)', 'loose')).resolves.toBe('4px');
-    await expect(valueIn('$(1px * 2px)', 'preserve')).resolves.toBe('calc(1px * 2px)');
+    await expect(valueIn('$(1px * 2px)', 'preserve')).resolves.toBe('2px');
     await expect(valueIn('$(1px + 3em)', 'preserve')).resolves.toBe('calc(1px + 3em)');
     await expect(warningsIn('$(1px + 3em)', 'preserve')).resolves.toEqual(['eval/unexpressible-unit']);
   });
@@ -276,7 +276,7 @@ describe('OPERATIONS §4.7 — `.jess` units are strict by default; an explicit 
      */
     for (const mode of [undefined, ...UNIT_MODES]) {
       for (const [expr, expected] of expressible) {
-        await expect(valueIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toBe(expected);
+        await expect(valueIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toBe(mode === 'loose' && expr === '$(2px / 1px)' ? '2px' : expected);
         await expect(warningsIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toEqual([]);
       }
     }
@@ -307,8 +307,8 @@ describe('OPERATIONS §4.7 — the `unitMode` ladder, in `.less`', () => {
     await expect(valueIn('1px * 2px', 'loose', '.less')).resolves.toBe('2px');
   });
 
-  it('`preserve` (default) says the expression back, and does NOT raise', async () => {
-    await expect(valueIn('1px * 2px', 'preserve', '.less')).resolves.toBe('calc(1px * 2px)');
+  it('`preserve` (default) writes the number, and does NOT raise', async () => {
+    await expect(valueIn('1px * 2px', 'preserve', '.less')).resolves.toBe('2px');
   });
 
   it('`strict` THROWS the structured unit error', async () => {
@@ -333,7 +333,7 @@ describe('OPERATIONS §4.7 — the `unitMode` ladder, in `.less`', () => {
 
   it('an EXPRESSIBLE result is silent in every rung — the warning is not a blanket', async () => {
     for (const mode of UNIT_MODES) {
-      await expect(valueIn('(2px / 1px)', mode, '.less')).resolves.toBe('2');
+      await expect(valueIn('(2px / 1px)', mode, '.less')).resolves.toBe(mode === 'loose' ? '2px' : '2');
       await expect(warningsIn('(2px / 1px)', mode, '.less')).resolves.toEqual([]);
     }
   });

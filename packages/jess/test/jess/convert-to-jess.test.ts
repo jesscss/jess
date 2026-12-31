@@ -112,6 +112,19 @@ describe('Compiler.convertToJess', () => {
     }
   });
 
+  /* `.less` reads these with a warning; `.jess` has neither (ledger A25). */
+  it('has no form for a digit-led name', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));
+    fs.writeFileSync(path.join(dir, 'a.less'), '@14px: 1rem;\n.a { b: @14px; }\n');
+    const compiler = new Compiler();
+    try {
+      const { files } = await compiler.convertToJess(path.join(dir, 'a.less'), { suppressWarnings: true });
+      expect(files).toMatchObject([{ gaps: [expect.anything()] }]);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   /* An import the render left a CSS `@import` is written as authored, `url()` and all, not as a `.jess` import. */
   it('writes an import that stays CSS as authored', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-to-jess-'));

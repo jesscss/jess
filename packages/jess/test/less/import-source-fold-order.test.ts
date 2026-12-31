@@ -308,3 +308,19 @@ describe('@import publishes an imported ruleset once', () => {
     expect(css).toBe('.y {\n  c: R;\n}\n');
   });
 });
+
+describe('a file that imports another and overrides its variable', () => {
+  const files = new Map([
+    ['base.less', '@c: white;\n'],
+    ['dark.less', '@import "base";\n@c: black;\n'],
+    ['button.less', '@import "base";\n.b { c: @c; }\n']
+  ]);
+
+  it.each([
+    ['the override', '@import "dark";\n.b { c: @c; }'],
+    ['the override, when a later file imports the base again', '@import "dark";\n@import "button";'],
+    ['the override, when an earlier file imported the base', '@import "button";\n@import "dark";']
+  ])('gives %s', async (_what, entry) => {
+    expect(await render(entry, lib, files)).toBe('.b {\n  c: black;\n}\n');
+  });
+});

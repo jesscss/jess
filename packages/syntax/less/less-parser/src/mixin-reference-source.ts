@@ -52,6 +52,10 @@ export function mixinArgumentSource(value: CallValue): string {
     case 'List': return value.value.map(mixinArgumentSource).join(sepGlue(value.sep));
     case 'Important': return `${mixinArgumentSource(value.value)} !important`;
     case 'Url': return `url(${mixinArgumentSource(value.value)})`;
+    case 'JavaScript': {
+      const code = value.code.parts.map(part => 'lit' in part ? part.lit : `@{${mixinArgumentSource(part.ref).slice(1)}}`);
+      return `${value.escaped ? '~' : ''}\`${code.join('')}\``;
+    }
     /* A lowered `if()` / `boolean()` keeps the call it came from (ledger P36); `not`/`and`/`or` keep it as the condition's spelling. */
     case 'IfValue':
       if (value._asCall !== null) {
