@@ -215,7 +215,7 @@ const rows: [string, string, string][] = [
   ],
   [
     '.btn { p: 1; .k { q: 1 } @font-face { f: 1 } @media print { .j { z: 1 } } } .link:extend(.btn) {}',
-    '.btn { p: 1; .k { q: 1; } @font-face { f: 1; } @media print { .j { z: 1; } } } .link { p: 1; }',
+    '.btn { p: 1; .k { q: 1; } } .link { p: 1; } @font-face { f: 1; } .btn { @media print { .j { z: 1; } } }',
     '.btn, .link { p: 1; } .btn .k { q: 1; } @font-face { f: 1; } @media print { .btn .j { z: 1; } }'
   ],
   [

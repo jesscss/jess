@@ -321,7 +321,11 @@ side effect does not rewrite an already-evaluated sibling declaration.
 - Under `math=always`, the slash before the alpha in a CSS colour function
   (`rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`)
   is a separator, never a division: `rgb(0 128 255 / 50%)` stays as written,
-  where Less 4.x divided it. Converted to `.jess`, it stays a separator too.
+  where Less 4.x divided it. Converted to `.jess`, it stays a separator too. So does
+  the slash before the line height in `font`: `font: 14px/1.5 Arial`. Only a slash
+  written in the `font` declaration is one: a variable or a mixin argument is
+  computed first, so `@f: 14px/1.5 Arial; font: @f` still divides. Write
+  `@f: ~"14px/1.5" Arial`, or use `parens-division`.
 - The `./` division operator is removed: `2px ./ 2` is a parse error. Write `(2px / 2)`.
 - Under `math=parens` (and `strict`), parentheses around a function call do not
   reach its arguments: `(foo(1 + 2))` stays `(foo(1 + 2))`, where Less 4.x computed

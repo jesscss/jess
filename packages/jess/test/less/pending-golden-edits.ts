@@ -37,6 +37,11 @@ const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string,
     ['  .carousel-fade .carousel-item-next,\n  .carousel-fade .carousel-item-prev,\n  .carousel-fade .carousel-item.active,\n  .carousel-fade .active.carousel-item-left,\n  .carousel-fade .active.carousel-item-prev {', '  .carousel-fade :is(.carousel-item-next, .carousel-item-prev),\n  .carousel-fade :is(.carousel-item.active, .active.carousel-item-left, .active.carousel-item-prev) {']
   ]],
 
+  /* Ledger O9: a root `& { … }` that holds only rules scopes names and writes no `&` block. */
+  ['tests-config/namespacing/namespacing-7.less', [
+    ['& {\n  .output {\n    a: b;\n  }\n}\n& {\n  .output-2 {\n    c: d;\n  }\n}\n& {\n  .dr {\n    a: b;\n  }\n}\n& {\n  .dr-2 {\n    c: d;\n  }\n}\n', '.output {\n  a: b;\n}\n.output-2 {\n  c: d;\n}\n.dr {\n  a: b;\n}\n.dr-2 {\n  c: d;\n}\n']
+  ]],
+
   /* Ledger V18 (owner 2026-12-30): a value whose unit CSS does not have is written as its number. */
   ['tests-config/units/no-strict/no-strict.less', [
     ['t4: calc(2em / 1px + 20);', 't4: 22em;'],

@@ -7,6 +7,7 @@
 
 import { branchSharesAtom, collectBranchAtoms, selectorLevel } from './ir.js';
 import { buildsSharedName } from './compose.js';
+import { isLoneAmpersandList } from '../parentless-ampersand.js';
 import type { Branch, Level } from './ir.js';
 import { selectorBranchHasInterp } from '../nodes.js';
 import type { SelectorList, Stylesheet, Ruleset, Statement } from '../nodes.js';
@@ -256,6 +257,10 @@ function appendOverlaySubjects(subjects: PlanSubject[], overlay: readonly PlanSu
   }
 }
 
+/** Whether a rule at `path` is a root `& { … }`: its `&` stands for no selector, so the rules in it are root rules (ledger O9). */
+export const isRootScope = (path: readonly Level[], selector: SelectorList): boolean =>
+  path.length === 0 && isLoneAmpersandList(selector);
+
 export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: ReadonlyMap<SelectorList, SelectorList>): Plan {
   recordAstExtendProfile?.('astExtend.plan.calls');
   const subjects: PlanSubject[] = [];
@@ -269,7 +274,8 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
     statements: Statement[],
     path: Level[],
     scope: number[],
-    parent: PlanSubject | null
+    parent: PlanSubject | null,
+    guarded: boolean
   ): void => {
     for (const st of statements) {
       if (st.type === 'Ruleset') {
@@ -299,7 +305,10 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
           placement: undefined
         };
         subjects.push(subject);
-        if (st.extendInstructions) {
+
+        /* An extend a guard decides is the walk's to record ({@link addGuardedTargets}). */
+        const within = guarded || st.guard !== undefined;
+        if (st.extendInstructions && !within) {
           for (const inst of st.extendInstructions) {
             /*
              * [extend] An INLINE extend binds to its own complex (`inst.subject`), not
@@ -329,20 +338,21 @@ export function collectPlan(root: Stylesheet, overlay?: PlanOverlay, resolved?: 
             }
           }
         }
-        walk(st.rules, rulePath, scope, subject);
+        const root = isRootScope(path, selector);
+        walk(st.rules, root ? path : rulePath, scope, root ? null : subject, within);
       } else if (st.type === 'AtRuleBlock') {
         const inner = atRuleScope(scope, st, scopeIds);
         if (parent !== null) {
           bubbles.push({ atRule: st, subject: parent, scope: inner });
         }
-        walk(st.rules, path, inner, parent);
+        walk(st.rules, path, inner, parent, guarded);
       }
 
       // MixinDefinition / MixinCall / declarations / at-rule statements: no extend surface.
     }
   };
 
-  walk(root.rules, [], [], null);
+  walk(root.rules, [], [], null, false);
 
   if (overlay) {
     /*
