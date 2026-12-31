@@ -23,8 +23,8 @@ async function value(decl: string): Promise<string> {
 }
 
 describe('explicit calc compose', () => {
-  it('keeps an explicit calc wrapping a preserved calc flat (no double paren)', async () => {
-    expect(await value('v: calc(@x);')).toBe('.t { v: calc(100% * 100%); }');
+  it('writes a value CSS has no unit for as its number inside an explicit calc', async () => {
+    expect(await value('v: calc(@x);')).toBe('.t { v: calc(10000%); }');
   });
 
   it('adds to an explicit calc of a value CSS has no unit for', async () => {

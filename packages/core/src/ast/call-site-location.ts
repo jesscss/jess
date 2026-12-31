@@ -3,6 +3,7 @@ import { INJECTED_TEXT_NOTE, fileAt, lineColAt } from '../error/code-frame.js';
 import type { TreeContextLike } from '../error/jess-error.js';
 import type { Operation } from './nodes.js';
 import { sourceSpanOf } from './provenance.js';
+import type { Dimension } from './value-eval.js';
 
 type SiteLocation = { ctx: TreeContextLike; line?: number; column?: number; note?: string };
 
@@ -47,15 +48,21 @@ export function laneSiteLocation(node: object, s: { readonly context: Context | 
   return locationIn(s.context?.sourceContext?.file, node);
 }
 
-/** How to write the `*` or `/` at `site` so CSS has its unit: without the unit of the number on its right. */
-export function unitFix(site: object | Operation, s: { readonly context: Context | undefined }): string {
-  if (!('type' in site) || site.type !== 'Operation' || (site.operator !== '*' && site.operator !== '/')) {
-    return 'Remove one unit.';
+/**
+ * How to give `value`, whose unit CSS does not have, one it has. Where that is to
+ * drop the unit of the number on the right of the `*` or `/` at `site`, the fix
+ * says the math written that way.
+ */
+export function unitFix(value: Dimension, site: object | Operation, s: { readonly context: Context | undefined }): string {
+  const over = value.numerator?.length ?? 0, under = value.denominator?.length ?? 0;
+  const which = over === 2 && under === 0 ? 'one unit' : over < 2 && under === 1 ? 'the second unit' : 'all but one unit';
+  if (which === 'all but one unit' || !('type' in site) || site.type !== 'Operation' || site.operator !== (under === 0 ? '*' : '/')) {
+    return `Remove ${which}.`;
   }
-  const which = site.operator === '*' ? 'one unit' : 'the second unit';
   const { right } = site;
+  const source = s.context?.sourceContext?.file?.source;
   const span = sourceSpanOf(site);
-  const written = span === undefined ? undefined : s.context?.sourceContext?.file?.source?.slice(span.start, span.end);
+  const written = source === undefined || span === undefined ? undefined : source.slice(span.start, span.end);
   return written === undefined || right.type !== 'Dimension' || right.unit === '' || !written.endsWith(right.raw)
     ? `Remove ${which}.`
     : `Remove ${which}: \`${written.slice(0, -right.unit.length)}\`.`;

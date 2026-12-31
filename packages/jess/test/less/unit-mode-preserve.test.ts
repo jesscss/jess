@@ -44,8 +44,14 @@ describe('unitMode preserve = strict without the error (V18)', () => {
       ['(1em / 2px)', '0.5em', 'em / px', 'Remove the second unit: `1em / 2`.'],
       ['(1 / 2px)', '0.5px', '1 / px', 'Remove the second unit: `1 / 2`.'],
       ['2px * 3s', '6px', 'px * s', 'Remove one unit: `2px * 3`.'],
-      ['1px * 2px + 1px', '3px', 'px * px', 'Remove one unit.'],
-      ['1px * 2px + 1em', 'calc(2px + 1em)', 'px * px', 'Remove one unit.']
+      ['2 * (10px * 8px)', '160px', 'px * px', 'Remove one unit: `10px * 8`.'],
+      ['1px * 2px * 3px', '6px', 'px * px * px', 'Remove all but one unit.'],
+      ['(10px / 5em) * 3px', '6px', 'px * px / em', 'Remove all but one unit.'],
+      ['1px * 2px + 1px', '3px', 'px * px', 'Remove one unit: `1px * 2`.'],
+      ['((1px * 2px + 1px) / 1px)', '3px', 'px * px', 'Remove one unit: `1px * 2`.'],
+      ['1cm + 10mm * 1mm', '20mm', 'mm * mm', 'Remove one unit: `10mm * 1`.'],
+      ['1px * 2px + 1em', 'calc(2px + 1em)', 'px * px', 'Remove one unit: `1px * 2`.'],
+      ['1px * 2px + var(--x)', 'calc(2px + var(--x))', 'px * px', 'Remove one unit: `1px * 2`.']
     ] as const) {
       const r = await render(`.a { width: ${expr}; }`);
       expect(value(r.css), expr).toBe(written);
@@ -56,6 +62,36 @@ describe('unitMode preserve = strict without the error (V18)', () => {
         reason: `With \`unitMode: 'preserve'\` (current), this was output as \`${written}\`.`,
         fix
       });
+    }
+  });
+
+  it('warns once where a function, a calc() or a comparison reads such a value, at the operation that made it', async () => {
+    for (const [expr, written] of [
+      ['max(@a, 1vw)', 'max(8px, 1vw)'],
+      ['translate(@a, 0)', 'translate(8px, 0)'],
+      ['round(@a)', '8px'],
+      ['calc(@a)', 'calc(8px)'],
+      ['calc(@a + 1vw)', 'calc(8px + 1vw)'],
+      ['if((@a > 5px), 1, 2)', '2']
+    ] as const) {
+      const r = await render(`@a: 2px * 4px;\n.a { width: ${expr}; }`);
+      expect(value(r.css), expr).toBe(written);
+      expect(r.warnings.map(w => [w.code, w.line, w.fix]), expr).toEqual([['eval/unexpressible-unit', 1, 'Remove one unit: `2px * 4`.']]);
+    }
+    const guard = await render('.a when (2px * 4px > 5px) { width: 1px; }');
+    expect(guard.css).toBe('');
+    expect(guard.warnings[0]?.reason).toBe('A comparison with it is never true.');
+  });
+
+  it('is silent where unit() decides the unit, or math the browser does may cancel it', async () => {
+    for (const [expr, written] of [
+      ['unit(2px * 3px)', '6'],
+      ['unit(2px * 3px, px)', '6px'],
+      ['calc((1px * 2px))', 'calc((1px * 2px))']
+    ] as const) {
+      const r = await render(`.a { width: ${expr}; }`);
+      expect(value(r.css), expr).toBe(written);
+      expect(codes(r), expr).toEqual([]);
     }
   });
 

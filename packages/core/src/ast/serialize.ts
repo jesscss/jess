@@ -235,8 +235,8 @@ import { collectNestedProperty, isNestedPropertyValue } from './nested-property.
 import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
-import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
+import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
@@ -4980,9 +4980,11 @@ function replayedLayoutOf(node: object): readonly string[] | undefined {
  * answer the same question at the same boundary — `strict` throws, `loose` and
  * `preserve` warn — so they need the same location.
  */
-function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation): Value {
+function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation, operands: readonly EvalValue[]): Value {
   if (isUnexpressible(value)) {
-    unitOwners.set(value, node);
+    /* `(10px * 8px) * 2` has the units its first `*` gave it. */
+    const from = value.type === 'Dimension' ? operands.find(v => typeof v === 'object' && !isValueGroupArray(v) && v.type === 'Dimension' && isUnexpressible(v) && unitsWritten(v) === unitsWritten(value)) : undefined;
+    unitOwners.set(value, (from && unitOwners.get(from)) ?? node);
   }
   return value;
 }
@@ -5065,7 +5067,7 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
  * resolves: `1px * 1px / 1px` is an honest `1px`, and warning about the `1px * 1px`
  * inside it is a false positive about an expression the author got right.
  */
-function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
+function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, read = false, written = value.raw): void {
   const context = e.s.context;
   if (context === undefined) {
     return;
@@ -5081,14 +5083,15 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
     return;
   }
   warnedUnitValues.add(kept);
-  const { unitOwners } = e.s.exports, site = unitOwners.get(value) ?? unitOwners.get(kept) ?? owner;
+  const { unitOwners } = e.s.exports, site = unitOwners.get(kept) ?? unitOwners.get(value) ?? owner;
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
     unitMode: e.modes.unitMode ?? 'preserve',
     units: kept.type === 'Dimension' ? unitsWritten(kept) : undefined,
-    ...(kept.type === 'Dimension' && { fix: unitFix(site, e.s) }),
-    meta: { expr: value.raw }
+    ...(kept.type === 'Dimension' && { fix: unitFix(kept, site, e.s) }),
+    as: depends(e.s.exports, value) ? undefined : read ? 'compared' : 'output',
+    meta: { expr: written }
   }));
 }
 
@@ -5201,22 +5204,29 @@ const warnedUnitValues = new WeakSet<Value>();
  * guard that takes one as an operand reads nothing from it: `percentage(1px + 3em)`
  * is written out as-is, a guard comparing it does not match. Unless the
  * consumer hands the kept value on to a later boundary, this is the last place
- * that can say so.
+ * that can say so. A number whose unit CSS does not have (`2px * 3px`) is one
+ * the consumer can read, so it warns unless the result is a number whose unit the
+ * call decided: `unit(2px * 3px)`, but not `round(2px * 3px)`. A SCSS function
+ * computes the units (`math.div(1px * 1px, 1px)`).
  */
 function warnConsumedKept(operands: ValueGroup, passedOn: EvalValue | undefined, owner: object, e: Lane): void {
-  if ((e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true)
-    || (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isKeptOperation) !== undefined)) {
+  if (e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true) {
     return;
   }
-  if (!isValueGroupArray(operands)) {
-    const kept = findFinalValue(operands, isKeptOperation);
+  const result = passedOn === undefined || isLiteral(passedOn) ? undefined : passedOn;
+  const computed = result !== undefined && !isValueGroupArray(result) && result.type === 'Dimension' ? result : undefined;
+  const decided = computed !== undefined && (e.ev?.sassOperands === true || ('name' in owner && owner.name === 'unit'));
+  const warns = e.modes.unitMode === 'strict' || decided
+    ? isKeptOperation
+    : computed === undefined ? isUnexpressible : (v: Value) => isUnexpressible(v) && (v.type !== 'Dimension' || v.unit === computed.unit);
+  if (result !== undefined && findFinalValue(result, warns) !== undefined) {
+    return;
+  }
+  for (const operand of isValueGroupArray(operands) ? operands : [operands]) {
+    const kept = findFinalValue(operand, warns);
     if (kept !== undefined) {
-      warnUnexpressibleUnit(kept, owner, e);
+      warnUnexpressibleUnit(kept, owner, e, passedOn === undefined, computed?.raw);
     }
-    return;
-  }
-  for (const operand of operands) {
-    warnConsumedKept(operand, undefined, owner, e);
   }
 }
 
@@ -6526,7 +6536,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
               ev,
               e,
               keeps
-            ), node);
+            ), node, values);
         } catch (error) {
           throwUnitArithmetic(error, node, e);
         }
@@ -8236,7 +8246,7 @@ function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): Ev
  * that resolved to one number (ledger V32): the property clamps a math
  * function's result and not a bare value (P35), so `padding: calc(min(-5px,
  * 1px))` is `calc(-5px)`, never the invalid `-5px`, and `calc(percentage(0.5))`
- * is `calc(50%)`. The number is spelled `calc(…)` ({@link makeSpelledDimension}),
+ * is `calc(50%)`. The number is spelled `calc(…)` ({@link asCalc}),
  * so every position prints the same bytes and a typed consumer still reads it.
  * A Sass calculation ({@link ValueEvaluator.sassCalculations}) is that number,
  * as dart-sass simplifies it. An argument written as a paren group around one
@@ -8255,7 +8265,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
   return respell(e, node, evalTypedSlot(arg, frame, ce), (v): EvalValue => {
     if (isParenGroup(arg)) {
       if (!isValueGroupArray(v) && v.type === 'Dimension') {
-        return authored === 0 && e.ev?.sassCalculations === true ? v : makeSpelledDimension(v, wrapParens(v.preserved ?? v.raw, authored));
+        return authored === 0 && e.ev?.sassCalculations === true ? v : asCalc(v, wrapParens(insideCalc(v), authored), e.s.exports.unitOwners);
       }
 
       /* Kept math carries the groups around it in its arithmetic already (`calc((@x))` is `calc((1px + 1em))`). */
@@ -8276,7 +8286,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
     if (isValueGroupArray(v) || v.type !== 'Dimension') {
       return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? emitValueC(v, e) : mathText(v, emitValueC(v, e))})`));
     }
-    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : makeSpelledDimension(v, v.preserved ?? v.raw);
+    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : asCalc(v, insideCalc(v), e.s.exports.unitOwners);
   });
 }
 

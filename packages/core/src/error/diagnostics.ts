@@ -1502,15 +1502,16 @@ export const WARN = {
    *
    * `units` are the ones multiplied or divided (`px * px`). Without them the
    * value is a `+` or `-` of two units that do not convert, which `calc()` can
-   * hold (`calc(100% - 10px)`). `expr` is the value as it was output.
+   * hold (`calc(100% - 10px)`). `expr` is the value as it was output;
+   * `as` is undefined where a page's variable is in it, whose value the page decides.
    */
-  unexpressibleUnit({ unitMode, units, ...args }: Common & { unitMode: string; units: string | undefined; meta: { expr: string } }) {
+  unexpressibleUnit({ unitMode, units, as, ...args }: Common & { unitMode: string; units: string | undefined; as: 'compared' | 'output' | undefined; meta: { expr: string } }) {
     return makeJessError({
       severity: 'warn',
       code: 'eval/unexpressible-unit',
       phase: 'eval',
       summary: units === undefined ? 'Different units are left to the browser' : `\`${units}\` isn't a valid CSS unit`,
-      reason: `${units === undefined ? 'The units do not convert into each other. ' : ''}With \`unitMode: '${unitMode}'\` (current), this was output as \`${args.meta.expr}\`.`,
+      reason: `${units === undefined ? 'The units do not convert into each other. ' : ''}${as === undefined ? 'The math is left to the browser.' : as === 'compared' ? 'A comparison with it is never true.' : `With \`unitMode: '${unitMode}'\` (current), this was output as \`${args.meta.expr}\`.`}`,
       ...(units === undefined && { fix: 'Write the calc() yourself if you meant it, or use units that convert.' }),
       ...args
     });
