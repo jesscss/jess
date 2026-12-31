@@ -11499,6 +11499,15 @@ interface Emit extends Lane {
    */
   hoistedCssImports: Map<CssImport, number[]> | null;
 
+  /*
+   * The chunk of the output prelude that a CSS import no plan has goes to the end of: one
+   * a mixin, a detached ruleset or a root `& { … }` writes at the document root. It is the
+   * last chunk an import was written into, so the imports stay in document order. `null`
+   * when nothing is hoisted. The document's body starts at chunk {@link bodyStart}.
+   */
+  cssImportEnd: number | null;
+  bodyStart: number;
+
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
 
@@ -11621,6 +11630,8 @@ function scratchEmit(e: Lane): Emit {
     plannedImportDocuments: null,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -13760,6 +13771,9 @@ function collectBodyExtendAtoms(statements: readonly Statement[], atoms: Set<str
  */
 const NO_PLAN_BUBBLES: readonly PlanBubble[] = [];
 
+/** A rule of a `(reference)` sheet, by what a plan subject holds of where it is. */
+type UnreadHiddenRule = Pick<PlanSubject, 'parent' | 'referenceAtRule'> & { rule: Ruleset | null };
+
 /** The import preflight's mutable {@link PlanOverlay}. */
 interface ImportPlanOverlay {
   subjects: PlanSubject[];
@@ -13781,6 +13795,9 @@ interface ImportPlanOverlay {
 
   /** Hidden `(reference)` rules whose body holds an `@import` the walk places. */
   importingRules: Set<Ruleset> | null;
+
+  /** The hidden rules whose names only the walk reads: any extend may reveal one ({@link hiddenRulesToReveal}). */
+  unreadHidden: UnreadHiddenRule[] | null;
 }
 
 /**
@@ -13905,6 +13922,9 @@ function planImportedStaticExtend(
        */
       e.importedWalkPlacement = true;
       collectBodyExtendAtoms([statement], dynamicTargets(overlay));
+      if (hidden) {
+        (overlay.unreadHidden ??= []).push({ rule: statement, parent, referenceAtRule });
+      }
     } else if (statement.type === 'Ruleset') {
       const own = selectorLevel(plannedSelectorList(statement.selector, e));
       const rulePath = [...path, own];
@@ -13953,9 +13973,12 @@ function planImportedStaticExtend(
           (overlay.importingRules ??= new Set()).add(parent.rule);
         }
       }
-    } else if (statement.type === 'MixinCall' || statement.type === 'Apply') {
+    } else if (statement.type === 'MixinCall' || statement.type === 'Apply' || (hidden && statement.type === 'Reference')) {
       /* A call or `$apply` places its callee's rules where it lands (see ExtendClass). */
       e.importedWalkPlacement = true;
+      if (hidden && (referenceAtRule !== null || parent !== null)) {
+        (overlay.unreadHidden ??= []).push({ rule: null, parent, referenceAtRule });
+      }
     } else {
       /* A placing body that places a rule arms the walk recorder: that rule is a target. */
       for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
@@ -14094,7 +14117,8 @@ function planImportedFacts(
     importedCopies: new Map(),
     importPlacements: null,
     dynamicTargetAtoms: null,
-    importingRules: null
+    importingRules: null,
+    unreadHidden: null
   };
 
   /*
@@ -14760,6 +14784,8 @@ function createRenderSession(
     plannedImportDocuments: entry.plannedImportDocuments,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -14892,7 +14918,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       const written = withRules(walkFacts.staticRules, e.importedStaticExtendRules);
       const unread = e.s.unreadRules;
       const staticRules = unread === null ? written : new Set([...written].filter(rule => !unread.has(rule)));
-      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null);
+      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null, planned.imports?.unreadHidden ?? null);
       e.dynamicExtend = {
         root: plannedRoot,
         baseOverlay: planned.overlay,
@@ -15118,6 +15144,10 @@ function emitDocumentStatements(
   };
   const flushDocumentGroup = (group: Leaf[]): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
+    if (e.referenceImportDepth !== 0) {
+      group.length = 0;
+      return;
+    }
 
     /* A comment statement (SCSS) at the document level is written there, not in a block. */
     if (group.length !== 0 && group.every(leaf => leaf.node.type === 'Comment')) {
@@ -15192,27 +15222,19 @@ function emitDocumentStatements(
       case 'VariableDeclaration':
         passVariableDeclaration(child, frame, e);
         break;
+
+      /* [import:reference] A call in a hidden sheet runs for what it defines (its mixins, its inline JavaScript); the declarations it writes are dropped. */
       case 'MixinCall': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandCall(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Apply': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandApply(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Reference': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
-
         // A final call step can splice a detached ruleset at document level.
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
@@ -15772,16 +15794,19 @@ function withDynamicPlacement<T>(
  * placing bodies — the only extends the static plan has not already applied — closed
  * over the hidden static extends they reach (an extender a recorded extend reveals
  * reveals its own targets). A hidden rule whose own level shares one, or whose body
- * holds an `@import` the walk places (`importing`), renders as a RESERVED block,
+ * holds an `@import` the walk places (`importing`), or whose name only the walk can
+ * read (`unread`: `.@{p}-btn`, with `@p` from another sheet; and an at-rule that a call
+ * places rules in), renders as a RESERVED block,
  * which the fold blanks when nothing reveals it. Reads the planner's facts; builds no
  * selector IR.
  */
 function hiddenRulesToReveal(
   overlay: PlanOverlay,
   atoms: Set<string>,
-  importing: ReadonlySet<Ruleset> | null
+  importing: ReadonlySet<Ruleset> | null,
+  unread: readonly UnreadHiddenRule[] | null
 ): { rules: Set<Ruleset>; ancestors: Set<Ruleset>; atRules: Set<AtRuleBlock> | null } | null {
-  if (atoms.size === 0 && importing === null) {
+  if (atoms.size === 0 && importing === null && unread === null) {
     return null;
   }
   for (let size = -1; size !== atoms.size;) {
@@ -15795,14 +15820,10 @@ function hiddenRulesToReveal(
   const rules = new Set<Ruleset>();
   const ancestors = new Set<Ruleset>();
   let atRules: Set<AtRuleBlock> | null = null;
-  for (const s of overlay.subjects) {
-    if (!s.hidden
-      || (!(s.parent !== null && rules.has(s.parent.rule))
-        && importing?.has(s.rule) !== true
-        && !ownSharesAtom(s, atoms))) {
-      continue;
+  const reveal = (s: UnreadHiddenRule): void => {
+    if (s.rule !== null) {
+      rules.add(s.rule);
     }
-    rules.add(s.rule);
     for (let p = s.parent; p !== null && !rules.has(p.rule) && !ancestors.has(p.rule); p = p.parent) {
       ancestors.add(p.rule);
     }
@@ -15811,9 +15832,33 @@ function hiddenRulesToReveal(
     for (let owner = s.referenceAtRule; owner !== null && atRules?.has(owner.node) !== true; owner = owner.parent) {
       (atRules ??= new Set()).add(owner.node);
     }
+  };
+  for (const s of overlay.subjects) {
+    if (!s.hidden
+      || (!(s.parent !== null && rules.has(s.parent.rule))
+        && importing?.has(s.rule) !== true
+        && !ownSharesAtom(s, atoms))) {
+      continue;
+    }
+    reveal(s);
   }
+  const revealBody = (body: readonly Statement[]): void => {
+    for (const st of body) {
+      if (st.type === 'Ruleset') {
+        rules.add(st);
+        revealBody(st.rules);
+      } else if (st.type === 'AtRuleBlock') {
+        (atRules ??= new Set()).add(st);
+        revealBody(st.rules);
+      }
+    }
+  };
+  unread?.forEach((s) => {
+    reveal(s);
+    revealBody(s.rule?.rules ?? []);
+  });
   recordAstExtendProfile?.('astExtend.preflight.revealRules', rules.size);
-  return rules.size === 0 ? null : { rules, ancestors, atRules };
+  return rules.size + ancestors.size === 0 && atRules === null ? null : { rules, ancestors, atRules };
 }
 
 /**
@@ -15826,6 +15871,13 @@ function referenceAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[]
   return (writesOwn(ctx, e) && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
     || extendProjection(e)?.visibleReferenceAtRules?.has(node) === true
     || e.dynamicExtend?.revealAtRules?.has(node) === true;
+}
+
+/** {@link referenceAtRuleShown} in a body that is being walked: while the walk records extends, every at-rule there but a directive may hold a rule one reveals. */
+function nestedAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[] | null): boolean {
+  return e.referenceImportDepth === 0
+    || (e.dynamicExtend !== null && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
+    || referenceAtRuleShown(node, e, ctx);
 }
 
 /**
@@ -16569,7 +16621,8 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
+  const placedHidden = viaCall && e.referenceImportDepth > 0; // the plan's answer is for the rule where it is written, not for a copy a call placed
+  let header = placedHidden || (header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists)) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
@@ -17632,7 +17685,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * the walk records extends (a reserved container the deferred fold blanks
            * when nothing in it is revealed). A directive (`@font-face`) holds no rule to reveal.
            */
-          if (e.referenceImportDepth !== 0 && (e.dynamicExtend === null || DIRECTIVE_ATRULES.has(node.name.toLowerCase())) && !referenceAtRuleShown(node, e, composed)) {
+          if (!nestedAtRuleShown(node, e, composed)) {
             break;
           }
           if (nested) {
@@ -17951,13 +18004,29 @@ function walkReferenceAncestorBody(
           emitted = expandRule(node, frame, at, e);
           break;
         case 'AtRuleBlock':
-          emitted = referenceAtRuleShown(node, e)
+          emitted = nestedAtRuleShown(node, e, null)
             ? endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e))
             : undefined;
           break;
         case 'For':
           emitted = expandReferenceAncestorFor(node, frame, at, e);
           break;
+        case 'Declaration':
+          recordPropertyDeclaration(frame, node, frame);
+          emitted = undefined;
+          break;
+        case 'MixinCall':
+        case 'Apply':
+        case 'Reference': {
+          /* What the call declares is the hidden rule's own: only the rules it places are kept. */
+          const dropped: Leaf[] = [];
+          const placement = makePlacement(at.composed, dropped, () => void (dropped.length = 0), frame);
+          placement.source = at.source;
+          emitted = node.type === 'MixinCall'
+            ? expandCall(node, frame, placement, e)
+            : node.type === 'Apply' ? expandApply(node, frame, placement, e) : expandReferenceCall(node, frame, placement, e);
+          break;
+        }
         case 'MixinDefinition':
           publishSelectedMixinDefinition(frame, node);
           markSilentStatementBlockCommentTrivia(node, e);
@@ -20758,12 +20827,22 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
       order.read(child, order.plan, keys);
     }
   }
+  e.cssImportEnd = e.chunks.length;
+  put(e, '');
   for (const node of order.plan.flat()) {
     order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
+  e.bodyStart = e.chunks.length;
   e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
+
+/**
+ * Whether only `@layer a;`, `@import` and comments are written yet, so an import written
+ * now loads where it stands. Moved, it would name its layer before the `@layer` does.
+ */
+const opensBody = (e: Emit): boolean =>
+  e.chunks.slice(e.bodyStart).join('').replace(/\/\*[^]*?\*\/|@layer[^{;]*;|@import[^;]*;/gu, '').trim() === '';
 
 /**
  * Whether `node` is a hoisted CSS import reached at the document root (`root`:
@@ -20773,20 +20852,29 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
  * condition reads what is declared before it (`$bp: 600px; @import "a.css"
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
- * hoisted one, and is written where it stands, as before. `query` is what a
+ * hoisted one, and is written where it stands, as before. An import no plan has, written
+ * at the root by a call or a root `& { … }`, goes after the last one written: a browser
+ * loads none that follows a rule (css-cascade-5 §2). `query` is what a
  * {@link conditionedCssImport} import carries. An `@layer` block is written as the
  * statement that names its layer ({@link importedLayer}).
  */
 function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
-  const slots = e.hoistedCssImports?.get(node);
-  if (slots === undefined || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
+  if (e.cssImportEnd === null || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
     return false;
   }
-  const slot = slots.shift();
+  const slots = e.hoistedCssImports?.get(node);
+  if (slots === undefined && ((node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) || opensBody(e))) {
+    return false;
+  }
+  let slot = e.cssImportEnd;
+  if (slots !== undefined) {
+    const reserved = slots.shift();
 
-  /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
-    return true;
+    /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
+    if (e.s.context?.importTargets?.hoist(node, reserved, e.chunks) ?? reserved === undefined) {
+      return true;
+    }
+    slot = reserved;
   }
   const from = e.chunks.length;
   const marked = e.positions?.length ?? 0;
@@ -20797,7 +20885,8 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   } else {
     emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, importTargetOf(node, frame, e), e.s));
   }
-  e.chunks[slot] = e.chunks.splice(from).join('');
+  e.chunks[slot] += e.chunks.splice(from).join('');
+  e.cssImportEnd = slot;
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
     e.positions![index]!.start = slot;
     e.positions![index]!.end = slot + 1;
@@ -22992,7 +23081,7 @@ function emitAtRuleBody(
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock':
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e)
+        return nestedAtRuleShown(node, e, null)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -23064,6 +23153,9 @@ const OWN_STATEMENTS: ReadonlySet<Statement['type']> = new Set([
   'Declaration', 'Comment', 'FunctionCall', 'AtRuleStatement', 'ModuleImport', 'UnknownAtRuleBlock', 'MixinCall', 'Apply', 'Reference', 'If', 'While'
 ]);
 
+/** The {@link OWN_STATEMENTS} that place a body defined elsewhere. */
+const CALL_STATEMENTS: ReadonlySet<Statement['type']> = new Set(['MixinCall', 'Apply', 'Reference']);
+
 /**
  * [atrule-bubbling] Emit a bubbleable (conditional-group) at-rule body, PROJECTING
  * the enclosing selector context `ctx` (`outer`'s) inside per the spine-is-projection
@@ -23107,7 +23199,10 @@ function emitBubbleBody(
 
   const flushDirect = (): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
-    if (group.length === 0 && trailingBlockComments.length === 0) {
+    if (!own) {
+      group.length = 0;
+    }
+    if (group.length === 0 && (!own || trailingBlockComments.length === 0)) {
       return;
     }
     if (directHeader === null) {
@@ -23167,7 +23262,7 @@ function emitBubbleBody(
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock': // directly nested, it inherits ctx
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e, ctx)
+        return nestedAtRuleShown(node, e, ctx)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -23224,7 +23319,9 @@ function emitBubbleBody(
     for (let index = start; index < list.length; index++) {
       const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
-      if (!own && node.type !== 'If' && OWN_STATEMENTS.has(node.type)) { // an arm's statements are tested one by one
+
+      /* An arm's statements are tested one by one. A call runs for what it defines, which a hidden rule keeps to itself, or for a rule an extend may reveal. */
+      if (!own && node.type !== 'If' && !CALL_STATEMENTS.has(node.type) && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
