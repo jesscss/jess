@@ -13681,6 +13681,9 @@ function collectBodyExtendAtoms(statements: readonly Statement[], atoms: Set<str
  */
 const NO_PLAN_BUBBLES: readonly PlanBubble[] = [];
 
+/** A rule of a `(reference)` sheet, by what a plan subject holds of where it is. */
+type UnreadHiddenRule = Pick<PlanSubject, 'rule' | 'parent' | 'referenceAtRule'>;
+
 /** The import preflight's mutable {@link PlanOverlay}. */
 interface ImportPlanOverlay {
   subjects: PlanSubject[];
@@ -13702,6 +13705,9 @@ interface ImportPlanOverlay {
 
   /** Hidden `(reference)` rules whose body holds an `@import` the walk places. */
   importingRules: Set<Ruleset> | null;
+
+  /** The hidden rules whose names only the walk reads: any extend may reveal one ({@link hiddenRulesToReveal}). */
+  unreadHidden: UnreadHiddenRule[] | null;
 }
 
 /**
@@ -13826,6 +13832,9 @@ function planImportedStaticExtend(
        */
       e.importedWalkPlacement = true;
       collectBodyExtendAtoms([statement], dynamicTargets(overlay));
+      if (hidden) {
+        (overlay.unreadHidden ??= []).push({ rule: statement, parent, referenceAtRule });
+      }
     } else if (statement.type === 'Ruleset') {
       const own = selectorLevel(plannedSelectorList(statement.selector, e));
       const rulePath = [...path, own];
@@ -14015,7 +14024,8 @@ function planImportedFacts(
     importedCopies: new Map(),
     importPlacements: null,
     dynamicTargetAtoms: null,
-    importingRules: null
+    importingRules: null,
+    unreadHidden: null
   };
 
   /*
@@ -14812,7 +14822,7 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       const written = withRules(walkFacts.staticRules, e.importedStaticExtendRules);
       const unread = e.s.unreadRules;
       const staticRules = unread === null ? written : new Set([...written].filter(rule => !unread.has(rule)));
-      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null);
+      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null, planned.imports?.unreadHidden ?? null);
       e.dynamicExtend = {
         root: plannedRoot,
         baseOverlay: planned.overlay,
@@ -15038,6 +15048,10 @@ function emitDocumentStatements(
   };
   const flushDocumentGroup = (group: Leaf[]): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
+    if (e.referenceImportDepth !== 0) {
+      group.length = 0;
+      return;
+    }
 
     /* A comment statement (SCSS) at the document level is written there, not in a block. */
     if (group.length !== 0 && group.every(leaf => leaf.node.type === 'Comment')) {
@@ -15112,27 +15126,19 @@ function emitDocumentStatements(
       case 'VariableDeclaration':
         passVariableDeclaration(child, frame, e);
         break;
+
+      /* [import:reference] A call in a hidden sheet runs for what it defines (its mixins, its inline JavaScript); the declarations it writes are dropped. */
       case 'MixinCall': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandCall(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Apply': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandApply(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Reference': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
-
         // A final call step can splice a detached ruleset at document level.
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
@@ -15692,16 +15698,18 @@ function withDynamicPlacement<T>(
  * placing bodies — the only extends the static plan has not already applied — closed
  * over the hidden static extends they reach (an extender a recorded extend reveals
  * reveals its own targets). A hidden rule whose own level shares one, or whose body
- * holds an `@import` the walk places (`importing`), renders as a RESERVED block,
+ * holds an `@import` the walk places (`importing`), or whose name only the walk can
+ * read (`unread`: `.@{p}-btn`, with `@p` from another sheet), renders as a RESERVED block,
  * which the fold blanks when nothing reveals it. Reads the planner's facts; builds no
  * selector IR.
  */
 function hiddenRulesToReveal(
   overlay: PlanOverlay,
   atoms: Set<string>,
-  importing: ReadonlySet<Ruleset> | null
+  importing: ReadonlySet<Ruleset> | null,
+  unread: readonly UnreadHiddenRule[] | null
 ): { rules: Set<Ruleset>; ancestors: Set<Ruleset>; atRules: Set<AtRuleBlock> | null } | null {
-  if (atoms.size === 0 && importing === null) {
+  if (atoms.size === 0 && importing === null && unread === null) {
     return null;
   }
   for (let size = -1; size !== atoms.size;) {
@@ -15715,13 +15723,7 @@ function hiddenRulesToReveal(
   const rules = new Set<Ruleset>();
   const ancestors = new Set<Ruleset>();
   let atRules: Set<AtRuleBlock> | null = null;
-  for (const s of overlay.subjects) {
-    if (!s.hidden
-      || (!(s.parent !== null && rules.has(s.parent.rule))
-        && importing?.has(s.rule) !== true
-        && !ownSharesAtom(s, atoms))) {
-      continue;
-    }
+  const reveal = (s: UnreadHiddenRule): void => {
     rules.add(s.rule);
     for (let p = s.parent; p !== null && !rules.has(p.rule) && !ancestors.has(p.rule); p = p.parent) {
       ancestors.add(p.rule);
@@ -15731,7 +15733,31 @@ function hiddenRulesToReveal(
     for (let owner = s.referenceAtRule; owner !== null && atRules?.has(owner.node) !== true; owner = owner.parent) {
       (atRules ??= new Set()).add(owner.node);
     }
+  };
+  for (const s of overlay.subjects) {
+    if (!s.hidden
+      || (!(s.parent !== null && rules.has(s.parent.rule))
+        && importing?.has(s.rule) !== true
+        && !ownSharesAtom(s, atoms))) {
+      continue;
+    }
+    reveal(s);
   }
+  const revealBody = (body: readonly Statement[]): void => {
+    for (const st of body) {
+      if (st.type === 'Ruleset') {
+        rules.add(st);
+        revealBody(st.rules);
+      } else if (st.type === 'AtRuleBlock') {
+        (atRules ??= new Set()).add(st);
+        revealBody(st.rules);
+      }
+    }
+  };
+  unread?.forEach((s) => {
+    reveal(s);
+    revealBody(s.rule.rules);
+  });
   recordAstExtendProfile?.('astExtend.preflight.revealRules', rules.size);
   return rules.size === 0 ? null : { rules, ancestors, atRules };
 }
