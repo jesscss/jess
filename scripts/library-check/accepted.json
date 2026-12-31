@@ -1,12 +1,11 @@
 {
   "@fortawesome/fontawesome-free@5.15.4 less/fontawesome.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .fa-lg in it the 1 a plain import gives; in a rule 1499 of 1499",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "admin-lte@2.4.18 build/bootstrap-less/bootstrap.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .btn in it 52 of 55; in a rule 1442 of 1442",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -28,16 +27,16 @@
         "textarea:is(.input-group-sm > .form-control, .input-group-sm > .input-group-addon, .input-group-sm > .input-group-btn > .btn)": "height: 30px -> auto"
       }
     },
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "admin-lte@2.4.18 build/less/AdminLTE.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .btn in it the 20 a plain import gives; in a rule 1045 of 1045",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "antd@3.26.20 dist/antd.less": {
-    "less4Settings": "5/5",
     "imports": "hidden writes 0 rules; extending .ant-btn in it the 63 a plain import gives; in a rule 4275 of 4275",
     "fromLess4": {
       "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
@@ -56,10 +55,22 @@
         "textarea:is(.ant-mentions-wrapper .ant-mentions-editor)": "max-width: none -> 100%; transition-behavior: normal -> normal, normal; transition-delay: 0s -> 0s, 0s; transition-duration: 0.3s -> 0.3s, 0s; transition-property: all -> all, height; transition-timing-function: ease -> ease, ease; vertical-align: baseline -> bottom"
       }
     },
+    "less4Settings": {
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        ".ant-click-animating-node": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none",
+        "[ant-click-animating-without-extra-node=\"true\"]::after": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none"
+      },
+      "A color channel is rounded once, when written. Less 4 lost half a step in the arithmetic before.": {
+        ".ant-layout-sider-zero-width-trigger.sim-hover": "background-color: rgb(25, 44, 62) -> rgb(26, 44, 62)"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        ".ant-mentions.ant-mentions-lg": "height: 40px -> auto; padding-bottom: 6px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 6px -> 0px",
+        ".ant-mentions.ant-mentions-sm": "height: 24px -> auto; padding-bottom: 1px -> 0px; padding-left: 7px -> 0px; padding-right: 7px -> 0px; padding-top: 1px -> 0px"
+      }
+    },
     "nestedVsCollapsed": {}
   },
   "antd@4.24.16 dist/antd.dark.less": {
-    "less4Settings": "57/57",
     "imports": "hidden writes 0 rules; extending .ant-btn in it the 82 a plain import gives; in a rule 5807 of 5807",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -107,10 +118,10 @@
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown-submenu .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-form-rtl.ant-form-inline .ant-form-item": "margin-left: 16px -> 0px; margin-right: 0px -> 16px",
-        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375px text-align: right -> left",
+        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375: text-align: right -> left",
         ".ant-form-rtl.ant-form-vertical .ant-form-item-label": "text-align: right -> left",
         ".ant-form-rtl:is(.ant-form-inline .ant-form-item)": "margin-left: 0px -> 16px; margin-right: 16px -> 0px",
-        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375px text-align: left -> right",
+        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375: text-align: left -> right",
         ".ant-form-rtl:is(.ant-form-vertical .ant-form-item-label, .ant-col-24.ant-form-item-label, .ant-col-xl-24.ant-form-item-label)": "text-align: left -> right",
         ".ant-input-group-rtl.ant-input-group > .ant-input:last-child": "border-bottom-left-radius: 2px -> 0px; border-top-left-radius: 2px -> 0px",
         ".ant-input-group-rtl.ant-input-group.ant-input-group-compact > .ant-cascader-picker-focused:last-child .ant-input": "border-bottom-right-radius: 0px -> 2px; border-top-right-radius: 0px -> 2px",
@@ -139,10 +150,10 @@
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :last-child, .ant-input-number-group.ant-input-number-group-compact > .ant-select:last-child > .ant-select-selector, .ant-input-number-group.ant-input-number-group-compact > .ant-select-auto-complete:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker-focused:last-child .ant-input)": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :not(:last-child))": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-rtl .ant-select-focused:not(.ant-select-disabled).ant-select:not(.ant-select-customize-input) .ant-select-selector": "border-bottom-color: rgb(23, 125, 220) -> rgb(67, 67, 67); border-left-color: rgb(23, 125, 220) -> rgb(67, 67, 67); border-right-color: rgb(23, 125, 220) -> rgb(67, 67, 67); border-right-width: 0px -> 1px; border-top-color: rgb(23, 125, 220) -> rgb(67, 67, 67); box-shadow: rgba(23, 125, 220, 0.2) 0px 0px 0px 2px -> none; outline-width: 0px -> 3px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280px margin-right: auto -> 48px | at 375px margin-right: auto -> 22px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280px margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375px margin-left: auto -> 0px; margin-right: auto -> 24px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280, 800, 1000, 1700, print: margin-right: auto -> 48px | at 375: margin-right: auto -> 22px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280, 800, 1000, 1700, print: margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375: margin-left: auto -> 0px; margin-right: auto -> 24px",
         ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-action)": "margin-right: 0px -> auto",
-        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280px margin-left: 40px -> 0px; margin-right: 0px -> 40px",
+        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280, 800, 1000, 1700, print: margin-left: 40px -> 0px; margin-right: 0px -> 40px",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item": "text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item::after": "left: 0px -> auto; right: auto -> 0px; text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-submenu-title": "padding-left: 34px -> 16px; padding-right: 0px -> 34px; text-align: right -> start",
@@ -449,6 +460,69 @@
         ".ant-modal.ant-modal-wrap": "position: fixed -> relative; top: 0px -> 100px"
       }
     },
+    "less4Settings": {
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        ".ant-click-animating-node": "box-shadow: rgb(23, 125, 220) 0px 0px 0px 0px -> none",
+        ".ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-arrow.ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-blue .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-cyan .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-geekblue .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-gold .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-green .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-lime .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-magenta .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-orange .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-pink .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottom .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottomLeft .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottomRight .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-left .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-leftBottom .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-leftTop .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-right .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-rightBottom .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-rightTop .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-top .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-topLeft .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-topRight .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-purple .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-red .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-volcano .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-yellow .ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-popover.ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        ".ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-arrow.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-bottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-bottomLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-bottomRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-left .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-leftBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-leftTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-right .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-rightBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-rightTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-top .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-topLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip-placement-topRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        ".ant-tooltip.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
+        "[ant-click-animating-without-extra-node=\"true\"]::after": "box-shadow: rgb(23, 125, 220) 0px 0px 0px 0px -> none"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-lg": "padding-bottom: 6.5px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-sm": "padding-left: 7px -> 11px; padding-right: 7px -> 0px",
+        ".ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-disabled": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-focused": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-group": "display: table -> inline-block; width: 100% -> 90px",
+        ".ant-input-number.ant-input-number-group-addon": "display: table-cell -> inline-block; padding-left: 11px -> 0px; padding-right: 11px -> 0px; width: 1px -> 90px",
+        ".ant-input-number.ant-input-number-group-wrap": "display: table-cell -> inline-block; width: 1px -> 90px",
+        ".ant-mentions.ant-mentions-lg": "padding-bottom: 6.5px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-mentions.ant-mentions-sm": "padding-left: 7px -> 0px; padding-right: 7px -> 0px",
+        ".ant-modal.ant-modal-mask": "position: fixed -> relative; top: 0px -> 100px",
+        ".ant-modal.ant-modal-wrap": "position: fixed -> relative; top: 0px -> 100px"
+      }
+    },
     "nestedVsCollapsed": {
       "`_:-ms-fullscreen, :root { … }` is a hack browsers other than IE drop. Collapsed output puts the pair in `:is()`, which forgives it, so its rules apply.": {
         ":is(:root) .ant-picker-range-wrapper .ant-picker-month-panel .ant-picker-cell": "padding-bottom: 3px -> 21px; padding-top: 3px -> 21px",
@@ -605,7 +679,6 @@
     }
   },
   "antd@4.24.16 dist/antd.less": {
-    "less4Settings": "68/68",
     "imports": "hidden writes 0 rules; extending .ant-btn in it the 82 a plain import gives; in a rule 5728 of 5728",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -653,10 +726,10 @@
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown-submenu .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-form-rtl.ant-form-inline .ant-form-item": "margin-left: 16px -> 0px; margin-right: 0px -> 16px",
-        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375px text-align: right -> left",
+        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375: text-align: right -> left",
         ".ant-form-rtl.ant-form-vertical .ant-form-item-label": "text-align: right -> left",
         ".ant-form-rtl:is(.ant-form-inline .ant-form-item)": "margin-left: 0px -> 16px; margin-right: 16px -> 0px",
-        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375px text-align: left -> right",
+        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375: text-align: left -> right",
         ".ant-form-rtl:is(.ant-form-vertical .ant-form-item-label, .ant-col-24.ant-form-item-label, .ant-col-xl-24.ant-form-item-label)": "text-align: left -> right",
         ".ant-input-group-rtl.ant-input-group > .ant-input:last-child": "border-bottom-left-radius: 2px -> 0px; border-top-left-radius: 2px -> 0px",
         ".ant-input-group-rtl.ant-input-group.ant-input-group-compact > .ant-cascader-picker-focused:last-child .ant-input": "border-bottom-right-radius: 0px -> 2px; border-top-right-radius: 0px -> 2px",
@@ -685,10 +758,10 @@
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :last-child, .ant-input-number-group.ant-input-number-group-compact > .ant-select:last-child > .ant-select-selector, .ant-input-number-group.ant-input-number-group-compact > .ant-select-auto-complete:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker-focused:last-child .ant-input)": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :not(:last-child))": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-rtl .ant-select-focused:not(.ant-select-disabled).ant-select:not(.ant-select-customize-input) .ant-select-selector": "border-bottom-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-left-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-right-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-right-width: 0px -> 1px; border-top-color: rgb(64, 169, 255) -> rgb(217, 217, 217); box-shadow: rgba(24, 144, 255, 0.2) 0px 0px 0px 2px -> none; outline-width: 0px -> 3px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280px margin-right: auto -> 48px | at 375px margin-right: auto -> 22px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280px margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375px margin-left: auto -> 0px; margin-right: auto -> 24px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280, 800, 1000, 1700, print: margin-right: auto -> 48px | at 375: margin-right: auto -> 22px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280, 800, 1000, 1700, print: margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375: margin-left: auto -> 0px; margin-right: auto -> 24px",
         ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-action)": "margin-right: 0px -> auto",
-        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280px margin-left: 40px -> 0px; margin-right: 0px -> 40px",
+        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280, 800, 1000, 1700, print: margin-left: 40px -> 0px; margin-right: 0px -> 40px",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item": "text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item::after": "left: 0px -> auto; right: auto -> 0px; text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-submenu-title": "padding-left: 34px -> 16px; padding-right: 0px -> 34px; text-align: right -> start",
@@ -1008,6 +1081,82 @@
         ".ant-skeleton-active .ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
       }
     },
+    "less4Settings": {
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        ".ant-click-animating-node": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none",
+        ".ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-arrow.ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-blue .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-cyan .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-geekblue .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-gold .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-green .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-lime .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-magenta .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-orange .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-pink .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottom .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottomLeft .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-bottomRight .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-left .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-leftBottom .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-leftTop .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-right .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-rightBottom .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-rightTop .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-top .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-topLeft .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-placement-topRight .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-purple .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-red .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-volcano .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover-yellow .ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-popover.ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        ".ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-arrow.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottomLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottomRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-left .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-leftBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-leftTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-right .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-rightBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-rightTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-top .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-topLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-topRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        "[ant-click-animating-without-extra-node=\"true\"]::after": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-lg": "padding-bottom: 6.5px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-sm": "padding-left: 7px -> 11px; padding-right: 7px -> 0px",
+        ".ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-disabled": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-focused": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-group": "display: table -> inline-block; width: 100% -> 90px",
+        ".ant-input-number.ant-input-number-group-addon": "display: table-cell -> inline-block; padding-left: 11px -> 0px; padding-right: 11px -> 0px; width: 1px -> 90px",
+        ".ant-input-number.ant-input-number-group-wrap": "display: table-cell -> inline-block; width: 1px -> 90px",
+        ".ant-mentions.ant-mentions-lg": "padding-bottom: 6.5px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-mentions.ant-mentions-sm": "padding-left: 7px -> 0px; padding-right: 7px -> 0px",
+        ".ant-modal.ant-modal-mask": "position: fixed -> relative; top: 0px -> 100px",
+        ".ant-modal.ant-modal-wrap": "position: fixed -> relative; top: 0px -> 100px"
+      },
+      "Mixing a translucent color weights each color by its alpha, as CSS `color-mix()` does.": {
+        ".ant-skeleton-active .ant-skeleton-avatar::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-active .ant-skeleton-button::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-active .ant-skeleton-image::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-active .ant-skeleton-input::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-active .ant-skeleton-paragraph > li::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-active .ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-avatar::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl:is(.ant-skeleton.ant-skeleton-active .ant-skeleton-avatar)::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl:is(.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title, .ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li)::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
+      }
+    },
     "nestedVsCollapsed": {
       "`_:-ms-fullscreen, :root { … }` is a hack browsers other than IE drop. Collapsed output puts the pair in `:is()`, which forgives it, so its rules apply.": {
         ":is(:root) .ant-picker-range-wrapper .ant-picker-month-panel .ant-picker-cell": "padding-bottom: 3px -> 21px; padding-top: 3px -> 21px",
@@ -1174,7 +1323,6 @@
     }
   },
   "bootstrap@3.4.1 less/bootstrap.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .btn in it 52 of 55; in a rule 1437 of 1437",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -1196,6 +1344,7 @@
         "textarea:is(.input-group-sm > .form-control, .input-group-sm > .input-group-addon, .input-group-sm > .input-group-btn > .btn)": "height: 30px -> auto"
       }
     },
+    "less4Settings": {},
     "nestedVsCollapsed": {},
     "onMarkup": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -1206,27 +1355,26 @@
     "settingsOnMarkup": {}
   },
   "bootstrap@3.4.1 less/theme.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .btn in it the 1 a plain import gives; in a rule 64 of 64",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {},
     "onMarkup": {},
     "settingsOnMarkup": {}
   },
   "font-awesome@4.7.0 less/font-awesome.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .fa in it the 5 a plain import gives; in a rule 714 of 714",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "ionicons@2.0.1 less/ionicons.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .ion-ionic in it 1 of 2; in a rule 734 of 734",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "ng-zorro-antd@15.1.0 ng-zorro-antd.less": {
-    "less4Settings": "40/40",
     "imports": "hidden writes 0 rules; extending .ant-btn in it the 79 a plain import gives; in a rule 5772 of 5773",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
@@ -1272,10 +1420,10 @@
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-dropdown-menu-submenu-rtl.ant-table-filter-dropdown-submenu .ant-checkbox-wrapper + span": "padding-left: 0px -> 8px; padding-right: 8px -> 0px",
         ".ant-form-rtl.ant-form-inline .ant-form-item": "margin-left: 16px -> 0px; margin-right: 0px -> 16px",
-        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375px text-align: right -> left",
+        ".ant-form-rtl.ant-form-item .ant-form-item-label": "at 375: text-align: right -> left",
         ".ant-form-rtl.ant-form-vertical .ant-form-item-label": "text-align: right -> left",
         ".ant-form-rtl:is(.ant-form-inline .ant-form-item)": "margin-left: 0px -> 16px; margin-right: 16px -> 0px",
-        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375px text-align: left -> right",
+        ".ant-form-rtl:is(.ant-form-item .ant-form-item-label)": "at 375: text-align: left -> right",
         ".ant-form-rtl:is(.ant-form-vertical .ant-form-item-label, .ant-col-24.ant-form-item-label, .ant-col-xl-24.ant-form-item-label)": "text-align: left -> right",
         ".ant-input-group-rtl.ant-input-group > .ant-input:last-child": "border-bottom-left-radius: 2px -> 0px; border-top-left-radius: 2px -> 0px",
         ".ant-input-group-rtl.ant-input-group.ant-input-group-compact > .ant-cascader-picker-focused:last-child .ant-input": "border-bottom-right-radius: 0px -> 2px; border-top-right-radius: 0px -> 2px",
@@ -1304,10 +1452,10 @@
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :last-child, .ant-input-number-group.ant-input-number-group-compact > .ant-select:last-child > .ant-select-selector, .ant-input-number-group.ant-input-number-group-compact > .ant-select-auto-complete:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker:last-child .ant-input, .ant-input-number-group.ant-input-number-group-compact > .ant-cascader-picker-focused:last-child .ant-input)": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-number-group-rtl:is(.ant-input-number-group.ant-input-number-group-compact > :not(:last-child))": "border-bottom-right-radius: 2px -> 0px; border-top-right-radius: 2px -> 0px",
         ".ant-input-rtl .ant-select-focused:not(.ant-select-disabled).ant-select:not(.ant-select-customize-input) .ant-select-selector": "border-bottom-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-left-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-right-color: rgb(64, 169, 255) -> rgb(217, 217, 217); border-right-width: 0px -> 1px; border-top-color: rgb(64, 169, 255) -> rgb(217, 217, 217); box-shadow: rgba(24, 144, 255, 0.2) 0px 0px 0px 2px -> none; outline-width: 0px -> 3px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280px margin-right: auto -> 48px | at 375px margin-right: auto -> 22px",
-        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280px margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375px margin-left: auto -> 0px; margin-right: auto -> 24px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-action": "at 1280, 800, 1000, 1700, print: margin-right: auto -> 48px | at 375: margin-right: auto -> 22px",
+        ".ant-list-rtl.ant-list-vertical .ant-list-item-extra": "at 1280, 800, 1000, 1700, print: margin-left: 0px -> 40px; margin-right: 40px -> 0px | at 375: margin-left: auto -> 0px; margin-right: auto -> 24px",
         ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-action)": "margin-right: 0px -> auto",
-        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280px margin-left: 40px -> 0px; margin-right: 0px -> 40px",
+        ".ant-list-rtl:is(.ant-list-vertical .ant-list-item-extra)": "at 1280, 800, 1000, 1700, print: margin-left: 40px -> 0px; margin-right: 0px -> 40px",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item": "text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-item::after": "left: 0px -> auto; right: auto -> 0px; text-align: right -> start",
         ".ant-menu-rtl.ant-menu-inline .ant-menu-submenu-title": "padding-left: 34px -> 16px; padding-right: 0px -> 34px; text-align: right -> start",
@@ -1593,6 +1741,54 @@
         ".ant-skeleton.ant-skeleton-active .ant-skeleton-input": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
       }
     },
+    "less4Settings": {
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        ".ant-click-animating-node": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none",
+        ".ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-arrow.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottomLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-bottomRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-left .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-leftBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-leftTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-right .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-rightBottom .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-rightTop .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-top .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-topLeft .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip-placement-topRight .ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        ".ant-tooltip.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
+        "[ant-click-animating-without-extra-node=\"true\"]::after": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-lg": "padding-bottom: 6.5px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-input-number-affix-wrapper.ant-input-number-affix-wrapper-sm": "padding-left: 7px -> 11px; padding-right: 7px -> 0px",
+        ".ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-disabled": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-borderless-focused": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        ".ant-input-number.ant-input-number-group": "display: table -> inline-block; width: 100% -> 90px",
+        ".ant-input-number.ant-input-number-group-addon": "display: table-cell -> inline-block; padding-left: 11px -> 0px; padding-right: 11px -> 0px; width: 1px -> 90px",
+        ".ant-input-number.ant-input-number-group-wrap": "display: table-cell -> inline-block; width: 1px -> 90px",
+        ".ant-mentions.ant-mentions-lg": "padding-bottom: 6.5px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 6.5px -> 0px",
+        ".ant-mentions.ant-mentions-sm": "padding-left: 7px -> 0px; padding-right: 7px -> 0px",
+        ".ant-modal.ant-modal-mask": "position: fixed -> relative; top: 0px -> 100px",
+        ".ant-modal.ant-modal-wrap": "position: fixed -> relative; top: 0px -> 100px"
+      },
+      "Mixing a translucent color weights each color by its alpha, as CSS `color-mix()` does.": {
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-avatar": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-button": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-image": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton.ant-skeleton-active .ant-skeleton-input": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-avatar": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl:is(.ant-skeleton.ant-skeleton-active .ant-skeleton-avatar)": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        ".ant-skeleton-rtl:is(.ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-title, .ant-skeleton.ant-skeleton-active .ant-skeleton-content .ant-skeleton-paragraph > li)": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
+      }
+    },
     "nestedVsCollapsed": {
       "`_:-ms-fullscreen, :root { … }` is a hack browsers other than IE drop. Collapsed output puts the pair in `:is()`, which forgives it, so its rules apply.": {
         ":is(:root) .ant-picker-range-wrapper .ant-picker-month-panel .ant-picker-cell": "padding-bottom: 3px -> 21px; padding-top: 3px -> 21px",
@@ -1601,14 +1797,13 @@
     }
   },
   "semantic-ui-less@2.5.0 semantic.less": {
-    "less4Settings": "4/4",
     "imports": "hidden writes 0 rules; extending .ui.button in it the 480 a plain import gives; in a rule 5756 of 5777",
     "fromLess4": {
       "Units are computed: `px * px` has no CSS unit, `em / em` is a plain number and `px + rem` needs a `calc()`. Less 4 computed the bare numbers and kept the first unit.": {
         ".ui.active.selection.dropdown > .dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
         ".ui.big.text.loader": "padding-top: 63px -> 66.1429px",
         ".ui.dividing.rail": "width: 302.5px -> 335px",
-        ".ui.fullscreen.modal > .close": "at 1280px top: 14.749px -> 16.2488px",
+        ".ui.fullscreen.modal > .close": "at 1280, 800, 1000, 1700, print: top: 14.749px -> 16.2488px",
         ".ui.huge.text.loader": "padding-top: 69px -> 73.7143px",
         ".ui.large.text.loader": "padding-top: 59px -> 60.5714px",
         ".ui.left.dividing.rail": "width: 302.5px -> 335px",
@@ -1620,8 +1815,18 @@
         ".ui.selection.dropdown > .search.icon": "padding-bottom: 12.8333px -> 0px; padding-left: 12.8333px -> 0px; padding-right: 12.8333px -> 0px; padding-top: 12.8333px -> 0px",
         ".ui.small.text.loader": "padding-top: 35px -> 34.2143px",
         ".ui.tiny.text.loader": "padding-top: 27px -> 25.4286px",
-        ".ui.visible.selection.dropdown > .dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px"
+        ".ui.visible.selection.dropdown > .dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
+        ".ui.modal > .close": "at 800: top: 14.749px -> 16.2488px",
+        ".ui.modal > .close.sim-hover": "at 800: top: 14.749px -> 16.2488px"
       },
+      "`-@x` where `@x` is `-1px` is `1px`. Less 4 wrote `--1px`, which browsers drop.": {
+        ".ui.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)",
+        ".ui.bottom.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)",
+        ".ui.card .image > .ui.ribbon.label": "left: -28.4px -> -13.7px",
+        ".ui.image > .ui.ribbon.label": "left: -28.4px -> -13.7px"
+      }
+    },
+    "less4Settings": {
       "`-@x` where `@x` is `-1px` is `1px`. Less 4 wrote `--1px`, which browsers drop.": {
         ".ui.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)",
         ".ui.bottom.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)",
@@ -1638,7 +1843,8 @@
       "Units are computed: `px * px` has no CSS unit, `em / em` is a plain number and `px + rem` needs a `calc()`. Less 4 computed the bare numbers and kept the first unit.": {
         "div.ui.compact.selection.dropdown.disabled > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
         "div.ui.fluid.search.selection.multiple.dropdown.active.visible > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
-        "div.ui.selection.dropdown > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px"
+        "div.ui.selection.dropdown > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
+        "div.ui.modal.transition.visible.active > i.close.icon": "at 800: top: 14.749px -> 16.2488px"
       }
     },
     "settingsOnMarkup": {
@@ -1649,19 +1855,18 @@
     }
   },
   "uikit@3.21.13 src/less/uikit.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .uk-button in it the 4 a plain import gives; in a rule 1724 of 1724",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "uikit@3.21.13 src/less/uikit.theme.less": {
-    "less4Settings": "0/0",
     "imports": "hidden writes 0 rules; extending .uk-button in it the 6 a plain import gives; in a rule 1797 of 1797",
     "fromLess4": {},
+    "less4Settings": {},
     "nestedVsCollapsed": {}
   },
   "view-design@4.7.0 src/styles/index.less": {
-    "less4Settings": "7/7",
     "imports": "hidden writes 0 rules; extending .ivu-btn in it the 65 a plain import gives; in a rule 3956 of 3956",
     "fromLess4": {
       "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
@@ -1679,6 +1884,21 @@
       },
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "textarea:is(.ivu-form-item-error .ivu-transfer .ivu-input)": "height: 32px -> auto"
+      }
+    },
+    "less4Settings": {
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        ".ivu-anchor.ivu-anchor-wrapper": "padding-left: 4px -> 2px",
+        ".ivu-input-number.ivu-input-number-large": "height: 40px -> 32px",
+        ".ivu-input-number.ivu-input-number-no-border": "border-bottom-color: rgba(0, 0, 0, 0) -> rgb(220, 222, 226); border-bottom-left-radius: 0px -> 4px; border-bottom-right-radius: 0px -> 4px; border-left-color: rgba(0, 0, 0, 0) -> rgb(220, 222, 226); border-right-color: rgba(0, 0, 0, 0) -> rgb(220, 222, 226); border-top-color: rgba(0, 0, 0, 0) -> rgb(220, 222, 226); border-top-left-radius: 0px -> 4px; border-top-right-radius: 0px -> 4px",
+        ".ivu-input-number.ivu-input-number-small": "border-bottom-left-radius: 3px -> 4px; border-bottom-right-radius: 3px -> 4px; border-top-left-radius: 3px -> 4px; border-top-right-radius: 3px -> 4px; height: 24px -> 32px"
+      },
+      "A color channel is rounded once, when written. Less 4 lost half a step in the arithmetic before.": {
+        ".ivu-btn-ghost.ivu-btn-info.sim-hover": "background-color: rgba(245, 251, 254, 0.5) -> rgba(245, 251, 255, 0.5)"
+      },
+      "Mixing a translucent color weights each color by its alpha, as CSS `color-mix()` does.": {
+        ".ivu-cell-selected.sim-focus": "background-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91)",
+        ".ivu-select-multiple .ivu-select-item-selected.ivu-select-multiple .ivu-select-item-focus": "border-bottom-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91); border-left-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91); border-right-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91); border-top-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91); color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91)"
       }
     },
     "nestedVsCollapsed": {}

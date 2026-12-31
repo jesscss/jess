@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { changes, lateImports, merge, record, rulesOf } from '../library-check/check.mjs';
+import { changes, importsOf, lateImports, merge, record, rulesOf } from '../library-check/check.mjs';
 
 const recorded = { 'a known cause': { '.a': 'color: red -> blue' } };
 
@@ -22,17 +22,22 @@ test('an update keeps each reason and asks for one where there is none', () => {
   });
 });
 
-test('a difference at one width only says which', () => {
-  assert.deepEqual(merge([{ by: { '.a': ['x: 1 -> 2'], '.b': ['y: 1 -> 2'] }, lost: [] }, { by: { '.a': ['x: 1 -> 2'] }, lost: ['@keyframes k { }'] }]), {
+test('a difference in some views only says which', () => {
+  assert.deepEqual(merge([{ by: { '.a': ['x: 1 -> 2'], '.b': ['y: 1 -> 2'] }, lost: [] }, { by: { '.a': ['x: 1 -> 2'] }, lost: ['@keyframes k { }'] }, { by: { '.a': ['x: 1 -> 2'], '.b': ['y: 1 -> 2'] }, lost: [] }]), {
     '.a': 'x: 1 -> 2',
-    '.b': 'at 1280px y: 1 -> 2',
-    '@keyframes k { }': 'at 375px missing'
+    '.b': 'at 1280, 800: y: 1 -> 2',
+    '@keyframes k { }': 'at 375: missing'
   });
 });
 
 test('a CSS import after a rule is reported, one before every rule is not', () => {
   assert.deepEqual(lateImports('@import url(a.css);@media print{.a{b:c}}.a{b:c}@import url(b.css);'), ['@import url(b.css);']);
   assert.deepEqual(lateImports('@import url(a.css);.a{b:c}'), []);
+});
+
+test('every top-level CSS import is listed, written the same way whatever its quotes', () => {
+  assert.deepEqual(importsOf('@import url("a.css") print;.a{b:c}'), importsOf('@import url(a.css) print;'));
+  assert.deepEqual(importsOf('.a{b:c}'), []);
 });
 
 test('a rule that holds only a comment is not counted', () => {

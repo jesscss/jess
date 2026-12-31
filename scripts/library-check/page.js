@@ -85,7 +85,12 @@ function elementFor(document, selector) {
         parent = last;
       }
     } else if (pseudo === 'disabled' || pseudo === 'checked') {
-      current().attributes.push([pseudo, '']);
+      const { type: tag, attributes } = current();
+      attributes.push([pseudo, '']);
+      if (tag === 'div') {
+        element.type = 'input';
+        attributes.unshift(['type', 'checkbox']);
+      }
     } else if ((pseudo === 'is' || pseudo === 'where') && args) {
       const [first] = branches(args.slice(1, -1));
       if (/[\s>+~]/.test(first)) {
@@ -153,78 +158,97 @@ function withVariants(selectors) {
   return [...selectors, ...variants];
 }
 
-/** `property: a -> b` for each of `properties` that differs between two computed styles. */
+/** `property: a -> b` for each of `properties` whose value differs between `a` and `b`, which list them in that order. */
 function differences(properties, a, b) {
   const found = new Map();
-  for (const property of properties) {
-    const [was, now] = [a.getPropertyValue(property), b.getPropertyValue(property)];
-    if (was !== now && rounded(was) !== rounded(now)) {
-      found.set(property, `${was} -> ${now}`);
+  properties.forEach((property, i) => {
+    if (a[i] !== b[i] && rounded(a[i]) !== rounded(b[i])) {
+      found.set(property, `${a[i]} -> ${b[i]}`);
     }
-  }
+  });
   const color = found.get('color');
   COLOR_COPIES.filter(property => color !== undefined && found.get(property) === color).forEach(property => found.delete(property));
   return [...found].map(([property, change]) => `${property}: ${change}`).sort();
 }
 
-/** Both pages' copies of the elements in `markup`, by the element's own name and classes, the first of each. */
-function markupPairs(a, b, markup) {
-  a.holder.innerHTML = markup;
-  b.holder.innerHTML = markup;
-  const other = b.holder.querySelectorAll('*');
-  const pairs = new Map([['html', [a.page.documentElement, b.page.documentElement]], ['body', [a.page.body, b.page.body]]]);
+const rootOf = pages => new Map([['html', pages.map(({ page }) => page.documentElement)], ['body', pages.map(({ page }) => page.body)]]);
+
+/** Each page's copy of the elements in `markup`, by the element's own name and classes, the first of each. */
+function markupElements(pages, markup) {
+  pages.forEach(({ holder }) => (holder.innerHTML = markup));
+  const [first, ...others] = pages.map(({ holder }) => [...holder.querySelectorAll('*')]);
+  const elements = rootOf(pages);
   const named = element => [element.localName, ...element.classList].join('.');
-  a.holder.querySelectorAll('*').forEach((element, i) => {
+  first.forEach((element, i) => {
     const key = `${named(element.parentElement)} > ${named(element)}`;
-    if (!pairs.has(key)) {
-      pairs.set(key, [element, other[i]]);
+    if (!elements.has(key)) {
+      elements.set(key, [element, ...others.map(all => all[i])]);
     }
   });
-  return pairs;
+  return elements;
 }
 
-/** Both pages' copies of an element for each of `selectors`, by the selector. */
-function selectorPairs(a, b, selectors) {
-  const pairs = new Map([['html', [a.page.documentElement, b.page.documentElement]], ['body', [a.page.body, b.page.body]]]);
-  for (const selector of withVariants(selectors)) {
-    const key = selector.replace(UNBUILDABLE, '').trim() || '*';
-    if (!pairs.has(key)) {
-      const built = [a, b].map(({ page }) => elementFor(page, key));
+/** The selector without what no element can be built for: what the element for it is made from. */
+const keyOf = selector => selector.replace(UNBUILDABLE, '').trim().replace(/[>+~]$/, '$& *') || '*';
+
+/** Each page's copy of an element for each of `selectors`, by the selector. */
+function selectorElements(pages, selectors) {
+  const elements = rootOf(pages);
+  for (const key of withVariants(selectors).map(keyOf)) {
+    if (!elements.has(key)) {
+      const built = pages.map(({ page }) => elementFor(page, key));
       if (built[0]) {
-        a.holder.append(built[0].root);
-        b.holder.append(built[1].root);
-        pairs.set(key, built.map(({ last }) => last));
+        built.forEach(({ root }, i) => pages[i].holder.append(root));
+        elements.set(key, built.map(({ last }) => last));
       }
     }
   }
-  return pairs;
+  return elements;
 }
 
-window.compare = (cssA, cssB, extraCss, width, markup) => {
-  const [a, b, extra] = [cssA, cssB, extraCss].map(css => open(css, width));
-  const [inA, inB, inExtra] = [a, b, extra].map(({ rules }) => read(rules));
-  extra.frame.remove();
-  const properties = [...new Set([inA, inB, inExtra].flatMap(facts => [...facts.properties]))].filter(property => !LOGICAL.test(property));
-  const pairs = markup === undefined
-    ? selectorPairs(a, b, [...inA.selectors, ...inB.selectors, ...inExtra.selectors])
-    : markupPairs(a, b, markup);
-  a.page.body.append(a.holder);
-  b.page.body.append(b.holder);
+/** Which of the stylesheets' `@media` conditions hold at `width`: two views with the same answer show the same styles. */
+window.mediaAt = (sheets, width) => {
+  const { frame } = open('', width);
+  const conditions = new Set(Object.values(sheets).flatMap(css => css.match(/@media[^{]+/g) ?? []));
+  const holds = [...conditions].map(condition => +frame.contentWindow.matchMedia(condition.slice(6)).matches).join('');
+  frame.remove();
+  return holds;
+};
 
-  const by = {};
-  const differ = new Set();
-  for (const [key, [inFirst, inSecond]] of pairs) {
-    for (const pseudo of ['', '::before', '::after', ...(inFirst.tagName === 'INPUT' ? ['::placeholder'] : [])]) {
-      const [was, now] = [a.computed(inFirst, pseudo || null), b.computed(inSecond, pseudo || null)];
-      const absent = /^::(before|after)$/.test(pseudo) && /^(none|normal)$/.test(was.content) && was.content === now.content;
-      const found = absent ? [] : differences(properties, was, now);
-      if (found.length > 0) {
-        by[key + pseudo] = found;
-        differ.add(key);
+/** Compare the computed styles of `sheets` (name to CSS) for each of `comparisons` (name to the two sheets' names). */
+window.compare = (sheets, comparisons, width, markup) => {
+  const names = Object.keys(sheets);
+  const pages = names.map(name => open(sheets[name], width));
+  const facts = pages.map(({ rules }) => read(rules));
+  const properties = [...new Set(facts.flatMap(({ properties: own }) => [...own]))].filter(property => !LOGICAL.test(property));
+  const elements = markup === undefined ? selectorElements(pages, facts.flatMap(({ selectors }) => [...selectors])) : markupElements(pages, markup);
+  pages.forEach(({ page, holder }) => page.body.append(holder));
+
+  const pairs = Object.entries(comparisons).map(([label, pair]) => {
+    const [a, b] = pair.map(name => names.indexOf(name));
+    return { label, a, b, by: {}, differ: new Set(), lost: markup === undefined ? facts[a].named.filter(rule => !facts[b].named.includes(rule)) : [] };
+  });
+  for (const [key, copies] of elements) {
+    for (const pseudo of ['', '::before', '::after', ...(copies[0].tagName === 'INPUT' ? ['::placeholder'] : [])]) {
+      const styles = copies.map((element, i) => pages[i].computed(element, pseudo || null));
+      const absent = styles.map(({ content }) => (/^::(before|after)$/.test(pseudo) && /^(none|normal)$/.test(content) ? content : ''));
+      if (absent[0] !== '' && absent.every(content => content === absent[0])) {
+        continue;
+      }
+      const values = styles.map(style => properties.map(property => style.getPropertyValue(property)));
+      for (const { a, b, by, differ } of pairs) {
+        const found = absent[a] !== '' && absent[a] === absent[b] ? [] : differences(properties, values[a], values[b]);
+        if (found.length > 0) {
+          by[key + pseudo] = found;
+          differ.add(key);
+        }
       }
     }
   }
-  a.frame.remove();
-  b.frame.remove();
-  return { elements: pairs.size, differ: differ.size, by, lost: markup === undefined ? inA.named.filter(rule => !inB.named.includes(rule)) : [] };
+  const unmatched = [...facts[0].selectors].filter((selector) => {
+    const key = keyOf(selector);
+    return !elements.get(key)?.[0].matches(key);
+  }).length;
+  pages.forEach(({ frame }) => frame.remove());
+  return Object.fromEntries(pairs.map(({ label, by, differ, lost }) => [label, { elements: elements.size, unmatched, differ: differ.size, by, lost }]));
 };

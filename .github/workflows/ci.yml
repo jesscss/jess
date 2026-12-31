@@ -172,7 +172,7 @@ jobs:
       - name: Fallback-detector canaries
         run: node --test scripts/__tests__/parseman-fallback-detector.test.mjs
 
-      # The comparison logic only; the libraries themselves run in the release preflight.
+      # The comparison logic only; the libraries themselves run in library-check.yml, before a release.
       - name: Library check canaries
         run: node --test scripts/__tests__/library-check.test.mjs
 

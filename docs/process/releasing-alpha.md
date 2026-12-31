@@ -344,12 +344,18 @@ if every allowlisted package's entry point exists; otherwise it rebuilds.
 `pnpm run verify:libraries` ([`scripts/library-check/`](../../scripts/library-check/check.mjs))
 compiles eleven published Less libraries (Bootstrap 3, Ant Design 3 and 4, NG-ZORRO,
 UIkit, Semantic UI, View Design and others, at pinned versions), builds an element for
-every selector they mention, and compares computed styles in Chrome at two widths:
+each selector they mention, and compares computed styles in Chrome at five widths and in
+print:
 
 - Less 4.9.1 with Less 5's default output;
 - Less 4.9.1 with Less 5's output under the settings that bring Less 4 behaviour back
-  (`LESS4_SETTINGS` in the script), as a count;
+  (`LESS4_SETTINGS` in the script);
 - Less 5's nested output with its collapsed output, which should render the same.
+
+It also fails when a library stops compiling, when a CSS `@import` is lost or follows a
+rule, and when importing the library with `(reference)` or inside a rule gives a different
+number of rules. Each line it prints says how many of the library's selectors the element
+built for them does not match (mostly `:not(:first-child)` and the like): those are not tested.
 
 The differences we accept are in `scripts/library-check/accepted.json`, grouped by the
 reason for each. A new one fails and prints a selector it is on and both values; so does a
@@ -357,9 +363,11 @@ recorded one that is gone. After an intended change, run
 `pnpm run verify:libraries -- --update`, then write a reason for whatever it files under
 `TODO: say why`. A name runs one library: `pnpm run verify:libraries -- uikit`.
 
-It runs in the preflight, not in pull request CI. It needs a built workspace, network
-access the first time (packages are kept in the system's temporary folder, or in
-`JESS_LIBRARY_CACHE`), and Google Chrome, which GitHub's Ubuntu runners have installed;
+It is a job of its own ([`library-check.yml`](../../.github/workflows/library-check.yml)) that
+`publish-alpha.yml` waits for, not part of the preflight: it runs code from the downloaded
+packages, so it has no permission to publish. A pull request runs it only when it changes
+the check. Locally it needs a built workspace, network access the first time (packages are
+kept in the system's temporary folder, or in `JESS_LIBRARY_CACHE`) and Google Chrome;
 `PUPPETEER_EXECUTABLE_PATH` names another Chromium. No package's install script runs.
 
 ### Packed clean-consumer proof
