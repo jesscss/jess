@@ -5891,17 +5891,23 @@ const isOpaqueText = (v: Value, e: Lane, call = false): v is TextValue | Keyword
  */
 const textGroup = (v: TextValue | KeywordValue | ValueFunctionCall): Value => groupText(v);
 
-/** The keywords that are numbers in CSS math (css-values-4 §10.7). */
-const CALC_CONSTANT = /^(?:e|pi|-?infinity|nan)$/i;
+/**
+ * The keywords that can be numbers in CSS math: its constants (css-values-4
+ * §10.7), a relative colour's channels (css-color-5 §4.1), and the `size` of a
+ * `calc-size()` (css-values-5 §10).
+ */
+const CALC_NUMBER = /^(?:[a-z]|pi|-?infinity|nan|alpha|size)$/i;
 
 /**
- * Whether a `.less` minus (`-@name`, whose `-1` nobody wrote, so it has no
- * span) is in front of a word or a quoted string. That is no math of CSS's
- * either, so it is an error inside `calc()` too (V36).
+ * Whether a `.less` minus right before its operand (`-@name`, whose `-1` is one
+ * character of source, never `-1 * @name`) is in front of a word or a quoted string. That is no math of
+ * CSS's either, so it is an error inside `calc()` too (V36).
  */
 const negatesWord = (node: Operation, e: Lane, right: ValueGroup): boolean =>
-  node.left.type === 'Dimension' && node.left.raw === '-1' && sourceStartOf(node.left) === NO_SPAN && e.ev?.sassOperands !== true
-  && !isValueGroupArray(right) && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_CONSTANT.test(right.raw)));
+  !isValueGroupArray(right) && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_NUMBER.test(right.raw)))
+  && node.operator === '*' && node.left.type === 'Dimension' && node.left.raw === '-1'
+  && sourceEndOf(node.left) - sourceStartOf(node.left) === 1
+  && e.ev?.sassOperands !== true;
 
 /**
  * Whether math on an operand a rule rejects is kept as written instead: it is CSS's, or not reached as math (V36, J16, V31).

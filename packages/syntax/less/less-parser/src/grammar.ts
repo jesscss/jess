@@ -701,7 +701,8 @@ function valueRunFrom(children: readonly unknown[], _fields: FieldMap | undefine
 }
 
 /*
- * A negated value; in a `var()` fallback a `-@{…}` is a name. It takes the
+ * A negated value: times a `-1` whose source is the one character `-`. In a
+ * `var()` fallback a `-@{…}` is a name. It takes the
  * children and the span: a reducer that reads `state` makes its node capture
  * trivia and raw children, and this node wraps every value.
  */
@@ -709,7 +710,7 @@ function negationFrom(children: readonly unknown[], _fields: unknown, span: Span
   const value = requireValueNode(children[1]);
   return isInterpolation(value) && isAny(children[0])
     ? interpolation([{ lit: '-' }, ...value.parts])
-    : withSourceSpan(operation('*', dimension(-1, '', '-1'), value, false, true), span);
+    : withSourceSpan(operation('*', withSourceSpan(dimension(-1, '', '-1'), { start: span.start, end: span.start + 1 }), value, false, true), span);
 }
 
 // Outer selector comments are lexical trivia. Render-time body/source spans own
@@ -970,20 +971,11 @@ const sumOperator = leaf(
   children => children[1] as string
 );
 /*
- * A Less dimension unit is the CSS unit, EXCEPT a `-` glued to the unit and
- * immediately followed by a comment is not part of it — it is a sum operator
- * whose right operand a comment pads. The shared/CSS `dimensionUnit` admits any
- * `-` not glued to a digit (`-(?![0-9])`), so `1px-/**\/2px` reads as one
- * dimension with unit `px-` and never reaches `sumOperator` — the same
- * comment-blind boundary G32 removed from the operator, one layer up in the
- * operand. Rejecting a `-` before a comment opener (`/*` or `//`) as well stops
- * the dimension at `px`, so the operator folds `1px-/**\/2px` to `-1px` like
- * lessc while `1px-2px` (`-` glued to a digit) and `1px- /**\/2px` (`-` glued to
- * whitespace, then a comment) are untouched. This narrower boundary is a
- * Less-only value-math delta: CSS and SCSS keep the shared terminal, where the
- * same input is a two-item list per their oracles (G32/G34, DESIGN-DECISIONS).
+ * A Less unit never ends in `-`: that `-` is a minus, whatever its right
+ * operand is (`2px-@var`, `2px-(1px)`, `2px--1px`, `2px- @var`, `1px-/**\/2px`;
+ * G34). To CSS and SCSS `px-` is a unit, so they keep the shared terminal.
  */
-const lessDimensionUnit = regex(/-?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?![0-9]|\/[*/]))*|%/);
+const lessDimensionUnit = regex(/-?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?=[_a-zA-Z\u0080-\uFFFF]))*|%/);
 // Generic Less at-rule names are grammar terminals. This grammar keeps
 // their prelude/body semantic only where the existing canonical AST has a
 // truthful structured representation; it never captures a block as text.
