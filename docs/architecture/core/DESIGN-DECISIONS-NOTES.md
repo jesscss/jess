@@ -715,3 +715,11 @@ threw. Pinned by `packages/core/src/ast/__tests__/decimal.test.ts` and
 ## O2
 
 - 2026-12-30 — nested output writes an at-rule CSS does not allow in a style rule outside it (css-nesting-1 §3.3 allows only at-rules whose body contains style rules): `@keyframes` and its vendor forms, `@font-face`, `@page`, `@property`, `@counter-style`, `@font-feature-values`, `@font-palette-values` (css-fonts-4 §9.2), `@color-profile` (css-color-5), `@position-try` (css-anchor-position-1 §6.4) and `@view-transition` (css-view-transitions-2). So is an at-rule with no body: `@layer a;` and `@namespace`. Collapsed output already did (`DIRECTIVE_ATRULES`). No ruling or test kept them nested. `@media`, `@supports`, `@container`, `@layer`, `@scope` and `@starting-style` stay nested.
+
+## N9
+
+An import no document plan has is moved too when it is written at the document root: by a mixin or
+detached ruleset called there, or in a root `& { … }`. It follows the imports written before it.
+CSS reads `@import` only before every rule (css-cascade-5 §2), so left in place it loads nothing.
+Semantic UI loads its font this way. One written in a rule or an at-rule block stays there, with the
+`css/nested-import` warning.
