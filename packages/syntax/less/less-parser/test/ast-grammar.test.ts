@@ -5218,13 +5218,23 @@ describe('Less AST grammar facts', () => {
       '#-();',
       '.-;',
       '#-;',
-      '.-() { color: red; }'
+      '.-() { color: red; }',
+      '.- { color: red; }',
+      '.a { .-(); }',
+      '.1() { color: red; }',
+      '.-1() { color: red; }',
+      '#1a { color: red; }',
+      '.a { .2x(1px); }'
     ]) {
-      expect(
-        () =>
-          runRaw(lessGrammar.Document, source),
-        source
-      ).toThrow(LessUnsupportedMixinNameError);
+      const state = createLessParseState(source);
+      const result = run(lessGrammar.Document, source, { trivia: lessGrammar.whitespace, state });
+      expect(result.unconsumedFrom, source).toBeNull();
+      expect(recoveredProblemsOf(state, result), source).toEqual([expect.any(LessUnsupportedMixinNameError)]);
+    }
+
+    /* An at-rule Less has no grammar for decides what its own block holds: it is kept as text. */
+    for (const source of ['@foo { .1 { a: b } }', '@foo (a) { .1 { a: b } }', '@palette { #111; }', '.a { @foo { .x { .1(); } } c: d }', '@gradient { #000 0%; #fff 100% }', '@foo { .5 .6 }']) {
+      expect(runRaw(lessGrammar.Document, source).unconsumedFrom, source).toBeNull();
     }
   });
 

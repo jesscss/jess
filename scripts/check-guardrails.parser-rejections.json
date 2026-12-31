@@ -28,7 +28,6 @@
     "throw new LessSourceImportSyntaxError(span.start, span.end);",
     "throw new LessUncalledMixinReferenceError(span.start, span.end, name);",
     "throw new LessUnparenthesizedMixinGuardError(span.start, span.end);",
-    "throw new LessUnsupportedMixinNameError(span.start, span.end);",
     "throw new LessDynamicCharsetError(span.start, span.end);"
   ],
   "packages/syntax/less/less-parser/src/import-tail.ts": [

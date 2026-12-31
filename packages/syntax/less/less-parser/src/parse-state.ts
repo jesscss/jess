@@ -105,7 +105,8 @@ export interface LessParseState extends Partial<BareVariableRejection> {
    * an `@{…}`; `at-rule-value` in the
    * value of a generic prelude's `(name: value)`, where a bare `@name` is a Less
    * variable; `at-rule-braces` in a `{…}` of such a prelude, where it is text;
-   * `at-rule-rest` in what follows the call head that opened one, where a call's text goes on.
+   * `at-rule-rest` in what follows the call head that opened one, where a call's text goes on;
+   * `at-rule-body` in the block of an at-rule with no grammar of its own.
    * Like {@link valueStop}, it exists only on derived states.
    */
   readonly context?: LessContext;
@@ -134,7 +135,7 @@ export function dropUnread(state: LessParseState | undefined): LessParseState | 
 }
 
 /** A grammar context ({@link LessParseState.context}). */
-export type LessContext = 'var-fallback' | 'at-rule-value' | 'at-rule-braces' | 'at-rule-rest';
+export type LessContext = 'var-fallback' | 'at-rule-value' | 'at-rule-braces' | 'at-rule-rest' | 'at-rule-body';
 
 // The grammar context of the state a gate reads (LessParseState.context).
 export function contextOf(state: unknown): LessContext | undefined {

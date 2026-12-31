@@ -370,12 +370,12 @@ const preparedSourceOf = (
     : { ...prepared, sourceEnd: prepared.sourceOffset + authored.length };
 
 /**
- * Serialize accepts only `false | 'native' | 'compact'`; `collapseNesting: true`
+ * Serialize accepts only `false | 'native' | 'compact' | 'concat'`; `collapseNesting: true`
  * is a deprecated alias for `'native'`. Normalize the config value here.
  */
 const collapseNestingFor = (
   value: OutputOptions['collapseNesting']
-): false | 'native' | 'compact' => (value === true ? 'native' : (value ?? false));
+): false | 'native' | 'compact' | 'concat' => (value === true ? 'native' : (value ?? false));
 
 const createBaseConfig = (): ConfigOptions => ({
   compile: {},

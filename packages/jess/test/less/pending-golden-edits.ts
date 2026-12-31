@@ -12,6 +12,11 @@
  * none.
  */
 const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
+  /* Owner 2026-12-30: "let's see if opting into various Less v5 settings can get us compatible behavior": `loose` keeps the unit of `2em/1em`. */
+  ['tests-config/units/loose/loose.less', [
+    ['  t1: 22;\n  t2: 22;\n  t3: 2;\n', '  t1: 22em;\n  t2: 22em;\n  t3: 2em;\n']
+  ]],
+
   /* Ledger J13 (owner 2026-12-30: "Less v5, collapsed, should be .disabled:is(.select .box)"): what is written before a `&` stays first. */
   ['tests-unit/selectors/selectors.less', [
     ['.foo .bar.qux,\n.foo .baz.qux {', '.qux:is(.foo .bar, .foo .baz) {'],
@@ -35,6 +40,38 @@ const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string,
     ['.bs-tooltip-bottom .arrow::before,\n.bs-tooltip-auto[x-placement^="bottom"] .arrow::before {', ':is(.bs-tooltip-bottom .arrow, .bs-tooltip-auto[x-placement^="bottom"] .arrow)::before {'],
     ['.bs-tooltip-left .arrow::before,\n.bs-tooltip-auto[x-placement^="left"] .arrow::before {', ':is(.bs-tooltip-left .arrow, .bs-tooltip-auto[x-placement^="left"] .arrow)::before {'],
     ['  .carousel-fade .carousel-item-next,\n  .carousel-fade .carousel-item-prev,\n  .carousel-fade .carousel-item.active,\n  .carousel-fade .active.carousel-item-left,\n  .carousel-fade .active.carousel-item-prev {', '  .carousel-fade :is(.carousel-item-next, .carousel-item-prev),\n  .carousel-fade :is(.carousel-item.active, .active.carousel-item-left, .active.carousel-item-prev) {']
+  ]],
+
+  /* Ledger O9: a root `& { … }` that holds only rules scopes names and writes no `&` block. */
+  ['tests-config/namespacing/namespacing-7.less', [
+    ['& {\n  .output {\n    a: b;\n  }\n}\n& {\n  .output-2 {\n    c: d;\n  }\n}\n& {\n  .dr {\n    a: b;\n  }\n}\n& {\n  .dr-2 {\n    c: d;\n  }\n}\n', '.output {\n  a: b;\n}\n.output-2 {\n  c: d;\n}\n.dr {\n  a: b;\n}\n.dr-2 {\n  c: d;\n}\n']
+  ]],
+
+  /* Ledger V18 (owner 2026-12-30): a value whose unit CSS does not have is written as its number. */
+  ['tests-config/units/no-strict/no-strict.less', [
+    ['t4: calc(2em / 1px + 20);', 't4: 22em;'],
+    ['t5: calc(20 + 2em / 1px);', 't5: 22em;'],
+    ['t6: calc(2em / 1px);', 't6: 2em;'],
+    ['t7: calc(2em * 1em + 20);', 't7: 22em;'],
+    ['t8: calc(20 + 2em * 1em);', 't8: 22em;'],
+    ['t9: calc(2em * 1em);', 't9: 2em;'],
+    ['t10: calc(2em * 1px + 20);', 't10: 22em;'],
+    ['t11: calc(20 + 2em * 1px);', 't11: 22em;'],
+    ['t12: calc(2em * 1px);', 't12: 2em;']
+  ]],
+  ['tests-unit/operations/operations-advanced.less', [
+    ['result: calc(15px * 10px);', 'result: 150px;']
+  ]],
+  ['tests-unit/variables/variable-advanced.less', [
+    ['invalid-units: calc(1px * 1px);', 'invalid-units: 1px;'],
+    ['div-px-1: calc(14px / 1.4em);', 'div-px-1: 10px;'],
+    ['div-px-2: calc(14px / 1.4em / 10cm);', 'div-px-2: 1px;'],
+    ['mul-px-1: calc(14px * 1.4em);', 'mul-px-1: 19.6px;'],
+    ['mul-em-1: calc(1.4em * 14px);', 'mul-em-1: 19.6em;'],
+    ['mul-em-2: calc(1.4em * 14px * 10cm);', 'mul-em-2: 196em;'],
+    ['mul-cm-1: calc(10cm * 1.4em * 14px);', 'mul-cm-1: 196cm;'],
+    ['mul-px-2: calc(14px * 10cm);', 'mul-px-2: 140px;'],
+    ['mul-px-3: calc(14px * 10cm);', 'mul-px-3: 140px;']
   ]]
 ]);
 

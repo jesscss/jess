@@ -223,9 +223,9 @@ Without strict units, Less attempts to guess at the output unit when it does mat
 
 In this case, things are clearly not right - a length multiplied by a length gives an area, but css does not support specifying areas. So we assume that the user meant for one of the values to be a value, not a unit of length and we output `2px`.
 
-- `loose` — this guessing behavior (the Less 1.x–4.x default).
+- `loose` — this guessing behavior (the Less 1.x–4.x default). Dividing a unit by itself keeps it: `(1em / 2em)` is `0.5em`, where the other modes give `0.5`. Semantic UI needs this for its dropdown arrows.
 - `strict` — assume this is a bug in the calculation and throw an error.
-- `preserve` (the default) — `strict` without the error: anything `strict` would reject is emitted as the authored expression inside `calc()` (`1px + 3em` → `calc(1px + 3em)`, the example above → `calc(1px * 2px)`) instead of guessing, with an `eval/unexpressible-unit` warning; anything `strict` computes, `preserve` computes identically.
+- `preserve` (the default) — `strict` without the error: where `strict` would stop, it writes output and gives an `eval/unexpressible-unit` warning. Adding or subtracting units that don't convert is left to the browser (`1px + 3em` → `calc(1px + 3em)`). Multiplying or dividing into a unit CSS doesn't have is written as the number, as in the example above, because a browser drops `calc(1px * 2px)`; anything `strict` computes, `preserve` computes identically.
 
 A unitless number added to or subtracted from a dimension takes the dimension's unit in every mode, as in Less 4 and Sass: `4 + 3px` is `7px` and `1.5 - 1rem` is `0.5rem`, under `strict` too. `strict` keeps its Less 4 meaning — an error only where two different real units meet (`1px + 1em`).
 

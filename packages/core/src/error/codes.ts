@@ -80,6 +80,7 @@ export type JessErrorCode =
   | 'parse/variable-as-text'
   | 'eval/charset-not-utf8'
   | 'css/nested-import'
+  | 'eval/parent-not-joined'
   | 'eval/incomparable-operands'
   | 'eval/empty-operand'
   | 'eval/empty-list-value'
@@ -209,8 +210,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'parse/unsupported-mixin-name',
     {
       summary: 'Unsupported Less mixin name',
-      reason: 'Dash-only Less mixin names are not supported.',
-      fix: 'Rename the mixin to a descriptive selector-like name, for example .mixin().'
+      reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
+      fix: 'Rename it to start with a letter, for example `.mixin()`.'
     }
   ],
   [
@@ -645,9 +646,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/unexpressible-unit',
     {
-      summary: 'Unit has no CSS spelling',
-      reason:
-        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      summary: 'Not a valid CSS unit',
+      reason: 'The units combine into one that CSS does not have, so this was output as `${expr}`.',
       fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],
@@ -665,6 +665,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: 'Browsers ignore an @import inside a block',
       reason: 'CSS reads @import only at the top of a stylesheet. This one stays a CSS @import and is written inside a rule or at-rule, or in a file imported into one, so nothing loads.',
       fix: 'Write the @import at the top level of the main stylesheet, with any layer(), supports() or media query after its URL.'
+    }
+  ],
+  [
+    'eval/parent-not-joined',
+    {
+      summary: '`${written}` applies to the last part of its parent',
+      reason: 'With `collapseNesting: ${setting}` (current), this matches `${matches}`.',
+      fix: 'For `${joined}`, as in Less 4, write that selector or set `collapseNesting: \'concat\'`.'
     }
   ],
   [

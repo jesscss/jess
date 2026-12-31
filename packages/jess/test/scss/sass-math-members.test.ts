@@ -80,9 +80,9 @@ describe('.scss cancels units of one conversion group', () => {
       .resolves.toBe(`.result {\n  output: ${expected};\n}\n`);
   });
 
-  it('Less keeps (4.2px / 1pt) as written', async () => {
+  it('Less writes (4.2px / 1pt) as its number', async () => {
     await expect(new Compiler({}).renderString('.result {output: (4.2px / 1pt)}', { extension: '.less', suppressWarnings: true }))
-      .resolves.toBe('.result {\n  output: calc(4.2px / 1pt);\n}\n');
+      .resolves.toBe('.result {\n  output: 4.2px;\n}\n');
   });
 });
 

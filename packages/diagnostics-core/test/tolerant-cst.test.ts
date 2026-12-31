@@ -484,6 +484,13 @@ describe('collectTolerantDiagnostics', () => {
     }
   });
 
+  it('reports a mixin, class or id name that is a dash or starts with a digit', () => {
+    const source = '.- { a: b; }\n.a { .1(); .-2 { c: d; } }\n#1a { e: f; }\n@g { #000 0%; }';
+    const { diagnostics } = collectTolerantDiagnostics({ source, language: 'less' });
+    expect(diagnostics.filter(diagnostic => diagnostic.defaultSeverity === 'error').map(diagnostic => [diagnostic.code, source.slice(diagnostic.start, diagnostic.end)]))
+      .toEqual(['.-', '.1', '.-2', '#1a'].map(name => ['parse/unsupported-mixin-name', name]));
+  });
+
   it('warns at a variable name that starts with a digit', () => {
     const source = '@14px: 1rem;\n.a { width: @14px; }';
     const { diagnostics } = collectTolerantDiagnostics({ source, language: 'less' });
