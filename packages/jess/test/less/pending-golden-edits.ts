@@ -35,6 +35,11 @@ const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string,
     ['.bs-tooltip-bottom .arrow::before,\n.bs-tooltip-auto[x-placement^="bottom"] .arrow::before {', ':is(.bs-tooltip-bottom .arrow, .bs-tooltip-auto[x-placement^="bottom"] .arrow)::before {'],
     ['.bs-tooltip-left .arrow::before,\n.bs-tooltip-auto[x-placement^="left"] .arrow::before {', ':is(.bs-tooltip-left .arrow, .bs-tooltip-auto[x-placement^="left"] .arrow)::before {'],
     ['  .carousel-fade .carousel-item-next,\n  .carousel-fade .carousel-item-prev,\n  .carousel-fade .carousel-item.active,\n  .carousel-fade .active.carousel-item-left,\n  .carousel-fade .active.carousel-item-prev {', '  .carousel-fade :is(.carousel-item-next, .carousel-item-prev),\n  .carousel-fade :is(.carousel-item.active, .active.carousel-item-left, .active.carousel-item-prev) {']
+  ]],
+
+  /* Ledger O9: a root `& { … }` that holds only rules scopes names and writes no `&` block. */
+  ['tests-config/namespacing/namespacing-7.less', [
+    ['& {\n  .output {\n    a: b;\n  }\n}\n& {\n  .output-2 {\n    c: d;\n  }\n}\n& {\n  .dr {\n    a: b;\n  }\n}\n& {\n  .dr-2 {\n    c: d;\n  }\n}\n', '.output {\n  a: b;\n}\n.output-2 {\n  c: d;\n}\n.dr {\n  a: b;\n}\n.dr-2 {\n  c: d;\n}\n']
   ]]
 ]);
 

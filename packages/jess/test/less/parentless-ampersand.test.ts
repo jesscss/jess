@@ -98,13 +98,13 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
 
     it('drops the `&` of `& { & .x { … } }` and warns at it', async () => {
       const result = await compile('& { & .x { c: 1; } }', collapseNesting);
-      expect(result.css).toBe(collapseNesting ? '.x {\n  c: 1;\n}\n' : '& {\n  .x {\n    c: 1;\n  }\n}\n');
+      expect(result.css).toBe('.x {\n  c: 1;\n}\n');
       expect(diagnostics(result)).toEqual({ errors: [], warnings: [parentless('& .x', 1, 5)] });
     });
 
     it('drops the `&` of a mixin rule called in `& { … }` and warns at it', async () => {
       const result = await compile('.m() { & .x { c: 1; } }\n& { .m(); }', collapseNesting);
-      expect(result.css).toBe(collapseNesting ? '.x {\n  c: 1;\n}\n' : '& {\n  .x {\n    c: 1;\n  }\n}\n');
+      expect(result.css).toBe('.x {\n  c: 1;\n}\n');
       expect(diagnostics(result)).toEqual({ errors: [], warnings: [parentless('& .x', 1, 8)] });
     });
   });
@@ -144,15 +144,13 @@ describe.each([false, true])('a parentless root `&` (collapseNesting: %s)', (col
 
   it('writes a lone `&` as `&` for its own declarations, its nested rules composing at the root', async () => {
     const result = await compile('& { color: red; .a { c: 1; } }', collapseNesting);
-    expect(result.css).toBe(collapseNesting
-      ? '& {\n  color: red;\n}\n.a {\n  c: 1;\n}\n'
-      : '& {\n  color: red;\n  .a {\n    c: 1;\n  }\n}\n');
+    expect(result.css).toBe('& {\n  color: red;\n}\n.a {\n  c: 1;\n}\n');
     expect(diagnostics(result)).toEqual({ errors: [], warnings: [] });
   });
 
   it('keeps the private-scope idiom `& { @x: 1; … }` silently, without leaking `@x`', async () => {
     const scoped = await compile('& { @x: 1; .a { c: @x; } }', collapseNesting);
-    expect(scoped.css).toBe(collapseNesting ? '.a {\n  c: 1;\n}\n' : '& {\n  .a {\n    c: 1;\n  }\n}\n');
+    expect(scoped.css).toBe('.a {\n  c: 1;\n}\n');
     expect(diagnostics(scoped)).toEqual({ errors: [], warnings: [] });
 
     const leaked = await compile('& { @x: 1; .a { c: @x; } } .b { c: @x; }', collapseNesting);

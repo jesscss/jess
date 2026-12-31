@@ -428,13 +428,18 @@ export function colorAlphaSlash(node: FunctionCall): Operation | null {
   if (!Array.isArray(slot) || slot.length < 3) {
     return null;
   }
-  const last = slot[slot.length - 1]!;
-  if (Array.isArray(last) || last.type !== 'Expression' || Array.isArray(last.value) || last.value.type !== 'Operation'
-    || isAuthoredGroupExpression(last)) {
+  const slash = bareDivision(slot[slot.length - 1]!);
+  return slash !== null && CSS_COLOR_FUNCTIONS.has(node.name.toLowerCase()) ? slash : null;
+}
+
+/** The `/` of a computation the author wrote with no parens around it (`14px/1` under Less `math: always`), else `null`. */
+export function bareDivision(node: ValueSlot): Operation | null {
+  if (isSlotList(node) || node.type !== 'Expression' || isSlotList(node.value) || node.value.type !== 'Operation'
+    || isAuthoredGroupExpression(node)) {
     return null;
   }
-  const slash = last.value;
-  return slash.operator === '/' && slash.mathOutsideParens && CSS_COLOR_FUNCTIONS.has(node.name.toLowerCase()) ? slash : null;
+  const slash = node.value;
+  return slash.operator === '/' && slash.mathOutsideParens ? slash : null;
 }
 
 /**

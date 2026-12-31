@@ -227,7 +227,7 @@ import { inOneUnit } from './exposed-units.js';
 import { holdsNames, sameModuleConfig, sameModuleValues } from './import-identity.js';
 import { CssImportOrder, importedName, importPostlude, importedLayer, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
-import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
+import { DIRECTIVE_ATRULES, isLoneAmpersandList, parentlessBranch, placesOnlyRules, rootAmpersandScopes, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
@@ -252,7 +252,7 @@ import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickC
 import { guardValue } from './guard-node.js';
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type CollapseMode, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
-import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
+import { atRuleScope, isRootScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
 import {
   arraysEqualText,
   CHILD_RULE,
@@ -293,7 +293,7 @@ import {
 import type { DynamicExtendState, DynExtendSlot } from './extend/dynamic.js'; // [extend/selector-interp]
 import type { BlockExtent, NestedWriter } from './extend/rebuild.js';
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import { addGuardedTargets, bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, collectTargetAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
@@ -4510,8 +4510,9 @@ interface EvalSession extends BindingOrderState {
   resolvedUnits: Map<SelectorList, SelectorUnits>;
 
   /**
-   * The interpolated extend targets the pre-pass could not read, which the walk reads
-   * and records where it reaches their rule ({@link recordWalkTargets}).
+   * The extend targets the walk records where it reaches their rule
+   * ({@link recordWalkTargets}): the interpolated ones the pre-pass could not read, and
+   * those a guard decides ({@link addGuardedTargets}).
    */
   walkTargets: Set<SelectorList> | null;
 
@@ -5787,6 +5788,9 @@ function groupsOneValue(node: Block): boolean {
   return !isValueSlotArray(inner) && inner.type !== 'Operation' && inner.type !== 'List' && inner.type !== 'Sequence'
     && inner.type !== 'Condition' && inner.type !== 'Branch';
 }
+
+/** A query feature's operand without parens around one value: `(767px)` is no `<mf-value>` (media-queries-4 §2.4), so a browser drops the query. */
+const featureOperand = (node: ValueSlot): ValueSlot => isParenGroup(node) && groupsOneValue(node) ? insideGroups(node) : node;
 
 /** A paren group around math kept as written or around raw bytes: nothing in it computes. */
 function isInertGroup(node: Block): boolean {
@@ -13813,7 +13817,8 @@ function planImportedStaticExtend(
           }
         }
       }
-      planImportedStaticExtend(statement.rules, e, overlay, rulePath, scope, subject, hidden, boundary, referenceAtRule, placement);
+      const root = isRootScope(path, statement.selector);
+      planImportedStaticExtend(statement.rules, e, overlay, root ? path : rulePath, scope, root ? null : subject, hidden, boundary, referenceAtRule, placement);
     } else if (statement.type === 'AtRuleBlock') {
       const owner = hidden
         ? { node: statement, parent: referenceAtRule, placement }
@@ -14013,6 +14018,7 @@ function planImportedFacts(
     if (bodyHasInterpRule(rules)) {
       resolveSelectorInterpForExtend(rules, makeFrame(importer, rules, collectMixins(rules), collectDeclIndex(rules), null), e);
     }
+    e.s.walkTargets = addGuardedTargets(rules, e.s.walkTargets);
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
@@ -14708,6 +14714,9 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       || (planned.imports?.dynamicTargetAtoms?.size ?? 0) > 0 || e.importedWalkPlacement) {
       resolveSelectorInterpForExtend(plannedRoot.rules, rootFrame, e);
     }
+    if (extendClass.static) {
+      e.s.walkTargets = addGuardedTargets(plannedRoot.rules, e.s.walkTargets);
+    }
     e.extends = computeExtends(plannedRoot, planned.overlay, e.collapseMode, e.s.resolvedSelectors, e.s.resolvedUnits); // [extend] null when no `:extend()` anywhere
     e.importPlacements = planned.imports?.importPlacements ?? null;
 
@@ -14722,7 +14731,8 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
      */
     if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || e.s.unreadRules !== null || (extendClass.places && e.extends !== null)) {
       const walkFacts = documentWalkFacts(plannedRoot);
-      const dynamicAtoms = new Set<string>(e.s.walkTargets === null && e.s.unreadRules === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
+      const dynamicAtoms = new Set<string>(e.s.unreadRules === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
+      e.s.walkTargets?.forEach(target => collectTargetAtoms(target, dynamicAtoms));
       for (const atom of planned.imports?.dynamicTargetAtoms ?? []) {
         dynamicAtoms.add(atom);
       }
@@ -15575,7 +15585,7 @@ function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame:
   });
 }
 
-/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */
+/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets are the walk's ({@link EvalSession.walkTargets}). */
 function recordWalkTargets(dyn: DynamicExtendState, frame: Frame, e: Emit): void {
   const late = e.s.walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => e.s.walkTargets!.has(inst.target));
   if (late !== undefined && late.length > 0) {
@@ -16055,6 +16065,15 @@ function gluesName(text: string, more: boolean, next: SimpleToken | undefined): 
 function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const { nested, source } = at;
 
+  /* A rule in a root `& { … }` that also writes declarations is a root rule: CSS would look for it inside `:scope`. */
+  if (nested && source?.transparent === true && rootAmpersandScopes(e.s)) {
+    return riseOut(e, Infinity, () => {
+      const landing = nestedPlacement(null, frame);
+      landing.important = at.important;
+      return expandRule(rule, frame, landing, e);
+    });
+  }
+
   /*
    * A rule whose `&` builds a name is written flattened, the name built (`.block { &__el
    * {} }` → `.block__el`), where it stands: nested, CSS would read it as no rule of the
@@ -16121,13 +16140,15 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
          */
         const staticPlan = extendProjection(e)?.nestedPlan.get(rule);
         const plan = staticPlan === undefined || reachedViaMixinSplice(frame) ? undefined : staticPlan;
-        if (plan?.collapseTransparent) {
+        if (plan?.collapseTransparent || (source === null && at.risenFrom === null && isLoneAmpersandList(rule.selector)
+          && rootAmpersandScopes(e.s) && placesOnlyRules(rule.rules))) {
           /*
            * [extend] decl-less `&&` self-collapse: emit the body (the pure-`&` child,
            * which carries its composed header via its own plan) at THIS level, dropping
-           * this rule's wrapper.
+           * this rule's wrapper. A root `& { … }` that holds only rules is written the
+           * same way: it scopes names, and is no selector (ledger O9).
            */
-          const childFrame = makeFrame(frame, undefined, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
+          const childFrame = activateRuleFrame(rule, frame, e);
           const body = nestedPlacement(source, childFrame, rule, bodyLater(e));
           body.important = at.important;
           return mapMaybe(
@@ -21919,29 +21940,6 @@ function atDepth(e: Emit, by: number, write: () => MaybePromise<void>): MaybePro
 }
 
 /**
- * [atrule-nested] Directive at-rules that BUBBLE out of a ruleset to the same
- * level WITHOUT taking a selector context (their declarations / keyframe
- * selectors stay bare). Distinct from the conditional-group family
- * ({@link BUBBLEABLE_ATRULES}) which projects the enclosing selector inside.
- */
-const DIRECTIVE_ATRULES: ReadonlySet<string> = new Set([
-  '@font-face',
-  '@keyframes',
-  '@-webkit-keyframes',
-  '@-moz-keyframes',
-  '@-o-keyframes',
-  '@page',
-  '@viewport',
-  '@-ms-viewport',
-  '@counter-style',
-  '@property',
-  '@font-feature-values',
-  '@host',
-  '@-x-document',
-  '@namespace'
-]);
-
-/**
  * [atrule-nested] An at-rule that STAYS NESTED inside its parent ruleset (v5,
  * `collapseNesting:false` for this shape): `@starting-style` — whose direct
  * declarations belong to the enclosing selector's starting state and so cannot
@@ -22318,9 +22316,9 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
         return preludeLeaf(node, frame, e);
       }
       return concatPreludeParts([
-        evalQueryPreludeParts(node.left, frame, e),
+        evalQueryPreludeParts(featureOperand(node.left), frame, e),
         plain(node.operator === ':' ? ': ' : ` ${node.operator} `),
-        (node.operator === ':' ? styleFeatureValue(node.right, frame, e, leaf) : null) ?? evalQueryPreludeParts(node.right, frame, e)
+        (node.operator === ':' ? styleFeatureValue(node.right, frame, e, leaf) : null) ?? evalQueryPreludeParts(featureOperand(node.right), frame, e)
       ]);
     case 'Sequence': {
       const parts: Array<MaybePromise<SupportsPreludePart[]>> = [];
@@ -22556,12 +22554,17 @@ function expandAtRuleBlock(
       if (!at.nested) {
         return writeCollapsedAtRuleBlock(node, bodyFrame, at, e, prelude);
       }
-      const body = nestedPlacement(at.source, bodyFrame, node);
+      const rises = at.source !== null && (DIRECTIVE_ATRULES.has(node.name.toLowerCase())
+        || (at.source.transparent && rootAmpersandScopes(e.s) && placesOnlyRules(node.rules)));
+      const body = nestedPlacement(rises ? null : at.source, bodyFrame, node);
       body.important = at.important && takesImportant(node.name);
       const write = (): MaybePromise<void> => mapMaybe(
         activateBodyDependencies(node.rules, bodyFrame, e),
         () => walkBody(node.rules, bodyFrame, body, e)
       );
+      if (rises) {
+        return riseOut(e, Infinity, () => nestedAtRuleShell(node, prelude, e, write));
+      }
       const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e.openBlocks ?? [], e.openCount, Infinity).filter(block => block.rule !== null) : [];
       return rules.length === 0
         ? nestedAtRuleShell(node, prelude, e, write)

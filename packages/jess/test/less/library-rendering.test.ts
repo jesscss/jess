@@ -1,0 +1,115 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Compiler } from '../../src/index.js';
+
+/*
+ * Output a browser read differently from the source, each found by loading a published
+ * Less library's compiled CSS in Chromium: Semantic UI, View Design, UIkit, Font Awesome 4.
+ */
+const directory = mkdtempSync(join(tmpdir(), 'jess-library-rendering-'));
+writeFileSync(join(directory, 'guarded.less'), '.lib { p: 1; }\n.g when (@on) { c: 1; &:extend(.t); }\n.@{name} when (@on) { &:extend(.t); d: 1; }\n@name: n;\n');
+
+const render = async (source: string, collapseNesting: boolean, math: 'always' | 'parens-division' = 'parens-division'): Promise<string> => {
+  const result = await new Compiler({ language: { less: { math } }, output: { collapseNesting } })
+    .renderToResult({ source, filePath: join(directory, 'entry.less'), language: 'less' }, { suppressWarnings: true });
+  expect(result.errors).toEqual([]);
+  return result.css.replace(/\s+/g, ' ').trim();
+};
+
+const both = (css: string): readonly [nested: string, flat: string] => [css, css];
+
+const same = async (source: string, [nested, flat]: readonly [nested: string, flat: string], math?: 'always'): Promise<void> => {
+  await expect(render(source, false, math)).resolves.toBe(nested);
+  await expect(render(source, true, math)).resolves.toBe(flat);
+};
+
+describe('a root `& { … }` scopes names and adds no selector to its rules', () => {
+  it.each([
+    ['holding only rules', '& { @w: 1px; .a { w: @w; } @media print { .b { c: d; } } @font-face { f: q; } }', both('.a { w: 1px; } @media print { .b { c: d; } } @font-face { f: q; }')],
+    ['with a guard', '& when (true) { .a { b: c; } } & when (false) { .n { b: c; } }', both('.a { b: c; }')],
+    ['in another', '& { & { .a { b: c; } } }', both('.a { b: c; }')],
+    ['in a root at-rule', '@media print { & { .a { b: c; } } & { d: e; .f { g: h; } } }', both('@media print { .a { b: c; } & { d: e; } .f { g: h; } }')],
+    [
+      'with declarations of its own, in their order',
+      '& { p: 1; .a { b: c; } q: 2; @media print { .b { c: d; } } }',
+      both('& { p: 1; } .a { b: c; } & { q: 2; } @media print { .b { c: d; } }')
+    ],
+    ['whose mixin writes rules and declarations', '& { .m(); } .m() { .z { a: b; } c: d; }', both('.z { a: b; } & { c: d; }')],
+    [
+      'whose rule extends, and is extended',
+      '.t { a: b; } & { .q { &:extend(.t); r: s; } } .z:extend(.q) { y: z; }',
+      both('.t, .q, .z { a: b; } .q, .z { r: s; } .z { y: z; }')
+    ]
+  ] as const)('%s', async (_, source, css) => {
+    await same(source, css);
+  });
+
+  it('keeps its own declarations in an at-rule under `&`', async () => {
+    await expect(render('& { @media print { p: 1; .q { r: s; } } }', false)).resolves.toBe('& { @media print { p: 1; } } @media print { .q { r: s; } }');
+  });
+
+  it('is not unwrapped in a rule, where `&` is that rule', async () => {
+    await same('.o { & { .a { b: c; } } }', ['.o { & { .a { b: c; } } }', '.o .a { b: c; }']);
+  });
+});
+
+describe('an at-rule CSS does not allow in a style rule is written outside it', () => {
+  it.each([
+    '@keyframes k { from { a: b; } }', '@-webkit-keyframes k { from { a: b; } }', '@-ms-keyframes k { from { a: b; } }',
+    '@font-face { a: b; }', '@page { a: b; }', '@counter-style c { a: b; }', '@property --p { a: b; }',
+    '@font-palette-values --p { a: b; }', '@position-try --p { a: b; }', '@view-transition { a: b; }'
+  ])('%s', async (rule) => {
+    await same(`.a { p: 1; .b { ${rule} q: 2; } }`, [`.a { p: 1; } ${rule} .a { .b { q: 2; } }`, `.a { p: 1; } ${rule} .a .b { q: 2; }`]);
+  });
+
+  it('stays in a conditional group rule around the rule', async () => {
+    await same('@media print { .a { @page { m: 0; } c: d; } }', both('@media print { @page { m: 0; } .a { c: d; } }'));
+  });
+
+  it.each(['@media print', '@supports (a: b)', '@container (width > 1px)', '@layer l', '@starting-style'])('leaves %s nested', async (name) => {
+    await expect(render(`.a { ${name} { p: 1; } }`, false)).resolves.toBe(`.a { ${name} { p: 1; } }`);
+  });
+});
+
+describe('a query feature compared with a value in parens', () => {
+  it.each([
+    ['@media (max-width: (@w))', '@media (max-width: 767px)'],
+    ['@media (min-width: ((@w + 1)))', '@media (min-width: 768px)'],
+    ['@media (width <= (@w))', '@media (width <= 767px)'],
+    ['@container (width > (@w))', '@container (width > 767px)'],
+    ['@media ((min-width: 1px) and (color))', '@media ((min-width: 1px) and (color))'],
+    ['@media (width: (1px 2px))', '@media (width: (1px 2px))']
+  ])('%s', async (query, written) => {
+    await same(`@w: 767px; ${query} { .a { b: c; } }`, both(`${written} { .a { b: c; } }`));
+  });
+});
+
+describe('an extend under a guard', () => {
+  it.each([
+    ['its own, false', '.t { a: b; } .x when (false) { &:extend(.t); c: d; } .z:extend(.t) when (false) { c: d; }', both('.t { a: b; }')],
+    ['its own, true', '.t { a: b; } .y when (true) { &:extend(.t); c: d; }', both('.t, .y { a: b; } .y { c: d; }')],
+    ['a root scope, by a variable set later', '.t { a: b; } & when (@v = 1) { .q { &:extend(.t); r: s; } } & when (@v = 2) { .n { &:extend(.t); } } @v: 1;', both('.t, .q { a: b; } .q { r: s; }')],
+    ['of a rule around it', '.t { a: b; } .p { .u when (false) { .w { &:extend(.t all); } } &:extend(.t); }', both('.t, .p { a: b; }')],
+    ['interpolated', '.t { a: b; } @n: t; .x when (false) { &:extend(.@{n}); } .y when (true) { &:extend(.@{n}); }', both('.t, .y { a: b; }')],
+    ['extended in turn', '.t { a: b; } .x when (false) { &:extend(.t); c: d; } .k:extend(.x) {} .y when (true) { &:extend(.t); c: d; } .j:extend(.y) {}', both('.t, .y, .j { a: b; } .y, .j { c: d; }')],
+    ['in a loop, by its own turn', '.t { a: b; } each(1 2, { .c-@{value} when (@value = 2) { &:extend(.t); } });', both('.t, .c-2 { a: b; }')],
+    ['in an import, false', '.t { a: b; } @on: false; @import "guarded";', both('.t { a: b; } .lib { p: 1; }')],
+    ['in an import, true', '.t { a: b; } @on: true; @import "guarded";', both('.t, .g, .n { a: b; } .lib { p: 1; } .g { c: 1; } .n { d: 1; }')],
+    ['in a (reference) import a rule here extends', '.t { a: b; } @on: true; @import (reference) "guarded"; .k:extend(.g) {}', both('.t { a: b; } .k { c: 1; }')]
+  ])('%s', async (_, source, css) => {
+    await same(source, css);
+  });
+});
+
+describe('the slash before a line height, under math: always', () => {
+  it.each([
+    ['normal @s/1 X, y', 'normal 14px / 1 X, y'],
+    ['14px/1', '14px / 1'],
+    ['@s*2/1.5 a !important', '28px / 1.5 a !important'],
+    ['(14px/2) X', '7px X']
+  ])('font: %s', async (value, written) => {
+    await same(`@s: 14px; .a { font: ${value}; font-size: 14px/2; }`, both(`.a { font: ${written}; font-size: 7px; }`), 'always');
+  });
+});

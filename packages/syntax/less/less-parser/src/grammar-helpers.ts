@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, bareDivision, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
@@ -2512,6 +2512,30 @@ function lessComputation(node: ValueNode): ValueNode {
   return start === NO_SPAN ? computation : withSourceSpan(computation, { start, end: sourceEndOf(node) });
 }
 
+/** A declaration's value under the parse's `math:` policy: only `font` has a slash of its own that `always` would divide. */
+function declaredValue(name: string | Interpolation, value: ValueSlot, state: unknown): ValueSlot {
+  return typeof name === 'string' && name.length === 4 && mathModeOf(state) === 'always' && name.toLowerCase() === 'font' ? fontValue(value) : value;
+}
+
+/**
+ * A `font` value with the slash before its line height as a slash, not a division: the
+ * shorthand's own separator (css-fonts-4 §2.7), which `math: always` reads as math like
+ * any other. A paren group the author wrote around the division still computes.
+ */
+function fontValue(value: ValueSlot): ValueSlot {
+  const layout = valueLayoutOf(value);
+  if (isValueSlotArray(value)) {
+    const parts = value.map(fontValue);
+    return layout === undefined ? parts : withValueLayout(parts, layout);
+  }
+  if (value.type === 'List' && value.sep === ',') {
+    const parts = list(value.value.map(fontValue), ',');
+    return layout === undefined ? parts : withValueLayout(parts, layout);
+  }
+  const slash = bareDivision(value);
+  return slash === null ? value : list([lessComputation(slash.left), lessComputation(slash.right)], '/');
+}
+
 function isMathGroup(node: ValueNode): node is Block {
   return node.type === 'Block'
     && node.delimiter === 'paren'
@@ -2533,6 +2557,7 @@ function requireMathGroupValue(node: Block): ValueNode {
 export {
   compoundFromChildren,
   selectorBranchFrom,
+  declaredValue,
   isExtendTargetsFact,
   requireExtendTargetsFact,
   requireSelectorBranchFact,

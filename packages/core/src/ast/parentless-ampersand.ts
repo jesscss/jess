@@ -23,7 +23,8 @@ import {
   type SelectorBranch,
   type SelectorList,
   type SelectorTerm,
-  type SimpleToken
+  type SimpleToken,
+  type Statement
 } from './nodes.js';
 import { commentEnd, isQuote, stringEnd } from './css-syntax.js';
 import { NO_SPAN, sourceEndOf, sourceStartOf } from './provenance.js';
@@ -33,6 +34,54 @@ export const isLoneAmpersand = (c: SelectorBranch): boolean => c.type === 'Simpl
 
 /** A rule whose whole selector is one lone `&`: at the root it stands for no selector to the rules in it. */
 export const isLoneAmpersandList = (list: SelectorList): boolean => list.selectors.length === 1 && isLoneAmpersand(list.selectors[0]!);
+
+/**
+ * Whether the sheet being written is in a dialect where a root `& { … }` only scopes
+ * names (Less: "that's the documented way in .less to scope vars", owner 2026-12-14).
+ * Elsewhere it is CSS's `:scope`, and nested output keeps it around its rules.
+ */
+export const rootAmpersandScopes = (s: { readonly context: Context | undefined }): boolean =>
+  s.context?.documentContext?.plugin?.diagnosesParentlessAmpersand === true;
+
+/**
+ * [atrule-nested] Directive at-rules that BUBBLE out of a ruleset to the same
+ * level WITHOUT taking a selector context (their declarations / keyframe
+ * selectors stay bare). Distinct from the conditional-group family
+ * (`BUBBLEABLE_ATRULES`) which projects the enclosing selector inside. Nested
+ * output writes them outside the rule too (`expandAtRuleBlock`): a style rule may
+ * hold only at-rules whose body holds style rules (css-nesting-1 §3.3), and a browser
+ * drops any other, so `.a { @keyframes k { … } }` would define no `k`.
+ */
+export const DIRECTIVE_ATRULES: ReadonlySet<string> = new Set([
+  '@font-face',
+  '@keyframes',
+  '@-webkit-keyframes',
+  '@-moz-keyframes',
+  '@-ms-keyframes',
+  '@-o-keyframes',
+  '@page',
+  '@viewport',
+  '@-ms-viewport',
+  '@counter-style',
+  '@property',
+  '@font-feature-values',
+  '@font-palette-values',
+  '@color-profile',
+  '@position-try',
+  '@view-transition',
+  '@host',
+  '@-x-document',
+  '@namespace'
+]);
+
+/**
+ * Whether a body writes only rules, at-rules and imports, and nothing of its own: no
+ * declaration, and no call or control block, which may write one.
+ */
+export function placesOnlyRules(rules: readonly Statement[]): boolean {
+  return rules.every(node => node.type === 'Ruleset' || node.type === 'Comment' || node.type === 'StyleImport' || node.type === 'VariableDeclaration'
+    || node.type === 'MixinDefinition' || (node.type === 'AtRuleBlock' && (DIRECTIVE_ATRULES.has(node.name.toLowerCase()) || placesOnlyRules(node.rules))));
+}
 
 const writesNothing = (branch: string): boolean => branch === '';
 const writesNothingOrAmpersand = (branch: string): boolean => branch === '' || branch === '&';
@@ -77,7 +126,7 @@ export function parentlessBranch(
   const found = { count: 0 };
   const dropped = withoutAmpersands(c, found);
   const context = s.context;
-  if (context === undefined || context.documentContext?.plugin?.diagnosesParentlessAmpersand !== true) {
+  if (context === undefined || !rootAmpersandScopes(s)) {
     return 'type' in dropped ? dropped : c;
   }
   const sites = ampersandSites(c, found.count, context);

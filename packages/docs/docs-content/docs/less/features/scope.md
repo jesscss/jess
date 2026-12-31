@@ -182,7 +182,7 @@ Here is a trick for defining variables and keeping them in some private scope, p
   // Vars
   @height: 100px;
   @width: 20px;
-  // Don't define any prop:value on this scope (as doing so will generate (wrong) output).
+  // Don't define any prop:value on this scope: it would be written in a `& { … }` block, which CSS reads as the root element.
 
   .test {
     height: @height;
@@ -195,7 +195,7 @@ Here is a trick for defining variables and keeping them in some private scope, p
 }
 ```
 
-Here, `@height` and `@width` are only defined for the scope created by `& { ... }` You can also nest an scope inside a rule:
+Here, `@height` and `@width` are only defined for the scope created by `& { ... }`. The scope writes nothing itself: `.test` is written as if it stood outside it. You can also nest an scope inside a rule:
 
 ```less
 .some-module {
