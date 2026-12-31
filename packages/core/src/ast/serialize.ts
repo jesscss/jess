@@ -11503,9 +11503,10 @@ interface Emit extends Lane {
    * The chunk of the output prelude that a CSS import no plan has goes to the end of: one
    * a mixin, a detached ruleset or a root `& { … }` writes at the document root. It is the
    * last chunk an import was written into, so the imports stay in document order. `null`
-   * when nothing is hoisted.
+   * when nothing is hoisted. The document's body starts at chunk {@link bodyStart}.
    */
   cssImportEnd: number | null;
+  bodyStart: number;
 
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
@@ -11630,6 +11631,7 @@ function scratchEmit(e: Lane): Emit {
     prepublishedImportFacts: null,
     hoistedCssImports: null,
     cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -13971,7 +13973,7 @@ function planImportedStaticExtend(
           (overlay.importingRules ??= new Set()).add(parent.rule);
         }
       }
-    } else if (statement.type === 'MixinCall' || statement.type === 'Apply') {
+    } else if (statement.type === 'MixinCall' || statement.type === 'Apply' || (hidden && statement.type === 'Reference')) {
       /* A call or `$apply` places its callee's rules where it lands (see ExtendClass). */
       e.importedWalkPlacement = true;
       if (hidden && (referenceAtRule !== null || parent !== null)) {
@@ -14783,6 +14785,7 @@ function createRenderSession(
     prepublishedImportFacts: null,
     hoistedCssImports: null,
     cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -16618,7 +16621,8 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
+  const placedHidden = viaCall && e.referenceImportDepth > 0; // the plan's answer is for the rule where it is written, not for a copy a call placed
+  let header = placedHidden || (header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists)) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
@@ -18007,13 +18011,20 @@ function walkReferenceAncestorBody(
         case 'For':
           emitted = expandReferenceAncestorFor(node, frame, at, e);
           break;
+        case 'Declaration':
+          recordPropertyDeclaration(frame, node, frame);
+          emitted = undefined;
+          break;
         case 'MixinCall':
-        case 'Apply': {
+        case 'Apply':
+        case 'Reference': {
           /* What the call declares is the hidden rule's own: only the rules it places are kept. */
           const dropped: Leaf[] = [];
           const placement = makePlacement(at.composed, dropped, () => void (dropped.length = 0), frame);
           placement.source = at.source;
-          emitted = node.type === 'MixinCall' ? expandCall(node, frame, placement, e) : expandApply(node, frame, placement, e);
+          emitted = node.type === 'MixinCall'
+            ? expandCall(node, frame, placement, e)
+            : node.type === 'Apply' ? expandApply(node, frame, placement, e) : expandReferenceCall(node, frame, placement, e);
           break;
         }
         case 'MixinDefinition':
@@ -20822,8 +20833,16 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
     order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
+  e.bodyStart = e.chunks.length;
   e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
+
+/**
+ * Whether only `@layer a;`, `@import` and comments are written yet, so an import written
+ * now loads where it stands. Moved, it would name its layer before the `@layer` does.
+ */
+const opensBody = (e: Emit): boolean =>
+  e.chunks.slice(e.bodyStart).join('').replace(/\/\*[^]*?\*\/|@layer[^{;]*;|@import[^;]*;/gu, '').trim() === '';
 
 /**
  * Whether `node` is a hoisted CSS import reached at the document root (`root`:
@@ -20844,7 +20863,7 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
     return false;
   }
   const slots = e.hoistedCssImports?.get(node);
-  if (slots === undefined && node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) {
+  if (slots === undefined && ((node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) || opensBody(e))) {
     return false;
   }
   let slot = e.cssImportEnd;
@@ -23302,7 +23321,7 @@ function emitBubbleBody(
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
 
       /* An arm's statements are tested one by one. A call runs for what it defines, which a hidden rule keeps to itself, or for a rule an extend may reveal. */
-      if (!own && node.type !== 'If' && !((ctx === null || e.dynamicExtend !== null) && CALL_STATEMENTS.has(node.type)) && OWN_STATEMENTS.has(node.type)) {
+      if (!own && node.type !== 'If' && !CALL_STATEMENTS.has(node.type) && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
