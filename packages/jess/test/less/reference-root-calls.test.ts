@@ -62,3 +62,25 @@ it.each([false, 'native'] as const)('an extend reveals a hidden rule named by an
   const css = await render({ names: '@p: ant;', lib: lib }, '@import (reference) "lib"; .x:extend(.ant-btn all) {}', mode);
   expect(css).toBe('.x { a: 1; } .x > i { b: 2; } @media print { .wrap .x { d: 4; } }');
 });
+
+describe.each([false, 'native'] as const)('calls elsewhere in a hidden sheet: %s', (mode) => {
+  it.each([
+    ['@media print { @import (reference) "lib"; .w { .inner(); } }', '@media print { .w { a: 1; } }'],
+    ['@layer x { @import (reference) "lib"; .w { .inner(); } }', '@layer x { .w { a: 1; } }'],
+    ['@import (reference) "lib" print; .w { .inner(); }', '.w { a: 1; }']
+  ])('a sheet hidden in an at-rule defines what its root calls define: %s', async (source, css) => {
+    expect(await render({ lib: '.setup() { .inner() { a: 1; } b: 2; .q { c: 3; } } .setup();' }, source, mode)).toBe(css);
+  });
+
+  it('an extend reveals what a call in a hidden at-rule places, as Bootstrap 3\'s grid does', async () => {
+    const lib = '.grid(@c) { .col-@{c} { w: 1; } d: 2; } .grid(xs); @media (min-width: 9px) { .grid(md); }';
+    expect(await render({ lib }, '@import (reference) "lib"; .x:extend(.col-md) {}', mode)).toBe('@media (min-width: 9px) { .x { w: 1; } }');
+    expect(await render({ lib }, '@import (reference) "lib"; .x:extend(.other) {}', mode)).toBe('');
+  });
+
+  it('an extend reveals what a call in a hidden rule places, as Bootstrap 3\'s navbar form does', async () => {
+    const lib = '.inline() { a: 1; .control { b: 2; } @media print { .control { c: 3; } } } .form { d: 4; .inline(); }';
+    const css = await render({ lib }, '@import (reference) "lib"; .x:extend(.control all) {}', mode);
+    expect(css.replace(/\.form \{ (.*) \}$/, '$1').replaceAll('.form ', '')).toBe('.x { b: 2; } @media print { .x { c: 3; } }');
+  });
+});

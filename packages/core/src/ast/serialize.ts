@@ -13761,7 +13761,7 @@ function collectBodyExtendAtoms(statements: readonly Statement[], atoms: Set<str
 const NO_PLAN_BUBBLES: readonly PlanBubble[] = [];
 
 /** A rule of a `(reference)` sheet, by what a plan subject holds of where it is. */
-type UnreadHiddenRule = Pick<PlanSubject, 'rule' | 'parent' | 'referenceAtRule'>;
+type UnreadHiddenRule = Pick<PlanSubject, 'parent' | 'referenceAtRule'> & { rule: Ruleset | null };
 
 /** The import preflight's mutable {@link PlanOverlay}. */
 interface ImportPlanOverlay {
@@ -13965,6 +13965,9 @@ function planImportedStaticExtend(
     } else if (statement.type === 'MixinCall' || statement.type === 'Apply') {
       /* A call or `$apply` places its callee's rules where it lands (see ExtendClass). */
       e.importedWalkPlacement = true;
+      if (hidden && (referenceAtRule !== null || parent !== null)) {
+        (overlay.unreadHidden ??= []).push({ rule: null, parent, referenceAtRule });
+      }
     } else {
       /* A placing body that places a rule arms the walk recorder: that rule is a target. */
       for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
@@ -15779,7 +15782,8 @@ function withDynamicPlacement<T>(
  * over the hidden static extends they reach (an extender a recorded extend reveals
  * reveals its own targets). A hidden rule whose own level shares one, or whose body
  * holds an `@import` the walk places (`importing`), or whose name only the walk can
- * read (`unread`: `.@{p}-btn`, with `@p` from another sheet), renders as a RESERVED block,
+ * read (`unread`: `.@{p}-btn`, with `@p` from another sheet; and an at-rule that a call
+ * places rules in), renders as a RESERVED block,
  * which the fold blanks when nothing reveals it. Reads the planner's facts; builds no
  * selector IR.
  */
@@ -15804,7 +15808,9 @@ function hiddenRulesToReveal(
   const ancestors = new Set<Ruleset>();
   let atRules: Set<AtRuleBlock> | null = null;
   const reveal = (s: UnreadHiddenRule): void => {
-    rules.add(s.rule);
+    if (s.rule !== null) {
+      rules.add(s.rule);
+    }
     for (let p = s.parent; p !== null && !rules.has(p.rule) && !ancestors.has(p.rule); p = p.parent) {
       ancestors.add(p.rule);
     }
@@ -15836,10 +15842,10 @@ function hiddenRulesToReveal(
   };
   unread?.forEach((s) => {
     reveal(s);
-    revealBody(s.rule.rules);
+    revealBody(s.rule?.rules ?? []);
   });
   recordAstExtendProfile?.('astExtend.preflight.revealRules', rules.size);
-  return rules.size === 0 ? null : { rules, ancestors, atRules };
+  return rules.size + ancestors.size === 0 && atRules === null ? null : { rules, ancestors, atRules };
 }
 
 /**
@@ -15852,6 +15858,13 @@ function referenceAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[]
   return (writesOwn(ctx, e) && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
     || extendProjection(e)?.visibleReferenceAtRules?.has(node) === true
     || e.dynamicExtend?.revealAtRules?.has(node) === true;
+}
+
+/** {@link referenceAtRuleShown} in a body that is being walked: while the walk records extends, every at-rule there but a directive may hold a rule one reveals. */
+function nestedAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[] | null): boolean {
+  return e.referenceImportDepth === 0
+    || (e.dynamicExtend !== null && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
+    || referenceAtRuleShown(node, e, ctx);
 }
 
 /**
@@ -17658,7 +17671,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * the walk records extends (a reserved container the deferred fold blanks
            * when nothing in it is revealed). A directive (`@font-face`) holds no rule to reveal.
            */
-          if (e.referenceImportDepth !== 0 && (e.dynamicExtend === null || DIRECTIVE_ATRULES.has(node.name.toLowerCase())) && !referenceAtRuleShown(node, e, composed)) {
+          if (!nestedAtRuleShown(node, e, composed)) {
             break;
           }
           if (nested) {
@@ -17977,13 +17990,22 @@ function walkReferenceAncestorBody(
           emitted = expandRule(node, frame, at, e);
           break;
         case 'AtRuleBlock':
-          emitted = referenceAtRuleShown(node, e)
+          emitted = nestedAtRuleShown(node, e, null)
             ? endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e))
             : undefined;
           break;
         case 'For':
           emitted = expandReferenceAncestorFor(node, frame, at, e);
           break;
+        case 'MixinCall':
+        case 'Apply': {
+          /* What the call declares is the hidden rule's own: only the rules it places are kept. */
+          const dropped: Leaf[] = [];
+          const placement = makePlacement(at.composed, dropped, () => void (dropped.length = 0), frame);
+          placement.source = at.source;
+          emitted = node.type === 'MixinCall' ? expandCall(node, frame, placement, e) : expandApply(node, frame, placement, e);
+          break;
+        }
         case 'MixinDefinition':
           publishSelectedMixinDefinition(frame, node);
           markSilentStatementBlockCommentTrivia(node, e);
@@ -23018,7 +23040,7 @@ function emitAtRuleBody(
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock':
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e)
+        return nestedAtRuleShown(node, e, null)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -23090,6 +23112,9 @@ const OWN_STATEMENTS: ReadonlySet<Statement['type']> = new Set([
   'Declaration', 'Comment', 'FunctionCall', 'AtRuleStatement', 'ModuleImport', 'UnknownAtRuleBlock', 'MixinCall', 'Apply', 'Reference', 'If', 'While'
 ]);
 
+/** The {@link OWN_STATEMENTS} that place a body defined elsewhere. */
+const CALL_STATEMENTS: ReadonlySet<Statement['type']> = new Set(['MixinCall', 'Apply', 'Reference']);
+
 /**
  * [atrule-bubbling] Emit a bubbleable (conditional-group) at-rule body, PROJECTING
  * the enclosing selector context `ctx` (`outer`'s) inside per the spine-is-projection
@@ -23133,7 +23158,10 @@ function emitBubbleBody(
 
   const flushDirect = (): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
-    if (group.length === 0 && trailingBlockComments.length === 0) {
+    if (!own) {
+      group.length = 0;
+    }
+    if (group.length === 0 && (!own || trailingBlockComments.length === 0)) {
       return;
     }
     if (directHeader === null) {
@@ -23193,7 +23221,7 @@ function emitBubbleBody(
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock': // directly nested, it inherits ctx
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e, ctx)
+        return nestedAtRuleShown(node, e, ctx)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -23250,7 +23278,9 @@ function emitBubbleBody(
     for (let index = start; index < list.length; index++) {
       const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
-      if (!own && node.type !== 'If' && OWN_STATEMENTS.has(node.type)) { // an arm's statements are tested one by one
+
+      /* An arm's statements are tested one by one. A call runs for what it defines, which a hidden rule keeps to itself, or for a rule an extend may reveal. */
+      if (!own && node.type !== 'If' && !((ctx === null || e.dynamicExtend !== null) && CALL_STATEMENTS.has(node.type)) && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
