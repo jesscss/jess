@@ -163,13 +163,14 @@ export function nestedSlotHeader(ext: ExtendResults | null, slot: DynExtendSlot)
  * What an entry `start, end, kind` of a block's record stands for ({@link DynExtendSlot.leaves}):
  * a declaration; a custom property; where a child rule was written; the opening of an
  * at-rule block holding the entries up to its close, its header and `{`; that close, the
- * whole block.
+ * whole block; a comment of a hidden `(reference)` rule, which goes when the rule does.
  */
 export const DECLARATION = 0;
 export const CUSTOM_PROPERTY = 1;
 export const CHILD_RULE = 2;
 const AT_RULE_OPEN = 3;
 const AT_RULE_CLOSE = 4;
+export const HIDDEN_COMMENT = 5;
 
 /** An open block's record: its current part's first chunk and its body's, what it holds (undefined when untracked), and for an at-rule block the entry it opened with, else -1. */
 interface BlockRecord {
@@ -546,7 +547,7 @@ function hide(fold: Fold, slot: DynExtendSlot, last: boolean): void {
     drop(edits, slot.mark, slot.blockEnd);
   } else if (last && leaves !== null) {
     for (let k = 0; k < leaves.length; k += 3) {
-      if (leaves[k + 2]! <= CUSTOM_PROPERTY) {
+      if (leaves[k + 2]! <= CUSTOM_PROPERTY || leaves[k + 2] === HIDDEN_COMMENT) {
         drop(edits, leaves[k]!, leaves[k + 1]!);
       }
     }
@@ -659,7 +660,7 @@ function splitOff(fold: Fold, parts: readonly DynExtendSlot[], splits: readonly 
   let first = true;
   for (let k = 0; k < leaves.length; k += 3) {
     const from = leaves[k]!;
-    if (leaves[k + 2] !== CHILD_RULE) {
+    if (leaves[k + 2] !== CHILD_RULE && leaves[k + 2] !== HIDDEN_COMMENT) {
       met.add(from, leaves[k + 1]!, leaves[k + 2]!);
       continue;
     }

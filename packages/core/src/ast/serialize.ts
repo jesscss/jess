@@ -259,6 +259,7 @@ import {
   closeDynamicPath,
   CUSTOM_PROPERTY,
   DECLARATION,
+  HIDDEN_COMMENT,
   dynamicPathAt,
   isUnmatched,
   mayBeTarget,
@@ -293,7 +294,7 @@ import {
 import type { DynamicExtendState, DynExtendSlot } from './extend/dynamic.js'; // [extend/selector-interp]
 import type { BlockExtent, NestedWriter } from './extend/rebuild.js';
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { addGuardedTargets, bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, collectTargetAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import { addGuardedTargets, bodyHasInterpRule, collectInstructionAtoms, collectTargetAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placedSheetExtendClass, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
@@ -11745,13 +11746,17 @@ function putBlockComment(e: Emit, indent: string, text: string): void {
   if (!keepComment(e, text)) {
     return;
   }
+  const start = e.chunks.length;
   if (e.compress === true) {
     put(e, text);
-    return;
+  } else {
+    put(e, indent);
+    put(e, text);
+    put(e, '\n');
   }
-  put(e, indent);
-  put(e, text);
-  put(e, '\n');
+  if (e.referenceImportDepth > 0) {
+    noteLeaf(e, start, HIDDEN_COMMENT);
+  }
 }
 
 /**
@@ -13022,7 +13027,7 @@ interface Leaf {
   /** Produced by the core `$apply` expansion; its repeated output stays visible. */
   fromApply: boolean;
 
-  /** A statement call's result, evaluated where the call stands ({@link placeStatementCall}). */
+  /** A statement call's result, evaluated where the call stands ({@link placeStatementCall}), or an `(inline)` import's text. */
   callBytes: string | null;
 
   /** A stay-nested at-rule's call: the one it was placed in, where a runaway in its body is reported ({@link emitLeafOwned}). */
@@ -13766,6 +13771,9 @@ function reachWrittenSheet(
   }
 }
 
+/** The atoms of the targets named by extends only the walk applies: a rule holding one keeps the marks a fold needs. */
+const dynamicTargets = (overlay: ImportPlanOverlay): Set<string> => overlay.dynamicTargetAtoms ??= new Set();
+
 /**
  * [extend/dynamic] Pre-walk STATIC extend preflight for a loaded imported document.
  * It records the imported document's STATICALLY-placed subjects and `:extend()`
@@ -13797,15 +13805,15 @@ function planImportedStaticExtend(
      */
     const applied = walkAppliedExtends(statement);
     if (applied !== undefined) {
-      collectInstructionAtoms(applied, overlay.dynamicTargetAtoms ??= new Set());
+      collectInstructionAtoms(applied, dynamicTargets(overlay));
       e.importedWalkPlacement = true;
     }
     for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
       if (held.extendInstructions !== undefined) {
-        collectInstructionAtoms(held.extendInstructions, overlay.dynamicTargetAtoms ??= new Set());
+        collectInstructionAtoms(held.extendInstructions, dynamicTargets(overlay));
         e.importedWalkPlacement = true;
       }
-      if (collectBodyExtendAtoms(held.rules, overlay.dynamicTargetAtoms ??= new Set())) {
+      if (collectBodyExtendAtoms(held.rules, dynamicTargets(overlay))) {
         e.importedWalkPlacement = true;
       }
     }
@@ -13817,7 +13825,7 @@ function planImportedStaticExtend(
        * amended 2026-10-05).
        */
       e.importedWalkPlacement = true;
-      collectBodyExtendAtoms([statement], overlay.dynamicTargetAtoms ??= new Set());
+      collectBodyExtendAtoms([statement], dynamicTargets(overlay));
     } else if (statement.type === 'Ruleset') {
       const own = selectorLevel(plannedSelectorList(statement.selector, e));
       const rulePath = [...path, own];
@@ -13872,7 +13880,7 @@ function planImportedStaticExtend(
     } else {
       /* A placing body that places a rule arms the walk recorder: that rule is a target. */
       for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
-        if (collectBodyExtendAtoms(body, overlay.dynamicTargetAtoms ??= new Set())) {
+        if (collectBodyExtendAtoms(body, dynamicTargets(overlay))) {
           e.importedWalkPlacement = true;
         }
       }
@@ -13962,7 +13970,7 @@ function planImportedFacts(
     e.importedWalkPlacement = true;
   }
   const plansImports = e.s.context?.options.processImports !== false && importDocument !== undefined;
-  const probesPlacedImports = mode !== IMPORT_PLAN_PREPARE && extendClass.placedImports !== null && !extendClass.dynamic;
+  const probesPlacedImports = mode !== IMPORT_PLAN_PREPARE && (extendClass.placedImports !== null || extendClass.placesUnaddressedImport);
   if (!plansImports || (!extendClass.static && !probesPlacedImports && !bodyHasPlannedImport(root.rules))) {
     recordAstExtendProfile?.('astExtend.preflight.noFeatureBypasses');
     return {
@@ -14022,6 +14030,10 @@ function planImportedFacts(
   let plansExtend = !deferUnreadyImports;
   let graphHasExtend = extendClass.static || extendClass.dynamic;
   let pendingPlans: Array<() => void> | null = null;
+
+  /* The imports the walk places in a rule of an imported sheet, to look into for extends. */
+  const placedInSheets: Array<() => MaybePromise<void>> = [];
+  let unaddressed = extendClass.placesUnaddressedImport;
   const planImported = (
     rules: Statement[],
     reference: boolean,
@@ -14320,7 +14332,14 @@ function planImportedFacts(
        * static preflight cannot resolve — the ONE render walk records those (ledger X12).
        */
       if (plansExtend) {
-        if (!graphHasExtend && bodyMayPlanExtend(loaded.document.rules)) {
+        const sheet = documentExtendClass(loaded.document);
+        const { placedImports } = sheet;
+        if (placedImports !== null) {
+          const { withinDocument: within } = loaded;
+          placedInSheets.push(() => inDocument(e, within, () => probePlacedImports(placedImports)));
+        }
+        unaddressed ||= sheet.placesUnaddressedImport;
+        if (!graphHasExtend && (sheet.static || sheet.dynamic)) {
           graphHasExtend = true;
           if (pendingPlans !== null) {
             for (const plan of pendingPlans) {
@@ -14332,7 +14351,7 @@ function planImportedFacts(
         if (graphHasExtend) {
           planImported(loaded.document.rules, sheetHidden, atRules, sheetBoundary, sheetPlacement, scope);
         } else {
-          const rules = loaded.document.rules;
+          const { rules } = loaded.document;
           (pendingPlans ??= []).push(() => planImported(rules, sheetHidden, atRules, sheetBoundary, sheetPlacement, scope));
         }
       }
@@ -14470,37 +14489,59 @@ function planImportedFacts(
 
   /*
    * A sheet the walk places inside a ruleset is never planned, but an extend in it still
-   * needs the walk recorder armed before the first target is written. When nothing else
-   * in the graph extends, load each statically addressed one now (the walk reuses the
-   * loaded document) and look for an extend.
+   * needs the walk recorder armed, and its target known, before the first target is
+   * written. Load each statically addressed one now (the walk reuses the loaded
+   * document), and those it imports, and look for extends.
    */
-  const probePlacedImports = async (): Promise<void> => {
-    for (const st of extendClass.placedImports ?? []) {
-      if (graphHasExtend) {
-        return;
-      }
+  const probed = new Set<Stylesheet>();
+  const probePlacedImports = async (placedImports: readonly StyleImport[]): Promise<void> => {
+    for (const st of placedImports) {
       if (importOptionWords(st.options).includes('inline')) {
         continue;
       }
       const request: ImportDocumentRequest = { node: st, specifier: importSpecifier(st, frame, e), options: importRequestOptions(st.options) };
       const prepared = e.plannedImportDocuments?.get(st);
-      const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
+      let loaded = prepared?.loaded;
       if (prepared === undefined) {
+        try {
+          loaded = await importDocument(request);
+        } catch {
+          /* The walk reports a sheet that fails to load, if it reaches the import. */
+          continue;
+        }
         e.plannedImportDocuments?.set(st, { request, loaded });
       }
-      if (loaded !== undefined && !('inline' in loaded) && loaded.document !== null && bodyMayPlanExtend(loaded.document.rules)) {
+      if (loaded === undefined || 'inline' in loaded || loaded.document === null || probed.has(loaded.document)) {
+        continue;
+      }
+      probed.add(loaded.document);
+      const sheet = placedSheetExtendClass(loaded.document);
+      if (sheet.static || sheet.dynamic) {
         graphHasExtend = true;
         e.importedWalkPlacement = true;
+        collectBodyExtendAtoms(loaded.document.rules, dynamicTargets(overlay));
         for (const plan of pendingPlans ?? []) {
           plan();
         }
         pendingPlans = null;
       }
+      unaddressed ||= sheet.placesUnaddressedImport;
+      if (sheet.placedImports !== null) {
+        await inDocument(e, loaded.withinDocument, () => probePlacedImports(sheet.placedImports!));
+      }
     }
   };
   return visit(root.rules, frame, collectCssImports ? order.plan : null, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
-    if (plansExtend && !graphHasExtend && probesPlacedImports) {
-      await probePlacedImports();
+    if (plansExtend) {
+      await probePlacedImports(extendClass.placedImports ?? []);
+      for (const probe of placedInSheets) {
+        await probe();
+      }
+      if (unaddressed) {
+        /* An extend in a sheet no load can address yet may name any rule. */
+        e.importedWalkPlacement = true;
+        dynamicTargets(overlay).add(ANY_ATOM);
+      }
     }
     return { root, overlay, imports: overlay, extendClass, cssImports: collectCssImports ? order : undefined };
   });
@@ -16585,14 +16626,16 @@ function flattenWithHeader(
  * [partition] Queue a collapsed child to emit after its parent's block. One an import
  * body queued emits under that import's placement and boundary
  * ({@link withImportPlacement}), not under the parent's, which `trailing` runs under:
- * a rule of a sheet imported inside a ruleset projects as that copy's.
+ * a rule of a sheet imported inside a ruleset projects as that copy's. It runs in the
+ * document that placed it, whose files an `@import` in it names.
  */
 function queueContainer(p: Later, e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): void {
   const placement = e.importPlacement;
   const boundary = e.dynamicExtend?.boundary ?? null;
+  const document = e.s.context?.documentContext;
 
   /* It runs under the holds it was placed under, so a detached ruleset that calls itself from a nested rule reads an earlier binding of its name, or none. */
-  const run = heldLater(e.excluded, emit);
+  const run = heldLater(e.excluded, () => withSourceOwner(e, document, emit));
   queueTrailing(p, placement === p.placement && boundary === p.boundary
     ? run
     : () => withImportPlacement(e, placement, boundary, run), within);
@@ -16681,11 +16724,10 @@ function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefi
     return write();
   }
   const { referenceImportDepth } = e;
-  const document = e.s.context?.documentContext;
   queueContainer(later, e, within, () => {
     const outer = e.referenceImportDepth;
     e.referenceImportDepth = referenceImportDepth;
-    return afterSettled(() => withSourceOwner(e, document, write), () => {
+    return afterSettled(write, () => {
       e.referenceImportDepth = outer;
     });
   });
@@ -17153,7 +17195,8 @@ function splicePlacement(
  * rule's own (`inline` is the nested buffer; a collapsed body shares
  * `at.group`), and its comments are replayed between them, as a called body's are.
  * {@link expandStyleImport} leaves its leading ones to this dispatcher. The own
- * declarations of a `(reference)` sheet (`hidden`) join a group nothing writes.
+ * declarations of a `(reference)` sheet (`hidden`) join a group nothing writes; its
+ * rules wait their turn among the rule's others, for an extend to reveal.
  */
 function importedSheet(at: Placement, inline: NestedLeafBuffer | undefined, hidden: boolean, e: Emit) {
   return (document: Stylesheet, importFrame: Frame): MaybePromise<void> => {
@@ -17163,6 +17206,7 @@ function importedSheet(at: Placement, inline: NestedLeafBuffer | undefined, hidd
     if (hidden) {
       body.group = [];
       body.flush = MOOT_FLUSH;
+      body.later ??= at.partition;
       body.partition = null;
     } else if (leaves === undefined) {
       emitLeadingDocumentBlockComments(e);
@@ -17233,7 +17277,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
    * body's. A shared or inline walk uses the replay it was handed.
    */
   const ownsReplay = nested && sharedLeaves === undefined && owner !== undefined && bodyTrivia === undefined;
-  if (ownsReplay && (bare === null || e.referenceImportDepth === 0)) {
+  if (ownsReplay && (e.referenceImportDepth === 0 || e.reservedRules > 0)) {
     bodyTrivia = bodyTriviaReplay(owner, e);
   }
   let rootTriviaCursor: number | undefined;
@@ -17264,6 +17308,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         return;
       }
       const trailingBlockComments = takePendingLeafBlockComments(e, buf);
+      if (e.referenceImportDepth > 0 && e.reservedRules === 0) {
+        /* Hidden, and in no hidden rule an extend could reveal: a mixin's comments, at the top of a sheet. */
+        buf.length = 0;
+        return;
+      }
       const leaves = later === null ? buf : buf.slice();
       const write = (): void => {
         const mergeMode = mergeGroupMode(leaves);
@@ -17549,8 +17598,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             break;
           }
 
-          /* [import:reference] A `@layer a;` or a CSS import is no part of the rule it is written in, so no extend reveals it. */
-          if (e.referenceImportDepth !== 0 && (!staysNested(node.name) || importedName(node) !== null)) {
+          /* [import:reference] One in no rule, a `@layer a;` or a CSS import is no part of a rule, so no extend reveals it. */
+          if (e.referenceImportDepth !== 0 && ((nested ? source : composed) === null || !staysNested(node.name) || importedName(node) !== null)) {
             break;
           }
           const emitStatement = (): void => emitAtRuleStatement(node, frame, e);
@@ -17641,12 +17690,20 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           /*
            * [inline-import] `@import (inline)` INSIDE a rule body belongs in that
            * rule's block (`div { …raw… }`), not flushed and spliced at document
-           * root. Buffer it as an ordinary leaf; `emitLeafOwned` emits its raw bytes
-           * inside the block, reserving an async-patch chunk for the (async) read.
+           * root. Buffer it as an ordinary leaf, whose text is read here, where its path
+           * is one in the file being walked; `emitLeafOwned` writes it inside the block.
            */
           if (composed !== null && partition !== null && e.referenceImportDepth === 0
             && importOptionWords(node.options).includes('inline')) {
-            addLeaf(group, partition, evaluatedLeaf(node, frame), e);
+            const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
+            const placed = mapMaybe(e.importDocument?.(request), (loaded) => {
+              if (loaded !== undefined && 'inline' in loaded) {
+                addLeaf(group, partition, evaluatedLeaf(node, frame, false, false, null, loaded.inline), e);
+              }
+            });
+            if (isThenable(placed)) {
+              return placed.then(() => walk(list, index + 1));
+            }
             break;
           }
 
@@ -17663,7 +17720,13 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * abandoned and an otherwise empty Ruleset would render without its
            * splice. Both Context-backed import forms run at this body cursor.
            */
-          if (e.importDocument !== undefined) {
+          if (e.importDocument !== undefined && bare !== null && importOptionWords(node.options).includes('inline')) {
+            /* Text in no rule is written where it stands, as a rule there is. */
+            const placed = placeStatement(node, () => expandStyleImport(node, frame, e, e.importDocument));
+            if (isThenable(placed)) {
+              return placed.then(() => walk(list, index + 1));
+            }
+          } else if (e.importDocument !== undefined) {
             /*
              * A Context-loaded import publishes lookup facts into this exact rule
              * placement. Its continuation must complete before a later sibling
@@ -17688,7 +17751,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * (ledger R10). A `(reference)` sheet's declarations stay hidden; its rules
              * still write after the declarations before it.
              */
-            const flushed = emitLoaded === undefined || hidden ? flush() : undefined;
+            const flushed = emitLoaded === undefined || (hidden && partition === null)
+              ? flush()
+              : hidden
+                ? deferContainer(group, partition!, e, within, MOOT_FLUSH)
+                : undefined;
             const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined }));
             if (isThenable(imported)) {
               return imported.then(() => walk(list, index + 1));
@@ -20475,24 +20542,8 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
     emitAtRuleStatement(node, frame, e);
     e.depth--;
   } else if (node.type === 'StyleImport') {
-    const options = importOptionWords(node.options);
-    if (options.includes('inline') && !options.includes('reference')) {
-      /*
-       * [inline-import] Raw `@import (inline)` bytes emit AS this block's body. The
-       * read is async, so keep the walk sync by reserving an async-patch chunk (the
-       * context's own `chunks`/`pending`) that the resolved bytes fill after the walk.
-       */
-      const request: ImportDocumentRequest = {
-        node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options)
-      };
-      const loaded = e.importDocument?.(request);
-      const asBytes = (l: ImportDocument | undefined): string =>
-        l !== undefined && 'inline' in l ? idt + l.inline + '\n' : '';
-      if (isThenable(loaded)) {
-        putPending(e, mapMaybe(loaded, asBytes));
-      } else {
-        put(e, asBytes(loaded));
-      }
+    if (leaf.callBytes !== null) {
+      put(e, idt + leaf.callBytes + '\n');
       if (e.positions) {
         e.positions.push({ node, type: node.type, start, end: e.chunks.length, source: srcFile(e) });
       }
@@ -21348,9 +21399,12 @@ interface ImportSite {
  * An import that places no CSS, since its output context has the sheet
  * ({@link importIsNoOp}), still gives `frame` the sheet's names, and those of the sheets
  * it imports, when `frame` reads through none that has them: a second `.a { @import "t"; }`,
- * a loop's next iteration, a mixin called again. A sheet walked hidden has published its
- * own names (`own` false) and needs only those of its imports, whose mixins a rule before
- * them may call: nothing of it waits for the imports to be walked.
+ * a loop's next iteration, a mixin called again. A sheet about to be walked has published
+ * its own names (`own` false) and needs only those of its imports, which a rule before
+ * them may read: an `@import` in a rule or at-rule declares its whole sheet there, as one
+ * at the document root does ({@link planImportedFacts}).
+ *
+ * An import whose path reads a variable a later one declares is taken after the others.
  */
 function publishRepeatedSheet(
   loaded: ImportDocumentTree,
@@ -21364,20 +21418,40 @@ function publishRepeatedSheet(
     return;
   }
   const { rules } = loaded.document;
-  return mapMaybe(own ? publishImportedDocumentFacts(rules, frame, e, false, site) : undefined, () =>
-    inDocument(e, loaded.withinDocument, () => serialForEach(rules, (rule, index) => {
-      if (rule.type === 'VariableDeclaration') {
-        activateVariableDeclaration(rule, frame, e, rules);
+  const waiting: number[] = [];
+  const take = (index: number, last: boolean): MaybePromise<void> => {
+    const rule = rules[index]!;
+    if (rule.type === 'VariableDeclaration') {
+      activateVariableDeclaration(rule, frame, e, rules);
+    }
+    const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+    if (node === null || node.mode === 'compose') {
+      return;
+    }
+    let specifier: string;
+    try {
+      specifier = importSpecifier(node, frame, e);
+    } catch (error) {
+      if (!(error instanceof ImportPathNotReady)) {
+        throw error;
       }
-      const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
-      if (node === null || node.mode === 'compose') {
-        return;
+
+      /* One no import gives a path is reported where the walk reaches it. */
+      if (!last) {
+        waiting.push(index);
       }
-      const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
-      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested || !claimModulePrepublishedImport(e, frame, node)
+      return;
+    }
+    return mapMaybe(importDocument({ node, specifier, options: importRequestOptions(node.options) }), nested =>
+      nested === undefined || 'inline' in nested || !claimModulePrepublishedImport(e, frame, node)
         ? undefined
         : publishRepeatedSheet(nested, frame, importedFactRank(site, index), e, importDocument));
-    })));
+  };
+  return mapMaybe(own ? publishImportedDocumentFacts(rules, frame, e, false, site) : undefined, () =>
+    inDocument(e, loaded.withinDocument, () => mapMaybe(
+      serialForEach(rules, (_, index) => take(index, false)),
+      () => serialForEach(waiting, index => take(index, true))
+    )));
 }
 
 /**
@@ -21528,11 +21602,14 @@ function expandStyleImport(
         };
         const publishChildren = mapMaybe(configured, (bindings): MaybePromise<void> => {
           if (!isCompose) {
+            if (published) {
+              return;
+            }
             const rank = importSiteRank(into, node);
-            const names = published ? undefined : publishImportedDocumentFacts(children, into, e, false, rank);
-            return emitLoaded !== undefined && (hidden || ownReference)
-              ? mapMaybe(names, () => publishRepeatedSheet(loaded, into, rank, e, importDocument, false))
-              : names;
+            return mapMaybe(
+              publishImportedDocumentFacts(children, into, e, false, rank),
+              () => publishRepeatedSheet(loaded, into, rank, e, importDocument, false)
+            );
           }
           if (loaded.key === undefined) {
             return;
