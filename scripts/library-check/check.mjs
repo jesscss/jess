@@ -84,12 +84,19 @@ async function installLess4() {
   }
 }
 
-/** The rules of flat `css`. */
+/** The rules of flat `css` that declare something. */
 export function rulesOf(css) {
   const rules = [];
   csstree.walk(csstree.parse(css), {
     visit: 'Rule',
-    enter: rule => void rules.push({ header: csstree.generate(rule.prelude), body: csstree.generate(rule.block) })
+    enter(rule) {
+      const body = csstree.generate(rule.block);
+
+      // A library's comments, imported in a rule, are rules with nothing in them.
+      if (body !== '{}') {
+        rules.push({ header: csstree.generate(rule.prelude), body });
+      }
+    }
   });
   return rules;
 }
