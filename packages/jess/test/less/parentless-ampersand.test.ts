@@ -1,9 +1,9 @@
 /**
  * A parentless `&` at the document root (ledger O9, owner 2026-12-14).
  *
- * - A lone `& { … }` is the documented Less way to scope variables. It is kept as
- *   written and reports nothing (owner: "just plain & {} in .less is not an error
- *   nor diagnostic error").
+ * - A lone `& { … }` is the documented Less way to scope variables. It adds no
+ *   selector to the rules in it, its own declarations are written in `& { … }`, and it
+ *   reports nothing (owner: "just plain & {} in .less is not an error nor diagnostic error").
  * - A `&` combined with other content is dropped (`& .x` writes `.x`, O9) and warns
  *   `selector/parentless-ampersand` at each `&` (owner: "parentless & + & or &
  *   plus anything seems weird and probably unintentional").
