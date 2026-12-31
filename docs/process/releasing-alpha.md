@@ -339,6 +339,29 @@ When the preflight is skipped, the publish step reuses the built artifacts only
 if every allowlisted package's entry point exists; otherwise it rebuilds.
 `--skip-check` remains the manual override.
 
+### Published libraries in a browser
+
+`pnpm run verify:libraries` ([`scripts/library-check/`](../../scripts/library-check/check.mjs))
+compiles eleven published Less libraries (Bootstrap 3, Ant Design 3 and 4, NG-ZORRO,
+UIkit, Semantic UI, View Design and others, at pinned versions), builds an element for
+every selector they mention, and compares computed styles in Chrome at two widths:
+
+- Less 4.9.1 with Less 5's default output;
+- Less 4.9.1 with Less 5's output under the settings that bring Less 4 behaviour back
+  (`LESS4_SETTINGS` in the script), as a count;
+- Less 5's nested output with its collapsed output, which should render the same.
+
+The differences we accept are in `scripts/library-check/accepted.json`, grouped by the
+reason for each. A new one fails and prints a selector it is on and both values; so does a
+recorded one that is gone. After an intended change, run
+`pnpm run verify:libraries -- --update`, then write a reason for whatever it files under
+`TODO: say why`. A name runs one library: `pnpm run verify:libraries -- uikit`.
+
+It runs in the preflight, not in pull request CI. It needs a built workspace, network
+access the first time (packages are kept in the system's temporary folder, or in
+`JESS_LIBRARY_CACHE`), and Google Chrome, which GitHub's Ubuntu runners have installed;
+`PUPPETEER_EXECUTABLE_PATH` names another Chromium. No package's install script runs.
+
 ### Packed clean-consumer proof
 
 `pnpm run verify:alpha:packed-consumer` packs every allowlisted package and
