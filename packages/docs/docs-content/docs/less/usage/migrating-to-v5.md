@@ -513,6 +513,15 @@ Each of these prints a warning and will be removed in a future version:
   `@jesscss/plugin-js` package, and it can no longer reach files, environment variables
   or the network. See [Inline JavaScript](../advanced/inline-javascript.md).
 
+### Names that are now an error
+
+These names aren't valid in CSS, so Less 5 stops at them and says so:
+
+- **A mixin or variable named with just a dash** (`.-() { }`, `@-: 1px;`).
+- **A mixin, class or id that starts with a number** (`.1() { }`, `.-1() { }`). Write
+  `.mixin-1() { }`, for example. Variables that start with a digit still work, with the
+  warning above.
+
 ### Moving away from inline JavaScript
 
 Use a plain Less expression, or a JavaScript module loaded with `@use` and called through

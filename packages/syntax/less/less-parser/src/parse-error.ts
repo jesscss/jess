@@ -147,19 +147,22 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   }
 }
 
-/** Legacy dash-only mixin names are recognized so diagnostics can be precise. */
+/** The names Less 4 took and CSS does not have (`.-`, `.1`) are recognized so diagnostics can be precise. */
 export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly code = 'parse/unsupported-mixin-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Dash-only Less mixin names are not supported.';
-  readonly fix = 'Rename the mixin to a descriptive selector-like name, for example .mixin().';
+  readonly reason: string;
+  readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
-  constructor(offset: number, endOffset: number) {
+  /** `source` starts with the name; a lone dash has what ends it after it. */
+  constructor(offset: number, source: string) {
+    const dash = '({;}'.includes(source.charAt(source.length - 1));
     super('This Less mixin name is not supported.');
     this.name = 'LessUnsupportedMixinNameError';
     this.offset = offset;
-    this.endOffset = endOffset;
+    this.endOffset = offset + (dash ? 2 : source.length);
+    this.reason = `A mixin, class or id name cannot ${dash ? 'be just a dash' : 'start with a number'}.`;
   }
 }
 

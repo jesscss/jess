@@ -209,8 +209,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'parse/unsupported-mixin-name',
     {
       summary: 'Unsupported Less mixin name',
-      reason: 'Dash-only Less mixin names are not supported.',
-      fix: 'Rename the mixin to a descriptive selector-like name, for example .mixin().'
+      reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
+      fix: 'Rename it to start with a letter, for example `.mixin()`.'
     }
   ],
   [

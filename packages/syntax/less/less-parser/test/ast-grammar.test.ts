@@ -5218,7 +5218,13 @@ describe('Less AST grammar facts', () => {
       '#-();',
       '.-;',
       '#-;',
-      '.-() { color: red; }'
+      '.-() { color: red; }',
+      '.- { color: red; }',
+      '.a { .- }',
+      '.1() { color: red; }',
+      '.-1() { color: red; }',
+      '#1a { color: red; }',
+      '.a { .2x(1px); }'
     ]) {
       expect(
         () =>
