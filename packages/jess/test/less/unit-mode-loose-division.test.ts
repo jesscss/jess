@@ -12,7 +12,9 @@ it.each([
   ['(1em / 2em)', '0.5em', '0.5'],
   ['((10px / 5px) + 1em)', '3em', '3em'],
   ['((10px / 5px) * 3)', '6px', '6'],
-  ['unit((10px / 5px))', '2', '2']
+  ['unit((10px / 5px))', '2', '2'],
+  ['rgba(0, 0, 0, (1px / 2px))', 'rgba(0, 0, 0, 0.5)', 'rgba(0, 0, 0, 0.5)'],
+  ['rgb((255px / 1px), 0, 0)', 'rgb(255, 0, 0)', 'rgb(255, 0, 0)']
 ])('%s', async (math, loose, others) => {
   expect(await value('loose', math)).toBe(loose);
   expect(await value('preserve', math)).toBe(others);

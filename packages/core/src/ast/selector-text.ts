@@ -8,10 +8,10 @@ import { makeKeyword, makeList, makeNull } from './value-factory.js';
 import { isValueGroupArray, type List, type ValueGroup } from './value-eval.js';
 import type { InterpPart } from './nodes.js';
 
-/** Whether `text` has a top-level `,` (outside any `()[]{}` group / quoted string). */
-export function hasTopLevelComma(text: string): boolean {
+/** Where the first top-level `,` of `text` from `start` is (outside any `()[]{}` group / quoted string), `-1` for none. */
+function topLevelComma(text: string, start: number): number {
   let depth = 0;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = start; i < text.length; i++) {
     const c = text[i]!;
     if (isQuote(c)) {
       i = stringEnd(text, i);
@@ -20,10 +20,24 @@ export function hasTopLevelComma(text: string): boolean {
     } else if (c === ')' || c === ']' || c === '}') {
       depth--;
     } else if (depth === 0 && c === ',') {
-      return true;
+      return i;
     }
   }
-  return false;
+  return -1;
+}
+
+export const hasTopLevelComma = (text: string): boolean => topLevelComma(text, 0) !== -1;
+
+/** The selectors of an escaped list (`~'.a, .b'`), one text each. */
+export function splitSelectors(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let at = topLevelComma(text, 0); at !== -1; at = topLevelComma(text, start)) {
+    out.push(text.slice(start, at).trim());
+    start = at + 1;
+  }
+  out.push(text.slice(start).trim());
+  return out;
 }
 
 /**

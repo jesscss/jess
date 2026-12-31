@@ -76,7 +76,7 @@ interface InputOptions {
 
 interface OutputOptions {
   file?: string;  // Path or glob pattern to match output files
-  collapseNesting?: false | 'native' | 'compact';  // applies to every source dialect
+  collapseNesting?: false | 'native' | 'compact' | 'concat';  // applies to every source dialect
   compress?: boolean;
   sourceMap?: boolean;
   // ... any output options to override

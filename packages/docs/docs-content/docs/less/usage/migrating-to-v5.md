@@ -482,7 +482,7 @@ await less.render(source, {
 
 `javascriptEnabled` needs the `@jesscss/plugin-js` package. See [Inline JavaScript](../advanced/inline-javascript.md).
 
-Two small differences remain in Ant Design 4, and both come from its source. `--x: @var` is written as is, so tooltips and popovers have no arrow. Declarations stay where they were written, so a borderless number input keeps its border.
+Two differences remain, and both come from the libraries' source. `--x: @var` is written as is, so Ant Design 4 and NG-ZORRO tooltips and popovers have no arrow, and `--antd-wave-shadow-color` (Ant Design 3 too) isn't a color. Declarations stay where they were written, so a borderless number input keeps its border.
 
 ### Options can also come from a `styles.config`
 

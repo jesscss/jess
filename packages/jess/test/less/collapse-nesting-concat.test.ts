@@ -3,6 +3,9 @@
  * selector per parent, with no `:is()`; `:extend()` matches and writes them the same way.
  * Every other mode warns where a class glued before `&` means something else than it does here.
  */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CollapseNesting } from '@jesscss/core';
 import { Compiler } from '../../src/index.js';
@@ -21,6 +24,9 @@ describe('collapseNesting: \'concat\'', () => {
     ['a rule inside @media', '.a .b { @media print { .x& { x: 1; } } }', '@media print { .x.a .b { x: 1; } }'],
     ['an `:is()` the author wrote stays', ':is(.a, .b) { .c { x: 1; } }', ':is(.a, .b) .c { x: 1; }'],
     ['an exact extend matches the joined selector', '.a { .b { .x& { x: 1; } } } .z:extend(.x.a .b) {}', '.x.a .b, .z { x: 1; }'],
+    ['an escaped list is joined selector by selector', '@s: ~".a, .b"; @{s} { &:hover { x: 1; } .c { x: 2; } } .p { @{s} { x: 3; } }', '.a:hover, .b:hover { x: 1; } .a .c, .b .c { x: 2; } .p .a, .p .b { x: 3; }'],
+    ['a `&` in a quoted attribute is text', '.a .b { .x&[href*="a&b"] { x: 1; } }', '.x.a .b[href*="a&b"] { x: 1; }'],
+    ['an `all` extend matches across the join', '.a > .b { .x& { x: 1; } } .z:extend(.x.a all) {}', '.x.a > .b, .z > .b { x: 1; }'],
     ['an `all` extend writes one selector per member', '.a, .b { .c { x: 1; } } .z:extend(.c all) {}', '.a .c, .a .z, .b .c, .b .z { x: 1; }']
   ];
 
@@ -49,6 +55,21 @@ describe('a class before `&` under a parent of several parts warns outside `conc
   it('names the class a variable builds', async () => {
     const { warnings } = await render('@p: btn; .@{p} > span { .@{p}-rtl& { x: 1; } }', false);
     expect(warnings.map(w => w.reason)).toEqual(['With `collapseNesting: false` (current), this matches `.btn-rtl:is(.btn > span)`.']);
+  });
+
+  it('never fails a rule whose parent has a name still being computed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jess-concat-'));
+    writeFileSync(join(dir, 'fns.js'), 'export async function name() { return "k"; }');
+    const source = '@use "./fns.js"; @v: @fns.name(); .a .@{v} { .x& { x: 1; } .y & { x: 2; } }';
+    const { css, errors } = await new Compiler({ output: { collapseNesting: false } }).renderToResult({ source, filePath: join(dir, 'entry.less'), extension: '.less' }, {});
+    expect(errors).toEqual([]);
+    expect(flat(css)).toBe('.a .k { .x& { x: 1; } .y & { x: 2; } }');
+  });
+
+  it('no warning where flat output writes an escaped parent as text', async () => {
+    const source = '@s: ~".a .b"; @{s} { .x& { x: 1; } }';
+    expect((await render(source, 'native')).warnings).toEqual([]);
+    expect((await render(source, false)).warnings).toHaveLength(1);
   });
 
   it.each([

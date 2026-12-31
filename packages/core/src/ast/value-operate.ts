@@ -202,6 +202,10 @@ function displayUnit(u: UnitSet, loose: boolean): string {
   return '';
 }
 
+/** The number a colour's channel is where `loose` kept the unit it cancelled (`rgba(0, 0, 0, (1px / 2px))` → `0.5`). */
+export const withoutCancelledUnit = (v: ValueGroup): ValueGroup =>
+  !isValueGroupArray(v) && v.type === 'Dimension' && v.numerator?.length === 0 && v.denominator?.length === 0 ? makeDimension(v.number, '') : v;
+
 /**
  * Validate unit singularity at a final typed-value boundary. Arithmetic keeps
  * compound numerator/denominator facts through the whole operation chain so a
