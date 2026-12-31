@@ -1058,7 +1058,7 @@ export class Context {
     if (deprecated !== undefined) {
       void this.withSourceOwner(documentContext, () => {
         for (const { id, written, at } of deprecated) {
-          this.warnAtNode('parse/deprecated-syntax', 'parse', at, deprecatedSpelling(id, written), { code: `deprecation/${id}` });
+          this.warnAtNode(id === 'variable-in-unknown-value' ? 'parse/variable-as-text' : 'parse/deprecated-syntax', 'parse', at, deprecatedSpelling(id, written), { code: `deprecation/${id}` });
         }
       });
     }
