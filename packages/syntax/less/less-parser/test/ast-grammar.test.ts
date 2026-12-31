@@ -5232,8 +5232,8 @@ describe('Less AST grammar facts', () => {
       expect(recoveredProblemsOf(state, result), source).toEqual([expect.any(LessUnsupportedMixinNameError)]);
     }
 
-    /* A block no rule reads is kept as text: what its attempt as rules reported goes with the attempt. */
-    for (const source of ['@gradient { #000 0%; #fff 100% }', '@foo { .5 .6 }', '.a { @foo { .5, 0, .5, 1 } c: d }', '@foo { .5; %% }']) {
+    /* An at-rule Less has no grammar for decides what its own block holds: it is kept as text. */
+    for (const source of ['@foo { .1 { a: b } }', '@foo (a) { .1 { a: b } }', '@palette { #111; }', '.a { @foo { .x { .1(); } } c: d }', '@gradient { #000 0%; #fff 100% }', '@foo { .5 .6 }']) {
       expect(runRaw(lessGrammar.Document, source).unconsumedFrom, source).toBeNull();
     }
   });

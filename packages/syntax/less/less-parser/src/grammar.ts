@@ -135,7 +135,6 @@ import {
   numericVariableName,
   argumentPseudo,
   interpolatedPseudoFrom,
-  mixinNamedBy,
   selectorBranchReduction,
   unsupportedMixinName,
   javaScriptFrom,
@@ -4623,7 +4622,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AtIdentifier
   )));
   const opaqueAtRuleBody = noTrivia(withCtx((state: LessParseState | undefined) => dropUnread(state), sequence(openBrace, field('opaque', unknownAtRuleBody), closeBrace)));
-  const genericAtRuleBlock = choice(atRuleBlockBody, opaqueAtRuleBody);
+  /* What an at-rule with no grammar of its own holds is its own business, so a name CSS does not have makes its body text, not an error. */
+  const genericAtRuleBlockBody = withCtx((state: LessParseState | undefined) => ({ ...state, context: 'at-rule-body' as const }), atRuleBlockBody);
+  const genericAtRuleBlock = choice(genericAtRuleBlockBody, opaqueAtRuleBody);
   const genericAtRuleTail = choice(genericAtRuleBlock, semicolon);
   /*
    * A generic at-rule's prelude. Only a pseudo-page may open it with a `:`, and only
@@ -4665,7 +4666,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   /** The block of an at-rule whose prelude opened as a call head (`ReferenceCallOrAtRule`). */
   const AtRuleBlockAfterCall = node(
     'AtRuleBlock',
-    atRuleBlockBody,
+    genericAtRuleBlockBody,
     (children, _fields, _span, rawChildren) => atRuleBlockTailFrom(children, rawChildren)
   );
   /** The opaque body of the same at-rule, when its body is not a block. */
@@ -5342,7 +5343,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    */
   const ClassIdCompound = node(
     'CompoundSelector',
-    parser({ trivia: compoundSelectorTrivia }, sequence(choice(mixinName, UnsupportedMixinName), many(compoundSimple))),
+    parser({ trivia: compoundSelectorTrivia }, sequence(choice(mixinName, { gate: state => contextOf(state) !== 'at-rule-body', combinator: UnsupportedMixinName }), many(compoundSimple))),
     compoundFromChildren
   );
   const ClassIdSelectorPrefix = node(
@@ -5717,10 +5718,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           tail.guard,
           tail.extensions
         );
-        return mixinNamedBy(prefix.selector, withSourceSpan(
+        return withSourceSpan(
           tail.bodySpan === undefined ? node : withBodySpan(node, tail.bodySpan),
           span
-        ));
+        );
       }
       if (tail.fact === 'mixinCall') {
         return mixinCallFromSelectorBranch(prefix.selector, tail.args, tail.important, span);
