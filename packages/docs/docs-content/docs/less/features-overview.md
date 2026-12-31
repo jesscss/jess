@@ -203,6 +203,18 @@ background-color: #112244 + #111; // result is #223355
 ```
 However, you may find Less's [Color Functions](./functions/color-operations) more useful.
 
+A minus in front of a variable is math too, inside `calc()` as well:
+
+```less
+@offset: -1px;
+.a {
+  margin: -@offset;                      // 1px
+  width: calc(100% + (-@offset * 2));    // calc(100% + (1px * 2))
+}
+```
+
+A word or a quoted string has no negative, so `-@name` with `@name: gap` is an error. To build a name, use interpolation: `var(--@{name})` is `var(--gap)`.
+
 From 4.0, No division is performed outside of parens using `/` operator.
 
 ```less

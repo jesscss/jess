@@ -702,14 +702,14 @@ function valueRunFrom(children: readonly unknown[], _fields: FieldMap | undefine
 
 /*
  * A negated value; in a `var()` fallback a `-@{…}` is a name. It takes the
- * children alone: a reducer that reads `state` makes its node capture trivia
- * and raw children, and this node wraps every value.
+ * children and the span: a reducer that reads `state` makes its node capture
+ * trivia and raw children, and this node wraps every value.
  */
-function negationFrom(children: readonly unknown[]): ValueNode {
+function negationFrom(children: readonly unknown[], _fields: unknown, span: Span): ValueNode {
   const value = requireValueNode(children[1]);
   return isInterpolation(value) && isAny(children[0])
     ? interpolation([{ lit: '-' }, ...value.parts])
-    : operation('*', dimension(-1, '', '-1'), value, false, true);
+    : withSourceSpan(operation('*', dimension(-1, '', '-1'), value, false, true), span);
 }
 
 // Outer selector comments are lexical trivia. Render-time body/source spans own

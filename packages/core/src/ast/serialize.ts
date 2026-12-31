@@ -5891,12 +5891,24 @@ const isOpaqueText = (v: Value, e: Lane, call = false): v is TextValue | Keyword
  */
 const textGroup = (v: TextValue | KeywordValue | ValueFunctionCall): Value => groupText(v);
 
+/** The keywords that are numbers in CSS math (css-values-4 §10.7). */
+const CALC_CONSTANT = /^(?:e|pi|-?infinity|nan)$/i;
+
+/**
+ * Whether a `.less` minus (`-@name`, whose `-1` nobody wrote, so it has no
+ * span) is in front of a word or a quoted string. That is no math of CSS's
+ * either, so it is an error inside `calc()` too (V36).
+ */
+const negatesWord = (node: Operation, e: Lane, right: ValueGroup): boolean =>
+  node.left.type === 'Dimension' && node.left.raw === '-1' && sourceStartOf(node.left) === NO_SPAN && e.ev?.sassOperands !== true
+  && !isValueGroupArray(right) && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_CONSTANT.test(right.raw)));
+
 /**
  * Whether math on an operand a rule rejects is kept as written instead: it is CSS's, or not reached as math (V36, J16, V31).
  * Math on an exposed variable's `var()` in a call written out is the compile's, as at the top level ({@link computesOver}).
  */
 const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: ValueGroup): boolean =>
-  (e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right);
+  !negatesWord(node, e, right) && ((e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right));
 
 /** An operation over its operands: two known numbers are the operation's, anything else may be CSS's math ({@link operatedOn}). */
 const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>

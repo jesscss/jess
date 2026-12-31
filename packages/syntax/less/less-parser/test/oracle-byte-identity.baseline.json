@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "85b7e17063f2d0eb243216c6496fa0ca25a637781d9e356db84adec75906fe9b",
+      "aggregate": "9c524785bc2777eab4d3295fc0fab07fb25331b18893938209853e0b3fdd74a9",
       "threw": 97
     },
     {
@@ -160,7 +160,7 @@
       "cst": "6585c941ddb23b06"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/parens.less": {
-      "ast": "653136e5ae25469d",
+      "ast": "42fe2f1c3f28ccb3",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math-strict/css.less": {
@@ -176,7 +176,7 @@
       "cst": "a031199b70a7a162"
     },
     "node_modules/@less/test-data/tests-config/math-strict/parens.less": {
-      "ast": "653136e5ae25469d",
+      "ast": "42fe2f1c3f28ccb3",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math/always/mixins-guards.css": {
@@ -1880,7 +1880,7 @@
       "cst": "81924a952bc06655"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations.less": {
-      "ast": "40de5d78d56b5506",
+      "ast": "407b294afcbc0e07",
       "cst": "9ef8144047e809b8"
     },
     "node_modules/@less/test-data/tests-unit/parse-interpolation/legacy/parse-interpolation.css": {
@@ -2144,7 +2144,7 @@
       "cst": "d8fa3696ba94318a"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_button-group.less": {
-      "ast": "53e89364d6324580",
+      "ast": "73f90881c7f8ed34",
       "cst": "c45e6fb011a434b9"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_buttons.less": {
@@ -2152,7 +2152,7 @@
       "cst": "33f420f3c00b8aba"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_card.less": {
-      "ast": "be32f12f1ea4d4a4",
+      "ast": "f9e9d912a9e5af19",
       "cst": "7648cb2ee8d3e283"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_carousel.less": {
@@ -2168,7 +2168,7 @@
       "cst": "4796cb0b5eef9e68"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_custom-forms.less": {
-      "ast": "167ebc1e421d0b7f",
+      "ast": "06fe9d4f437dcc54",
       "cst": "e511836c703bc600"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_dropdown.less": {
@@ -2176,7 +2176,7 @@
       "cst": "ee730ff2f197cbda"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_forms.less": {
-      "ast": "67f191707b3eba4f",
+      "ast": "259f51f9dcc791c0",
       "cst": "6058ec1cde10eaf3"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_functions.less": {
@@ -2192,7 +2192,7 @@
       "cst": "0a73c630f02f737f"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_input-group.less": {
-      "ast": "065d49a62e1b89af",
+      "ast": "62b221deb449bfd3",
       "cst": "4b38d4819fa82c8b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_jumbotron.less": {
@@ -2200,7 +2200,7 @@
       "cst": "55675a1ed6413679"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_list-group.less": {
-      "ast": "3bf63c59ea039e7b",
+      "ast": "cf139db7c6f76fd6",
       "cst": "7ead01bbf285347b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_media.less": {
@@ -2212,11 +2212,11 @@
       "cst": "708652823c200e7c"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_modal.less": {
-      "ast": "4a42029f130612c7",
+      "ast": "7fc0e0e73b927e1c",
       "cst": "042a763bf964be2b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_nav.less": {
-      "ast": "8798def184e5d981",
+      "ast": "b00b51ecc97006d3",
       "cst": "2e183fa2d72144cb"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_navbar.less": {
@@ -2224,11 +2224,11 @@
       "cst": "31b7c99b66e873d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_pagination.less": {
-      "ast": "e136bca5a1240214",
+      "ast": "30307eaeb9aed569",
       "cst": "15258f2e2e84d2fd"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_popover.less": {
-      "ast": "745ab67194a5e2bb",
+      "ast": "2904937b3a22ce96",
       "cst": "a4072398e6795ec2"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_print.less": {
@@ -2348,7 +2348,7 @@
       "cst": "77aaf66c4acc64d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_grid.less": {
-      "ast": "ac3e9cd273912dfb",
+      "ast": "9b611c6eb9d7c100",
       "cst": "ed0d672d9125d936"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_hover.less": {
@@ -2472,7 +2472,7 @@
       "cst": "76ba8a3ce6e3be89"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_spacing.less": {
-      "ast": "4cac53d1dc63e8ed",
+      "ast": "341e0b236ce0c632",
       "cst": "3a4c8fffc6d229ff"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_stretched-link.less": {
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, on saved parser output that only gained notes: 'If the parser is more accurate then yes you may always update'. Editor tree only: each node inside an at-rule Less has no grammar for now records that context (state.context at-rule-body); every other field, the compiler tree and the CSS are the same, compared node by node. Asked for by owner 2026-12-30 (a name CSS does not have in an unknown at-rule: 'probably can't / shouldn't error on them'). Entries: tests-config/3rd-party/bootstrap4.css, tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.css, tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.less, tests-config/at-rules-compressed/at-rules-compressed.css, tests-config/at-rules-compressed/at-rules-compressed.less, tests-config/compression/compression.css, tests-config/compression/compression.less, tests-config/math-strict/css.less, tests-config/math/strict/css.css, tests-config/static-urls/urls.css, tests-config/static-urls/urls.less, tests-config/url-args/legacy/urls.css, tests-config/url-args/urls.css, tests-config/url-args/urls.less, tests-unit/at-rules-bubbling/at-rules-bubbling.css, tests-unit/at-rules-bubbling/at-rules-bubbling.less, tests-unit/at-rules-bubbling/legacy/at-rules-bubbling.css, tests-unit/at-rules-declarations/at-rules-declarations.css, tests-unit/at-rules-declarations/at-rules-declarations.less, tests-unit/at-rules-targeted/at-rules-targeted.css, tests-unit/at-rules-targeted/at-rules-targeted.less, tests-unit/at-rules-targeted/legacy/at-rules-targeted.css, tests-unit/at-rules/at-rules.css, tests-unit/at-rules/at-rules.less, tests-unit/at-rules/legacy/at-rules.css, tests-unit/css-3/css-3.css, tests-unit/css-3/css-3.less, tests-unit/css-3/legacy/css-3.css, tests-unit/directives-bubbling/directives-bubbling.css, tests-unit/import/import/imports/font.less, tests-unit/media/legacy/media.css, tests-unit/media/media.css, tests-unit/media/media.less, tests-unit/permissive-parse/permissive-parse.css, tests-unit/plugin/plugin.css, tests-unit/plugin/plugin.less, tests-unit/starting-style/starting-style.css, tests-unit/starting-style/starting-style.less, tests-unit/urls/import/imports/font.less, tests-unit/urls/urls.css, tests-unit/urls/urls.less, packages/jess/node_modules/bootstrap-less-port/less/_print.less, packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css, packages/syntax/css/css-parser/test/css/atrule-decls.css, packages/syntax/css/css-parser/test/css/atrule-rules.css, packages/syntax/css/css-parser/test/css/font-face.css, packages/syntax/css/css-parser/test/css/nesting.css, packages/syntax/less/less-parser/test/fixtures/prelude-less-at-rules.less."
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. Compared node by node over 556 files: positions only, every other field and the CST the same. Entries: tests-config/math-parens-division/parens.less, tests-config/math-strict/parens.less, tests-unit/operations/operations.less, bootstrap-less-port/less/_button-group.less, bootstrap-less-port/less/_card.less, bootstrap-less-port/less/_custom-forms.less, bootstrap-less-port/less/_forms.less, bootstrap-less-port/less/_input-group.less, bootstrap-less-port/less/_list-group.less, bootstrap-less-port/less/_modal.less, bootstrap-less-port/less/_nav.less, bootstrap-less-port/less/_pagination.less, bootstrap-less-port/less/_popover.less, bootstrap-less-port/less/mixins/_grid.less, bootstrap-less-port/less/utilities/_spacing.less."
 }
