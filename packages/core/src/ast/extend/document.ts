@@ -28,6 +28,14 @@ export function documentExtendClass(root: Stylesheet): ExtendClass {
   return facts;
 }
 
+/** {@link documentExtendClass} of a sheet the walk places in a rule: each import in it is placed there too. */
+export function placedSheetExtendClass(sheet: Stylesheet): ExtendClass {
+  recordAstExtendProfile?.('astExtend.document.classifyWalks');
+  const facts: ExtendClass = { static: false, dynamic: false, places: false, placedImports: null, placesUnaddressedImport: false, walk: null };
+  classifyExtend(sheet.rules, false, facts, true);
+  return facts;
+}
+
 /** Whether the document extends on its static spine: the zero-cost gate `computeExtends` reads. */
 export function documentHasExtend(root: Stylesheet): boolean {
   recordAstExtendProfile?.('astExtend.documentHasExtend.calls');
@@ -211,13 +219,10 @@ export function dropRulePlacements(rules: readonly Statement[], placements: Map<
  * once: a declaration, the commonest statement, is passed over at that read. Once
  * inside a placing body (`inDynamic`) every extend is dynamic. A `{ static:false, dynamic:false }` result is the no-extend document: the
  * caller then takes exactly the original zero-cost path. Pure shape analysis — no
- * evaluation. Short-circuits once both bits are set (the walk is then armed anyway).
+ * evaluation.
  */
 function classifyExtend(statements: readonly Statement[], inDynamic: boolean, out: ExtendClass, placed = inDynamic): void {
   for (const st of statements) {
-    if (out.static && out.dynamic) {
-      return;
-    }
     switch (st.type) {
       case 'Declaration':
         break;
@@ -386,70 +391,6 @@ export function addGuardedTargets(statements: readonly Statement[], targets: Set
     }
   }
   return targets;
-}
-
-/**
- * Whether an imported document carries an `:extend()` anywhere — statically placed or
- * in a placing body. The import-side answer to the root's {@link classifyExtend}
- * (`static || dynamic`): the same statements, a boolean only, and stack-safe.
- */
-export function bodyMayPlanExtend(statements: readonly Statement[]): boolean {
-  /*
-   * Imported component bodies can be deeply nested. This admission scan must be
-   * stack-safe and allocation-light: one explicit typed-statement cursor, no
-   * selector IR and no recursive descent.
-   */
-  recordAstExtendProfile?.('astExtend.preflight.bodyAdmissions');
-  const pending: Statement[] = [...statements];
-  while (pending.length) {
-    const statement = pending.pop()!;
-    for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
-      if (held.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of held.rules) {
-        pending.push(child);
-      }
-    }
-    if (statement.type === 'Ruleset') {
-      if (statement.extendInstructions?.length) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else if (statement.type === 'AtRuleBlock') {
-      if (statement.extendInstructions !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (const child of statement.rules) {
-        pending.push(child);
-      }
-    } else {
-      /*
-       * Placing bodies (loops, mixin definitions, control blocks, detached rulesets)
-       * must admit imported extend planning before they execute — an imported mixin
-       * whose body carries `&:extend()` (e.g. Bootstrap's `#make-grid-columns()` grid
-       * columns), or whose definition carries one of its own (ledger X16), arms the
-       * walk-time dynamic recorder the same way a loop does. So does an at-rule block's
-       * own (X19); a detached ruleset's is read above, wherever it is held.
-       */
-      if (walkAppliedExtends(statement) !== undefined) {
-        recordAstExtendProfile?.('astExtend.preflight.bodyFeatureBearing');
-        return true;
-      }
-      for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
-        for (const child of body) {
-          pending.push(child);
-        }
-      }
-    }
-  }
-  recordAstExtendProfile?.('astExtend.preflight.bodyNoFeatureMisses');
-  return false;
 }
 
 /** Add the selector atoms of every `:extend()` target in `instructions` to `atoms`. */
