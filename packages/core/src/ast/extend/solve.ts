@@ -8,7 +8,7 @@
  * self-wrapped.
  */
 
-import { branchSharesAtom, branchText, cloneBranch, cloneSeg, collectBranchAtoms, mkBranch } from './ir.js';
+import { branchSharesAtom, branchText, cloneBranch, cloneSeg, collectBranchAtoms, mkBranch, visibleOnly } from './ir.js';
 import type { Branch } from './ir.js';
 import { composePath, PARENT_LEVEL } from './compose.js';
 import { applyInstruction, branchWholeMatches } from './match.js';
@@ -316,11 +316,18 @@ export function solveWith(seed: Branch[], instructions: readonly PlanInstruction
  * (ledger X2). What `all` extends alone bring into `raw` carries the children.
  */
 export function splitExact(raw: Branch[], list: Branch[], reaching: readonly PlanInstruction[], memo: ContribMap): { header: Branch[]; splits: Branch[] } {
-  if (list.length === raw.length || !reaching.some(inst => !inst.partial)) {
+  if (!reaching.some(inst => !inst.partial)) {
+    return { header: list, splits: [] };
+  }
+
+  /* [import:reference] A hidden selector its own exact extender shows is split off too: its child rules stay hidden. */
+  const own = raw.filter(b => b.hidden === true);
+  const shows = own.length > 0 && foreignBranches(own, visibleOnly(list)).length < own.length;
+  if (list.length === raw.length && !shows) {
     return { header: list, splits: [] };
   }
   const header = solveWith(raw.map(cloneBranch), reaching.filter(inst => inst.partial), memo);
-  const splits = foreignBranches(list, header);
+  const splits = foreignBranches(list, shows ? visibleOnly(header) : header);
   return { header: splits.length === 0 ? list : header, splits };
 }
 
