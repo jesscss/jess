@@ -155,15 +155,11 @@ export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly reason = 'A mixin, class or id name cannot be just a dash or start with a number.';
   readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
-  /** The selector part, or the call or definition it names. */
-  recoveredValue: object;
-
-  constructor(offset: number, endOffset: number, recoveredValue: object) {
+  constructor(offset: number, endOffset: number) {
     super('This Less mixin name is not supported.');
     this.name = 'LessUnsupportedMixinNameError';
     this.offset = offset;
     this.endOffset = endOffset;
-    this.recoveredValue = recoveredValue;
   }
 }
 

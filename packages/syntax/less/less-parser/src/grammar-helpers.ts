@@ -227,25 +227,9 @@ function interpolatedPseudoFrom(open: string, children: readonly unknown[]): Sim
 }
 
 /** A mixin name CSS does not have, reported at it; the parse carries on with it. */
-function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): SimpleToken {
-  const name = simpleSelector(requireToken(children[0]).value);
-  const error = new LessUnsupportedMixinNameError(span.start, span.end, name);
-  unsupportedMixinNames.set(name, error);
-  reportRecovered(error, state);
-  return name;
-}
-
-/** The report of each name CSS does not have, by the selector part it was read as. */
-const unsupportedMixinNames = new WeakMap<object, LessUnsupportedMixinNameError>();
-
-/** `mixin`, a call or a definition: it keeps the text of the name that opens `branch`, not the selector part, so the part's report moves to it. */
-function mixinNamedBy<T extends object>(branch: SelectorBranch, mixin: T): T {
-  const { term } = branchSegments(branch)[0];
-  const error = unsupportedMixinNames.get(term.type === 'CompoundSelector' ? term.value[0]! : term);
-  if (error !== undefined) {
-    error.recoveredValue = mixin;
-  }
-  return mixin;
+function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): unknown {
+  reportRecovered(new LessUnsupportedMixinNameError(span.start, span.end), state);
+  return children[0];
 }
 
 /** The variable name read, in full; one `@expose` hands to scripts (`exposed`) cannot start with a digit there. */
@@ -1210,7 +1194,7 @@ function mixinCallFromSelectorBranch(
     throw new SyntaxError('Less mixin calls require a class or id selector path.');
   }
   const call = mixinCall(final.selector, args);
-  return mixinNamedBy(branch, withSourceSpan(withMixinPath(call, prefix.length > 1 ? prefix.slice(0, -1) : call.path, important || call.important), span));
+  return withSourceSpan(withMixinPath(call, prefix.length > 1 ? prefix.slice(0, -1) : call.path, important || call.important), span);
 }
 
 function mixinDefinitionNameFromSelectorBranch(branch: SelectorBranch): string {
@@ -2704,7 +2688,6 @@ export {
   numericVariableName,
   argumentPseudo,
   interpolatedPseudoFrom,
-  mixinNamedBy,
   selectorBranchReduction,
   unsupportedMixinName,
   javaScriptFrom,
