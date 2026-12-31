@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { changes, merge, record } from '../library-check/check.mjs';
+import { changes, lateImports, merge, record, rulesOf } from '../library-check/check.mjs';
 
 const recorded = { 'a known cause': { '.a': 'color: red -> blue' } };
 
@@ -28,4 +28,13 @@ test('a difference at one width only says which', () => {
     '.b': 'at 1280px y: 1 -> 2',
     '@keyframes k { }': 'at 375px missing'
   });
+});
+
+test('a CSS import after a rule is reported, one before every rule is not', () => {
+  assert.deepEqual(lateImports('@import url(a.css);@media print{.a{b:c}}.a{b:c}@import url(b.css);'), ['@import url(b.css);']);
+  assert.deepEqual(lateImports('@import url(a.css);.a{b:c}'), []);
+});
+
+test('a rule that holds only a comment is not counted', () => {
+  assert.deepEqual(rulesOf('.s { /* c */ } @media print { .a, .b { c: d; } }'), [{ header: '.a,.b', body: '{c:d}' }]);
 });

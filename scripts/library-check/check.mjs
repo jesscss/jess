@@ -101,6 +101,13 @@ export function rulesOf(css) {
   return rules;
 }
 
+/** The CSS `@import`s of `css` that follow a rule: a browser loads none of them, which no computed style shows. */
+export function lateImports(css) {
+  const nodes = csstree.parse(css).children.toArray();
+  const first = nodes.findIndex(({ type }) => type === 'Rule');
+  return nodes.filter((node, i) => first !== -1 && i > first && node.type === 'Atrule' && node.name === 'import').map(node => csstree.generate(node));
+}
+
 /** Compile one entry each way. Runs in a process of its own, so entries compile in parallel. */
 async function compile(pkg, entry) {
   const { less: options, extend: selector } = LIBRARIES.find(library => library.pkg === pkg);
@@ -132,10 +139,15 @@ async function compile(pkg, entry) {
   ].map(imported));
   const [had, wants] = [byExtend(revealed), byExtend(shown)];
   const imports = `hidden writes ${hidden.length} rules; extending ${selector} in it ${had.join() === wants.join() ? `the ${had.length} a plain import gives` : `${had.length} of ${wants.length}`}; in a rule ${scoped.length} of ${plain.length}`;
+  const nested = await less5({});
+  const late = lateImports(nested);
+  if (late.length > 0) {
+    throw new Error(`${pkg} ${entry}: ${late.join(' ')} follows a rule, so no browser loads it`);
+  }
   return {
     imports,
     less4: (await less4.render(source, { ...options, filename })).css,
-    nested: await less5({}),
+    nested,
     collapsed: await less5({ output: { collapseNesting: true } }),
     settings: await less5(LESS4_SETTINGS)
   };
