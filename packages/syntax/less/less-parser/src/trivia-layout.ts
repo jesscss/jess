@@ -132,3 +132,12 @@ export function valueRunSeparators(
   }
   return out;
 }
+
+/** The child indexes with a gap written before them. */
+export function gapsBefore(triviaLog: readonly number[]): ReadonlySet<number> {
+  const gapBefore = new Set<number>();
+  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
+    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
+  }
+  return gapBefore;
+}

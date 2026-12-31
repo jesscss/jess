@@ -9,7 +9,8 @@
  * So one stylesheet, written as `.css`, `.less`, `.scss` and `.jess`, gives the
  * same CSS under each mode, set in code or in a `styles.config` next to the input.
  * The input is one where `'native'` and `'compact'` differ: `.c` and `#d` do not
- * share a specificity, so `'native'` distributes them and `'compact'` folds them.
+ * share a specificity, so `'native'` distributes them and `'compact'` folds them;
+ * `'concat'` writes one selector per parent and child.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
@@ -24,11 +25,14 @@ const NESTED = '.a,\n.b {\n  color: red;\n  .c,\n  #d {\n    color: blue;\n  }\n
 const NATIVE = '.a,\n.b {\n  color: red;\n}\n:is(.a, .b) .c,\n:is(.a, .b) #d {\n  color: blue;\n}\n';
 const COMPACT = '.a,\n.b {\n  color: red;\n}\n:is(.a, .b) :is(.c, #d) {\n  color: blue;\n}\n';
 
+const CONCAT = '.a,\n.b {\n  color: red;\n}\n.a .c,\n.b .c,\n.a #d,\n.b #d {\n  color: blue;\n}\n';
+
 /* `true` is the deprecated alias of `'native'`. */
 const MODES: [CollapseNesting, string][] = [
   [false, NESTED],
   ['native', NATIVE],
   ['compact', COMPACT],
+  ['concat', CONCAT],
   [true, NATIVE]
 ];
 

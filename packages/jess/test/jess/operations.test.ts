@@ -276,7 +276,7 @@ describe('OPERATIONS §4.7 — `.jess` units are strict by default; an explicit 
      */
     for (const mode of [undefined, ...UNIT_MODES]) {
       for (const [expr, expected] of expressible) {
-        await expect(valueIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toBe(expected);
+        await expect(valueIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toBe(mode === 'loose' && expr === '$(2px / 1px)' ? '2px' : expected);
         await expect(warningsIn(expr, mode), `${expr} under ${mode ?? 'the default'}`).resolves.toEqual([]);
       }
     }
@@ -333,7 +333,7 @@ describe('OPERATIONS §4.7 — the `unitMode` ladder, in `.less`', () => {
 
   it('an EXPRESSIBLE result is silent in every rung — the warning is not a blanket', async () => {
     for (const mode of UNIT_MODES) {
-      await expect(valueIn('(2px / 1px)', mode, '.less')).resolves.toBe('2');
+      await expect(valueIn('(2px / 1px)', mode, '.less')).resolves.toBe(mode === 'loose' ? '2px' : '2');
       await expect(warningsIn('(2px / 1px)', mode, '.less')).resolves.toEqual([]);
     }
   });

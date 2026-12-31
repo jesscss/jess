@@ -29,11 +29,12 @@ import type { SelectorBranch, SelectorList, SelectorTerm, SimpleToken } from '..
  * An `:is()` group's `fold` is true when extend built it (the `all` graft or
  * sibling compaction): emission regroups it under the shared guard
  * (`../is-grouping.ts`). An authored `:is()` and the nesting `:is(parents)`
- * token are false and print as they are.
+ * token are false and print as they are; `authored` tells them apart, for the output
+ * that writes no group of its own (`collapseNesting: 'concat'`).
  */
 export type Simple =
   | { t: 'text'; text: string; out: string | undefined; src: SimpleToken | Compound | undefined }
-  | { t: 'is'; branches: Branch[]; fold: boolean };
+  | { t: 'is'; branches: Branch[]; fold: boolean; authored: boolean };
 
 /** The sole text-token factory; `out` is undefined unless it differs from `text`. */
 export function textSimple(text: string, out?: string, src?: SimpleToken | Compound): Simple {
@@ -215,8 +216,8 @@ export function descendantBranch(value: Simple[]): Branch {
 }
 
 /** An `:is(...)` simple wrapping clones of the given branches. */
-export function isSimple(branches: Branch[], fold: boolean): Simple {
-  return { t: 'is', branches: branches.map(cloneBranch), fold };
+export function isSimple(branches: Branch[], fold: boolean, authored = false): Simple {
+  return { t: 'is', branches: branches.map(cloneBranch), fold, authored };
 }
 
 /**
@@ -247,7 +248,7 @@ export function isOrPlainSimpleTokens(branches: Branch[]): Simple[] {
 /* --------------------------------------------------------------------- clone */
 
 export function cloneSimple(s: Simple): Simple {
-  return s.t === 'text' ? textSimple(s.text, s.out, s.src) : isSimple(s.branches, s.fold);
+  return s.t === 'text' ? textSimple(s.text, s.out, s.src) : isSimple(s.branches, s.fold, s.authored);
 }
 
 export function cloneSeg(seg: SelectorPart): SelectorPart {
@@ -312,7 +313,7 @@ function simpleFromToken(sim: SimpleToken): Simple {
       return textSimple('');
     }
     if (sim.crossable) {
-      return { t: 'is', branches: levelFromSelectorList(sim.args), fold: false };
+      return { t: 'is', branches: levelFromSelectorList(sim.args), fold: false, authored: true };
     }
   }
   const text = simpleTokenText(sim);
