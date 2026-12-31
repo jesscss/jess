@@ -2727,7 +2727,7 @@ function claimPrepublishedImportFact(e: Emit, statement: Statement): boolean {
   return !facts.has(statement) && facts.add(statement) === facts;
 }
 
-/** Claim one `@import` whose facts the planner publishes into a `@compose` module's activation. */
+/** Claim one `@import` whose facts are published into `activation` before the walk reaches it. */
 function claimModulePrepublishedImport(e: Emit, activation: Frame, statement: StyleImport): boolean {
   const byFrame = e.prepublishedModuleImports ??= new Map();
   const claimed = byFrame.get(activation);
@@ -16743,6 +16743,9 @@ interface BodyTriviaReplay {
   readonly saved: SavedRuns | undefined;
 }
 
+/** The span of an imported sheet's replay. A sheet's comments are written once however often it is imported, so the replay opens no copy of them. */
+const WHOLE_SHEET: ReplaySpan = { start: 0, end: Infinity };
+
 /**
  * Open the comment replay for ONE written copy of a body — a rule at its place,
  * a mixin call, a detached ruleset call, a ruleset argument, a loop iteration:
@@ -16774,7 +16777,7 @@ function bodyTriviaReplay(owner: object, e: Emit, span?: ReplaySpan): BodyTrivia
   }
   const low = firstRunAtOrAfter(table, start);
   return low < table.runs.length && table.runStart[low]! < end
-    ? { table, end, index: low, declarationEnd: undefined, saved: e.emittedBlockTrivia.openCopy(table, low, end) }
+    ? { table, end, index: low, declarationEnd: undefined, saved: span === WHOLE_SHEET ? undefined : e.emittedBlockTrivia.openCopy(table, low, end) }
     : undefined;
 }
 
@@ -17145,8 +17148,6 @@ function splicePlacement(
   return body;
 }
 
-const WHOLE_SHEET: ReplaySpan = { start: 0, end: Infinity };
-
 /**
  * Run a sheet imported in a rule as that rule's body: its leaves join the
  * rule's own (`inline` is the nested buffer; a collapsed body shares
@@ -17167,9 +17168,10 @@ function importedSheet(at: Placement, inline: NestedLeafBuffer | undefined, hidd
       emitLeadingDocumentBlockComments(e);
     }
     return mapMaybe(walkBody(document.rules, importFrame, body, e), () => {
-      if (leaves !== undefined) {
-        closeBodyTrivia(replay, leaves, inline === undefined ? at.partition : null, e);
+      if (replay === undefined) {
+        return;
       }
+      closeBodyTrivia(replay, leaves!, inline === undefined && at.bare === null ? at.partition : null, e);
     });
   };
 }
@@ -17547,8 +17549,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             break;
           }
 
-          /* [import:reference] A `@layer a;` is no part of the rule it is written in, so no extend reveals it. */
-          if (e.referenceImportDepth !== 0 && !staysNested(node.name)) {
+          /* [import:reference] A `@layer a;` or a CSS import is no part of the rule it is written in, so no extend reveals it. */
+          if (e.referenceImportDepth !== 0 && (!staysNested(node.name) || importedName(node) !== null)) {
             break;
           }
           const emitStatement = (): void => emitAtRuleStatement(node, frame, e);
@@ -17678,7 +17680,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * declarations are not marked as a `$apply`'d rule's.
              */
             const hidden = importOptionWords(node.options).includes('reference');
-            const emitLoaded = composed === null && bare === null ? undefined : importedSheet(at, undefined, hidden, e);
+            const emitLoaded = composed === null && (bare === null || (hidden && e.dynamicExtend === null)) ? undefined : importedSheet(at, undefined, hidden, e);
 
             /*
              * The sheet's declarations join this rule's group, so they stay one block
@@ -21346,20 +21348,23 @@ interface ImportSite {
  * An import that places no CSS, since its output context has the sheet
  * ({@link importIsNoOp}), still gives `frame` the sheet's names, and those of the sheets
  * it imports, when `frame` reads through none that has them: a second `.a { @import "t"; }`,
- * a loop's next iteration, a mixin called again.
+ * a loop's next iteration, a mixin called again. A sheet walked hidden has published its
+ * own names (`own` false) and needs only those of its imports, whose mixins a rule before
+ * them may call: nothing of it waits for the imports to be walked.
  */
 function publishRepeatedSheet(
   loaded: ImportDocumentTree,
   frame: Frame,
   site: SourceRank | null,
   e: Emit,
-  importDocument: NonNullable<SerializeOptions['importDocument']>
+  importDocument: NonNullable<SerializeOptions['importDocument']>,
+  own = true
 ): MaybePromise<void> {
-  if (loaded.key === undefined || loaded.document === null || !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame)) {
+  if (loaded.key === undefined || loaded.document === null || (own && !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame))) {
     return;
   }
   const { rules } = loaded.document;
-  return mapMaybe(publishImportedDocumentFacts(rules, frame, e, false, site), () =>
+  return mapMaybe(own ? publishImportedDocumentFacts(rules, frame, e, false, site) : undefined, () =>
     inDocument(e, loaded.withinDocument, () => serialForEach(rules, (rule, index) => {
       if (rule.type === 'VariableDeclaration') {
         activateVariableDeclaration(rule, frame, e, rules);
@@ -21369,7 +21374,7 @@ function publishRepeatedSheet(
         return;
       }
       const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
-      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested
+      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested || !claimModulePrepublishedImport(e, frame, node)
         ? undefined
         : publishRepeatedSheet(nested, frame, importedFactRank(site, index), e, importDocument));
     })));
@@ -21523,7 +21528,11 @@ function expandStyleImport(
         };
         const publishChildren = mapMaybe(configured, (bindings): MaybePromise<void> => {
           if (!isCompose) {
-            return published ? undefined : publishImportedDocumentFacts(children, into, e, false, importSiteRank(into, node));
+            const rank = importSiteRank(into, node);
+            const names = published ? undefined : publishImportedDocumentFacts(children, into, e, false, rank);
+            return emitLoaded !== undefined && (hidden || ownReference)
+              ? mapMaybe(names, () => publishRepeatedSheet(loaded, into, rank, e, importDocument, false))
+              : names;
           }
           if (loaded.key === undefined) {
             return;
