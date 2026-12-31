@@ -10,6 +10,16 @@ import { Compiler } from '../../src/index.js';
  */
 const directory = mkdtempSync(join(tmpdir(), 'jess-library-rendering-'));
 writeFileSync(join(directory, 'guarded.less'), '.lib { p: 1; }\n.g when (@on) { c: 1; &:extend(.t); }\n.@{name} when (@on) { &:extend(.t); d: 1; }\n@name: n;\n');
+writeFileSync(join(directory, 'rules.less'), '/*! banner */\n.ui.a { b: 1; }\n/* between */\n@media print { .b { c: d; } }\n/* last */\n');
+writeFileSync(join(directory, 'scoped.less'), '& { /* hidden with it */ @import "rules"; }\n');
+writeFileSync(join(directory, 'calls.less'), '@import "caller"; @import "late";\n');
+writeFileSync(join(directory, 'nested.less'), '& { /* hidden with it */ z-index: 1; .ui.b { b: 1; } @media print { .ui.b { b: 2; } } }\n');
+writeFileSync(join(directory, 'font.less'), '@import url(f.css); .c { d: e; }\n');
+writeFileSync(join(directory, 'caller.less'), '@media print { .n { .late(); } }\n');
+writeFileSync(join(directory, 'late.less'), '.late() { a: b; }\n');
+writeFileSync(join(directory, 'declares.less'), 'p: 1; background+: z; .a { b: c; }\n');
+writeFileSync(join(directory, 'directives.less'), '.k { @font-face { a: b; } @layer x; c: d; }\n');
+writeFileSync(join(directory, 'named.less'), '.k { &__x { a: b; } c: d; }\n');
 
 const render = async (source: string, collapseNesting: boolean, math: 'always' | 'parens-division' = 'parens-division'): Promise<string> => {
   const result = await new Compiler({ language: { less: { math } }, output: { collapseNesting } })
@@ -47,8 +57,32 @@ describe('a root `& { … }` scopes names and adds no selector to its rules', ()
     await same(source, css);
   });
 
-  it('keeps its own declarations in an at-rule under `&`', async () => {
-    await expect(render('& { @media print { p: 1; .q { r: s; } } }', false)).resolves.toBe('& { @media print { p: 1; } } @media print { .q { r: s; } }');
+  it.each([
+    ['a query', '& { @media all { p: 1; .q { r: s; } } }', both('@media all { & { p: 1; } .q { r: s; } }')],
+    ['two', '& { @supports (a: b) { @media print { p: 1; } } }', both('@supports (a: b) { @media print { & { p: 1; } } }')],
+    ['one a mixin writes', '& { .m(); } .m() { @layer l { p: 1; } }', both('@layer l { & { p: 1; } }')]
+  ] as const)('writes its own declarations in an at-rule in `&`: %s', async (_, source, css) => {
+    await same(source, css);
+  });
+
+  it('writes a comment as written, in no `&` of its own', async () => {
+    await same('& { /* c */ .a { b: c; } }', both('/* c */ .a { b: c; }'));
+  });
+
+  it.each([
+    ['of rules', '& { @import "rules"; }', both('/*! banner */ .ui.a { b: 1; } /* between */ @media print { .b { c: d; } } /* last */')],
+    ['twice, whose comments are written once', '& { @import (multiple) "rules"; @import (multiple) "rules"; }', both('/*! banner */ .ui.a { b: 1; } /* between */ @media print { .b { c: d; } } /* last */ .ui.a { b: 1; } @media print { .b { c: d; } }')],
+    ['of declarations and rules', '& { background+: a; @import "declares"; }', both('& { p: 1; background: a, z; } .a { b: c; }')],
+    ['of rules an extend names', '@import "scoped"; .z:extend(.ui.a) {}', both('/* hidden with it */ /*! banner */ .ui.a, .z { b: 1; } /* between */ @media print { .b { c: d; } } /* last */')],
+    ['of (reference) rules an extend names', '@import (reference) "scoped"; .z:extend(.ui.a) {}', both('.z { b: 1; }')],
+    ['by (reference), of a rule calling a mixin declared after it', '& { @import (reference) "calls"; .q { .late(); } } .z:extend(.q) {}', both('.q, .z { a: b; }')],
+    ['by (reference), whose rules sit in a root `&` too', '& { @import (reference) "nested"; } .z:extend(.ui.b) {}', both('.z { b: 1; } @media print { .z { b: 2; } }')],
+    ['by (reference), of a sheet whose `&` imports another', '& { @import (reference) "scoped"; .z { &:extend(.ui.a); } }', both('.z { b: 1; }')],
+    ['by (reference), in an at-rule', '@media print { & when (true) { @import (reference) "scoped"; } } .z:extend(.ui.a) {}', both('@media print { .z { b: 1; } }')],
+    ['by (reference), whose CSS import loads nothing', '& { @import (reference) "font"; } .z:extend(.c) {}', both('.z { d: e; }')],
+    ['by (reference), of rules an extend names', '& { @import (reference) "rules"; } .z:extend(.b all) {}', both('@media print { .z { c: d; } }')]
+  ] as const)('holds an import %s', async (_, source, css) => {
+    await same(source, css);
   });
 
   it('is not unwrapped in a rule, where `&` is that rule', async () => {
@@ -71,6 +105,17 @@ describe('an at-rule CSS does not allow in a style rule is written outside it', 
 
   it.each(['@media print', '@supports (a: b)', '@container (width > 1px)', '@layer l', '@starting-style'])('leaves %s nested', async (name) => {
     await expect(render(`.a { ${name} { p: 1; } }`, false)).resolves.toBe(`.a { ${name} { p: 1; } }`);
+  });
+});
+
+describe('a rule holding a (reference) import, in a stylesheet with an extend', () => {
+  it.each([
+    ['of an at-rule CSS does not allow in it', '.t { x: y; } .o { p: 1; @import (reference) "directives"; q: 2; } .z:extend(.t) {}', ['.t, .z { x: y; } .o { p: 1; q: 2; }', '.t, .z { x: y; } .o { p: 1; } .o { q: 2; }']],
+    ['of a rule that builds a name', '.t { x: y; } .o { p: 1; @import (reference) "named"; q: 2; } .z:extend(.t) {}', both('.t, .z { x: y; } .o { p: 1; } .o { q: 2; }')],
+    ['in a root `&`', '& { p: 1; @import (reference) "rules"; .q { r: s; } } .z:extend(.nope) {}', both('& { p: 1; } .q { r: s; }')],
+    ['in a root `&`, a rule of it extended', '& { p: 1; @import (reference) "rules"; .q { r: s; } } .z:extend(.ui.a) {}', both('& { p: 1; } .z { b: 1; } .q { r: s; }')]
+  ] as const)('keeps its own declarations: %s', async (_, source, css) => {
+    await same(source, css);
   });
 });
 

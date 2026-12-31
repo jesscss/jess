@@ -35,6 +35,9 @@ export const isLoneAmpersand = (c: SelectorBranch): boolean => c.type === 'Simpl
 /** A rule whose whole selector is one lone `&`: at the root it stands for no selector to the rules in it. */
 export const isLoneAmpersandList = (list: SelectorList): boolean => list.selectors.length === 1 && isLoneAmpersand(list.selectors[0]!);
 
+/** The header the own declarations of a root `& { … }` are written under: CSS's `:scope`. */
+export const ROOT_AMPERSAND: string[] = ['&'];
+
 /**
  * Whether the sheet being written is in a dialect where a root `& { … }` only scopes
  * names (Less: "that's the documented way in .less to scope vars", owner 2026-12-14).
@@ -73,15 +76,6 @@ export const DIRECTIVE_ATRULES: ReadonlySet<string> = new Set([
   '@-x-document',
   '@namespace'
 ]);
-
-/**
- * Whether a body writes only rules, at-rules and imports, and nothing of its own: no
- * declaration, and no call or control block, which may write one.
- */
-export function placesOnlyRules(rules: readonly Statement[]): boolean {
-  return rules.every(node => node.type === 'Ruleset' || node.type === 'Comment' || node.type === 'StyleImport' || node.type === 'VariableDeclaration'
-    || node.type === 'MixinDefinition' || (node.type === 'AtRuleBlock' && (DIRECTIVE_ATRULES.has(node.name.toLowerCase()) || placesOnlyRules(node.rules))));
-}
 
 const writesNothing = (branch: string): boolean => branch === '';
 const writesNothingOrAmpersand = (branch: string): boolean => branch === '' || branch === '&';

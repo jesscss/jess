@@ -291,13 +291,13 @@ function blockExtents(open: readonly OpenPart[], index: number, end: number): Bl
 interface WalkState {
   readonly openBlocks: readonly OpenPart[] | null;
   readonly dynamicExtend: DynamicExtendState | null;
-  readonly referenceImportDepth: number;
   readonly s: { readonly placeholderLists: ReadonlySet<readonly string[]> };
 }
 
 /** A block whose part closes, and the plan its rule is written under. */
 interface ClosingPart {
   readonly index: number;
+  readonly hidden: boolean;
   readonly slot: boolean;
   readonly tracked: boolean;
   readonly own: readonly string[] | null;
@@ -310,7 +310,7 @@ interface ClosingPart {
  * next may close the blocks around it, too, and open them again, as later parts.
  */
 export function extentsAt(block: ClosingPart, end: number, e: WalkState): BlockExtent[] | null {
-  return block.slot && (e.dynamicExtend === null ? splitsOff(block.plan) : block.tracked || e.referenceImportDepth > 0 || isUnmatched(block.own, e.s.placeholderLists))
+  return block.slot && (e.dynamicExtend === null ? splitsOff(block.plan) : block.tracked || block.hidden || isUnmatched(block.own, e.s.placeholderLists))
     ? blockExtents(e.openBlocks!, block.index, end)
     : null;
 }
