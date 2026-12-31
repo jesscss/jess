@@ -16169,7 +16169,7 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
           const childFrame = activateRuleFrame(rule, frame, e);
           const body = nestedPlacement(source, childFrame, rule, bodyLater(e));
           body.important = at.important;
-          body.bare = bare ? rule : null;
+          body.bare = bare ? { rule, file: srcFile(e) } : null;
           return mapMaybe(
             activateBodyDependencies(rule.rules, childFrame, e),
             () => walkBody(rule.rules, childFrame, body, e)
@@ -16469,7 +16469,7 @@ function flattenWithHeader(
   }
 
   /* `header` is non-null below; the reference-ancestor lane returned above. */
-  const bare = childComposed === null && isLoneAmpersandList(rule.selector) ? rule : null;
+  const bare = childComposed === null && isLoneAmpersandList(rule.selector) ? { rule, file: srcFile(e) } : null;
   const visible = bare === null ? header! : ROOT_AMPERSAND;
   const split = splitFlags(rule, visible, headerComposed, projection, e);
 
@@ -17054,7 +17054,7 @@ interface Placement {
    * (ledger O9), so it opens no block around them: each run of its own declarations is
    * written in a `& { … }` where it stands.
    */
-  readonly bare: Ruleset | null;
+  readonly bare: { readonly rule: Ruleset; readonly file: SourceContext['file'] | undefined } | null;
 
   /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
   readonly document: DocumentRun | undefined;
@@ -17232,8 +17232,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
    * ({@link bodyTriviaReplay}), queued before each statement like every other
    * body's. A shared or inline walk uses the replay it was handed.
    */
-  const ownsReplay = nested && sharedLeaves === undefined && owner !== undefined && bodyTrivia === undefined && (bare === null || e.referenceImportDepth === 0);
-  if (ownsReplay) {
+  const ownsReplay = nested && sharedLeaves === undefined && owner !== undefined && bodyTrivia === undefined;
+  if (ownsReplay && (bare === null || e.referenceImportDepth === 0)) {
     bodyTrivia = bodyTriviaReplay(owner, e);
   }
   let rootTriviaCursor: number | undefined;
@@ -17285,7 +17285,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           }
         }
       };
-      void writeLater(later, e, within, bare === null || leaves.every(leaf => leaf.node.type === 'Comment') ? write : () => ownBlock(bare, ROOT_AMPERSAND, e, write), false);
+      void writeLater(later, e, within, bare === null || leaves.every(leaf => leaf.node.type === 'Comment') ? write : () => ownBlock(bare.rule, ROOT_AMPERSAND, e, write, bare.file), false);
       buf.length = 0;
     });
     inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
@@ -17727,7 +17727,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            const emitted = emitCallStatement(node, frame, e, write => writeLater(later, e, within, bare === null ? write : () => ownBlock(bare, ROOT_AMPERSAND, e, write)));
+            const emitted = emitCallStatement(node, frame, e, write => writeLater(later, e, within, bare === null ? write : () => ownBlock(bare.rule, ROOT_AMPERSAND, e, write, bare.file)));
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
@@ -23193,8 +23193,8 @@ function openBlock(
   return block;
 }
 
-/** Write `body` in a block of `rule` with `header` at `e.depth`, dropped when it holds nothing. */
-function ownBlock(rule: Ruleset, header: string[], e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
+/** Write `body` in a block of `rule`, written in `source`, with `header` at `e.depth`, dropped when it holds nothing. */
+function ownBlock(rule: Ruleset, header: string[], e: Emit, body: () => MaybePromise<void>, source = srcFile(e)): MaybePromise<void> {
   const mark = e.chunks.length;
   const markPos = e.positions ? e.positions.length : 0;
   const idt = blockIndent(e);
@@ -23204,7 +23204,7 @@ function ownBlock(rule: Ruleset, header: string[], e: Emit, body: () => MaybePro
   const headerChunk = e.chunks.length;
   put(e, composeSelectorHeader(e, header, idt, null));
   if (e.positions) {
-    e.positions.push({ node: rule.selector, type: rule.selector.type, start: headerChunk, end: e.chunks.length, source: srcFile(e) });
+    e.positions.push({ node: rule.selector, type: rule.selector.type, start: headerChunk, end: e.chunks.length, source });
   }
   put(e, blockOpen(e));
   const block = openBlock(e, null, '', idt, rule, null, header, false, null, mark, markPos, headerChunk);
@@ -23218,7 +23218,7 @@ function ownBlock(rule: Ruleset, header: string[], e: Emit, body: () => MaybePro
     }
     emitBlockClose(e, block.idt);
     if (e.positions) {
-      e.positions.push({ node: rule, type: rule.type, start: block.mark, end: e.chunks.length, source: srcFile(e) });
+      e.positions.push({ node: rule, type: rule.type, start: block.mark, end: e.chunks.length, source });
     }
     endPart(block, e.chunks.length, false, e);
   });

@@ -13,6 +13,7 @@ writeFileSync(join(directory, 'guarded.less'), '.lib { p: 1; }\n.g when (@on) { 
 writeFileSync(join(directory, 'rules.less'), '/*! banner */\n.ui.a { b: 1; }\n/* between */\n@media print { .b { c: d; } }\n/* last */\n');
 writeFileSync(join(directory, 'scoped.less'), '& { /* hidden with it */ @import "rules"; }\n');
 writeFileSync(join(directory, 'calls.less'), '@import "caller"; @import "late";\n');
+writeFileSync(join(directory, 'nested.less'), '& { /* hidden with it */ z-index: 1; .ui.b { b: 1; } @media print { .ui.b { b: 2; } } }\n');
 writeFileSync(join(directory, 'font.less'), '@import url(f.css); .c { d: e; }\n');
 writeFileSync(join(directory, 'caller.less'), '@media print { .n { .late(); } }\n');
 writeFileSync(join(directory, 'late.less'), '.late() { a: b; }\n');
@@ -75,6 +76,9 @@ describe('a root `& { … }` scopes names and adds no selector to its rules', ()
     ['of rules an extend names', '@import "scoped"; .z:extend(.ui.a) {}', both('/* hidden with it */ /*! banner */ .ui.a, .z { b: 1; } /* between */ @media print { .b { c: d; } } /* last */')],
     ['of (reference) rules an extend names', '@import (reference) "scoped"; .z:extend(.ui.a) {}', both('.z { b: 1; }')],
     ['by (reference), of a rule calling a mixin declared after it', '& { @import (reference) "calls"; .q { .late(); } } .z:extend(.q) {}', both('.q, .z { a: b; }')],
+    ['by (reference), whose rules sit in a root `&` too', '& { @import (reference) "nested"; } .z:extend(.ui.b) {}', both('.z { b: 1; } @media print { .z { b: 2; } }')],
+    ['by (reference), of a sheet whose `&` imports another', '& { @import (reference) "scoped"; .z { &:extend(.ui.a); } }', both('.z { b: 1; }')],
+    ['by (reference), in an at-rule', '@media print { & when (true) { @import (reference) "scoped"; } } .z:extend(.ui.a) {}', both('@media print { .z { b: 1; } }')],
     ['by (reference), whose CSS import loads nothing', '& { @import (reference) "font"; } .z:extend(.c) {}', both('.z { d: e; }')],
     ['by (reference), of rules an extend names', '& { @import (reference) "rules"; } .z:extend(.b all) {}', both('@media print { .z { c: d; } }')]
   ] as const)('holds an import %s', async (_, source, css) => {
