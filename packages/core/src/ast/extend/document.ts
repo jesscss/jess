@@ -12,7 +12,7 @@
  */
 
 import { isStaticQuoted, selectorBranchHasInterp } from '../nodes.js';
-import type { AnonymousMixin, CallValue, ExtendInstruction, Ruleset, Statement, StyleImport, Stylesheet } from '../nodes.js';
+import type { AnonymousMixin, CallValue, ExtendInstruction, Ruleset, SelectorList, Statement, StyleImport, Stylesheet } from '../nodes.js';
 import { ANY_ATOM, collectBranchAtoms, selectorLevel } from './ir.js';
 import { recordAstExtendProfile } from './plan.js';
 
@@ -368,6 +368,27 @@ export function bodyHasInterpRule(statements: readonly Statement[]): boolean {
 }
 
 /**
+ * Add to `targets` those of every `:extend()` a guard decides: written in a rule with a
+ * `when`, or in a rule inside one. Only the walk knows whether the guard holds, so it
+ * records them where it reaches their rule, and one whose guard fails extends nothing
+ * (ledger X12). {@link collectPlan} leaves the same ones out.
+ */
+export function addGuardedTargets(statements: readonly Statement[], targets: Set<SelectorList> | null, guarded = false): Set<SelectorList> | null {
+  for (const st of statements) {
+    if (st.type === 'Ruleset') {
+      const within = guarded || st.guard !== undefined;
+      for (const inst of within ? st.extendInstructions ?? [] : []) {
+        (targets ??= new Set()).add(inst.target);
+      }
+      targets = addGuardedTargets(st.rules, targets, within);
+    } else if (st.type === 'AtRuleBlock') {
+      targets = addGuardedTargets(st.rules, targets, guarded);
+    }
+  }
+  return targets;
+}
+
+/**
  * Whether an imported document carries an `:extend()` anywhere — statically placed or
  * in a placing body. The import-side answer to the root's {@link classifyExtend}
  * (`static || dynamic`): the same statements, a boolean only, and stack-safe.
@@ -434,12 +455,17 @@ export function bodyMayPlanExtend(statements: readonly Statement[]): boolean {
 /** Add the selector atoms of every `:extend()` target in `instructions` to `atoms`. */
 export function collectInstructionAtoms(instructions: readonly ExtendInstruction[], atoms: Set<string>): void {
   for (const inst of instructions) {
-    if (hasInterpTarget(inst)) {
-      atoms.add(ANY_ATOM);
-      continue;
-    }
-    for (const target of selectorLevel(inst.target)) {
-      collectBranchAtoms(target, atoms);
-    }
+    collectTargetAtoms(inst.target, atoms);
+  }
+}
+
+/** Add the selector atoms of one `:extend()` target to `atoms`: any atom, when a name in it is interpolated. */
+export function collectTargetAtoms(target: SelectorList, atoms: Set<string>): void {
+  if (target.selectors.some(selectorBranchHasInterp)) {
+    atoms.add(ANY_ATOM);
+    return;
+  }
+  for (const branch of selectorLevel(target)) {
+    collectBranchAtoms(branch, atoms);
   }
 }

@@ -413,7 +413,7 @@ describe('Less math boundaries', () => {
    */
   it('raises on division by zero under math: always, in every unit mode', async () => {
     for (const unitMode of ['strict', 'loose', 'preserve'] as const) {
-      await expect(render('.x { font: ignores 0/0 rules; }', { mathMode: 'always', unitMode }), unitMode)
+      await expect(render('.x { w: ignores 0/0 rules; }', { mathMode: 'always', unitMode }), unitMode)
         .rejects.toMatchObject({ code: 'eval/division-by-zero' });
       await expect(render('.x { w: (1px / 0); }', { unitMode }), unitMode)
         .rejects.toMatchObject({ code: 'eval/division-by-zero' });

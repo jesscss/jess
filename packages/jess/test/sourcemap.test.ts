@@ -142,6 +142,21 @@ describe('source map generation (live AST-v2 render path)', () => {
     expect(declMapping!.sourceColumn).toBe(2); // after two spaces of indent
   });
 
+  it.each([false, true])('maps the `& { … }` around an imported declaration to the file it is written in (collapseNesting: %s)', async (collapseNesting) => {
+    fs.writeFileSync(path.join(dir, 'declares.less'), '.a { order: 1; }\norder: 3;\n');
+    const result = await new Compiler().renderToResult(
+      { source: '& {\n  @import "declares";\n}\n', filePath: path.join(dir, 'entry.less'), language: 'less' },
+      { output: { collapseNesting, sourceMap: true } }
+    );
+    const map = JSON.parse(result.map!) as V3Map;
+    const lines = result.css.split('\n');
+    const sourceOf = (text: string) => {
+      const { sourceIndex } = decodeMappings(map.mappings).find(mapping => mapping.genLine === lines.indexOf(text))!;
+      return path.basename(map.sources[sourceIndex]!);
+    };
+    expect([sourceOf('.a {'), sourceOf('& {')]).toEqual(['declares.less', 'entry.less']);
+  });
+
   it('honors sourceMapFileInline / disableSourcemapAnnotation / sourceMapRootpath', async () => {
     const inline = await new Compiler().renderToResult(entry, {
       output: { sourceMap: { sourceMapFileInline: true } }

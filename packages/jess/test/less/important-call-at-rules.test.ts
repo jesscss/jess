@@ -23,7 +23,7 @@ describe('a mixin call marked !important', () => {
     ['@media print { if((true), { c: d; }); }', '.x { @media print { c: d !important; } }', '@media print { .x { c: d !important; } }'],
     ['@media print { .n(); }', '.x { @media print { q: r !important; } }', '@media print { .x { q: r !important; } }'],
     ['@starting-style { c: d; }', '.x { @starting-style { c: d !important; } }', '.x { @starting-style { c: d !important; } }'],
-    ['@page { margin: 1cm; }', '.x { @page { margin: 1cm !important; } }', '@page { margin: 1cm !important; }']
+    ['@page { margin: 1cm; }', '@page { margin: 1cm !important; }', '@page { margin: 1cm !important; }']
   ])('marks the properties in %s', async (body, nested, flat) => {
     const mixin = '.n() { q: r; }\n';
     await expect(call(body, false, mixin)).resolves.toBe(nested);

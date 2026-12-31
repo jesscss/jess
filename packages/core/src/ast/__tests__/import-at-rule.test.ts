@@ -1911,7 +1911,7 @@ describe('StyleImport', () => {
     const importedSource = '/* tralala */\n.fix { fix: fix; }\n';
     const imported = withTriviaMap(
       stylesheet([
-        rule('.fix', [decl('fix', keyword('fix'))])
+        withSourceSpan(rule('.fix', [decl('fix', keyword('fix'))]), { start: importedSource.indexOf('.fix'), end: importedSource.length - 1 })
       ]),
       createTriviaMapFromRanges(importedSource, [{ start: 0, end: '/* tralala */\n'.length }])
     );
