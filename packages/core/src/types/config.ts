@@ -15,7 +15,7 @@ export type ApplySelectorKind = SelectorPolicyKind;
  * - `'compact'`: like `'native'`, but fold every same-combinator descendant
  *   child run into a single `:is(…)` (group-max specificity).
  * - `'concat'`: flatten by joining the text, one selector for each parent and
- *   child, as Less 4 did: `.x&` under `.a .b` is `.x.a .b`. It can match other
+ *   child: `.x&` under `.a .b` is `.x.a .b`. It can match other
  *   elements than nested CSS does.
  * `true` is a deprecated alias for `'native'`.
  */
