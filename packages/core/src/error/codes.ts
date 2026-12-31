@@ -77,6 +77,7 @@ export type JessErrorCode =
   | 'eval/unexpressible-unit'
   | 'eval/unresolved-builtin'
   | 'eval/url-option-skipped'
+  | 'parse/variable-as-text'
   | 'eval/charset-not-utf8'
   | 'css/nested-import'
   | 'eval/incomparable-operands'
@@ -672,6 +673,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: '${option} is not added to ${url}',
       reason: '${url} has an escaped body, which no URL option changes, so ${option} is not added to it.',
       fix: 'Write the URL as a quoted string, url("…"), to have ${option} added, or write it into the escaped string.'
+    }
+  ],
+  [
+    'parse/variable-as-text',
+    {
+      summary: '${what} is text, not a variable',
+      reason: 'A custom property\'s value can be any text, so it is written as it is.',
+      fix: '${fix}'
     }
   ],
   [

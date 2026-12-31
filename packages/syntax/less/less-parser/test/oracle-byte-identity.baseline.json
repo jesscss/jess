@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "e913d5f8773aeeaf175a1cccdf0efbc700e10cafde48fba3459f6f206a4a148c",
+      "aggregate": "cda5047a66e48b17e1ca3fd1e3022aeefba3d3cfea6e2bcfd31901002ac51dc9",
       "threw": 97
     },
     {
@@ -1940,7 +1940,7 @@
       "cst": "22685533b060cb44"
     },
     "node_modules/@less/test-data/tests-unit/plugin-preeval/plugin-preeval.less": {
-      "ast": "f9ee1d29d4bab225",
+      "ast": "6c8324ea044d4dd9",
       "cst": "4dc40c928d359aba"
     },
     "node_modules/@less/test-data/tests-unit/plugin/plugin.css": {
@@ -3244,7 +3244,7 @@
       "cst": "c221a167d701d864"
     },
     "packages/syntax/css/css-parser/test/css/custom-properties.css": {
-      "ast": "6f067c20418bebf5",
+      "ast": "0aa89bffbe909dcc",
       "cst": "72761f33d1bf7030"
     },
     "packages/syntax/css/css-parser/test/css/decls.css": {
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected."
+  "authority": "Owner 2026-12-30, asked about these two entries: \"If the parser is more accurate then yes you may always update\". plugin-preeval.less and custom-properties.css: a bare `@name` in a custom property is noted for the warning that it is text; the parsed values and the CST are unchanged. Before it: Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected."
 }

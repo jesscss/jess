@@ -651,7 +651,7 @@ Migration guidance:
 
 1. Upgrade on a feature branch and run your full Less compile + snapshot diff suite.
 2. Resolve parser/runtime deprecation warnings first, then look at every `eval/unexpressible-unit` warning: each marks math Less 4.x guessed at and Less 5.x keeps as `calc()`.
-3. Search custom properties (`--name: …`) and `style()` queries for a bare `@variable`: Less 5.x writes it as is, with no warning, so write `@{variable}` where you want its value.
+3. Search custom properties (`--name: …`) and `style()` queries for a bare `@variable`: Less 5.x writes it as is (and warns in a custom property), so write `@{variable}` where you want its value.
 4. Re-test nesting and `extend` output in selector-heavy code.
 5. Verify plugin behavior, especially if JS execution was used previously.
 6. Reconfirm source-map and minification outputs in CI.

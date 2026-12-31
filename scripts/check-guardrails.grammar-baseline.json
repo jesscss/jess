@@ -158,10 +158,10 @@
       "line": 578,
       "const": "lessCustomOuterContent",
       "construct": "regex(/(?:(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*important(?:[ \\t\\n\\r\\f]|\\/\\*(?:[^*]|\\*(?!\\/))*\\*\\/)*[;}])(?:\\\\[\\s\\S]|[ \\t\\n\\r\\f]+(?=[^ \\t\\…",
-      "resolved": "30c6398733d57b2f",
+      "resolved": "65cfc39eb55cadbe",
       "why": "its lookaround `(?![ \\t\\n\\r\\f]*!(?:[ \\t\\n\\r\\f]|\\s)*important(?:[ \\t\\n\\r\\f]|\\s)*[;}])` reads past the token it consumes",
       "issue": "jesscss/jess#576",
-      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). An `@` glued to text (`a@b.c`) is now consumed with the characters beside it, with no lookaround added. Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
     },
     {
       "rule": "dialect-prefix",
@@ -178,10 +178,10 @@
       "line": 579,
       "const": "lessCustomInnerContent",
       "construct": "regex(/(?:\\\\[\\s\\S]|(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\]|\\.[-_a-zA-Z0-9\\u0080-\\uffff]+)*\\})(?!@[-_a-…",
-      "resolved": "3e2c669f1278449c",
+      "resolved": "38cc52be10f76574",
       "why": "its lookaround `(?!@\\{-?[_a-zA-Z0-9\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*(?:\\[[-_a-zA-Z0-9@$\\u0080-\\uffff]+\\]|\\.[-_a-zA-Z0-9\\u0080-\\uffff]+)*\\})` reads past the token it consumes",
       "issue": "jesscss/jess#576",
-      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
+      "changed": "Its escape arm now takes a newline too, so a `\\` before one stays text. The lookaround is unchanged and reads no further. Its check for a whole `@{name}` now also reads the `.member` steps that `@{theme.gap}` allows (owner, 2026-12-26: \"yes the dot form should work\"). It still ends at the same `}`. A backtick is now text in it (ledger A25, P2). An `@` glued to text (`a@b.c`) is now consumed with the characters beside it, with no lookaround added. Excused for now (owner, 2026-12-18); tracked under jesscss/jess#576."
     },
     {
       "rule": "dialect-prefix",
