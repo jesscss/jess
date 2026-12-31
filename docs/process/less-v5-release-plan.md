@@ -99,7 +99,7 @@ canonical-AST capability.
 | Compatibility spelling                                | Less 4 behavior | Less 5 behavior                                                     |
 | ----------------------------------------------------- | --------------- | ------------------------------------------------------------------- |
 | Numeric-leading variable name, such as `@1` or `@{1}` | Accept and warn | Removed: report the precise unsupported-syntax diagnostic.          |
-| Dash-only mixin name, `.-()`                          | Accept and warn | Removed: report the precise unsupported-syntax diagnostic.          |
+| Dash-only mixin name, `.-()`, or one led by a digit   | Accept and warn | Removed: report the precise unsupported-syntax diagnostic.          |
 | Plain `@name` in an interpolated position             | Accept and warn | Removed: recognize it, report the exact `@{name}` fix, and recover. |
 | Whitespace between a mixin name and call parens       | Accept          | Accepted with deprecation diagnostic.                               |
 | Paren-less mixin call                                 | Accept          | Accepted with deprecation diagnostic.                               |

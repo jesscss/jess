@@ -209,8 +209,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'parse/unsupported-mixin-name',
     {
       summary: 'Unsupported Less mixin name',
-      reason: 'Dash-only Less mixin names are not supported.',
-      fix: 'Rename the mixin to a descriptive selector-like name, for example .mixin().'
+      reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
+      fix: 'Rename it to start with a letter, for example `.mixin()`.'
     }
   ],
   [
@@ -645,9 +645,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/unexpressible-unit',
     {
-      summary: 'Unit has no CSS spelling',
-      reason:
-        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      summary: 'Not a valid CSS unit',
+      reason: 'The units combine into one that CSS does not have, so this was output as `${expr}`.',
       fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],

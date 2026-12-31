@@ -134,10 +134,9 @@ describe('Operations', () => {
       expect(css).toContain('height: 60px');
 
       /*
-       * px * px composes a unit CSS cannot express: v5 warns and defers to calc()
-       * (Less 4.x naively produced `5000px`). Loose unitMode would multiply instead.
+       * px * px composes a unit CSS does not have: its number is written, with a warning.
        */
-      expect(css).toContain('area: calc(100px * 50px)');
+      expect(css).toContain('area: 5000px');
     });
 
     it('divides a slash-list variable once a later operation reads it in parens-division mode', async () => {
@@ -438,7 +437,7 @@ describe('Operations — unit arithmetic under each unitMode', () => {
     expect(call.warnings).toEqual(['eval/unexpressible-unit']);
 
     const member = await render('preserve', 'a: 1px (1px * 3em) 2;');
-    expect(member.css).toBe('.a { a: 1px calc(1px * 3em) 2; }');
+    expect(member.css).toBe('.a { a: 1px 3px 2; }');
     expect(member.warnings).toEqual(['eval/unexpressible-unit']);
     expect((await render('strict', 'a: 1px (1px * 3em) 2;')).errors).toEqual(['eval/invalid-unit-arithmetic']);
   });
@@ -546,9 +545,10 @@ describe('Operations — unit arithmetic under each unitMode', () => {
     }
   });
 
-  it('a compound operand stays on the V18 calc() spelling', async () => {
-    const { css } = await render('preserve', 'a: (2em / 1px) + 20;');
-    expect(css).toBe('.a { a: calc(2em / 1px + 20); }');
+  it('a unitless number added to a ratio takes the unit the ratio is written with', async () => {
+    const { css, warnings } = await render('preserve', 'a: (2em / 1px) + 20;');
+    expect(css).toBe('.a { a: 22em; }');
+    expect(warnings).toEqual(['eval/unexpressible-unit']);
   });
 
   it('comparison is not arithmetic: a unitless side stays a wildcard (V21)', async () => {

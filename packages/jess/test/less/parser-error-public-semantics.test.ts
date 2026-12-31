@@ -180,7 +180,14 @@ describe('Less parser errors through the public AST route', () => {
         code: 'parse/unsupported-mixin-name',
         message: 'This Less mixin name is not supported.',
         column: 1,
-        endColumn: 5
+        endColumn: 3
+      },
+      {
+        source: '.a { .-1(); }',
+        code: 'parse/unsupported-mixin-name',
+        message: 'This Less mixin name is not supported.',
+        column: 6,
+        endColumn: 9
       }
     ] as const;
 
