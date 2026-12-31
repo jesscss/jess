@@ -82,6 +82,8 @@ export function makeDimension(number: number, unit = ''): Dimension {
  * `unit` is the collapsed DISPLAY unit; `numerator`/`denominator`/`backupUnit`
  * survive so a later chained op can cancel (`8cats * 9dogs / 4cats` → `18dogs`).
  * Stored only when the multiset is non-trivial (not a single numerator).
+ * `preserved` is the operation as math writes it. A value on its own is written
+ * as that math in a `calc()`, or as its number where `spelledAsCalc` is false.
  */
 export function makeCompoundDimension(
   number: number,
@@ -89,16 +91,18 @@ export function makeCompoundDimension(
   numerator: readonly string[],
   denominator: readonly string[],
   backupUnit: string | undefined,
-  preserved?: string
+  preserved?: string,
+  spelledAsCalc = true
 ): Dimension {
   const n: Mutable<Dimension> = new CompoundDimensionValueNode(number, unit, numerator, denominator, '');
   if (backupUnit !== undefined) {
     n.backupUnit = backupUnit;
   }
   if (preserved !== undefined) {
+    n.raw = spelledAsCalc ? '' : serializeDimension(n);
     n.preserved = preserved;
   }
-  n.raw = serializeDimension(n);
+  n.raw ||= serializeDimension(n);
   return n;
 }
 

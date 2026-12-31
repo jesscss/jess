@@ -232,11 +232,11 @@ import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } fr
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
-import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
+import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
-import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
+import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
@@ -4857,6 +4857,12 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
     && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
     return bound;
   }
+
+  /* An argument whose unit CSS does not have warns where the body writes it, not where it computes with it. */
+  const unfit = bound === undefined ? undefined : findFinalValue(bound, isUnfitNumber);
+  if (unfit !== undefined) {
+    warnUnexpressibleUnit(unfit, node, e);
+  }
   return literal(node.raw);
 }
 
@@ -4980,9 +4986,18 @@ function replayedLayoutOf(node: object): readonly string[] | undefined {
  * answer the same question at the same boundary — `strict` throws, `loose` and
  * `preserve` warn — so they need the same location.
  */
-function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation): Value {
+function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation, operands: readonly EvalValue[]): Value {
   if (isUnexpressible(value)) {
-    unitOwners.set(value, node);
+    /* `(10px * 8px) * 2` has the units its first `*` gave it. */
+    const units = value.type === 'Dimension' ? unitsWritten(value) : undefined;
+    let owner = node;
+    for (const from of units === undefined ? [] : operands) {
+      if (!isLiteral(from) && !isValueGroupArray(from) && from.type === 'Dimension' && isUnexpressible(from) && unitsWritten(from) === units) {
+        owner = unitOwners.get(from) ?? owner;
+        break;
+      }
+    }
+    unitOwners.set(value, owner);
   }
   return value;
 }
@@ -5053,11 +5068,10 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
 
 /**
  * §4.7 — NO RUNG OF THE `unitMode` LADDER IS SILENT. A value whose unit CSS
- * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` (which folds to Less
- * 4.x's dimensionally false answer) and in the default `preserve` (which says
- * the expression back as `calc(…)`); only `strict`, which throws, says nothing
- * extra. Silent preservation is the worst of the three: the author gets output
- * that looks fine and never learns the expression was meaningless.
+ * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` and in the default
+ * `preserve`, which both write its number; only `strict`, which throws, says
+ * nothing extra. Two units added (`1px + 1em`) warn in `preserve`, which writes
+ * the `calc()`.
  *
  * Raised at the CONSUMING BOUNDARY, beside the `strict` throw, rather than at
  * each operation. The three rungs are three answers to one question — "may this
@@ -5066,7 +5080,7 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
  * resolves: `1px * 1px / 1px` is an honest `1px`, and warning about the `1px * 1px`
  * inside it is a false positive about an expression the author got right.
  */
-function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
+function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, written = value.raw): void {
   const context = e.s.context;
   if (context === undefined) {
     return;
@@ -5082,12 +5096,15 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
     return;
   }
   warnedUnitValues.add(kept);
-  const { unitOwners } = e.s.exports, site = unitOwners.get(value) ?? unitOwners.get(kept) ?? owner;
+  const { unitOwners } = e.s.exports, site = unitOwners.get(kept) ?? unitOwners.get(value) ?? owner;
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
-    kept: kept.type === 'FunctionCall',
-    meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.raw }
+    unitMode: e.modes.unitMode ?? 'preserve',
+    units: kept.type === 'Dimension' ? unitsWritten(kept) : undefined,
+    ...(kept.type === 'Dimension' && { fix: unitFix(kept, site, e.s) }),
+    output: depends(e.s.exports, value) ? undefined : written,
+    meta: { expr: written }
   }));
 }
 
@@ -5139,11 +5156,12 @@ function validateValueGroupUnits(
   value: ValueGroup,
   modes: EvalModes,
   owner: object,
-  e: Lane
+  e: Lane,
+  warns = isUnexpressible
 ): void {
   if (isValueGroupArray(value)) {
     for (const item of value) {
-      validateValueGroupUnits(item, modes, owner, e);
+      validateValueGroupUnits(item, modes, owner, e, warns);
     }
     return;
   }
@@ -5163,7 +5181,7 @@ function validateValueGroupUnits(
    * as it does there.
    */
   const unexpressible = modes.unitMode !== 'strict'
-    ? findFinalValue(value, isUnexpressible)
+    ? findFinalValue(value, warns)
     : e.s.context?.mixedPolicies === true ? findFinalValue(value, isKeptOperation) : undefined;
   if (unexpressible !== undefined) {
     warnUnexpressibleUnit(unexpressible, owner, e);
@@ -5200,24 +5218,36 @@ const warnedUnitValues = new WeakSet<Value>();
  * guard that takes one as an operand reads nothing from it: `percentage(1px + 3em)`
  * is written out as-is, a guard comparing it does not match. Unless the
  * consumer hands the kept value on to a later boundary, this is the last place
- * that can say so.
+ * that can say so. A number whose unit CSS does not have (`2px * 3px`) is one the
+ * consumer can read, so it warns only where the call writes it out
+ * (`max(2px * 3px, 1vw)`) or is a rounding of it.
  */
 function warnConsumedKept(operands: ValueGroup, passedOn: EvalValue | undefined, owner: object, e: Lane): void {
-  if ((e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true)
-    || (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isKeptOperation) !== undefined)) {
+  if (e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true) {
     return;
   }
-  if (!isValueGroupArray(operands)) {
-    const kept = findFinalValue(operands, isKeptOperation);
-    if (kept !== undefined) {
-      warnUnexpressibleUnit(kept, owner, e);
+  if (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isUnexpressible) !== undefined) {
+    return;
+  }
+  for (const operand of isValueGroupArray(operands) ? operands : [operands]) {
+    const kept = findFinalValue(operand, isKeptOperation) ?? (passedOn === undefined ? undefined : findFinalValue(operand, isUnexpressible));
+    if (kept === undefined) {
+      continue;
     }
-    return;
-  }
-  for (const operand of operands) {
-    warnConsumedKept(operand, undefined, owner, e);
+    if (kept.type !== 'Dimension') {
+      warnUnexpressibleUnit(kept, owner, e);
+    } else if (passedOn !== undefined) {
+      const written = isLiteral(passedOn) ? passedOn : emitValue(passedOn);
+      const rounded = !isLiteral(passedOn) && !isValueGroupArray(passedOn) && passedOn.type === 'Dimension';
+      if (rounded ? e.ev?.sassOperands !== true && 'name' in owner && typeof owner.name === 'string' && ROUNDING.test(owner.name) : written.includes(kept.raw)) {
+        warnUnexpressibleUnit(kept, owner, e, rounded ? written : kept.raw);
+      }
+    }
   }
 }
+
+/** The Less functions whose number has the unit of the one they are given. */
+const ROUNDING = /^(?:round|ceil|floor|abs)$/i;
 
 /** A typed value that is no function argument. */
 const ARG_NONE = 0;
@@ -6525,7 +6555,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
               ev,
               e,
               keeps
-            ), node);
+            ), node, values);
         } catch (error) {
           throwUnitArithmetic(error, node, e);
         }
@@ -8235,7 +8265,7 @@ function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): Ev
  * that resolved to one number (ledger V32): the property clamps a math
  * function's result and not a bare value (P35), so `padding: calc(min(-5px,
  * 1px))` is `calc(-5px)`, never the invalid `-5px`, and `calc(percentage(0.5))`
- * is `calc(50%)`. The number is spelled `calc(…)` ({@link makeSpelledDimension}),
+ * is `calc(50%)`. The number is spelled `calc(…)` ({@link asCalc}),
  * so every position prints the same bytes and a typed consumer still reads it.
  * A Sass calculation ({@link ValueEvaluator.sassCalculations}) is that number,
  * as dart-sass simplifies it. An argument written as a paren group around one
@@ -8254,7 +8284,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
   return respell(e, node, evalTypedSlot(arg, frame, ce), (v): EvalValue => {
     if (isParenGroup(arg)) {
       if (!isValueGroupArray(v) && v.type === 'Dimension') {
-        return authored === 0 && e.ev?.sassCalculations === true ? v : makeSpelledDimension(v, wrapParens(v.preserved ?? v.raw, authored));
+        return authored === 0 && e.ev?.sassCalculations === true ? v : asCalc(v, wrapParens(insideCalc(v), authored), e.s.exports.unitOwners);
       }
 
       /* Kept math carries the groups around it in its arithmetic already (`calc((@x))` is `calc((1px + 1em))`). */
@@ -8275,7 +8305,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
     if (isValueGroupArray(v) || v.type !== 'Dimension') {
       return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? emitValueC(v, e) : mathText(v, emitValueC(v, e))})`));
     }
-    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : makeSpelledDimension(v, v.preserved ?? v.raw);
+    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : asCalc(v, insideCalc(v), e.s.exports.unitOwners);
   });
 }
 
@@ -8689,7 +8719,7 @@ function carryCompressed(bound: Any, value: ValueGroup, e: Lane): void {
  */
 function eagerSnapshot(source: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<Any> {
   return mapMaybe(evalArgument(source, frame, spliceCtx(e), ARG_NONE), (value) => {
-    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e);
+    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e, isKeptOperation);
     const bytes = emitValue(value);
     const bound = argumentSnapshot(bytes, source, frame, e, value);
     carrySnapshot(bound, value, e, bound.raw !== bytes);

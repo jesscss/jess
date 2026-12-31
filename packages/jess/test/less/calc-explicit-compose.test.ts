@@ -23,23 +23,23 @@ async function value(decl: string): Promise<string> {
 }
 
 describe('explicit calc compose', () => {
-  it('keeps an explicit calc wrapping a preserved calc flat (no double paren)', async () => {
-    expect(await value('v: calc(@x);')).toBe('.t { v: calc(100% * 100%); }');
+  it('writes a value CSS has no unit for as its number inside an explicit calc', async () => {
+    expect(await value('v: calc(@x);')).toBe('.t { v: calc(10000%); }');
   });
 
-  it('keeps the operator composing an explicit calc with an addition', async () => {
-    expect(await value('v: calc(@x) + 1;')).toBe('.t { v: calc(100% * 100% + 1); }');
+  it('adds to an explicit calc of a value CSS has no unit for', async () => {
+    expect(await value('v: calc(@x) + 1;')).toBe('.t { v: 10001%; }');
   });
 
   it('composes an explicit calc with a multiplication without crashing', async () => {
-    expect(await value('v: calc(@x) * 2;')).toBe('.t { v: calc(100% * 100% * 2); }');
+    expect(await value('v: calc(@x) * 2;')).toBe('.t { v: 20000%; }');
   });
 
   it('composes an explicit calc with a variable operand', async () => {
-    expect(await value('v: calc(@x) + @a;')).toBe('.t { v: calc(100% * 100% + 100%); }');
+    expect(await value('v: calc(@x) + @a;')).toBe('.t { v: 10100%; }');
   });
 
   it('still evaluates the implicit preserved-calc compose path', async () => {
-    expect(await value('v: @x + 1;')).toBe('.t { v: calc(100% * 100% + 1); }');
+    expect(await value('v: @x + 1;')).toBe('.t { v: 10001%; }');
   });
 });

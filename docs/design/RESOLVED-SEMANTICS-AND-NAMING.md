@@ -1059,8 +1059,9 @@ demanded an expressible result whatever `unitMode` said. Now:
   under `strict` as under `loose` and `preserve`, in `.jess`, `.less` and
   `.scss` alike (dart-sass 1.101.7 `1 + 1px` → `2px`).
 - **An explicit compile `unitMode` applies to `.jess` exactly as to `.less`.**
-  `loose` computes (Less 4.x's answer); `preserve` keeps the expression and
-  warns `eval/unexpressible-unit`. There is no `.jess`-only rule at the
+  `loose` computes (Less 4.x's answer); `preserve` keeps a `+` or `-` in a
+  `calc()`, writes a `*` or `/` as its number, and warns
+  `eval/unexpressible-unit` for both. There is no `.jess`-only rule at the
   boundary any more: a `$( … )` value's units are checked where it is
   consumed, so a chain can still cancel (`$x: $(1px * 2px)`, `$($x / 1px)`).
 - **The default is a compile setting, not a node fact.** The `.jess` plugin
@@ -1097,7 +1098,7 @@ The ladder, in both dialects — **every rung warns except the one that throws**
 | mode | `.less` `(1 / 2px)`, `.jess` `$(1 / 2px)` | | LANDED |
 | --- | --- | --- | --- |
 | `loose` | `0.5px` | Less 4.x's answer, **+ warning** | `0.5px` + `eval/unexpressible-unit` |
-| `preserve` (`.less` default) | `calc(1 / 2px)` | **+ warning** | `calc(1 / 2px)` + `eval/unexpressible-unit` |
+| `preserve` (`.less` default) | `0.5px`; `.scss` `calc(1 / 2px)` | **+ warning** (V18, owner 2026-12-30: a browser drops the `calc()`) | the same + `eval/unexpressible-unit` |
 | `strict` (`.jess` default) | throws | | throws `eval/invalid-unit-arithmetic` |
 
 *(The `.less` rows are parenthesised because `.less` runs under `mathMode:

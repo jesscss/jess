@@ -108,6 +108,13 @@ const EXCEPTIONS = [
       + 'A selector `&` term has no span (-1), so the scan reads only that branch\'s own span. '
       + 'Delete when the parser gives selector `&` terms a span.'
   })),
+  {
+    file: 'packages/core/src/ast/call-site-location.ts',
+    rule: 'no-source-text-rescan',
+    snippet: 'source.slice(span.start, span.end)',
+    reason: 'unitFix quotes the one operation a unit warning is about, so the warning can show the math without its extra unit. '
+      + 'Runs only once that warning is being reported, never on a render that reports none.'
+  },
   ...['text.charCodeAt(0)', 'text.slice(1)'].map(snippet => ({
     file: 'packages/core/src/ast/parentless-ampersand.ts',
     rule: 'no-source-text-rescan',
