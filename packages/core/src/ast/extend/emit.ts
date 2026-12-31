@@ -1394,6 +1394,11 @@ export function computeExtends(
       }
       risen.add(s);
     }
+
+    /* `'concat'` joins text, so its flat solve is the answer: an `all` match may span the join (`.rtl&` under `.btn > .icon` and `.rtl.btn`). */
+    if (mode === 'concat') {
+      return;
+    }
     const under = headerOf(parent);
     if (under === null) {
       nestUnder.set(s, header);
