@@ -321,7 +321,8 @@ export function splitExact(raw: Branch[], list: Branch[], reaching: readonly Pla
   }
 
   /* [import:reference] A hidden selector its own exact extender shows is split off too: its child rules stay hidden. */
-  const shows = raw.some(b => b.hidden === true && list.some(shown => shown.hidden !== true && branchText(shown) === branchText(b)));
+  const own = raw.filter(b => b.hidden === true);
+  const shows = own.length > 0 && foreignBranches(own, visibleOnly(list)).length < own.length;
   if (list.length === raw.length && !shows) {
     return { header: list, splits: [] };
   }

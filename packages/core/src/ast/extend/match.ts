@@ -132,8 +132,13 @@ export function applyInstruction(
     const isExtender = partial && extenderKeys.has(bKey);
     if (isExtender && b.hidden === true && !effHidden && branchSharesAtom(b, targetAtoms)) {
       /* [import:reference] A hidden selector its own extender names (`.s .a` by `.s { .a, .q { &:extend(.a all); } }`) is shown as written, and the others take its place. */
-      const self = extenders.filter(e => branchText(e) === bKey);
-      const others = extenders.filter(e => branchText(e) !== bKey);
+      const self: Branch[] = [];
+      const others: Branch[] = [];
+
+      /* One pass, as each rewrite below makes over the same extenders. */
+      for (const e of extenders) {
+        (branchText(e) === bKey ? self : others).push(e);
+      }
       const taken = (by: Branch[]): Branch | null =>
         rewriteBranchPartial(b, target, by, partial, extenderKeys, targetAtoms, outerBefore, outerAfter, false, true);
       if (taken(self) !== null) {
