@@ -5,7 +5,8 @@
 import { any, interpolation, keyword, list, semanticGapText, withValueLayout } from '@jesscss/core/ast';
 import type { FieldMap, Span } from 'parseman';
 import type { Any, Interpolation, ValueNode } from '@jesscss/core/ast';
-import { appendInterpolationLiteral, isAny, isInterp, isInterpolationFact, isQuoted, isValueNode, lessTriviaEntryCount, lessTriviaEntryInsertIndex, requireToken, separatorsFromFields, staticText } from './grammar-helpers.js';
+import { appendInterpolationLiteral, isAny, isInterp, isInterpolationFact, isQuoted, isValueNode, requireToken, separatorsFromFields, staticText } from './grammar-helpers.js';
+import { gapsBefore } from './trivia-layout.js';
 
 /** What a byte-prelude group, string or `url(…)` read: its tokens, and the `@{…}`s between them. */
 interface PreludePieces {
@@ -65,14 +66,6 @@ export function atRulePreludeFrom(
   triviaLog: readonly number[]
 ): Any | Interpolation | null {
   return preludeFromPieces(children, gapsBefore(triviaLog));
-}
-
-function gapsBefore(triviaLog: readonly number[]): ReadonlySet<number> {
-  const gapBefore = new Set<number>();
-  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
-    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
-  }
-  return gapBefore;
 }
 
 function preludeFromPieces(

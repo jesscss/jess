@@ -5231,6 +5231,11 @@ describe('Less AST grammar facts', () => {
       expect(result.unconsumedFrom, source).toBeNull();
       expect(recoveredProblemsOf(state, result), source).toEqual([expect.any(LessUnsupportedMixinNameError)]);
     }
+
+    /* A block no rule reads is kept as text: what its attempt as rules reported goes with the attempt. */
+    for (const source of ['@gradient { #000 0%; #fff 100% }', '@foo { .5 .6 }', '.a { @foo { .5, 0, .5, 1 } c: d }', '@foo { .5; %% }']) {
+      expect(runRaw(lessGrammar.Document, source).unconsumedFrom, source).toBeNull();
+    }
   });
 
   it('constructs interpolated and dotted layer headers through canonical at-rule nodes', () => {

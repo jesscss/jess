@@ -133,6 +133,10 @@ import {
   selectorListWithExtendsFrom,
   requireString,
   numericVariableName,
+  argumentPseudo,
+  interpolatedPseudoFrom,
+  mixinNamedBy,
+  selectorBranchReduction,
   unsupportedMixinName,
   javaScriptFrom,
   requireSupportedVariableName,
@@ -647,9 +651,8 @@ const lineCommentTrivia = classifiedTrivia({ lineComment });
 // continuation which may contain a block body, so collapsing comments into a
 // synthetic `whitespace` label here would hide them from selected root capture.
 const mixinSignatureGap = regex(/(?:(?:[ \t\n\r\f]+)|(?:\/\/[^\n\r]*)|(?:\/\*(?:[^*]|\*(?!\/))*\*\/))+/);
-const mixinGuardGap = regex(/(?:(?:[ \t\n\r\f]+)|(?:\/\/[^\n\r]*)|(?:\/\*(?:[^*]|\*(?!\/))*\*\/))+/);
 const mixinSignatureTrivia = whitespace;
-const mixinGuardTrivia = classifiedTrivia({ whitespace: mixinGuardGap });
+const mixinGuardTrivia = classifiedTrivia({ whitespace: mixinSignatureGap });
 // Selector grammar components used inside functional pseudos retain their
 // established lexical-comment behavior.
 const staticSelectorTrivia = classifiedTrivia({
@@ -4871,12 +4874,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       interpolatedPseudoTail,
       closeParen
     ),
-    (children) => {
-      const open = requireTerminalText(children[0]);
-      const parts = interpolationPartsFrom(children.slice(1, -1), true, open);
-      parts.push({ lit: ')' });
-      return interpolatedSimpleSelector(interpolation(parts));
-    }
+    children => interpolatedPseudoFrom(requireTerminalText(children[0]), children)
   );
   const pseudoArgumentInner = choice(g.PseudoArgumentGroup, g.LiteralQuoted, staticPseudoChunk);
   const PseudoArgumentGroup = node(
@@ -5009,10 +5007,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const pseudoSelectorRouted = node(
     'PseudoSelector',
     sequence(routedToken, parser({ trivia: staticSelectorTrivia }, sequence(pseudoSelectorArgument, closeParen))),
-    children => staticSelectorPseudoFrom(
-      requireToken(children[0]).value.slice(0, -1),
-      children[1]
-    )
+    argumentPseudo
   );
   /*
    * The CSS base's rest of a `:is()` / `:where()` item, reading Less's `@{…}`
@@ -5040,10 +5035,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const forgivingPseudoRouted = node(
     'PseudoSelector',
     sequence(routedToken, parser({ trivia: staticSelectorTrivia }, sequence(g.ForgivingSelectorList, closeParen))),
-    children => staticSelectorPseudoFrom(
-      requireToken(children[0]).value.slice(0, -1),
-      children[1]
-    )
+    argumentPseudo
   );
   /*
    * Inside a capture, a selector pseudo with a strict argument reads it as the
@@ -5065,12 +5057,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       interpolatedPseudoTail,
       closeParen
     ),
-    (children) => {
-      const open = requireToken(children[0]).value;
-      const parts = interpolationPartsFrom(children.slice(1, -1), true, open);
-      parts.push({ lit: ')' });
-      return interpolatedSimpleSelector(interpolation(parts));
-    }
+    children => interpolatedPseudoFrom(requireToken(children[0]).value, children)
   );
   const staticNonSelectorPseudoRouted = node(
     'GenericPseudo',
@@ -5208,9 +5195,8 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * stays a descendant relation. The namespace prefix is the CSS base's own
    * `AttributeNamespace` terminal. This is the
    * CSS base's frame and reduction (`attributeSelectorFrom`, authored
-   * whitespace kept — ledger O7) over Less's static slots: Less's `Identifier`
-   * is a routed value-position rule, so the inherited frame cannot read it
-   * here.
+   * whitespace kept — ledger O7) over Less's static slots: the CSS base's
+   * `Identifier`, since Less's own is a routed value-position rule.
    */
   const AttributeSelector = node(
     'AttributeSelector',
@@ -5341,6 +5327,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     g.AttributeSelector,
     g.InterpolatedAttributeSelector
   );
+  /** A name CSS does not have (`.-`, `.1`): read as any mixin's, and reported (owner 2026-12-30: "parse it but error it"). */
+  const UnsupportedMixinName = node(
+    'UnsupportedMixinName',
+    regex(/[.#](?:-?[0-9](?:[-\w\u0080-\uffff]|\\.)*|-(?!@))/),
+    unsupportedMixinName
+  );
   /*
    * Statement-position class/id starts share their parsed selector prefix with
    * mixin paths. `(` and `;` later select the mixin tails; selector punctuation
@@ -5348,12 +5340,6 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * class/id-only mixin name, while the rest of the compound and complex path
    * retain the ordinary selector productions and their exact AST structure.
    */
-  /** A name CSS does not have (`.-`, `.1`): read as any mixin's, and reported (owner 2026-12-30: "parse it but error it"). */
-  const UnsupportedMixinName = node(
-    'UnsupportedMixinName',
-    regex(/[.#](?:-?[0-9][-_a-zA-Z0-9]*|-(?!@))/),
-    unsupportedMixinName
-  );
   const ClassIdCompound = node(
     'CompoundSelector',
     parser({ trivia: compoundSelectorTrivia }, sequence(choice(mixinName, UnsupportedMixinName), many(compoundSimple))),
@@ -5365,9 +5351,9 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       ClassIdCompound,
       compoundSelectorTail
     ),
-    (children, _fields, span): SelectorBranchFact => ({
+    (children, fields, span): SelectorBranchFact => ({
       fact: 'selectorBranch',
-      selector: withSourceSpan(selectorBranchFrom(children, 0), span),
+      selector: selectorBranchReduction(children, fields, span),
       extensions: NO_EXTENSIONS
     })
   );
@@ -5390,7 +5376,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       g.CompoundSelector,
       compoundSelectorTail
     ),
-    (children, _fields, span) => withSourceSpan(selectorBranchFrom(children, 0), span)
+    selectorBranchReduction
   );
   const RelativeSelector = node(
     'RelativeSelector',
@@ -5433,7 +5419,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       InlineExtendSubjectCompound,
       many(sequence(not(extendAllFlagAhead), InlineExtendSubjectComplexTail))
     ),
-    (children, _fields, span) => withSourceSpan(selectorBranchFrom(children, 0), span)
+    selectorBranchReduction
   );
   const ExtendTargetComplex = node(
     'ComplexSelector',
@@ -5447,7 +5433,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         g.CompoundSelector
       ))
     ),
-    (children, _fields, span) => withSourceSpan(selectorBranchFrom(children, 0), span)
+    selectorBranchReduction
   );
   const ExtendTarget = node(
     'ExtendTarget',
@@ -5731,10 +5717,10 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           tail.guard,
           tail.extensions
         );
-        return withSourceSpan(
+        return mixinNamedBy(prefix.selector, withSourceSpan(
           tail.bodySpan === undefined ? node : withBodySpan(node, tail.bodySpan),
           span
-        );
+        ));
       }
       if (tail.fact === 'mixinCall') {
         return mixinCallFromSelectorBranch(prefix.selector, tail.args, tail.important, span);
