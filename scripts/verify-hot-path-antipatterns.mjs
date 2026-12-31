@@ -74,6 +74,13 @@ const OWNERSHIP = {
  * `--report` lists it with its reason.
  */
 const EXCEPTIONS = [
+  ...['text.slice(start, at)', 'text.slice(start)'].map(snippet => ({
+    file: 'packages/core/src/ast/selector-text.ts',
+    rule: 'no-source-text-rescan',
+    snippet,
+    reason: 'An escaped list (`~".a, .b"`) is a string the parser does not read, so no node holds its selectors. '
+      + 'Only `collapseNesting: \'concat\'` (ledger O10) splits one, once where a rule names it.'
+  })),
   ...['text.indexOf(\'e\')', 'text.slice(0, e)', 'text.slice(e + 1)'].map(snippet => ({
     file: 'packages/core/src/ast/decimal.ts',
     rule: 'no-source-text-rescan',
