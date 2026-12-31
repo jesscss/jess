@@ -30,7 +30,7 @@ import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
-import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
+import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
@@ -203,6 +203,13 @@ function variableNameText(value: unknown): string {
 function numericVariableName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): string {
   const name = requireToken(children[0]).value;
   deprecatedSyntaxOf(state)?.push({ id: 'numeric-variable-name', written: `@${name}`, at: withSourceSpan({}, span) });
+  return name;
+}
+
+/** A mixin name CSS does not have, reported at it; the parse carries on with it. */
+function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): unknown {
+  const name = requireToken(children[0]);
+  reportRecovered(new LessUnsupportedMixinNameError(span.start, span.end, name.value), state);
   return name;
 }
 
@@ -2666,6 +2673,7 @@ export {
   selectorListWithExtendsFrom,
   requireString,
   numericVariableName,
+  unsupportedMixinName,
   javaScriptFrom,
   requireSupportedVariableName,
   requireTerminalText,

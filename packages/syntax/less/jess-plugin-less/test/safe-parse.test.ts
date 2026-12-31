@@ -145,7 +145,7 @@ describe("@jesscss/plugin-less", () => {
     const source = '.-() { color: red; }';
     const result = lessPlugin().safeParse!('entry.less', source);
 
-    expect(result.document).toBeUndefined();
+    expect(result.document).toBeDefined();
     expect(result.errors).toMatchObject([
       {
         code: 'parse/unsupported-mixin-name',

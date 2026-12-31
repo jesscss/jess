@@ -155,14 +155,12 @@ export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly reason: string;
   readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
-  /** `source` starts with the name; a lone dash has what ends it after it. */
-  constructor(offset: number, source: string) {
-    const dash = '({;}'.includes(source.charAt(source.length - 1));
+  constructor(offset: number, endOffset: number, name: string) {
     super('This Less mixin name is not supported.');
     this.name = 'LessUnsupportedMixinNameError';
     this.offset = offset;
-    this.endOffset = offset + (dash ? 2 : source.length);
-    this.reason = `A mixin, class or id name cannot ${dash ? 'be just a dash' : 'start with a number'}.`;
+    this.endOffset = endOffset;
+    this.reason = `A mixin, class or id name cannot ${name.slice(1) === '-' ? 'be just a dash' : 'start with a number'}.`;
   }
 }
 
@@ -424,7 +422,7 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
 export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
   | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
-  | LessMissingSemicolonError | InvalidRulePreludeError;
+  | LessMissingSemicolonError | InvalidRulePreludeError | LessUnsupportedMixinNameError;
 
 /**
  * `@-import` is the dashed spelling of a Less import. Unlike bare `@import`, it
