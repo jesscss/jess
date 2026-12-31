@@ -1,11 +1,13 @@
 {
   "@fortawesome/fontawesome-free@5.15.4 less/fontawesome.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .fa-lg in it the 1 a plain import gives; in a rule 1502 of 1499",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "admin-lte@2.4.18 build/bootstrap-less/bootstrap.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .btn in it 52 of 55; in a rule 1445 of 1442",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "select.input-group-lg > .form-control": "line-height: 46px -> 24px",
@@ -19,9 +21,7 @@
         "select[multiple].input-group-lg > .input-group-btn > .btn": "height: auto -> 46px; line-height: 46px -> 24px",
         "select[multiple].input-group-sm > .form-control": "height: auto -> 30px; line-height: 30px -> 18px",
         "select[multiple].input-group-sm > .input-group-addon": "height: auto -> 30px; line-height: 30px -> 18px",
-        "select[multiple].input-group-sm > .input-group-btn > .btn": "height: auto -> 30px; line-height: 30px -> 18px"
-      },
-      "TODO: say why": {
+        "select[multiple].input-group-sm > .input-group-btn > .btn": "height: auto -> 30px; line-height: 30px -> 18px",
         "select[multiple]:is(.input-group-lg > .form-control, .input-group-lg > .input-group-addon, .input-group-lg > .input-group-btn > .btn)": "height: 46px -> auto; line-height: 24px -> 46px",
         "select[multiple]:is(.input-group-sm > .form-control, .input-group-sm > .input-group-addon, .input-group-sm > .input-group-btn > .btn)": "height: 30px -> auto; line-height: 18px -> 30px",
         "textarea:is(.input-group-lg > .form-control, .input-group-lg > .input-group-addon, .input-group-lg > .input-group-btn > .btn)": "height: 46px -> auto",
@@ -32,11 +32,13 @@
   },
   "admin-lte@2.4.18 build/less/AdminLTE.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .btn in it 14 of 20; in a rule 1107 of 1045",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "antd@3.26.20 dist/antd.less": {
     "less4Settings": "5/5",
+    "imports": "hidden writes 0 rules; extending .ant-btn in it the 63 a plain import gives; in a rule 4280 of 4277",
     "fromLess4": {
       "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
         ".ant-click-animating-node": "box-shadow: rgb(24, 144, 255) 0px 0px 0px 0px -> none",
@@ -49,7 +51,7 @@
         ".ant-mentions.ant-mentions-lg": "height: 40px -> auto; padding-bottom: 6px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 6px -> 0px",
         ".ant-mentions.ant-mentions-sm": "height: 24px -> auto; padding-bottom: 1px -> 0px; padding-left: 7px -> 0px; padding-right: 7px -> 0px; padding-top: 1px -> 0px"
       },
-      "TODO: say why": {
+      "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "textarea:is(.ant-calendar-range .ant-calendar-input, .ant-calendar-range .ant-calendar-time-picker-input)": "height: 24px -> auto; line-height: 24px -> 21px; max-width: none -> 100%; min-height: 0px -> 32px; transition-behavior: normal -> normal, normal; transition-delay: 0s -> 0s, 0s; transition-duration: 0.3s -> 0.3s, 0s; transition-property: all -> all, height; transition-timing-function: ease -> ease, ease; vertical-align: baseline -> bottom",
         "textarea:is(.ant-mentions-wrapper .ant-mentions-editor)": "max-width: none -> 100%; transition-behavior: normal -> normal, normal; transition-delay: 0s -> 0s, 0s; transition-duration: 0.3s -> 0.3s, 0s; transition-property: all -> all, height; transition-timing-function: ease -> ease, ease; vertical-align: baseline -> bottom"
       }
@@ -58,6 +60,7 @@
   },
   "antd@4.24.16 dist/antd.dark.less": {
     "less4Settings": "57/57",
+    "imports": "hidden writes 0 rules; extending .ant-btn in it the 82 a plain import gives; in a rule 5819 of 5813",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         ".ant-alert-rtl.ant-alert-with-description .ant-alert-icon": "margin-left: 15px -> 8px",
@@ -264,9 +267,7 @@
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-1": "padding-left: 18px -> 14px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-2": "padding-left: 36px -> 0px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-progress": "padding-right: 0px -> 26px",
-        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto"
-      },
-      "TODO: say why": {
+        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto",
         ".ant-alert-rtl:is(.ant-alert-with-description .ant-alert-icon)": "margin-left: 0px -> 15px; margin-right: 15px -> auto",
         ".ant-badge-rtl:is(.ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-count, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-dot, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-scroll-number-custom-component)": "direction: rtl -> ltr; left: auto -> 0px; right: 0px -> auto; transform-origin: 100% 0% -> 0% 0%",
         ".ant-btn-group-rtl:is(.ant-btn-group .ant-btn + .ant-btn, .ant-btn + .ant-btn-group, .ant-btn-group span + .ant-btn, .ant-btn-group .ant-btn + span, .ant-btn-group > span + span, .ant-btn-group + .ant-btn, .ant-btn-group + .ant-btn-group)": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px; margin-left: -1px -> auto; margin-right: 0px -> -1px",
@@ -455,14 +456,12 @@
       }
     },
     "onMarkup": {
-      "TODO: say why": {
+      "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "div.ant-alert.ant-alert-success.ant-alert-with-description.ant-alert-rtl > span.anticon.anticon-check-circle.ant-alert-icon": "margin-left: 15px -> 8px",
         "div.ant-btn-group.ant-btn-group-rtl > button.ant-btn.ant-btn-default.ant-btn-rtl": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px",
         "div.ant-btn-group.ant-btn-group-rtl > button.ant-btn.ant-btn-default.ant-btn-rtl::before": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px",
         "div.ant-col.ant-form-item-label.ant-col-rtl > label": "text-align: right -> left",
         "div.ant-col.ant-form-item-label.ant-col-rtl > label::after": "text-align: right -> left",
-        "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
-        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
         "div.ant-picker.ant-picker-range.ant-picker-borderless.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-borderless.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-disabled.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
@@ -476,7 +475,6 @@
         "div.ant-picker.ant-picker-range.ant-picker-status-error.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-status-warning.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-status-warning.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
-        "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
         "div.ant-progress.ant-progress-line.ant-progress-status-exception.ant-progress-show-info.ant-progress-default.ant-progress-rtl > div.ant-progress-outer": "margin-left: -36px -> 0px; margin-right: 0px -> -36px; padding-left: 36px -> 0px; padding-right: 0px -> 36px",
         "div.ant-progress.ant-progress-line.ant-progress-status-exception.ant-progress-show-info.ant-progress-default.ant-progress-rtl > span.ant-progress-text": "margin-left: 0px -> 8px; margin-right: 8px -> 0px; text-align: right -> left",
         "div.ant-progress.ant-progress-line.ant-progress-status-normal.ant-progress-show-info.ant-progress-default.ant-progress-rtl > div.ant-progress-outer": "margin-left: -36px -> 0px; margin-right: 0px -> -36px; padding-left: 36px -> 0px; padding-right: 0px -> 36px",
@@ -566,7 +564,6 @@
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-error.ant-steps-item-active": "padding-left: 0px -> 12px; padding-right: 12px -> 0px",
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-error.ant-steps-item-active::after": "left: auto -> 100%; margin-left: 0px -> -2px; margin-right: -2px -> 0px; right: 100% -> auto",
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-finish.ant-steps-next-error::after": "left: auto -> 100%; margin-left: 0px -> -2px; margin-right: -2px -> 0px; right: 100% -> auto",
-        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none",
         "form.ant-form.ant-form-inline.ant-form-rtl > div.ant-form-item": "margin-left: 16px -> 0px; margin-right: 0px -> 16px",
         "span.ant-badge.ant-badge-rtl > sup.ant-scroll-number.ant-badge-count": "left: 0px -> auto; right: auto -> 0px; transform-origin: 0% 0% -> 100% 0%",
         "span.ant-badge.ant-badge-rtl > sup.ant-scroll-number.ant-badge-dot": "left: 0px -> auto; right: auto -> 0px; transform-origin: 0% 0% -> 100% 0%",
@@ -586,12 +583,22 @@
         "ul.ant-menu.ant-menu-root.ant-menu-vertical.ant-menu-light.ant-menu-rtl > li.ant-menu-item.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
         "ul.ant-menu.ant-menu-rtl.ant-menu-sub.ant-menu-inline > li.ant-menu-item.ant-menu-item-disabled.ant-menu-item-danger.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
         "ul.ant-menu.ant-menu-rtl.ant-menu-sub.ant-menu-inline > li.ant-menu-item.ant-menu-item-selected.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px"
+      },
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
+        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none"
       }
     },
     "settingsOnMarkup": {
-      "TODO: say why": {
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
         "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
-        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(255, 255, 255, 0.85) -> rgb(67, 67, 67); border-top-style: none -> solid; border-top-width: 0px -> 1px"
+      },
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
         "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(31, 31, 31) -> rgba(0, 0, 0, 0)",
         "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(67, 67, 67, 0.9), rgb(67, 67, 67)) -> none"
       }
@@ -599,6 +606,7 @@
   },
   "antd@4.24.16 dist/antd.less": {
     "less4Settings": "68/68",
+    "imports": "hidden writes 0 rules; extending .ant-btn in it the 82 a plain import gives; in a rule 5740 of 5734",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         ".ant-alert-rtl.ant-alert-with-description .ant-alert-icon": "margin-left: 15px -> 8px",
@@ -808,9 +816,7 @@
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-1": "padding-left: 18px -> 14px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-2": "padding-left: 36px -> 0px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-progress": "padding-right: 0px -> 26px",
-        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto"
-      },
-      "TODO: say why": {
+        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto",
         ".ant-alert-rtl:is(.ant-alert-with-description .ant-alert-icon)": "margin-left: 0px -> 15px; margin-right: 15px -> auto",
         ".ant-badge-rtl:is(.ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-count, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-dot, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-scroll-number-custom-component)": "direction: rtl -> ltr; left: auto -> 0px; right: 0px -> auto; transform-origin: 100% 0% -> 0% 0%",
         ".ant-btn-group-rtl:is(.ant-btn-group .ant-btn + .ant-btn, .ant-btn + .ant-btn-group, .ant-btn-group span + .ant-btn, .ant-btn-group .ant-btn + span, .ant-btn-group > span + span, .ant-btn-group + .ant-btn, .ant-btn-group + .ant-btn-group)": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px; margin-left: -1px -> auto; margin-right: 0px -> -1px",
@@ -1009,14 +1015,12 @@
       }
     },
     "onMarkup": {
-      "TODO: say why": {
+      "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "div.ant-alert.ant-alert-success.ant-alert-with-description.ant-alert-rtl > span.anticon.anticon-check-circle.ant-alert-icon": "margin-left: 15px -> 8px",
         "div.ant-btn-group.ant-btn-group-rtl > button.ant-btn.ant-btn-default.ant-btn-rtl": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px",
         "div.ant-btn-group.ant-btn-group-rtl > button.ant-btn.ant-btn-default.ant-btn-rtl::before": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px",
         "div.ant-col.ant-form-item-label.ant-col-rtl > label": "text-align: right -> left",
         "div.ant-col.ant-form-item-label.ant-col-rtl > label::after": "text-align: right -> left",
-        "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
-        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
         "div.ant-picker.ant-picker-range.ant-picker-borderless.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-borderless.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-disabled.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
@@ -1030,7 +1034,6 @@
         "div.ant-picker.ant-picker-range.ant-picker-status-error.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-status-warning.ant-picker-rtl > div.ant-picker-active-bar": "margin-left: 0px -> 11px; margin-right: 11px -> 0px",
         "div.ant-picker.ant-picker-range.ant-picker-status-warning.ant-picker-rtl > span.ant-picker-clear": "left: 11px -> 0px",
-        "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
         "div.ant-progress.ant-progress-line.ant-progress-status-exception.ant-progress-show-info.ant-progress-default.ant-progress-rtl > div.ant-progress-outer": "margin-left: -36px -> 0px; margin-right: 0px -> -36px; padding-left: 36px -> 0px; padding-right: 0px -> 36px",
         "div.ant-progress.ant-progress-line.ant-progress-status-exception.ant-progress-show-info.ant-progress-default.ant-progress-rtl > span.ant-progress-text": "margin-left: 0px -> 8px; margin-right: 8px -> 0px; text-align: right -> left",
         "div.ant-progress.ant-progress-line.ant-progress-status-normal.ant-progress-show-info.ant-progress-default.ant-progress-rtl > div.ant-progress-outer": "margin-left: -36px -> 0px; margin-right: 0px -> -36px; padding-left: 36px -> 0px; padding-right: 0px -> 36px",
@@ -1113,8 +1116,6 @@
         "div.ant-select.ant-tree-select.ant-select-rtl.ant-select-single.ant-select-show-arrow.ant-select-disabled > div.ant-select-selector::after": "border-bottom-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-left-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-right-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-top-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); cursor: not-allowed -> pointer",
         "div.ant-select.ant-tree-select.ant-select-single.ant-select-show-arrow.ant-select-disabled > div.ant-select-selector": "background-color: rgb(245, 245, 245) -> rgb(255, 255, 255); color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); cursor: not-allowed -> pointer",
         "div.ant-select.ant-tree-select.ant-select-single.ant-select-show-arrow.ant-select-disabled > div.ant-select-selector::after": "border-bottom-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-left-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-right-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); border-top-color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); color: rgba(0, 0, 0, 0.25) -> rgba(0, 0, 0, 0.85); cursor: not-allowed -> pointer",
-        "div.ant-skeleton-content > h3.ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
-        "div.ant-skeleton-header > span.ant-skeleton-avatar.ant-skeleton-avatar-lg.ant-skeleton-avatar-circle::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
         "div.ant-slider.ant-slider-rtl.ant-slider-vertical > div.ant-slider-handle.ant-slider-handle-1": "margin-left: 0px -> -5px; margin-right: -5px -> 0px",
         "div.ant-slider.ant-slider-rtl.ant-slider-vertical > div.ant-slider-handle.ant-slider-handle-2": "margin-left: 0px -> -5px; margin-right: -5px -> 0px",
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-label-horizontal > div.ant-steps-item.ant-steps-item-process.ant-steps-item-active": "padding-left: 0px -> 16px; padding-right: 16px -> 0px",
@@ -1122,7 +1123,6 @@
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-error.ant-steps-item-active": "padding-left: 0px -> 12px; padding-right: 12px -> 0px",
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-error.ant-steps-item-active::after": "left: auto -> 100%; margin-left: 0px -> -2px; margin-right: -2px -> 0px; right: 100% -> auto",
         "div.ant-steps.ant-steps-horizontal.ant-steps-rtl.ant-steps-small.ant-steps-label-horizontal.ant-steps-navigation > div.ant-steps-item.ant-steps-item-finish.ant-steps-next-error::after": "left: auto -> 100%; margin-left: 0px -> -2px; margin-right: -2px -> 0px; right: 100% -> auto",
-        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
         "form.ant-form.ant-form-inline.ant-form-rtl > div.ant-form-item": "margin-left: 16px -> 0px; margin-right: 0px -> 16px",
         "span.ant-badge.ant-badge-rtl > sup.ant-scroll-number.ant-badge-count": "left: 0px -> auto; right: auto -> 0px; transform-origin: 0% 0% -> 100% 0%",
         "span.ant-badge.ant-badge-rtl > sup.ant-scroll-number.ant-badge-dot": "left: 0px -> auto; right: auto -> 0px; transform-origin: 0% 0% -> 100% 0%",
@@ -1141,24 +1141,41 @@
         "ul.ant-menu.ant-menu-root.ant-menu-vertical.ant-menu-light.ant-menu-inline-collapsed.ant-menu-rtl > li.ant-menu-item.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
         "ul.ant-menu.ant-menu-root.ant-menu-vertical.ant-menu-light.ant-menu-rtl > li.ant-menu-item.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
         "ul.ant-menu.ant-menu-rtl.ant-menu-sub.ant-menu-inline > li.ant-menu-item.ant-menu-item-disabled.ant-menu-item-danger.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
-        "ul.ant-menu.ant-menu-rtl.ant-menu-sub.ant-menu-inline > li.ant-menu-item.ant-menu-item-selected.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px",
+        "ul.ant-menu.ant-menu-rtl.ant-menu-sub.ant-menu-inline > li.ant-menu-item.ant-menu-item-selected.ant-menu-item-only-child::after": "left: 0px -> auto; right: auto -> 0px"
+      },
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
+        "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px"
+      },
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
+        "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none"
+      },
+      "Mixing a translucent color weights each color by its alpha, as CSS `color-mix()` does.": {
+        "div.ant-skeleton-content > h3.ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
+        "div.ant-skeleton-header > span.ant-skeleton-avatar.ant-skeleton-avatar-lg.ant-skeleton-avatar-circle::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
         "ul.ant-skeleton-paragraph > li::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
       }
     },
     "settingsOnMarkup": {
-      "TODO: say why": {
+      "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
         "div.ant-input-number-wrapper.ant-input-number-group > div.ant-input-number.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
-        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px",
+        "div.ant-input-number-wrapper.ant-input-number-group.ant-input-number-group-rtl > div.ant-input-number.ant-input-number-rtl.ant-input-number-borderless": "border-bottom-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-bottom-style: none -> solid; border-bottom-width: 0px -> 1px; border-left-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-left-style: none -> solid; border-left-width: 0px -> 1px; border-right-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-right-style: none -> solid; border-right-width: 0px -> 1px; border-top-color: rgba(0, 0, 0, 0.85) -> rgb(217, 217, 217); border-top-style: none -> solid; border-top-width: 0px -> 1px"
+      },
+      "`--name: @variable` keeps the text, with a warning. Less 4 wrote the variable's value, and deprecated it.": {
         "div.ant-popover-arrow > span.ant-popover-arrow-content::before": "background-color: rgb(255, 255, 255) -> rgba(0, 0, 0, 0)",
+        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none"
+      },
+      "Mixing a translucent color weights each color by its alpha, as CSS `color-mix()` does.": {
         "div.ant-skeleton-content > h3.ant-skeleton-title::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
         "div.ant-skeleton-header > span.ant-skeleton-avatar.ant-skeleton-avatar-lg.ant-skeleton-avatar-circle::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)",
-        "div.ant-tooltip-arrow > span.ant-tooltip-arrow-content::before": "background-image: linear-gradient(to right bottom, rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.75)) -> none",
         "ul.ant-skeleton-paragraph > li::after": "background-image: linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(129, 129, 129, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%) -> linear-gradient(90deg, rgba(190, 190, 190, 0.2) 25%, rgba(150, 150, 150, 0.24) 37%, rgba(190, 190, 190, 0.2) 63%)"
       }
     }
   },
   "bootstrap@3.4.1 less/bootstrap.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .btn in it 52 of 55; in a rule 1440 of 1437",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "select.input-group-lg > .form-control": "line-height: 46px -> 24px",
@@ -1172,9 +1189,7 @@
         "select[multiple].input-group-lg > .input-group-btn > .btn": "height: auto -> 46px; line-height: 46px -> 24px",
         "select[multiple].input-group-sm > .form-control": "height: auto -> 30px; line-height: 30px -> 18px",
         "select[multiple].input-group-sm > .input-group-addon": "height: auto -> 30px; line-height: 30px -> 18px",
-        "select[multiple].input-group-sm > .input-group-btn > .btn": "height: auto -> 30px; line-height: 30px -> 18px"
-      },
-      "TODO: say why": {
+        "select[multiple].input-group-sm > .input-group-btn > .btn": "height: auto -> 30px; line-height: 30px -> 18px",
         "select[multiple]:is(.input-group-lg > .form-control, .input-group-lg > .input-group-addon, .input-group-lg > .input-group-btn > .btn)": "height: 46px -> auto; line-height: 24px -> 46px",
         "select[multiple]:is(.input-group-sm > .form-control, .input-group-sm > .input-group-addon, .input-group-sm > .input-group-btn > .btn)": "height: 30px -> auto; line-height: 18px -> 30px",
         "textarea:is(.input-group-lg > .form-control, .input-group-lg > .input-group-addon, .input-group-lg > .input-group-btn > .btn)": "height: 46px -> auto",
@@ -1183,7 +1198,7 @@
     },
     "nestedVsCollapsed": {},
     "onMarkup": {
-      "TODO: say why": {
+      "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "div.input-group.input-group-lg > textarea.form-control": "height: 46px -> auto",
         "div.input-group.input-group-sm > textarea.form-control": "height: 30px -> auto"
       }
@@ -1192,6 +1207,7 @@
   },
   "bootstrap@3.4.1 less/theme.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .btn in it the 1 a plain import gives; in a rule 65 of 64",
     "fromLess4": {},
     "nestedVsCollapsed": {},
     "onMarkup": {},
@@ -1199,16 +1215,19 @@
   },
   "font-awesome@4.7.0 less/font-awesome.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .fa in it the 5 a plain import gives; in a rule 718 of 714",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "ionicons@2.0.1 less/ionicons.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .ion-ionic in it 1 of 2; in a rule 735 of 734",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "ng-zorro-antd@15.1.0 ng-zorro-antd.less": {
     "less4Settings": "40/40",
+    "imports": "hidden writes 0 rules; extending .ant-btn in it the 79 a plain import gives; in a rule 5786 of 5779",
     "fromLess4": {
       "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         ".ant-alert-rtl.ant-alert-with-description .ant-alert-icon": "margin-left: 15px -> 8px",
@@ -1413,9 +1432,7 @@
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-1": "padding-left: 18px -> 14px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-name-icon-count-2": "padding-left: 36px -> 0px; padding-right: 48px -> 0px",
         ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-progress": "padding-right: 0px -> 26px",
-        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto"
-      },
-      "TODO: say why": {
+        ".ant-upload-list-rtl.ant-upload-list-picture-card .ant-upload-list-item-thumbnail": "right: 8px -> auto",
         ".ant-alert-rtl:is(.ant-alert-with-description .ant-alert-icon)": "margin-left: 0px -> 15px; margin-right: 15px -> auto",
         ".ant-badge-rtl:is(.ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-count, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-badge-dot, .ant-badge:not(.ant-badge-not-a-wrapper) .ant-scroll-number-custom-component)": "direction: rtl -> ltr; left: auto -> 0px; right: 0px -> auto; transform-origin: 100% 0% -> 0% 0%",
         ".ant-btn-group-rtl:is(.ant-btn-group .ant-btn + .ant-btn, .ant-btn + .ant-btn-group, .ant-btn-group span + .ant-btn, .ant-btn-group .ant-btn + span, .ant-btn-group > span + span, .ant-btn-group + .ant-btn, .ant-btn-group + .ant-btn-group)": "border-bottom-left-radius: 0px -> 2px; border-bottom-right-radius: 2px -> 0px; border-top-left-radius: 0px -> 2px; border-top-right-radius: 2px -> 0px; margin-left: -1px -> auto; margin-right: 0px -> -1px",
@@ -1585,6 +1602,7 @@
   },
   "semantic-ui-less@2.5.0 semantic.less": {
     "less4Settings": "4/4",
+    "imports": "hidden writes 0 rules; extending .ui.button in it the 480 a plain import gives; in a rule 7362 of 5777",
     "fromLess4": {
       "Units are computed: `px * px` has no CSS unit, `em / em` is a plain number and `px + rem` needs a `calc()`. Less 4 computed the bare numbers and kept the first unit.": {
         ".ui.active.selection.dropdown > .dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
@@ -1613,16 +1631,18 @@
     },
     "nestedVsCollapsed": {},
     "onMarkup": {
-      "TODO: say why": {
+      "Less 4 wrote a `calc()` that browsers drop. This one is valid.": {
         "div.image > a.ui.red.ribbon.label": "left: -28.4px -> -13.7px",
+        "div.ui.container > div.ui.top.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)"
+      },
+      "Units are computed: `px * px` has no CSS unit, `em / em` is a plain number and `px + rem` needs a `calc()`. Less 4 computed the bare numbers and kept the first unit.": {
         "div.ui.compact.selection.dropdown.disabled > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
-        "div.ui.container > div.ui.top.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)",
         "div.ui.fluid.search.selection.multiple.dropdown.active.visible > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px",
         "div.ui.selection.dropdown > i.dropdown.icon": "padding-bottom: 11px -> 0px; padding-left: 11px -> 0px; padding-right: 11px -> 0px; padding-top: 11px -> 0px"
       }
     },
     "settingsOnMarkup": {
-      "TODO: say why": {
+      "Less 4 wrote a `calc()` that browsers drop. This one is valid.": {
         "div.image > a.ui.red.ribbon.label": "left: -28.4px -> -13.7px",
         "div.ui.container > div.ui.top.attached.steps": "max-width: none -> calc(100% + 2px); width: auto -> calc(100% + 2px)"
       }
@@ -1630,16 +1650,19 @@
   },
   "uikit@3.21.13 src/less/uikit.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .uk-button in it the 4 a plain import gives; in a rule 2639 of 1724",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "uikit@3.21.13 src/less/uikit.theme.less": {
     "less4Settings": "0/0",
+    "imports": "hidden writes 0 rules; extending .uk-button in it the 6 a plain import gives; in a rule 2722 of 1797",
     "fromLess4": {},
     "nestedVsCollapsed": {}
   },
   "view-design@4.7.0 src/styles/index.less": {
     "less4Settings": "7/7",
+    "imports": "hidden writes 0 rules; extending .ivu-btn in it the 65 a plain import gives; in a rule 3999 of 3956",
     "fromLess4": {
       "A declaration after a nested rule stays after it, as in CSS. Less 4 moved it in front.": {
         ".ivu-anchor.ivu-anchor-wrapper": "padding-left: 4px -> 2px",
@@ -1654,7 +1677,7 @@
         ".ivu-cell-selected.sim-focus": "background-color: rgba(40, 123, 211, 0.91) -> rgba(40, 125, 214, 0.91)",
         ".ivu-select-multiple .ivu-select-item-selected.ivu-select-multiple .ivu-select-item-focus": "background-color: rgb(255, 255, 255) -> rgb(243, 243, 243); border-bottom-color: rgba(40, 123, 211, 0.91) -> rgba(45, 140, 240, 0.9); border-left-color: rgba(40, 123, 211, 0.91) -> rgba(45, 140, 240, 0.9); border-right-color: rgba(40, 123, 211, 0.91) -> rgba(45, 140, 240, 0.9); border-top-color: rgba(40, 123, 211, 0.91) -> rgba(45, 140, 240, 0.9); color: rgba(40, 123, 211, 0.91) -> rgba(45, 140, 240, 0.9)"
       },
-      "TODO: say why": {
+      "`.x&` names the element the parent matches, as in CSS nesting. Less 4 put `.x` on the first element of the parent.": {
         "textarea:is(.ivu-form-item-error .ivu-transfer .ivu-input)": "height: 32px -> auto"
       }
     },
