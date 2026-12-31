@@ -27,7 +27,7 @@ import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './c
 import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
-import { LESS_NODE_TRIVIA_STRIDE, hasTriviaAtInsertIndex, lessTriviaEntryCount, lessTriviaEntryInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
+import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
@@ -206,11 +206,46 @@ function numericVariableName(children: readonly unknown[], _fields: unknown, spa
   return name;
 }
 
+/** A selector branch with the span it was read at. */
+function selectorBranchReduction(children: readonly unknown[], _fields: unknown, span: SourceSpan): SelectorBranch {
+  return withSourceSpan(selectorBranchFrom(children, 0), span);
+}
+
+/** A pseudo-class with a selector argument: `:is(` … `)`. */
+function argumentPseudo(children: readonly unknown[]): ReturnType<typeof staticSelectorPseudoFrom> {
+  return staticSelectorPseudoFrom(
+    requireToken(children[0]).value.slice(0, -1),
+    children[1]
+  );
+}
+
+/** A functional pseudo-class whose argument is built from a variable: `:nth-child(@{n})`. */
+function interpolatedPseudoFrom(open: string, children: readonly unknown[]): SimpleSelector {
+  const parts = interpolationPartsFrom(children.slice(1, -1), true, open);
+  parts.push({ lit: ')' });
+  return interpolatedSimpleSelector(interpolation(parts));
+}
+
 /** A mixin name CSS does not have, reported at it; the parse carries on with it. */
-function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): unknown {
-  const name = requireToken(children[0]);
-  reportRecovered(new LessUnsupportedMixinNameError(span.start, span.end, name.value), state);
+function unsupportedMixinName(children: readonly unknown[], _fields: unknown, span: SourceSpan, _rawChildren: unknown, _triviaLog: unknown, state: unknown): SimpleToken {
+  const name = simpleSelector(requireToken(children[0]).value);
+  const error = new LessUnsupportedMixinNameError(span.start, span.end, name);
+  unsupportedMixinNames.set(name, error);
+  reportRecovered(error, state);
   return name;
+}
+
+/** The report of each name CSS does not have, by the selector part it was read as. */
+const unsupportedMixinNames = new WeakMap<object, LessUnsupportedMixinNameError>();
+
+/** `mixin`, a call or a definition: it keeps the text of the name that opens `branch`, not the selector part, so the part's report moves to it. */
+function mixinNamedBy<T extends object>(branch: SelectorBranch, mixin: T): T {
+  const { term } = branchSegments(branch)[0];
+  const error = unsupportedMixinNames.get(term.type === 'CompoundSelector' ? term.value[0]! : term);
+  if (error !== undefined) {
+    error.recoveredValue = mixin;
+  }
+  return mixin;
 }
 
 /** The variable name read, in full; one `@expose` hands to scripts (`exposed`) cannot start with a digit there. */
@@ -336,11 +371,7 @@ function staticText(value: unknown): string {
 }
 
 function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown, _span: unknown, _rawChildren: unknown, triviaLog: readonly number[]): string {
-  const gapBefore = new Set<number>();
-  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
-    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
-  }
-
+  const gapBefore = gapsBefore(triviaLog);
   let text = '';
   for (let index = 0; index < children.length; index++) {
     if (gapBefore.has(index)) {
@@ -1179,7 +1210,7 @@ function mixinCallFromSelectorBranch(
     throw new SyntaxError('Less mixin calls require a class or id selector path.');
   }
   const call = mixinCall(final.selector, args);
-  return withSourceSpan(withMixinPath(call, prefix.length > 1 ? prefix.slice(0, -1) : call.path, important || call.important), span);
+  return mixinNamedBy(branch, withSourceSpan(withMixinPath(call, prefix.length > 1 ? prefix.slice(0, -1) : call.path, important || call.important), span));
 }
 
 function mixinDefinitionNameFromSelectorBranch(branch: SelectorBranch): string {
@@ -2626,8 +2657,6 @@ export {
   layoutFromTriviaBoundaries,
   lessConditionGuard,
   lessMathOutsideParens,
-  lessTriviaEntryCount,
-  lessTriviaEntryInsertIndex,
   lowerLogicalCall,
   lowerLogicalCallStatement,
   statementCallFromChildren,
@@ -2673,6 +2702,10 @@ export {
   selectorListWithExtendsFrom,
   requireString,
   numericVariableName,
+  argumentPseudo,
+  interpolatedPseudoFrom,
+  mixinNamedBy,
+  selectorBranchReduction,
   unsupportedMixinName,
   javaScriptFrom,
   requireSupportedVariableName,

@@ -151,7 +151,7 @@ describe("@jesscss/plugin-less", () => {
         code: 'parse/unsupported-mixin-name',
         phase: 'parse',
         message: 'This Less mixin name is not supported.',
-        reason: 'A mixin, class or id name cannot be just a dash.',
+        reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
         fix: expect.stringContaining('.mixin()'),
         filePath: 'entry.less',
         line: 1,

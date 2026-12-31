@@ -147,20 +147,23 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   }
 }
 
-/** The names Less 4 took and CSS does not have (`.-`, `.1`) are recognized so diagnostics can be precise. */
+/** A name CSS does not have (`.-`, `.1`) is read as a mixin's so the diagnostic can sit on it; the parse carries on (P45). */
 export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly code = 'parse/unsupported-mixin-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason: string;
+  readonly reason = 'A mixin, class or id name cannot be just a dash or start with a number.';
   readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
-  constructor(offset: number, endOffset: number, name: string) {
+  /** The selector part, or the call or definition it names. */
+  recoveredValue: object;
+
+  constructor(offset: number, endOffset: number, recoveredValue: object) {
     super('This Less mixin name is not supported.');
     this.name = 'LessUnsupportedMixinNameError';
     this.offset = offset;
     this.endOffset = endOffset;
-    this.reason = `A mixin, class or id name cannot ${name.slice(1) === '-' ? 'be just a dash' : 'start with a number'}.`;
+    this.recoveredValue = recoveredValue;
   }
 }
 
