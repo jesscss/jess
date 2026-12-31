@@ -87,7 +87,28 @@ With `collapseNesting: 'native'`, the same source flattens to the shape Less 4.x
 }
 ```
 
-`collapseNesting` takes `false` (the default), `'native'` or `'compact'`. `true` still works as a deprecated spelling of `'native'`.
+`collapseNesting` takes `false` (the default), `'native'`, `'compact'` or `'concat'`. `true` still works as a deprecated spelling of `'native'`.
+
+If a stylesheet you can't edit depends on how Less 4.x joined selectors, use `'concat'`. It joins them as text, one selector per parent, and never writes `:is()`:
+
+```less
+.dot, #b .small {
+  .title { height: 1px; }
+}
+.select .box {
+  .disabled& { color: gray; }
+}
+```
+
+<!-- v5-example {"collapseNesting": "concat"} -->
+```css
+/* Less 5.x, 'concat': the same as Less 4.x */
+.dot .title,
+#b .small .title { height: 1px; }
+.disabled.select .box { color: gray; }
+```
+
+These selectors can match other elements, or weigh less, than the nesting you wrote means in CSS. In the other modes, Less warns when it finds a `.disabled&` that `'concat'` would join differently.
 
 Nested `@media` rules are never merged, in any mode: `@media screen { @media (min-width: 40em) { … } }` stays two nested `@media` rules, which CSS allows. Less 4.x merged them into `@media screen and (min-width: 40em)`.
 
@@ -440,6 +461,29 @@ Each sheet is still imported once, with these differences from Less 4.x:
 - A `(multiple)` import of a file that is still being imported around it (a file that imports itself with `(multiple)`) is an `import/cycle` error, where Less 4.x never finished.
 - A root `@import "t.less"` that comes after the same sheet was imported inside a ruleset or an at-rule block (`.wrap { @import "t.less"; }` or `@media print { @import "t.less"; }`) still renders the sheet at the root. Less 4.x skipped the root import.
 
+### Ant Design, NG-ZORRO and Semantic UI
+
+These libraries compile with Less 5's defaults, but some of their components rely on how Less 4.x joined selectors or divided units. Without these options, Ant Design 4 and NG-ZORRO lose their right-to-left layouts, Ant Design 4's disabled selects look enabled, and Semantic UI's dropdown arrows move to the corner.
+
+| Library | Add |
+| --- | --- |
+| Ant Design 3 and 4, NG-ZORRO | `collapseNesting: 'concat'`, `unitMode: 'loose'` |
+| Semantic UI | `unitMode: 'loose'` |
+
+```js
+await less.render(source, {
+  filename,
+  math: 'always',
+  javascriptEnabled: true, // Ant Design and NG-ZORRO
+  collapseNesting: 'concat',
+  unitMode: 'loose'
+});
+```
+
+`javascriptEnabled` needs the `@jesscss/plugin-js` package. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+Two differences remain, and both come from the libraries' source. `--x: @var` is written as is, so Ant Design 4 and NG-ZORRO tooltips and popovers have no arrow, and `--antd-wave-shadow-color` (Ant Design 3 too) isn't a color. Declarations stay where they were written, so a borderless number input keeps its border.
+
 ### Options can also come from a `styles.config`
 
 In Less 4.x the options passed to `less.render()` or `lessc` were the whole configuration. Less 5 also reads a `styles.config.*` file, and works the options out for each file it compiles, imported files included:
@@ -512,6 +556,15 @@ Each of these prints a warning and will be removed in a future version:
 - **Inline JavaScript** in backticks. It needs `javascriptEnabled: true` and the
   `@jesscss/plugin-js` package, and it can no longer reach files, environment variables
   or the network. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+### Names that are now an error
+
+These names aren't valid in CSS, so Less 5 stops at them and says so:
+
+- **A mixin or variable named with just a dash** (`.-() { }`, `@-: 1px;`).
+- **A mixin, class or id that starts with a number** (`.1() { }`, `.-1() { }`). Write
+  `.mixin-1() { }`, for example. Variables that start with a digit still work, with the
+  warning above.
 
 ### Moving away from inline JavaScript
 

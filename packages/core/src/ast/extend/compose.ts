@@ -458,7 +458,7 @@ function pseudoWithArgs(s: Simple): PseudoSelector | null {
  */
 function withParent(s: Simple, parent: Branch): Simple {
   if (s.t === 'is') {
-    return branchesHaveAmp(s.branches) ? { t: 'is', branches: argsWithParent(s.branches, parent), fold: s.fold } : cloneSimple(s);
+    return branchesHaveAmp(s.branches) ? { t: 'is', branches: argsWithParent(s.branches, parent), fold: s.fold, authored: s.authored } : cloneSimple(s);
   }
   if (!holdsAmp(s)) {
     return cloneSimple(s);
@@ -576,6 +576,36 @@ function spliceFusedAmp(seg: SelectorPart, parent: Branch, outSegs: SelectorPart
   }
   outSegs.push({ combinator, compound: { value } });
   outBnd.push(own || value.length === 0 ? 0 : bndAt(parent, last) + 1);
+}
+
+/**
+ * `b` with each `:is()` nesting or an extend made written out as one selector per member,
+ * the text around it glued to the member's ends (`.x:is(.a .b)` → `.x.a .b`): what
+ * `collapseNesting: 'concat'` writes and matches. The leftmost group varies slowest, as
+ * the serializer's `joinAmpersand` has it. One the author wrote stays.
+ */
+export function withoutGroups(b: Branch): Branch[] {
+  for (let k = 0; k < b.segments.length; k++) {
+    const { combinator, compound: { value } } = b.segments[k]!;
+    const group = value.find((s): s is Simple & { t: 'is' } => s.t === 'is' && !s.authored);
+    if (group === undefined) {
+      continue;
+    }
+    const at = value.indexOf(group);
+    return group.branches.flatMap((member) => {
+      const segments = member.segments.map(cloneSeg);
+      segments[0] = { combinator, compound: { value: [...value.slice(0, at), ...segments[0]!.compound.value] } };
+      segments[segments.length - 1]!.compound.value.push(...value.slice(at + 1));
+      const out = mkBranch([...b.segments.slice(0, k), ...segments, ...b.segments.slice(k + 1)]);
+      out.hidden = b.hidden === true || member.hidden === true || undefined;
+      out.ext = b.ext;
+      if (b.bnd !== undefined) {
+        out.bnd = Int32Array.from([...b.bnd.slice(0, k), ...segments.map(() => b.bnd![k]!), ...b.bnd.slice(k + 1)]);
+      }
+      return withoutGroups(out);
+    });
+  }
+  return [b];
 }
 
 /** The parent token for composing a child under a multi-branch parent. */

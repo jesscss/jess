@@ -145,13 +145,13 @@ describe("@jesscss/plugin-less", () => {
     const source = '.-() { color: red; }';
     const result = lessPlugin().safeParse!('entry.less', source);
 
-    expect(result.document).toBeUndefined();
+    expect(result.document).toBeDefined();
     expect(result.errors).toMatchObject([
       {
         code: 'parse/unsupported-mixin-name',
         phase: 'parse',
         message: 'This Less mixin name is not supported.',
-        reason: 'Dash-only Less mixin names are not supported.',
+        reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
         fix: expect.stringContaining('.mixin()'),
         filePath: 'entry.less',
         line: 1,

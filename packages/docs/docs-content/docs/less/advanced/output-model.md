@@ -78,7 +78,8 @@ Safari 14).
 native CSS nesting gives them, though not always its exact bytes — a nested list such
 as `th, td` may print as `.table :is(th, td)` where every folded branch scores the
 same. `'compact'` folds every nested list into `:is()` at the cost of group-maximum
-specificity. See [Selector compaction](./selector-compaction.md).
+specificity. `'concat'` joins selectors as text, as Less 4.x did, with no `:is()`. See
+[Selector compaction](./selector-compaction.md).
 
 ## `:is()` selector compaction
 

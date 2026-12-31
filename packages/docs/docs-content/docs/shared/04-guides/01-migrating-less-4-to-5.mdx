@@ -189,6 +189,9 @@ joined the text, which put the class on the outermost element instead:
 // Less 5.x, flattened: .disabled:is(.select .box) (`.disabled` is on `.box`)
 ```
 
+Less 5.x warns about these. If you can't edit the stylesheet, `collapseNesting: 'concat'` flattens
+it by joining the text, as Less 4.x did.
+
 With one parent (`.select { .disabled& {…} }`) both mean `.disabled.select`. To put the class on
 the outer element, write it there, which gives the same CSS in both versions:
 

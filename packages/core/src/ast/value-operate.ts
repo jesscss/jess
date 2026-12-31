@@ -179,16 +179,18 @@ function expressible(u: UnitSet): boolean {
  * else the `backupUnit`; else the first denominator; else empty (a pure number).
  * Strict-mode singularity is validated only when the final value is consumed;
  * intermediate compound units must remain available for a later operation to
- * cancel. A fully cancelled result is a unitless number in EVERY mode even when
+ * cancel. A fully cancelled result is a unitless number in `preserve` and `strict` even when
  * its intermediate `backupUnit` was authored (`2px / 1px` → `2`, §4 row g2):
  * like units cancelling is the one composition that is honestly expressible, so
  * reaching for the backup there would re-attach a unit the value no longer has.
+ * `loose` does re-attach it: it is the Less 4 answer (`2px / 1px` → `2px`), and
+ * libraries divide `em` by `em` to get an `em`.
  */
-function displayUnit(u: UnitSet): string {
+function displayUnit(u: UnitSet, loose: boolean): string {
   if (u.num.length === 1) {
     return u.num[0]!;
   }
-  if (u.num.length === 0 && u.den.length === 0) {
+  if (u.num.length === 0 && u.den.length === 0 && !loose) {
     return '';
   }
   if (u.backup) {
@@ -199,6 +201,10 @@ function displayUnit(u: UnitSet): string {
   }
   return '';
 }
+
+/** The number a colour's channel is where `loose` kept the unit it cancelled (`rgba(0, 0, 0, (1px / 2px))` → `0.5`). */
+export const withoutCancelledUnit = (v: ValueGroup): ValueGroup =>
+  !isValueGroupArray(v) && v.type === 'Dimension' && v.numerator?.length === 0 && v.denominator?.length === 0 ? makeDimension(v.number, '') : v;
 
 /**
  * Validate unit singularity at a final typed-value boundary. Arithmetic keeps
@@ -359,7 +365,7 @@ function dimensionOperate(a: Dimension, b: Dimension, op: string, modes: EvalMod
     }
   }
 
-  const unit = displayUnit(u);
+  const unit = displayUnit(u, modes.unitMode === 'loose' && !sassUnits);
 
   /*
    * Persist the multiset only when it isn't a plain single numerator (so chained
