@@ -53,7 +53,7 @@ import {
 import type { Branch, Level, Simple } from './ir.js';
 import type { Combinator } from '../node.js';
 import { isEvenlySpecific } from '../selector-text.js';
-import { branchHasAmp, buildsParentName, composeLevel, composePath, PARENT_LEVEL } from './compose.js';
+import { branchHasAmp, buildsParentName, composeLevel, composePath, PARENT_LEVEL, withoutGroups } from './compose.js';
 import { extendBranchSpecificity, irEndsWithPseudoElement, irPseudoElementCarriesSuffix, nestingGroupKey, partitionGroups } from '../is-grouping.js';
 import { branchWholeMatches, crossHoist, spanHitsLevel } from './match.js';
 import type { CrossHoist } from './match.js';
@@ -405,7 +405,7 @@ function nestingFold(list: Branch[], s: PlanSubject, raw: Branch[], guarded: boo
       }
     }
     const segments = list[i]!.segments.slice(0, cut);
-    segments.push({ combinator: ' ', compound: { value: [{ t: 'is', branches: members, fold: false }] } });
+    segments.push({ combinator: ' ', compound: { value: [{ t: 'is', branches: members, fold: false, authored: false }] } });
     out.push(mkBranch(segments));
   }
   for (let i = raw.length; i < list.length; i++) {
@@ -487,7 +487,7 @@ function regroupBranch(b: Branch, root: boolean, k0: number, p0: number): Branch
       if (s.t !== 'is') {
         continue;
       }
-      const out = s.fold ? splitGroup(b, k, p, s, root) : splitArms(b, k, p, s.branches, root);
+      const out = s.fold ? splitGroup(b, k, p, s, root) : splitArms(b, k, p, s, root);
       if (out !== null) {
         return out;
       }
@@ -576,7 +576,7 @@ function splitGroup(b: Branch, k: number, p: number, group: Simple & { t: 'is' }
   }
   const out: Branch[] = [];
   if (keys === null || sizes === null) {
-    pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: members, fold: true }), root, k, p + 1);
+    pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: members, fold: true, authored: false }), root, k, p + 1);
     return out;
   }
   for (let i = 0, g = 0; g < sizes.length; i++) {
@@ -595,7 +595,7 @@ function splitGroup(b: Branch, k: number, p: number, group: Simple & { t: 'is' }
           arms.push(members[j]!);
         }
       }
-      pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: arms, fold: true }), root, k, p + 1);
+      pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: arms, fold: true, authored: false }), root, k, p + 1);
     }
     g++;
   }
@@ -618,7 +618,7 @@ function splitGroup(b: Branch, k: number, p: number, group: Simple & { t: 'is' }
  * `#b:extend(.c all)` → `:is(.c, .z) .d, #b .d`), so the authored list keeps its
  * specificity and the extender keeps its own.
  */
-function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolean): Branch[] | null {
+function splitArms(b: Branch, k: number, p: number, { branches: arms, authored }: Simple & { t: 'is' }, root: boolean): Branch[] | null {
   /* `null` holds an appended arm's place until the guard has judged it. */
   let kept: Array<Branch | null> | null = null;
   let alone: Branch[] | null = null;
@@ -689,7 +689,7 @@ function splitArms(b: Branch, k: number, p: number, arms: Branch[], root: boolea
 
   /* Every arm left the list (a hidden seed's own arms are not shown): its members stand alone. */
   if (list.length > 0) {
-    pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: list, fold: false }), root, k, p + 1);
+    pushRegrouped(out, withSimple(b, k, p, { t: 'is', branches: list, fold: false, authored }), root, k, p + 1);
   }
   placeAlone(out, { b, k, p }, alone ?? [], live === 1, root);
   return out;
@@ -840,8 +840,8 @@ function underWrappers(b: Branch, drop: number): Branch[] {
 
 /* ---------------------------------------------------------------- top level */
 
-/** How rules are written: in their blocks, or flat with the guarded (`'native'`) or unguarded (`'compact'`) nesting fold. */
-export type CollapseMode = 'nested' | 'native' | 'compact';
+/** How rules are written: in their blocks, or flat with the guarded (`'native'`) or unguarded (`'compact'`) nesting fold, or with no group at all (`'concat'`). */
+export type CollapseMode = 'nested' | 'native' | 'compact' | 'concat';
 
 /**
  * Compute extend results for a parsed AST root. Returns `null` when the
@@ -944,10 +944,13 @@ export function computeExtends(
 
   /* A header is made of the levels of subjects and extenders, so where none holds a placeholder, no header does. */
   const holdsPlaceholder = (level: Level): boolean => writtenBranches(level) !== level;
-  const written: typeof writtenBranches = plan.subjects.some(s => s.path.some(holdsPlaceholder))
+  const withPlaceholders: typeof writtenBranches = plan.subjects.some(s => s.path.some(holdsPlaceholder))
     || plan.instructions.some(inst => inst.extenderPath.some(holdsPlaceholder))
     ? writtenBranches
     : list => list;
+  const written: typeof writtenBranches = mode === 'concat'
+    ? (list, nested) => withPlaceholders(list, nested).flatMap(withoutGroups)
+    : withPlaceholders;
 
   /*
    * LAZY + MEMOIZED composePath. `composePath(s.path)` (full ancestor fold + Branch-
@@ -967,6 +970,9 @@ export function computeExtends(
        * without exposing its hidden siblings. Authored `:is()` arms are untouched.
        */
       r = composePath(s.path, s.hidden);
+      if (mode === 'concat') {
+        r = r.flatMap(withoutGroups);
+      }
       rawCache.set(s, r);
     }
     return r;
@@ -1387,6 +1393,11 @@ export function computeExtends(
         return;
       }
       risen.add(s);
+    }
+
+    /* `'concat'` joins text, so its flat solve is the answer: an `all` match may span the join (`.rtl&` under `.btn > .icon` and `.rtl.btn`). */
+    if (mode === 'concat') {
+      return;
     }
     const under = headerOf(parent);
     if (under === null) {

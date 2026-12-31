@@ -12,6 +12,11 @@
  * none.
  */
 const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
+  /* Owner 2026-12-30: "let's see if opting into various Less v5 settings can get us compatible behavior": `loose` keeps the unit of `2em/1em`. */
+  ['tests-config/units/loose/loose.less', [
+    ['  t1: 22;\n  t2: 22;\n  t3: 2;\n', '  t1: 22em;\n  t2: 22em;\n  t3: 2em;\n']
+  ]],
+
   /* Ledger J13 (owner 2026-12-30: "Less v5, collapsed, should be .disabled:is(.select .box)"): what is written before a `&` stays first. */
   ['tests-unit/selectors/selectors.less', [
     ['.foo .bar.qux,\n.foo .baz.qux {', '.qux:is(.foo .bar, .foo .baz) {'],
