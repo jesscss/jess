@@ -39,7 +39,7 @@ export function withSimple(b: Branch, k: number, p: number, simple: Simple): Bra
  * ({@link endWithPseudoElement}).
  */
 function placeUnit(b: Branch, k: number, p: number, { body, pseudo }: ReturnType<typeof splitExtender>): Branch {
-  const placed = withSimple(b, k, p, { t: 'is', branches: [mkBranch(body.segments)], fold: false });
+  const placed = withSimple(b, k, p, { t: 'is', branches: [mkBranch(body.segments)], fold: false, authored: false });
   endWithPseudoElement(placed.segments[k]!, b.segments[k]!.compound.value, p, pseudo);
   return placed;
 }
@@ -222,7 +222,7 @@ const writtenMember = (b: Branch): Branch | null => writtenBranch(b, true);
 function writtenSimple(s: Simple): Simple | null {
   if (s.t === 'is') {
     const arms = writtenItems(s.branches, writtenMember);
-    return arms === s.branches ? s : arms.length === 0 ? null : { t: 'is', branches: arms, fold: s.fold };
+    return arms === s.branches ? s : arms.length === 0 ? null : { t: 'is', branches: arms, fold: s.fold, authored: s.authored };
   }
   if (nameIsPlaceholder(s.text)) {
     return null;

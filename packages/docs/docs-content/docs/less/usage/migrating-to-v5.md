@@ -87,7 +87,28 @@ With `collapseNesting: 'native'`, the same source flattens to the shape Less 4.x
 }
 ```
 
-`collapseNesting` takes `false` (the default), `'native'` or `'compact'`. `true` still works as a deprecated spelling of `'native'`.
+`collapseNesting` takes `false` (the default), `'native'`, `'compact'` or `'concat'`. `true` still works as a deprecated spelling of `'native'`.
+
+If a stylesheet you can't edit depends on how Less 4.x joined selectors, use `'concat'`. It joins them as text, one selector per parent, and never writes `:is()`:
+
+```less
+.dot, #b .small {
+  .title { height: 1px; }
+}
+.select .box {
+  .disabled& { color: gray; }
+}
+```
+
+<!-- v5-example {"collapseNesting": "concat"} -->
+```css
+/* Less 5.x, 'concat': the same as Less 4.x */
+.dot .title,
+#b .small .title { height: 1px; }
+.disabled.select .box { color: gray; }
+```
+
+These selectors can match other elements, or weigh less, than the nesting you wrote means in CSS. In the other modes, Less warns when it finds a `.disabled&` that `'concat'` would join differently.
 
 Nested `@media` rules are never merged, in any mode: `@media screen { @media (min-width: 40em) { … } }` stays two nested `@media` rules, which CSS allows. Less 4.x merged them into `@media screen and (min-width: 40em)`.
 

@@ -833,7 +833,7 @@ function recurseIntoGrafts(
         continue;
       }
       if (!hidden) {
-        value.push({ t: 'is', branches: inner, fold: s.fold });
+        value.push({ t: 'is', branches: inner, fold: s.fold, authored: s.authored });
         continue;
       }
       let visibleCount = 0;
@@ -850,7 +850,7 @@ function recurseIntoGrafts(
           value.push(visibleValue[simple]!);
         }
       } else if (visibleCount > 0) {
-        value.push({ t: 'is', branches: inner, fold: s.fold });
+        value.push({ t: 'is', branches: inner, fold: s.fold, authored: s.authored });
       }
     }
     return { combinator: seg.combinator, compound: { value } };

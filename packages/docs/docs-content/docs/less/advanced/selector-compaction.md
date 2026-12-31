@@ -285,7 +285,8 @@ else nothing may follow the pseudo-element, so the branch is invalid however it 
 written, and the parent stays inside the `:is()`, which drops only that branch where a
 plain selector list would drop the whole rule (`.a::before, .b { .e {} }` →
 `:is(.a::before, .b) .e`). Extend's `:is()` grafting appears in every mode and keeps the `'native'`
-guard in every mode, `'compact'` included. (`true` is a deprecated alias for
+guard in every flattened mode but **`'concat'`**, which writes each selector out as text and
+adds no `:is()`. (`true` is a deprecated alias for
 `'native'`.)
 :::
 

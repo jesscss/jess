@@ -384,9 +384,10 @@ export interface SerializeOptions {
    * specificity and matching, not the byte-exact CSS Nesting desugaring) — or
    * `'compact'`, which folds every descendant child branch into a single `:is(…)`
    * (group-max specificity). Extend's own `:is()` groups are guarded like
-   * `'native'` in every mode.
+   * `'native'` in both. `'concat'` writes no group: every selector is its
+   * ancestors' text and its own, joined.
    */
-  collapseNesting?: false | 'native' | 'compact';
+  collapseNesting?: false | 'native' | 'compact' | 'concat';
 
   /**
    * [compress] Minified output (`output.compress`). `true` removes all
@@ -4488,6 +4489,9 @@ interface EvalSession extends BindingOrderState {
    * a pseudo-element.
    */
   pseudoElementLists: Map<readonly string[], Uint8Array>;
+
+  /** [nesting] `collapseNesting: 'concat'`: a selector is joined to each parent as text. */
+  concat: boolean;
 
   /**
    * The composed lists every branch of which needs a placeholder to match, keyed as
@@ -10870,7 +10874,7 @@ function composeOne(parents: string[], child: SelectorBranch, frame: Frame | nul
       parents.map((p, i) => (flags !== undefined && flags[i] !== PSEUDO_NONE ? isUnit(p) + ' ' : p + ' ') + text)));
   }
   if ((parents.length >= 2 || branchHasTextAmp(child) || ((ampNeedsPlacement(child) || (flags !== undefined && endsAfterPseudoElement(child))) && parentKind(parents[0]!, flags === undefined ? PSEUDO_NONE : flags[0]!) !== PARENT_AS_WRITTEN))
-    && !parents.some(hasTopLevelComma)) {
+    && (!e.s.concat || branchHasTextAmp(child)) && !parents.some(hasTopLevelComma)) {
     return resolveSelectorBranchAmp(child, parents, frame, e, flags);
   }
   return mapMaybe(resolveSelectorBranch(child, frame, e), texts => textBranches(texts).flatMap(text => joinAmpersand(text, parents)));
@@ -11185,6 +11189,44 @@ const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): Ma
      */
     expandSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e)), values => values.flat());
 
+/**
+ * A class glued before a `&` (`.x&`) whose parent has several parts: it is on the
+ * parent's last part, as in CSS nesting, where Less 4 wrote the two texts together,
+ * which put it on the first. Called only for a header that holds a `&` after its start.
+ */
+function warnParentNotJoined(selector: SelectorList, parents: readonly string[], e: Emit): void {
+  const several = parents.find(parent => !hasTopLevelComma(parent) && lastCompoundStart(parent) > 0);
+  if (several === undefined || e.s.context === undefined || !isLessDocument(e)) {
+    return;
+  }
+  for (const branch of selector.selectors) {
+    for (const term of selectorBranchTerms(branch)) {
+      if (term.type !== 'CompoundSelector') {
+        continue;
+      }
+      let glued = '';
+      for (const sim of term.value) {
+        if (termIsBareAmp(sim) || sim.type !== 'SimpleSelector' || sim.text === null || selectorTermHasAmpersand(sim)) {
+          glued = termIsBareAmp(sim) ? glued : '';
+          break;
+        }
+        glued += sim.text;
+      }
+      if (glued === '' || !selectorTermHasAmpersand(term)) {
+        continue;
+      }
+      e.s.context.warnAtNode('eval/parent-not-joined', 'eval', branch, {
+        written: `${glued}&`,
+        setting: e.collapseMode === 'nested' ? 'false' : `'${e.collapseMode}'`,
+        matches: `${glued}:is(${several})`,
+        kept: `&${glued}`,
+        joined: glued + several
+      });
+      return;
+    }
+  }
+}
+
 /* ------------------------------------------------------------- emit engine */
 
 interface Emit extends Lane {
@@ -11449,6 +11491,7 @@ function scratchEmit(e: Lane): Emit {
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
+      concat: e.s.concat,
       placeholderLists: e.s.placeholderLists,
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
@@ -14541,6 +14584,7 @@ function createRenderSession(
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
+      concat: options?.collapseNesting === 'concat',
       placeholderLists: new Set(), // parents no element matches
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
@@ -16266,7 +16310,11 @@ function flattenResolved(
       }
     }
     childAncestor = childComposed === null ? '' : wrapIsList(childComposed);
+  } else if (e.s.concat) {
+    headerComposed = rawComposed;
+    childAncestor = '';
   } else if (selectorListHasAmpersand(selector)) {
+    warnParentNotJoined(selector, parent, e);
     const asWritten = at.ancestor !== null && parent.length > 1 && isLoneAmpersandList(selector) && !e.s.pseudoElementLists.has(parent) && !isEvenlySpecific(parent);
     headerComposed = asWritten ? [at.ancestor] : parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
 
@@ -23708,6 +23756,9 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       ? plan.header
       : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
+    if (at.source !== null && own.some(text => text.indexOf('&', 1) !== -1)) {
+      warnParentNotJoined(rule.selector, nestedSourceStrings(at.source, e), e);
+    }
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 
     /* A placeholder rule an extend may reveal is written RESERVED: the fold rewrites it to its extenders or drops it (jess#499). */
