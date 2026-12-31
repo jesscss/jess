@@ -5,12 +5,12 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "cda5047a66e48b17e1ca3fd1e3022aeefba3d3cfea6e2bcfd31901002ac51dc9",
+      "aggregate": "85b7e17063f2d0eb243216c6496fa0ca25a637781d9e356db84adec75906fe9b",
       "threw": 97
     },
     {
       "name": "cst",
-      "aggregate": "45b1390bde48767914790fd0123b00380133e243c3aa0d9250efab9b54b586b9",
+      "aggregate": "45daa19b3cfa4ff0aeab37a975931e05906aec7df1ea51b2a24a81ee13cfda31",
       "threw": 0
     }
   ],
@@ -3380,8 +3380,8 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-class-numeric.css": {
-      "ast": "05ff841cacec261a",
-      "cst": "39f5d31244bddce6"
+      "ast": "d05a51a3e12d7fb6",
+      "cst": "2f91ba470730281a"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-double-combinator.css": {
       "ast": "05ff841cacec261a",
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, asked about these two entries: \"If the parser is more accurate then yes you may always update\". plugin-preeval.less and custom-properties.css: a bare `@name` in a custom property is noted for the warning that it is text; the parsed values and the CST are unchanged. Before it: Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected."
+  "authority": "Owner 2026-12-30, asked about these two entries: \"If the parser is more accurate then yes you may always update\". plugin-preeval.less and custom-properties.css: a bare `@name` in a custom property is noted for the warning that it is text; the parsed values and the CST are unchanged. Before it: Ledger A25 (owner 2026-12-30, of inline JavaScript, `@14px` names and what Ant Design 3/4, NG-ZORRO, View Design and Semantic UI use: \"we would need to show deprecation warnings during compile for all of them and support them\"). Backtick JavaScript and a trailing combinator parse in .less; an at-rule with a numeric name is reported as a variable name; the CST of a source that fails to parse lists the new ~` token among those expected. | 2026-12-30, owner: 'If the parser is more accurate then yes you may always update'. One entry, css/errors/selector-class-numeric.css (.1foo): a class name starting with a number is read and reported at the name instead of as unexpected syntax."
 }
