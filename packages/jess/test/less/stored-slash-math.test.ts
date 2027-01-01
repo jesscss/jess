@@ -123,7 +123,9 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
    * Owner 2026-10-30: "you're right..... 1/2 + 1 is ambiguous"; "like imagine
    * font-size: 12px / 1 + 1 ... what does it mean?"; "it should be as-written
    * if they have parens-division. They stated that as their intent!!". Parens
-   * state the intent, so a group still computes.
+   * state the intent, so a group still computes, and so does an argument that
+   * only takes a number: on `percentage(1/2 + 1)`, owner 2026-12-31, "Yeah I'd
+   * be happy with 150%".
    */
   it('keeps a slash written in place beside other math as written', async () => {
     expect(await render('@w: 4 / 2 + 5em; .x { a: percentage(1/2 + 1); font-size: 12px / 1 + 1; b: round(10px/3 * 2); c: 1/2 * 3; w: @w; }', 'parens-division'))

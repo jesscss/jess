@@ -5945,9 +5945,9 @@ function keptOperand(parent: Operation, child: ValueNode, value: EvalValue, e: L
   validateValueGroupUnits(value, e.modes, child, e);
   const bytes = emitValue(value);
   if (isValueGroupArray(value) || value.type === 'List') {
-    /* A list read typed has dropped the parens around it, written here or in a variable: `(1, 2)`. A slash is math, so it needs none on the left. */
-    const bare = isSlashList(value) && !(child.type === 'Block' && child.delimiter === 'paren') && !(child === parent.right && /[/%]/.test(parent.operator));
-    return bare ? bytes : `(${bytes})`;
+    /* A list read typed has dropped the parens around it, written here or in a variable: `(1, 2)`. One of one item has none to keep, and a slash is math, so it needs none on the left. */
+    const bare = (isValueGroupArray(value) ? value : value.value).length === 1 || (isSlashList(value) && !(child === parent.right && /[/%]/.test(parent.operator)));
+    return bare && !(child.type === 'Block' && child.delimiter === 'paren') ? bytes : `(${bytes})`;
   }
   return operandAsWritten(value, parent.operator, child === parent.right, bytes, parent.inMathFunction || (e.calcDepth ?? 0) > 0);
 }
