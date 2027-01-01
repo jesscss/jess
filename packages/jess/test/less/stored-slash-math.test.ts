@@ -188,6 +188,19 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       .toBe('.x { a: 12px / 2 / 2; b: 12px / 2 / 3; c: 2 / 12px / 2; }');
   });
 
+  it('warns about the units of a side wherever it prints, once', async () => {
+    for (const [source, unitMode, css] of [
+      ['.x { a: 2em + 1px / 2; }', 'preserve', 'calc(2em + 1px) / 2'],
+      ['.x { a: 2em + 1px / 2 foo; }', 'preserve', 'calc(2em + 1px) / 2 foo'],
+      ['@m: 2em + 1px / 2; .x { a: @m, foo; }', 'preserve', 'calc(2em + 1px) / 2, foo'],
+      ['.x { a: 16px * 1rem / 2 foo; }', 'loose', '16px / 2 foo']
+    ] as const) {
+      const result = await new Compiler({ compile: { unitMode } }).renderToResult({ source, filePath: '/w.less', language: 'less' });
+      expect(result.css.replace(/\s+/g, ' ').trim()).toBe(`.x { a: ${css}; }`);
+      expect(result.warnings).toHaveLength(1);
+    }
+  });
+
   it('computes a whole `$( … )` in .jess, where a slash always divides', async () => {
     const result = await new Compiler({}).renderToResult({ source: '.x { a: $(1 / 2 + 1); b: $(12px / 1 + 1px); }', filePath: '/w.jess', language: 'jess' }, { suppressWarnings: true });
     expect(result.errors).toEqual([]);
@@ -195,8 +208,8 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
   });
 
   it('leaves the math in the css-values-5 functions whole', async () => {
-    expect(await render('@v: 100% / 2 - 10px; .x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, @v); c: progress(100vw / 2 - 10px, 0px, 20px); }', 'parens-division'))
-      .toBe('.x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, 100% / 2 - 10px); c: progress(100vw / 2 - 10px, 0px, 20px); }');
+    expect(await render('@v: 100% / 2 - 10px; .x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, @v); c: progress(100vw / 2 - 10px, 0px, 20px); d: -calc-size(auto, size / 2 + 10px); }', 'parens-division'))
+      .toBe('.x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, 100% / 2 - 10px); c: progress(100vw / 2 - 10px, 0px, 20px); d: -calc-size(auto, size / 2 + 10px); }');
   });
 
   it('computes the math on each side of a slash it does not divide', async () => {

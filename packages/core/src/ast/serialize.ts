@@ -5163,6 +5163,9 @@ function validateValueGroupUnits(
     }
     return;
   }
+  if (value.type === 'Arithmetic' && value.sides !== null) {
+    return validateValueGroupUnits(printed(value), modes, owner, e, warns);
+  }
   try {
     validateFinalUnits(value, modes);
   } catch (error) {
@@ -6142,7 +6145,7 @@ function keptSide(node: Operation, left: ValueGroup, right: ValueGroup, frame: F
     const side = combine<Frame | null, ValueGroup, ValueGroup>(e, node, [coerceNumberWord(left), coerceNumberWord(right)], ([a, b]) => {
       const keeps = keepsOperation(node, e, a!, b!);
       return checkedOperation(node.operator, a!, b!, ev, keeps)
-        ?? operated(node, [spelledOperand(node.left, mathOperand(a!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(b!, node.operator, ev, e), frame, e)], ev, e, keeps);
+        ?? rememberUnitOwner(e.s.exports, operated(node, [spelledOperand(node.left, mathOperand(a!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(b!, node.operator, ev, e), frame, e)], ev, e, keeps), node, [a!, b!]);
     }, node.operator);
     return mapMaybe(side, value => e.modes.unitMode !== 'loose' && findFinalValue(value, hasNoCssUnit) !== undefined ? null : value);
   } catch (error) {
@@ -10039,7 +10042,7 @@ function evalBytes(node: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<
   const elideSink = e.elideSink;
   return mapMaybe(evalValueSlot(node, frame, e), (value) => {
     if (!isLiteral(value)) {
-      validateValueGroupUnits(printed(value), e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
+      validateValueGroupUnits(value, e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
       if (elideSink !== undefined && isElided(value)) {
         elideSink.elided = true;
       }
