@@ -25,6 +25,28 @@ export function cstChildrenOf(node: CssCstNode): readonly CssCstChild[] {
   return node.rules;
 }
 
+export function hasDescendantOfType(node: CssCstNode, grammarType: string): boolean {
+  for (const child of cstChildrenOf(node)) {
+    if (!isCstNode(child)) {
+      continue;
+    }
+    if (child.grammarType === grammarType || hasDescendantOfType(child, grammarType)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isWhitespaceOnly(source: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    const code = source.charCodeAt(i);
+    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function absoluteStart(node: CssCstNode): number {
   return Number(node.span.start);
 }
