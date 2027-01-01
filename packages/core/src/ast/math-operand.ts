@@ -46,10 +46,11 @@ export function slashQuotient(value: Value, ev: Divider, modes: EvalModes, check
   let quotient = side(value.value[0]!, ev, modes, checked);
   for (let i = 1; i < value.value.length; i++) {
     const divisor = side(value.value[i]!, ev, modes, checked);
-    if (checked && isMathOnDeferred(quotient, divisor)) {
-      throw new InvalidOperandError(`\`${emitValue(quotient)} / ${emitValue(divisor)}\`: a slash list with a value only the browser knows has no quotient.`);
-    }
-    quotient = (checked ? operandRule('/', quotient, divisor, ev) : null) ?? ev.operate('/', quotient, divisor, modes);
+
+    /* A side only the browser knows makes a `calc()`, as the same division written in the math does. */
+    quotient = checked && isMathOnDeferred(quotient, divisor)
+      ? operated('/', quotient, divisor, modes, false)
+      : (checked ? operandRule('/', quotient, divisor, ev) : null) ?? ev.operate('/', quotient, divisor, modes);
   }
   return quotient;
 }

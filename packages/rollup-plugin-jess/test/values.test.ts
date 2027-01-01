@@ -282,6 +282,7 @@ describe('parens around a variable that divides an exposed one', () => {
     ['(@half)', 'calc(var(--n, 4px) / 2)'],
     ['0 (@half)', '0 calc(var(--n, 4px) / 2)'],
     ['((@half))', 'calc(var(--n, 4px) / 2)'],
+    ['[(@half)]', '[calc(var(--n, 4px) / 2)]'],
     ['@group; @group: (@half)', 'calc(var(--n, 4px) / 2)'],
     ['@half', 'var(--n, 4px) / 2']
   ])('%s', async (value, css) => {

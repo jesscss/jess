@@ -204,7 +204,7 @@ export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedL
     const { ev } = e;
 
     /* Parens around the parens that divided: `((@half))`. */
-    if (typeof list !== 'string' && !isValueGroupArray(list) && list.type === 'Dimension' && !isValueSlotArray(group.value) && group.value.type === 'Block' && x.made.get(list)?.how === '/') {
+    if (typeof list !== 'string' && !isValueGroupArray(list) && list.type === 'Dimension' && group.delimiter === 'paren' && !isValueSlotArray(group.value) && group.value.type === 'Block' && x.made.get(list)?.how === '/') {
       return list;
     }
     if (typeof list === 'string' || !ev || !isSlashList(list) || !isLessReference(group) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {

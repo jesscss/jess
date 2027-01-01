@@ -4828,7 +4828,7 @@ function typedAny(node: Any, frame: Frame | null, e: Lane, projectMixinValues: b
     }
   }
   const snapshot = e.s.snapshotValues?.get(node);
-  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || ((argument === ARG_NUMBER || argument === ARG_WRITTEN) && isSlashList(snapshot)) || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
+  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || ((argument === ARG_NUMBER || argument === ARG_GROUP || argument === ARG_WRITTEN) && isSlashList(snapshot)) || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
     ?? snapshotOf(node, frame, e, 'url')
     ?? materializeNode(node, e);
 }
@@ -5303,7 +5303,10 @@ const ARG_OPERAND = 6;
 
 /** A side of a comparison, which also takes a list: only a slash list is read as in {@link ARG_OPERAND}, so it divides. */
 const ARG_NUMBER = 7;
-export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND | typeof ARG_NUMBER;
+
+/** What a paren group around a Less reference holds in a value: as {@link ARG_NUMBER}, and a group in it that nothing computes keeps its parens. */
+const ARG_GROUP = 8;
+export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND | typeof ARG_NUMBER | typeof ARG_GROUP;
 
 /** Whether a typed value is written as authored: no callable reads it ({@link ARG_WRITTEN}, {@link ARG_SPLICE}, {@link ARG_SELECTOR}). */
 const writtenAsAuthored = (argument: ArgumentMode): boolean => argument === ARG_WRITTEN || argument === ARG_SPLICE || argument === ARG_SELECTOR;
@@ -5486,7 +5489,7 @@ function evalTyped(
       if (e.reached && groupsOneValue(node)) {
         return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? reachedGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
       }
-      if ((isInertGroup(node) && e.channels === undefined) || (writtenAsAuthored(argument) && slotComputation(node.value, frame, e, true, true) === null)) {
+      if ((isInertGroup(node) && e.channels === undefined) || ((writtenAsAuthored(argument) || argument === ARG_GROUP) && slotComputation(node.value, frame, e, true, true) === null)) {
         return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? writtenGroup(v));
       }
       return inGroup(e, node, evalTypedSlot(
@@ -6364,7 +6367,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const stored = node.delimiter === 'paren' && e.ev !== null && e.calcDepth === 0 && computation?.type !== 'Condition' && isLessReference(node);
       const inner = e.ev && (reached || escaped || stored || (computation !== null && computation.type !== 'FunctionCall'
         && computation.type !== 'Operation' && computation.type !== 'Expression' && computation.type !== 'Condition'))
-        ? evalTypedSlot(node.value, frame, ctx, false, stored ? ARG_WRITTEN : ARG_NONE)
+        ? evalTypedSlot(node.value, frame, ctx, false, stored ? ARG_GROUP : ARG_NONE)
         : evalValueSlot(node.value, frame, ctx);
 
       /*

@@ -158,6 +158,28 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       .toBe('.a { b: 2 / (1, 2) + 3; c: ((1 2)); d: ((1, 2)); e: ((12px / normal)); f: (12px / normal); }');
   });
 
+  it('is a calc() as an operand of math when a side is only known in the browser', async () => {
+    const css = '.a { b: calc(-1 * var(--gap) / 2); c: calc(var(--gap) / 2 * 3); d: calc(var(--gap) / 2 + 1px); e: calc(var(--gap) / 2 * 3); f: calc(2 / (var(--gap) / 2)); g: calc(1px - var(--gap) / 2); }';
+    const uses = (name: string): string => `b: -${name}; c: ${name} * 3; d: ${name} + 1px; e: (${name}) * 3; f: (2 / ${name}); g: 1px - ${name};`;
+    expect(await render(`@half: var(--gap)/2; .a { ${uses('@half')} }`, 'parens-division')).toBe(css);
+    expect(await render(`@half: var(--gap)/2; .m(@x) { ${uses('@x')} } .a { .m(@half); }`, 'parens-division')).toBe(css);
+  });
+
+  it('drops the parens around a colour a reference holds, as around any one value', async () => {
+    for (const mathMode of ['parens-division', 'parens', 'strict', 'always'] as const) {
+      expect(await render('@c: rgb(255,0,0); @h: #fff; @y: @c; .m(@x) { e: (@x); } .a { b: (@c); c: 1px solid (@c); d: ((@c)); f: (@h); g: (@y); .m(@c); }', mathMode))
+        .toBe('.a { b: rgb(255, 0, 0); c: 1px solid rgb(255, 0, 0); d: rgb(255, 0, 0); f: #fff; g: rgb(255, 0, 0); e: rgb(255, 0, 0); }');
+    }
+  });
+
+  it('rejects parens around a ruleset or a map, as the value without them', async () => {
+    for (const held of ['{ a: b; }', '{ k: 10px/2; }']) {
+      for (const use of ['b: (@r)', 'b: 0 (@r)', 'b: ((@r))']) {
+        await expect(render(`@r: ${held}; .a { ${use}; }`, 'parens-division'), `${held} ${use}`).rejects.toThrow(/ruleset/i);
+      }
+    }
+  });
+
   it('converts a slash list a mixin argument carries for a parameter typed as a number', async () => {
     expect(await render('.m(@a) { p: percentage(@a); r: @a; } @d: 10px/2; .x { .m(@d); }', 'parens-division'))
       .toBe('.x { p: 500%; r: 10px / 2; }');
