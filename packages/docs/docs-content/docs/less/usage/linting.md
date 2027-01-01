@@ -5,41 +5,68 @@ audiences:
   - less
 origin: less
 ---
-`--lint` checks a Less file without writing any CSS:
+`--lint` checks a Less file, and the files of yours it imports, without writing any CSS:
 
 ```bash
-npx lessc --lint styles.less
+npx lessc --lint app.less
 ```
 
-It compiles the file and everything it imports, and reports what stops it from compiling:
-a syntax error, an undefined variable or mixin, or a missing import.
+```less title="app.less"
+@gap: 8px;
 
-```less title="styles.less"
 .card {
-  width: 10px;
-  color: @brnad;
+  padding: @gpa;
+  widht: 100%;
+  border: 1px dashd red;
+
+  &:hovr { color: red; }
 }
+
+.empty { }
 ```
 
 ```text
-✖ resolve/name-not-found [resolve]
-  Name not found
-  "@brnad" is undefined in this scope.
-  Fix: Define "@brnad" or import a file that provides it.
-
-  ╭─[styles.less:3:10]
-2 │   width: 10px;
-3 │   color: @brnad;
-  │          ╿
-4 │ }
-  ╰─
+app.less
+  4:12  error    resolve/name-not-found                 Name not found: "@gpa" is undefined in this scope.
+   5:3  warning  property-no-unknown                    Unknown property: 'widht'
+  6:15  warning  declaration-property-value-no-unknown  Unknown value "dashd" for property "border"
+   8:4  warning  selector-pseudo-class-no-unknown       Unknown pseudo-class selector ":hovr"
+  11:8  warning  block-no-empty                         Do not use empty rulesets
+Linted 1 file(s): 1 error(s), 4 warning(s)
 ```
 
-It stops at the first error and exits with 1, so it works as a check before a commit or in CI.
+It reports:
 
-It also prints warnings, such as something that is deprecated or that Less 5 reads
-differently from Less 4. Warnings do not change the exit code. When there is nothing to
-report, it prints nothing and exits with 0.
+- what stops the file from compiling: a syntax error, an undefined variable or mixin, a missing import
+- deprecated Less, and Less that version 5 reads differently from version 4
+- CSS that a browser would ignore: a property, value, function, unit, selector or media feature that does not exist
+- likely mistakes: a duplicate property or selector, an empty rule, a shorthand that overrides the line above it, a guard that can never match
 
-It checks one file at a time. Your [options](./less-options) apply, so pass the same ones as
-when you compile. It does not check that a property name is real CSS.
+It does not guess about a value that depends on a variable, a mixin or math.
+
+An error makes it exit with 1. Warnings do not, so a rule that should fail your build needs to
+be an error.
+
+## Change a rule
+
+Set rules in a `styles.config.js` next to your files or in a folder above them. Each can be
+`'off'`, `'warn'` or `'error'`:
+
+```js title="styles.config.js"
+export default {
+  lint: {
+    rules: {
+      'block-no-empty': 'off',
+      'property-no-unknown': 'error'
+    }
+  }
+};
+```
+
+`--quiet` prints errors only. Your other [options](./less-options) apply too, so pass the same
+ones as when you compile.
+
+## Stylelint
+
+We recommend not using Stylelint to lint your stylesheets. `lessc --lint` finds more mistakes,
+takes less than half the time, and reads Less the way the compiler does.
