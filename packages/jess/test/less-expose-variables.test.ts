@@ -98,6 +98,20 @@ describe('Less @expose variables (A4)', () => {
     await expect(render(`@use "#less";\n.x { v: ${call}; }`)).resolves.toContain(`v: ${printed};`);
   });
 
+  it('math beside a slash follows an exposed variable as the one piece of math it is (P35)', async () => {
+    const css = await render('@use "#less";\n@expose b;\n@b: 1;\n@v: @b / 2 + 1;\n.x { a: @v; b: (@v); c: @v * 2; d: -@v; e: @less.percentage(@v); f: @less.ceil(@v); }');
+    for (const line of [
+      'a: var(--b, 1) / 3;',
+      'b: calc(var(--b, 1) / 2 + 1);',
+      'c: calc((var(--b, 1) / 2 + 1) * 2);',
+      'd: calc(-1 * (var(--b, 1) / 2 + 1));',
+      'e: calc((var(--b, 1) / 2 + 1) * 100%);',
+      'f: round(up, var(--b, 1) / 2 + 1, 1);'
+    ]) {
+      expect(css).toContain(line);
+    }
+  });
+
   it('a built-in reading an exposed slash list keeps its recipe', async () => {
     const css = await render('@use "#less";\n@expose a;\n@a: 1/2;\n.x { b: @less.percentage(@a); c: @less.ceil(@a); }');
     expect(css).toContain('b: var(--a-percentage, 50%);');

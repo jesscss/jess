@@ -22,7 +22,7 @@
 import { combineAll, isThenable, mapMaybe, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { IfValueBranch, ValueSlot } from './nodes.js';
 import { type EvalModes, type ValueEvaluator, type ValueGroup } from './value-eval.js';
-import { holdsWholeMath, isSlashList, numberOperand } from './math-operand.js';
+import { isSlashList, numberOperand } from './math-operand.js';
 import { makeList } from './value-factory.js';
 import { holdsKeptOperation } from './value-operate.js';
 import { isTruthy } from './value-truth.js';
@@ -72,7 +72,7 @@ export interface GuardEvalDeps {
 }
 
 /** Whether a comparison reads two slash lists as written: an equality of both does, and the order of them, or a number, divides them (ledger V35). */
-export const comparesAsWritten = (op: string, left: ValueGroup, right: ValueGroup): boolean => isSlashList(left) && isSlashList(right) && !holdsWholeMath(left) && !holdsWholeMath(right) && !/[<>]/.test(op);
+export const comparesAsWritten = (op: string, left: ValueGroup, right: ValueGroup): boolean => isSlashList(left) && isSlashList(right) && !/[<>]/.test(op);
 
 /**
  * Evaluate a guard tree to a boolean. Leaf comparisons/type-functions are

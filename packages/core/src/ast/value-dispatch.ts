@@ -106,6 +106,12 @@ export function takesOnlyColor(param: ParamSpec | undefined): boolean {
 export const takesAny = (param: ParamSpec): boolean =>
   param.type === 'any' && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined;
 
+/** Whether `param` takes a number, and not `instead`, which it would be given as it is. */
+export function takesNumber(param: Fn['params'][number] | undefined, instead: 'Keyword' | 'List' | undefined): boolean {
+  const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
+  return type !== null && type !== 'any' && type.includes('Dimension') && (instead === undefined || !type.includes(instead));
+}
+
 /**
  * A parameter typed as a number (it accepts a `Dimension` and not a `List`)
  * expects a number, so a slash list passed to it is its quotient
@@ -129,9 +135,7 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     if (!isMath && !isWord && item.type !== 'Arithmetic' && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
-    const param = fn.params[index] ?? tail;
-    const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
-    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes(isWord ? 'Keyword' : 'List'))) {
+    if (takesNumber(fn.params[index] ?? tail, isMath ? undefined : isWord ? 'Keyword' : 'List')) {
       (out ??= [...items])[index] = isWord ? coerceNumberWord(item) : isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
     }
   }

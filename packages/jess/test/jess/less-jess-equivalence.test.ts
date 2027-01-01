@@ -591,6 +591,16 @@ const KNOWN = new Map<string, Known>([
     outcome: 'cannot-express',
     reason: 'List: a list laid out across lines or around comments: the `.jess` `Value` rule keeps no separator layout (+1 more)'
   }],
+  ['all-less:tests-config/units/loose/loose.less', {
+    cause: 'cannot-express',
+    outcome: 'cannot-express',
+    reason: 'List: math after a slash that does not divide (`12px / 1 + 1`): it prints each side computed, and computes as one piece of math later. `.jess` has no spelling for both'
+  }],
+  ['all-less:tests-config/units/no-strict/no-strict.less', {
+    cause: 'cannot-express',
+    outcome: 'cannot-express',
+    reason: 'List: math after a slash that does not divide (`12px / 1 + 1`): it prints each side computed, and computes as one piece of math later. `.jess` has no spelling for both'
+  }],
   ['all-less:tests-config/url-args/urls.less', {
     cause: 'cannot-express',
     outcome: 'cannot-express',

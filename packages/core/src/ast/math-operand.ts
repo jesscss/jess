@@ -34,12 +34,13 @@ type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculatio
 /** The math a slash list was written as ({@link writtenMathOf}), its operands evaluated. */
 const wholeMath = new WeakMap<List, Value>();
 
-/** Whether a slash list was written as math with more in it than the slash, so a comparison computes it (ledger V35). */
-export const holdsWholeMath = (value: ValueGroup): boolean => isSlashList(value) && wholeMath.has(value);
+/** What math, a paren group or a number argument reads `value` as: the math a slash list was written as, its sides being only how it prints. */
+export const wholeOf = <Given extends EvalValue>(value: Given): Given | Value =>
+  typeof value !== 'string' && isSlashList(value) ? wholeMath.get(value) ?? value : value;
 
 /** `list`, with the value of the whole for what computes it: `percentage(1 / 2 + 1)` is `150%`. */
-export function withWholeMath(list: List, math: ValueGroup): List {
-  if (!isValueGroupArray(math)) {
+export function withWholeMath<Made extends ValueGroup>(list: Made, math: ValueGroup | undefined): Made {
+  if (math !== undefined && !isValueGroupArray(math) && isSlashList(list)) {
     wholeMath.set(list, math);
   }
   return list;
@@ -136,18 +137,11 @@ export const isSlashList = (value: ValueGroup): value is List => !isValueGroupAr
  * number: it falls to `functionMode`.
  */
 export function numberOperand<Given extends ValueGroup>(value: Given, ev: Divider, modes: EvalModes): Given | Value {
-  const given: ValueGroup = value;
-  if (!isValueGroupArray(given) && given.type === 'Arithmetic') {
-    return writtenResult(given, ev, modes);
+  const whole = wholeOf(value);
+  if (!isValueGroupArray(whole) && whole.type !== 'List') {
+    return whole.type === 'Arithmetic' ? writtenResult(whole, ev, modes) : whole === value ? value : whole;
   }
-  if (!isSlashList(value)) {
-    return value;
-  }
-  if (wholeMath.has(value)) {
-    const whole = slashQuotient(value, ev, modes, false);
-    return whole.type === 'Dimension' ? whole : value;
-  }
-  if (!numeric(value)) {
+  if (!isSlashList(value) || !numeric(value)) {
     return value;
   }
   try {

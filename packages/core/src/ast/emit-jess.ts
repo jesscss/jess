@@ -53,7 +53,7 @@ import { WHITESPACE, runSeparator } from './emit-jess-run.js';
 import { MEMBER_CALL, moduleImportText, selectorParseCall, unquoteLiteral } from './emit-jess-module.js';
 import type { CssImport } from '../import-targets.js';
 import { NO_PRELUDE, preludeImports, styleImportText, type ImportSpeller } from './emit-jess-import.js';
-import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf, wrappedImport } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodyStartOf, isAuthoredGroupExpression, sourceEndOf, sourceStartOf, triviaMapOf, valueLayoutOf, wrappedImport, writtenMathOf } from './provenance.js';
 import type { Trivia } from '../types/index.js';
 
 export interface EmitJessOptions {
@@ -132,6 +132,18 @@ const gap = (nodeType: string, reason: string): never => {
  */
 const At = { Value: 'value', Expr: 'expr', Math: 'math', Prelude: 'prelude' } as const;
 type At = typeof At[keyof typeof At];
+
+/** Whether dividing the sides of a slash list gives the math it was written as: `a * 2 / b` does, `a / 2 + b` and `a / b * 2` do not. */
+function dividesAsWritten(math: ValueNode | undefined): boolean {
+  let side = math;
+  while (side?.type === 'Operation' && side.operator === '/') {
+    side = side.left;
+  }
+  return side === undefined || !holdsSlash(side);
+}
+
+const holdsSlash = (node: ValueNode): boolean =>
+  node.type === 'Operation' && (node.operator === '/' || node.operator === '+' || node.operator === '-' || holdsSlash(node.left));
 
 /** `jess-parser` `expressionProductSymbol` / `expressionSumSymbol`. */
 const EXPRESSION_OPS = new Set(['*', '/', '%', '+', '-']);
@@ -798,6 +810,9 @@ class JessPrinter {
       case 'List': {
         if (valueLayoutOf(node)?.some(sep => !/^[ \t]*[,/][ \t]*$/u.test(sep)) === true) {
           return gap('List', 'a list laid out across lines or around comments: the `.jess` `Value` rule keeps no separator layout');
+        }
+        if (node.sep === '/' && !dividesAsWritten(writtenMathOf(node))) {
+          return gap('List', 'math after a slash that does not divide (`12px / 1 + 1`): it prints each side computed, and computes as one piece of math later. `.jess` has no spelling for both');
         }
         const glue = node.sep === ',' ? ', ' : node.sep === ';' ? '; ' : ' / ';
         return node.value.map(item => this.value(item, at, indent)).join(glue);

@@ -98,7 +98,7 @@ describe('a stored slash divides once it is used in math', () => {
  * is when the use is unambiguous". It is the whole argument of a parameter
  * typed as a number, one operand of math, which a reference always is, or a side
  * of a comparison with a number or for order (V35, owner 2026-12-31). Written
- * out as a value, a slash beside other math is kept as written.
+ * out as a value, the math on each side of it computes (owner 2027-01-01).
  */
 describe('a slash list is its quotient where its use is unambiguous', () => {
   const guarded = (call: string): string =>
@@ -126,6 +126,23 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
    * argument that only takes a number computes the whole: on
    * `percentage(1/2 + 1)`, owner 2026-12-31, "Yeah I'd be happy with 150%".
    */
+  it('computes the whole of stored math, with var() in it or not, where a number is wanted', async () => {
+    const source = `@v: 12px / var(--a) + 1px; @n: var(--n) / 2 + 1; @m: 12px / 1 + 1; @l: 12px / 1 + 1, 2; .m(@q) { q: @q (@q) @q * 2; }
+      .x { a: (@v); b: @v * 2; c: calc(1px + @v); d: @v; e: percentage(@n); f: percentage(var(--n) / 2 + 1); g: ceil(var(--a) * 2 / 3); h: -@m; i: calc(1px + (@m)); j: extract(@l, 1) * 2; .m(12px / 1 + 1); }`;
+    expect(await render(source, 'parens-division')).toBe('.x { a: calc(12px / var(--a) + 1px); b: calc((12px / var(--a) + 1px) * 2); c: calc(1px + 12px / var(--a) + 1px); d: 12px / calc(var(--a) + 1px); '
+      + 'e: calc((var(--n) / 2 + 1) * 100%); f: calc((var(--n) / 2 + 1) * 100%); g: round(up, var(--a) * 2 / 3, 1); h: -13px; i: calc(1px + 13px); j: 26px; q: 12px / 2 13px 26px; }');
+  });
+
+  it('warns about a unit CSS does not have only where a side prints', async () => {
+    const warned = async (value: string): Promise<string[]> => (await new Compiler().renderToResult(
+      { source: `@px: 24px; @base: 16px; .x { a: ${value}; }`, filePath: '/w.less', language: 'less' },
+      { suppressWarnings: true }
+    )).warnings.map(warning => warning.code);
+    expect(await warned('round(@px / @base * 1rem, 2)')).toEqual([]);
+    expect(await warned('(@px / @base * 1rem)')).toEqual([]);
+    expect(await warned('@px / @base * 1rem')).toEqual(['eval/unexpressible-unit']);
+  });
+
   it('computes the math on each side of a slash it does not divide', async () => {
     expect(await render('@s: 12px; @r: 6px; .x { font: bold @s*1.2/1.5 Arial; border-radius: @r*2/@r; c: @s * 2 / 4 * 3; d: @s*2 - @r/2; e: foo(12px / 1 + 1); f: rgb(0 0 0 / .1 * 2); g: (12px / 1 + 1); }', 'parens-division'))
       .toBe('.x { font: bold 14.4px / 1.5 Arial; border-radius: 12px / 6px; c: 24px / 12; d: 18px / 2; e: foo(12px / 2); f: rgb(0 0 0 / 0.2); g: 13px; }');

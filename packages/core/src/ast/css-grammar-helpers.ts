@@ -935,10 +935,7 @@ export function isKeyword(value: unknown): value is Keyword {
 }
 
 export function isInterpolation(value: unknown): value is Interpolation {
-  return isNodeType(
-    value,
-    'Interpolation'
-  );
+  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Interpolation';
 }
 
 export function isDeclaration(value: unknown): value is Declaration {

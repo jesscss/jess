@@ -14,7 +14,7 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
-import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated } from './math-operand.js';
+import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated, wholeOf, withWholeMath } from './math-operand.js';
 import type { Block, Operation, ValueSlot } from './nodes.js';
 import { coerceNumberWord } from './literal-tag.js';
 import { emitValue, isValueGroupArray, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
@@ -194,12 +194,13 @@ export const respell = <F, P extends EvalValue, V extends EvalValue>(e: ExposedL
  * and math kept as written over one, keep their group, in the compile as in the
  * page ({@link groupNumber}).
  */
-export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedLane<F>, group: Block, value: MaybePromise<V>, write: (value: V) => MaybePromise<T>): MaybePromise<T | ValueGroup> {
+export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedLane<F>, group: Block, value: MaybePromise<V>, write: (value: V | Value) => MaybePromise<T>): MaybePromise<T | ValueGroup> {
   const x = e.s.exports;
+  const held: MaybePromise<V | Value> = isLessReference(group) ? mapMaybe(value, wholeOf) : value;
   if (x.runtime === undefined) {
-    return mapMaybe(value, write);
+    return mapMaybe(held, write);
   }
-  return mapMaybe(value, (v): MaybePromise<T | ValueGroup> => {
+  return mapMaybe(held, (v): MaybePromise<T | ValueGroup> => {
     const list = typeof v === 'string' ? v : lone(v);
     const { ev } = e;
 
@@ -380,7 +381,7 @@ export const rebuilt = (v: ValueGroup, item: Rewrite): ValueGroup =>
   isValueGroupArray(v)
     ? copyValueLayout(v, v.map(item))
     : v.type === 'List'
-      ? copyValueLayout(v, makeList(v.value.map(item), v.sep))
+      ? withWholeMath(copyValueLayout(v, makeList(v.value.map(item), v.sep)), wholeOf(v) === v ? undefined : item(wholeOf(v)))
       : v.type === 'Collection' ? makeCollection(v.entries.map(entry => ({ ...entry, key: item(entry.key), value: item(entry.value) }))) : v;
 
 /** Bytes as a value written as they are. */

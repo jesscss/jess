@@ -46,7 +46,7 @@ describe('Less strict-unit final validation', () => {
     expect(result.css).toBe(applyPendingGoldenEdits('tests-config/units/loose/loose.less', readFileSync(expected, 'utf8')));
   });
 
-  it('divides every slash under always; under parens-division math beside the slash is kept as written', async () => {
+  it('divides every slash under always; under parens-division each side of it computes', async () => {
     const source = `
       .a {
         first: 4 / 2 + 5em;
