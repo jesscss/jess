@@ -276,6 +276,39 @@ describe('math on an exposed variable inside a value the page computes', () => {
   });
 });
 
+/** A function that takes a number divides a slash it is given, on a page as in the compile (ledger P35). */
+describe('a slash given to a function that takes a number', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['.a { v: @less.percentage(@n / 2); }', { n: '1' }, [{ n: '3' }, { n: '0.5' }]],
+    ['.a { v: @less.percentage(2 / @n); }', { n: '4' }, [{ n: '8' }]],
+    ['.a { v: @less.percentage(@n / @m); }', { n: '1', m: '4' }, [{ n: '3' }, { m: '2' }]],
+    ['.a { v: @less.percentage(@n / 2 + 1); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@n * 3 / 2); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@half); } @half: @n / 2;', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@n / 2 / 2); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.unit(@gap / 2, em); }', { gap: '5px' }, [{ gap: '9px' }]],
+
+    /* A side that is a slash itself divides first, whichever side is exposed. */
+    ['@ratio: 16 / 9; .a { v: @less.percentage(@n / @ratio); w: @less.percentage(@ratio / @n); }', { n: '1' }, [{ n: '3' }]],
+    ['.col(@i, @c) { v: @less.percentage(@i / @c); } .a { .col(@n / 2, 12); }', { n: '1' }, [{ n: '3' }]],
+    ['@h: @n / 2; @k: @h / 3; .a { v: @less.percentage(@h / 3); w: @less.percentage(@k); x: @less.percentage((@k)); }', { n: '1' }, [{ n: '3' }]],
+
+    /* A function that takes a list reads both sides. */
+    ['.a { v: @less.length(@n / 2); w: @less.extract(@n / 2, 1); }', { n: '1' }, [{ n: '3' }]]
+  ])('%s with %o', async (rules, values, given) => {
+    await follows(rules, values, given, computedMath);
+  });
+
+  /* One the browser can compute needs no script: the division is in the CSS. */
+  it.each<[string, Values, string]>([
+    ['@less.ceil(@gap / 2)', { gap: '5px' }, 'round(up, var(--gap, 5px) / 2, 1px)'],
+    ['@less.min(1px, @gap / 2)', { gap: '5px' }, 'min(1px, var(--gap, 5px) / 2)'],
+    ['@less.darken(#c00, @p / 2)', { p: '20%' }, 'hsl(from #c00 h s clamp(0, l - var(--p, 0.2) * 100 / 2, 100))']
+  ])('%s with %o is CSS', async (value, values, written) => {
+    await expect(compiled(exposing(values, `.a { v: ${value}; }`), 'less')).resolves.toBe(`.a {\n  v: ${written};\n}\n`);
+  });
+});
+
 /** Parens around a variable that holds a slash divide it, so the page writes a division the browser computes, never `(4px / 2)`. */
 describe('parens around a variable that divides an exposed one', () => {
   it.each([

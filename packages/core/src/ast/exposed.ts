@@ -201,20 +201,38 @@ export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedL
   }
   return mapMaybe(value, (v): MaybePromise<T | ValueGroup> => {
     const list = typeof v === 'string' ? v : lone(v);
-    const { ev } = e;
 
     /* Parens around the parens that divided: `((@half))`. */
     if (typeof list !== 'string' && !isValueGroupArray(list) && list.type === 'Dimension' && group.delimiter === 'paren' && !isValueSlotArray(group.value) && group.value.type === 'Block' && x.made.get(list)?.how === '/') {
       return list;
     }
-    if (typeof list === 'string' || !ev || !isSlashList(list) || !isLessReference(group) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {
-      return respell(e, group, v, write);
-    }
-    return list.value.slice(1).reduce<MaybePromise<ValueGroup>>((left, right) => combine<F, ValueGroup, ValueGroup>(e, group, [left, right], ([a, b]) => {
-      const dividend = lone(a!), divisor = lone(b!);
-      return isValueGroupArray(dividend) || isValueGroupArray(divisor) ? makeList([dividend, divisor], '/') : operated('/', dividend, divisor, e.modes, false);
-    }, '/'), list.value[0]!);
+    const quotient = typeof list === 'string' || !isLessReference(group) ? undefined : pageQuotient(e, group, list);
+    return quotient ?? respell(e, group, v, write);
   });
+}
+
+/**
+ * The quotient of a slash list built from an exposed variable, as a step a page
+ * runs too: `@n / 2` where a number is wanted, a side that is a slash list itself
+ * divided first. `undefined` for any other value, for a list a page is given
+ * whole, here or as a side, and for one with no quotient.
+ */
+export function pageQuotient<F>(e: ExposedLane<F>, node: object, list: ValueGroup): MaybePromise<ValueGroup> | undefined {
+  const { ev, s: { exports: x } } = e;
+  if (!ev || !isSlashList(list) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {
+    return undefined;
+  }
+  const sides = list.value.map((item): MaybePromise<ValueGroup> => {
+    const side = lone(item);
+    return pageQuotient(e, node, side) ?? (depends(x, side) ? side : numberOperand<ValueGroup>(side, ev, e.modes));
+  });
+  if (sides.some(side => !isThenable(side) && isSlashList(side))) {
+    return undefined;
+  }
+  return sides.slice(1).reduce<MaybePromise<ValueGroup>>((left, right) => combine<F, ValueGroup, ValueGroup>(e, node, [left, right], ([a, b]) => {
+    const dividend = lone(a!), divisor = lone(b!);
+    return isValueGroupArray(dividend) || isValueGroupArray(divisor) ? makeList([dividend, divisor], '/') : operated('/', dividend, divisor, e.modes, false);
+  }, '/'), sides[0]!);
 }
 
 /** {@link groupedNumber}, but not of a value a page is given, which {@link inGroup} leaves as it is. */

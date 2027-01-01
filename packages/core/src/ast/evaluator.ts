@@ -101,7 +101,7 @@ function fallbackCall(name: string, args: ValueGroup, modes: EvalModes | undefin
   const bare = name.charCodeAt(0) === 45 ? name.slice(1) : name;
   const negative = bare !== name && isNegatable(bare);
   const callee = negative ? bare : name;
-  const out = keepAsWritten(makeFunctionCall(callee, written, `${callee}(${verbatimArgs(written, modes, call.written?.keywords ?? call.authored, isMathFunctionName(callee), callee.charCodeAt(0) !== 45, writesMath(callee))})`));
+  const out = keepAsWritten(makeFunctionCall(callee, written, `${callee}(${verbatimArgs(written, modes, call.written?.keywords ?? call.authored, isMathFunctionName(callee), callee.charCodeAt(0) !== 45, writesMath(bare))})`));
   return negative ? negatedMath(out) : out;
 }
 
