@@ -96,6 +96,17 @@ export function exposedVars<S extends Pick<ExposedSpec, 'keys'>>(spec: S, given:
   return out;
 }
 
+/**
+ * `given` by JavaScript key, from Less 4's `less.modifyVars()` names: `@gap-size`
+ * and `gap-size` are `gapSize`. A name the stylesheet does not expose is left as
+ * written, for {@link exposedVars} to refuse.
+ */
+export const byVariable = ({ keys }: Pick<ExposedSpec, 'keys'>, given: ExportValues): ExportValues =>
+  Object.fromEntries(Object.entries(given).map(([name, value]) => {
+    const bare = name.replace(/^@/, '');
+    return [Object.keys(keys).find(key => keys[key] === bare) ?? name, value];
+  }));
+
 /** The custom properties a stylesheet makes of values given for its variables; `target` is what they are set on, none for values only asked for. */
 export type Vars = (given: ExportValues, target?: StyleTarget) => Record<string, string>;
 

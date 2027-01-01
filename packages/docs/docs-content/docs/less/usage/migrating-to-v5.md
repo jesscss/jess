@@ -21,6 +21,8 @@ import { set } from './theme.less';
 set({ brand: '#08f' });
 ```
 
+`modifyVars` is also exported, as [another name for `set`](./using-less-in-the-browser#modifyvars) that takes `'@brand'`.
+
 A [development build](./using-less-in-the-browser#development-build) that compiles in the page is still included.
 
 ## Changes in 5.x

@@ -153,6 +153,21 @@ The first call leaves this on `<html>`:
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
   and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
 
+### `modifyVars()`
+
+If your page called `less.modifyVars()` in Less 4, import `modifyVars` instead. It is
+`set()` under its old name, and it also takes the variable's name as your stylesheet
+writes it:
+
+```js
+import { modifyVars } from './theme.less';
+
+modifyVars({ '@gap-size': '4px' });   // the same as set({ gapSize: '4px' })
+```
+
+Two things differ from Less 4. It changes only variables named in `@expose`, and it
+is done when it returns, so there is no promise to wait for.
+
 ### Several stylesheets
 
 A custom property belongs to the page, not to a stylesheet. When several

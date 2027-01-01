@@ -153,6 +153,9 @@ set({ brand: '#08f' }, element);   // on one element
 vars({ brand: '#08f' });           // { '--brand': '#08f', '--brand-lightness-gg8qx-13wg': '50%' }, e.g. as a React style
 ```
 
+`modifyVars` is `set` for a page that called Less 4's `less.modifyVars()`: it also takes
+`'@brand'` for `brand`.
+
 A `.jess` stylesheet exposes its variables with `@-expose`, naming them without
 their `$`, and its module has the same exports:
 
