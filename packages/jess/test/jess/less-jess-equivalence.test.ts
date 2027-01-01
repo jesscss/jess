@@ -594,12 +594,12 @@ const KNOWN = new Map<string, Known>([
   ['all-less:tests-config/units/loose/loose.less', {
     cause: 'p35',
     outcome: 'p35',
-    reason: '`test-division: 4 / 2 + 5em` is kept as written under `parens-division` (math beside a slash that does not divide; ledger P35, owner 2026-10-30), and `.jess` has no spelling for math kept outside `$( … )`'
+    reason: '`test-division: 4 / 2 + 5em` prints each side computed (`4 / 7em`) and computes as one piece of math later (ledger P35, owner 2027-01-01): `.jess` has no spelling for both'
   }],
   ['all-less:tests-config/units/no-strict/no-strict.less', {
     cause: 'p35',
     outcome: 'p35',
-    reason: '`test-division: 4 / 2 + 5em` is kept as written under `parens-division` (math beside a slash that does not divide; ledger P35, owner 2026-10-30), and `.jess` has no spelling for math kept outside `$( … )`'
+    reason: '`test-division: 4 / 2 + 5em` prints each side computed (`4 / 7em`) and computes as one piece of math later (ledger P35, owner 2027-01-01): `.jess` has no spelling for both'
   }],
   ['all-less:tests-config/url-args/urls.less', {
     cause: 'cannot-express',

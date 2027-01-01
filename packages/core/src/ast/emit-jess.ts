@@ -34,6 +34,7 @@
  *   - `Lookup.raw` / `Reference.raw` / `Condition.raw` are verbatim fallback
  *     spellings, recomputed by the `.jess` reducer from what is printed.
  */
+import { besideSlash } from './math-operand.js';
 import type {
   AnonymousMixin, Block, CallArg, CallValue, Collection, ComplexSelector, CompoundSelector,
   Declaration, Expression, ExtendInstruction, FunctionCall, IfValue, Interpolation, Lookup, LookupStep, MixinCall,
@@ -820,7 +821,7 @@ class JessPrinter {
          * `Expression`.
          */
         if (at !== At.Expr && !(at === At.Math && node.inMathFunction)) {
-          return at === At.Value && node.mathOutsideParens && !node.inMathFunction
+          return at === At.Value && node.mathOutsideParens && !node.inMathFunction && !besideSlash(node)
             ? `$(${this.value(node, At.Expr, indent)})`
             : gap('Operation', 'math outside an `Expression`: `.jess` computes only inside `$( … )` (P35 not landed)');
         }

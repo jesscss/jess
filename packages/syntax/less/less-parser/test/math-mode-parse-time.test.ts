@@ -94,20 +94,21 @@ describe('Less `math:` resolves at PARSE time onto Operation.mathOutsideParens',
 
   /*
    * One division rule reads every slash; the mode picks its shape (P34/P35).
-   * Where the mode does not divide, a slash alone separates two values, and
-   * math beside a slash is ambiguous, so none of the run computes and it is
-   * kept as written (ledger P35, owner 2026-10-30: "it should be as-written if
-   * they have parens-division"). It is still math, in the order math computes,
-   * for what reads it as a number later (`@v: 4 / 2 + 5em; @v * 2` is `14em`).
+   * Where the mode does not divide, a slash alone separates two values. Math
+   * beside one stays one piece of math, each operation saying whether the mode
+   * computes it where it is written (ledger P35, owner 2027-01-01: "If
+   * parens-division is on, then we don't divide, but it implies other math
+   * expressions are calculated"): it prints `4 / 7em`, and is a number to what
+   * reads it as one later (`@v: 4 / 2 + 5em; @v * 2` is `14em`).
    * Under `always` the slash is a division at product precedence.
    */
-  it('a non-dividing slash keeps the math beside it as written', () => {
+  it('only the division beside other math waits for parens', () => {
     const slash = parseValue('.a { k: 4 / 2 + 5em; }', 'parens-division');
     expect(slash).toMatchObject({
       type: 'Operation',
       operator: '+',
       left: { type: 'Operation', operator: '/', mathOutsideParens: false },
-      mathOutsideParens: false
+      mathOutsideParens: true
     });
     expect(parseValue('.a { k: 4 / 2; }', 'parens-division')).toMatchObject({ type: 'List', sep: '/' });
     expect(parseOperation('.a { k: 2 + 5em; }', 'parens-division').mathOutsideParens).toBe(true);

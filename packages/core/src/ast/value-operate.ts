@@ -228,7 +228,7 @@ export function validateFinalUnits(value: ValueGroup, modes: EvalModes): void {
 }
 
 /** A unit multiset with no CSS unit: more than one numerator unit, or any denominator (`1px * 2px`, `1 / 2px`). */
-function hasNoCssUnit(value: Value): boolean {
+export function hasNoCssUnit(value: Value): boolean {
   return value.type === 'Dimension' && ((value.numerator?.length ?? 0) > 1 || (value.denominator?.length ?? 0) > 0);
 }
 

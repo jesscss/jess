@@ -14,7 +14,7 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
-import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated } from './math-operand.js';
+import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated, printed } from './math-operand.js';
 import type { Block, Operation, ValueSlot } from './nodes.js';
 import { coerceNumberWord } from './literal-tag.js';
 import { emitValue, isDimension, isValueGroupArray, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
@@ -345,11 +345,14 @@ export function readsIn(x: ExposedState<unknown>, v: EvalValue, conditions: bool
  * The one writer: `v` as CSS that follows the exposed variables in it, for a
  * property's value, with what the page needs for it recorded.
  */
-export function written(e: ExposedLane<unknown>, v: EvalValue): EvalValue {
+export function written(e: ExposedLane<unknown>, value: EvalValue): EvalValue {
   const x = e.s.exports;
-  if (typeof v === 'string' || !depends(x, v)) {
-    return v;
+  if (typeof value === 'string' || !depends(x, value)) {
+    return value;
   }
+
+  /* A read is its variable's `var()`, whose own value prints the sides of math beside a `/`. */
+  const v = isRead(x.made.get(value)?.how) ? value : printed(value);
   if (x.descriptorsOf !== undefined) {
     refuse(e, v, `in a descriptor of ${x.descriptorsOf}, where CSS allows no var() and a browser ignores one`);
   }

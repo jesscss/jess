@@ -101,7 +101,7 @@ export declare const HslColorValueNode: new (rgb: V.Color['rgb'], alpha: number,
 export declare const QuotedValueNode: new (value: string, quote: string, escaped: boolean, raw: string) => Pick<V.Quoted, 'type' | 'value' | 'quote' | 'escaped' | 'raw'>;
 export declare const KeywordValueNode: new (value: string, raw: string, groups: number) => Pick<V.Keyword, 'type' | 'value' | 'raw' | 'groups'>;
 export declare const FunctionCallValueNode: new (name: string, args: V.ValueGroup, result: V.CallResult, computed: boolean, raw: string) => V.FunctionCall;
-export declare const ArithmeticValueNode: new (op: string, left: V.EvalValue, right: V.EvalValue, kept: boolean, raw: string, written: V.Arithmetic['written']) => V.Arithmetic;
+export declare const ArithmeticValueNode: new (op: string, left: V.EvalValue, right: V.EvalValue, kept: boolean, raw: string, written: V.Arithmetic['written'], sides: V.Arithmetic['sides']) => V.Arithmetic;
 export declare const AnyValueNode: new (value: string, escapedQuote: string, groups: number) => Pick<V.Any, 'type' | 'value' | 'raw' | 'escapedQuote' | 'groups'>;
 export declare const UrlValueNode: new (raw: string) => Pick<V.UrlValue, 'type' | 'raw'>;
 export declare const BoolValueNode: new (value: boolean, raw: string) => Pick<V.Bool, 'type' | 'value' | 'raw'>;

@@ -17,7 +17,8 @@
  * verified at implementation time. Leaving one out costs almost nothing — an
  * unrecognised name falls through to the generic call tail and emits verbatim,
  * so the only consequence is that its arguments are not parsed as math, and
- * nobody writes math inside a function that does not exist yet. Adding one
+ * nobody writes math inside a function that does not exist yet. Less math
+ * beside a `/` in one is still written whole ({@link writesMath}). Adding one
  * early is the costlier direction: it claims syntax that may still change, and
  * every routed name carries generated-code weight (each dispatch tail is
  * INLINED per artifact).
@@ -77,6 +78,9 @@ export const CSS_MATH_FUNCTION_OPENERS: readonly string[] = CSS_MATH_FUNCTIONS.m
  */
 const PREFIXED_CALC: ReadonlySet<string> = new Set(['-webkit-calc', '-moz-calc']);
 
+/** The css-values-5 functions that take math, which the grammars do not route (above). */
+const LATER_MATH_FUNCTIONS: ReadonlySet<string> = new Set(['calc-size', 'progress', 'media-progress', 'container-progress', 'random']);
+
 const MATH_FUNCTION_SET: ReadonlySet<string> = new Set<string>([...CSS_MATH_FUNCTIONS, ...PREFIXED_CALC]);
 
 /** Is `name` a prefixed `calc()`? Case-insensitive, its first byte read first. */
@@ -91,3 +95,6 @@ export function isPrefixedCalc(name: string): boolean {
 export function isMathFunctionName(name: string): boolean {
   return MATH_FUNCTION_SET.has(name.toLowerCase());
 }
+
+/** Does CSS do math in the arguments of `name`, so that a `/` in one can only divide? */
+export const writesMath = (name: string): boolean => isMathFunctionName(name) || LATER_MATH_FUNCTIONS.has(name.toLowerCase());

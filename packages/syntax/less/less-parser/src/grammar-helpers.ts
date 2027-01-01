@@ -2358,9 +2358,9 @@ const LESS_SUM_OPERATORS: ReadonlySet<string> = new Set(['+', '-']);
  * Fold `operands[from..to]` left-associatively, product before sum. Each folded
  * pair records whether Less's configured `math:` policy computes it with no
  * enclosing math context, so the evaluator never reads that policy from ambient
- * config (§12.6b). With no `mode`, no pair computes: the run is kept as written.
+ * config (§12.6b).
  */
-function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode | undefined): ValueNode {
+function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode): ValueNode {
   const { operands, operators, spans } = run;
   // The product term being built, and the sum of the terms before it.
   let term = operands[from]!;
@@ -2393,16 +2393,16 @@ function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode
 
 /**
  * One folded pair of {@link foldLessMath}, with the span of both its operands
- * when both have one. With no `mode` the run is kept as written: nothing computes.
+ * when both have one.
  */
 function foldPair(
   operator: string,
   left: ValueNode,
   right: ValueNode,
   span: SourceSpan | undefined,
-  mode: MathMode | undefined
+  mode: MathMode
 ): ValueNode {
-  const folded = operation(operator, left, right, false, mode !== undefined && computesBare(mode, operator));
+  const folded = operation(operator, left, right, false, computesBare(mode, operator));
   return span === undefined ? folded : withSourceSpan(folded, span);
 }
 
@@ -2427,9 +2427,10 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
  * - where the policy divides a bare slash (`math: always`), the slash is a
  *   division at product precedence like every other operator;
  * - where it does not, slashes alone separate values, a slash `List` (P35).
- *   Math beside a slash does not compute: the run is kept as written
- *   (`4 / 2 + 5em`), as math in the order math computes, so parens, `calc()`
- *   or an operation that reads it later gets its value (`7em`). The list sits
+ *   Math beside a slash stays one piece of math, each operation saying
+ *   whether the policy computes it where it is written: `12px / 1 + 1` prints
+ *   `12px / 2`, and is `13px` to parens, `calc()` or a number argument that
+ *   reads it later. The list sits
  *   INSIDE a space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
  *   where the css slash rung sits above the space level
  *   (`12px / [1.5 Arial]`); which level is right for Less is an open question
@@ -2446,18 +2447,17 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
   }
 
   /*
-   * A slash the policy does not divide, written beside other math, makes that
-   * math ambiguous (`12px / 1 + 1`: is it `12px / 2`, or `13px`?), so none of
-   * the run computes and it is kept as written (ledger P35, owner 2026-10-30:
-   * *"it should be as-written if they have parens-division. They stated that
-   * as their intent!!"*). A run with no slash computes as usual.
+   * Only the division waits for parens; the math on each side of it computes
+   * (ledger P35, owner 2027-01-01: *"If parens-division is on, then we don't
+   * divide, but it implies other math expressions are calculated"*). A run with
+   * no slash computes as usual.
    */
   if (!value.operators.includes('/')) {
     return lessComputation(foldLessMath(value, 0, last, mode));
   }
   return value.operators.every(operator => operator === '/')
     ? list(value.operands.map(lessComputation), '/')
-    : foldLessMath(value, 0, last, undefined);
+    : foldLessMath(value, 0, last, mode);
 }
 
 /**

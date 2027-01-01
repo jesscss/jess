@@ -20,9 +20,9 @@
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
 import { GLUED_MINUS, block, type Block, type FunctionCall as CallNode, type Operation, type Reference, type ValueNode, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
-import { isAuthoredGroupExpression } from './provenance.js';
+import { copyValueLayout, isAuthoredGroupExpression } from './provenance.js';
 import { DivisionByZeroError, InvalidOperandError, emitValue, isLiteral, isValueGroupArray, joinGroup, type Arithmetic, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type List, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
-import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWrittenMath, withFields } from './value-factory.js';
+import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeList, makeWrittenMath, withFields } from './value-factory.js';
 import { convertible } from './value-units.js';
 import { colourOnDeferred } from './colour-math.js';
 import { coerceNamedColorKeyword } from './literal-tag.js';
@@ -105,6 +105,32 @@ export function mathOperand(value: ValueGroup, op: string, ev: Divider, e: Opera
 /** Whether `value` is a number, or a slash list of numbers. */
 const numeric = (value: ValueGroup): boolean =>
   !isValueGroupArray(value) && (value.type === 'Dimension' || (value.type === 'List' && value.sep === '/' && value.value.every(numeric)));
+
+/** Arithmetic outside a math function, which the `math` mode may keep as written. A minus right before its operand (`-@x`) computes in every mode. */
+export const isKeptRun = (node: ValueNode): node is Operation =>
+  node.type === 'Operation' && !node.inMathFunction && node.left !== GLUED_MINUS && (node.operator === '/' || node.operator === '*' || node.operator === '%' || node.operator === '+' || node.operator === '-');
+
+/** Whether the run of math `node` ends holds a `/` the math mode does not divide: `12px / 1 + 1` under `parens-division`. */
+export const besideSlash = (node: Operation): boolean => holdsSlash(node.left) || holdsSlash(node.right);
+
+const holdsSlash = (side: ValueNode): boolean => isKeptRun(side) && ((side.operator === '/' && !side.mathOutsideParens) || besideSlash(side));
+
+/** `value` as it prints: math beside an undivided `/` with each side computed ({@link Arithmetic.sides}), anywhere in it. */
+export function printed<V extends EvalValue>(value: V): V | ValueGroup {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (isValueGroupArray(value)) {
+    return value.some(holdsSides) ? copyValueLayout(value, value.map(printed)) : value;
+  }
+  if (value.type === 'Arithmetic') {
+    return value.sides === null ? value : makeList(value.sides.map(printed), '/');
+  }
+  return value.type === 'List' && value.value.some(holdsSides) ? copyValueLayout(value, makeList(value.value.map(printed), value.sep)) : value;
+}
+
+const holdsSides = (value: ValueGroup): boolean =>
+  isValueGroupArray(value) ? value.some(holdsSides) : value.type === 'Arithmetic' ? value.sides !== null : value.type === 'List' && value.value.some(holdsSides);
 
 /** A slash list: what a `/` the math mode did not divide is. */
 export const isSlashList = (value: ValueGroup): value is List => !isValueGroupArray(value) && value.type === 'List' && value.sep === '/';
