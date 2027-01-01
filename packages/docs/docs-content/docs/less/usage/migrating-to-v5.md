@@ -603,7 +603,7 @@ See [Writing functions in JavaScript](../features/javascript-functions.mdx) for 
 - The `./` division operator is removed: `2px ./ 2` is a parse error. Write `(2px / 2)`.
 - **Breaking change** under `math: 'parens'` (and `strict`): parentheses around a function call do not reach its arguments. `(foo(1 + 2))` stays `(foo(1 + 2))`, where Less 4.x computed it (`foo(3)`). Put the parentheses inside the call to compute the argument: `(foo((1 + 2)))` is `(foo(3))`. Under `parens-division` (the default) and `always`, nothing changes.
 - **Breaking change:** a comparison always computes the math on both sides, in a guard and in `if()` alike, whatever the `math` option is. Nothing else can be meant there. `when (10px/2 = 5px)` now matches, and so does `when (1 + 2 = 3)` under `math: 'parens'`; Less 4.x compared the text and never matched, so **a guard that never matched before can start adding CSS**. Two slash values are still compared as written: with `@font: 12px/1.5`, `when (@font = 12px/1.5)` matches and `when (@font = 16px/2)` does not, and `2/4 = 1/2` is false. Put one side in parentheses to compare the results: `(2/4) = 1/2`.
-- Under `parens-division` (the default), a `/` divides inside parentheses, and outside them a slash list stays as written (`font: 12px/1.5`, `grid-area: 1 / 2`, `@f: 12px/1.5; font: @f`). A slash list is converted to its quotient only where its use is unambiguous: as the whole argument of a function parameter that takes a number, written in place or stored (`percentage(16/17)` is `94.11764706%`, `unit(80/16, rem)` is `5rem`), and as one operand of math, which a variable always is (`@d: 10px/2; @d * 2` is `10px`; `@h: 1/2; percentage(@h + 1)` is `150%`). A function that takes a number computes all the math in its argument, in every math mode: `percentage(1/2 + 1)` is `150%`. Written out as a value, a slash beside other math is kept as written: `font-size: 12px / 1 + 1` stays as it is. A slash list is not converted by a function that accepts any value (`length(16/17)` is `2`), directly in a CSS function such as `calc()` or `clamp()`, or where it is written out as a value.
+- Under `parens-division` (the default), a `/` divides inside parentheses, and outside them a slash list stays as written (`font: 12px/1.5`, `grid-area: 1 / 2`, `@f: 12px/1.5; font: @f`). A slash list is converted to its quotient only where its use is unambiguous: as the whole argument of a function parameter that takes a number, written in place or stored (`percentage(16/17)` is `94.11764706%`, `unit(80/16, rem)` is `5rem`), and as one operand of math, which a variable always is (`@d: 10px/2; @d * 2` is `10px`; `@h: 1/2; percentage(@h + 1)` is `150%`). A function that takes a number computes all the math in its argument, in every math mode: `percentage(1/2 + 1)` is `150%`. Only the division waits for parentheses. The math on each side of the slash is calculated: `12px / 1 + 1` is `12px / 2`, and `font: @s*1.2/1.5 Arial` with `@s: 12px` is `font: 14.4px / 1.5 Arial`. A slash list is not converted by a function that accepts any value (`length(16/17)` is `2`), directly in a CSS function such as `calc()` or `clamp()`, or where it is written out as a value.
 
 ```less
 @f: 12px/1.5;
@@ -634,7 +634,7 @@ See [Writing functions in JavaScript](../features/javascript-functions.mdx) for 
   bottom: 150%;
   z-index: 2;
   height: calc(10px / 2);
-  font-size: 12px / 1 + 1;
+  font-size: 12px / 2;
   margin: 150%;
 }
 ```

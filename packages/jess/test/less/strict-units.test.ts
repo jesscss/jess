@@ -83,13 +83,9 @@ describe('Less strict-unit final validation', () => {
       extension: '.less'
     });
 
-    /*
-     * Math beside a slash that does not divide is ambiguous, so it is kept as
-     * written (DESIGN-DECISIONS P35, owner 2026-10-30: "it should be as-written
-     * if they have parens-division").
-     */
-    expect(parensDivision).toContain('first: 4 / 2 + 5em;');
-    expect(parensDivision).toContain('second: 4 + 2 / 5em;');
+    /* Only the division waits for parens: the math on each side of the slash computes (ledger P35, owner 2027-01-01). */
+    expect(parensDivision).toContain('first: 4 / 7em;');
+    expect(parensDivision).toContain('second: 6 / 5em;');
     expect(parensDivision).toContain('same-unit: 2em / 1em;');
     expect(parensDivision).toContain('shorthand: normal small / 20px;');
     expect(parensDivision).toContain('bare-parens-mode: 10px / 2;');

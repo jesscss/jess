@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { isInterpolation, NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withWrittenMath, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
@@ -370,10 +370,6 @@ function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown
   return semanticGapText(text);
 }
 
-function isInterp(value: unknown): value is Interpolation {
-  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Interpolation';
-}
-
 function isUrl(value: unknown): value is Url {
   return isNodeType(value, 'Url');
 }
@@ -586,7 +582,7 @@ function enclosedInterpolationFromChildren(children: readonly unknown[]): Interp
   const append = (child: unknown): void => {
     if (Array.isArray(child)) {
       child.forEach(append);
-    } else if (isInterp(child)) {
+    } else if (isInterpolation(child)) {
       child.parts.forEach(part => 'lit' in part ? append(part.lit) : parts.push(part));
     } else if (isInterpolationFact(child)) {
       parts.push({ ref: child.ref, unquote: true });
@@ -1122,9 +1118,6 @@ function requireDeclaration(value: unknown): Declaration {
 function requireSelectorList(value: unknown): SelectorList {
   return isSelectorList(value) ? value : lost('Less grammar produced a non-selector child.');
 }
-
-const selectorBranchesFrom = (children: readonly unknown[]): SelectorBranch[] =>
-  children.filter(isSelectorBranch);
 
 type MixinPrefixSegment = MixinPathSegment;
 
@@ -2293,7 +2286,7 @@ function isFunctionCall(value: unknown): value is FunctionCall {
  * unless it carries `@{…}`.
  */
 function enclosedFrom(name: string | undefined, children: readonly unknown[], span: Span, state: unknown): FunctionCall | Block {
-  const content = children.find(isInterp) ?? lost('Less general-enclosed lost its grammar-owned content.');
+  const content = children.find(isInterpolation) ?? lost('Less general-enclosed lost its grammar-owned content.');
   return generalEnclosedGroup(
     name === undefined ? block(content) : withFunctionScope(funcCall(name, [content]), functionScopeOf(state)),
     span,
@@ -2442,37 +2435,42 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
  * - where the policy divides a bare slash (`math: always`), the slash is a
  *   division at product precedence like every other operator;
  * - where it does not, slashes alone separate values, a slash `List` (P35).
- *   Math beside a slash does not compute: the run is kept as written
- *   (`4 / 2 + 5em`), as math in the order math computes, so parens, `calc()`
- *   or an operation that reads it later gets its value (`7em`). The list sits
+ *   All other math computes, on each side of the slash: `12px / 1 + 1` is
+ *   `12px / 2`. The list remembers the math it was written as, for what takes a
+ *   number (`percentage(1 / 2 + 1)` is `150%`). Where the policy computes no
+ *   bare math (`math: parens`), the run is kept as written. The list sits
  *   INSIDE a space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
  *   where the css slash rung sits above the space level
  *   (`12px / [1.5 Arial]`); which level is right for Less is an open question
  *   for the owner, not decided here.
  */
 function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueNode {
-  if ('type' in value) {
-    return lessComputation(value);
-  }
-  const last = value.operands.length - 1;
   const mode = mathModeOf(state);
-  if (computesBare(mode, '/')) {
-    return lessComputation(foldLessMath(value, 0, last, mode));
+  if ('type' in value || computesBare(mode, '/') || !value.operators.includes('/')) {
+    return lessComputation(lessMathInGroup(value, state));
   }
 
   /*
-   * A slash the policy does not divide, written beside other math, makes that
-   * math ambiguous (`12px / 1 + 1`: is it `12px / 2`, or `13px`?), so none of
-   * the run computes and it is kept as written (ledger P35, owner 2026-10-30:
-   * *"it should be as-written if they have parens-division. They stated that
-   * as their intent!!"*). A run with no slash computes as usual.
+   * Only the division waits for parens; the math on each side of it computes (ledger P35,
+   * owner 2027-01-01: *"If parens-division is on, then we don't divide, but it implies other
+   * math expressions are calculated"*).
    */
-  if (!value.operators.includes('/')) {
-    return lessComputation(foldLessMath(value, 0, last, mode));
+  const { operators } = value;
+  const end = operators.length;
+  const whole = operators.every(operator => operator === '/') ? undefined : foldLessMath(value, 0, end, undefined);
+  if (whole && !computesBare(mode, '*')) {
+    return whole;
   }
-  return value.operators.every(operator => operator === '/')
-    ? list(value.operands.map(lessComputation), '/')
-    : foldLessMath(value, 0, last, undefined);
+  const sides: ValueNode[] = [];
+  let from = 0;
+  for (let to = 0; to <= end; to += 1) {
+    if (to === end || operators[to] === '/') {
+      sides.push(lessComputation(foldLessMath(value, from, to, mode)));
+      from = to + 1;
+    }
+  }
+  const slashed = list(sides, '/');
+  return whole ? withWrittenMath(slashed, whole) : slashed;
 }
 
 /**
@@ -2492,20 +2490,16 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
  *   `.jess` `$( a * (b + c) )` spells them.
  */
 function lessComputation(node: ValueNode): ValueNode {
-  let inner: ValueNode;
-  if (isArithmetic(node) && node.mathOutsideParens) {
-    inner = node;
-  } else if (isMathGroup(node)) {
-    inner = requireMathGroupValue(node);
-  } else {
+  const grouped = isMathGroup(node);
+  if (!grouped && !(isArithmetic(node) && node.mathOutsideParens)) {
     return node;
   }
-  const computation = expression(inner);
+  const computation = expression(grouped ? node.value : node);
   const start = sourceStartOf(node);
   return start === NO_SPAN ? computation : withSourceSpan(computation, { start, end: sourceEndOf(node) });
 }
 
-function isMathGroup(node: ValueNode): node is Block {
+function isMathGroup(node: ValueNode): node is Block & { value: ValueNode } {
   return node.type === 'Block'
     && node.delimiter === 'paren'
     && node.escaped !== true
@@ -2517,10 +2511,6 @@ function isMathGroup(node: ValueNode): node is Block {
 function isArithmetic(node: ValueNode): node is Operation {
   return node.type === 'Operation'
     && (LESS_PRODUCT_OPERATORS.has(node.operator) || LESS_SUM_OPERATORS.has(node.operator));
-}
-
-function requireMathGroupValue(node: Block): ValueNode {
-  return isValueNode(node.value) ? node.value : lost('Less math group lost its operation.');
 }
 
 export {
@@ -2577,7 +2567,6 @@ export {
   isFunctionCall,
   isFunctionConditionFact,
   isAdjacentComponentBoundary,
-  isInterp,
   isInterpolationAccessorFact,
   isInterpolationFact,
   isLessCallArg,
@@ -2664,7 +2653,6 @@ export {
   requireValueNode,
   requireValueSlot,
   requiredTokenStart,
-  selectorBranchesFrom,
   separatorRawIndexes,
   separatorWithSurroundingTrivia,
   separatorsFromFields,

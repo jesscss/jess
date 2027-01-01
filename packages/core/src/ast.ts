@@ -32,6 +32,7 @@ export {
   withGluedKeywordSpan,
   withSourceSpan,
   withTriviaMap,
+  withWrittenMath,
   withValueBoundaryTrivia,
   withFunctionScope,
   withGeneralEnclosedSource,

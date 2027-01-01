@@ -245,7 +245,7 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleN
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { withWholeMath, heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
@@ -309,7 +309,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withSourceSpan, withValueLayout, type AstSourceSpan, wrappedImport } from './provenance.js';
+import { NO_SPAN, writtenMathOf, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withSourceSpan, withValueLayout, type AstSourceSpan, wrappedImport } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -5518,8 +5518,15 @@ function evalTyped(
        * `extract`, counted by `length`, or compared). The structure the parser owns
        * is handed to the value layer directly — no re-splitting a joined string.
        */
+      const math = node.sep === '/' ? writtenMathOf(node) : undefined;
+      if (math !== undefined && e.calcDepth > 0) {
+        return evalTyped(math, frame, e, projectMixinValues, argument);
+      }
       const typed = node.value.map(it => evalTypedSlot(it, frame, e, projectMixinValues, argument));
       const layout = replaysLayout(argument) ? replayedLayoutOf(node) : undefined;
+      if (math !== undefined) {
+        return combineAll([...typed, evalTyped(math, frame, e, false, argument)], vals => withWholeMath(makeList(vals.slice(0, -1), '/'), vals.at(-1)!));
+      }
       return combineAll(typed, vals => layout === undefined ? makeList(vals, node.sep) : withValueLayout(makeList(vals, node.sep), layout));
     }
     case 'Branch':
@@ -6304,7 +6311,13 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * boundary, replay that side-table run without adding a public `separators`
        * field to the semantic List shape. Inline comma spacing remains canonical
        * (`a,b` -> `a, b`); only a boundary containing a line break is replayed.
+       *
+       * Inside `calc()` a stored slash list is the math it was written as.
        */
+      const math = e.calcDepth > 0 && e.ev !== null && node.sep === '/' ? writtenMathOf(node) : undefined;
+      if (math !== undefined) {
+        return evalValueSlot(math, frame, e);
+      }
       const items = node.value.map(it => evalValueSlot(it, frame, e));
       return combine(e, node, items, (vals) => {
         validateItemUnits(vals, node.value, node, e);

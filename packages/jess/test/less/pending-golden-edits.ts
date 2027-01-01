@@ -12,6 +12,11 @@
  * none.
  */
 const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
+  /* Ledger P35 (owner 2027-01-01: "If parens-division is on, then we don't divide, but it implies other math expressions are calculated"). */
+  ['tests-config/math-parens-division/parens.less', [
+    ['border-radius-keep: 4px * 2 / 4 + 3px;', 'border-radius-keep: 8px / 7px;']
+  ]],
+
   /* Owner 2026-12-30: "let's see if opting into various Less v5 settings can get us compatible behavior": `loose` keeps the unit of `2em/1em`. */
   ['tests-config/units/loose/loose.less', [
     ['  t1: 22;\n  t2: 22;\n  t3: 2;\n', '  t1: 22em;\n  t2: 22em;\n  t3: 2em;\n']

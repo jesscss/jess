@@ -147,7 +147,7 @@ describe('a slash in a function inside calc()', () => {
 
 describe('a stored slash', () => {
   it.each([
-    ['4 / 2 + 5em', '@v', '4 / 2 + 5em'],
+    ['4 / 2 + 5em', '@v', '4 / 7em'],
     ['4 / 2 + 5em', '@v * 2', '14em'],
     ['4 / 2 + 5em', '(@v)', '7em'],
     ['3px - 4 / 4', 'calc(1px + @v)', 'calc(1px + 2px)'],

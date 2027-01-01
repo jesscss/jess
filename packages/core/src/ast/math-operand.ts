@@ -11,8 +11,9 @@
  * number (`percentage(16/17)` is `94.11764706%`, {@link numberOperand}), and as
  * a side of a comparison with a number or for order (`when (@d = 0.5)` matches
  * `@d: 1/2`, `evalGuard`). Nowhere else: `font: @f` with `@f: 12px/1.5` stays
- * `12px / 1.5`. Math the mode kept as written (`12px / 1 + 1`) is an
- * `Arithmetic`, which computes in the same three places. Math written inside a
+ * `12px / 1.5`. A list written as more than a division (`12px / 1 + 1`, which
+ * writes `12px / 2`) computes the whole there ({@link withWholeMath}), and so
+ * does an `Arithmetic`, math `math: parens` keeps as written. Math written inside a
  * math function never computes, so it never reaches here.
  *
  * HARD MODULE BOUNDARY: the value domain and the operand rule only.
@@ -30,6 +31,20 @@ import { MINUS_ONE, carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDe
 
 type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>;
 
+/** The math a slash list was written as ({@link writtenMathOf}), its operands evaluated. */
+const wholeMath = new WeakMap<Value, Value>();
+
+/** Whether a slash list was written as math with more in it than the slash, so a comparison computes it (ledger V35). */
+export const holdsWholeMath = (value: ValueGroup): boolean => !isValueGroupArray(value) && wholeMath.has(value);
+
+/** `list`, with the value of the whole for what computes it: `percentage(1 / 2 + 1)` is `150%`. */
+export function withWholeMath(list: List, math: ValueGroup): List {
+  if (!isValueGroupArray(math)) {
+    wholeMath.set(list, math);
+  }
+  return list;
+}
+
 /**
  * The quotient of a slash list, or `value` itself when it is not one. With
  * `checked`, each division first answers the operand rule as any division
@@ -37,8 +52,9 @@ type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculatio
  * `eval/invalid-operand`.
  */
 export function slashQuotient(value: Value, ev: Divider, modes: EvalModes, checked: boolean): Value {
-  if (value.type === 'Arithmetic') {
-    return writtenResult(value, ev, modes);
+  const math = value.type === 'Arithmetic' ? value : wholeMath.get(value);
+  if (math !== undefined) {
+    return math.type === 'Arithmetic' ? writtenResult(math, ev, modes) : math;
   }
   if (value.type !== 'List' || value.sep !== '/') {
     return value;
@@ -117,8 +133,11 @@ export const isSlashList = (value: ValueGroup): value is List => !isValueGroupAr
  * number: it falls to `functionMode`.
  */
 export function numberOperand<Given extends ValueGroup>(value: Given, ev: Divider, modes: EvalModes): Given | Value {
-  if (!isValueGroupArray(value) && value.type === 'Arithmetic') {
-    return writtenResult(value, ev, modes);
+  const given: ValueGroup = value;
+  const math = isValueGroupArray(given) ? undefined : given.type === 'Arithmetic' ? given : wholeMath.get(given);
+  if (math !== undefined) {
+    const result = math.type === 'Arithmetic' ? writtenResult(math, ev, modes) : math;
+    return result.type === 'Dimension' ? result : value;
   }
   if (!isSlashList(value) || !numeric(value)) {
     return value;
@@ -157,7 +176,7 @@ export function groupedNumber(group: Block, value: EvalValue, ev: Divider | null
 }
 
 /**
- * The value of math the `math` mode kept as written (`@v: 4 / 2 + 5em`), for
+ * The value of math a mode kept as written (`4 / 2 + 5em`), for
  * what computes it later; `math` itself when it is a math function's, or when
  * an operand is no number.
  */

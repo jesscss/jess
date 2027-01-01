@@ -120,16 +120,20 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
   });
 
   /*
-   * Owner 2026-10-30: "you're right..... 1/2 + 1 is ambiguous"; "like imagine
-   * font-size: 12px / 1 + 1 ... what does it mean?"; "it should be as-written
-   * if they have parens-division. They stated that as their intent!!". Parens
-   * state the intent, so a group still computes, and so does an argument that
-   * only takes a number: on `percentage(1/2 + 1)`, owner 2026-12-31, "Yeah I'd
-   * be happy with 150%".
+   * Owner 2027-01-01: "If parens-division is on, then we don't divide, but it
+   * implies other math expressions are calculated". Only the
+   * division waits for parens: the math on each side of the slash computes. An
+   * argument that only takes a number computes the whole: on
+   * `percentage(1/2 + 1)`, owner 2026-12-31, "Yeah I'd be happy with 150%".
    */
-  it('keeps a slash written in place beside other math as written', async () => {
+  it('computes the math on each side of a slash it does not divide', async () => {
+    expect(await render('@s: 12px; @r: 6px; .x { font: bold @s*1.2/1.5 Arial; border-radius: @r*2/@r; c: @s * 2 / 4 * 3; d: @s*2 - @r/2; e: foo(12px / 1 + 1); f: rgb(0 0 0 / .1 * 2); g: (12px / 1 + 1); }', 'parens-division'))
+      .toBe('.x { font: bold 14.4px / 1.5 Arial; border-radius: 12px / 6px; c: 24px / 12; d: 18px / 2; e: foo(12px / 2); f: rgb(0 0 0 / 0.2); g: 13px; }');
+    expect(await render('@m: 12px / 1 + 1; .x { a: @m; b: (@m); c: @m * 2; d: calc(@m); e: calc(1px + @m); f: if(1/2 + 1 = 1.5, y, n); }', 'parens-division'))
+      .toBe('.x { a: 12px / 2; b: 13px; c: 26px; d: calc(13px); e: calc(1px + 13px); f: y; }');
+    expect(await render('.x { font-size: 12px / 1 + 1; a: 2px * 3 / 4; }', 'parens')).toBe('.x { font-size: 12px / 1 + 1; a: 2px * 3 / 4; }');
     expect(await render('@w: 4 / 2 + 5em; .x { a: percentage(1/2 + 1); font-size: 12px / 1 + 1; b: round(10px/3 * 2); c: 1/2 * 3; w: @w; }', 'parens-division'))
-      .toBe('.x { a: 150%; font-size: 12px / 1 + 1; b: 7px; c: 1 / 2 * 3; w: 4 / 2 + 5em; }');
+      .toBe('.x { a: 150%; font-size: 12px / 2; b: 7px; c: 1 / 6; w: 4 / 7em; }');
     expect(await render('.x { a: percentage((1/2) + 1); b: percentage(1/(2 + 1)); c: 12px / (1 + 1); }', 'parens-division'))
       .toBe('.x { a: 150%; b: 33.33333333%; c: 12px / 2; }');
   });
@@ -154,8 +158,8 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
 
   it('keeps the parens of a list in math kept as written, and around a reference to one', async () => {
     expect(await render('@paren: (1, 2); @t: (1 2 10px/2); .a { b: foo(@paren + 1); c: 2*@t; }', 'strict')).toBe('.a { b: foo((1, 2) + 1); c: 2 * (1 2 10px / 2); }');
-    expect(await render('@paren: (1, 2); @l: 1 2; @s: 12px/normal; .a { b: 2 / @paren + 3; c: ((@l)); d: (@paren); e: ((@s)); f: (@s); }', 'parens-division'))
-      .toBe('.a { b: 2 / (1, 2) + 3; c: ((1 2)); d: ((1, 2)); e: ((12px / normal)); f: (12px / normal); }');
+    expect(await render('@paren: (1, 2); @l: 1 2; @s: 12px/normal; .a { c: ((@l)); d: (@paren); e: ((@s)); f: (@s); }', 'parens-division'))
+      .toBe('.a { c: ((1 2)); d: ((1, 2)); e: ((12px / normal)); f: (12px / normal); }');
   });
 
   it('is a calc() as an operand of math when a side is only known in the browser', async () => {
