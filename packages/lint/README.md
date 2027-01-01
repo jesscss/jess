@@ -309,9 +309,9 @@ source:
   used by Jess tooling.
 - Diagnostics that can be shared with the language service instead of
   reimplemented as CLI-only checks.
-- CSS metadata checks from VSCode web custom data that know about properties,
-  descriptors, simple static values, dialect variables, interpolation, custom
-  properties, vendor prefixes, and Jess support boundaries.
+- CSS checks that know about properties, descriptors, the grammar of each
+  property's value, dialect variables, interpolation, custom properties, vendor
+  prefixes, and Jess support boundaries.
 - Source diagnostics that run before rendering, so they point at the authored
   stylesheet rather than a PostCSS approximation or emitted CSS.
 

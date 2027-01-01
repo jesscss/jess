@@ -1797,7 +1797,7 @@ describe('lintText', () => {
   it('applies policy to invalid color function channel diagnostics', async () => {
     const result = await lintText(
       {
-        source: '.a { color: hsl(120 50 50%); }',
+        source: '.a { color: hsl(120, 50, 50%); }',
         filePath: '/tmp/input.css'
       },
       {

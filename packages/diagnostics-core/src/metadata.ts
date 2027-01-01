@@ -1,7 +1,10 @@
 import { createRequire } from 'node:module';
+import type { next } from '@csstools/css-syntax-patches-for-csstree';
+import { fork, parse, type CssNode, type Lexer, type LexerMatchResult } from 'css-tree';
 import type { CssDiagnosticMetadata, CssFeatureStatus, CssPropertyValueFact } from './types.js';
 
 const require = createRequire(import.meta.url);
+const syntaxPatches: { readonly next: typeof next } = require('@csstools/css-syntax-patches-for-csstree');
 const webCssData: unknown = require('@vscode/web-custom-data/data/browsers.css-data.json');
 const cssFunctions: unknown = require('css-functions-list/index.json');
 const htmlTags: unknown = require('html-tags');
@@ -62,34 +65,6 @@ interface PropertyValueData {
   readonly keywords: ReadonlySet<string>;
 }
 
-const PROPERTY_VALUE_DATA = new Map<string, PropertyValueData>();
-const AT_RULE_DESCRIPTOR_VALUE_DATA = new Map<string, PropertyValueData>();
-for (const property of arrayField(webCssData, 'properties')) {
-  const name = stringField(property, 'name')?.toLowerCase();
-  const atRule = stringField(property, 'atRule')?.toLowerCase();
-  if (name === undefined || name.length === 0) {
-    continue;
-  }
-  const restrictions = arrayField(property, 'restrictions');
-  const restrictionSet = new Set(
-    restrictions.filter((value): value is string => typeof value === 'string' && value.length > 0)
-  );
-  const values = arrayField(property, 'values')
-    .map(value => stringField(value, 'name')?.toLowerCase())
-    .filter((value): value is string => typeof value === 'string' && value.length > 0);
-  if (restrictionSet.size === 0 && values.length === 0) {
-    continue;
-  }
-  const data = {
-    restrictions: restrictionSet,
-    keywords: new Set(values)
-  };
-  if (atRule === undefined || atRule.length === 0) {
-    PROPERTY_VALUE_DATA.set(name, data);
-  } else {
-    AT_RULE_DESCRIPTOR_VALUE_DATA.set(`${atRule}\u0000${name}`, data);
-  }
-}
 const AT_RULE_SET = new Set(
   arrayField(webCssData, 'atDirectives')
     .map(rule => stringField(rule, 'name')?.toLowerCase())
@@ -129,33 +104,6 @@ const ANGLE_UNITS = new Set(['deg', 'grad', 'turn', 'rad']);
 const TIME_UNITS = new Set(['s', 'ms']);
 const FREQUENCY_UNITS = new Set(['hz', 'khz']);
 const RESOLUTION_UNITS = new Set(['dpi', 'dpcm', 'dppx', 'x']);
-const COLOR_VALUE_FUNCTIONS = new Set([
-  'color',
-  'color-mix',
-  'hsl',
-  'hsla',
-  'hwb',
-  'lab',
-  'lch',
-  'light-dark',
-  'oklab',
-  'oklch',
-  'rgb',
-  'rgba'
-]);
-const IMAGE_VALUE_FUNCTIONS = new Set([
-  'cross-fade',
-  'element',
-  'image',
-  'image-set',
-  'linear-gradient',
-  'paint',
-  'radial-gradient',
-  'repeating-conic-gradient',
-  'repeating-linear-gradient',
-  'repeating-radial-gradient',
-  'url'
-]);
 const CSS_MATH_FUNCTIONS = new Set([
   'abs',
   'acos',
@@ -436,27 +384,6 @@ function hasAllowedNumericResultType(types: ReadonlySet<string> | undefined): bo
     );
 }
 
-function acceptsZeroLength(value: number | undefined, restrictions: ReadonlySet<string>): boolean {
-  return value === 0
-    && (
-      restrictions.has('length')
-      || restrictions.has('line-width')
-    );
-}
-
-function acceptsDimension(unit: string | undefined, restrictions: ReadonlySet<string>): boolean {
-  if (unit === undefined) {
-    return false;
-  }
-  const lower = unit.toLowerCase();
-  return (restrictions.has('length') && LENGTH_UNITS.has(lower))
-    || (restrictions.has('line-width') && LENGTH_UNITS.has(lower))
-    || (restrictions.has('angle') && ANGLE_UNITS.has(lower))
-    || (restrictions.has('time') && TIME_UNITS.has(lower))
-    || (restrictions.has('frequency') && FREQUENCY_UNITS.has(lower))
-    || (restrictions.has('resolution') && RESOLUTION_UNITS.has(lower));
-}
-
 function isKnownDimensionUnit(unit: string | undefined): boolean {
   if (unit === undefined) {
     return false;
@@ -469,88 +396,79 @@ function isKnownDimensionUnit(unit: string | undefined): boolean {
     || RESOLUTION_UNITS.has(lower);
 }
 
-function acceptsNumericFunction(functionName: string | undefined, restrictions: ReadonlySet<string>): boolean {
-  return functionName !== undefined
-    && CSS_MATH_FUNCTIONS.has(functionName)
-    && hasNumericRestriction(restrictions);
+let lexer: Lexer | undefined;
+
+/** CSS's own value grammars, with the newest specs' patches. Built on first use. */
+function valueLexer(): Lexer {
+  lexer ??= fork(syntaxPatches.next).lexer;
+  return lexer;
 }
 
-function hasNumericRestriction(restrictions: ReadonlySet<string>): boolean {
-  return restrictions.has('length')
-    || restrictions.has('line-width')
-    || restrictions.has('percentage')
-    || restrictions.has('number')
-    || restrictions.has('integer')
-    || restrictions.has('number(0-1)')
-    || restrictions.has('angle')
-    || restrictions.has('time')
-    || restrictions.has('resolution');
+/** A value only a browser can judge: an old-browser hack, a vendor's own keyword, or a function that can stand for any type. */
+const UNJUDGED_VALUE = /\\\d|(?:^|[\s,(])-(?:webkit|moz|ms|o|khtml)-|\b(?:attr|calc-size|env|if|inherit|sibling-count|sibling-index|var)\(/i;
+
+interface ValueMatch {
+  readonly known: boolean;
+
+  /** Where in the value the first part that does not fit is. */
+  readonly part?: { readonly start: number; readonly end: number };
 }
 
-function knownCssDataValue(data: PropertyValueData, value: CssPropertyValueFact, allowCssWide: boolean): boolean | undefined {
-  const lowerValue = unprefixedIdentifier(value.normalized);
-  if (allowCssWide && CSS_WIDE_KEYWORDS.has(lowerValue)) {
-    return true;
-  }
-  if (data.keywords.has(lowerValue)) {
-    return true;
-  }
-  if (VENDOR_PREFIXED_PROPERTY_VALUES.has(lowerValue)) {
-    return true;
-  }
-  const restrictions = data.restrictions;
-  if (value.kind === 'unknown') {
+/** Whether `raw` fits the grammar `match` looks up; undefined when that grammar or the value is not one we can judge. */
+function valueMatch(raw: string, match: (tree: CssNode) => LexerMatchResult): ValueMatch | undefined {
+  if (UNJUDGED_VALUE.test(raw)) {
     return undefined;
   }
-  if (value.kind === 'keyword') {
-    return !!restrictions.has('identifier');
+  let tree: CssNode;
+  try {
+    tree = parse(raw, { context: 'value', positions: true });
+  } catch {
+    return undefined;
   }
-  if (value.kind === 'color') {
-    return restrictions.has('color');
+  const { error } = match(tree);
+  if (error === null) {
+    return { known: true };
   }
-  if (value.kind === 'integer') {
-    const numberValue = value.numericValue;
-    return restrictions.has('integer')
-      || restrictions.has('number')
-      || (restrictions.has('number(0-1)') && numberValue !== undefined && numberValue >= 0 && numberValue <= 1)
-      || acceptsZeroLength(numberValue, restrictions);
+  if (!('mismatchOffset' in error)) {
+    return undefined;
   }
-  if (value.kind === 'number') {
-    const numberValue = value.numericValue;
-    return restrictions.has('number')
-      || (restrictions.has('number(0-1)') && numberValue !== undefined && numberValue >= 0 && numberValue <= 1)
-      || acceptsZeroLength(numberValue, restrictions);
+  let { start: { offset: start }, end: { offset: end } } = error.loc;
+
+  /* What a stray separator separates says more than the separator. */
+  const separator = /^[,/]\s*(?=\S)/.exec(raw.slice(start));
+  if (separator !== null) {
+    start += separator[0].length;
+    end = raw.length;
   }
-  if (value.kind === 'percentage') {
-    return restrictions.has('percentage');
+  const inCheckedFunction = /\b(?:linear-gradient\(\s*|(?:rgb|hsl)a?\([^)]*)$/i.test(raw.slice(0, start));
+  return inCheckedFunction || hasOwnRule(raw.slice(start, end)) ? undefined : { known: false, part: { start, end } };
+}
+
+/** A colour, an unknown unit or function and a bare custom property each have a rule that says so. */
+function hasOwnRule(part: string): boolean {
+  const unit = /^[+-]?[\d.]+(?:e[+-]?\d+)?([a-z]+)$/i.exec(part)?.[1];
+  const name = /^([\w-]+)\(/.exec(part)?.[1];
+  return part.startsWith('#')
+    || part.startsWith('--')
+    || /^(?:rgb|hsl)a?\(/i.test(part)
+    || (unit !== undefined && !isKnownDimensionUnit(unit))
+    || (name !== undefined && !CSS_FUNCTION_SET.has(name.toLowerCase()));
+}
+
+/** Stylesheets repeat themselves: a file's values are mostly ones already judged. */
+const propertyValueMatches = new Map<string, ValueMatch | undefined>();
+function propertyValueMatch(name: string, raw: string): ValueMatch | undefined {
+  if (/^-\w+-/.test(name)) {
+    return undefined;
   }
-  if (value.kind === 'dimension') {
-    if (!isKnownDimensionUnit(value.unit)) {
-      return undefined;
+  const key = `${name}:${raw}`;
+  if (!propertyValueMatches.has(key)) {
+    if (propertyValueMatches.size >= 10_000) {
+      propertyValueMatches.clear();
     }
-    return acceptsDimension(value.unit, restrictions);
+    propertyValueMatches.set(key, valueMatch(raw, tree => valueLexer().matchProperty(name, tree)));
   }
-  if (value.kind === 'function') {
-    const functionName = value.functionName;
-    if (functionName === undefined) {
-      return undefined;
-    }
-    if (data.keywords.has(`${functionName}()`)
-      || VENDOR_PREFIXED_PROPERTY_VALUES.has(functionName)
-      || (restrictions.has('url') && functionName === 'url')
-      || (restrictions.has('color') && COLOR_VALUE_FUNCTIONS.has(functionName))
-      || (restrictions.has('image') && IMAGE_VALUE_FUNCTIONS.has(functionName))
-      || acceptsNumericFunction(functionName, restrictions)) {
-      return true;
-    }
-    if (!CSS_FUNCTION_SET.has(functionName)) {
-      return undefined;
-    }
-    return restrictions.has('url') || restrictions.has('color') || restrictions.has('image') || hasNumericRestriction(restrictions)
-      ? false
-      : undefined;
-  }
-  return undefined;
+  return propertyValueMatches.get(key);
 }
 
 export const defaultCssDiagnosticMetadata: CssDiagnosticMetadata = {
@@ -562,11 +480,10 @@ export const defaultCssDiagnosticMetadata: CssDiagnosticMetadata = {
     return CSS_PROPERTY_STATUS.get(name.toLowerCase());
   },
   isKnownPropertyValue(name, value) {
-    const data = PROPERTY_VALUE_DATA.get(name.toLowerCase());
-    if (data === undefined) {
-      return undefined;
-    }
-    return knownCssDataValue(data, value, true);
+    return propertyValueMatch(name, value.raw)?.known;
+  },
+  unknownPropertyValuePart(name, value) {
+    return propertyValueMatch(name, value.raw)?.part;
   },
   isKnownAtRule(name) {
     const lower = name.startsWith('@') ? name.toLowerCase() : `@${name.toLowerCase()}`;
@@ -578,9 +495,7 @@ export const defaultCssDiagnosticMetadata: CssDiagnosticMetadata = {
     return descriptors?.has(descriptorName.toLowerCase());
   },
   isKnownAtRuleDescriptorValue(atRuleName, descriptorName, value) {
-    const lowerAtRule = atRuleName.startsWith('@') ? atRuleName.toLowerCase() : `@${atRuleName.toLowerCase()}`;
-    const data = AT_RULE_DESCRIPTOR_VALUE_DATA.get(`${lowerAtRule}\u0000${descriptorName.toLowerCase()}`);
-    return data === undefined ? undefined : knownCssDataValue(data, value, false);
+    return valueMatch(value.raw, tree => valueLexer().matchAtruleDescriptor(atRuleName.replace(/^@/, ''), descriptorName, tree))?.known;
   },
   isKnownFunction(name) {
     return CSS_FUNCTION_SET.has(name.toLowerCase());

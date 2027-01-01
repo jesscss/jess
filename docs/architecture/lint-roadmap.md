@@ -262,11 +262,19 @@ non-standard syntax, while Jess treats valid CSS attribute selectors such as
 Prioritize rules that are useful before full semantic facts exist and that Jess
 can detect over authored source.
 
+The rules about plain CSS run on `.less` too. There they skip what only
+evaluation decides: a value with a variable, math or a Less function in it, an
+interpolated name, a property a mixin may supply, and an unknown function in a
+file that loads another file. `.scss` and `.jess` still wait for theirs.
+Selector specificity and ordering, animation names and custom-property names
+stay CSS-only, because the rest of what they compare can be in another file or
+in a parent rule.
+
 | Priority | Stylelint rule family | Jess rule name | Notes |
 | --- | --- | --- | --- |
 | P0 | Unknown CSS | existing `property-no-unknown`, `at-rule-no-unknown` | Keep metadata current and dialect-aware. |
 | Landed | Deprecated properties | `property-no-deprecated` | Flags CSS properties marked obsolete or deprecated in VSCode web custom data; nonstandard and vendor-prefixed properties stay out of this rule. |
-| Landed | Property values | `declaration-property-value-no-unknown` | Flags definite unknown simple CSS property values from VSCode web custom data values and restrictions, including simple comma-list members; compound, dynamic, and dialect values stay unknown until richer value facts exist. |
+| Landed | Property values | `declaration-property-value-no-unknown` | Checks a whole value against the grammar CSS gives its property (`css-tree`, with the csstools patches for newer specs) and names the part that does not fit. Values with `var()`, `env()`, `attr()` and the like, vendor-prefixed values and browser hacks are not judged. |
 | Landed | Supports declaration conditions | existing `property-no-unknown`, `declaration-property-value-no-unknown` | Reuses the shared CSS property/value metadata checks for static `@supports (property: value)` declaration conditions, while keeping `@media` feature diagnostics separate in nested query contexts. |
 | Landed | Duplicates | existing `declaration-block-no-duplicate-properties` | `ignore: ["consecutive-duplicates"]` landed through Stylelint-like rule options; shorthand override coverage is tracked by the dedicated shorthand row. |
 | Landed | Empty blocks | `block-no-empty` | Flags empty rulesets by default; empty Less/SCSS/Jess mixin bodies use the same shared diagnostic code with a `mixin-body` qualifier and surface only with `include: ["mixins"]`. Empty mixins can be API placeholders. |

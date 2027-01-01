@@ -908,12 +908,12 @@ describe('JessLanguageServiceEngine', () => {
         expect(slice).toBe('clip');
       });
 
-      it('does not fire in dialect files before CSS property facts exist', () => {
+      it('fires in a .less file too', () => {
         const engine = createEngine();
         const doc = createDocument('less', '.a { clip: auto; }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
 
-        expect(codesOf(engine, doc.uri)).not.toContain('lint/property-no-deprecated');
+        expect(codesOf(engine, doc.uri)).toContain('lint/property-no-deprecated');
       });
 
       it('respects configure() disable', () => {
@@ -939,21 +939,20 @@ describe('JessLanguageServiceEngine', () => {
         expect(slice).toBe('flxe');
       });
 
-      it('uses web custom data restrictions for simple static CSS values', () => {
+      it('judges a value by the grammar CSS gives the property', () => {
         const engine = createEngine();
         const doc = createDocument('css', '.a { color: grue; width: wide; opacity: 2; width: 12px; color: red; }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
         const diags = engine.getDiagnostics(doc.uri).filter(d => d.code === 'lint/unknown-property-value');
 
-        expect(diags).toHaveLength(3);
+        expect(diags).toHaveLength(2);
         expect(diags.map(diag => doc.getText().slice(doc.offsetAt(diag.range.start), doc.offsetAt(diag.range.end)))).toEqual([
           'grue',
-          'wide',
-          '2'
+          'wide'
         ]);
       });
 
-      it('does not fire on dynamic values or dialect files before value facts exist', () => {
+      it('does not fire on dynamic values, and fires in a .less file too', () => {
         const css = createEngine();
         const cssDoc = createDocument('css', '.a { display: var(--kind); color: rgb(var(--rgb)); }');
         css.open(cssDoc.uri, cssDoc.languageId, cssDoc.version, cssDoc.getText());
@@ -962,7 +961,7 @@ describe('JessLanguageServiceEngine', () => {
         const less = createEngine();
         const lessDoc = createDocument('less', '.a { display: flxe; }');
         less.open(lessDoc.uri, lessDoc.languageId, lessDoc.version, lessDoc.getText());
-        expect(codesOf(less, lessDoc.uri)).not.toContain('lint/unknown-property-value');
+        expect(codesOf(less, lessDoc.uri)).toContain('lint/unknown-property-value');
       });
 
       it('respects configure() disable', () => {
@@ -1054,11 +1053,11 @@ describe('JessLanguageServiceEngine', () => {
         expect(slices).toEqual(['vertical-align: middle', 'float: left']);
       });
 
-      it('does not fire in dialect files before value facts exist', () => {
+      it('fires in a .less file too', () => {
         const engine = createEngine();
         const doc = createDocument('less', '.a { display: block; vertical-align: middle; }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
-        expect(codesOf(engine, doc.uri)).not.toContain('lint/property-ignored-due-to-display');
+        expect(codesOf(engine, doc.uri)).toContain('lint/property-ignored-due-to-display');
       });
 
       it('respects configure() disable', () => {
@@ -1163,12 +1162,12 @@ describe('JessLanguageServiceEngine', () => {
         expect(doc.getText().slice(doc.offsetAt(diags[0]!.range.start), doc.offsetAt(diags[0]!.range.end))).toBe('-webkit-made-up');
       });
 
-      it('does not fire in dialect files before property facts exist', () => {
+      it('fires in a .less file too', () => {
         const engine = createEngine();
         engine.configure(sevCfg('lint/unknown-vendor-specific-property', 'warning'));
         const doc = createDocument('less', '.a { -webkit-made-up: x; }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
-        expect(codesOf(engine, doc.uri)).not.toContain('lint/unknown-vendor-specific-property');
+        expect(codesOf(engine, doc.uri)).toContain('lint/unknown-vendor-specific-property');
       });
     });
 
@@ -1267,7 +1266,7 @@ describe('JessLanguageServiceEngine', () => {
         expect(slices).toEqual(['width: 100px', 'padding-left: 1px']);
       });
 
-      it('does not fire in dialect files before value facts exist', () => {
+      it('fires in a .less file too', () => {
         const engine = createEngine();
         engine.configure(sevCfg('lint/box-model', 'warning'));
         const doc = createDocument('scss', '.a { width: 100px; padding-left: 1px; }');
@@ -1296,12 +1295,12 @@ describe('JessLanguageServiceEngine', () => {
         expect(doc.getText().slice(doc.offsetAt(diags[0]!.range.start), doc.offsetAt(diags[0]!.range.end))).toBe('float: left');
       });
 
-      it('does not fire in dialect files before value facts exist', () => {
+      it('fires in a .less file too', () => {
         const engine = createEngine();
         engine.configure(sevCfg('lint/float', 'warning'));
         const doc = createDocument('less', '.a { float: left; }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
-        expect(codesOf(engine, doc.uri)).not.toContain('lint/float');
+        expect(codesOf(engine, doc.uri)).toContain('lint/float');
       });
     });
 
@@ -1896,7 +1895,7 @@ describe('JessLanguageServiceEngine', () => {
     describe('invalidColorFunctionChannels (lint/invalid-color-function-channels)', () => {
       it('fires on invalid CSS color function arguments as an error', () => {
         const engine = createEngine();
-        const doc = createDocument('css', '.a { color: hsl(120 50 50%); }');
+        const doc = createDocument('css', '.a { color: hsl(120, 50, 50%); }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
         const diag = engine.getDiagnostics(doc.uri).find(d => d.code === 'lint/invalid-color-function-channels');
 
@@ -1908,7 +1907,7 @@ describe('JessLanguageServiceEngine', () => {
         const engine = createEngine();
         const doc = createDocument('less', '.a { color: hsl(120 50 50%); }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
-        expect(codesOf(engine, doc.uri)).not.toContain('lint/invalid-color-function-channels');
+        expect(codesOf(engine, doc.uri)).toContain('lint/invalid-color-function-channels');
       });
 
       it('respects configure() disable', () => {

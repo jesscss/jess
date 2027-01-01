@@ -41,17 +41,21 @@
   "dependencies": {
     "@jesscss/core": "workspace:*",
     "@jesscss/css-parser": "workspace:*",
+    "@jesscss/fns": "workspace:*",
     "@jesscss/jess-parser": "workspace:*",
     "@jesscss/less-parser": "workspace:*",
     "@jesscss/scss-parser": "workspace:*",
     "@vscode/web-custom-data": "^0.6.2",
+    "@csstools/css-syntax-patches-for-csstree": "^1.1.18",
     "css-functions-list": "~3.3.3",
+    "css-tree": "^3.2.1",
     "html-tags": "^5.1.0",
     "known-css-properties": "~0.37.0",
     "mathml-tag-names": "^4.0.0",
     "svg-tags": "^1.0.0"
   },
   "devDependencies": {
+    "@types/css-tree": "^3.2.0",
     "@types/node": "^20.0.0",
     "typescript": "~5.8.2",
     "vitest": "^4.1.0"
