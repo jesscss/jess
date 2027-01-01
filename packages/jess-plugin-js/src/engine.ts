@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JessError } from '@jesscss/core';
 import type { NativeLessPlugin } from '@jesscss/plugin-less-compat';
 import type { HostFileManagers } from './host-file-managers.js';
+import { isPathInside } from './trust.js';
 
 export const realpath = (p: string): string | undefined => {
   try {
@@ -21,14 +22,9 @@ export const realpath = (p: string): string | undefined => {
   }
 };
 
-const isInside = (child: string, parent: string): boolean => {
-  const rel = path.relative(parent, child);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-};
-
 /** Whether a process started with `--allow-read=<readSet>` may read `file`, as it is written or by its real path. */
 export const mayRead = (file: string, readSet: readonly string[]): boolean =>
-  [file, realpath(file) ?? file].some(spelling => readSet.some(dir => isInside(spelling, dir)));
+  [file, realpath(file) ?? file].some(spelling => readSet.some(dir => isPathInside(spelling, dir)));
 
 /** The outermost `node_modules` folder on `realPath`'s ancestor chain, or undefined. */
 const outermostNodeModules = (realPath: string): string | undefined => {
@@ -122,7 +118,7 @@ export const readRootsOf = (entryDir: string, jsReadRoot: string): string[] => {
     const canonical = (dir: string) => realpath(dir) ?? path.resolve(dir);
     const candidates = [canonical(entryDir), canonical(jsReadRoot), ...governingPackageRoots(entryDir)];
     roots = candidates.filter((dir, index) =>
-      !candidates.some((other, at) => at !== index && isInside(dir, other) && (dir !== other || at < index)));
+      !candidates.some((other, at) => at !== index && isPathInside(dir, other) && (dir !== other || at < index)));
     readRootCache.set(key, roots);
   }
   return roots;
@@ -136,7 +132,7 @@ export const readRootsOf = (entryDir: string, jsReadRoot: string): string[] => {
  */
 export const readSetFor = (entryDir: string, jsReadRoot: string, code: readonly string[]): string[] => {
   const all = readRootSpellings(entryDir, jsReadRoot);
-  return [...all, ...code.filter(dir => !all.some(root => isInside(dir, root)))];
+  return [...all, ...code.filter(dir => !all.some(root => isPathInside(dir, root)))];
 };
 
 /** Each read root in its real spelling and in every written spelling the render uses for it (see {@link readSetFor}). */
@@ -170,7 +166,7 @@ export const readRootsBelowUnreadableFolders = (entryDir: string, jsReadRoot: st
   const spellings = readRootSpellings(entryDir, jsReadRoot);
   return spellings.filter((root) => {
     const parent = path.dirname(root);
-    return parent !== root && !spellings.some(other => isInside(parent, other));
+    return parent !== root && !spellings.some(other => isPathInside(parent, other));
   });
 };
 
