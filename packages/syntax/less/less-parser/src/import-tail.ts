@@ -4,7 +4,7 @@
 import { NO_SPAN, atRuleBlock, atRuleStatement, block, funcCall, generalEnclosedGroup, importOptionWords, isNodeType, spaced, valueLayoutOf, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withValueLayout, isUrl, isInterpolation } from '@jesscss/core/ast';
 import type { AtRuleBlock, AtRuleStatement, Block, FunctionCall, Interpolation, List, Quoted, StyleImport, StyleImportConfig, Url, ValueNode } from '@jesscss/core/ast';
 import type { Span } from 'parseman';
-import { factOf, functionNameFromOpener, has, isAny, isQuoted, isValueNode, keywordOrValue, lost, requireToken, isUrl } from './grammar-helpers.js';
+import { factOf, functionNameFromOpener, has, isAny, isQuoted, isValueNode, keywordOrValue, lost, requireToken } from './grammar-helpers.js';
 import { LessImportPostludeError } from './parse-error.js';
 import { functionScopeOf } from './parse-state.js';
 import { valueRunSeparators } from './trivia-layout.js';
