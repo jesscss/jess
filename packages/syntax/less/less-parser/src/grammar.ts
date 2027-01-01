@@ -90,6 +90,7 @@ import {
   parenLogicalFrom,
   requireMathOperand,
   statementCallFromChildren,
+  reportForeignOperators,
   valueCallFromChildren,
   mixinArgumentsFromChildren,
   mixinCallArgsFromInterior,
@@ -689,6 +690,11 @@ function anyFrom(children: readonly unknown[]): ValueNode {
   return isInterpolation(children[0]) ? children[0] : tokenAny(children);
 }
 
+/** A delim, with its place: in a condition it can be an operator Less does not have. */
+function delimFrom(children: readonly unknown[], _fields: unknown, span: Span): ValueNode {
+  return withSourceSpan(anyFrom(children), span);
+}
+
 const insideFallback = (state: unknown): boolean => contextOf(state) === 'var-fallback';
 const outsideFallback = (state: unknown): boolean => !insideFallback(state);
 
@@ -1019,7 +1025,9 @@ const mixinGuardOperator = regex(/[!=]==?|<>|[<>]==?|=>|=<|=~|[<>=]/);
  * `foo(a = b < c)` are a CSS run of component values, written as authored
  * (ledger N18). Its padding is ambient trivia, which the run reads back.
  */
-const functionConditionOperator = regex(/!==?|[<>=]*=~|[<>=]+/);
+const functionConditionOperator = regex(/===?|[<>=]*=~|[<>=]+/);
+/* In a condition itself, `!=` too: other languages' operators are read so the error can sit on them. */
+const conditionComparison = regex(/[!=]==?|[<>=]*=~|[<>=]+/);
 
 /**
  * The `<` of a `<syntax>` type name (css-values-5 §3.3,
@@ -1074,14 +1082,15 @@ const gluedPunctuationStart = regex(/[:.]/);
  * only decides that one is there, so a `/` that opens a division is not a gap.
  */
 const triviaStart = regex(/[ \t\n\r\f]|\/[/*]/);
-const functionConditionAnd = regex(/[ \t\n\r\f]*(?:and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&)[ \t\n\r\f]*/i);
-const functionConditionOr = regex(/[ \t\n\r\f]*(?:or(?![-_a-zA-Z0-9\u0080-\uffff\\])|\|\|)[ \t\n\r\f]*/i);
+const functionConditionAnd = regex(/[ \t\n\r\f]*and(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
+const conditionAnd = regex(/[ \t\n\r\f]*(?:and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&)[ \t\n\r\f]*/i);
+const functionConditionOr = regex(/[ \t\n\r\f]*or(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
 /*
  * Where a value in a condition-bearing position stops: a comparison operator,
  * `and` or `or`, after the gap before it, comments included, so a comment
  * before the operator (`(@a /* c *\/ = 1)`) does not change the reading.
  */
-const functionConditionStop = sequence(optionalWhitespace, choice(functionConditionOperator, functionConditionAnd, functionConditionOr));
+const functionConditionStop = sequence(optionalWhitespace, choice(conditionComparison, conditionAnd, functionConditionOr));
 const functionConditionNot = word(
   'not',
   IDENT_BOUNDARY,
@@ -1847,7 +1856,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * (`if(((1 + 1) * 2 = 4), …)`), and a comparison compares the value it holds.
    */
   const functionConditionGroupLed = sequence(g.FunctionConditionParen, noTrivia(mathRunTail));
-  const functionConditionCompared = many(sequence(functionConditionOperator, choice(g.FunctionConditionParen, g.FunctionConditionOperand)));
+  const functionConditionCompared = many(sequence(conditionComparison, choice(g.FunctionConditionParen, g.FunctionConditionOperand)));
   /*
    * `not`?, an operand, an optional comparison. `not` negates a group, which a
    * comparison may follow (`not (1) > 2`), or a bare operand, which none may:
@@ -1866,7 +1875,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const FunctionConditionAnd = node(
     'FunctionConditionAnd',
-    sequence(g.FunctionConditionTerm, many(sequence(functionConditionAnd, g.FunctionConditionTerm))),
+    sequence(g.FunctionConditionTerm, many(sequence(conditionAnd, g.FunctionConditionTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldFunctionCondition('and', children, rawChildren, state)
   );
   const FunctionConditionOr = node(
@@ -2466,12 +2475,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       gate: insideFallback,
       combinator: label('/[=~|^?]+/', choice(g.VarFallbackBrace, regex(/\/+(?!\*)|[-!#$%&*+.:<>@]/)))
     }),
-    anyFrom
+    delimFrom
   );
   const gluedPunctuationDelim = node(
     'PunctuationValue',
     gluedDelim,
-    anyFrom
+    delimFrom
   );
 
   /** A delim piece and the piece glued after it: `x: a = b`, `x: a=b`. */
@@ -3463,11 +3472,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const MixinGuard = node(
     'MixinGuard',
     parser({ trivia: mixinGuardTrivia }, sequence(lessWord('when'), g.MixinGuardTopOr)),
-    (children) => {
+    (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const guard = children.find(isMixinGuard);
       if (guard === undefined) {
         throw new TypeError('Less grammar produced a missing mixin guard.');
       }
+      reportForeignOperators(guard, state);
       return guard;
     }
   );

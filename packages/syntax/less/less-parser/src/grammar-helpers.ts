@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
@@ -370,10 +370,6 @@ function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown
   return semanticGapText(text);
 }
 
-function isQuoted(value: unknown): value is Quoted {
-  return isNodeType(value, 'Quoted');
-}
-
 function isInterp(value: unknown): value is Interpolation {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Interpolation';
 }
@@ -582,15 +578,6 @@ function quotedFromChildren(children: readonly unknown[], escaped: boolean): Quo
     escaped,
     interpolates ? interpolation(interpolationPartsFrom(content, true)) : null
   );
-}
-
-function appendInterpolationLiteral(parts: Interpolation['parts'], lit: string): void {
-  const previous = parts.at(-1);
-  if (previous !== undefined && 'lit' in previous) {
-    parts[parts.length - 1] = { lit: previous.lit + lit };
-  } else {
-    parts.push({ lit });
-  }
 }
 
 /** One interpolation of nested parts, less the empty ones. */
@@ -941,8 +928,15 @@ function lessConditionGuard(arg: ValueSlot, state: unknown): MixinGuard {
   const guard = isValueSlotArray(inner) || inner.type !== 'Condition'
     ? lessTruth(arg)
     : grouped ? inParens(inner.guard) : inner.guard;
+  reportForeignOperators(guard, state);
+  return guard;
+}
 
-  /* A run holding an operator Less does not have (`@a == 1`) is never `true`, so it would quietly be false. */
+/**
+ * An operator Less does not have makes what it joins a CSS run (`@a == 1`, `@a || @b`), which as a
+ * condition is never `true`: an error diagnostic at the operator (P45), or it would quietly be false.
+ */
+function reportForeignOperators(guard: MixinGuard, state: unknown): void {
   walkAuthoredValue(condition(guard, ''), {
     enterNode: (node) => {
       if (node.type === 'Any' && isForeignOperator(node.value)) {
@@ -950,7 +944,6 @@ function lessConditionGuard(arg: ValueSlot, state: unknown): MixinGuard {
       }
     }
   });
-  return guard;
 }
 
 /**
@@ -1228,10 +1221,6 @@ function staticNonSelectorPseudoFrom(head: string, arg: string | null): SimpleSe
   return arg === null
     ? simpleSelector(head)
     : simpleSelector(`${head}(${arg})`);
-}
-
-function isMixinCall(value: unknown): value is MixinCall {
-  return isNodeType(value, 'MixinCall');
 }
 
 /** A statement call `@name…(…);`: a variable's lookup/call chain ending in a call. */
@@ -1751,7 +1740,7 @@ function continueGuardMathRun(
   from: number
 ): { readonly run: ValueNode | LessMathRun; readonly next: number } {
   let next = from;
-  while (next < children.length && guardOperatorText(children[next]) === null) {
+  while (next < children.length && !isComparisonOperator(children[next])) {
     next += 2;
   }
   if (next === from) {
@@ -1800,14 +1789,12 @@ function mixinGuardTermFrom(
     left = requireMathOperand(children[index]);
     index += 1;
   }
-  const written = rawChildren[index];
-  if (isSpannedToken(written) && isForeignOperator(requireTerminalText(written))) {
-    reportRecovered(new LessConditionOperatorError(written.span.start, requireTerminalText(written)), state);
-  }
   const operator = guardOperatorText(children[index]);
-  if (operator === null || holdsDelimRun(left) || holdsDelimRun(children[index + 1])) {
+  if (index === children.length) {
+    term = { kind: 'less-guard-operand', run: left };
+  } else if (operator === null || holdsDelimRun(left) || holdsDelimRun(children[index + 1])) {
     /* A side that is a delim run makes the comparison the CSS run it is (ledger N18), as in a condition; its truth is the run's. */
-    term = { kind: 'less-guard-operand', run: operator === null ? left : spaced(flattenRuns([lessMathInValue(left, state), any(operator), lessMathInValue(requireMathOperand(children[index + 1]), state)])) };
+    term = { kind: 'less-guard-operand', run: spaced(flattenRuns([lessMathInValue(left, state), delimAt(rawChildren[index]), lessMathInValue(requireMathOperand(children[index + 1]), state)])) };
   } else {
     /*
      * GUARD position, so the comparison lowers to the MATCH test (§4.2a).
@@ -1954,7 +1941,7 @@ function functionConditionTermFrom(
   if (negated && (index < children.length || cssNegation(left, notWord, notGluedAt, rawChildren[0]) === undefined)) {
     reportConditionKeywordCase(rawChildren[0], state);
   }
-  if (groupLed && index < children.length && guardOperatorText(children[index]) === null) {
+  if (groupLed && index < children.length && !isComparisonOperator(children[index])) {
     /* A group holding a condition heads the run as the condition's truth (ledger P42). */
     const head = left.raw === undefined || left.hasComparison ? condition(left.guard, left.src) : requireValueNode(left.raw);
     const operand = continueGuardMathRun(head, children, rawChildren, index);
@@ -1992,6 +1979,12 @@ function functionConditionTermFrom(
     : { guard, src, grouped: false, hasComparison: true };
 }
 
+/** An operator as the delim of a CSS run, with its place. */
+function delimAt(operator: unknown): Any {
+  const delim = any(requireTerminalText(operator));
+  return isSpannedToken(operator) ? withSourceSpan(delim, operator.span) : delim;
+}
+
 /**
  * A function condition with more than one operator, one Less does not spell
  * (`a=b=c`, `a = b < c`, `a==b`), or a side that is a delim run (`a = b.c`):
@@ -2013,9 +2006,7 @@ function functionConditionRun(
       triviaTextAtInsertIndex(triviaLog, state, at) || (hasTriviaAtInsertIndex(triviaLog, at) ? ' ' : ''),
       triviaTextAtInsertIndex(triviaLog, state, at + 1) || (hasTriviaAtInsertIndex(triviaLog, at + 1) ? ' ' : '')
     );
-    const operator = children[at];
-    const delim = any(requireTerminalText(operator));
-    values.push(isSpannedToken(operator) ? withSourceSpan(delim, operator.span) : delim, functionConditionValue(functionConditionOperandFact(children[at + 1], state), state));
+    values.push(delimAt(children[at]), functionConditionValue(functionConditionOperandFact(children[at + 1], state), state));
   }
   return withValueLayout(values, layout);
 }
@@ -2618,6 +2609,7 @@ export {
   lessMathOutsideParens,
   lowerLogicalCall,
   lowerLogicalCallStatement,
+  reportForeignOperators,
   statementCallFromChildren,
   valueCallFromChildren,
   mixinArgumentsFromChildren,

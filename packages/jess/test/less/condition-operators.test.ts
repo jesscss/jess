@@ -46,10 +46,50 @@ describe.each(PLACES)('an operator Less does not have, in %s', (_place, write) =
   });
 });
 
+/* The operator is marked by `«»` in the source, so each case shows where its error belongs. */
+it.each([
+  // A group before the operator.
+  '.m(@i) when ((@i % 2) «==» 0) { c: d; }\n.a { .m(4); }',
+  '.a when ((@a + 1) «!=» 2) { c: d; }',
+  '.a when ((@a) «==» red) { c: d; }',
+  '.m() when not ((@a) «==» red) { c: d; }\n.a { .m(); }',
+  '.a when ((@a) «==» @a + 1) and (@a = 1) { c: d; }',
+  '.a { b: if((@a % 2) «==» 0, y, n); }',
+  '.a { b: if((@a) «!=» 1, y, n); }',
+  '.a { b: if(((@a % 2) «==» 0) and (@a = 1), y, n); }',
+
+  // No space around it.
+  '.a { b: if((@a = 1)«||»(@b = 2), y, n); }',
+  '.a { b: if(@a«||»@b, y, n); }',
+  '.a { b: boolean(@a«||»@b); }',
+  '.a when (@a«||»@b) { c: d; }',
+  '.a { b: if((@a «==»~"dark"), y, n); }',
+  '.a { b: if(@a«==»1, y, n); }',
+
+  // Elsewhere in the condition, or in another form of it.
+  '.a { b: if((@a = 1) and (@a «==» 2), y, n); }',
+  '.a { if((@a «==» 1), { c: d; }); }',
+  '.a { b: if(true, if((@a «==» 1), y, n), z); }',
+  '.a { b: if(not (@a «==» 1), y, n); }',
+  '@use "#less";\n.a { b: @less.if((@a «==» 1), y, n); }',
+  '@use "#less";\n.a { b: @less.if((@a = 1) «||» (@b = 2), y, n); }'
+])('the error is at the operator: %s', async (marked) => {
+  const before = marked.slice(0, marked.indexOf('«')).split('\n');
+  const { errors } = await compile(`${marked.replace(/[«»]/g, '')}\n@a: 1;\n@b: 2;`);
+  expect(errors.map(({ code, line, column }) => ({ code, line, column }))).toEqual([
+    { code: 'parse/condition-operator', line: before.length, column: before.at(-1)!.length + 1 }
+  ]);
+});
+
 describe('where the same text is no condition', () => {
-  it.each(['(@a == 1)', '(@a != 1)', 'foo(@a == 1)'])('%s in a value is the value error it was', async (value) => {
-    const { errors } = await compile(`@a: 1;\n.a { b: ${value}; }`);
-    expect(errors[0]?.code).toMatch(/^(css\/invalid-value-punctuation|parse\/condition-operator)$/);
+  it.each(['(@a == 1)', '(@a || @b)', 'foo(@a == 1)'])('%s in a value is a value error', async (value) => {
+    const { errors } = await compile(`@a: 1;\n@b: 2;\n.a { b: ${value}; }`);
+    expect(errors[0]?.code).toBe('css/invalid-value-punctuation');
+  });
+
+  it.each(['@v: (a || b);', '.m(@x: (a || b)) { c: d; }', '@unknown (a != b);'])('%s compiles', async (source) => {
+    const { errors } = await compile(source);
+    expect(errors).toEqual([]);
   });
 
   it('a string holding one is text', async () => {
@@ -57,14 +97,4 @@ describe('where the same text is no condition', () => {
     expect(errors).toEqual([]);
     expect(css).toContain('b: "a == b";');
   });
-});
-
-it.each([
-  ['@use "#less";\n@a: 1;\n.a { b: @less.if((@a == 1), y, n); }', 3, 22],
-  ['@a: 1;\n.a { b: if((@a = 1) and (@a == 2), y, n); }', 2, 29],
-  ['@a: 1;\n.a { b: if((1 <== 2), y, n); }', 2, 15],
-  ['@a: 1;\n.a { if((@a == 1), { c: d; }); }', 2, 13]
-])('the error is at the operator: %s', async (source, line, column) => {
-  const { errors } = await compile(source);
-  expect(errors[0]).toMatchObject({ code: 'parse/condition-operator', line, column });
 });
