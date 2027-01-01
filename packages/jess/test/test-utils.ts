@@ -4,7 +4,7 @@ import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 
-import { getExpectedOutputFiles, type OutputTestConfig } from '../src/config.js';
+import { getExpectedOutputFiles, type OutputTestConfig } from '@jesscss/compiler/config';
 import { lessHarnessFunctions } from './harness-plugins.js';
 
 export {
