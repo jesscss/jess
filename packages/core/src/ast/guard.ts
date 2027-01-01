@@ -71,6 +71,9 @@ export interface GuardEvalDeps {
   isDefault: () => boolean;
 }
 
+/** Whether a comparison reads two slash lists as written: an equality of both does, and the order of them, or a number, divides them (ledger V35). */
+export const comparesAsWritten = (op: string, left: ValueGroup, right: ValueGroup): boolean => isSlashList(left) && isSlashList(right) && !/[<>]/.test(op);
+
 /**
  * Evaluate a guard tree to a boolean. Leaf comparisons/type-functions are
  * delegated to the TYPED value evaluator (`compare`/`typeCheck`) over
@@ -144,7 +147,7 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer = false): 
        * lists are equal as written only: `12px/1.5` is not `16px/2`, though both are 8px.
        */
       const compare = (a: ValueGroup, b: ValueGroup): boolean => {
-        const written = isSlashList(a) && isSlashList(b) && !/[<>]/.test(node.op);
+        const written = comparesAsWritten(node.op, a, b);
         const l = written ? a : numberOperand(a, ev, deps.modes);
         const r = written ? b : numberOperand(b, ev, deps.modes);
         return !holdsKeptOperation(l) && !holdsKeptOperation(r)
