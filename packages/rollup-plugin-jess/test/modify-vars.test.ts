@@ -21,6 +21,13 @@ describe('modifyVars()', () => {
     expect(expected.own.get('--gap-size')).toBe('9px');
   });
 
+  it('takes a number', async () => {
+    const { modifyVars } = await page(exposing({ cols: '3' }, '.a { width: (@cols * 10px); }'));
+    const target = element();
+    modifyVars({ '@cols': 4 }, target);
+    expect(target.own.get('--cols')).toBe('4');
+  });
+
   it('sets the whole page when given no element', async () => {
     const { modifyVars } = await page(sheet);
     const { root } = pageElements();

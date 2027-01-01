@@ -9,7 +9,7 @@ import { expect, vi } from 'vitest';
 import jess from '../src/index.js';
 
 export type Values = Readonly<Record<string, string>>;
-export type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void; modifyVars: (values: Values, target?: PageElement) => void };
+export type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void; modifyVars: (values: Readonly<Record<string, string | number>>, target?: PageElement) => void };
 
 export const isRuntime = (module: unknown): module is Runtime =>
   typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function' && 'set' in module && typeof module.set === 'function'

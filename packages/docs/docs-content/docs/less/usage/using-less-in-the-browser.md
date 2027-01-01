@@ -165,8 +165,15 @@ import { modifyVars } from './theme.less';
 modifyVars({ '@gap-size': '4px' });   // the same as set({ gapSize: '4px' })
 ```
 
-Two things differ from Less 4. It changes only variables named in `@expose`, and it
-is done when it returns, so there is no promise to wait for.
+It does not recompile your stylesheet, so some calls behave differently:
+
+| | Less 4 | Less 5 |
+|---|---|---|
+| A second call | Starts again from the stylesheet's values | Adds to the first call |
+| `modifyVars({})` | Resets every variable | Does nothing. [Remove the property](#setvalues-element) to go back |
+| A value | Any Less, such as `darken(@brand, 10%)` or `@other` | CSS only, such as `'#08f'` or `'4px'`. A Less expression is not calculated |
+| A variable not named in `@expose` | Changes | Throws, and nothing in that call changes |
+| When it is done | When its promise resolves | When it returns. There is no promise |
 
 ### Several stylesheets
 

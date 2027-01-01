@@ -101,7 +101,7 @@ Add the plugin's types to `tsconfig.json`:
 { "compilerOptions": { "types": ["vite-plugin-jess/client"] } }
 ```
 
-They include `vite/client`, and declare the default export, `set` and `vars` for
+They include `vite/client`, and declare the default export, `set`, `vars` and `modifyVars` for
 every `.less` and `.jess` import. They are the same for every file, so TypeScript
 does not check that a stylesheet exposes a variable, or its name.
 
@@ -115,8 +115,8 @@ options apply.
 Its CSS is written without nesting, whatever `collapseNesting` says, because CSS
 Modules can't read `:global { … }` inside a nested rule.
 
-A stylesheet that also exposes variables has named exports `vars` and `set`, so
-a class named `.vars` or `.set` is read from the default export.
+A stylesheet that also exposes variables has named exports `vars`, `set` and `modifyVars`,
+so a class with one of those names is read from the default export.
 
 ```less
 // card.module.less
