@@ -129,8 +129,8 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
   it('computes the math on each side of a slash it does not divide', async () => {
     expect(await render('@s: 12px; @r: 6px; .x { font: bold @s*1.2/1.5 Arial; border-radius: @r*2/@r; c: @s * 2 / 4 * 3; d: @s*2 - @r/2; e: foo(12px / 1 + 1); f: rgb(0 0 0 / .1 * 2); g: (12px / 1 + 1); }', 'parens-division'))
       .toBe('.x { font: bold 14.4px / 1.5 Arial; border-radius: 12px / 6px; c: 24px / 12; d: 18px / 2; e: foo(12px / 2); f: rgb(0 0 0 / 0.2); g: 13px; }');
-    expect(await render('@m: 12px / 1 + 1; .x { a: @m; b: (@m); c: @m * 2; d: calc(@m); e: calc(1px + @m); f: if(1/2 + 1 = 1.5, y, n); }', 'parens-division'))
-      .toBe('.x { a: 12px / 2; b: 13px; c: 26px; d: calc(13px); e: calc(1px + 13px); f: y; }');
+    expect(await render('@m: 12px / 1 + 1; .x { a: @m; b: (@m); c: @m * 2; d: calc(@m); e: calc(1px + @m); f: if(1/2 + 1 = 1.5, y, n) if(1/2 + 1 = 3/2, y, n) if(1/2 + 1 = 1/3, y, n) if(2/4 = 1/2, y, n); }', 'parens-division'))
+      .toBe('.x { a: 12px / 2; b: 13px; c: 26px; d: calc(13px); e: calc(1px + 13px); f: y y n n; }');
     expect(await render('.x { font-size: 12px / 1 + 1; a: 2px * 3 / 4; }', 'parens')).toBe('.x { font-size: 12px / 1 + 1; a: 2px * 3 / 4; }');
     expect(await render('@w: 4 / 2 + 5em; .x { a: percentage(1/2 + 1); font-size: 12px / 1 + 1; b: round(10px/3 * 2); c: 1/2 * 3; w: @w; }', 'parens-division'))
       .toBe('.x { a: 150%; font-size: 12px / 2; b: 7px; c: 1 / 6; w: 4 / 7em; }');

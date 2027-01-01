@@ -32,10 +32,10 @@ import { MINUS_ONE, carryKeptClash, isColourOnDeferred, isColourSide, isMathOnDe
 type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>;
 
 /** The math a slash list was written as ({@link writtenMathOf}), its operands evaluated. */
-const wholeMath = new WeakMap<Value, Value>();
+const wholeMath = new WeakMap<List, Value>();
 
 /** Whether a slash list was written as math with more in it than the slash, so a comparison computes it (ledger V35). */
-export const holdsWholeMath = (value: ValueGroup): boolean => !isValueGroupArray(value) && wholeMath.has(value);
+export const holdsWholeMath = (value: ValueGroup): boolean => isSlashList(value) && wholeMath.has(value);
 
 /** `list`, with the value of the whole for what computes it: `percentage(1 / 2 + 1)` is `150%`. */
 export function withWholeMath(list: List, math: ValueGroup): List {
@@ -52,12 +52,15 @@ export function withWholeMath(list: List, math: ValueGroup): List {
  * `eval/invalid-operand`.
  */
 export function slashQuotient(value: Value, ev: Divider, modes: EvalModes, checked: boolean): Value {
-  const math = value.type === 'Arithmetic' ? value : wholeMath.get(value);
+  if (value.type === 'Arithmetic') {
+    return writtenResult(value, ev, modes);
+  }
+  if (!isSlashList(value)) {
+    return value;
+  }
+  const math = wholeMath.get(value);
   if (math !== undefined) {
     return math.type === 'Arithmetic' ? writtenResult(math, ev, modes) : math;
-  }
-  if (value.type !== 'List' || value.sep !== '/') {
-    return value;
   }
   let quotient = side(value.value[0]!, ev, modes, checked);
   for (let i = 1; i < value.value.length; i++) {
@@ -134,12 +137,17 @@ export const isSlashList = (value: ValueGroup): value is List => !isValueGroupAr
  */
 export function numberOperand<Given extends ValueGroup>(value: Given, ev: Divider, modes: EvalModes): Given | Value {
   const given: ValueGroup = value;
-  const math = isValueGroupArray(given) ? undefined : given.type === 'Arithmetic' ? given : wholeMath.get(given);
-  if (math !== undefined) {
-    const result = math.type === 'Arithmetic' ? writtenResult(math, ev, modes) : math;
-    return result.type === 'Dimension' ? result : value;
+  if (!isValueGroupArray(given) && given.type === 'Arithmetic') {
+    return writtenResult(given, ev, modes);
   }
-  if (!isSlashList(value) || !numeric(value)) {
+  if (!isSlashList(value)) {
+    return value;
+  }
+  if (wholeMath.has(value)) {
+    const whole = slashQuotient(value, ev, modes, false);
+    return whole.type === 'Dimension' ? whole : value;
+  }
+  if (!numeric(value)) {
     return value;
   }
   try {
