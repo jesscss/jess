@@ -201,6 +201,22 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
     }
   });
 
+  it('does not warn about a side that is never printed', async () => {
+    for (const [source, unitMode, printed, warnings] of [
+      ['@m: 100% - 10px / 2; .x { a: ~"calc(@{m})"; }', 'preserve', 'calc(100% - 10px / 2)', 0],
+      ['@m: 100% - 10px / 2; .x { --m: @{m}; }', 'preserve', '100% - 10px / 2', 0],
+      ['@m: 2em + 1px / 2; .x { a: "@{m}"; }', 'preserve', '"2em + 1px / 2"', 0],
+      ['.x { a: min(2em + 1px / 2em + 1px, 1px); }', 'preserve', 'min(2em + 1px / 2em + 1px, 1px)', 0],
+      ['@m: 16px * 1rem / 2; .x { a: "@{m}"; }', 'loose', '"16px * 1rem / 2"', 0],
+      ['.x { a: percentage(16px * 1rem / 2); }', 'loose', '800%', 0],
+      ['@m: 100% - 10px / 2; .x { a: @m * 2 / 3; }', 'preserve', 'calc((100% - 5px) * 2) / 3', 1]
+    ] as const) {
+      const result = await new Compiler({ compile: { unitMode } }).renderToResult({ source, filePath: '/w.less', language: 'less' });
+      expect(result.css).toContain(`: ${printed};`);
+      expect([source, result.warnings.length]).toEqual([source, warnings]);
+    }
+  });
+
   it('computes a whole `$( … )` in .jess, where a slash always divides', async () => {
     const result = await new Compiler({}).renderToResult({ source: '.x { a: $(1 / 2 + 1); b: $(12px / 1 + 1px); }', filePath: '/w.jess', language: 'jess' }, { suppressWarnings: true });
     expect(result.errors).toEqual([]);

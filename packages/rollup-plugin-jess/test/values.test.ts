@@ -288,6 +288,11 @@ describe('a slash given to a function that takes a number', () => {
     ['.a { v: @less.percentage(@n / 2 / 2); }', { n: '1' }, [{ n: '3' }]],
     ['.a { v: @less.unit(@gap / 2, em); }', { gap: '5px' }, [{ gap: '9px' }]],
 
+    /* A side that is a slash itself divides first, whichever side is exposed. */
+    ['@ratio: 16 / 9; .a { v: @less.percentage(@n / @ratio); w: @less.percentage(@ratio / @n); }', { n: '1' }, [{ n: '3' }]],
+    ['.col(@i, @c) { v: @less.percentage(@i / @c); } .a { .col(@n / 2, 12); }', { n: '1' }, [{ n: '3' }]],
+    ['@h: @n / 2; @k: @h / 3; .a { v: @less.percentage(@h / 3); w: @less.percentage(@k); x: @less.percentage((@k)); }', { n: '1' }, [{ n: '3' }]],
+
     /* A function that takes a list reads both sides. */
     ['.a { v: @less.length(@n / 2); w: @less.extract(@n / 2, 1); }', { n: '1' }, [{ n: '3' }]]
   ])('%s with %o', async (rules, values, given) => {

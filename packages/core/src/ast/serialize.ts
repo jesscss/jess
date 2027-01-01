@@ -5163,9 +5163,6 @@ function validateValueGroupUnits(
     }
     return;
   }
-  if (value.type === 'Arithmetic' && value.sides !== null) {
-    return validateValueGroupUnits(printed(value), modes, owner, e, warns);
-  }
   try {
     validateFinalUnits(value, modes);
   } catch (error) {
@@ -5205,7 +5202,7 @@ function validateItemUnits(items: readonly EvalValue[], sources: readonly (Value
     const item = items[index]!;
     if (!isLiteral(item)) {
       const source = sources[index];
-      validateValueGroupUnits(item, e.modes, source === undefined || isValueSlotArray(source) ? owner : source, e);
+      validateValueGroupUnits(printed(item), e.modes, source === undefined || isValueSlotArray(source) ? owner : source, e);
     }
   }
 }
@@ -10042,7 +10039,7 @@ function evalBytes(node: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<
   const elideSink = e.elideSink;
   return mapMaybe(evalValueSlot(node, frame, e), (value) => {
     if (!isLiteral(value)) {
-      validateValueGroupUnits(value, e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
+      validateValueGroupUnits(printed(value), e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
       if (elideSink !== undefined && isElided(value)) {
         elideSink.elided = true;
       }
