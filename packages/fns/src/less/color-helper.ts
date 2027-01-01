@@ -6,15 +6,11 @@
  *
  * HARD MODULE BOUNDARY: value domain only (no `../tree`, no legacy node).
  */
-import { RGB, colorRawRgb, colorRgbRounded, color, serializeColor, withFields, type Color, type Value } from '@jesscss/core/value';
+import { RGB, colorRawRgb, colorRgbRounded, color, serializeColor, withFields, type Color } from '@jesscss/core/value';
+import { requireColor } from '../shared/color/kernels.js';
 import { requireDimension } from '../shared/math/math-helper.js';
 
-export function requireColor(value: Value): Color {
-  if (value.type !== 'Color') {
-    throw new TypeError('Expected a color value.');
-  }
-  return value;
-}
+export { requireColor };
 
 /**
  * Rebuild `c` re-tagged to `format`, recomputing its serialized bytes (mirrors
@@ -96,3 +92,9 @@ export function toHsv(c: Color): [number, number, number] {
   }
   return [h * 360, s, v];
 }
+
+/** A byte as two hex digits. */
+export const hex2 = (v: number): string => {
+  const h = v.toString(16);
+  return h.length === 1 ? `0${h}` : h;
+};

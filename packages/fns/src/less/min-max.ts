@@ -1,10 +1,7 @@
 import type { Dimension, ValueGroup, Value } from '@jesscss/core/value';
-import { formMath, knownUnit } from '@jesscss/core/form';
+import { formMath, isDimension, knownUnit } from '@jesscss/core/form';
 import { declineOverUnknown, groupItems, isUnknownNumber, isValueGroupArray, dimension, unify } from '@jesscss/core/value';
 import { compatibleUnits, isUnitlessDimension } from '../shared/math/units.js';
-
-const isDimension = (value: ValueGroup): value is Dimension =>
-  !isValueGroupArray(value) && value.type === 'Dimension';
 
 /** A number CSS's `min()` and `max()` take beside the others: one the known path compares with them. */
 export const fitsBeside = (value: ValueGroup, slots: readonly ValueGroup[]): boolean =>
