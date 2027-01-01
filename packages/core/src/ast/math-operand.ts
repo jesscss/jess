@@ -106,9 +106,9 @@ export function mathOperand(value: ValueGroup, op: string, ev: Divider, e: Opera
 const numeric = (value: ValueGroup): boolean =>
   !isValueGroupArray(value) && (value.type === 'Dimension' || (value.type === 'List' && value.sep === '/' && value.value.every(numeric)));
 
-/** Arithmetic outside a math function, which the `math` mode may keep as written. */
+/** Arithmetic outside a math function, which the `math` mode may keep as written. A minus right before its operand (`-@x`) computes in every mode. */
 export const isKeptRun = (node: ValueNode): node is Operation =>
-  node.type === 'Operation' && !node.inMathFunction && (node.operator === '/' || node.operator === '*' || node.operator === '%' || node.operator === '+' || node.operator === '-');
+  node.type === 'Operation' && !node.inMathFunction && node.left !== GLUED_MINUS && (node.operator === '/' || node.operator === '*' || node.operator === '%' || node.operator === '+' || node.operator === '-');
 
 /** Whether the run of math `node` ends holds a `/` the math mode does not divide: `12px / 1 + 1` under `parens-division`. */
 export const besideSlash = (node: Operation): boolean => holdsSlash(node.left) || holdsSlash(node.right);
@@ -124,7 +124,7 @@ export function printed<V extends EvalValue>(value: V): V | ValueGroup {
     return value.some(holdsSides) ? copyValueLayout(value, value.map(printed)) : value;
   }
   if (value.type === 'Arithmetic') {
-    return value.sides === null ? value : makeList([...value.sides], '/');
+    return value.sides === null ? value : makeList(value.sides.map(printed), '/');
   }
   return value.type === 'List' && value.value.some(holdsSides) ? copyValueLayout(value, makeList(value.value.map(printed), value.sep)) : value;
 }

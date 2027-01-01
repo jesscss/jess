@@ -479,8 +479,8 @@ describe('Less math boundaries', () => {
       .toBe('.x { w: calc(100% - 12px); k: 12px; }');
   });
 
-  it('validates the units of an operation, alone or beside a slash that does not divide (P35)', async () => {
-    await expect(render('.x { w: 2px*3px/1px; }', { unitMode: 'strict' })).rejects.toThrow('Invalid unit arithmetic');
+  it('validates the units of a lone operation, and keeps a run as written where a side has a unit CSS does not (P35)', async () => {
+    expect(await render('.x { w: 2px*3px/1px; }', { unitMode: 'strict' })).toBe('.x { w: 2px * 3px / 1px; }');
     await expect(render('.x { w: (2px*3px)/1px; }', { unitMode: 'strict' })).rejects.toThrow('Invalid unit arithmetic');
     await expect(render('.x { w: 2px*3px; }', { unitMode: 'strict' })).rejects.toThrow('Invalid unit arithmetic');
   });

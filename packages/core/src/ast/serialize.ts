@@ -220,7 +220,7 @@ import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from '
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
-import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
+import { isMathFunctionName, isPrefixedCalc, writesMath } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
 import { choose, combine, computesOver, customChecks, dependentRead, depends, groupNumber, inAtRuleBody, inGroup, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
@@ -236,7 +236,7 @@ import { collectNestedProperty, isNestedPropertyValue } from './nested-property.
 import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, withoutCancelledUnit, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, hasNoCssUnit, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, withoutCancelledUnit, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeWrittenMath, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
@@ -6110,12 +6110,6 @@ function evalLogicalOperation(node: Operation, frame: Frame | null, e: Lane): Ma
 }
 
 /**
- * Fold a value AST node bottom-up to an internal eval value (a bare-string literal
- * for the static path, or a typed value node/group for a computed
- * operation/function). Lifts to `MaybePromise` only when a function call returns
- * a genuine thenable.
- */
-/**
  * A run of math the `math` mode keeps as written, as the math it is, its
  * operands read typed for what computes it later. Where the mode computes the
  * math on each side of a `/`, the run also holds those sides, for printing
@@ -6142,14 +6136,15 @@ function keptRun(node: Operation, frame: Frame | null, e: Lane, ev: ValueEvaluat
 const sidesIn = (node: ValueNode, value: EvalValue): readonly ValueGroup[] | null =>
   isLiteral(value) ? null : isKeptRun(node) && !isValueGroupArray(value) && value.type === 'Arithmetic' ? value.sides : [value];
 
-/** One operation on a side of an undivided `/`, or `null` where it does not compute. */
+/** One operation on a side of an undivided `/`, or `null` where it does not compute, or to a unit CSS does not have. */
 function keptSide(node: Operation, left: ValueGroup, right: ValueGroup, frame: Frame | null, e: Lane, ev: ValueEvaluator): MaybePromise<ValueGroup | null> {
   try {
-    return combine<Frame | null, ValueGroup, ValueGroup>(e, node, [coerceNumberWord(left), coerceNumberWord(right)], ([a, b]) => {
+    const side = combine<Frame | null, ValueGroup, ValueGroup>(e, node, [coerceNumberWord(left), coerceNumberWord(right)], ([a, b]) => {
       const keeps = keepsOperation(node, e, a!, b!);
       return checkedOperation(node.operator, a!, b!, ev, keeps)
         ?? operated(node, [spelledOperand(node.left, mathOperand(a!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(b!, node.operator, ev, e), frame, e)], ev, e, keeps);
     }, node.operator);
+    return mapMaybe(side, value => e.modes.unitMode !== 'loose' && findFinalValue(value, hasNoCssUnit) !== undefined ? null : value);
   } catch (error) {
     if (error instanceof UnitArithmeticError || error instanceof InvalidOperandError || error instanceof UnoperableOperandError || error instanceof EmptyOperandError || error instanceof DivisionByZeroError) {
       return null;
@@ -6158,6 +6153,12 @@ function keptSide(node: Operation, left: ValueGroup, right: ValueGroup, frame: F
   }
 }
 
+/**
+ * Fold a value AST node bottom-up to an internal eval value (a bare-string literal
+ * for the static path, or a typed value node/group for a computed
+ * operation/function). Lifts to `MaybePromise` only when a function call returns
+ * a genuine thenable.
+ */
 function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
   switch (node.type) {
     /*
@@ -8394,7 +8395,7 @@ function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePr
      * comma (owner rule 2026-08-17) — it is NOT authorship.
      */
     const glue = node.modern ? ' ' : sepGlue(',', compress);
-    const emit = isMathFunctionName(node.name) ? (v: EvalValue): string => compress ? emitCompressed(v) : emitValue(v) : (v: EvalValue): string => emitValueC(v, e);
+    const emit = writesMath(node.name) ? (v: EvalValue): string => compress ? emitCompressed(v) : emitValue(v) : (v: EvalValue): string => emitValueC(v, e);
     let inner = writtenArgument(node.args[0]!, emit(vals[0]!), compress);
     for (let index = 1; index < vals.length; index += 1) {
       inner += itemBoundary(authored?.[index - 1], glue, compress);
