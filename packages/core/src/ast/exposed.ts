@@ -3,6 +3,7 @@ import type { Context } from '../context.js';
 import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
+import { isValueSlotArray } from './css-grammar-helpers.js';
 import { isDimension, knownUnit } from './css-math.js';
 import { writeCall } from './evaluator.js';
 import { defaultText, withWarningsMuted, type ExposedDeclarations } from './exposed-declare.js';
@@ -13,10 +14,10 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
-import { calcOperand } from './math-operand.js';
-import type { Operation, ValueSlot } from './nodes.js';
+import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated } from './math-operand.js';
+import type { Block, Operation, ValueSlot } from './nodes.js';
 import { coerceNumberWord } from './literal-tag.js';
-import { emitValue, isValueGroupArray, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
+import { emitValue, isValueGroupArray, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { copyValueLayout } from './provenance.js';
 import { isBrowserColor } from './value-dispatch.js';
 import { makeCollection, makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
@@ -185,6 +186,40 @@ export function combine<F, P extends EvalValue, V extends EvalValue>(e: ExposedL
 /** {@link combine} of one part: the same value spelled another way, a group around it say. */
 export const respell = <F, P extends EvalValue, V extends EvalValue>(e: ExposedLane<F>, node: object, part: MaybePromise<P>, make: (part: P) => MaybePromise<V>, how?: Exclude<How, Read | Choice>): MaybePromise<V | ValueGroup> =>
   e.s.exports.runtime === undefined ? mapMaybe(part, make) : combine(e, node, [part], ([known]) => make(known!), how);
+
+/**
+ * `value` in the parens around a Less reference ({@link groupedNumber}), or
+ * `write` of it where they hold no number. A slash list built from an exposed
+ * variable is divided as a step a page runs too. One the page is given whole,
+ * and math kept as written over one, keep their group, in the compile as in the
+ * page ({@link groupNumber}).
+ */
+export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedLane<F>, group: Block, value: MaybePromise<V>, write: (value: V) => MaybePromise<T>): MaybePromise<T | ValueGroup> {
+  const x = e.s.exports;
+  if (x.runtime === undefined) {
+    return mapMaybe(value, write);
+  }
+  return mapMaybe(value, (v): MaybePromise<T | ValueGroup> => {
+    const list = typeof v === 'string' ? v : lone(v);
+    const { ev } = e;
+
+    /* Parens around the parens that divided: `((@half))`. */
+    if (typeof list !== 'string' && !isValueGroupArray(list) && list.type === 'Dimension' && group.delimiter === 'paren' && !isValueSlotArray(group.value) && group.value.type === 'Block' && x.made.get(list)?.how === '/') {
+      return list;
+    }
+    if (typeof list === 'string' || !ev || !isSlashList(list) || !isLessReference(group) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {
+      return respell(e, group, v, write);
+    }
+    return list.value.slice(1).reduce<MaybePromise<ValueGroup>>((left, right) => combine<F, ValueGroup, ValueGroup>(e, group, [left, right], ([a, b]) => {
+      const dividend = lone(a!), divisor = lone(b!);
+      return isValueGroupArray(dividend) || isValueGroupArray(divisor) ? makeList([dividend, divisor], '/') : operated('/', dividend, divisor, e.modes, false);
+    }, '/'), list.value[0]!);
+  });
+}
+
+/** {@link groupedNumber}, but not of a value a page is given, which {@link inGroup} leaves as it is. */
+export const groupNumber = (group: Block, value: EvalValue, e: ExposedLane<unknown> & { readonly calcDepth: number }): Dimension | null =>
+  typeof value !== 'string' && !isValueGroupArray(value) && value.type !== 'Dimension' && depends(e.s.exports, value) ? null : groupedNumber(group, value, e.ev ?? null, e);
 
 /** What a step's generated property is named for: a call's function, text, or math. */
 const calledOf = (node: object, how: How): string =>

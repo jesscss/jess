@@ -5,23 +5,23 @@
  * we can do division is when the use is unambiguous"*. {@link slashQuotient}
  * is that one conversion: the slash list divides there, left to right, and the
  * division proceeds under the active `unitMode` exactly as the same division
- * written in a group does. It is unambiguous in two places: as one operand of
+ * written in a group does. It is unambiguous in three places: as one operand of
  * math, which a reference always is (`@d: 1/2; percentage(@d + 1)` is `150%`,
- * {@link mathOperand}), and as the whole argument of a parameter typed as a
- * number (`percentage(16/17)` is `94.11764706%`, {@link numberOperand}).
- * Nowhere else: `font: @f` with `@f: 12px/1.5` stays `12px / 1.5`, and a
- * comparison never converts (`when (@d = 0.5)` does not match `@d: 1/2`). A
- * slash written in place beside other math is kept as written by the parser
- * (`12px / 1 + 1`), so it never reaches here as a number. Math written inside
- * a math function never computes, so it never reaches here either.
+ * {@link mathOperand}), as the whole argument of a parameter typed as a
+ * number (`percentage(16/17)` is `94.11764706%`, {@link numberOperand}), and as
+ * a side of a comparison with a number or for order (`when (@d = 0.5)` matches
+ * `@d: 1/2`, `evalGuard`). Nowhere else: `font: @f` with `@f: 12px/1.5` stays
+ * `12px / 1.5`. Math the mode kept as written (`12px / 1 + 1`) is an
+ * `Arithmetic`, which computes in the same three places. Math written inside a
+ * math function never computes, so it never reaches here.
  *
  * HARD MODULE BOUNDARY: the value domain and the operand rule only.
  */
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
-import { block, type FunctionCall as CallNode, type Operation, type ValueNode, type ValueSlot } from './nodes.js';
+import { GLUED_MINUS, block, type Block, type FunctionCall as CallNode, type Operation, type Reference, type ValueNode, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import { isAuthoredGroupExpression } from './provenance.js';
-import { DivisionByZeroError, InvalidOperandError, emitValue, isValueGroupArray, joinGroup, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
+import { DivisionByZeroError, InvalidOperandError, emitValue, isLiteral, isValueGroupArray, joinGroup, type Arithmetic, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type List, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { arithmeticOperand, makeDimension, makeFunctionCall, makeKeyword, makeWrittenMath, withFields } from './value-factory.js';
 import { convertible } from './value-units.js';
 import { colourOnDeferred } from './colour-math.js';
@@ -37,16 +37,20 @@ type Divider = Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculatio
  * `eval/invalid-operand`.
  */
 export function slashQuotient(value: Value, ev: Divider, modes: EvalModes, checked: boolean): Value {
+  if (value.type === 'Arithmetic') {
+    return writtenResult(value, ev, modes);
+  }
   if (value.type !== 'List' || value.sep !== '/') {
     return value;
   }
   let quotient = side(value.value[0]!, ev, modes, checked);
   for (let i = 1; i < value.value.length; i++) {
     const divisor = side(value.value[i]!, ev, modes, checked);
-    if (checked && isMathOnDeferred(quotient, divisor)) {
-      throw new InvalidOperandError(`\`${emitValue(quotient)} / ${emitValue(divisor)}\`: a slash list with a value only the browser knows has no quotient.`);
-    }
-    quotient = (checked ? operandRule('/', quotient, divisor, ev) : null) ?? ev.operate('/', quotient, divisor, modes);
+
+    /* A side only the browser knows makes a `calc()`, as the same division written in the math does. */
+    quotient = checked && isMathOnDeferred(quotient, divisor)
+      ? operated('/', quotient, divisor, modes, false)
+      : (checked ? operandRule('/', quotient, divisor, ev) : null) ?? ev.operate('/', quotient, divisor, modes);
   }
   return quotient;
 }
@@ -57,6 +61,22 @@ function side(value: ValueGroup, ev: Divider, modes: EvalModes, checked: boolean
   }
   return slashQuotient(value, ev, modes, checked);
 }
+
+/**
+ * The keywords that can be numbers in CSS math: its constants (css-values-4
+ * §10.7), a relative colour's channels (css-color-5 §4.1), and the `size` of a
+ * `calc-size()` (css-values-5 §10).
+ */
+const CALC_NUMBER = /^(?:[a-z]|pi|-?infinity|nan|alpha|size)$/i;
+
+/**
+ * Whether a `.less` minus right before its operand (`-@name`) is in front of a
+ * word or a quoted string. That is no math of CSS's either, so it is an error
+ * inside `calc()` too (V36).
+ */
+export const negatesWord = (node: Operation, right: ValueGroup, ev: Pick<ValueEvaluator, 'sassOperands'> | null): boolean =>
+  node.left === GLUED_MINUS && ev?.sassOperands !== true && !isValueGroupArray(right)
+  && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_NUMBER.test(right.raw)));
 
 /** What the operand reads from the evaluation lane. */
 interface OperandLane {
@@ -86,15 +106,21 @@ export function mathOperand(value: ValueGroup, op: string, ev: Divider, e: Opera
 const numeric = (value: ValueGroup): boolean =>
   !isValueGroupArray(value) && (value.type === 'Dimension' || (value.type === 'List' && value.sep === '/' && value.value.every(numeric)));
 
+/** A slash list: what a `/` the math mode did not divide is. */
+export const isSlashList = (value: ValueGroup): value is List => !isValueGroupArray(value) && value.type === 'List' && value.sep === '/';
+
 /**
  * The whole argument of a parameter typed as a number: a slash list of
- * numbers is its {@link slashQuotient}. Any other slash list (`12px / normal`,
- * `1 / 2 + 1` kept as written), and one with no quotient (`1 / 0`), stays the
+ * numbers is its {@link slashQuotient}. Any other slash list (`12px / normal`),
+ * and one with no quotient (`1 / 0`), stays the
  * list, and the call answers it as it answers any other value that is not a
  * number: it falls to `functionMode`.
  */
-export function numberOperand(value: ValueGroup, ev: Divider, modes: EvalModes): ValueGroup {
-  if (isValueGroupArray(value) || value.type !== 'List' || value.sep !== '/' || !numeric(value)) {
+export function numberOperand<Given extends ValueGroup>(value: Given, ev: Divider, modes: EvalModes): Given | Value {
+  if (!isValueGroupArray(value) && value.type === 'Arithmetic') {
+    return writtenResult(value, ev, modes);
+  }
+  if (!isSlashList(value) || !numeric(value)) {
     return value;
   }
   try {
@@ -105,6 +131,49 @@ export function numberOperand(value: ValueGroup, ev: Divider, modes: EvalModes):
     }
     throw error;
   }
+}
+
+/** Whether a reference is Less's: an `@name`, a `$prop`, or a member of one. A `$name` of `.scss` and `.jess` is live. */
+export const isLessReference = (slot: ValueSlot | Reference['base']): boolean =>
+  !isValueSlotArray(slot) && (slot.type === 'Block'
+    ? slot.delimiter === 'paren' && isLessReference(slot.value)
+    : slot.type === 'Reference'
+      ? isLessReference(slot.base)
+      : slot.type === 'Lookup' && (slot.kind === 'prop' || slot.scope !== 'live'));
+
+/**
+ * What a paren group around a Less reference holds, or `null` when it is no
+ * number and the group is written. The parens divide a slash the reference
+ * holds as they divide one written in them, and compute math it holds as
+ * written: with `@d: 10px/2`, `(@d)` is `5px`. `12px/normal` keeps its group,
+ * and so does every group inside `calc()`, where it is CSS as it stands.
+ */
+export function groupedNumber(group: Block, value: EvalValue, ev: Divider | null, e: Pick<OperandLane, 'modes' | 'calcDepth'>): Dimension | null {
+  if (ev === null || e.calcDepth > 0 || isLiteral(value) || isValueGroupArray(value) || !isLessReference(group.value)) {
+    return null;
+  }
+  const held = numberOperand(value, ev, e.modes);
+  return held.type === 'Dimension' ? held : null;
+}
+
+/**
+ * The value of math the `math` mode kept as written (`@v: 4 / 2 + 5em`), for
+ * what computes it later; `math` itself when it is a math function's, or when
+ * an operand is no number.
+ */
+function writtenResult(math: Arithmetic, ev: Divider, modes: EvalModes): Value {
+  if (math.written === null || math.written.inMathFunction) {
+    return math;
+  }
+  const [left, right] = (['left', 'right'] as const).map((which) => {
+    const operand = arithmeticOperand(math, which);
+    return isLiteral(operand) || isValueGroupArray(operand)
+      ? null
+      : numberOperand(operand, ev, modes);
+  });
+  return left?.type === 'Dimension' && right?.type === 'Dimension' && !(math.op === '/' && right.number === 0)
+    ? ev.operate(math.op, left, right, modes)
+    : math;
 }
 
 /** CSS's own rule for the units in a `calc()`: two that do not convert have no value the compile knows, and are no error to find out. */

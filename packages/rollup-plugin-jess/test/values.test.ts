@@ -252,6 +252,11 @@ describe('math on an exposed variable inside a value the page computes', () => {
     ['@less.if((@n + 1 > 10px), a, b)', { n: '4px' }, [{ n: '9px' }, { n: '9.5px' }]],
     ['@less.if((@n - @m = 0), a, b)', { n: '4', m: '3' }, [{ n: '3' }, { m: '3.5' }, { n: '3.5', m: '3.5' }]],
     ['@less.if(((@n + 1) * 2 > 10) and (@n / 2 < 4), a, b)', { n: '4' }, [{ n: '7' }, { n: '9' }]],
+    ['@less.if((@n / 2 < 4), a, b)', { n: '4' }, [{ n: '9' }, { n: '7' }]],
+    ['@less.if((@n / 2 = 2), a, b)', { n: '4' }, [{ n: '9' }]],
+    ['@less.if((@d > 4), a, b); @d: @n / 2', { n: '4' }, [{ n: '12' }]],
+    ['@less.if((@n / 4 = 1/2), a, b)', { n: '2' }, [{ n: '1' }, { n: '3' }]],
+    ['@less.if((@n = 1/2), a, b)', { n: '3' }, [{ n: '0.5' }, { n: '1/2' }, { n: '2/4' }]],
     ['@less.if((@n % 3 = 0), a, b)', { n: '4' }, [{ n: '9' }]],
     ['@less.if((@n * 2 > 50%), a, b)', { n: '4%' }, [{ n: '30%' }]],
     ['@less.if((@less.lightness(@c) * 2 > 90%), a, b)', { c: '#c00' }, [{ c: '#ccc' }, { c: '#000' }]],
@@ -268,6 +273,20 @@ describe('math on an exposed variable inside a value the page computes', () => {
     const { vars } = await page(exposing({ n: '4px' }, '.a { v: @less.if((@n + 1px > 10px), a, b); }'));
     expect(() => vars({ n: '1in' })).toThrow('numbers in one unit');
     expect(() => vars({ n: 'red' })).toThrow('numbers in one unit');
+  });
+});
+
+/** Parens around a variable that holds a slash divide it, so the page writes a division the browser computes, never `(4px / 2)`. */
+describe('parens around a variable that divides an exposed one', () => {
+  it.each([
+    ['(@half)', 'calc(var(--n, 4px) / 2)'],
+    ['0 (@half)', '0 calc(var(--n, 4px) / 2)'],
+    ['((@half))', 'calc(var(--n, 4px) / 2)'],
+    ['[(@half)]', '[calc(var(--n, 4px) / 2)]'],
+    ['@group; @group: (@half)', 'calc(var(--n, 4px) / 2)'],
+    ['@half', 'var(--n, 4px) / 2']
+  ])('%s', async (value, css) => {
+    expect(await compiled(exposing({ n: '4px' }, `.a { v: ${value}; } @half: @n/2;`), 'less')).toContain(`v: ${css};`);
   });
 });
 

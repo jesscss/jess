@@ -113,15 +113,10 @@ describe('Less math with a comment on the operator boundary', () => {
     await expect(render('.a { width: 1px-/**/2px; }')).resolves.toBe('.a { width: -1px; }');
   });
 
-  /*
-   * The coupling that scopes the fix above: a `-` glued to the unit but followed
-   * by WHITESPACE (then a comment) is NOT comment-adjacent, so `lessDimensionUnit`
-   * still absorbs it into the unit (`px-`) and this stays a two-item list — the
-   * dimension never reaches the sum operator. Unchanged by the narrowing; the
-   * `-1px` fold requires the comment to immediately follow the operator `-`.
-   */
-  it('leaves a whitespace-after glued dash a two-item list', async () => {
-    await expect(render('.a { width: 1px- /**/2px; }')).resolves.toBe('.a { width: 1px- /**/2px; }');
+  /* A Less unit never ends in `-`, so whitespace after the `-` changes nothing: `1px- 2px` subtracts as `1- 2` does (G34). */
+  it('folds a dash glued to the unit with whitespace after it', async () => {
+    await expect(render('.a { width: 1px- /**/2px; }')).resolves.toBe('.a { width: -1px; }');
+    await expect(render('.a { width: 1px- 2px; }')).resolves.toBe('.a { width: -1px; }');
   });
 
   /*

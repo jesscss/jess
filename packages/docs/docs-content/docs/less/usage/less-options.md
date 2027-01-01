@@ -117,6 +117,8 @@ The four options available for `math` are:
 - `parens` | `strict` - Parens required for all math expressions.
 - `strict-legacy` (removed in 4.0) - Still accepted, and means `parens`, as in Less 4.
 
+The option decides the places where CSS leaves it unclear whether you meant math, such as `font: 12px/1.5`. Where only math makes sense, Less computes it in every mode: on both sides of a comparison (`when (@i + 1 < 5)`, `if(1 + 2 = 3, a, b)`), and in an argument that takes a number (`percentage(16/9)`, `round(10px / 3)`).
+
 **always**
 Example:
 ```less
@@ -159,12 +161,13 @@ A `/` divides inside parentheses. Outside them, a slash list stays as written: `
 A slash list is converted to its quotient only where its use is unambiguous:
 
 - as the whole argument of a function parameter that takes a number, whether written in place or stored: `percentage(16/17)` gives `94.11764706%`, `unit(80/16, rem)` gives `5rem`, and with `@d: 10px/2`, `percentage(@d)` gives `500%`;
+- as one side of a comparison with a number, or with `<` and `>`: `when (10px/2 = 5px)` matches;
 - as one operand of math, which a variable always is: with `@d: 10px/2`, `width: @d * 2` gives `10px`, and with `@h: 1/2`, `percentage(@h + 1)` gives `150%`.
 
 It is not converted:
 
-- beside other math written in place: `font-size: 12px / 1 + 1` and `percentage(1/2 + 1)` are kept as written, because nothing says which side the math belongs to. Parentheses say it: `percentage((1/2) + 1)` gives `150%`, and `12px / (1 + 1)` gives `12px / 2`;
-- in a comparison, stored or written: with `@h: 1/2`, a guard `when (@h = 0.5)` does not match, and neither does `when (10px/2 = 5px)` (write `when ((10px/2) = 5px)`);
+- beside other math, written out as a value: `font-size: 12px / 1 + 1` is kept as written, and `12px / (1 + 1)` gives `12px / 2`;
+- when it is compared with another slash list: `2/4 = 1/2` is false, and `12px/1.5 = 12px/1.5` is true;
 - by a function that accepts any value: `length(16/17)` is `2`;
 - as a direct argument to a CSS function such as `calc()` or `clamp()`: `calc(10px/2)` stays `calc(10px / 2)`;
 - where it is written out as a value.
