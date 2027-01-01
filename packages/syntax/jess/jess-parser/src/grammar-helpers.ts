@@ -22,7 +22,7 @@
 import type { FieldCapture, FieldMap, Span } from 'parseman';
 import { LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
 import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError, type JessRecoveredError } from './parse-error.js';
-import { NO_SPAN, adoptForgivenSelectorItems, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { NO_SPAN, adoptForgivenSelectorItems, isValueNode, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
 import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SimpleToken, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
 
 type ExpressionFact = { readonly value: ValueNode; readonly src: string };
@@ -132,40 +132,6 @@ function isMixinCallArray(value: unknown): value is MixinCall[] {
 
 function isExtendInstructionArray(value: unknown): value is ExtendInstruction[] {
   return Array.isArray(value) && value.length > 0 && value.every(isExtendInstruction);
-}
-
-function isValueNode(value: unknown): value is ValueNode {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-
-    /*
-     * `Any` is verbatim authored text: the reduced form of a custom-property
-     * value, which Jess never evaluates.
-     */
-    && (value.type === 'Any'
-      || value.type === 'Keyword'
-      || value.type === 'Null'
-      || value.type === 'Quoted'
-      || value.type === 'Lookup'
-      || value.type === 'Reference'
-      || value.type === 'Color'
-      || value.type === 'Dimension'
-      || value.type === 'SelectorCapture'
-      || value.type === 'FunctionCall'
-      || value.type === 'Operation'
-      || value.type === 'Condition'
-      || value.type === 'Interpolation'
-      || value.type === 'Sequence'
-      || value.type === 'List'
-      || value.type === 'Block'
-      || value.type === 'Expression'
-      || value.type === 'Url'
-      || value.type === 'AnonymousMixin'
-      || value.type === 'Collection'
-      || value.type === 'Range'
-      || value.type === 'Branch'
-      || value.type === 'IfValue');
 }
 
 function isValueNodeArray(value: unknown): value is ValueNode[] {

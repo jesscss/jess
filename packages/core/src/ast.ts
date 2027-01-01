@@ -111,6 +111,7 @@ export {
   isMixinCall,
   isMixinDefinition,
   isNodeType,
+  isValueNode,
   isParam,
   isParamArray,
   isQuoted,

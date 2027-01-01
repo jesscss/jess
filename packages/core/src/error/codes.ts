@@ -36,6 +36,7 @@ export type JessErrorCode =
   | 'parse/expose-declaration'
   | 'parse/malformed-expose'
   | 'parse/condition-keyword-case'
+  | 'parse/condition-operator'
   | 'parse/selector-capture-argument'
   | 'parse/arithmetic-outside-expression'
   | 'parse/deprecated-if-function'
@@ -285,6 +286,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: 'Invalid mixin argument',
       reason: 'This item cannot be an argument or parameter of a mixin in this position.',
       fix: 'Rewrite the argument as a value, or separate it with ";".'
+    }
+  ],
+  [
+    'parse/condition-operator',
+    {
+      summary: 'An operator Less does not have in a condition',
+      reason: 'A Less condition compares with `=`, `<`, `>`, `<=` and `>=`, and joins conditions with `and`, `or` and `not`.',
+      fix: 'Write `=` for `==`, `not (@a = 1)` for `!=`, `and` for `&&` and `or` for `||`.'
     }
   ],
   [

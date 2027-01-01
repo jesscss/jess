@@ -707,6 +707,46 @@ export function isNodeType<T extends string>(value: unknown, type: T): value is 
   return typeof value === 'object' && value !== null && 'type' in value && value.type === type;
 }
 
+/**
+ * A value a parser reduced, by the constructor-written `type`. A comment and a nested property
+ * block are `ValueNode`s no value position holds, so they are not.
+ */
+export function isValueNode(value: unknown): value is ValueNode {
+  if (typeof value !== 'object' || value === null || !('type' in value)) {
+    return false;
+  }
+  switch (value.type) {
+    case 'Keyword':
+    case 'Null':
+    case 'Color':
+    case 'Dimension':
+    case 'Url':
+    case 'JavaScript':
+    case 'FunctionCall':
+    case 'Sequence':
+    case 'List':
+    case 'Operation':
+    case 'Condition':
+    case 'Block':
+    case 'Branch':
+    case 'Expression':
+    case 'Lookup':
+    case 'Reference':
+    case 'Interpolation':
+    case 'Important':
+    case 'SelectorCapture':
+    case 'AnonymousMixin':
+    case 'Collection':
+    case 'IfValue':
+    case 'Range':
+    case 'Quoted':
+    case 'Any':
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function isSimple(value: unknown): value is SimpleSelector {
   return isNodeType(
     value,
