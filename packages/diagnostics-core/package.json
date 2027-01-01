@@ -22,6 +22,11 @@
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
     },
+    "./shared": {
+      "types": "./lib/shared.d.ts",
+      "import": "./lib/shared.js",
+      "require": "./lib/shared.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

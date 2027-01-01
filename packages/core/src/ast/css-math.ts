@@ -11,7 +11,7 @@
  */
 import { DimensionValueNode } from './node-ctors.js';
 import { round } from './round.js';
-import { emitValue, isValueGroupArray, type Arithmetic, type Dimension, type EvalValue, type ValueGroup } from './value-eval.js';
+import { emitValue, isDimension, isValueGroupArray, type Arithmetic, type Dimension, type EvalValue, type ValueGroup } from './value-eval.js';
 import { makeDimension, makeFunctionCall, makeList } from './value-factory.js';
 import { groupItems } from './value-list.js';
 import { mathOnDeferred, negated, writtenCalcInner } from './value-operate.js';
@@ -19,9 +19,6 @@ import { foldUnit, groupOf } from './value-units.js';
 
 /** A number a form reads, spelled only if something prints it. */
 export const formNumber = (number: number, unit = ''): Dimension => new DimensionValueNode(number, unit, '');
-
-export const isDimension = (value: ValueGroup | undefined): value is Dimension =>
-  value !== undefined && !isValueGroupArray(value) && value.type === 'Dimension';
 
 /** CSS math functions whose result has the type of their arguments (css-values-4 §10.9). */
 const TYPE_OF_ARGUMENTS: ReadonlySet<string> = new Set(['calc', 'abs', 'round', 'rem', 'mod', 'min', 'max', 'clamp']);

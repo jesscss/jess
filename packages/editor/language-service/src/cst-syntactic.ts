@@ -23,11 +23,13 @@
  * SPAN MODEL: CST nodes and leaves carry absolute source spans. Node spans come
  * from `buildCstIndex(root).spanOf`; leaf spans can be read directly.
  */
-import type { CssCstChild, CssCstNode } from '@jesscss/css-parser';
+import type { CssCstNode } from '@jesscss/css-parser';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { Position } from 'vscode-languageserver-types';
 import { buildCstIndex } from '@jesscss/diagnostics-core';
-import { cstChildrenOf, cstHasTag } from './cst-analysis.js';
+import { cstChildrenOf, hasDescendantOfType, isCstNode, isWhitespaceOnly } from '@jesscss/diagnostics-core/shared';
+import { cstHasTag } from './cst-analysis.js';
+import { varNameOf } from './cst-symbols.js';
 
 export type JessLangLike = 'css' | 'less' | 'scss' | 'jess';
 
@@ -80,33 +82,12 @@ const SCSS_CALLABLE_TYPES = new Set(['MixinDefinition', 'MixinCall', 'FunctionRu
 const LESS_SELECTOR_TYPES = new Set(['SelectorBranch', 'CompoundSelector']);
 const LESS_MIXIN_STATEMENT_TYPE = 'MixinStatement';
 
-function isCstNode(c: CssCstChild): c is CssCstNode {
-  return c._tag === 'node';
-}
-
-/** Bare variable name from a `Reference`/`VarDeclaration` slice: head before any
- * `:`, sigil dropped. */
-function varNameOf(slice: string): string {
-  const head = slice.split(':')[0] ?? slice;
-  return head.trim().replace(/^[$@]/, '').trim();
-}
-
 /** Bare mixin identifier from a `MixinCall`/`MixinDefinition` (Less/Jess)
  * or a SCSS callable slice: head before `(`/`{`, then the SCSS keyword or the
  * Less/Jess `.`/`#` combinator dropped. */
 function mixinIdentOf(slice: string): string {
   const head = slice.split(/[({]/)[0]!.trim().replace(/^@(?:mixin|include|function)\s+/, '');
   return head.replace(/^[.#]/, '').trim();
-}
-
-function onlyTriviaBetween(source: string, start: number, end: number): boolean {
-  for (let i = start; i < end; i++) {
-    const code = source.charCodeAt(i);
-    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function previousLessSelectorName(
@@ -119,7 +100,7 @@ function previousLessSelectorName(
     if (
       !LESS_SELECTOR_TYPES.has(entry.node.grammarType)
       || entry.end > start
-      || !onlyTriviaBetween(source, entry.end, start)
+      || !isWhitespaceOnly(source, entry.end, start)
     ) {
       continue;
     }
@@ -133,18 +114,6 @@ function previousLessSelectorName(
     }
   }
   return best === null ? '' : mixinIdentOf(source.slice(best.start, best.end));
-}
-
-function hasDescendantOfType(node: CssCstNode, grammarType: string): boolean {
-  for (const child of cstChildrenOf(node)) {
-    if (!isCstNode(child)) {
-      continue;
-    }
-    if (child.grammarType === grammarType || hasDescendantOfType(child, grammarType)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function isIdentStart(code: number): boolean {

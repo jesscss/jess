@@ -1,7 +1,7 @@
-import { RulePreludeRest, authoredSource, isExtendInstruction, rule, simpleSelector, sourceStartOf, unreadableRulePrelude, withBlockBody } from '@jesscss/core/ast';
+import { RulePreludeRest, authoredSource, isExtendInstruction, rule, simpleSelector, sourceStartOf, unreadableRulePrelude, withBlockBody, reportRecovered } from '@jesscss/core/ast';
 import type { AstSourceSpan, Ruleset, SimpleSelector } from '@jesscss/core/ast';
 import { InvalidRulePreludeError } from '@jesscss/core/diagnostics';
-import { reportRecovered, requireSelectorList, requireToken, statementChildren } from './grammar-helpers.js';
+import { requireSelectorList, requireToken, statementChildren } from './grammar-helpers.js';
 
 /** The bytes at a span, for a rule whose node keeps them: a raw-grammar run has no source to quote. */
 export function writtenAt(span: AstSourceSpan, state: unknown, what: string): string {

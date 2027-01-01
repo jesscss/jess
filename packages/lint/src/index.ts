@@ -9,8 +9,10 @@ import {
   type DiagnosticSeverityName,
   type JessLanguage,
   LINT_CODES,
+  ruleNameForDiagnosticCode,
   type SourceDiagnostic
 } from '@jesscss/diagnostics-core';
+import { hasQualifier, parsePatternOption, parseSpecificity, suppressedByOptions } from '@jesscss/diagnostics-core/shared';
 import {
   type ErrorDiagnostic,
   type WarningDiagnostic
@@ -24,27 +26,28 @@ import type {
 } from 'styles-config';
 import { loadConfig, loadConfigFromPath } from 'styles-config';
 import {
-  RECOMMENDED_LINT_CONFIG,
-  ruleNameForDiagnostic
+  RECOMMENDED_LINT_CONFIG
 } from './rules.js';
 
 export type { LintConfig, LintRuleOptions, LintRuleSetting, LintSeverity };
 export type { CssDiagnosticMetadata } from '@jesscss/diagnostics-core';
 export {
   LINT_RULE_NAMES,
+  diagnosticCodeForRuleName as diagnosticCodeForRule,
+  ruleNameForDiagnosticCode as ruleNameForDiagnostic,
+  type LintRuleName
+} from '@jesscss/diagnostics-core';
+export {
   PARSE_SYNTAX_ERROR_CODE,
   RECOMMENDED_LINT_CONFIG,
   STABLE_LINT_RULES,
   STABLE_LINT_RULE_SET_VERSION,
   STYLELINT_COMPARISON_LINT_CONFIG,
-  diagnosticCodeForRule,
   recommendedLintDiagnostics,
   recommendedLintRules,
-  ruleNameForDiagnostic,
   stylelintComparisonDiagnostics,
   stylelintComparisonRules,
   type LintRuleComparisonKind,
-  type LintRuleName,
   type LintRuleTier,
   type StableLintRule
 } from './rules.js';
@@ -139,7 +142,7 @@ function rulesFromDiagnostics(diagnostics: Record<string, LintSeverity> | undefi
 }
 
 function lintRuleNameForDiagnostic(code: string): string | undefined {
-  const ruleName = ruleNameForDiagnostic(code);
+  const ruleName = ruleNameForDiagnosticCode(code);
   return ruleName === code ? undefined : ruleName;
 }
 
@@ -212,129 +215,6 @@ function includesRuleOption(options: LintRuleOptions | undefined, value: string)
   return options?.include?.includes(value) === true;
 }
 
-function patternRuleTarget(diagnostic: SourceDiagnostic, source: string): string | null {
-  const raw = source.slice(diagnostic.start, diagnostic.end);
-  if (diagnostic.code === LINT_CODES.selectorClassPattern) {
-    return raw.startsWith('.') ? raw.slice(1) : raw;
-  }
-  if (
-    diagnostic.code === LINT_CODES.customPropertyPattern
-    || diagnostic.code === LINT_CODES.keyframesNamePattern
-  ) {
-    return raw;
-  }
-  return null;
-}
-
-function patternRuleOption(options: LintRuleOptions | undefined): RegExp | null {
-  const pattern = options?.pattern;
-  if (pattern instanceof RegExp) {
-    return pattern;
-  }
-  if (typeof pattern === 'string') {
-    try {
-      return new RegExp(pattern);
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-function notationRuleTarget(diagnostic: SourceDiagnostic, source: string): string | null {
-  if (
-    diagnostic.code === LINT_CODES.colorFunctionNotation
-    || diagnostic.code === LINT_CODES.alphaValueNotation
-    || diagnostic.code === LINT_CODES.hueDegreeNotation
-  ) {
-    return source.slice(diagnostic.start, diagnostic.end);
-  }
-  return null;
-}
-
-function notationRuleOption(options: LintRuleOptions | undefined): string | null {
-  return typeof options?.notation === 'string' ? options.notation : null;
-}
-
-type SpecificityTuple = readonly [number, number, number];
-
-function parseSpecificity(value: unknown): SpecificityTuple | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const parts = value.split(',');
-  if (parts.length !== 3) {
-    return null;
-  }
-  const numbers = parts.map(part => Number(part.trim()));
-  return numbers.every(number => Number.isInteger(number) && number >= 0)
-    ? [numbers[0]!, numbers[1]!, numbers[2]!]
-    : null;
-}
-
-function specificityFromDiagnostic(diagnostic: SourceDiagnostic): SpecificityTuple | null {
-  for (const qualifier of diagnostic.qualifiers ?? []) {
-    if (qualifier.startsWith('specificity:')) {
-      return parseSpecificity(qualifier.slice('specificity:'.length));
-    }
-  }
-  return null;
-}
-
-function maxSpecificityRuleOption(options: LintRuleOptions | undefined): SpecificityTuple | null {
-  return parseSpecificity(options?.max) ?? parseSpecificity(options?.maxSpecificity);
-}
-
-function specificityAllowed(actual: SpecificityTuple, max: SpecificityTuple): boolean {
-  return actual[0] < max[0]
-    || (actual[0] === max[0] && (
-      actual[1] < max[1]
-      || (actual[1] === max[1] && actual[2] <= max[2])
-    ));
-}
-
-function isAngleNotation(value: string): boolean {
-  const lower = value.toLowerCase();
-  return lower.endsWith('deg')
-    || lower.endsWith('grad')
-    || lower.endsWith('rad')
-    || lower.endsWith('turn');
-}
-
-function shouldSuppressByNotation(diagnostic: SourceDiagnostic, source: string, options: LintRuleOptions | undefined): boolean {
-  const target = notationRuleTarget(diagnostic, source);
-  if (target === null) {
-    return false;
-  }
-  const notation = notationRuleOption(options);
-  if (diagnostic.code === LINT_CODES.colorFunctionNotation) {
-    return notation !== 'modern';
-  }
-  if (diagnostic.code === LINT_CODES.alphaValueNotation) {
-    if (notation === 'percentage') {
-      return target.endsWith('%');
-    }
-    if (notation === 'number') {
-      return !target.endsWith('%');
-    }
-    return true;
-  }
-  if (diagnostic.code === LINT_CODES.hueDegreeNotation) {
-    if (notation === 'angle') {
-      return isAngleNotation(target);
-    }
-    if (notation === 'number') {
-      return !isAngleNotation(target);
-    }
-    return true;
-  }
-  return false;
-}
-
-function hasQualifier(diagnostic: SourceDiagnostic, value: string): boolean {
-  return diagnostic.qualifiers?.includes(value) === true;
-}
-
 function shouldSuppressByRuleOptions(
   diagnostic: SourceDiagnostic,
   setting: LintRuleSetting | undefined,
@@ -348,24 +228,11 @@ function shouldSuppressByRuleOptions(
   if (diagnostic.code === LINT_CODES.emptyRules && hasQualifier(diagnostic, 'mixin-body')) {
     return !includesRuleOption(options, 'mixins');
   }
-  if (diagnostic.code === LINT_CODES.selectorMaxSpecificity) {
-    const actual = specificityFromDiagnostic(diagnostic);
-    const max = maxSpecificityRuleOption(options);
-    return actual === null || max === null || specificityAllowed(actual, max);
-  }
-  const patternTarget = patternRuleTarget(diagnostic, source);
-  if (patternTarget !== null) {
-    const pattern = patternRuleOption(options);
-    if (pattern === null) {
-      return true;
-    }
-    pattern.lastIndex = 0;
-    return pattern.test(patternTarget);
-  }
-  if (shouldSuppressByNotation(diagnostic, source, options)) {
-    return true;
-  }
-  return false;
+  return suppressedByOptions(diagnostic, source, {
+    pattern: parsePatternOption(options?.pattern),
+    notation: options?.notation,
+    maxSpecificity: parseSpecificity(options?.max) ?? parseSpecificity(options?.maxSpecificity)
+  });
 }
 
 async function resolveLintConfig(options: LintOptions): Promise<LintConfig> {
@@ -438,22 +305,7 @@ function applyPolicy(
   return out;
 }
 
-function toErrorDiagnostic(diagnostic: LintDiagnostic): ErrorDiagnostic {
-  return {
-    code: diagnostic.code,
-    phase: diagnostic.phase,
-    message: diagnostic.message,
-    reason: diagnostic.reason,
-    fix: diagnostic.fix,
-    filePath: diagnostic.filePath,
-    line: diagnostic.line ?? 1,
-    column: diagnostic.column ?? 1,
-    endLine: diagnostic.endLine,
-    endColumn: diagnostic.endColumn
-  };
-}
-
-function toWarningDiagnostic(diagnostic: LintDiagnostic): WarningDiagnostic {
+function toDiagnostic(diagnostic: LintDiagnostic): ErrorDiagnostic & WarningDiagnostic {
   return {
     code: diagnostic.code,
     phase: diagnostic.phase,
@@ -486,9 +338,9 @@ function toLintResult(
   const warnings: WarningDiagnostic[] = [];
   for (const diagnostic of diagnostics) {
     if (diagnostic.severity === 'error') {
-      errors.push(toErrorDiagnostic(diagnostic));
+      errors.push(toDiagnostic(diagnostic));
     } else {
-      warnings.push(toWarningDiagnostic(diagnostic));
+      warnings.push(toDiagnostic(diagnostic));
     }
   }
   return {

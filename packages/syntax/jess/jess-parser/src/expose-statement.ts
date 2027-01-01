@@ -5,8 +5,8 @@
  */
 import type { FieldMap, Span } from 'parseman';
 import { ExposeDeclarationError, MalformedExposeError, type ExposeSpelling } from '@jesscss/core/diagnostics';
-import { exposedName, variableExpose, withSourceSpan, type VariableDeclaration, type VariableExpose } from '@jesscss/core/ast';
-import { isVarDeclaration, reportRecovered, requireFields, requireString } from './grammar-helpers.js';
+import { exposedName, isVarDeclaration, reportRecovered, variableExpose, withSourceSpan, type VariableDeclaration, type VariableExpose } from '@jesscss/core/ast';
+import { requireFields, requireString } from './grammar-helpers.js';
 
 const JESS_EXPOSE: ExposeSpelling = { keyword: '@-expose', sigil: '$' };
 

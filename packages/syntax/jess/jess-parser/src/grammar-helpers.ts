@@ -20,9 +20,8 @@
  */
 
 import type { FieldCapture, FieldMap, Span } from 'parseman';
-import { LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
-import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError, type JessRecoveredError } from './parse-error.js';
-import { NO_SPAN, adoptForgivenSelectorItems, isValueNode, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue } from '@jesscss/core/ast';
+import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError } from './parse-error.js';
+import { NO_SPAN, adoptForgivenSelectorItems, isValueNode, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue, groupValue, isElse, reportRecovered, isVarDeclaration } from '@jesscss/core/ast';
 import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SimpleToken, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
 
 type ExpressionFact = { readonly value: ValueNode; readonly src: string };
@@ -468,28 +467,6 @@ function tokenSource(children: readonly unknown[]): string {
   return children.map(requireToken).map(token => token.value).join('');
 }
 
-function sourceFromState(state: unknown): string | undefined {
-  return typeof state === 'object'
-    && state !== null
-    && 'source' in state
-    && typeof state.source === 'string'
-    ? state.source
-    : undefined;
-}
-
-/**
- * A problem the grammar recovered from (P45), kept on the run's
- * `state.diagnostics`. A raw-grammar run keeps none, and a reducer can run in
- * an attempt the parser abandons, so without a sink the report is dropped,
- * never thrown.
- */
-function reportRecovered(error: JessRecoveredError, state: unknown): void {
-  const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;
-  if (Array.isArray(sink)) {
-    sink.push(error);
-  }
-}
-
 /**
  * `selector(…)` in a value (owner 2026-10-16, ledger P49): the capture, or —
  * when the argument is not a selector list — an error at the rest the list
@@ -504,16 +481,6 @@ function selectorCaptureFrom(children: readonly unknown[], span: Span, state: un
   const value = any(found.written ?? authoredSource(span, state, 'A selector capture'));
   reportRecovered(new JessSelectorCaptureArgumentError(found.start, found.end, value), state);
   return value;
-}
-
-/**
- * A value led by a `/` or `*` (ledger P33): the separator, then the rest of the
- * value as written, and the error at the value it leads (P45).
- */
-function leadingSeparatorValue(children: readonly unknown[], span: Span, state: unknown): ValueSlot {
-  const operator = any(requireToken(children[0]).value);
-  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
-  return [operator, customValueFromChildren(children.slice(1))];
 }
 
 /**
@@ -700,15 +667,6 @@ function isApply(value: unknown): value is Apply {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Apply';
 }
 
-function isUrl(value: unknown): value is Url {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Url'
-    && 'value' in value
-    && isValueNode(value.value);
-}
-
 function urlFromChildren(children: readonly unknown[]): Url {
   if (children.length === 2) {
     return url(any(''));
@@ -753,17 +711,6 @@ function requireExactToken(value: unknown, expected: string): void {
   if (requireToken(value).value !== expected) {
     throw new TypeError(`Jess grammar produced ${requireToken(value).value} where ${expected} was required.`);
   }
-}
-
-function isVarDeclaration(value: unknown): value is VariableDeclaration {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'VariableDeclaration'
-    && 'name' in value
-    && typeof value.name === 'string'
-    && 'value' in value
-    && isJessValueSlotValue(value.value);
 }
 
 /*
@@ -984,20 +931,6 @@ function dollarValueFromChildren(
 }
 
 /**
- * Whether the parse is reading a CSS `if()` condition, where `media()`,
- * `supports()` and `style()` are CSS tests (css-values-5 §8.3), read with
- * css's query grammar.
- */
-function isIfTest(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && 'ifTest' in state && state.ifTest === true;
-}
-
-/** The parse state inside an `if()` call: its conditions are read as CSS `if()` conditions. */
-function enterIfTest(state: unknown): object {
-  return typeof state === 'object' && state !== null ? { ...state, ifTest: true } : { ifTest: true };
-}
-
-/**
  * Whether the parse is reading a `media()` or `supports()` test's argument: a
  * value position, where `${name}` substitutes as `$name` does (owner
  * 2026-10-20: "intuitively it can be $bp or ${bp}"), unlike any other value
@@ -1012,11 +945,6 @@ function enterTestValue(state: unknown): object {
   return typeof state === 'object' && state !== null ? { ...state, testValue: true } : { testValue: true };
 }
 
-/** The parse state of a value inside an `if()` call that is not a condition: the state it had outside, unchanged when it was not set. */
-function leaveIfTest(state: unknown): unknown {
-  return isIfTest(state) && typeof state === 'object' && state !== null ? { ...state, ifTest: false } : state;
-}
-
 /** One `;` group of a call: its first component, the branch value after a `:` if it has one, and the comma arguments after. */
 interface CallGroup {
   readonly lead: ValueSlot | undefined;
@@ -1025,19 +953,12 @@ interface CallGroup {
   readonly separators: string[];
 }
 
-function isElse(value: ValueSlot): boolean {
-  return !isValueSlotArray(value) && value.type === 'Keyword' && value.raw.length === 4 && value.raw.toLowerCase() === 'else';
-}
-
 /** A `$name` read alone, the name of a named argument (`foo($a: 1px)`). */
 function namedArgument(value: ValueSlot | undefined): string | undefined {
   return value !== undefined && !isValueSlotArray(value) && value.type === 'Lookup' && value.kind === 'var' && typeof value.name === 'string'
     ? value.name
     : undefined;
 }
-
-const groupValue = (values: readonly ValueSlot[], separators: readonly string[]): ValueSlot =>
-  values.length === 1 ? values[0]! : withValueLayout(list([...values], ','), [...separators]);
 
 /**
  * A CSS `if()` condition (css-values-5 §8.3 `<if-condition>`), the guard SCSS
@@ -1211,15 +1132,11 @@ function gluedBranch(group: CallGroup): CallGroup {
 const asRun = (value: ValueSlot): ValueSlot[] => (isValueSlotArray(value) ? [...value] : [value]);
 
 export {
-  isIfTest,
-  enterIfTest,
-  leaveIfTest,
 
   isTestValue,
   enterTestValue,
   genericCallFrom,
   selectorCaptureFrom,
-  leadingSeparatorValue,
   noteStar,
   bareArithmeticIn,
   commaList,
@@ -1247,7 +1164,6 @@ export {
   isValueNode,
   isValueNodeArray,
   isJessValueSlotValue,
-  reportRecovered,
   requireValueSlot,
   isJessMixinCallArgument,
   isJessCallArgument,
@@ -1270,7 +1186,6 @@ export {
   liveVariable,
   referenceArgSource,
   tokenSource,
-  sourceFromState,
   interpolationValue,
   quotedFromChildren,
   quotedExpressionFact,
@@ -1286,13 +1201,11 @@ export {
   requireIfBranchTuple,
   requireForBinding,
   isApply,
-  isUrl,
   urlFromChildren,
   requireLiteralQuoted,
   isJessDeclaration,
   isCollectionItem,
   requireExactToken,
-  isVarDeclaration,
   reduceGuardTruth,
   reduceIfCompare,
   reduceGuardCompare,

@@ -4,6 +4,7 @@
  * spells: a value, a `$( … )` boundary, a guard and a string template.
  */
 import { hasCssTest, isIfTestCall, withParens, type GuardNode } from './guard-node.js';
+import { writtenBranch } from './guard.js';
 import type { Expression, IfValue, Interpolation, ValueSlot } from './nodes.js';
 
 /** The `.jess` spellings an `if()` is built from. */
@@ -27,7 +28,7 @@ export function jessIf(node: IfValue, p: IfSpeller): string {
   if (node._asCall !== null) {
     return p.gap('IfValue', 'a Less `if()` lowered from a call (ledger P36): its call has no `.jess` spelling here');
   }
-  const branches = node.branches.map(branch => jessBranch(branch.guard === null ? 'else' : condition(branch.guard, p), p.value(branch.value)));
+  const branches = node.branches.map(branch => writtenBranch(branch.guard === null ? 'else' : condition(branch.guard, p), p.value(branch.value)));
   return `${node.name}(${branches.join('; ')}${node.trailingSemicolon ? ';' : ''})`;
 }
 
@@ -92,9 +93,6 @@ function cssTest(value: ValueSlot, p: IfSpeller): string {
       return p.value(value);
   }
 }
-
-/** A branch argument, `condition: value`, the colon the branch's own (ledger P38); an omitted value keeps the bare colon. */
-export const jessBranch = (condition: string, value: string): string => (value === '' ? `${condition}:` : `${condition}: ${value}`);
 
 /** A template of literal text alone: a `<general-enclosed>` call's authored content, written as it was. */
 function isLiteralTemplate(value: ValueSlot): boolean {

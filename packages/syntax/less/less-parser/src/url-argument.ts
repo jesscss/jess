@@ -1,5 +1,5 @@
 import type { FieldMap } from 'parseman';
-import { isInterpolation, any } from '@jesscss/core/ast';
+import { any, isInterpolation } from '@jesscss/core/ast';
 import type { ValueNode } from '@jesscss/core/ast';
 import { isQuoted, requireTerminalText } from './grammar-helpers.js';
 

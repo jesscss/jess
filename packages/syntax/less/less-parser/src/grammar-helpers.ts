@@ -24,10 +24,10 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { isInterpolation, NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withWrittenMath, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
-import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment, sourceFromState, isInterpolation, withWrittenMath } from '@jesscss/core/ast';
+import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, ValueNode, ValueSlot, Url, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
-import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
+import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
 import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessConditionOperatorError, isForeignOperator, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
@@ -370,16 +370,8 @@ function staticTextWithTriviaGaps(children: readonly unknown[], _fields: unknown
   return semanticGapText(text);
 }
 
-function isUrl(value: unknown): value is Url {
-  return isNodeType(value, 'Url');
-}
-
 function isAny(value: unknown): value is Any {
   return isNodeType(value, 'Any');
-}
-
-function isVarDeclaration(value: unknown): value is VariableDeclaration {
-  return isNodeType(value, 'VariableDeclaration');
 }
 
 function isLookup(value: unknown, kind: Lookup['kind']): value is Lookup {
@@ -2586,10 +2578,8 @@ export {
   isStatement,
   isLessKeyword,
   isLessTerminalText,
-  isUrl,
   isValueNode,
   isLessValueSlotValue,
-  isVarDeclaration,
   isVarIndirect,
   isVarRef,
   keywordOrValue,
@@ -2656,7 +2646,6 @@ export {
   separatorRawIndexes,
   separatorWithSurroundingTrivia,
   separatorsFromFields,
-  sourceFromState,
   staticNonSelectorPseudoFrom,
   staticSelectorPseudoFrom,
   staticText,

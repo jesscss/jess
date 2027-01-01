@@ -20,10 +20,11 @@
  * source text over those spans (whitespace lives in trivia, not leaves).
  */
 import type { CssCstNode } from '@jesscss/css-parser';
-import type { Location, Range } from 'vscode-languageserver-types';
+import type { Location } from 'vscode-languageserver-types';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { buildCstIndex, type CstIndexEntry } from '@jesscss/diagnostics-core';
-import { cstChildrenOf } from './cst-analysis.js';
+import { hasDescendantOfType, isWhitespaceOnly } from '@jesscss/diagnostics-core/shared';
+import { toRange } from './cst-analysis.js';
 
 const VAR_REF_TYPES = new Set(['Reference', 'VariableReference']);
 const VAR_DECL_TYPES = new Set(['VariableDeclaration']);
@@ -60,16 +61,9 @@ export type CstSymbol = {
 /** Target shape the def/reference collectors match against. */
 export type CstSymbolTarget = Pick<CstSymbol, 'kind' | 'matchName'>;
 
-function toRange(doc: TextDocument, start: number, end: number): Range {
-  return {
-    start: doc.positionAt(Math.max(0, start)),
-    end: doc.positionAt(Math.max(Math.max(0, start), end))
-  };
-}
-
 /** Bare variable name from a `Reference`/`VariableReference` (`@primary`) or variable declaration
  * (`@primary: red;`) slice: take the head before any `:`, drop the sigil. */
-function varNameOf(slice: string): string {
+export function varNameOf(slice: string): string {
   const head = slice.split(':')[0] ?? slice;
   return head.trim().replace(/^[$@]/, '').trim();
 }
@@ -86,28 +80,6 @@ function mixinNameOf(slice: string): string {
 /** Strip a mixin name to its bare identifier (drop leading `.`/`#`, trailing `()`). */
 function mixinIdentOf(name: string): string {
   return name.replace(/^[.#]/, '').replace(/\(\s*\)\s*$/, '').trim();
-}
-
-function onlyTriviaBetween(source: string, start: number, end: number): boolean {
-  for (let i = start; i < end; i++) {
-    const code = source.charCodeAt(i);
-    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function hasDescendantOfType(node: CssCstNode, grammarType: string): boolean {
-  for (const child of cstChildrenOf(node)) {
-    if (child._tag !== 'node') {
-      continue;
-    }
-    if (child.grammarType === grammarType || hasDescendantOfType(child, grammarType)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function mixinStatementRole(node: CssCstNode): 'definition' | 'reference' | null {
@@ -134,7 +106,7 @@ function previousMixinSelector(entries: readonly CstIndexEntry[], source: string
     if (
       !MIXIN_SELECTOR_TYPES.has(entry.node.grammarType)
       || entry.end > start
-      || !onlyTriviaBetween(source, entry.end, start)
+      || !isWhitespaceOnly(source, entry.end, start)
     ) {
       continue;
     }
@@ -156,7 +128,7 @@ function followingMixinBody(entries: readonly CstIndexEntry[], source: string, s
     if (
       (!isMixinReferenceEntry(entry) && !isMixinDefinitionEntry(entry))
       || entry.start < selector.end
-      || !onlyTriviaBetween(source, selector.end, entry.start)
+      || !isWhitespaceOnly(source, selector.end, entry.start)
     ) {
       continue;
     }

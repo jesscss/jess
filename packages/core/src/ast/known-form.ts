@@ -13,7 +13,7 @@ import { hslFrom, hwbFrom, mixed, originHsl, originRgb, rgbFrom, type Hsla, type
 import { clamp, HEX, RGB } from './color.js';
 import { define } from './define.js';
 import type { Fn, ParamSpec } from './functions/types.js';
-import { isValueGroupArray, type Color, type Dimension, type ValueGroup } from './value-eval.js';
+import { isDimension, isValueGroupArray, type Color, type Dimension, type ValueGroup } from './value-eval.js';
 import { makeColorHsl, makeColorRgb, makeDimension } from './value-factory.js';
 import { DimensionValueNode } from './node-ctors.js';
 
@@ -47,9 +47,6 @@ export type KnownForm = (slots: readonly ValueGroup[], format: number | undefine
 /** What `defineForm`'s functions return: a form and what its parameters bind. */
 export type FormCall = readonly [form: KnownForm, ...slots: readonly ValueGroup[]];
 export type FormSlot = ValueGroup;
-
-export const isDimension = (value: ValueGroup | undefined): value is Dimension =>
-  value !== undefined && !isValueGroupArray(value) && value.type === 'Dimension';
 
 const isColor = (value: ValueGroup | undefined): value is Color =>
   value !== undefined && !isValueGroupArray(value) && value.type === 'Color';
@@ -110,6 +107,8 @@ export function defineForm(name: string, spec: { readonly params: readonly Param
 
 /** A number a form reads, spelled only if something prints it. */
 export const formNumber = (number: number, unit = ''): Dimension => new DimensionValueNode(number, unit, '');
+
+export { isDimension };
 
 export const knownUnit = (value: ValueGroup): string | undefined => isDimension(value) ? value.unit : undefined;
 

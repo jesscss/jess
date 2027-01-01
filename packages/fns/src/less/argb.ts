@@ -1,11 +1,6 @@
 import type { Fn } from '@jesscss/core/value';
 import { colorRawRgb, colorRgbRounded, color, HEX, define, checkColor } from '@jesscss/core/value';
-import { requireColor } from './color-helper.js';
-
-const hex2 = (v: number): string => {
-  const h = v.toString(16);
-  return h.length === 1 ? `0${h}` : h;
-};
+import { hex2, requireColor } from './color-helper.js';
 
 /**
  * `argb(color)` — the `#AARRGGBB` string (alpha FIRST), byte-faithful to `less/argb`:

@@ -1,9 +1,9 @@
 import { ERR } from '../error/diagnostics.js';
 import { callSiteLocation } from './call-site-location.js';
-import { isDimension, knownUnit } from './css-math.js';
+import { knownUnit } from './css-math.js';
 import type { ExposedLane, Made } from './exposed.js';
 import type { ExportRuntime } from './exposed-declare.js';
-import { isValueGroupArray, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
+import { isDimension, isValueGroupArray, type EvalValue, type Value, type ValueGroup } from './value-eval.js';
 import { makeDimension } from './value-factory.js';
 import { groupItems } from './value-list.js';
 import { cancelPercent, mathOnDeferred, ratioOf, readsRatio } from './value-operate.js';

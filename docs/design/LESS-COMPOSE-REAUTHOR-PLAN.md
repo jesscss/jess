@@ -182,7 +182,7 @@ now-unused `color` import from `@jesscss/core/ast` removed with `Color`.
   is a **separate** pass, gated by the open-recursion rule: a helper is only
   safely shareable when its **whole transitive helper-closure** is identical too.
   Measured for less, the realistic shareable set is near-empty — its guards
-  delegate to a richer `isValueNode`/`isInterp`, its `require*` helpers carry
+  delegate to a richer `isValueNode`/`isInterpolation`, its `require*` helpers carry
   dialect-branded error strings (`'Less grammar produced…'` vs `'SCSS…'`), and
   the two same-name css twins (`isSelectorBranch`, `isValueSlotValue`) dispatch
   to divergent less-local callees. B0 only needs helpers to be **importable**,

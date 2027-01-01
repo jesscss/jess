@@ -2,7 +2,7 @@
  * The prelude reductions a Less at-rule adds to CSS: bytes with each `@{…}` in them
  * resolved, and nothing else (ledger P2) but the variable in a `(name: value)` (ledger P7).
  */
-import { any, interpolation, isInterpolation, keyword, list, semanticGapText, withValueLayout } from '@jesscss/core/ast';
+import { any, interpolation, keyword, list, semanticGapText, withValueLayout, isInterpolation } from '@jesscss/core/ast';
 import type { FieldMap, Span } from 'parseman';
 import type { Any, Interpolation, ValueNode } from '@jesscss/core/ast';
 import { appendInterpolationLiteral, isAny, isInterpolationFact, isQuoted, isValueNode, requireToken, separatorsFromFields, staticText } from './grammar-helpers.js';

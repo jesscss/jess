@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, realpathSync } from 'fs';
 import * as path from 'path';
 import { Compiler } from '../../src/index.js';
-import { getConfig } from '../../src/config.js';
+import { getConfig } from '@jesscss/compiler/config';
 import {
   decodeSourceMapMappings,
   mappingKind,

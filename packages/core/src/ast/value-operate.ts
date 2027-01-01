@@ -626,7 +626,7 @@ export function copyValue(v: ValueGroup): ValueGroup {
 }
 
 /** `*`, `/` and `%` bind tighter than `+` and `-`. */
-const precedence = (op: string): number => (op === '+' || op === '-' ? 1 : 2);
+export const precedence = (op: string): number => (op === '+' || op === '-' ? 1 : 2);
 
 /**
  * `v`'s bytes as the left or right operand of `op`. An operation kept as

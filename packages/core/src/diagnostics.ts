@@ -12,6 +12,7 @@
  * diagnostic without loading the compiler. The root entry still re-exports
  * everything here.
  */
+export { lineColAt, lineOptions } from './error/code-frame.js';
 export {
   DeprecatedIfFunctionWarning,
   ERR,
@@ -20,8 +21,10 @@ export {
   LeadingSeparatorValueError,
   MalformedExposeError,
   WARN,
+  expectedMessage,
   makeJessError,
   makeJessErrorFromDiagnostic,
+  noStylesheet,
   parserDiagnostic,
   toDiagnostic
 } from './error/diagnostics.js';

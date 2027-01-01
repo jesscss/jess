@@ -15,14 +15,7 @@
  */
 import type { Color, Dimension, ValueGroup, Value } from '@jesscss/core/value';
 import { HEX, HSL, RGB, colorHsl, colorRawRgb, colorRgbRounded, isValueGroupArray, hslColor, color } from '@jesscss/core/value';
-import { clamp01, percentOf } from '../../shared/color/kernels.js';
-
-export function requireColor(value: Value): Color {
-  if (value.type !== 'Color') {
-    throw new TypeError('Expected a color value.');
-  }
-  return value;
-}
+import { clamp01, isColor, percentOf, requireColor } from '../../shared/color/kernels.js';
 
 export function requireDimension(value: Value): Dimension {
   if (value.type !== 'Dimension') {
@@ -44,7 +37,7 @@ export function noExcess(extra: ValueGroup | undefined, allowed: number): void {
   }
 }
 
-export { clamp01 };
+export { clamp01, isColor, requireColor };
 
 /**
  * A Sass `$amount` on the PERCENTAGE scale (`lighten`/`darken`/`saturate`/
@@ -133,10 +126,6 @@ export function normalizeHue(d: Dimension): number {
   const deg = degreesOf(d);
   return ((deg % 360) + 360) % 360;
 }
-
-/** Whether an arg-list item is a materialized color operand. */
-export const isColor = (v: ValueGroup | undefined): v is Color =>
-  v !== undefined && !isValueGroupArray(v) && v.type === 'Color';
 
 /** A structural arg-list item narrowed to a single value (a nested group is a type error). */
 export function requireValue(v: ValueGroup | undefined): Value {

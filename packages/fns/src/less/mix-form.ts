@@ -1,6 +1,6 @@
-import { NoCssForm, colorRawRgb, groupItems, holdsNone, isValueGroupArray, dimension, mulExact, percentToFraction, subExact, checkKinds, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup, optional } from '@jesscss/core/value';
+import { NoCssForm, colorRawRgb, groupItems, holdsNone, dimension, mulExact, percentToFraction, subExact, checkKinds, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup, optional } from '@jesscss/core/value';
 import { asNumber, formMath, isDimension, knownUnit, type FormCall } from '@jesscss/core/form';
-import { fitsAny } from './color-ctor-helper.js';
+import { fitsAny, isColor } from './color-ctor-helper.js';
 import { shareOf } from './color-form.js';
 import * as forms from './css-forms.generated.js';
 
@@ -11,8 +11,6 @@ const inRange = (weight: number): boolean => weight >= 0 && weight <= 100;
 export const WEIGHT_ARG = /* @__PURE__ */ optional({ type: ['Dimension', 'FunctionCall'], check: checkKinds, fits: fitsAny });
 
 export type Weight = Dimension | WrittenCall;
-
-const isColor = (value: ValueGroup): value is Color => !isValueGroupArray(value) && value.type === 'Color';
 
 export const isKnown = (value: ValueGroup): value is Color => isColor(value) && !holdsNone(value);
 

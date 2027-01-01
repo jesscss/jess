@@ -1,9 +1,7 @@
 import type { Dimension, ValueGroup, Value } from '@jesscss/core/value';
-import { declineOverUnknown, emitValue, groupItems, isValueGroupArray } from '@jesscss/core/value';
+import { declineOverUnknown, emitValue, groupItems } from '@jesscss/core/value';
+import { isDimension } from '@jesscss/core/form';
 import { compareSassNumbers } from './compare.js';
-
-const isDimension = (value: ValueGroup): value is Dimension =>
-  !isValueGroupArray(value) && value.type === 'Dimension';
 
 /**
  * Sass's `min()`/`max()` — faithful to dart-sass, fold-order artifacts included.
