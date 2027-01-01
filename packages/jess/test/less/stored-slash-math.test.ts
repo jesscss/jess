@@ -163,14 +163,40 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       .toBe('.x { a-2: 26px; a-1: 26px; }');
   });
 
-  it('warns about a unit CSS does not have only where a side prints', async () => {
-    const warned = async (value: string): Promise<string[]> => (await new Compiler().renderToResult(
-      { source: `@px: 24px; @base: 16px; .x { a: ${value}; }`, filePath: '/w.less', language: 'less' },
-      { suppressWarnings: true }
-    )).warnings.map(warning => warning.code);
-    expect(await warned('round(@px / @base * 1rem, 2)')).toEqual([]);
-    expect(await warned('(@px / @base * 1rem)')).toEqual([]);
-    expect(await warned('@px / @base * 1rem')).toEqual(['eval/unexpressible-unit']);
+  /* A side that does not compute, or to a unit CSS does not have, leaves the run as written: one side computed beside one that is not would be neither. */
+  it('writes the math as written where a side does not compute', async () => {
+    for (const unitMode of ['preserve', 'strict'] as const) {
+      const result = await new Compiler({ compile: { unitMode } }).renderToResult(
+        { source: '@px: 24px; @base: 16px; @r: @px / @base * 1rem; .x { a: @r; b: @r foo; c: foo(@r); d: gap * 2 / 3; e: @px / @base * 1rem; f: (@r); g: round(@r, 2); w: @r; h: ($w); }', filePath: '/w.less', language: 'less' },
+        { suppressWarnings: true }
+      );
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      expect(result.css.replace(/\s+/g, ' ').trim()).toBe('.x { a: 24px / 16px * 1rem; b: 24px / 16px * 1rem foo; c: foo(24px / 16px * 1rem); d: gap * 2 / 3; e: 24px / 16px * 1rem; f: 1.5rem; g: 1.5rem; w: 24px / 16px * 1rem; h: 1.5rem; }');
+    }
+  });
+
+  it('computes a minus right before its operand beside a slash, in every math mode', async () => {
+    for (const mathMode of ['parens', 'strict'] as const) {
+      expect(await render('@a: 2; .x { a: 1 / -@a + 1; b: -(10px + 2) * 2 / 4; }', mathMode)).toBe('.x { a: 1 / -2 + 1; b: -12px * 2 / 4; }');
+    }
+    expect(await render('@a: 2; .x { a: 1 / -@a + 1; b: -(10px + 2) * 2 / 4; c: foo + 1/-@a; }', 'parens-division')).toBe('.x { a: 1 / -1; b: -24px / 4; c: foo + 1 / -2; }');
+  });
+
+  it('prints a variable that holds such math by its sides, beside another slash too', async () => {
+    expect(await render('@v: 12px / 1 + 1; .x { a: @v / 2; b: @v / 2 + 1; c: 1 + 1 / @v; }', 'parens-division'))
+      .toBe('.x { a: 12px / 2 / 2; b: 12px / 2 / 3; c: 2 / 12px / 2; }');
+  });
+
+  it('computes a whole `$( … )` in .jess, where a slash always divides', async () => {
+    const result = await new Compiler({}).renderToResult({ source: '.x { a: $(1 / 2 + 1); b: $(12px / 1 + 1px); }', filePath: '/w.jess', language: 'jess' }, { suppressWarnings: true });
+    expect(result.errors).toEqual([]);
+    expect(result.css.replace(/\s+/g, ' ').trim()).toBe('.x { a: 1.5; b: 13px; }');
+  });
+
+  it('leaves the math in the css-values-5 functions whole', async () => {
+    expect(await render('@v: 100% / 2 - 10px; .x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, @v); c: progress(100vw / 2 - 10px, 0px, 20px); }', 'parens-division'))
+      .toBe('.x { a: calc-size(auto, size / 2 + 10px); b: calc-size(auto, 100% / 2 - 10px); c: progress(100vw / 2 - 10px, 0px, 20px); }');
   });
 
   it('computes the math on each side of a slash it does not divide', async () => {
