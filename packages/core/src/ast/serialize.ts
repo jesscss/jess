@@ -10347,9 +10347,6 @@ function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: La
   return value;
 }
 
-/** [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
- *  list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
- *  LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes. */
 /* [nesting] A composed branch's flag in {@link EvalSession.pseudoElementLists}. */
 const PSEUDO_NONE = 0;
 
@@ -10800,6 +10797,12 @@ function resolveSelectorBranchAmp(
       return argument || flags !== undefined || isEvenlySpecific(parents) ? parents.slice() : [wrapIsList(parents)];
     }
   }
+
+  /*
+   * [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
+   * list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
+   * LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes.
+   */
   const subs = [wrapIsList(parents)];
   const last = terms.length - 1;
   const lastSubs = flags !== undefined && keepsPseudoElementLast(terms[last]!) ? parentUnits(parents, flags) : subs;

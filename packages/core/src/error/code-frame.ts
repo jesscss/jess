@@ -130,7 +130,9 @@ export function lineColAt(source: string, offset: number, owner?: SourceOwner): 
 /**
  * Line/column for a failure span. A compiled grammar without line tracking
  * leaves a span's line fields unset, so fall back to deriving them; an error
- * that reports an offset but no line is barely actionable in an editor.
+ * that reports an offset but no line is barely actionable in an editor. The
+ * position comes from the offset because a run's `result.span` covers only the
+ * text it consumed, and only a throw path gets here, so a parse pays nothing.
  */
 export function lineOptions(source: string, span: {
   readonly start: number;

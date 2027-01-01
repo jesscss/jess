@@ -181,7 +181,7 @@ migration candidate when that work starts, not silently forgotten.
 **No — and it cannot, by construction.** Both dialects hand core the same
 `SimpleSelector.text`, and every semantic decision lives in one place:
 
-- `ampSub` (`serialize.ts:3766`) — a bare LEADING `&` over multiple parents wraps
+- `wrapIsList` (`serialize.ts`) — a bare LEADING `&` over multiple parents wraps
   once in `:is(a, b)`; a single parent substitutes bare.
 - `resolveTokenAmp` (`:3781`) — position-aware: a list-accepting pseudo
   (`:is`/`:where`/`:not`/`:has`/`:matches`) whose args contain `&` recurses so `&`
