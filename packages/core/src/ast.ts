@@ -42,19 +42,25 @@ export {
 export type { AstSourceSpan, FunctionScope, AstTriviaRange, ParserRootTriviaGap, ParserRootTriviaIndex, ParserTriviaEntriesView, ValueBoundaryTrivia, ValueLayout } from './ast/provenance.js';
 export {
   bodySpanFromRaw,
+  enterIfTest,
+  inSourceOrder,
   isComplexSelector,
   isForBinding,
+  isIfTest,
   isModuleImport,
   isRelativeSelector,
   isSpannedToken,
   isToken,
   keywordOrNull,
+  leaveIfTest,
   recoveredInTree,
+  reportRecovered,
   charsetPreludeFrom,
   scannedLeaf,
   selectorCaptureOf,
   selectorStringComponents,
   semanticGapText,
+  sourceFromState,
   withoutLineComments, preludeUrlToken, holdsInterpolationOpener,
   withBlockBody
 } from './ast/grammar-helpers.js';
@@ -90,6 +96,7 @@ export {
   flattenSequences,
   foldOperation,
   functionOpenName,
+  groupValue,
   importPrelude,
   interpolationFromTemplateChildren,
   isAnonymousMixin,
@@ -99,6 +106,7 @@ export {
   isCompound,
   isDeclaration,
   isDocumentStatement,
+  isElse,
   isExtendInstruction,
   isFor,
   isGuardNodeOf,
@@ -117,6 +125,7 @@ export {
   isQuoted,
   isReference,
   isUnknownAtRuleBlock,
+  isUrl,
   isRelative,
   isRuleset,
   isRulesetStatement,
@@ -126,8 +135,10 @@ export {
   isSimple,
   isSimpleToken,
   isStyleImport,
+  isStylesheet,
   isTerminalText,
   isValue,
+  isVarDeclaration,
   isValueSlotArray,
   isValueSlotOf,
   isValueSlotValue,
@@ -176,7 +187,7 @@ export type { ForgivenSelectorItem, ForgivingSelectorRest } from './ast/forgivin
 export { RulePreludeRest, dropStatementStop, ruleRest, statementStopOf, unreadableRulePrelude } from './ast/rule-prelude.js';
 export type { StatementStop } from './ast/rule-prelude.js';
 export { componentRun } from './ast/component-run.js';
-export { atRuleBlockFrom, atRuleStatementFrom, commaValues, joinedAny, openedCall, preludeAny, pseudoArgumentValue, rulesetBlockFrom, selectorListFrom, spacedValues, statementBlockFrom, tokenAny, tokenKeyword, urlFrom, valueSlots } from './ast/shared-reducers.js';
+export { atRuleBlockFrom, atRuleStatementFrom, commaValues, joinedAny, leadingSeparatorValue, openedCall, preludeAny, pseudoArgumentValue, rulesetBlockFrom, selectorListFrom, spacedValues, statementBlockFrom, tokenAny, tokenKeyword, urlFrom, valueSlots } from './ast/shared-reducers.js';
 export { parenGroupContent } from './ast/paren-group.js';
 export { queryFeatureNameFrom, queryFeatureNameValue } from './ast/query-feature-name.js';
 export type { GuardNode } from './ast/guard-node.js';

@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { GLUED_MINUS, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { GLUED_MINUS, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource, sourceFromState, isUrl, isVarDeclaration, selectorBranches } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -61,7 +61,6 @@ import {
   isAny,
   isExtendTargetListFact,
   isFunctionConditionFact,
-  isInterp,
   isInterpolationFact,
   isLessCallArg,
   isMixinCall,
@@ -77,8 +76,6 @@ import {
   isStatement,
   isLessKeyword,
   isLessTerminalText,
-  isUrl,
-  isVarDeclaration,
   isValueNode,
   isLessValueSlotValue,
   isVarIndirect,
@@ -145,14 +142,12 @@ import {
   requireValueNode,
   requireValueSlot,
   requiredTokenStart,
-  selectorBranchesFrom,
   staticNonSelectorPseudoFrom,
   staticSelectorPseudoFrom,
   staticText,
   staticTextWithTriviaGaps,
   lost,
   lessValueSlot,
-  sourceFromState,
   variableNameText,
   variableValueSlot
 } from './grammar-helpers.js';
@@ -1674,11 +1669,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     (_children, fields, span): Plugin => {
       const target = requireField(fields, 'target').value;
-      if (!isQuoted(target) && !isUrl(target) && !isInterp(target)) {
+      if (!isQuoted(target) && !isUrl(target) && !isInterpolation(target)) {
         throw new TypeError('Less Plugin lost its typed target.');
       }
       const optionValue = fields?.options === undefined ? null : requireField(fields, 'options').value;
-      if (optionValue !== null && !isInterp(optionValue)) {
+      if (optionValue !== null && !isInterpolation(optionValue)) {
         throw new TypeError('Less Plugin options must remain an interpolation template.');
       }
       return withSourceSpan(plugin(target, optionValue), span);
@@ -2943,7 +2938,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         throw new TypeError('Less grammar produced an incomplete custom declaration.');
       }
       return decl(
-        isInterp(name) ? name : requireTerminalText(name),
+        isInterpolation(name) ? name : requireTerminalText(name),
         lessValueSlot(value),
         null,
         children.some(child => isLessTerminalText(child, '!'))
@@ -2971,7 +2966,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'InterpolatedProperty',
     sequence(interpolatedPropertyAhead, g.InterpolatedProperty),
     (children) => {
-      const property = children.find(isInterp);
+      const property = children.find(isInterpolation);
       if (property === undefined) {
         throw new TypeError('Less interpolated-property gate lost its interpolation.');
       }
@@ -3043,7 +3038,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           }
         }
       }
-      const name = isInterp(rawName) ? rawName : isToken(rawName) ? rawName.value : requireToken(rawName).value;
+      const name = isInterpolation(rawName) ? rawName : isToken(rawName) ? rawName.value : requireToken(rawName).value;
       // `lessValueSlot` has already been applied to a non-array value.
       const node = !Array.isArray(value) && isValueNode(value) && value.type === 'Important'
         ? decl(name, lessValueSlot(value.value), merge, true, valueOnNewLine)
@@ -4956,7 +4951,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const PseudoArgumentSelector = node(
     'PseudoArgumentSelector',
     sequence(g.PseudoArgumentComplex, many(g.PseudoArgumentSelectorTail)),
-    children => selist(...selectorBranchesFrom(children))
+    children => selist(...selectorBranches(children))
   );
   /*
    * `selector(<selector-list>)` in value position is a selector capture (owner
@@ -5400,7 +5395,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const SelectorList = node(
     'SelectorList',
     parser({ trivia: outerSelectorTrivia }, oneOrMoreSep(g.ComplexSelector, comma)),
-    (children, _fields, span) => withSourceSpan(selist(...selectorBranchesFrom(children)), span)
+    (children, _fields, span) => withSourceSpan(selist(...selectorBranches(children)), span)
   );
   const extendAllFlag = regex(/!?all(?![-_a-zA-Z0-9\u0080-\uffff\\])/i);
 

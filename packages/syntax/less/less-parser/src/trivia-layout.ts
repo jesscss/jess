@@ -3,16 +3,7 @@
  * separators a list captured. Every Less reducer that keeps authored padding
  * reads it through these.
  */
-import { triviaTextAt } from '@jesscss/core/ast';
-
-export function sourceFromState(state: unknown): string | undefined {
-  return typeof state === 'object'
-    && state !== null
-    && 'source' in state
-    && typeof state.source === 'string'
-    ? state.source
-    : undefined;
-}
+import { triviaTextAt, sourceFromState } from '@jesscss/core/ast';
 
 export const LESS_NODE_TRIVIA_STRIDE = 4;
 

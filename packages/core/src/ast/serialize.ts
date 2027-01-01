@@ -249,7 +249,7 @@ import { heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isS
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
-import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
+import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, wrapParens, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { guardValue } from './guard-node.js';
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
 import { computeExtends, type CollapseMode, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
@@ -3081,19 +3081,9 @@ function selectorBranchTerms(branch: SelectorBranch): SelectorTerm[] {
   return [branch];
 }
 
-function complexCombinators(c: ComplexSelector): Combinator[] {
+function combinatorsOf(parts: ComplexSelector['value'] | RelativeSelector['value']): Combinator[] {
   const out: Combinator[] = [];
-  for (const part of c.value) {
-    if (typeof part === 'string') {
-      out.push(part);
-    }
-  }
-  return out;
-}
-
-function relativeCombinators(c: RelativeSelector): Combinator[] {
-  const out: Combinator[] = [];
-  for (const part of c.value) {
+  for (const part of parts) {
     if (typeof part === 'string') {
       out.push(part);
     }
@@ -3103,10 +3093,10 @@ function relativeCombinators(c: RelativeSelector): Combinator[] {
 
 function selectorBranchCombinators(branch: SelectorBranch): Combinator[] {
   if (branch.type === 'ComplexSelector') {
-    return complexCombinators(branch);
+    return combinatorsOf(branch.value);
   }
   if (branch.type === 'RelativeSelector') {
-    return relativeCombinators(branch);
+    return combinatorsOf(branch.value);
   }
   return [];
 }
@@ -5856,8 +5846,6 @@ function unconsumedParens(slot: ValueSlot): number {
   }
   return !isValueSlotArray(inner) && (inner.type === 'Operation' || inner.type === 'Any') ? 0 : depth;
 }
-
-const wrapParens = (bytes: string, depth: number): string => depth === 0 ? bytes : `${'('.repeat(depth)}${bytes}${')'.repeat(depth)}`;
 
 /**
  * How many paren levels the author wrote around `slot` when it is a group that
@@ -10359,13 +10347,6 @@ function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: La
   return value;
 }
 
-/** [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
- *  list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
- *  LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes. */
-function ampSub(parents: string[]): string {
-  return parents.length === 1 ? parents[0]! : `:is(${parents.join(', ')})`;
-}
-
 /* [nesting] A composed branch's flag in {@link EvalSession.pseudoElementLists}. */
 const PSEUDO_NONE = 0;
 
@@ -10816,7 +10797,13 @@ function resolveSelectorBranchAmp(
       return argument || flags !== undefined || isEvenlySpecific(parents) ? parents.slice() : [wrapIsList(parents)];
     }
   }
-  const subs = [ampSub(parents)];
+
+  /*
+   * [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
+   * list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
+   * LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes.
+   */
+  const subs = [wrapIsList(parents)];
   const last = terms.length - 1;
   const lastSubs = flags !== undefined && keepsPseudoElementLast(terms[last]!) ? parentUnits(parents, flags) : subs;
   let kinds: Uint8Array | null = null;

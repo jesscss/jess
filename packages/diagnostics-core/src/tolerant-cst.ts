@@ -22,7 +22,7 @@ import {
 import { parseJessCst as parseJessDiagnosticCst, parseJessDoc as parseJessDiagnosticDoc } from '@jesscss/jess-parser/cst/positions';
 import { LessMixinArgumentError, mixinListProblems, parseLessCst as parseLessDiagnosticCst, parseLessDoc as parseLessDiagnosticDoc, type MixinListItemShape } from '@jesscss/less-parser/cst/positions';
 import { parseScssCst as parseScssDiagnosticCst, parseScssDoc as parseScssDiagnosticDoc } from '@jesscss/scss-parser/cst/positions';
-import { defaultCssDiagnosticMetadata, VENDOR_PREFIXED_PROPERTY_VALUES } from './metadata.js';
+import { defaultCssDiagnosticMetadata, VENDOR_PREFIXED_PROPERTY_VALUES, unprefixedIdentifier } from './metadata.js';
 import {
   ATRULE_TYPES,
   CUSTOM_DECLARATION_TYPES,
@@ -35,7 +35,8 @@ import {
   cstChildrenOf,
   dollarBraceVariableNameOf,
   isAtRuleVarCall,
-  isCstNode
+  isCstNode,
+  isWhitespaceOnly
 } from './cst-node.js';
 import { pushParseTwinDiagnostics } from './parse-twins.js';
 import type {
@@ -784,16 +785,6 @@ function propNameOf(slice: string): string {
   return head.trim();
 }
 
-function isWhitespaceOnly(source: string, start: number, end: number): boolean {
-  for (let i = start; i < end; i++) {
-    const code = source.charCodeAt(i);
-    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function emptyBracedBody(source: string, start: number, end: number): boolean {
   const open = source.indexOf('{', start);
   const close = source.lastIndexOf('}', end - 1);
@@ -859,22 +850,6 @@ function functionNameOf(source: string, start: number, end: number): string | nu
     open++;
   }
   return null;
-}
-
-function unprefixedName(name: string): string {
-  if (name.startsWith('-webkit-')) {
-    return name.slice(8);
-  }
-  if (name.startsWith('-moz-')) {
-    return name.slice(5);
-  }
-  if (name.startsWith('-ms-')) {
-    return name.slice(4);
-  }
-  if (name.startsWith('-o-')) {
-    return name.slice(3);
-  }
-  return name;
 }
 
 const VENDOR_PREFIXES = ['-webkit-', '-moz-', '-ms-', '-o-'] as const;
@@ -963,13 +938,6 @@ function pseudoNameSpan(source: string, start: number, end: number): { name: str
     start,
     end: nameEnd
   };
-}
-
-function isVendorPseudoName(bareName: string): boolean {
-  return bareName.startsWith('-webkit-')
-    || bareName.startsWith('-moz-')
-    || bareName.startsWith('-ms-')
-    || bareName.startsWith('-o-');
 }
 
 function isVendorPrefixedName(name: string): boolean {
@@ -2135,7 +2103,7 @@ function gradientDirectionWords(words: readonly string[]): readonly string[] {
 }
 
 function nonstandardLinearGradientDirection(source: string, node: CssCstNode, functionName: string): DiagnosticSpan | null {
-  if (!LINEAR_GRADIENT_FUNCTION_NAMES.has(unprefixedName(functionName))) {
+  if (!LINEAR_GRADIENT_FUNCTION_NAMES.has(unprefixedIdentifier(functionName))) {
     return null;
   }
 
@@ -2237,7 +2205,7 @@ function colorFunctionChannels(source: string, node: CssCstNode): ColorNotationF
   return { channels, alphaIndex, legacyCommaSyntax: false };
 }
 
-function isRgbChannel(channel: ColorChannelFact): boolean {
+function isNumberOrPercentageChannel(channel: ColorChannelFact): boolean {
   return channel.text.toLowerCase() === 'none'
     || channel.kind === 'number'
     || channel.kind === 'percentage';
@@ -2251,12 +2219,6 @@ function isHueChannel(channel: ColorChannelFact): boolean {
 
 function isPercentageColorChannel(channel: ColorChannelFact): boolean {
   return channel.text.toLowerCase() === 'none' || channel.kind === 'percentage';
-}
-
-function isAlphaChannel(channel: ColorChannelFact): boolean {
-  return channel.text.toLowerCase() === 'none'
-    || channel.kind === 'number'
-    || channel.kind === 'percentage';
 }
 
 function invalidColorFunctionChannels(source: string, node: CssCstNode, functionName: string): ColorFunctionChannelProblem | null {
@@ -2289,9 +2251,9 @@ function invalidColorFunctionChannels(source: string, node: CssCstNode, function
   for (let i = 0; i < parsed.channels.length; i++) {
     const channel = parsed.channels[i]!;
     const valid = i === 3
-      ? isAlphaChannel(channel)
+      ? isNumberOrPercentageChannel(channel)
       : isRgb
-        ? isRgbChannel(channel)
+        ? isNumberOrPercentageChannel(channel)
         : i === 0
           ? isHueChannel(channel)
           : isPercentageColorChannel(channel);
@@ -4764,18 +4726,6 @@ function isFontSizeToken(value: string): boolean {
     || /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[a-z%]+)$/i.test(beforeLineHeight);
 }
 
-function nextNonWhitespace(source: string, start: number, end: number): number {
-  let i = start;
-  while (i < end) {
-    const code = source.charCodeAt(i);
-    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
-      break;
-    }
-    i++;
-  }
-  return i;
-}
-
 function fontShorthandFamilyStart(source: string, valueStart: number, valueEnd: number): number | null {
   const raw = source.slice(valueStart, valueEnd).trim();
   const lower = raw.toLowerCase();
@@ -4796,9 +4746,9 @@ function fontShorthandFamilyStart(source: string, valueStart: number, valueEnd: 
       tokenStart = -1;
       return null;
     }
-    let familyStart = nextNonWhitespace(source, tokenEnd, valueEnd);
+    let familyStart = skipWhitespace(source, tokenEnd, valueEnd);
     if (familyStart < valueEnd && source.charCodeAt(familyStart) === 47) {
-      familyStart = nextNonWhitespace(source, familyStart + 1, valueEnd);
+      familyStart = skipWhitespace(source, familyStart + 1, valueEnd);
       while (familyStart < valueEnd) {
         const code = source.charCodeAt(familyStart);
         if (code === 9 || code === 10 || code === 12 || code === 13 || code === 32) {
@@ -4806,7 +4756,7 @@ function fontShorthandFamilyStart(source: string, valueStart: number, valueEnd: 
         }
         familyStart++;
       }
-      familyStart = nextNonWhitespace(source, familyStart, valueEnd);
+      familyStart = skipWhitespace(source, familyStart, valueEnd);
     }
     return familyStart < valueEnd ? familyStart : null;
   };
@@ -5514,7 +5464,7 @@ export function cstLintDiagnostics(
         });
       }
     }
-    const isImageSetFunction = functionName !== null && unprefixedName(functionName) === 'image-set';
+    const isImageSetFunction = functionName !== null && unprefixedIdentifier(functionName) === 'image-set';
     const descriptorAtRuleName = gt === 'DescriptorBlock' ? atRuleNameOf(source, start, end) : null;
     const pageDescriptorContext = gt === 'MarginAtRule' && context.pageDescriptorContext === 'page'
       ? 'page-margin'
@@ -5920,7 +5870,7 @@ export function cstLintDiagnostics(
             );
           }
         }
-        if (language === 'css' && isVendorPseudoName(bareLower)) {
+        if (language === 'css' && isVendorPrefixedName(bareLower)) {
           push(
             LINT_CODES.selectorNoVendorPrefix,
             'warning',
@@ -5930,7 +5880,7 @@ export function cstLintDiagnostics(
         }
         if (
           !bareLower.startsWith('--')
-          && !isVendorPseudoName(bareLower)
+          && !isVendorPrefixedName(bareLower)
           && !DIALECT_PSEUDO_CLASSES[language].has(bareLower)
         ) {
           if (pseudo.colonCount === 2) {
@@ -6518,7 +6468,7 @@ export function cstLintDiagnostics(
               standardProperties ??= new Set();
               standardProperties.add(key);
             } else {
-              const suffix = unprefixedName(key);
+              const suffix = unprefixedIdentifier(key);
               if (cssData.isKnownProperty(suffix)) {
                 const nameStart = childStart + childSource.indexOf(name);
                 const nameSpan = spanAtOrContaining(child, nameStart, nameStart + name.length);
@@ -6566,7 +6516,7 @@ export function cstLintDiagnostics(
             push(LINT_CODES.duplicateProperties, 'warning', `Duplicate property '${name}'`, child.span, qualifiers);
           }
           const prefix = vendorPrefixOfName(key);
-          const overriddenProperties = SHORTHAND_OVERRIDE_PROPERTIES.get(unprefixedName(key));
+          const overriddenProperties = SHORTHAND_OVERRIDE_PROPERTIES.get(unprefixedIdentifier(key));
           if (overriddenProperties !== undefined) {
             const nameStart = childStart + childSource.indexOf(name);
             const nameSpan = spanAtOrContaining(child, nameStart, nameStart + name.length);

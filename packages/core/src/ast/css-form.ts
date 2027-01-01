@@ -12,7 +12,7 @@
 import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe';
 import { compressDimensionBytes } from './compress.js';
 import { channelKind, formChannelValues, formColor, type FormChannels, type Hsla, type MutableChannels, type Rgba } from './css-color.js';
-import { cssMath, isDimension } from './css-math.js';
+import { cssMath } from './css-math.js';
 import { buildEvaluator } from './evaluator.js';
 import type { Fn, ParamSpec } from './functions/types.js';
 import { keyword, type AnonymousMixin } from './nodes.js';
@@ -20,7 +20,7 @@ import { evalFormChannel, evalFormResult, formActivation, formChannelLane, formL
 import { createFnRegistry, defineFunction, withCheck } from './value-dispatch.js';
 import { bindDirect } from './define.js';
 import { hslSpelled, mixSpelled, rgbSpelled } from './known-form.js';
-import { isValueGroupArray, type Color, type Dimension, type Value, type ValueGroup } from './value-eval.js';
+import { isDimension, isValueGroupArray, type Color, type Dimension, type Value, type ValueGroup } from './value-eval.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { makeDimension, withFields } from './value-factory.js';
 import { insideParens, keepAsWritten, negated } from './value-operate.js';

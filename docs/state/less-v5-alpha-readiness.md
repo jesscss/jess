@@ -603,7 +603,7 @@ Initial likely-internal or quarantine candidates:
 - `[?]` `createContext(...)`, because it exposes core runtime details
 - `[?]` Re-exported core diagnostic/value types that appear in public result
   shapes only because implementation currently imports them
-- `[?]` `packages/jess/src/config.ts` helpers such as `getConfig`,
+- `[?]` `packages/compiler/src/config.ts` helpers such as `getConfig`,
   `getConfigWithMeta`, and `getExpectedOutputFiles`
 - `[?]` `packages/jess/src/output.ts` `OutputCollector`
 - `[x]` Jess-local diagnostic renderer quarantine: `outputDiagnostics` now lives

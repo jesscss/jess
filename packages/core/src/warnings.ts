@@ -79,16 +79,8 @@ const DEFAULT_MAX_SITES_PER_CODE = 5;
 const DEFAULT_WARNINGS_DISPLAY: DiagnosticDisplay = 'line';
 const DEFAULT_ERRORS_DISPLAY: DiagnosticDisplay = 'frame';
 
-/** Normalize the scalar-or-object `warnings` option into the object form. */
-function normalizeWarningsConfig(input: WarningsConfigInput | undefined): WarningsConfig {
-  if (input === undefined) {
-    return {};
-  }
-  return typeof input === 'string' ? { display: input } : input;
-}
-
-/** Normalize the scalar-or-object `errors` option into the object form. */
-function normalizeErrorsConfig(input: ErrorsConfigInput | undefined): ErrorsConfig {
+/** Normalize the scalar-or-object `warnings` or `errors` option into the object form. */
+function normalizeDisplayConfig(input: WarningsConfigInput | undefined): WarningsConfig {
   if (input === undefined) {
     return {};
   }
@@ -146,7 +138,7 @@ export interface WarningsConfigInputs {
  * map onto `deprecation/<id>` codes.
  */
 export function resolveWarningsConfig(opts: WarningsConfigInputs): ResolvedWarningsConfig {
-  const base = normalizeWarningsConfig(opts.warnings);
+  const base = normalizeDisplayConfig(opts.warnings);
 
   const silence = [...(base.silence ?? [])];
   if (opts.suppressWarnings) {
@@ -179,7 +171,7 @@ export function resolveWarningsConfig(opts: WarningsConfigInputs): ResolvedWarni
  * Defaults the display tier to `frame`.
  */
 export function resolveErrorsConfig(errors?: ErrorsConfigInput): ResolvedErrorsConfig {
-  const base = normalizeErrorsConfig(errors);
+  const base = normalizeDisplayConfig(errors);
   return {
     display: base.display ?? DEFAULT_ERRORS_DISPLAY
   };

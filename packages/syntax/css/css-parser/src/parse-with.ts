@@ -6,11 +6,12 @@
  * both compiled tables executes both at load time. Each entry imports exactly
  * the one table it parses with, and this module imports none.
  */
-import { buildLineIndex, offsetToLineCol, run } from 'parseman/run';
-import type { Span } from 'parseman';
-import type { InvalidRulePreludeError } from '@jesscss/core/diagnostics';
+import { run } from 'parseman/run';
+import { lineColAt, lineOptions, noStylesheet, type InvalidRulePreludeError } from '@jesscss/core/diagnostics';
 import {
   createTriviaMapFromParseman,
+  inSourceOrder,
+  isStylesheet,
   recoveredInTree,
   withForgivenSelectorItems,
   withSourceSpan,
@@ -32,49 +33,6 @@ export type CssRecoveredError = InvalidRulePreludeError;
 export interface CssParsed {
   readonly document: Stylesheet;
   readonly recovered: readonly CssRecoveredError[];
-}
-
-function isStylesheet(value: unknown): value is Stylesheet {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Stylesheet'
-    && 'rules' in value
-    && Array.isArray(value.rules);
-}
-
-/**
- * Line/column at a bare offset. The leftover-input offset is not the start of
- * any span the run returned — `result.span` covers the text that *was*
- * consumed — so the position has to be derived from the offset itself. Only
- * ever reached on a throw path, so building the index here costs a parse
- * nothing.
- */
-function positionAt(input: string, offset: number): { line: number; column: number } {
-  const { line, col } = offsetToLineCol(buildLineIndex(input), offset);
-  return { line, column: col };
-}
-
-/**
- * Line/column for a failure span. The compiled table without line tracking
- * leaves a span's line fields unset, so fall back to deriving them; an error
- * that reports an offset but no line is barely actionable in an editor.
- */
-function lineOptions(input: string, span: Span): {
-  line?: number;
-  column?: number;
-  endLine?: number;
-  endColumn?: number;
-} {
-  if (span.startLine === undefined) {
-    return positionAt(input, span.start);
-  }
-  return {
-    line: span.startLine,
-    column: span.startColumn,
-    endLine: span.endLine,
-    endColumn: span.endColumn
-  };
 }
 
 export function parseWith(grammar: CssAstGrammar, input: string): Stylesheet {
@@ -148,7 +106,7 @@ export function parseRecoveringWith(grammar: CssAstGrammar, input: string): CssP
         reason:
           'The parser read a complete CSS stylesheet before this point, so the remaining text sits outside every rule, declaration, and at-rule.',
         fix: 'Delete the trailing text, or remove the extra "}" that closed the stylesheet early.',
-        ...positionAt(input, result.unconsumedFrom)
+        ...lineColAt(input, result.unconsumedFrom)
       });
     }
     throw new CssParseError(result.unconsumedFrom, [], {
@@ -156,21 +114,18 @@ export function parseRecoveringWith(grammar: CssAstGrammar, input: string): CssP
       reason:
         'The parser could not read this token as the start of a CSS rule, declaration, or at-rule.',
       fix: 'Remove the token, or rewrite it as a selector block, a "property: value" declaration, or an at-rule.',
-      ...positionAt(input, result.unconsumedFrom)
+      ...lineColAt(input, result.unconsumedFrom)
     });
   }
   if (!isStylesheet(result.value)) {
     throw new CssParseError(result.span.end, [], {
-      message: 'CSS parser did not produce a stylesheet.',
-      reason:
-        'The CSS parser matched the input but returned a value that is not a stylesheet document.',
-      fix: 'Report this as a parser bug with the source that triggered it.',
-      ...positionAt(input, result.span.end)
+      ...noStylesheet('CSS'),
+      ...lineColAt(input, result.span.end)
     });
   }
   const document = withForgivenSelectorItems(withTriviaMap(
     withSourceSpan(result.value, result.span),
     createTriviaMapFromParseman(input, result.rootTrivia?.index)
   ), forgivenSelectorItems);
-  return { document, recovered: [...recoveredInTree(document, diagnostics)].sort((a, b) => a.offset - b.offset) };
+  return { document, recovered: inSourceOrder(recoveredInTree(document, diagnostics)) };
 }

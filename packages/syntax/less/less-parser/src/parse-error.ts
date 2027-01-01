@@ -1,55 +1,14 @@
-import type { ExposeDeclarationError, ExposeSpelling, InvalidRulePreludeError, MalformedExposeError } from '@jesscss/core/diagnostics';
+import { expectedMessage, type ExposeDeclarationError, type ExposeSpelling, type InvalidRulePreludeError, type MalformedExposeError } from '@jesscss/core/diagnostics';
 
 /** Less writes the expose statement `@expose` and a variable's read `@` (ledger A20). */
 export const LESS_EXPOSE: ExposeSpelling = { keyword: '@expose', sigil: '@' };
 
-function expectedIncludes(expected: ReadonlySet<string>, value: string): boolean {
-  return expected.has(value);
-}
-
-function expectedMessage(expected: readonly string[]): string {
-  if (expected.length === 0) {
-    return 'Unexpected Less syntax.';
-  }
-  const expectedSet = new Set(expected);
-  /*
-   * The one at-rule-specific atom in this file. The `@charset` prelude is a
-   * `<string>` and nothing else (css-syntax-3 §3.2), so a refusal there has a
-   * real answer to give and must not read as the generic fallback. Emitted by
-   * the css grammar's `CHARSET_PRELUDE_EXPECTED`; the spelling is duplicated
-   * here for the same reason `'")"'` is — this module holds no grammar import.
-   */
-  if (expectedIncludes(expectedSet, '@charset quoted string')) {
-    return 'An @charset prelude must be a quoted string, as in @charset "utf-8";.';
-  }
-  if (expectedIncludes(expectedSet, '")"')) {
-    return 'Missing closing parenthesis.';
-  }
-  if (expectedSet.size === 1) {
-    if (expectedIncludes(expectedSet, '"]"')) {
-      return 'Missing closing bracket.';
-    }
-    if (expectedIncludes(expectedSet, '"}"')) {
-      return 'Missing closing brace.';
-    }
-  }
-  const hasValueCore =
-    expectedIncludes(expectedSet, 'NumberToken')
-    && expectedIncludes(expectedSet, 'DimensionUnit')
-    && expectedIncludes(expectedSet, 'not(regex)');
-  const looksLikeValueProduction =
-    hasValueCore
-    && (
-      expectedIncludes(expectedSet, 'ValueIdentifier')
-      || expectedIncludes(expectedSet, 'HexColor')
-    );
-  if (looksLikeValueProduction) {
-    return 'Unexpected Less syntax. Expected a Less value.';
-  }
-  if (expectedIncludes(expectedSet, '";"')) {
-    return 'Missing semicolon.';
-  }
-  return 'Unexpected Less syntax. Expected valid Less syntax here.';
+/** Less names its value atoms by token class. */
+function atValue(expected: readonly string[]): boolean {
+  return expected.includes('NumberToken')
+    && expected.includes('DimensionUnit')
+    && expected.includes('not(regex)')
+    && (expected.includes('ValueIdentifier') || expected.includes('HexColor'));
 }
 
 /** Structured failure from the public direct Less parser. */
@@ -81,7 +40,7 @@ export class LessParseError extends SyntaxError {
       exact?: boolean;
     } = {}
   ) {
-    super(options.message ?? expectedMessage(expected));
+    super(options.message ?? expectedMessage('Less', expected, atValue(expected)));
     this.name = 'LessParseError';
     this.offset = offset;
     this.expected = expected;
