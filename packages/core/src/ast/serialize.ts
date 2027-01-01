@@ -245,7 +245,7 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleN
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { groupedOperand, heldInCalc, isGluedCall, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
@@ -5737,8 +5737,13 @@ function slotComputation(slot: ValueSlot, frame: Frame | null, e: Lane, referenc
           : reference;
       }
 
-      /* A list is not one value: dropped, the parens would let what surrounds it re-read it (`100% / (@v)` with `@v: 50vh/2`). */
+      /*
+       * A list is not one value: dropped, the parens would let what surrounds it
+       * re-read it (`calc(100% / (@v))` with `@v: 50vh/2`). A stored slash
+       * outside `calc()` is the division the parens make it ({@link groupedOperand}).
+       */
       case 'List':
+        return inner.sep === '/' && e.calcDepth === 0 ? reference : null;
       case 'Sequence':
         return null;
       default:
@@ -5892,29 +5897,11 @@ const isOpaqueText = (v: Value, e: Lane, call = false): v is TextValue | Keyword
 const textGroup = (v: TextValue | KeywordValue | ValueFunctionCall): Value => groupText(v);
 
 /**
- * The keywords that can be numbers in CSS math: its constants (css-values-4
- * §10.7), a relative colour's channels (css-color-5 §4.1), and the `size` of a
- * `calc-size()` (css-values-5 §10).
- */
-const CALC_NUMBER = /^(?:[a-z]|pi|-?infinity|nan|alpha|size)$/i;
-
-/**
- * Whether a `.less` minus right before its operand (`-@name`, whose `-1` is one
- * character of source, never `-1 * @name`) is in front of a word or a quoted string. That is no math of
- * CSS's either, so it is an error inside `calc()` too (V36).
- */
-const negatesWord = (node: Operation, e: Lane, right: ValueGroup): boolean =>
-  !isValueGroupArray(right) && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_NUMBER.test(right.raw)))
-  && node.operator === '*' && node.left.type === 'Dimension' && node.left.raw === '-1'
-  && sourceEndOf(node.left) - sourceStartOf(node.left) === 1
-  && e.ev?.sassOperands !== true;
-
-/**
  * Whether math on an operand a rule rejects is kept as written instead: it is CSS's, or not reached as math (V36, J16, V31).
  * Math on an exposed variable's `var()` in a call written out is the compile's, as at the top level ({@link computesOver}).
  */
 const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: ValueGroup): boolean =>
-  !negatesWord(node, e, right) && ((e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right));
+  !negatesWord(node, right, e.ev) && ((e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right));
 
 /** An operation over its operands: two known numbers are the operation's, anything else may be CSS's math ({@link operatedOn}). */
 const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
@@ -6397,14 +6384,14 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             : makeBlock(v, node.delimiter, node.escaped);
         }
         if (reached) {
-          return isLiteral(v) ? v : reachedGroup(v, e, computation?.type === 'FunctionCall');
+          return isLiteral(v) ? v : reachedGroup(groupedOperand(v, e.ev, e), e, computation?.type === 'FunctionCall');
         }
         if (isLiteral(v)) {
           return computation === null || !e.ev || computation.type === 'FunctionCall' || computation.type === 'Operation'
             ? literal(`(${v})`)
             : v;
         }
-        return computation === null ? writtenGroup(v) : keepAuthoredGroup(v, e, computation.type === 'FunctionCall');
+        return computation === null ? writtenGroup(v) : keepAuthoredGroup(groupedOperand(v, e.ev, e), e, computation.type === 'FunctionCall');
       });
     }
     case 'Expression': {

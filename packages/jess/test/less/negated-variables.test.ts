@@ -111,12 +111,53 @@ describe('a minus right after a number', () => {
     ['-2px-@var', '-3px'],
     ['foo(2px-@var)', 'foo(1px)'],
     ['calc(2px-@var)', 'calc(2px - 1px)'],
-    ['1px 2px-@var', '1px 1px']
+    ['1px 2px-@var', '1px 1px'],
+    ['6px-floor(1.5px)', '5px'],
+    ['6-floor(1.5)', '5'],
+    ['6px-ceil(1.2)-@var', '3px'],
+    ['2px-var(--x)', 'calc(2px - var(--x))']
   ])('subtracts, unit or not: %s', async (value, output) => {
     expect(await compile(`${VALUES}.a {\n  x: 1px;\n  width: ${value};\n}\n`)).toEqual({ css: `.a {\n  x: 1px;\n  width: ${output};\n}\n`, errors: [] });
   });
 
   it.each([['2px -@var', '2px -1px'], ['2px -1px', '2px -1px'], ['2px-foo', '2px-foo']])('is not one here: %s', async (value, output) => {
     expect((await compile(`${VALUES}.a { width: ${value}; }`)).css).toBe(`.a {\n  width: ${output};\n}\n`);
+  });
+});
+
+describe('a slash in a function inside calc()', () => {
+  it.each([
+    ['abs(3px - 4 / 4)', '2px'],
+    ['floor(5px / 6px * 5px)', '4px'],
+    ['abs(8px / 2 / 2)', '2px'],
+    ['percentage(1 / 2 + 1)', '150%'],
+    ['(abs(3px - 4 / 4))', '2px'],
+    ['max(abs(3px - 4 / 4), 1px)', '2px']
+  ])('divides before the math beside it: %s', async (value, output) => {
+    for (const math of ['parens-division', 'strict'] as const) {
+      expect(await compile(`.a { width: calc(1px + ${value}); }`, math)).toEqual({ css: `.a {\n  width: calc(1px + ${output});\n}\n`, errors: [] });
+    }
+  });
+
+  it('divides where a variable takes it into calc(), and is kept as written outside', async () => {
+    expect((await compile('@v: abs(3px - 4 / 4);\n.a { b: calc(1px + @v); c: @v; }')).css)
+      .toBe('.a {\n  b: calc(1px + 2px);\n  c: abs(3px - 4 / 4);\n}\n');
+  });
+});
+
+describe('a stored slash', () => {
+  it.each([
+    ['4 / 2 + 5em', '@v', '4 / 2 + 5em'],
+    ['4 / 2 + 5em', '@v * 2', '14em'],
+    ['4 / 2 + 5em', '(@v)', '7em'],
+    ['3px - 4 / 4', 'calc(1px + @v)', 'calc(1px + 2px)'],
+    ['10px/2', '@v', '10px / 2'],
+    ['10px/2', '(@v)', '5px'],
+    ['10px/2', '(@v) 1px', '5px 1px'],
+    ['12px/normal', '(@v)', '(12px / normal)'],
+    ['1/0', '(@v)', '(1 / 0)'],
+    ['10px/2', 'calc(1px + (@v))', 'calc(1px + (10px / 2))']
+  ])('@v: %s; %s', async (stored, value, output) => {
+    expect(await compile(`@v: ${stored};\n.a { b: ${value}; }`)).toEqual({ css: `.a {\n  b: ${output};\n}\n`, errors: [] });
   });
 });

@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "b8eba511afb4862fb525872a6b9155d7df18e30bfb02500d1e4b786ac414e83c",
+      "aggregate": "e7c7189e3839141e57952bea21a787108ac0d5a02835f7a069ec022f75148183",
       "threw": 97
     },
     {
@@ -160,7 +160,7 @@
       "cst": "6585c941ddb23b06"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/parens.less": {
-      "ast": "12d30c2eca7f9510",
+      "ast": "93326756705cdfd5",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math-strict/css.less": {
@@ -176,7 +176,7 @@
       "cst": "a031199b70a7a162"
     },
     "node_modules/@less/test-data/tests-config/math-strict/parens.less": {
-      "ast": "12d30c2eca7f9510",
+      "ast": "93326756705cdfd5",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math/always/mixins-guards.css": {
@@ -212,7 +212,7 @@
       "cst": "bf75e3de21ceeafd"
     },
     "node_modules/@less/test-data/tests-config/math/strict/mixins-args.css": {
-      "ast": "a7c6eef036067a7a",
+      "ast": "3037527dddde1d0a",
       "cst": "fba0145e9f1eedb5"
     },
     "node_modules/@less/test-data/tests-config/math/strict/parens.css": {
@@ -528,7 +528,7 @@
       "cst": "6c8d4bd2e36089df"
     },
     "node_modules/@less/test-data/tests-config/units/loose/loose.less": {
-      "ast": "bc262348be81acc0",
+      "ast": "fdedc6710c1c961e",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/legacy/no-strict.css": {
@@ -540,7 +540,7 @@
       "cst": "10ba65f1e39436a4"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/no-strict.less": {
-      "ast": "bc262348be81acc0",
+      "ast": "fdedc6710c1c961e",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/strict/strict-units.css": {
@@ -1864,7 +1864,7 @@
       "cst": "bb3eb1bd4a28b853"
     },
     "node_modules/@less/test-data/tests-unit/operations/legacy/operations-advanced.css": {
-      "ast": "d9f84e196a169bcd",
+      "ast": "51a41c1b1cb7cce1",
       "cst": "ea97262087e6918f"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations-advanced.css": {
@@ -1880,7 +1880,7 @@
       "cst": "81924a952bc06655"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations.less": {
-      "ast": "0711ef7d03930598",
+      "ast": "407b294afcbc0e07",
       "cst": "9ef8144047e809b8"
     },
     "node_modules/@less/test-data/tests-unit/parse-interpolation/legacy/parse-interpolation.css": {
@@ -2144,7 +2144,7 @@
       "cst": "d8fa3696ba94318a"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_button-group.less": {
-      "ast": "bb1f16e8b808afad",
+      "ast": "73f90881c7f8ed34",
       "cst": "c45e6fb011a434b9"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_buttons.less": {
@@ -2152,7 +2152,7 @@
       "cst": "33f420f3c00b8aba"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_card.less": {
-      "ast": "737763b434b346fd",
+      "ast": "f9e9d912a9e5af19",
       "cst": "7648cb2ee8d3e283"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_carousel.less": {
@@ -2168,7 +2168,7 @@
       "cst": "4796cb0b5eef9e68"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_custom-forms.less": {
-      "ast": "cc7e8f0a203f1890",
+      "ast": "06fe9d4f437dcc54",
       "cst": "e511836c703bc600"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_dropdown.less": {
@@ -2176,7 +2176,7 @@
       "cst": "ee730ff2f197cbda"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_forms.less": {
-      "ast": "1c1c01a18d129a55",
+      "ast": "259f51f9dcc791c0",
       "cst": "6058ec1cde10eaf3"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_functions.less": {
@@ -2192,7 +2192,7 @@
       "cst": "0a73c630f02f737f"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_input-group.less": {
-      "ast": "f9d7e097bf9012e1",
+      "ast": "62b221deb449bfd3",
       "cst": "4b38d4819fa82c8b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_jumbotron.less": {
@@ -2200,7 +2200,7 @@
       "cst": "55675a1ed6413679"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_list-group.less": {
-      "ast": "44b2ff95f31a94a1",
+      "ast": "cf139db7c6f76fd6",
       "cst": "7ead01bbf285347b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_media.less": {
@@ -2212,11 +2212,11 @@
       "cst": "708652823c200e7c"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_modal.less": {
-      "ast": "b90b5f7a3867310d",
+      "ast": "7fc0e0e73b927e1c",
       "cst": "042a763bf964be2b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_nav.less": {
-      "ast": "4e1fe5c39f26cc8f",
+      "ast": "b00b51ecc97006d3",
       "cst": "2e183fa2d72144cb"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_navbar.less": {
@@ -2224,11 +2224,11 @@
       "cst": "31b7c99b66e873d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_pagination.less": {
-      "ast": "6aefd154a997fda5",
+      "ast": "30307eaeb9aed569",
       "cst": "15258f2e2e84d2fd"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_popover.less": {
-      "ast": "406ac731a80c2538",
+      "ast": "2904937b3a22ce96",
       "cst": "a4072398e6795ec2"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_print.less": {
@@ -2348,7 +2348,7 @@
       "cst": "77aaf66c4acc64d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_grid.less": {
-      "ast": "260cb84e662a4d85",
+      "ast": "9b611c6eb9d7c100",
       "cst": "ed0d672d9125d936"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_hover.less": {
@@ -2472,7 +2472,7 @@
       "cst": "76ba8a3ce6e3be89"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_spacing.less": {
-      "ast": "0ddbfdf3c63a7a59",
+      "ast": "341e0b236ce0c632",
       "cst": "3a4c8fffc6d229ff"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_stretched-link.less": {
@@ -3610,5 +3610,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. Compared node by node over 556 files: positions only, every other field and the CST the same. Entries: tests-config/math-parens-division/parens.less, tests-config/math-strict/parens.less, tests-unit/operations/operations.less, bootstrap-less-port/less/_button-group.less, bootstrap-less-port/less/_card.less, bootstrap-less-port/less/_custom-forms.less, bootstrap-less-port/less/_forms.less, bootstrap-less-port/less/_input-group.less, bootstrap-less-port/less/_list-group.less, bootstrap-less-port/less/_modal.less, bootstrap-less-port/less/_nav.less, bootstrap-less-port/less/_pagination.less, bootstrap-less-port/less/_popover.less, bootstrap-less-port/less/mixins/_grid.less, bootstrap-less-port/less/utilities/_spacing.less."
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast."
 }

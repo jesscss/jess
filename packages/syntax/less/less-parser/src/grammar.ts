@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { GLUED_MINUS, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -701,8 +701,7 @@ function valueRunFrom(children: readonly unknown[], _fields: FieldMap | undefine
 }
 
 /*
- * A negated value: times a `-1` whose source is the one character `-`. In a
- * `var()` fallback a `-@{…}` is a name. It takes the
+ * A negated value; in a `var()` fallback a `-@{…}` is a name. It takes the
  * children and the span: a reducer that reads `state` makes its node capture
  * trivia and raw children, and this node wraps every value.
  */
@@ -710,7 +709,7 @@ function negationFrom(children: readonly unknown[], _fields: unknown, span: Span
   const value = requireValueNode(children[1]);
   return isInterpolation(value) && isAny(children[0])
     ? interpolation([{ lit: '-' }, ...value.parts])
-    : withSourceSpan(operation('*', withSourceSpan(dimension(-1, '', '-1'), { start: span.start, end: span.start + 1 }), value, false, true), span);
+    : withSourceSpan(operation('*', GLUED_MINUS, value, false, true), span);
 }
 
 // Outer selector comments are lexical trivia. Render-time body/source spans own
@@ -973,9 +972,10 @@ const sumOperator = leaf(
 /*
  * A Less unit never ends in `-`: that `-` is a minus, whatever its right
  * operand is (`2px-@var`, `2px-(1px)`, `2px--1px`, `2px- @var`, `1px-/**\/2px`;
- * G34). To CSS and SCSS `px-` is a unit, so they keep the shared terminal.
+ * G34). Nor is a function's name part of one: `6px-floor(@x)` subtracts. To CSS
+ * and SCSS `px-` is a unit, so they keep the shared terminal.
  */
-const lessDimensionUnit = regex(/-?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?=[_a-zA-Z\u0080-\uFFFF]))*|%/);
+const lessDimensionUnit = regex(/(?:-(?![-_a-zA-Z0-9\u0080-\uFFFF]*\())?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?=[_a-zA-Z\u0080-\uFFFF])(?![-_a-zA-Z0-9\u0080-\uFFFF]*\())*|%/);
 // Generic Less at-rule names are grammar terminals. This grammar keeps
 // their prelude/body semantic only where the existing canonical AST has a
 // truthful structured representation; it never captures a block as text.

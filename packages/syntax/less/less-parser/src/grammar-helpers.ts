@@ -2466,12 +2466,11 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
  *
  * - where the policy divides a bare slash (`math: always`), the slash is a
  *   division at product precedence like every other operator;
- * - where it does not, the slash binds LOOSEST of the math operators —
- *   everything on each side of it is that side's own operand (P35), so
- *   `4 / 2 + 5em` is `4` and `2 + 5em`, and the result is a slash-separated
- *   `List` of the two sides. Math beside that slash does not compute: the
- *   run is kept as written (`4 / 2 + 5em`). That list sits INSIDE a
- *   space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
+ * - where it does not, slashes alone separate values, a slash `List` (P35).
+ *   Math beside a slash does not compute: the run is kept as written
+ *   (`4 / 2 + 5em`), as math in the order math computes, so parens, `calc()`
+ *   or an operation that reads it later gets its value (`7em`). The list sits
+ *   INSIDE a space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
  *   where the css slash rung sits above the space level
  *   (`12px / [1.5 Arial]`); which level is right for Less is an open question
  *   for the owner, not decided here.
@@ -2493,20 +2492,12 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
    * *"it should be as-written if they have parens-division. They stated that
    * as their intent!!"*). A run with no slash computes as usual.
    */
-  let sides: ValueNode[] | undefined;
-  let from = 0;
-  for (let index = 0; index < value.operators.length; index += 1) {
-    if (value.operators[index] === '/') {
-      (sides ??= []).push(lessComputation(foldLessMath(value, from, index, undefined)));
-      from = index + 1;
-    }
+  if (!value.operators.includes('/')) {
+    return lessComputation(foldLessMath(value, 0, last, mode));
   }
-  const tail = lessComputation(foldLessMath(value, from, last, sides === undefined ? mode : undefined));
-  if (sides === undefined) {
-    return tail;
-  }
-  sides.push(tail);
-  return list(sides, '/');
+  return value.operators.every(operator => operator === '/')
+    ? list(value.operands.map(lessComputation), '/')
+    : foldLessMath(value, 0, last, undefined);
 }
 
 /**

@@ -18,7 +18,7 @@
  * HARD MODULE BOUNDARY: the value domain and the operand rule only.
  */
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
-import { block, type FunctionCall as CallNode, type Operation, type ValueNode, type ValueSlot } from './nodes.js';
+import { GLUED_MINUS, block, type FunctionCall as CallNode, type Operation, type ValueNode, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
 import { isAuthoredGroupExpression } from './provenance.js';
 import { DivisionByZeroError, InvalidOperandError, emitValue, isValueGroupArray, joinGroup, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
@@ -58,6 +58,22 @@ function side(value: ValueGroup, ev: Divider, modes: EvalModes, checked: boolean
   return slashQuotient(value, ev, modes, checked);
 }
 
+/**
+ * The keywords that can be numbers in CSS math: its constants (css-values-4
+ * §10.7), a relative colour's channels (css-color-5 §4.1), and the `size` of a
+ * `calc-size()` (css-values-5 §10).
+ */
+const CALC_NUMBER = /^(?:[a-z]|pi|-?infinity|nan|alpha|size)$/i;
+
+/**
+ * Whether a `.less` minus right before its operand (`-@name`) is in front of a
+ * word or a quoted string. That is no math of CSS's either, so it is an error
+ * inside `calc()` too (V36).
+ */
+export const negatesWord = (node: Operation, right: ValueGroup, ev: Pick<ValueEvaluator, 'sassOperands'> | null): boolean =>
+  node.left === GLUED_MINUS && ev?.sassOperands !== true && !isValueGroupArray(right)
+  && (right.type === 'Quoted' || (right.type === 'Keyword' && !CALC_NUMBER.test(right.raw)));
+
 /** What the operand reads from the evaluation lane. */
 interface OperandLane {
   readonly modes: EvalModes;
@@ -88,12 +104,12 @@ const numeric = (value: ValueGroup): boolean =>
 
 /**
  * The whole argument of a parameter typed as a number: a slash list of
- * numbers is its {@link slashQuotient}. Any other slash list (`12px / normal`,
- * `1 / 2 + 1` kept as written), and one with no quotient (`1 / 0`), stays the
+ * numbers is its {@link slashQuotient}. Any other slash list (`12px / normal`),
+ * and one with no quotient (`1 / 0`), stays the
  * list, and the call answers it as it answers any other value that is not a
  * number: it falls to `functionMode`.
  */
-export function numberOperand(value: ValueGroup, ev: Divider, modes: EvalModes): ValueGroup {
+export function numberOperand<Given extends ValueGroup>(value: Given, ev: Divider, modes: EvalModes): Given | Value {
   if (isValueGroupArray(value) || value.type !== 'List' || value.sep !== '/' || !numeric(value)) {
     return value;
   }
@@ -105,6 +121,17 @@ export function numberOperand(value: ValueGroup, ev: Divider, modes: EvalModes):
     }
     throw error;
   }
+}
+
+/**
+ * What a paren group around a reference holds. The parens make its slash a
+ * division as they do for one written in them: with `@d: 10px/2`, `(@d)` is
+ * `5px`. One that is no division (`12px/normal`) keeps its group, and so does
+ * every slash list inside `calc()`, where both are CSS.
+ */
+export function groupedOperand<Given extends ValueGroup>(value: Given, ev: Divider | null, e: Pick<OperandLane, 'modes' | 'calcDepth'>): Given | Value {
+  const held = ev === null || e.calcDepth > 0 ? value : numberOperand(value, ev, e.modes);
+  return !isValueGroupArray(held) && held.type === 'List' && held.sep === '/' ? makeKeyword(`(${emitValue(held)})`) : held;
 }
 
 /** CSS's own rule for the units in a `calc()`: two that do not convert have no value the compile knows, and are no error to find out. */
