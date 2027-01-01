@@ -6774,7 +6774,7 @@ export function cstLintDiagnostics(
   return out;
 }
 
-/** `found` with the lines and columns of its offsets: only the CSS grammar records them in its spans. */
+/** `found` with the lines and columns of its offsets: most grammars leave them out of their spans, and a syntax error's are the root's. */
 function located(found: SourceDiagnostic, source: string, file: object): SourceDiagnostic {
   const start = lineColAt(source, found.start, file);
   const end = lineColAt(source, found.end, file);
@@ -6798,5 +6798,5 @@ export function collectTolerantDiagnostics(input: CollectDiagnosticsInput): Coll
       ? tolerantSourceScanDiagnostics(input.source, input.language, input.filePath)
       : [];
   const diagnostics = [...parseDiagnosticsForDoc(result, input.filePath), ...lintDiagnostics];
-  return { diagnostics: diagnostics.map(found => found.line === undefined ? located(found, input.source, result) : found) };
+  return { diagnostics: diagnostics.map(found => located(found, input.source, result)) };
 }

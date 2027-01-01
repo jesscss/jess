@@ -71,7 +71,7 @@ function answerAlone(this: PluginContext, property: string | null, { moduleId }:
  * else `vars` from `@jesscss/fns/runtime`, which recomputes what depends on them
  * (docs/architecture/core/spec/R8-browser-runtime.md).
  */
-export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule<M>>(context: HotUpdate<M>): Promise<M[]> } {
+export default function jessRollupPlugin(options: JessRollupPluginOptions = {}): Plugin & { enforce: 'pre'; config(): object; configResolved(config: ViteConfig): void; handleHotUpdate<M extends HotModule<M>>(context: HotUpdate<M>): Promise<M[]> } {
   const styles = new Stylesheets(options.config);
   const vue = new VueStyles(styles);
   const scripts = new PageScripts();
@@ -84,7 +84,8 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
     name: 'jess',
     enforce: 'pre',
 
-    /* Vite calls this; Rollup does not. */
+    /* Vite calls these two; Rollup does not. Left out of a server build, what a page script imports would come from the project's own copy. */
+    config: () => ({ ssr: { noExternal: [/^@jesscss\/(?:core|fns|patch-css)(?:\/|$)/] } }),
     configResolved(config) {
       styles.viteRoot = config.root;
       styles.viteMaps = wantsMaps(config);

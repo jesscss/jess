@@ -302,6 +302,11 @@ describe('lintText', () => {
     ]);
   });
 
+  it.each(['css', 'less', 'scss', 'jess'] as const)('puts a stray brace in a .%s file on its own line', async (language) => {
+    const { diagnostics } = await lintText({ source: '.a { color: red; }\n\n\n\n}\n', language });
+    expect(diagnostics.map(({ line, column }) => [line, column])).toEqual([[5, 1]]);
+  });
+
   it('applies per-diagnostic severity policy without owning detection', async () => {
     const result = await lintText(
       {

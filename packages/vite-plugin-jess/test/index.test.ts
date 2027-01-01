@@ -92,6 +92,19 @@ describe('vite-plugin-jess', () => {
     expect(warnings.map(message => /\(.*?\)/.exec(message)?.[0])).toEqual(expected);
   });
 
+  it('bundles the runtime in a server build too, so that it is the plugin\'s own copy', async () => {
+    const result = await build({
+      root: __dirname,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [jess()],
+      build: { write: false, ssr: path.resolve(__dirname, 'main.js') }
+    });
+    const code = [result].flat().flatMap(each => 'output' in each ? each.output : []).map(item => item.type === 'chunk' ? item.code : '').join('');
+    expect(code).toContain('--');
+    expect(code).not.toMatch(/from\s*["']@jesscss\//);
+  });
+
   it('bundles the CSS and the runtime of a stylesheet that exposes variables', async () => {
     const result = await build({
       root: __dirname,
