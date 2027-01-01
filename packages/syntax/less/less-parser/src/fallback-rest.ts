@@ -1,8 +1,7 @@
-import { callArg, interpolation, isSpannedToken, isValueSlotArray } from '@jesscss/core/ast';
+import { callArg, interpolation, isSpannedToken, isValueSlotArray, sourceFromState } from '@jesscss/core/ast';
 import type { Interpolation, ValueSlot } from '@jesscss/core/ast';
 import { runOperand } from './delim-runs.js';
 import { has, isLessCallArg, isLessValueSlotValue, isMathOperand, type LessCallArg } from './grammar-helpers.js';
-import { sourceFromState } from './trivia-layout.js';
 
 /** The css a group in a `var()` fallback still held where Less stopped reading it. */
 export type FallbackRest = { readonly rest: Interpolation['parts']; readonly start: number };

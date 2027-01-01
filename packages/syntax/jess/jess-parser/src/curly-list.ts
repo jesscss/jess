@@ -4,10 +4,10 @@
  * reviewable size.
  */
 import type { Span } from 'parseman';
-import { block, collection, isToken, isValueSlotArray, list, withSourceSpan } from '@jesscss/core/ast';
+import { block, collection, isToken, isValueSlotArray, list, withSourceSpan, reportRecovered } from '@jesscss/core/ast';
 import type { Block, Collection } from '@jesscss/core/ast';
-import { isCollectionItem, isJessValueSlotValue, reportRecovered } from './grammar-helpers.js';
-import { JessBareBraceMapError } from './parse-error.js';
+import { isCollectionItem, isJessValueSlotValue } from './grammar-helpers.js';
+import { JessBareBraceMapError, type JessRecoveredError } from './parse-error.js';
 
 /**
  * Whether the parse is reading a CSS call's arguments (a call written without
@@ -50,7 +50,7 @@ export function curlyListFrom(children: readonly unknown[], span: Span, state: u
 export function collectionFrom(children: readonly unknown[], span: Span, state: unknown): Collection {
   const map = collection(children.filter(isCollectionItem));
   if (isToken(children[0]) && children[0].value === '{') {
-    reportRecovered(new JessBareBraceMapError(span.start, span.end, map), state);
+    reportRecovered<JessRecoveredError>(new JessBareBraceMapError(span.start, span.end, map), state);
   }
   return map;
 }

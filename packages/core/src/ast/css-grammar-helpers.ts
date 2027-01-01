@@ -40,7 +40,7 @@ import {
 } from './nodes.js';
 import { generalEnclosedSourceOf, sourceEndOf, sourceStartOf, valueLayoutOf, withGeneralEnclosedSource, withGeneralEnclosedTemplate, withGluedKeywordSpan, withValueLayout } from './provenance.js';
 import { walkAuthoredValue } from './traversal.js';
-import { isForBinding, isToken, semanticGapText } from './grammar-helpers.js';
+import { isForBinding, isToken, semanticGapText, sourceFromState } from './grammar-helpers.js';
 import type {
   AnPlusB,
   Any,
@@ -70,8 +70,11 @@ import type {
   SimpleToken,
   Statement,
   StyleImport,
+  Stylesheet,
+  Url,
   ValueNode,
   ValueSlot,
+  VariableDeclaration,
   While
 } from './nodes.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
@@ -640,9 +643,7 @@ export function commaListWithComments<T extends ValueSlot>(
   const result = list(values, ',');
   const capture = fields?.separator;
   const captures = capture === undefined ? [] : Array.isArray(capture) ? capture : [capture];
-  const source = typeof state === 'object' && state !== null && 'source' in state && typeof state.source === 'string'
-    ? state.source
-    : undefined;
+  const source = sourceFromState(state);
   if (source === undefined || captures.length !== values.length - 1) {
     return result;
   }
@@ -931,6 +932,27 @@ export function isKeyword(value: unknown): value is Keyword {
   return isNodeType(
     value,
     'Keyword'
+  );
+}
+
+export function isUrl(value: unknown): value is Url {
+  return isNodeType(
+    value,
+    'Url'
+  );
+}
+
+export function isVarDeclaration(value: unknown): value is VariableDeclaration {
+  return isNodeType(
+    value,
+    'VariableDeclaration'
+  );
+}
+
+export function isStylesheet(value: unknown): value is Stylesheet {
+  return isNodeType(
+    value,
+    'Stylesheet'
   );
 }
 
@@ -1228,10 +1250,11 @@ function withAuthoredGeneralEnclosed<T extends ValueNode>(value: T, span: AstSou
  * this throws rather than inventing a spelling.
  */
 export function authoredSource(span: AstSourceSpan, state: unknown, what: string): string {
-  if (typeof state !== 'object' || state === null || !('source' in state) || typeof state.source !== 'string') {
+  const source = sourceFromState(state);
+  if (source === undefined) {
     throw new TypeError(`${what} needs the parse input in its parse state to keep its authored spelling.`);
   }
-  return state.source.slice(span.start, span.end);
+  return source.slice(span.start, span.end);
 }
 
 /**
@@ -1893,4 +1916,17 @@ export function customValueFromChildren(children: readonly unknown[], dialect: s
     return interpolation(parts);
   }
   return any(parts.map(part => 'lit' in part ? part.lit : '').join(''));
+}
+
+/** A group's arguments as one value: its one argument, or the comma list of them with their authored separators. */
+export function groupValue(values: readonly ValueSlot[], separators: readonly string[]): ValueSlot {
+  if (values.length === 1) {
+    return values[0]!;
+  }
+  return withValueLayout(list([...values], ','), [...separators]);
+}
+
+/** The `else` of a CSS `if()` (css-values-5 §8.3): the branch with no condition. */
+export function isElse(condition: ValueSlot): boolean {
+  return !isValueSlotArray(condition) && condition.type === 'Keyword' && condition.raw.length === 4 && condition.raw.toLowerCase() === 'else';
 }

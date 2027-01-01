@@ -128,6 +128,34 @@ export function lineColAt(source: string, offset: number, owner?: SourceOwner): 
 }
 
 /**
+ * Line/column for a failure span. A compiled grammar without line tracking
+ * leaves a span's line fields unset, so fall back to deriving them; an error
+ * that reports an offset but no line is barely actionable in an editor.
+ */
+export function lineOptions(source: string, span: {
+  readonly start: number;
+  readonly startLine?: number;
+  readonly startColumn?: number;
+  readonly endLine?: number;
+  readonly endColumn?: number;
+}): {
+  line?: number;
+  column?: number;
+  endLine?: number;
+  endColumn?: number;
+} {
+  if (span.startLine === undefined) {
+    return lineColAt(source, span.start);
+  }
+  return {
+    line: span.startLine,
+    column: span.startColumn,
+    endLine: span.endLine,
+    endColumn: span.endColumn
+  };
+}
+
+/**
  * The offset of a line/column a parser reported in the text it was given — the
  * prepared text — from the index `owner` keeps for that text.
  */

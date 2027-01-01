@@ -396,6 +396,61 @@ export function recoveredInTree<E extends object>(root: object, errors: readonly
   return errors.filter(error => !('recoveredValue' in error) || (typeof error.recoveredValue === 'object' && error.recoveredValue !== null && seen.has(error.recoveredValue)));
 }
 
+/** One report per item, ordered by where it is written: a reducer may run more than once. */
+export function inSourceOrder<E extends { readonly offset: number; readonly endOffset: number; readonly message: string }>(diagnostics: readonly E[]): readonly E[] {
+  if (diagnostics.length < 2) {
+    return diagnostics;
+  }
+  const byItem = new Map<string, E>();
+  for (const error of diagnostics) {
+    byItem.set(`${error.offset}:${error.endOffset}:${error.message}`, error);
+  }
+  return [...byItem.values()].sort((a, b) => a.offset - b.offset);
+}
+
+/**
+ * A problem the grammar recovered from (P45), kept on the run's
+ * `state.diagnostics`, the sink the CSS, SCSS and `.jess` parses give their
+ * reducers. A raw-grammar run keeps none, and a reducer can run in an attempt
+ * the parser abandons (`div:hover & { … }` is tried as a declaration first), so
+ * without a sink the report is dropped, never thrown.
+ */
+export function reportRecovered<E extends object>(error: E, state: unknown): void {
+  const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;
+  if (Array.isArray(sink)) {
+    sink.push(error);
+  }
+}
+
+/** The parse input a run carries on its state, or `undefined` in a raw-grammar run. */
+export function sourceFromState(state: unknown): string | undefined {
+  return typeof state === 'object'
+    && state !== null
+    && 'source' in state
+    && typeof state.source === 'string'
+    ? state.source
+    : undefined;
+}
+
+/**
+ * Whether the parse is reading a CSS `if()` condition, where `media()`,
+ * `supports()` and `style()` are CSS tests (css-values-5 §8.3), read with
+ * css's query grammar, rather than Sass function calls.
+ */
+export function isIfTest(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && 'ifTest' in state && state.ifTest === true;
+}
+
+/** The parse state inside an `if()` call: its conditions are read as CSS `if()` conditions. */
+export function enterIfTest(state: unknown): object {
+  return typeof state === 'object' && state !== null ? { ...state, ifTest: true } : { ifTest: true };
+}
+
+/** The parse state of a value inside an `if()` call that is not a condition: the state it had outside, unchanged when it was not set. */
+export function leaveIfTest(state: unknown): unknown {
+  return isIfTest(state) && typeof state === 'object' && state !== null ? { ...state, ifTest: false } : state;
+}
+
 /*
  * The first `:is()` / `:where()` item in a list that reads an interpolation,
  * found through the pseudos that hold it; `undefined` when it has no span.

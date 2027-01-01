@@ -1,7 +1,8 @@
-import { RulePreludeRest, authoredSource, isExtendInstruction, rule, simpleSelector, sourceStartOf, unreadableRulePrelude, withBlockBody } from '@jesscss/core/ast';
+import { RulePreludeRest, authoredSource, isExtendInstruction, rule, simpleSelector, sourceStartOf, unreadableRulePrelude, withBlockBody, reportRecovered } from '@jesscss/core/ast';
 import type { AstSourceSpan, Ruleset, SimpleSelector } from '@jesscss/core/ast';
 import { InvalidRulePreludeError } from '@jesscss/core/diagnostics';
-import { reportRecovered, requireSelectorList, requireToken, statementChildren } from './grammar-helpers.js';
+import { requireSelectorList, requireToken, statementChildren } from './grammar-helpers.js';
+import type { ScssRecoveredError } from './parse-error.js';
 
 /** The bytes at a span, for a rule whose node keeps them: a raw-grammar run has no source to quote. */
 export function writtenAt(span: AstSourceSpan, state: unknown, what: string): string {
@@ -11,7 +12,7 @@ export function writtenAt(span: AstSourceSpan, state: unknown, what: string): st
 /** A known pseudo its argument rule cannot read, as written in one simple selector, and the error at it (ledger P45). */
 export function unreadablePseudo(span: AstSourceSpan, state: unknown): SimpleSelector {
   const selector = simpleSelector(writtenAt(span, state, 'A pseudo'));
-  reportRecovered(new InvalidRulePreludeError(span.start, span.end, selector), state);
+  reportRecovered<ScssRecoveredError>(new InvalidRulePreludeError(span.start, span.end, selector), state);
   return selector;
 }
 

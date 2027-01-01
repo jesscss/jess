@@ -147,6 +147,59 @@ function hasExpected(expected: ReadonlySet<string>, value: string): boolean {
   return expected.has(value);
 }
 
+/**
+ * A clean, human message for a parse failure, chosen from the SHAPE of the
+ * expected set — never by printing the set. Parseman surfaces expected atoms as
+ * regex literals and lexer token-class names; joining them into the message
+ * leaks parser internals to the author and makes the text a function of the
+ * compiled table. Each dialect surfaces its value atoms its own way, so its
+ * parser says whether the set is a value position (`atValue`).
+ */
+export function expectedMessage(dialect: string, expected: readonly string[], atValue: boolean): string {
+  if (expected.length === 0) {
+    return `Unexpected ${dialect} syntax.`;
+  }
+  const expectedSet = new Set(expected);
+
+  /*
+   * The one at-rule-specific atom here. The `@charset` prelude is a
+   * `<string>` and nothing else (css-syntax-3 §3.2), so a refusal there has a
+   * real answer to give and must not read as the generic fallback. Emitted by
+   * the css grammar's `CHARSET_PRELUDE_EXPECTED`; the spelling is duplicated
+   * here for the same reason `'")"'` is — this module holds no grammar import.
+   */
+  if (hasExpected(expectedSet, '@charset quoted string')) {
+    return 'An @charset prelude must be a quoted string, as in @charset "utf-8";.';
+  }
+  if (hasExpected(expectedSet, '")"')) {
+    return 'Missing closing parenthesis.';
+  }
+  if (expectedSet.size === 1) {
+    if (hasExpected(expectedSet, '"]"')) {
+      return 'Missing closing bracket.';
+    }
+    if (hasExpected(expectedSet, '"}"')) {
+      return 'Missing closing brace.';
+    }
+  }
+  if (atValue) {
+    return `Unexpected ${dialect} syntax. Expected a ${dialect} value.`;
+  }
+  if (hasExpected(expectedSet, '";"')) {
+    return 'Missing semicolon.';
+  }
+  return `Unexpected ${dialect} syntax. Expected valid ${dialect} syntax here.`;
+}
+
+/** What a parser says when its run completed over a value that is not a document: a defect in the grammar, not in the source. */
+export function noStylesheet(dialect: string): { message: string; reason: string; fix: string } {
+  return {
+    message: `${dialect} parser did not produce a stylesheet.`,
+    reason: `The ${dialect} parser matched the input but returned a value that is not a stylesheet document.`,
+    fix: 'Report this as a parser bug with the source that triggered it.'
+  };
+}
+
 function expectedValueSummary(
   dialect: string,
   expected: readonly string[] | undefined

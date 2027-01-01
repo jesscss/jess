@@ -6,8 +6,7 @@
  * both compiled tables executes both at load time. Each entry imports exactly
  * the one table it parses with, and this module imports none.
  */
-import { buildLineIndex, offsetToLineCol, run, type RunResult } from 'parseman/run';
-import type { Span } from 'parseman';
+import { run, type RunResult } from 'parseman/run';
 import type { ISafeParseResult, MathMode, ModuleMode, TriviaMap } from '@jesscss/core';
 import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBareVariable, unreadOf, type LessDocumentFacts, type LessParseState } from './parse-state.js';
 /*
@@ -16,7 +15,7 @@ import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBa
  * this module's static import graph, and Node executes all of it for a caller
  * that only wants `parse`.
  */
-import { parserDiagnostic } from '@jesscss/core/diagnostics';
+import { lineColAt, lineOptions, noStylesheet, parserDiagnostic } from '@jesscss/core/diagnostics';
 import {
   MATH_MODES,
   MODULE_MODES,
@@ -25,8 +24,11 @@ import {
   importSourceEndOf,
   importSourceStartOf,
   importTailStartOf,
+  inSourceOrder,
+  isStylesheet,
   isValueSlotArray,
   recoveredInTree,
+  sourceFromState,
   sourceStartOf,
   valueLayoutOf,
   withForgivenSelectorItems,
@@ -43,7 +45,6 @@ import {
 import type { lessGrammar } from './grammar/ast.js';
 import { LessParseError, type LessRecoveredError } from './parse-error.js';
 import { commentTriviaLabels } from './trivia-labels.js';
-import { sourceFromState } from './trivia-layout.js';
 
 /** The rule map both compiled Less AST variants expose. */
 export type LessAstGrammar = typeof lessGrammar;
@@ -166,16 +167,6 @@ function requireMode<const M extends string>(
 
 const EMPTY_LAYOUT: readonly string[] = Object.freeze([]);
 const SPACE_LAYOUT: readonly string[] = Object.freeze([' ']);
-function isStylesheet(value: unknown): value is Stylesheet {
-  return (
-    typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Stylesheet'
-    && 'rules' in value
-    && Array.isArray(value.rules)
-  );
-}
 
 /**
  * The one currently typed Less import-query feature is a `Block` containing a
@@ -250,40 +241,6 @@ function retainRootImportBoundaryTrivia(
 }
 
 /**
- * Line/column at a bare offset. The leftover-input offset is not the start of
- * any span the run returned — `result.span` covers the text that *was*
- * consumed — so the position has to be derived from the offset itself. Only
- * ever reached on a throw path, so building the index here costs a parse
- * nothing.
- */
-function positionAt(input: string, offset: number): { line: number; column: number } {
-  const { line, col } = offsetToLineCol(buildLineIndex(input), offset);
-  return { line, column: col };
-}
-
-/**
- * Line/column for a failure span. The compiled table without line tracking
- * leaves a span's line fields unset, so fall back to deriving them; an error
- * that reports an offset but no line is barely actionable in an editor.
- */
-function lineOptions(input: string, span: Span): {
-  line?: number;
-  column?: number;
-  endLine?: number;
-  endColumn?: number;
-} {
-  if (span.startLine === undefined) {
-    return positionAt(input, span.start);
-  }
-  return {
-    line: span.startLine,
-    column: span.startColumn,
-    endLine: span.endLine,
-    endColumn: span.endColumn
-  };
-}
-
-/**
  * The document, and the problems the grammar recovered from (ledger P46): each
  * a located error diagnostic the parse carried on past (P45, owner
  * 2026-10-09), in source order, one per item.
@@ -338,11 +295,8 @@ function parseRecovering(
   }
   if (!isStylesheet(result.value)) {
     throw new LessParseError(result.span.end, [], {
-      ...positionAt(input, result.span.end),
-      message: 'Less parser did not produce a stylesheet.',
-      reason:
-        'The Less parser matched the input but returned a value that is not a stylesheet document.',
-      fix: 'Report this as a parser bug with the source that triggered it.'
+      ...lineColAt(input, result.span.end),
+      ...noStylesheet('Less')
     });
   }
   /* Read before the document is decorated, so a raw run's `recoveredProblemsOf` walks the same tree. */
@@ -397,7 +351,7 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
     // NOT-WELL-FORMED: no statement, declaration or `}` can be read here (CSS Syntax 3 §5.5.5).
     return new LessParseError(stop, [], {
       ...(stop === declarationStop ? UNENDED_DECLARATION : UNREAD),
-      ...positionAt(input, stop),
+      ...lineColAt(input, stop),
 
       /* A value stops at the `(`, `[` or `{` it cannot close; which one that is, the source tells better. */
       exact: stop !== declarationStop
@@ -438,12 +392,12 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
         reason:
           'The parser consumed a complete Less stylesheet before this token, so the remaining text is not part of any rule, declaration, or at-rule.',
         fix: 'Remove the extra input or wrap it in valid Less syntax.',
-        ...positionAt(input, result.unconsumedFrom)
+        ...lineColAt(input, result.unconsumedFrom)
       });
     }
     return new LessParseError(result.unconsumedFrom, [], {
       ...UNEXPECTED_SYNTAX,
-      ...positionAt(input, result.unconsumedFrom)
+      ...lineColAt(input, result.unconsumedFrom)
     });
   }
   return null;
@@ -451,15 +405,7 @@ function runFailure(result: RunResult, input: string, state: unknown): LessParse
 
 /** The reports that reach a completed run's tree, one per item, ordered by where it is written. */
 function recoveredIn(tree: unknown, reported: readonly LessRecoveredError[]): readonly LessRecoveredError[] {
-  const diagnostics = recoveredInTree(typeof tree === 'object' && tree !== null ? tree : {}, reported);
-  if (diagnostics.length < 2) {
-    return diagnostics;
-  }
-  const byItem = new Map<string, LessRecoveredError>();
-  for (const error of diagnostics) {
-    byItem.set(`${error.offset}:${error.endOffset}:${error.message}`, error);
-  }
-  return [...byItem.values()].sort((a, b) => a.offset - b.offset);
+  return inSourceOrder(recoveredInTree(typeof tree === 'object' && tree !== null ? tree : {}, reported));
 }
 
 /**

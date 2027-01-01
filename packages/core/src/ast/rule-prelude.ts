@@ -8,6 +8,7 @@
  */
 import { InvalidRulePreludeError } from '../error/diagnostics.js';
 import { authoredSource } from './css-grammar-helpers.js';
+import { reportRecovered } from './grammar-helpers.js';
 import { selist, simpleSelector } from './nodes.js';
 import type { SelectorList } from './nodes.js';
 
@@ -66,14 +67,6 @@ export function ruleRest(start: number, end: number, state: unknown): RulePrelud
   return new RulePreludeRest(start, end, state);
 }
 
-/** The error kept on the run's `state.diagnostics`, the sink the CSS, SCSS and `.jess` parses give their reducers; a raw-grammar run keeps none. */
-function keepOnStateDiagnostics(error: InvalidRulePreludeError, state: unknown): void {
-  const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;
-  if (Array.isArray(sink)) {
-    sink.push(error);
-  }
-}
-
 /**
  * The prelude from `start` to the end of its rest, as written, in one simple
  * selector, and the error at it, reported through `report`. A raw-grammar run,
@@ -82,7 +75,7 @@ function keepOnStateDiagnostics(error: InvalidRulePreludeError, state: unknown):
 export function unreadableRulePrelude(
   { end, state }: RulePreludeRest,
   start: number,
-  report: (error: InvalidRulePreludeError, state: unknown) => void = keepOnStateDiagnostics
+  report: (error: InvalidRulePreludeError, state: unknown) => void = reportRecovered
 ): SelectorList {
   const written = typeof state === 'object' && state !== null && 'source' in state
     ? authoredSource({ start, end }, state, 'A rule prelude')
