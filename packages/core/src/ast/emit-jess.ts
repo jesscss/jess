@@ -44,7 +44,9 @@ import { colorAlphaSlash, isCssColorFunction, pseudoArgumentText, selectorBranch
 import { isFilterProperty, writtenAsFilter } from './filter-position.js';
 import { isDiagnosticStatement, type AtRuleBlock, type AtRuleStatement } from './at-rule.js';
 import type { GuardNode } from './guard-node.js';
-import { jessBranch, jessIf } from './emit-jess-if.js';
+import { writtenBranch } from './guard.js';
+import { jessIf } from './emit-jess-if.js';
+import { precedence } from './value-operate.js';
 import { jessCollection, jessCurlyList, type ListSpeller } from './emit-jess-list.js';
 import { renderCombinator } from './node.js';
 import { isCustomPropertyName } from './serialize.js';
@@ -135,7 +137,6 @@ type At = typeof At[keyof typeof At];
 
 /** `jess-parser` `expressionProductSymbol` / `expressionSumSymbol`. */
 const EXPRESSION_OPS = new Set(['*', '/', '%', '+', '-']);
-const precedence = (operator: string): number => (operator === '+' || operator === '-' ? 1 : 2);
 
 /** The value nodes `ExpressionAtom` (plus the operator/comparison ladder above it) can spell. */
 const EXPRESSION_NODES = new Set([
@@ -842,7 +843,7 @@ class JessPrinter {
       case 'Block':
         return this.paren(node, at);
       case 'Branch':
-        return jessBranch(this.value(node.condition, At.Value, indent), this.value(node.value, At.Value, indent));
+        return writtenBranch(this.value(node.condition, At.Value, indent), this.value(node.value, At.Value, indent));
       case 'Expression':
         return this.expression(node, at);
       case 'Condition':
