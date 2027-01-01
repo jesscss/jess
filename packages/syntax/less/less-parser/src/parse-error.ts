@@ -389,6 +389,42 @@ export class LessConditionKeywordCaseError extends SyntaxError {
   }
 }
 
+/** What to write for a condition operator other languages have and Less does not. */
+const NOT_EQUAL_FIX = 'Negate an equality: `not (@a = 1)`.';
+const CONDITION_OPERATOR_FIXES: ReadonlyMap<string, string> = new Map([
+  ['==', 'Write `=`.'],
+  ['===', 'Write `=`.'],
+  ['!=', NOT_EQUAL_FIX],
+  ['!==', NOT_EQUAL_FIX],
+  ['<>', NOT_EQUAL_FIX],
+  ['<==', 'Write `<=`.'],
+  ['>==', 'Write `>=`.'],
+  ['&&', 'Write `and`.'],
+  ['||', 'Write `or`.']
+]);
+
+/** Whether a comparison or joining operator is another language's. */
+export function isForeignOperator(operator: string): boolean {
+  return CONDITION_OPERATOR_FIXES.has(operator);
+}
+
+/** `==`, `!=`, `&&` and the like in a guard or an `if()`. Located at the operator; the parse carries on (P45). */
+export class LessConditionOperatorError extends SyntaxError {
+  readonly code = 'parse/condition-operator' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly reason = 'A Less condition compares with `=`, `<`, `>`, `<=` and `>=`, and joins conditions with `and`, `or` and `not`.';
+  readonly fix: string;
+
+  constructor(offset: number, operator: string) {
+    super(`Less has no \`${operator}\` operator.`);
+    this.name = 'LessConditionOperatorError';
+    this.offset = offset;
+    this.endOffset = offset + operator.length;
+    this.fix = CONDITION_OPERATOR_FIXES.get(operator) ?? '';
+  }
+}
+
 /**
  * A value-position `selector(…)` whose argument is not a selector list
  * (`selector()`, `selector(1px)`, `selector(@x)`): it captures a selector list,
@@ -418,7 +454,7 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
  * A problem the grammar recovered from: a located error diagnostic the parse
  * carries on past (ledger P45).
  */
-export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
+export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError | LessConditionOperatorError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
   | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
   | LessMissingSemicolonError | InvalidRulePreludeError | LessUnsupportedMixinNameError;

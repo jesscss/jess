@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "6357b011bb7d6371b010f44e5b6cdb803762968a4287452c23ba3123f9c25b09",
+      "aggregate": "494829b41e9e0b8dff424efdf42d858df71f6b23a47ff11e4c22354756be6ea8",
       "threw": 97
     },
     {
@@ -3200,7 +3200,7 @@
       "cst": "9d165e41a4709c06"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/values-glued-components.css": {
-      "ast": "6bb1705b8e321fd4",
+      "ast": "45dc378ae2d249c9",
       "cst": "1fec1cd164cf5668"
     },
     "packages/syntax/css/css-parser/test/css/apply.css": {
@@ -3618,5 +3618,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves."
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves.\n\n2026-12-31: owner 2026-12-30, verbatim: \"If the parser is more accurate then yes you may always update\". One entry, values-glued-components.css: the operators of a comparison run (`a = d = 2`, `a=b=c`, `x=y=1`) carry their source position, where they had none. No other field moves."
 }

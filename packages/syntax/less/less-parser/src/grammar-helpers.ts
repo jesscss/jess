@@ -24,13 +24,13 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, sourceFromState, triviaTextAtInsertIndex } from './trivia-layout.js';
 import { contextOf, functionScopeOf, mathModeOf, reportRecovered, deprecatedSyntaxOf } from './parse-state.js';
 import { callArgumentsFrom, isFallbackRest } from './fallback-rest.js';
-import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
+import { LessAmbiguousNotError, LessConditionKeywordCaseError, LessConditionOperatorError, isForeignOperator, LessMixinArgumentError, LessParseError, LessUnsupportedMixinNameError, LessUnsupportedVariableNameError, type LessMixinArgumentProblem } from './parse-error.js';
 
 type VarRef = Lookup & { readonly name: string };
 /** A `Lookup` whose target is named by a nested node — Less `@@name`. */
@@ -891,41 +891,6 @@ function customValueFrom(
   return value;
 }
 
-function isValueNode(value: unknown): value is ValueNode {
-  // The discriminant is the check: only the constructor writes this `type` (see `isStatement`).
-  if (typeof value !== 'object' || value === null || !('type' in value)) {
-    return false;
-  }
-  switch (value.type) {
-    case 'Keyword':
-    case 'Color':
-    case 'Dimension':
-    case 'Url':
-    case 'JavaScript':
-    case 'FunctionCall':
-    case 'Sequence':
-    case 'List':
-    case 'Operation':
-    case 'Condition':
-    case 'Block':
-    case 'Branch':
-    case 'Expression':
-    case 'Lookup':
-    case 'Reference':
-    case 'Interpolation':
-    case 'Important':
-    case 'SelectorCapture':
-    case 'AnonymousMixin':
-    case 'Collection':
-    case 'IfValue':
-    case 'Quoted':
-    case 'Any':
-      return true;
-    default:
-      return false;
-  }
-}
-
 function lessValueSlot(value: ValueSlot): ValueSlot {
   // Ordinary adjacent terms are raw recursive ValueSlot arrays.
   if (Array.isArray(value)) {
@@ -970,13 +935,22 @@ function isLessCallArg(value: unknown): value is LessCallArg {
  * {@link lessTruth} rule `when (@x)` uses (§4.4.2). `"a"`, `red`, `0` and even
  * the STRING `"true"` are all false under it.
  */
-function lessConditionGuard(arg: ValueSlot): MixinGuard {
-  const grouped = !Array.isArray(arg) && isValueNode(arg) && arg.type === 'Block' && arg.delimiter === 'paren';
+function lessConditionGuard(arg: ValueSlot, state: unknown): MixinGuard {
+  const grouped = !isValueSlotArray(arg) && arg.type === 'Block' && arg.delimiter === 'paren';
   const inner = grouped ? arg.value : arg;
-  if (!Array.isArray(inner) && isValueNode(inner) && inner.type === 'Condition') {
-    return grouped ? inParens(inner.guard) : inner.guard;
-  }
-  return lessTruth(arg);
+  const guard = isValueSlotArray(inner) || inner.type !== 'Condition'
+    ? lessTruth(arg)
+    : grouped ? inParens(inner.guard) : inner.guard;
+
+  /* A run holding an operator Less does not have (`@a == 1`) is never `true`, so it would quietly be false. */
+  walkAuthoredValue(condition(guard, ''), {
+    enterNode: (node) => {
+      if (node.type === 'Any' && isForeignOperator(node.value)) {
+        reportRecovered(new LessConditionOperatorError(sourceStartOf(node), node.value), state);
+      }
+    }
+  });
+  return guard;
 }
 
 /**
@@ -1004,7 +978,7 @@ function lessConditionGuard(arg: ValueSlot): MixinGuard {
  * document whose built-ins are not ambient (Less modern mode) evaluates that
  * call like any other unimported call instead of the lowering.
  */
-function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): ValueNode {
+function lowerLogicalCall(call: FunctionCall, state: unknown, member: Reference | null = null): ValueNode {
   // A form called as a module's member (`@less.if(…)`) keeps `member`, that reference, instead, `not` / `and` / `or` too.
   const args = call.args;
   const first = args[0]?.value;
@@ -1018,14 +992,14 @@ function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): 
    * `(a and b) and c` — the same order the guard evaluator short-circuits in. */
   const fold = (kind: 'and' | 'or'): MixinGuard =>
     args.slice(1).reduce<MixinGuard>(
-      (left, arg) => guardLogical(kind, left, lessConditionGuard(arg.value), call.name, NO_SPAN),
-      lessConditionGuard(first)
+      (left, arg) => guardLogical(kind, left, lessConditionGuard(arg.value, state), call.name, NO_SPAN),
+      lessConditionGuard(first, state)
     );
   switch (call.name.toLowerCase()) {
     case 'boolean':
-      return args.length === 1 ? boundaryCondition(lessConditionGuard(first), member ?? call) : call;
+      return args.length === 1 ? boundaryCondition(lessConditionGuard(first, state), member ?? call) : call;
     case 'not':
-      return args.length === 1 ? boundaryCondition(guardNot(lessConditionGuard(first), call.name, NO_SPAN, 0)) : call;
+      return args.length === 1 ? boundaryCondition(guardNot(lessConditionGuard(first, state), call.name, NO_SPAN, 0)) : call;
     case 'and':
       return boundaryCondition(fold('and'));
     case 'or':
@@ -1034,7 +1008,7 @@ function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): 
       if (args.length < 2 || args.length > 3) {
         return call;
       }
-      const guard = lessConditionGuard(first);
+      const guard = lessConditionGuard(first, state);
       const taken: IfValueBranch = { guard, value: args[1]!.value };
       const otherwise = args[2]?.value;
       return ifValue(otherwise === undefined ? [taken] : [taken, { guard: null, value: otherwise }], member ?? call);
@@ -1054,7 +1028,7 @@ function lowerLogicalCall(call: FunctionCall, member: Reference | null = null): 
  * valid here"); it stays an ordinary call statement rather than being forced
  * into a shape it does not have.
  */
-function lowerLogicalCallStatement(call: FunctionCall, asCall: FunctionCall | Reference = call): FunctionCall | If {
+function lowerLogicalCallStatement(call: FunctionCall, state: unknown, asCall: FunctionCall | Reference = call): FunctionCall | If {
   const args = call.args;
   const first = args[0]?.value;
   if (call.name.toLowerCase() !== 'if' || first === undefined || args.length < 2 || args.length > 3) {
@@ -1064,7 +1038,7 @@ function lowerLogicalCallStatement(call: FunctionCall, asCall: FunctionCall | Re
   if (!arms.every((arm): arm is AnonymousMixin => !Array.isArray(arm) && isValueNode(arm) && arm.type === 'AnonymousMixin')) {
     return call;
   }
-  const taken: IfBranch = { guard: lessConditionGuard(first), rules: arms[0]!.rules };
+  const taken: IfBranch = { guard: lessConditionGuard(first, state), rules: arms[0]!.rules };
   const otherwise = arms[1];
   return ifNode(
     otherwise === undefined ? [taken] : [taken, { guard: null, rules: otherwise.rules }],
@@ -1086,7 +1060,7 @@ function branchListFrom(args: Array<ValueSlot | LessCallArg>): ValueSlot | undef
 }
 
 function callFrom<T>(
-  lower: (call: FunctionCall) => T,
+  lower: (call: FunctionCall, state: unknown) => T,
   children: readonly unknown[],
   span: SourceSpan,
   { fields, rawChildren, triviaLog }: { fields: FieldMap | undefined; rawChildren: readonly unknown[]; triviaLog: readonly number[] },
@@ -1105,7 +1079,7 @@ function callFrom<T>(
   if (separators.length === args.length - 1 || hasField(fields, 'trailingSeparator')) {
     withValueLayout(call.args, separators);
   }
-  return lower(call);
+  return lower(call, state);
 }
 
 /** A VALUE-position call: `if()` / `boolean()` / `not()` / `and()` / `or()` lower to what they mean there. */
@@ -1826,6 +1800,10 @@ function mixinGuardTermFrom(
     left = requireMathOperand(children[index]);
     index += 1;
   }
+  const written = rawChildren[index];
+  if (isSpannedToken(written) && isForeignOperator(requireTerminalText(written))) {
+    reportRecovered(new LessConditionOperatorError(written.span.start, requireTerminalText(written)), state);
+  }
   const operator = guardOperatorText(children[index]);
   if (operator === null || holdsDelimRun(left) || holdsDelimRun(children[index + 1])) {
     /* A side that is a delim run makes the comparison the CSS run it is (ledger N18), as in a condition; its truth is the run's. */
@@ -1863,7 +1841,7 @@ function foldMixinGuards(kind: 'and' | 'or', children: readonly unknown[], rawCh
       result = result === undefined
         ? child
         : guardLogical(kind, requireGuardTerm(result, state), requireGuardTerm(child, state), word, NO_SPAN);
-    } else if (isLessKeyword(child, kind) || isLessTerminalText(child, ',')) {
+    } else {
       /* The keyword as the author spelled it (`AND`), or the `,` a guard writes `or` as. */
       word = requireTerminalText(child);
       reportConditionKeywordCase(rawChildren[index], state);
@@ -2035,7 +2013,9 @@ function functionConditionRun(
       triviaTextAtInsertIndex(triviaLog, state, at) || (hasTriviaAtInsertIndex(triviaLog, at) ? ' ' : ''),
       triviaTextAtInsertIndex(triviaLog, state, at + 1) || (hasTriviaAtInsertIndex(triviaLog, at + 1) ? ' ' : '')
     );
-    values.push(any(requireTerminalText(children[at])), functionConditionValue(functionConditionOperandFact(children[at + 1], state), state));
+    const operator = children[at];
+    const delim = any(requireTerminalText(operator));
+    values.push(isSpannedToken(operator) ? withSourceSpan(delim, operator.span) : delim, functionConditionValue(functionConditionOperandFact(children[at + 1], state), state));
   }
   return withValueLayout(values, layout);
 }
@@ -2067,10 +2047,14 @@ function reportConditionKeywordCase(keyword: unknown, state: unknown): void {
     return;
   }
   const word = text.trim();
+  const start = keyword.span.start + text.length - text.trimStart().length;
+  if (isForeignOperator(word)) {
+    reportRecovered(new LessConditionOperatorError(start, word), state);
+    return;
+  }
   if (word === word.toLowerCase() || word === ',') {
     return;
   }
-  const start = keyword.span.start + text.length - text.trimStart().length;
   reportRecovered(new LessConditionKeywordCaseError(start, start + word.length, word), state);
 }
 
@@ -2158,9 +2142,9 @@ function parenConditionTermFrom(children: readonly unknown[], rawChildren: reado
      */
     return functionConditionTermFrom([
       ...lead,
-      ...children
-        .filter(child => isMathOperand(child) || isComparisonOperator(child))
-        .map(child => isMathOperand(child) ? lessMathInValue(child, state) : child)
+      ...children.flatMap((child, index) => isMathOperand(child)
+        ? [lessMathInValue(child, state)]
+        : isComparisonOperator(child) ? [rawChildren[index] ?? child] : [])
     ], [], state, notGluedAt);
   }
   const value = lessMathInValue(left!, state);

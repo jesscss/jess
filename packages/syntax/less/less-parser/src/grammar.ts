@@ -1008,7 +1008,10 @@ const lessOwnAtKeyword = keywords(
  */
 const mixinName = regex(/[.#](?:-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))|--)(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 const mixinPathCombinator = regex(/>/);
-const mixinGuardOperator = regex(/>=|<=|=>|=<|=~|[<>=]/);
+/* `==`, `!=`, `<>`, `&&` and `||` are read so the error can sit on them (`LessConditionOperatorError`). */
+const guardAnd = regex(/and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&/i);
+const guardOr = regex(/or(?![-_a-zA-Z0-9\u0080-\uffff\\])|,|\|\|/i);
+const mixinGuardOperator = regex(/[!=]==?|<>|[<>]==?|=>|=<|=~|[<>=]/);
 /*
  * A comparison operator in a call argument, read as the whole CSS delim run at
  * that point (`=`, `>=`, `==`): only the Less spellings (`guardOperatorText`)
@@ -1016,7 +1019,7 @@ const mixinGuardOperator = regex(/>=|<=|=>|=<|=~|[<>=]/);
  * `foo(a = b < c)` are a CSS run of component values, written as authored
  * (ledger N18). Its padding is ambient trivia, which the run reads back.
  */
-const functionConditionOperator = regex(/[<>=]*=~|[<>=]+/);
+const functionConditionOperator = regex(/!==?|[<>=]*=~|[<>=]+/);
 
 /**
  * The `<` of a `<syntax>` type name (css-values-5 §3.3,
@@ -1071,8 +1074,8 @@ const gluedPunctuationStart = regex(/[:.]/);
  * only decides that one is there, so a `/` that opens a division is not a gap.
  */
 const triviaStart = regex(/[ \t\n\r\f]|\/[/*]/);
-const functionConditionAnd = regex(/[ \t\n\r\f]*and(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
-const functionConditionOr = regex(/[ \t\n\r\f]*or(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
+const functionConditionAnd = regex(/[ \t\n\r\f]*(?:and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&)[ \t\n\r\f]*/i);
+const functionConditionOr = regex(/[ \t\n\r\f]*(?:or(?![-_a-zA-Z0-9\u0080-\uffff\\])|\|\|)[ \t\n\r\f]*/i);
 /*
  * Where a value in a condition-bearing position stops: a comparison operator,
  * `and` or `or`, after the gap before it, comments included, so a comment
@@ -3398,12 +3401,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardAnd = node(
     'MixinGuardAnd',
-    sequence(g.MixinGuardTerm, many(sequence(lessCaseWord('and'), g.MixinGuardTerm))),
+    sequence(g.MixinGuardTerm, many(sequence(guardAnd, g.MixinGuardTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldMixinGuards('and', children, rawChildren, state)
   );
   const MixinGuardOr = node(
     'MixinGuardOr',
-    sequence(g.MixinGuardAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardAnd))),
+    sequence(g.MixinGuardAnd, many(sequence(guardOr, g.MixinGuardAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldMixinGuards('or', children, rawChildren, state)
   );
   const unparenthesizedMixinGuard = node(
@@ -3449,12 +3452,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardTopAnd = node(
     'MixinGuardTopAnd',
-    sequence(g.MixinGuardTopTerm, many(sequence(lessCaseWord('and'), g.MixinGuardTopTerm))),
+    sequence(g.MixinGuardTopTerm, many(sequence(guardAnd, g.MixinGuardTopTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => requireGuardTerm(foldMixinGuards('and', children, rawChildren, state), state)
   );
   const MixinGuardTopOr = node(
     'MixinGuardTopOr',
-    sequence(g.MixinGuardTopAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardTopAnd))),
+    sequence(g.MixinGuardTopAnd, many(sequence(guardOr, g.MixinGuardTopAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => requireGuardTerm(foldMixinGuards('or', children, rawChildren, state), state)
   );
   const MixinGuard = node(
