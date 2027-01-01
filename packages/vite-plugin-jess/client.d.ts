@@ -16,6 +16,9 @@ declare module '*.module.less' {
 
   /** Sets exposed variables on `target`, the document's root by default. */
   export const set: (values: Readonly<Record<string, string>>, target?: ElementCSSInlineStyle) => void;
+
+  /** `set()` for a page that called `less.modifyVars()`: it also takes a variable's own name, `@gap-size` for `gapSize`, and a number. */
+  export const modifyVars: (values: Readonly<Record<string, string | number>>, target?: ElementCSSInlineStyle) => void;
 }
 
 declare module '*.module.jess' {
@@ -27,7 +30,7 @@ declare module '*.less' {
   /** The stylesheet's CSS. */
   const css: string;
   export default css;
-  export { set, vars } from '*.module.less';
+  export { modifyVars, set, vars } from '*.module.less';
 }
 
 declare module '*.jess' {

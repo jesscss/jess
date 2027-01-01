@@ -28,7 +28,10 @@ export class PageScripts {
     const sheet = this.#sheets.get(importer);
     if (sheet === undefined) {
       const from = importer.slice(MODULE.length, -'.js'.length);
-      const found = (await context.resolve(source, from, { skipSelf: true })) ?? await context.resolve(source, ANCHOR, { skipSelf: true });
+
+      /* Jess's own packages from beside this one: a copy another package brought may be another version. */
+      const [first, second] = source.startsWith('@jesscss/') ? [ANCHOR, from] : [from, ANCHOR];
+      const found = (await context.resolve(source, first, { skipSelf: true })) ?? await context.resolve(source, second, { skipSelf: true });
 
       /* The module names an author's script by its path. */
       if (found !== null && path.isAbsolute(source)) {

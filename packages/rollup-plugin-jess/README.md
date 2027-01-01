@@ -34,19 +34,21 @@ yarn add rollup-plugin-jess@alpha -D
 
 ## Usage
 
-Create a `rollup.config.js` [configuration file](https://www.rollupjs.org/guide/en/#configuration-files) and import the plugin to compile `.jess` files:
+Create a `rollup.config.js` [configuration file](https://www.rollupjs.org/guide/en/#configuration-files) and add the plugin:
 
 ```js
-import jess from 'rollup-plugin-jess'
+import { nodeResolve } from '@rollup/plugin-node-resolve';
+import jess from 'rollup-plugin-jess';
 
 export default {
-  entry: 'src/entry.js',
-  // ...
-  plugins: [
-    jess()
-  ]
+  input: 'src/main.js',
+  output: { dir: 'dist', format: 'es' },
+  plugins: [nodeResolve(), jess()]
 };
 ```
+
+`@rollup/plugin-node-resolve` is needed for a stylesheet with `@expose`, whose script
+imports parts of this package.
 
 Then call `rollup` either via the [CLI](https://www.rollupjs.org/guide/en/#command-line-reference) or the [API](https://www.rollupjs.org/guide/en/#javascript-api).
 
@@ -75,7 +77,7 @@ Add the plugin's types to `tsconfig.json`:
 { "compilerOptions": { "types": ["rollup-plugin-jess/client"] } }
 ```
 
-They declare the default export, `set` and `vars` for every `.less` and `.jess`
+They declare the default export, `set`, `vars` and `modifyVars` for every `.less` and `.jess`
 import. They are the same for every file, so TypeScript does not check that a
 stylesheet exposes a variable, or its name.
 
@@ -101,6 +103,9 @@ set({ brand: '#08f' });            // on :root
 set({ brand: '#08f' }, element);   // on one element
 vars({ brand: '#08f' });           // { '--brand': '#08f', '--brand-lightness-gg8qx-13wg': '50%' }, e.g. as a React style
 ```
+
+`modifyVars` is `set` for a page that called Less 4's `less.modifyVars()`: it also takes
+`'@brand'` for `brand`.
 
 A `.jess` stylesheet exposes its variables with `@-expose`, naming them without
 their `$`, and its module has the same exports:
