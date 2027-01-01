@@ -20,7 +20,7 @@
  */
 
 import type { FieldCapture, FieldMap, Span } from 'parseman';
-import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError, type JessRecoveredError } from './parse-error.js';
+import { JessArithmeticOutsideExpressionError, JessSelectorCaptureArgumentError } from './parse-error.js';
 import { NO_SPAN, adoptForgivenSelectorItems, isValueNode, any, authoredSource, anonymousMixin, appendCustomValueParts as appendCustomValuePartsIn, block, selectorBranchCanonical, selectorCaptureOf, isSpannedToken, customValueFromChildren as customValueFromChildrenIn, declarationReference, interpolation, isAtRuleBlock, isAtRuleStatement, isExtendInstruction, isFor, isGuardNodeOf, isIf, isInterpolation, isMathOperator, isMixinCall, isMixinDefinition, isModuleImport, isParamArray, isQuoted, isReference, isRuleset, isSelectorBranch, isSimpleToken, isStyleImport, isToken, isUnknownAtRuleBlock, isValueSlotOf, isVariableExpose, isWhile, list, lookupStep, operation, cssBaseMathOutsideParens, propertyReference, quoted, reference, referenceCall, simpleSelector, structuredPseudoFrom, isNthArgument, isSelectorList, isList, isKeyword, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, selectorTermFromTokens, selist, url, valueSlot, variableDeclaration, variableReference, withBlockBody, sourceSpanOf, withSourceSpan, valueLayoutOf, withValueLayout, isValueSlotArray, branch, ifValue, inParens, funcCall, callArg, queryFeatureNameValue, guardCompare, guardLogical, guardNot, guardValue, groupValue, isElse, reportRecovered, isVarDeclaration } from '@jesscss/core/ast';
 import type { Any, SelectorCapture, Token, AnonymousMixin, Apply, Declaration, CollectionItem, ExtendInstruction, ForBinding, IfBranch, InterpPart, Interpolation, Keyword, MixinCall, Quoted, Reference, SelectorBranch, SelectorTerm, SimpleToken, SelectorList, Statement, Url, ValueNode, ValueSlot, VariableDeclaration, Lookup, GuardNode, FunctionCall, IfValue, IfValueBranch } from '@jesscss/core/ast';
 
@@ -479,7 +479,7 @@ function selectorCaptureFrom(children: readonly unknown[], span: Span, state: un
     return adoptForgivenSelectorItems(children, found, state);
   }
   const value = any(found.written ?? authoredSource(span, state, 'A selector capture'));
-  reportRecovered<JessRecoveredError>(new JessSelectorCaptureArgumentError(found.start, found.end, value), state);
+  reportRecovered(new JessSelectorCaptureArgumentError(found.start, found.end, value), state);
   return value;
 }
 

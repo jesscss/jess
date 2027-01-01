@@ -2,7 +2,7 @@
 import type { Span } from 'parseman';
 import { any, interpolation, reportRecovered } from '@jesscss/core/ast';
 import type { Interpolation } from '@jesscss/core/ast';
-import { JessBareVariableInterpolationError, type JessRecoveredError } from './parse-error.js';
+import { JessBareVariableInterpolationError } from './parse-error.js';
 
 /** The parse state inside a `style()` query in a prelude, or, with `styleValue`, inside a feature's value there, which is text ({@link bareDollarFrom}). */
 export function enterStyleQuery(state: unknown, styleValue: boolean): object {
@@ -20,6 +20,6 @@ export function bareDollarFrom(span: Span, state: unknown): Interpolation {
   if (typeof state === 'object' && state !== null && 'styleValue' in state && state.styleValue === true) {
     return interpolation([{ lit: '$' }]);
   }
-  reportRecovered<JessRecoveredError>(new JessBareVariableInterpolationError(span.start, span.end, text), state);
+  reportRecovered(new JessBareVariableInterpolationError(span.start, span.end, text), state);
   return interpolation([{ ref: text, unquote: false }]);
 }

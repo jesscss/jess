@@ -19,7 +19,6 @@
 import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens, groupValue, isElse, isIfTest, isUrl, isVarDeclaration, reportRecovered } from '@jesscss/core/ast';
 import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot } from '@jesscss/core/ast';
 import { DeprecatedIfFunctionWarning } from '@jesscss/core/diagnostics';
-import type { ScssRecoveredError } from './parse-error.js';
 
 export type ScssValuePair = { readonly separator: string; readonly value: ValueSlot };
 
@@ -900,7 +899,7 @@ export function reduceScssCall(name: string, children: readonly unknown[], minAr
   const args = groups[0]!.args.map(unbranched);
   const separators = groups[0]!.separators;
   if (lowerName === 'if' && span !== undefined) {
-    reportRecovered<ScssRecoveredError>(new DeprecatedIfFunctionWarning(span.start, span.end), state);
+    reportRecovered(new DeprecatedIfFunctionWarning(span.start, span.end), state);
   }
   const call = funcCall(
     name,

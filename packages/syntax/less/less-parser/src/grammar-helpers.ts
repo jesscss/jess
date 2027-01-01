@@ -1111,9 +1111,6 @@ function requireSelectorList(value: unknown): SelectorList {
   return isSelectorList(value) ? value : lost('Less grammar produced a non-selector child.');
 }
 
-const selectorBranchesFrom = (children: readonly unknown[]): SelectorBranch[] =>
-  children.filter(isSelectorBranch);
-
 type MixinPrefixSegment = MixinPathSegment;
 
 function mixinPrefixFromSelectorBranch(branch: SelectorBranch): readonly MixinPrefixSegment[] | null {
@@ -2649,7 +2646,6 @@ export {
   requireValueNode,
   requireValueSlot,
   requiredTokenStart,
-  selectorBranchesFrom,
   separatorRawIndexes,
   separatorWithSurroundingTrivia,
   separatorsFromFields,

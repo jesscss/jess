@@ -1250,11 +1250,10 @@ function withAuthoredGeneralEnclosed<T extends ValueNode>(value: T, span: AstSou
  * this throws rather than inventing a spelling.
  */
 export function authoredSource(span: AstSourceSpan, state: unknown, what: string): string {
-  const source = sourceFromState(state);
-  if (source === undefined) {
+  if (typeof state !== 'object' || state === null || !('source' in state) || typeof state.source !== 'string') {
     throw new TypeError(`${what} needs the parse input in its parse state to keep its authored spelling.`);
   }
-  return source.slice(span.start, span.end);
+  return state.source.slice(span.start, span.end);
 }
 
 /**

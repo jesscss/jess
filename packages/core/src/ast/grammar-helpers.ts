@@ -415,7 +415,7 @@ export function inSourceOrder<E extends { readonly offset: number; readonly endO
  * the parser abandons (`div:hover & { … }` is tried as a declaration first), so
  * without a sink the report is dropped, never thrown.
  */
-export function reportRecovered<E extends object>(error: E, state: unknown): void {
+export function reportRecovered(error: object, state: unknown): void {
   const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;
   if (Array.isArray(sink)) {
     sink.push(error);
