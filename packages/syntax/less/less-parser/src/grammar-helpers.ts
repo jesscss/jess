@@ -1985,7 +1985,7 @@ function functionConditionTermFrom(
       src += ` ${requireTerminalText(children[at]).trim()} ${functionConditionSource(requireValueNode(children[at + 1]))}`;
     }
     const bare = lessMathInValue(operand.run, state);
-    left = { guard: lessTruth(bare), src, grouped: false, hasComparison: false, bare };
+    left = { guard: lessTruth(bare), src, grouped: false, hasComparison: false, bare, raw: operand.run };
     index = operand.next;
   }
   if (index < children.length && (index + 2 < children.length || guardOperatorText(children[index]) === null || children.some(holdsDelimRun))) {
@@ -2152,15 +2152,15 @@ function parenConditionTermFrom(children: readonly unknown[], rawChildren: reado
       reportAmbiguousNot(rawChildren[at], state);
     }
     /*
-     * The group is a paren group (ledger V35), so a `/` in an operand that is a math run alone
-     * divides, as in `(10px/2)`; a longer run (`10px/2 3px`) folded as a value's (`OperandRun`).
+     * An operand's `/` is a slash list, as in a guard; the comparison divides it where it is compared
+     * with a number (ledger V35).
      * A further operator (`(a=b=c)`) makes the operands a CSS run (ledger N18).
      */
     return functionConditionTermFrom([
       ...lead,
       ...children
         .filter(child => isMathOperand(child) || isComparisonOperator(child))
-        .map(child => isMathOperand(child) ? lessComputation(lessMathInGroup(child, state)) : child)
+        .map(child => isMathOperand(child) ? lessMathInValue(child, state) : child)
     ], [], state, notGluedAt);
   }
   const value = lessMathInValue(left!, state);

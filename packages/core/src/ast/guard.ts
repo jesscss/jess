@@ -22,6 +22,7 @@
 import { combineAll, isThenable, mapMaybe, observed, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { IfValueBranch, ValueSlot } from './nodes.js';
 import { type EvalModes, type ValueEvaluator, type ValueGroup } from './value-eval.js';
+import { isSlashList, numberOperand } from './math-operand.js';
 import { makeList } from './value-factory.js';
 import { holdsKeptOperation } from './value-operate.js';
 import { isTruthy } from './value-truth.js';
@@ -47,8 +48,8 @@ export type ValueResolver = (v: ValueSlot) => MaybePromise<string>;
  * Resolve a value node to a materialized TYPED value object.
  *
  * `group` is the nearest group the condition puts around the operand: `true`
- * inside parens written around a condition where they are a paren group
- * ({@link GuardEvalDeps.whenGuard}), `false` in a type function's
+ * on a side of a comparison, whose math always computes, and inside parens
+ * written around any other condition, `false` in a type function's
  * arguments, which those parens do not reach (V34), and `undefined` where the
  * condition adds none.
  *
@@ -68,17 +69,6 @@ export interface GuardEvalDeps {
 
   /** True iff no non-default definition matched (the `default()` value). */
   isDefault: () => boolean;
-
-  /**
-   * The condition is a `when` guard on a mixin or ruleset, whose outermost
-   * parens around each condition are the `when` syntax, not a paren group for
-   * its math (ledger V35): under `math: parens`, `when (1 + 2 = 3)` keeps
-   * `1 + 2`, while `when ((1 + 2 = 3))` and `when ((1 + 2) = 3)` compute.
-   * Everywhere else (a function's arguments, a control statement) every paren
-   * the author wrote around a condition is a paren group: `if((1 + 2 = 3), y, n)`
-   * is `y`.
-   */
-  whenGuard: boolean;
 }
 
 /**
@@ -87,15 +77,13 @@ export interface GuardEvalDeps {
  * materialized value objects — real Less semantics by construction; logic/
  * negation/truthiness/default are owned here.
  *
- * The parens the author wrote around a condition (`parens`) are paren groups,
- * so every operand in them is in one ({@link TypedResolver}), except a `when`
- * guard's first pair on each path from the root ({@link GuardEvalDeps.whenGuard}).
- * `outer` is what the enclosing condition hands down: `true` inside a group,
- * `false` once a `when` guard's own pair is passed, `undefined` before any pair.
+ * A comparison computes the math on both of its sides in every math mode, in a
+ * guard and in `if()` alike: nothing else can be meant by it there (ledger
+ * V35). `grouped` is whether the author wrote parens around a condition that
+ * is no comparison, for the math in a bare value it tests.
  */
-export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean): MaybePromise<boolean> {
-  const group = outer === true || (deps.whenGuard && outer === undefined ? node.parens > 1 : node.parens > 0);
-  const inner = group || (outer === undefined && node.parens === 0 ? undefined : false);
+export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer = false): MaybePromise<boolean> {
+  const grouped = outer || node.parens > 0;
   switch (node.g) {
     case 'and':
     case 'or': {
@@ -113,12 +101,12 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
        * guard never gains a microtask hop.
        */
       const decided = node.g !== 'and';
-      const l = evalGuard(node.left, deps, inner);
-      const rest = (a: boolean): MaybePromise<boolean> => a === decided ? decided : evalGuard(node.right, deps, inner);
+      const l = evalGuard(node.left, deps, grouped);
+      const rest = (a: boolean): MaybePromise<boolean> => a === decided ? decided : evalGuard(node.right, deps, grouped);
       return mapMaybe(l, rest);
     }
     case 'not': {
-      const negated = evalGuard(node.inner, deps, inner);
+      const negated = evalGuard(node.inner, deps, grouped);
       return mapMaybe(negated, value => !value);
     }
     case 'truth': {
@@ -127,7 +115,7 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
        * ONE typed predicate over the materialized value — never a byte test.
        * The dialects do not arrive here: they lower to comparisons (§4.4.2).
        */
-      const value = deps.resolveTyped(node.value, group || undefined);
+      const value = deps.resolveTyped(node.value, grouped || undefined);
       return mapMaybe(value, isTruthy);
     }
     case 'cmp':
@@ -136,8 +124,8 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
       if (!ev) {
         return false;
       }
-      const left = deps.resolveTyped(node.left, group || undefined);
-      const right = deps.resolveTyped(node.right, group || undefined);
+      const left = deps.resolveTyped(node.left, true);
+      const right = deps.resolveTyped(node.right, true);
 
       /*
        * The node's own `g` picks the primitive — the assertion or the match test
@@ -151,15 +139,17 @@ export function evalGuard(node: GuardNode, deps: GuardEvalDeps, outer?: boolean)
        * (`warnConsumedKept`); `strict` raised at the operation already
        * (orchestrator judgment under owner delegation 2026-10-06).
        *
-       * A comparison never converts a slash list, stored or written: whether
-       * `1/2` means `0.5` there is ambiguous (ledger P35, owner 2026-10-30:
-       * *"the second case with when is more ambiguous so yes i agree we
-       * wouldn't compare"*; *"so 'does match' cannot resolve, we should roll
-       * that rule back"*).
+       * A slash list of numbers, stored or written, divides where comparing it as
+       * written could not work: with a number (`10px/2 = 5px`) or for order. Two slash
+       * lists are equal as written only: `12px/1.5` is not `16px/2`, though both are 8px.
        */
-      const compare = (a: ValueGroup, b: ValueGroup): boolean =>
-        !holdsKeptOperation(a) && !holdsKeptOperation(b)
-        && (node.g === 'match' ? ev.compareMatch(node.op, a, b, deps.modes) : ev.compare(node.op, a, b, deps.modes));
+      const compare = (a: ValueGroup, b: ValueGroup): boolean => {
+        const written = isSlashList(a) && isSlashList(b) && !/[<>]/.test(node.op);
+        const l = written ? a : numberOperand(a, ev, deps.modes);
+        const r = written ? b : numberOperand(b, ev, deps.modes);
+        return !holdsKeptOperation(l) && !holdsKeptOperation(r)
+          && (node.g === 'match' ? ev.compareMatch(node.op, l, r, deps.modes) : ev.compare(node.op, l, r, deps.modes));
+      };
       return isThenable(left) || isThenable(right)
         ? observed(Promise.all([left, right]).then(([a, b]) => compare(a, b)))
         : compare(left, right);

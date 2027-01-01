@@ -139,9 +139,9 @@ describe('a slash in a function inside calc()', () => {
     }
   });
 
-  it('divides where a variable takes it into calc(), and is kept as written outside', async () => {
+  it('divides in calc() and in a function that takes a number', async () => {
     expect((await compile('@v: abs(3px - 4 / 4);\n.a { b: calc(1px + @v); c: @v; }')).css)
-      .toBe('.a {\n  b: calc(1px + 2px);\n  c: abs(3px - 4 / 4);\n}\n');
+      .toBe('.a {\n  b: calc(1px + 2px);\n  c: 2px;\n}\n');
   });
 });
 

@@ -96,9 +96,9 @@ describe('a stored slash divides once it is used in math', () => {
  * A slash list converts to its quotient only where its use is unambiguous —
  * owner 2026-10-30 (DESIGN-DECISIONS P35): "the only time we can do division
  * is when the use is unambiguous". It is the whole argument of a parameter
- * typed as a number, or one operand of math, which a reference always is. A
- * comparison never converts, and a slash written beside other math is kept as
- * written.
+ * typed as a number, one operand of math, which a reference always is, or a side
+ * of a comparison with a number or for order (V35, owner 2026-12-31). Written
+ * out as a value, a slash beside other math is kept as written.
  */
 describe('a slash list is its quotient where its use is unambiguous', () => {
   const guarded = (call: string): string =>
@@ -127,22 +127,22 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
    */
   it('keeps a slash written in place beside other math as written', async () => {
     expect(await render('@w: 4 / 2 + 5em; .x { a: percentage(1/2 + 1); font-size: 12px / 1 + 1; b: round(10px/3 * 2); c: 1/2 * 3; w: @w; }', 'parens-division'))
-      .toBe('.x { a: percentage(1 / 2 + 1); font-size: 12px / 1 + 1; b: round(10px / 3 * 2); c: 1 / 2 * 3; w: 4 / 2 + 5em; }');
+      .toBe('.x { a: 150%; font-size: 12px / 1 + 1; b: 7px; c: 1 / 2 * 3; w: 4 / 2 + 5em; }');
     expect(await render('.x { a: percentage((1/2) + 1); b: percentage(1/(2 + 1)); c: 12px / (1 + 1); }', 'parens-division'))
       .toBe('.x { a: 150%; b: 33.33333333%; c: 12px / 2; }');
   });
 
   /*
-   * Owner 2026-10-30: "the second case with when is more ambiguous so yes i
-   * agree we wouldn't compare"; "so 'does match' cannot resolve, we should roll
-   * that rule back".
+   * Owner 2026-12-31: "if the comparison would essentially be an error, but
+   * mathing it wouldn't be, then those cases we should math" (ledger V35).
+   * Dart Sass answers `$d > 4px` the same way.
    */
-  it('never converts a slash list for a comparison, stored or written', async () => {
-    expect(await render('@d: 1/2; .m() when (@d = 0.5) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: no; }');
-    expect(await render(guarded('@d: 10px/2; .x { .m(@d); } .y { .m(10px/2); }'), 'parens-division')).toBe('.x { g: no; } .y { g: no; }');
-    expect(await render('@d: 10px/2; .x when (@d > 4px) { g: yes; } .y { g: no; }', 'parens-division')).toBe('.y { g: no; }');
-    await expect(render('@d: 10px/2; .x { a: if(@d > 4px, y, n); }', 'parens-division')).rejects.toMatchObject({ code: 'eval/incomparable-operands' });
-    await expect(render('$d: 10px / 2; .x { @if $d > 4px { i: yes; } }', 'parens-division', 'preserve', '.scss')).rejects.toMatchObject({ code: 'eval/incomparable-operands' });
+  it('divides a slash list compared with a number or for order, stored or written', async () => {
+    expect(await render('@d: 1/2; .m() when (@d = 0.5) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
+    expect(await render(guarded('@d: 10px/2; .x { .m(@d); } .y { .m(10px/2); }'), 'parens-division')).toBe('.x { g: yes; } .y { g: yes; }');
+    expect(await render('@d: 10px/2; .x when (@d > 4px) { g: yes; } .y { g: no; }', 'parens-division')).toBe('.x { g: yes; } .y { g: no; }');
+    expect(await render('@d: 10px/2; .x { a: if(@d > 4px, y, n); }', 'parens-division')).toBe('.x { a: y; }');
+    expect(await render('$d: 10px / 2; .x { @if $d > 4px { i: yes; } }', 'parens-division', 'preserve', '.scss')).toBe('.x { i: yes; }');
   });
 
   it('converts a slash list a mixin argument carries for a parameter typed as a number', async () => {
@@ -173,11 +173,10 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       .toBe('.x { a: percentage(1 / 0); b: percentage(12px / normal); }');
   });
 
-  /* A slash written in place in a comparison is the math mode's (V35); a group divides it. */
-  it('leaves a slash written in place in a comparison to the math mode', async () => {
-    expect(await render('.x { c: if(10px/2 = 5px, y, n); d: boolean(10px/2 = 5px); }', 'parens-division')).toBe('.x { c: n; d: false; }');
+  it('compares a slash written in place as its quotient', async () => {
+    expect(await render('.x { c: if(10px/2 = 5px, y, n); d: boolean(10px/2 = 5px); }', 'parens-division')).toBe('.x { c: y; d: true; }');
     expect(await render('.x { c: if((10px/2) = 5px, y, n); }', 'parens-division')).toBe('.x { c: y; }');
-    expect(await render('.m() when (10px/2 = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: no; }');
+    expect(await render('.m() when (10px/2 = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
     expect(await render('.m() when ((10px/2) = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
   });
 

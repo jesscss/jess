@@ -970,12 +970,13 @@ const sumOperator = leaf(
   children => children[1] as string
 );
 /*
- * A Less unit never ends in `-`: that `-` is a minus, whatever its right
- * operand is (`2px-@var`, `2px-(1px)`, `2px--1px`, `2px- @var`, `1px-/**\/2px`;
- * G34). Nor is a function's name part of one: `6px-floor(@x)` subtracts. To CSS
- * and SCSS `px-` is a unit, so they keep the shared terminal.
+ * In Less a `-` at the end of a unit is a minus when an operand follows it
+ * (`2px-@var`, `2px-(1px)`, `2px--1px`, `2px- @var`, `1px-/**\/2px`; G34), and a
+ * function's name is no part of a unit: `6px-floor(@x)` subtracts. With nothing
+ * after it `2px-` is the one token it is in CSS. To CSS and SCSS `px-` is
+ * always a unit, so they keep the shared terminal.
  */
-const lessDimensionUnit = regex(/(?:-(?![-_a-zA-Z0-9\u0080-\uFFFF]*\())?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?=[_a-zA-Z\u0080-\uFFFF])(?![-_a-zA-Z0-9\u0080-\uFFFF]*\())*|%/);
+const lessDimensionUnit = regex(/(?:-(?![-_a-zA-Z0-9\u0080-\uFFFF]*\())?[_a-zA-Z\u0080-\uFFFF](?:[_a-zA-Z0-9\u0080-\uFFFF]|-(?=-*[_a-zA-Z\u0080-\uFFFF])(?![-_a-zA-Z0-9\u0080-\uFFFF]*\()|-(?=-*[ \t\n\r\f]*(?:[;,)\]}!]|$)))*|%/);
 // Generic Less at-rule names are grammar terminals. This grammar keeps
 // their prelude/body semantic only where the existing canonical AST has a
 // truthful structured representation; it never captures a block as text.

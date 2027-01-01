@@ -237,7 +237,7 @@ Outside parentheses a slash list stays as written (`font: 12px/1.5`, `grid-area:
 }
 ```
 
-A slash written beside other math is kept as written, because nothing says which side the math belongs to: `font-size: 12px / 1 + 1` and `percentage(1/2 + 1)` stay as they are, while `percentage((1/2) + 1)` is `150%`. A comparison never converts a slash list, stored or written (with `@h: 1/2`, `when (@h = 0.5)` does not match), and neither does a function that accepts any value (`length(16/17)` is `2`), a slash written directly in a CSS function such as `calc()` or `clamp()`, or a slash written out as a value.
+A comparison with a number divides it too: with `@h: 1/2`, `when (@h = 0.5)` matches. Two slash values are compared as written, so `2/4 = 1/2` is false. Nothing else divides a slash list: not a function that accepts any value (`length(16/17)` is `2`), not a CSS function such as `calc()` or `clamp()` it is written in, and not a value it is written out as (`font-size: 12px / 1 + 1` stays as it is).
 
 ## calc() exception
 
