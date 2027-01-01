@@ -19,6 +19,7 @@ import {
   type Phase,
   type ValueGroup
 } from '@jesscss/core';
+import { lineColAt } from '@jesscss/core/diagnostics';
 import { parseJessCst as parseJessDiagnosticCst, parseJessDoc as parseJessDiagnosticDoc } from '@jesscss/jess-parser/cst/positions';
 import { LessMixinArgumentError, mixinListProblems, parseLessCst as parseLessDiagnosticCst, parseLessDoc as parseLessDiagnosticDoc, type MixinListItemShape } from '@jesscss/less-parser/cst/positions';
 import { parseScssCst as parseScssDiagnosticCst, parseScssDoc as parseScssDiagnosticDoc } from '@jesscss/scss-parser/cst/positions';
@@ -6773,6 +6774,13 @@ export function cstLintDiagnostics(
   return out;
 }
 
+/** `found` with the lines and columns of its offsets: only the CSS grammar records them in its spans. */
+function located(found: SourceDiagnostic, source: string, file: object): SourceDiagnostic {
+  const start = lineColAt(source, found.start, file);
+  const end = lineColAt(source, found.end, file);
+  return { ...found, line: start.line, column: start.column, endLine: end.line, endColumn: end.column };
+}
+
 export function collectTolerantDiagnostics(input: CollectDiagnosticsInput): CollectDiagnosticsResult {
   const result = parseResultForLanguage(input.source, input.language);
   const needsTolerantSourceScan = result.errors.length > 0 || result.unconsumedFrom !== null || !result.ok;
@@ -6789,10 +6797,6 @@ export function collectTolerantDiagnostics(input: CollectDiagnosticsInput): Coll
     : needsTolerantSourceScan
       ? tolerantSourceScanDiagnostics(input.source, input.language, input.filePath)
       : [];
-  return {
-    diagnostics: [
-      ...parseDiagnosticsForDoc(result, input.filePath),
-      ...lintDiagnostics
-    ]
-  };
+  const diagnostics = [...parseDiagnosticsForDoc(result, input.filePath), ...lintDiagnostics];
+  return { diagnostics: diagnostics.map(found => found.line === undefined ? located(found, input.source, result) : found) };
 }

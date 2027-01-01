@@ -294,6 +294,14 @@ describe('stable rule set', () => {
 });
 
 describe('lintText', () => {
+  it.each(['css', 'less', 'scss', 'jess'] as const)('reports the line and column in a .%s file', async (language) => {
+    const { diagnostics } = await lintText({ source: '.a { color: red; }\n.b {\n  widht: 1px;\n}\n.c { hieght: 1px; }\n', language });
+    expect(diagnostics.map(({ ruleName, line, column, endLine, endColumn }) => [ruleName, line, column, endLine, endColumn])).toEqual([
+      ['property-no-unknown', 3, 3, 3, 8],
+      ['property-no-unknown', 5, 6, 5, 12]
+    ]);
+  });
+
   it('applies per-diagnostic severity policy without owning detection', async () => {
     const result = await lintText(
       {
