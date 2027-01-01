@@ -166,11 +166,10 @@ A slash list is converted to its quotient only where its use is unambiguous:
 
 It is not converted:
 
-- beside other math, written out as a value: `font-size: 12px / 1 + 1` is kept as written, and `12px / (1 + 1)` gives `12px / 2`;
 - when it is compared with another slash list: `2/4 = 1/2` is false, and `12px/1.5 = 12px/1.5` is true;
 - by a function that accepts any value: `length(16/17)` is `2`;
 - as a direct argument to a CSS function such as `calc()` or `clamp()`: `calc(10px/2)` stays `calc(10px / 2)`;
-- where it is written out as a value.
+- where it is written out as a value. Only the division waits for parentheses: the math on each side of the slash is calculated, so `12px / 1 + 1` gives `12px / 2`, and `font: @size * 1.2/1.5 Arial` with `@size: 12px` gives `font: 14.4px / 1.5 Arial`.
 
 **strict**
 ```less

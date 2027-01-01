@@ -1,10 +1,10 @@
 /*
  * The postlude of a Less `@import`, and what a loaded sheet is wrapped in for it.
  */
-import { NO_SPAN, atRuleBlock, atRuleStatement, block, funcCall, generalEnclosedGroup, importOptionWords, isNodeType, spaced, valueLayoutOf, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withValueLayout } from '@jesscss/core/ast';
+import { NO_SPAN, atRuleBlock, atRuleStatement, block, funcCall, generalEnclosedGroup, importOptionWords, isNodeType, spaced, valueLayoutOf, withFunctionScope, withImportSourceSpan, withImportTailStart, withSourceSpan, withValueLayout, isUrl, isInterpolation } from '@jesscss/core/ast';
 import type { AtRuleBlock, AtRuleStatement, Block, FunctionCall, Interpolation, List, Quoted, StyleImport, StyleImportConfig, Url, ValueNode } from '@jesscss/core/ast';
 import type { Span } from 'parseman';
-import { factOf, functionNameFromOpener, has, isAny, isInterp, isQuoted, isUrl, isValueNode, keywordOrValue, lost, requireToken } from './grammar-helpers.js';
+import { factOf, functionNameFromOpener, has, isAny, isQuoted, isValueNode, keywordOrValue, lost, requireToken } from './grammar-helpers.js';
 import { LessImportPostludeError } from './parse-error.js';
 import { functionScopeOf } from './parse-state.js';
 import { valueRunSeparators } from './trivia-layout.js';
@@ -47,7 +47,7 @@ export function importTailFrom(children: readonly unknown[], _fields: unknown, s
 
 /** The target among the children of an import directive. */
 export function importTargetOf(children: readonly unknown[]): Quoted | Url | Interpolation {
-  return children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterp(child))
+  return children.find((child): child is Quoted | Url | Interpolation => isQuoted(child) || isUrl(child) || isInterpolation(child))
     ?? lost('No import target.');
 }
 

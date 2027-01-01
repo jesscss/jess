@@ -202,8 +202,9 @@ export interface CssCondition {
   readonly bare: string;
 }
 
-const inConditionParens = (parens: number, bytes: string): string =>
-  parens === 0 ? bytes : `${'('.repeat(parens)}${bytes}${')'.repeat(parens)}`;
+/** `bytes` in `depth` pairs of parens. */
+export const wrapParens = (bytes: string, depth: number): string =>
+  depth === 0 ? bytes : `${'('.repeat(depth)}${bytes}${')'.repeat(depth)}`;
 
 /**
  * A CSS `if()` condition decided as far as compile time can (ledger P38; Dart
@@ -224,7 +225,7 @@ export function partialGuard(
   switch (node.g) {
     case 'css': {
       const bare = cssTest(node.value);
-      const left = (text: string): CssCondition => ({ text: inConditionParens(node.parens, text), bare: text });
+      const left = (text: string): CssCondition => ({ text: wrapParens(text, node.parens), bare: text });
       return mapMaybe(bare, left);
     }
     case 'not': {
@@ -237,7 +238,7 @@ export function partialGuard(
           return !value;
         }
         const bare = `${node.word} ${value.text}`;
-        return { text: inConditionParens(node.parens, bare), bare };
+        return { text: wrapParens(bare, node.parens), bare };
       };
       return mapMaybe(inner, negated);
     }
@@ -266,7 +267,7 @@ export function partialGuard(
             return !decides;
           }
           const bare = left.length === 1 ? left[0]!.bare : left.map(condition => condition.text).join(` ${node.word} `);
-          return { text: inConditionParens(node.parens, bare), bare };
+          return { text: wrapParens(bare, node.parens), bare };
         }
         const decided = partialGuard(operand, deps, cssTest);
         const next = (value: boolean | CssCondition): MaybePromise<boolean | CssCondition> => {

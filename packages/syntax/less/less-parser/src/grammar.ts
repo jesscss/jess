@@ -29,7 +29,7 @@ import type { Combinator, FieldCapture, FieldMap, Span } from 'parseman';
 import { lessSyntax } from '@jesscss/parser-shared/recognition';
 import { cssPseudoSyntax } from '@jesscss/parser-shared/pseudo-consts';
 import { cssBaseRules } from '@jesscss/css-parser/grammar/base';
-import { GLUED_MINUS, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource } from '@jesscss/core/ast';
+import { GLUED_MINUS, spacedValues, tokenAny, tokenKeyword, any, isInterpolation, unicodeRangeGroup, forgivingSelectorRest, scannedLeaf, atRuleBlock, keyframeSelectorList, commaListWithComments, isAnPlusB, nthArgument, requireStructuredPseudo, atRuleStatement, attributeSelectorFrom, block, bodySpanFromRaw, callArg, classifyValueBlock, color, condition, decl, dimension, foldOperation, funcCall, ifTestCall, important, importIsCompileTime, inParens, interpolatedSimpleSelector, interpolation, isSpannedToken, isToken, keyword, list, mixinCall, mixinDef, moduleImport, NO_SPAN, operation, plugin, propertyReference, relativeSelector, rule, isSelectorList, isSimpleToken, branchSegments, selist, simpleSelector, sourceSpanOf, spaced, styleImport, stylesheet, url, withValueLayout, valueLayoutOf, variableDeclaration, variableExpose, exposedName, variableReference, withBlockBody, withBodySpan, withFunctionScope, withSourceSpan, withTriviaGaps, queryFeatureNameFrom, queryFeatureNameValue, withMixinPath, guardNot, mixinPathSegment, authoredSource, sourceFromState, isUrl, isVarDeclaration, selectorBranches } from '@jesscss/core/ast';
 import type { ForgivingSelectorRest as ForgivingRest, RulePreludeRest, Token, AnonymousMixin, AnPlusB, Any, AtRuleBlock, AtRuleStatement, ComplexSelector, Declaration, For, FunctionCall, Block, If, Interpolation, Keyword, List, NthArgument, Lookup, MixinCall, ModuleImport, UnknownAtRuleBlock, Plugin, Quoted, Reference, SelectorBranch, SelectorCapture, SelectorTerm, Stylesheet, Ruleset, SelectorList, SimpleSelector, SimpleToken, Statement, StyleImport, StyleImportConfig, Url, ValueNode, ValueSlot, VariableDeclaration, VariableExpose } from '@jesscss/core/ast';
 import { closeAmbientFunctions, contextOf, dropUnread, functionScopeOf, holdBareVariable, importModule, MissingSemicolon, noteUnread, reportRecovered, selectorCaptureOfState, valueStopOf, type LessParseState } from './parse-state.js';
 import { ExposeDeclarationError, MalformedExposeError } from '@jesscss/core/diagnostics';
@@ -61,7 +61,6 @@ import {
   isAny,
   isExtendTargetListFact,
   isFunctionConditionFact,
-  isInterp,
   isInterpolationFact,
   isLessCallArg,
   isMixinCall,
@@ -77,8 +76,6 @@ import {
   isStatement,
   isLessKeyword,
   isLessTerminalText,
-  isUrl,
-  isVarDeclaration,
   isValueNode,
   isLessValueSlotValue,
   isVarIndirect,
@@ -90,6 +87,7 @@ import {
   parenLogicalFrom,
   requireMathOperand,
   statementCallFromChildren,
+  reportForeignOperators,
   valueCallFromChildren,
   mixinArgumentsFromChildren,
   mixinCallArgsFromInterior,
@@ -144,14 +142,12 @@ import {
   requireValueNode,
   requireValueSlot,
   requiredTokenStart,
-  selectorBranchesFrom,
   staticNonSelectorPseudoFrom,
   staticSelectorPseudoFrom,
   staticText,
   staticTextWithTriviaGaps,
   lost,
   lessValueSlot,
-  sourceFromState,
   variableNameText,
   variableValueSlot
 } from './grammar-helpers.js';
@@ -689,6 +685,11 @@ function anyFrom(children: readonly unknown[]): ValueNode {
   return isInterpolation(children[0]) ? children[0] : tokenAny(children);
 }
 
+/** A delim, with its place: in a condition it can be an operator Less does not have. */
+function delimFrom(children: readonly unknown[], _fields: unknown, span: Span): ValueNode {
+  return withSourceSpan(anyFrom(children), span);
+}
+
 const insideFallback = (state: unknown): boolean => contextOf(state) === 'var-fallback';
 const outsideFallback = (state: unknown): boolean => !insideFallback(state);
 
@@ -1008,7 +1009,10 @@ const lessOwnAtKeyword = keywords(
  */
 const mixinName = regex(/[.#](?:-?(?:[_a-zA-Z\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))|--)(?:[-_a-zA-Z0-9\u0080-\uffff]|\\(?:[0-9a-fA-F]{1,6}[ \t\n\r\f]?|[^\n\r\f]))*/);
 const mixinPathCombinator = regex(/>/);
-const mixinGuardOperator = regex(/>=|<=|=>|=<|=~|[<>=]/);
+/* `==`, `!=`, `<>`, `&&` and `||` are read so the error can sit on them (`LessConditionOperatorError`). */
+const guardAnd = regex(/and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&/i);
+const guardOr = regex(/or(?![-_a-zA-Z0-9\u0080-\uffff\\])|,|\|\|/i);
+const mixinGuardOperator = regex(/[!=]==?|<>|[<>]==?|=>|=<|=~|[<>=]/);
 /*
  * A comparison operator in a call argument, read as the whole CSS delim run at
  * that point (`=`, `>=`, `==`): only the Less spellings (`guardOperatorText`)
@@ -1016,7 +1020,9 @@ const mixinGuardOperator = regex(/>=|<=|=>|=<|=~|[<>=]/);
  * `foo(a = b < c)` are a CSS run of component values, written as authored
  * (ledger N18). Its padding is ambient trivia, which the run reads back.
  */
-const functionConditionOperator = regex(/[<>=]*=~|[<>=]+/);
+const functionConditionOperator = regex(/===?|[<>=]*=~|[<>=]+/);
+/* In a condition itself, `!=` too: other languages' operators are read so the error can sit on them. */
+const conditionComparison = regex(/[!=]==?|[<>=]*=~|[<>=]+/);
 
 /**
  * The `<` of a `<syntax>` type name (css-values-5 §3.3,
@@ -1072,13 +1078,14 @@ const gluedPunctuationStart = regex(/[:.]/);
  */
 const triviaStart = regex(/[ \t\n\r\f]|\/[/*]/);
 const functionConditionAnd = regex(/[ \t\n\r\f]*and(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
+const conditionAnd = regex(/[ \t\n\r\f]*(?:and(?![-_a-zA-Z0-9\u0080-\uffff\\])|&&)[ \t\n\r\f]*/i);
 const functionConditionOr = regex(/[ \t\n\r\f]*or(?![-_a-zA-Z0-9\u0080-\uffff\\])[ \t\n\r\f]*/i);
 /*
  * Where a value in a condition-bearing position stops: a comparison operator,
  * `and` or `or`, after the gap before it, comments included, so a comment
  * before the operator (`(@a /* c *\/ = 1)`) does not change the reading.
  */
-const functionConditionStop = sequence(optionalWhitespace, choice(functionConditionOperator, functionConditionAnd, functionConditionOr));
+const functionConditionStop = sequence(optionalWhitespace, choice(conditionComparison, conditionAnd, functionConditionOr));
 const functionConditionNot = word(
   'not',
   IDENT_BOUNDARY,
@@ -1662,11 +1669,11 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     ),
     (_children, fields, span): Plugin => {
       const target = requireField(fields, 'target').value;
-      if (!isQuoted(target) && !isUrl(target) && !isInterp(target)) {
+      if (!isQuoted(target) && !isUrl(target) && !isInterpolation(target)) {
         throw new TypeError('Less Plugin lost its typed target.');
       }
       const optionValue = fields?.options === undefined ? null : requireField(fields, 'options').value;
-      if (optionValue !== null && !isInterp(optionValue)) {
+      if (optionValue !== null && !isInterpolation(optionValue)) {
         throw new TypeError('Less Plugin options must remain an interpolation template.');
       }
       return withSourceSpan(plugin(target, optionValue), span);
@@ -1844,7 +1851,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
    * (`if(((1 + 1) * 2 = 4), …)`), and a comparison compares the value it holds.
    */
   const functionConditionGroupLed = sequence(g.FunctionConditionParen, noTrivia(mathRunTail));
-  const functionConditionCompared = many(sequence(functionConditionOperator, choice(g.FunctionConditionParen, g.FunctionConditionOperand)));
+  const functionConditionCompared = many(sequence(conditionComparison, choice(g.FunctionConditionParen, g.FunctionConditionOperand)));
   /*
    * `not`?, an operand, an optional comparison. `not` negates a group, which a
    * comparison may follow (`not (1) > 2`), or a bare operand, which none may:
@@ -1863,7 +1870,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const FunctionConditionAnd = node(
     'FunctionConditionAnd',
-    sequence(g.FunctionConditionTerm, many(sequence(functionConditionAnd, g.FunctionConditionTerm))),
+    sequence(g.FunctionConditionTerm, many(sequence(conditionAnd, g.FunctionConditionTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldFunctionCondition('and', children, rawChildren, state)
   );
   const FunctionConditionOr = node(
@@ -2463,12 +2470,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
       gate: insideFallback,
       combinator: label('/[=~|^?]+/', choice(g.VarFallbackBrace, regex(/\/+(?!\*)|[-!#$%&*+.:<>@]/)))
     }),
-    anyFrom
+    delimFrom
   );
   const gluedPunctuationDelim = node(
     'PunctuationValue',
     gluedDelim,
-    anyFrom
+    delimFrom
   );
 
   /** A delim piece and the piece glued after it: `x: a = b`, `x: a=b`. */
@@ -2931,7 +2938,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
         throw new TypeError('Less grammar produced an incomplete custom declaration.');
       }
       return decl(
-        isInterp(name) ? name : requireTerminalText(name),
+        isInterpolation(name) ? name : requireTerminalText(name),
         lessValueSlot(value),
         null,
         children.some(child => isLessTerminalText(child, '!'))
@@ -2959,7 +2966,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
     'InterpolatedProperty',
     sequence(interpolatedPropertyAhead, g.InterpolatedProperty),
     (children) => {
-      const property = children.find(isInterp);
+      const property = children.find(isInterpolation);
       if (property === undefined) {
         throw new TypeError('Less interpolated-property gate lost its interpolation.');
       }
@@ -3031,7 +3038,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
           }
         }
       }
-      const name = isInterp(rawName) ? rawName : isToken(rawName) ? rawName.value : requireToken(rawName).value;
+      const name = isInterpolation(rawName) ? rawName : isToken(rawName) ? rawName.value : requireToken(rawName).value;
       // `lessValueSlot` has already been applied to a non-array value.
       const node = !Array.isArray(value) && isValueNode(value) && value.type === 'Important'
         ? decl(name, lessValueSlot(value.value), merge, true, valueOnNewLine)
@@ -3398,12 +3405,12 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardAnd = node(
     'MixinGuardAnd',
-    sequence(g.MixinGuardTerm, many(sequence(lessCaseWord('and'), g.MixinGuardTerm))),
+    sequence(g.MixinGuardTerm, many(sequence(guardAnd, g.MixinGuardTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldMixinGuards('and', children, rawChildren, state)
   );
   const MixinGuardOr = node(
     'MixinGuardOr',
-    sequence(g.MixinGuardAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardAnd))),
+    sequence(g.MixinGuardAnd, many(sequence(guardOr, g.MixinGuardAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => foldMixinGuards('or', children, rawChildren, state)
   );
   const unparenthesizedMixinGuard = node(
@@ -3449,22 +3456,23 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   );
   const MixinGuardTopAnd = node(
     'MixinGuardTopAnd',
-    sequence(g.MixinGuardTopTerm, many(sequence(lessCaseWord('and'), g.MixinGuardTopTerm))),
+    sequence(g.MixinGuardTopTerm, many(sequence(guardAnd, g.MixinGuardTopTerm))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => requireGuardTerm(foldMixinGuards('and', children, rawChildren, state), state)
   );
   const MixinGuardTopOr = node(
     'MixinGuardTopOr',
-    sequence(g.MixinGuardTopAnd, many(sequence(choice(lessCaseWord('or'), comma), g.MixinGuardTopAnd))),
+    sequence(g.MixinGuardTopAnd, many(sequence(guardOr, g.MixinGuardTopAnd))),
     (children, _fields, _span, rawChildren, _triviaLog, state) => requireGuardTerm(foldMixinGuards('or', children, rawChildren, state), state)
   );
   const MixinGuard = node(
     'MixinGuard',
     parser({ trivia: mixinGuardTrivia }, sequence(lessWord('when'), g.MixinGuardTopOr)),
-    (children) => {
+    (children, _fields, _span, _rawChildren, _triviaLog, state) => {
       const guard = children.find(isMixinGuard);
       if (guard === undefined) {
         throw new TypeError('Less grammar produced a missing mixin guard.');
       }
+      reportForeignOperators(guard, state);
       return guard;
     }
   );
@@ -4943,7 +4951,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const PseudoArgumentSelector = node(
     'PseudoArgumentSelector',
     sequence(g.PseudoArgumentComplex, many(g.PseudoArgumentSelectorTail)),
-    children => selist(...selectorBranchesFrom(children))
+    children => selist(...selectorBranches(children))
   );
   /*
    * `selector(<selector-list>)` in value position is a selector capture (owner
@@ -5387,7 +5395,7 @@ const lessGrammarFactory = (g: LessInputRules & SharedSyntax) => {
   const SelectorList = node(
     'SelectorList',
     parser({ trivia: outerSelectorTrivia }, oneOrMoreSep(g.ComplexSelector, comma)),
-    (children, _fields, span) => withSourceSpan(selist(...selectorBranchesFrom(children)), span)
+    (children, _fields, span) => withSourceSpan(selist(...selectorBranches(children)), span)
   );
   const extendAllFlag = regex(/!?all(?![-_a-zA-Z0-9\u0080-\uffff\\])/i);
 

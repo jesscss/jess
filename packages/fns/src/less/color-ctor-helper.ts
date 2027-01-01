@@ -6,10 +6,10 @@
  *
  * HARD MODULE BOUNDARY: value domain only.
  */
-import type { Color, Dimension, ValueGroup } from '@jesscss/core/value';
+import type { Dimension, ValueGroup } from '@jesscss/core/value';
 import { isValueGroupArray } from '@jesscss/core/value';
 
-export { clamp01, percentOf } from '../shared/color/kernels.js';
+export { clamp01, isColor, percentOf } from '../shared/color/kernels.js';
 
 /**
  * `normalizeHue()`: any angle unit → degrees wrapped to 0-360. `turn`/`rad`/`grad`/
@@ -40,10 +40,6 @@ export function normalizeHue(d: Dimension): number {
   }
   return ((deg % 360) + 360) % 360;
 }
-
-/** Whether an arg-list item is a materialized color operand. */
-export const isColor = (v: ValueGroup | undefined): v is Color =>
-  v !== undefined && !isValueGroupArray(v) && v.type === 'Color';
 
 /**
  * A slot that takes every value the known path does: the compile knows its type,

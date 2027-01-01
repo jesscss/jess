@@ -11,7 +11,7 @@ import type {
 } from './value-eval.js';
 import { isMathFunctionName } from './math-functions.js';
 import type { Operation } from './nodes.js';
-import { colorRgb, colorSourceRgb, HEX, HSL, hslToRgb, rgbLightness, rgbToHsl, serializeColor } from './color.js';
+import { clamp, colorRgb, colorSourceRgb, HEX, HSL, hslToRgb, rgbLightness, rgbToHsl, serializeColor } from './color.js';
 import { serializeDimension, serializeQuoted, serializeValue } from './serialize-value.js';
 import {
   AnyValueNode, BlockValueNode, BoolValueNode, CollectionValueNode, ColorValueNode, CompoundDimensionValueNode, DimensionValueNode,
@@ -44,8 +44,6 @@ export const numOf = (v: Dimension | number): number => (typeof v === 'number' ?
 export const colorHsl = (c: Color): [number, number, number] =>
   c.hsl ? [c.hsl[0], c.hsl[1], c.hsl[2]] : rgbToHsl(c.rgb[0], c.rgb[1], c.rgb[2]);
 
-const clamp01 = (v: number, max: number): number => Math.min(Math.max(v, 0), max);
-
 /**
  * A color's CLAMPED hsl triple — hue wrapped to 0-360, s/l clamped to 0-1. This
  * is the legacy `Color.get hsl()` / `toHSL()` view that the READER fns
@@ -54,11 +52,11 @@ const clamp01 = (v: number, max: number): number => Math.min(Math.max(v, 0), max
  */
 export const colorHslClamped = (c: Color): [number, number, number] => {
   const [h, s, l] = colorHsl(c);
-  return [((h % 360) + 360) % 360, clamp01(s, 1), clamp01(l, 1)];
+  return [((h % 360) + 360) % 360, clamp(s, 1), clamp(l, 1)];
 };
 
 /** A color's lightness, 0-1, as {@link colorHslClamped} reads it, without computing hue and saturation. */
-export const colorLightness = (c: Color): number => clamp01(c.hsl ? c.hsl[2] : rgbLightness(c.rgb[0], c.rgb[1], c.rgb[2]), 1);
+export const colorLightness = (c: Color): number => clamp(c.hsl ? c.hsl[2] : rgbLightness(c.rgb[0], c.rgb[1], c.rgb[2]), 1);
 
 /** A color's ROUNDED + clamped concrete rgb (legacy `Color.get rgb()`). */
 export const colorRgbRounded = colorRgb;
@@ -201,11 +199,11 @@ export const callKeyword = (call: FunctionCall | Arithmetic): Keyword => new Key
 
 /** Arithmetic spelled `bytes` ({@link Arithmetic}). */
 export const makeArithmetic = (op: string, left: EvalValue, right: EvalValue, kept: boolean, bytes: string): Arithmetic =>
-  new ArithmeticValueNode(op, left, right, kept, bytes, null);
+  new ArithmeticValueNode(op, left, right, kept, bytes, null, null);
 
 /** Arithmetic written in a math function, its numbers still the operation's ({@link arithmeticOperand}). */
-export const makeWrittenMath = (written: Operation, left: EvalValue, right: EvalValue, bytes: string): Arithmetic =>
-  new ArithmeticValueNode(written.operator, left, right, false, bytes, written);
+export const makeWrittenMath = (written: Operation, left: EvalValue, right: EvalValue, bytes: string, sides: Arithmetic['sides'] = null): Arithmetic =>
+  new ArithmeticValueNode(written.operator, left, right, false, bytes, written, sides);
 
 /** One side of arithmetic as a value: a number written in a math function is the number it is, its text never read. */
 export function arithmeticOperand(math: Arithmetic, side: 'left' | 'right'): EvalValue {

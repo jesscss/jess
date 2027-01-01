@@ -389,7 +389,7 @@ type JsPluginOptions = {
 
 Need access to both config object and config file path:
 
-- Add `getConfigWithMeta(searchFrom)` in `packages/jess/src/config.ts` returning:
+- Add `getConfigWithMeta(searchFrom)` in `packages/compiler/src/config.ts` returning:
   - `{ config: StylesConfig; configFilePath?: string }`
 - Backed by a new exported API in `styles-config` loader that returns `cosmiconfig` result metadata.
 
@@ -568,7 +568,7 @@ All errors should include:
 - **Files**
   - `packages/config/src/loader.ts`
   - `packages/config/src/types.ts`
-  - `packages/jess/src/config.ts`
+  - `packages/compiler/src/config.ts`
 - **Changes**
   - Add loader API that returns config + config file path metadata.
   - Keep plugin-js runtime policy on plugin options, not compiler options.

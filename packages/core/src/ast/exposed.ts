@@ -4,7 +4,7 @@ import { ERR } from '../error/diagnostics.js';
 import { JessError } from '../error/jess-error.js';
 import { callSiteLocation } from './call-site-location.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
-import { isDimension, knownUnit } from './css-math.js';
+import { knownUnit } from './css-math.js';
 import { writeCall } from './evaluator.js';
 import { defaultText, withWarningsMuted, type ExposedDeclarations } from './exposed-declare.js';
 import { derivedName, exactValue, pageOf, takenOf, type ExportRecipe, type Notes } from './exposed-page.js';
@@ -14,10 +14,10 @@ import type { Fn, ParamSpec } from './functions/types.js';
 import type { GuardNode } from './guard-node.js';
 import { evalGuard, type TypedResolver } from './guard.js';
 import type { ValueCheckLane } from './invalid-value-syntax.js';
-import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated } from './math-operand.js';
+import { calcOperand, groupedNumber, isLessReference, isSlashList, numberOperand, operated, printed } from './math-operand.js';
 import type { Block, Operation, ValueSlot } from './nodes.js';
 import { coerceNumberWord } from './literal-tag.js';
-import { emitValue, isValueGroupArray, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
+import { emitValue, isDimension, isValueGroupArray, type Dimension, type EvalModes, type EvalValue, type FunctionCall, type Value, type ValueEvaluator, type ValueGroup } from './value-eval.js';
 import { copyValueLayout } from './provenance.js';
 import { isBrowserColor } from './value-dispatch.js';
 import { makeCollection, makeDimension, makeKeyword, makeList, withFields } from './value-factory.js';
@@ -201,20 +201,38 @@ export function inGroup<F, V extends EvalValue, T extends EvalValue>(e: ExposedL
   }
   return mapMaybe(value, (v): MaybePromise<T | ValueGroup> => {
     const list = typeof v === 'string' ? v : lone(v);
-    const { ev } = e;
 
     /* Parens around the parens that divided: `((@half))`. */
     if (typeof list !== 'string' && !isValueGroupArray(list) && list.type === 'Dimension' && group.delimiter === 'paren' && !isValueSlotArray(group.value) && group.value.type === 'Block' && x.made.get(list)?.how === '/') {
       return list;
     }
-    if (typeof list === 'string' || !ev || !isSlashList(list) || !isLessReference(group) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {
-      return respell(e, group, v, write);
-    }
-    return list.value.slice(1).reduce<MaybePromise<ValueGroup>>((left, right) => combine<F, ValueGroup, ValueGroup>(e, group, [left, right], ([a, b]) => {
-      const dividend = lone(a!), divisor = lone(b!);
-      return isValueGroupArray(dividend) || isValueGroupArray(divisor) ? makeList([dividend, divisor], '/') : operated('/', dividend, divisor, e.modes, false);
-    }, '/'), list.value[0]!);
+    const quotient = typeof list === 'string' || !isLessReference(group) ? undefined : pageQuotient(e, group, list);
+    return quotient ?? respell(e, group, v, write);
   });
+}
+
+/**
+ * The quotient of a slash list built from an exposed variable, as a step a page
+ * runs too: `@n / 2` where a number is wanted, a side that is a slash list itself
+ * divided first. `undefined` for any other value, for a list a page is given
+ * whole, here or as a side, and for one with no quotient.
+ */
+export function pageQuotient<F>(e: ExposedLane<F>, node: object, list: ValueGroup): MaybePromise<ValueGroup> | undefined {
+  const { ev, s: { exports: x } } = e;
+  if (!ev || !isSlashList(list) || !depends(x, list) || x.made.has(list) || isSlashList(numberOperand<ValueGroup>(list, ev, e.modes))) {
+    return undefined;
+  }
+  const sides = list.value.map((item): MaybePromise<ValueGroup> => {
+    const side = lone(item);
+    return pageQuotient(e, node, side) ?? (depends(x, side) ? side : numberOperand<ValueGroup>(side, ev, e.modes));
+  });
+  if (sides.some(side => !isThenable(side) && isSlashList(side))) {
+    return undefined;
+  }
+  return sides.slice(1).reduce<MaybePromise<ValueGroup>>((left, right) => combine<F, ValueGroup, ValueGroup>(e, node, [left, right], ([a, b]) => {
+    const dividend = lone(a!), divisor = lone(b!);
+    return isValueGroupArray(dividend) || isValueGroupArray(divisor) ? makeList([dividend, divisor], '/') : operated('/', dividend, divisor, e.modes, false);
+  }, '/'), sides[0]!);
 }
 
 /** {@link groupedNumber}, but not of a value a page is given, which {@link inGroup} leaves as it is. */
@@ -345,11 +363,14 @@ export function readsIn(x: ExposedState<unknown>, v: EvalValue, conditions: bool
  * The one writer: `v` as CSS that follows the exposed variables in it, for a
  * property's value, with what the page needs for it recorded.
  */
-export function written(e: ExposedLane<unknown>, v: EvalValue): EvalValue {
+export function written(e: ExposedLane<unknown>, value: EvalValue): EvalValue {
   const x = e.s.exports;
-  if (typeof v === 'string' || !depends(x, v)) {
-    return v;
+  if (typeof value === 'string' || !depends(x, value)) {
+    return value;
   }
+
+  /* A read is its variable's `var()`, whose own value prints the sides of math beside a `/`. */
+  const v = isRead(x.made.get(value)?.how) ? value : printed(value);
   if (x.descriptorsOf !== undefined) {
     refuse(e, v, `in a descriptor of ${x.descriptorsOf}, where CSS allows no var() and a browser ignores one`);
   }

@@ -9,6 +9,7 @@ export {
   LessAmbiguousNotError,
   LessBareVariableInterpolationError,
   LessConditionKeywordCaseError,
+  LessConditionOperatorError,
   LessSelectorCaptureArgumentError,
   LessDynamicCharsetError,
   LessImportantMixinReferenceError,

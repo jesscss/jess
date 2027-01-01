@@ -5,7 +5,7 @@
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "6357b011bb7d6371b010f44e5b6cdb803762968a4287452c23ba3123f9c25b09",
+      "aggregate": "06292032a43ffeeeed9428de87a56113778c1b9893c2b742bb5c041b0d372870",
       "threw": 97
     },
     {
@@ -160,7 +160,7 @@
       "cst": "6585c941ddb23b06"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/parens.less": {
-      "ast": "93326756705cdfd5",
+      "ast": "a0cbea446e3569fd",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math-strict/css.less": {
@@ -176,7 +176,7 @@
       "cst": "a031199b70a7a162"
     },
     "node_modules/@less/test-data/tests-config/math-strict/parens.less": {
-      "ast": "93326756705cdfd5",
+      "ast": "a0cbea446e3569fd",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math/always/mixins-guards.css": {
@@ -212,7 +212,7 @@
       "cst": "bf75e3de21ceeafd"
     },
     "node_modules/@less/test-data/tests-config/math/strict/mixins-args.css": {
-      "ast": "3037527dddde1d0a",
+      "ast": "b36122e1e555bd27",
       "cst": "fba0145e9f1eedb5"
     },
     "node_modules/@less/test-data/tests-config/math/strict/parens.css": {
@@ -528,7 +528,7 @@
       "cst": "6c8d4bd2e36089df"
     },
     "node_modules/@less/test-data/tests-config/units/loose/loose.less": {
-      "ast": "fdedc6710c1c961e",
+      "ast": "b2b9597ec56dca71",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/legacy/no-strict.css": {
@@ -540,7 +540,7 @@
       "cst": "10ba65f1e39436a4"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/no-strict.less": {
-      "ast": "fdedc6710c1c961e",
+      "ast": "b2b9597ec56dca71",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/strict/strict-units.css": {
@@ -1392,11 +1392,11 @@
       "cst": "927e7967dfc522a2"
     },
     "node_modules/@less/test-data/tests-unit/ie-filters-REMOVED/legacy/ie-filters.css": {
-      "ast": "76508f85f3ae113c",
+      "ast": "ff61b30ba9fa3256",
       "cst": "501495ebeff36c94"
     },
     "node_modules/@less/test-data/tests-unit/ie-filters-REMOVED/legacy/ie-filters.less": {
-      "ast": "f6ca48c996f20f59",
+      "ast": "e3e0dc8879ef44d4",
       "cst": "ed70cff082b58068"
     },
     "node_modules/@less/test-data/tests-unit/impor/impor.css": {
@@ -1864,7 +1864,7 @@
       "cst": "bb3eb1bd4a28b853"
     },
     "node_modules/@less/test-data/tests-unit/operations/legacy/operations-advanced.css": {
-      "ast": "51a41c1b1cb7cce1",
+      "ast": "a18602960fd49df7",
       "cst": "ea97262087e6918f"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations-advanced.css": {
@@ -3200,7 +3200,7 @@
       "cst": "9d165e41a4709c06"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/values-glued-components.css": {
-      "ast": "6bb1705b8e321fd4",
+      "ast": "19321d5e93cb74a9",
       "cst": "1fec1cd164cf5668"
     },
     "packages/syntax/css/css-parser/test/css/apply.css": {
@@ -3484,7 +3484,7 @@
       "cst": "18ca82de8d589129"
     },
     "packages/syntax/css/css-parser/test/css/ie-progid.css": {
-      "ast": "a357a705482a1ca4",
+      "ast": "22d56a25e459a2c5",
       "cst": "9a298eda669f3360"
     },
     "packages/syntax/css/css-parser/test/css/important.css": {
@@ -3618,5 +3618,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves."
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves.\n\n2026-12-31: owner 2026-12-30, verbatim: \"If the parser is more accurate then yes you may always update\". One entry, values-glued-components.css: the operators of a comparison run (`a = d = 2`, `a=b=c`, `x=y=1`) carry their source position, where they had none. Three more entries, ie-filters.css, ie-filters.less and ie-progid.css: punctuation in a value (`=`, `:`) carries its source position, where it had none. No other field moves. (3) 2027-01-01: an operation beside a bare slash the math mode does not divide says it computes where it is written (mathOutsideParens), as the same operation with no slash beside it does; only the slash says it does not. Compared node by node: that label and nothing else; the CST is the same. Entries: tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, and the one under tests-unit/operations/legacy."
 }

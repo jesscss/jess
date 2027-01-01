@@ -106,6 +106,19 @@ export function takesOnlyColor(param: ParamSpec | undefined): boolean {
 export const takesAny = (param: ParamSpec): boolean =>
   param.type === 'any' && param.optional !== true && param.rest !== true && param.lazy !== true && param.default === undefined;
 
+/** The parameter an argument is given for: its own, then the `rest` one, or a variadic function's last. */
+const paramAt = (fn: Fn, index: number): ParamSpec | undefined =>
+  fn.params[index] ?? (fn.variadic === true ? fn.params.at(-1) : fn.params.find(isRest));
+
+/** Whether `param` takes a number, and not `instead`, which it would be given as it is. */
+function takesNumber(param: ParamSpec | undefined, instead?: 'Keyword' | 'List'): boolean {
+  const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
+  return type !== null && type !== 'any' && type.includes('Dimension') && (instead === undefined || !type.includes(instead));
+}
+
+/** Whether argument `index` of `fn` divides a slash list it is given ({@link numberArguments}). */
+export const dividesArgument = (fn: Fn, index: number): boolean => takesNumber(paramAt(fn, index), 'List');
+
 /**
  * A parameter typed as a number (it accepts a `Dimension` and not a `List`)
  * expects a number, so a slash list passed to it is its quotient
@@ -118,7 +131,6 @@ export const takesAny = (param: ParamSpec): boolean =>
  */
 export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<ValueEvaluator, 'operate' | 'sassOperands' | 'sassCalculations' | 'knownMath'>, modes: EvalModes): readonly ValueGroup[] {
   let out: ValueGroup[] | undefined;
-  const tail = fn.variadic === true ? fn.params.at(-1) : fn.params.find(isRest);
   for (let index = 0; index < items.length; index++) {
     const item = items[index]!;
     if (isValueGroupArray(item)) {
@@ -129,9 +141,7 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     if (!isMath && !isWord && item.type !== 'Arithmetic' && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
-    const param = fn.params[index] ?? tail;
-    const type = param === undefined ? null : normalizeParamType(param.type ?? param.kinds);
-    if (type !== null && type !== 'any' && type.includes('Dimension') && (isMath || !type.includes(isWord ? 'Keyword' : 'List'))) {
+    if (takesNumber(paramAt(fn, index), isMath ? undefined : isWord ? 'Keyword' : 'List')) {
       (out ??= [...items])[index] = isWord ? coerceNumberWord(item) : isMath ? calcOperand(item, ev) : numberOperand(item, ev, modes);
     }
   }

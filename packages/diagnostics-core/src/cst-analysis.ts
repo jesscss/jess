@@ -1,4 +1,5 @@
-import type { CssCstChild, CssCstNode } from '@jesscss/css-parser';
+import type { CssCstNode } from '@jesscss/css-parser';
+import { cstChildrenOf, isCstNode } from './cst-node.js';
 
 export type CstIndexEntry = { node: CssCstNode; start: number; end: number };
 
@@ -7,14 +8,6 @@ export type CstIndex = {
   spanOf(node: CssCstNode): { start: number; end: number } | undefined;
   findNodeAtOffset(offset: number): CssCstNode | null;
 };
-
-function isCstNode(c: CssCstChild): c is CssCstNode {
-  return c._tag === 'node';
-}
-
-function cstChildrenOf(node: CssCstNode): readonly CssCstChild[] {
-  return node.rules;
-}
 
 const INDEX_CACHE = new WeakMap<CssCstNode, CstIndex>();
 

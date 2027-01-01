@@ -1,5 +1,6 @@
 import { coerceNamedColorKeyword, colorRgbRounded, groupItems, isValueGroupArray, keyword, define, checkAny } from '@jesscss/core/value';
 import type { Color, Fn, ValueGroup, Value } from '@jesscss/core/value';
+import { hex2 } from './color-helper.js';
 
 /**
  * Less `svg-gradient()` — build an inline SVG gradient data URI. Stops are
@@ -71,12 +72,7 @@ const svgGradient: Fn = /* @__PURE__ */ define('svg-gradient', {
 
 function colorHex(color: Color): string {
   const [red, green, blue] = colorRgbRounded(color);
-  return `#${hex(red)}${hex(green)}${hex(blue)}`;
-}
-
-function hex(value: number): string {
-  const encoded = value.toString(16);
-  return encoded.length === 1 ? `0${encoded}` : encoded;
+  return `#${hex2(red)}${hex2(green)}${hex2(blue)}`;
 }
 
 const DIRECTIONS = new Map<string, { readonly type: 'linear' | 'radial'; readonly direction: string; readonly rect: string }>([

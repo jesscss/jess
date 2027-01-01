@@ -40,7 +40,7 @@ import {
 } from './nodes.js';
 import { generalEnclosedSourceOf, sourceEndOf, sourceStartOf, valueLayoutOf, withGeneralEnclosedSource, withGeneralEnclosedTemplate, withGluedKeywordSpan, withValueLayout } from './provenance.js';
 import { walkAuthoredValue } from './traversal.js';
-import { isForBinding, isToken, semanticGapText } from './grammar-helpers.js';
+import { isForBinding, isToken, semanticGapText, sourceFromState } from './grammar-helpers.js';
 import type {
   AnPlusB,
   Any,
@@ -70,8 +70,11 @@ import type {
   SimpleToken,
   Statement,
   StyleImport,
+  Stylesheet,
+  Url,
   ValueNode,
   ValueSlot,
+  VariableDeclaration,
   While
 } from './nodes.js';
 import type { AtRuleBlock, AtRuleStatement, UnknownAtRuleBlock } from './at-rule.js';
@@ -640,9 +643,7 @@ export function commaListWithComments<T extends ValueSlot>(
   const result = list(values, ',');
   const capture = fields?.separator;
   const captures = capture === undefined ? [] : Array.isArray(capture) ? capture : [capture];
-  const source = typeof state === 'object' && state !== null && 'source' in state && typeof state.source === 'string'
-    ? state.source
-    : undefined;
+  const source = sourceFromState(state);
   if (source === undefined || captures.length !== values.length - 1) {
     return result;
   }
@@ -705,6 +706,46 @@ function selectorTemplate(child: unknown): Interpolation | null {
 
 export function isNodeType<T extends string>(value: unknown, type: T): value is { readonly type: T } {
   return typeof value === 'object' && value !== null && 'type' in value && value.type === type;
+}
+
+/**
+ * A value a parser reduced, by the constructor-written `type`. A comment and a nested property
+ * block are `ValueNode`s no value position holds, so they are not.
+ */
+export function isValueNode(value: unknown): value is ValueNode {
+  if (typeof value !== 'object' || value === null || !('type' in value)) {
+    return false;
+  }
+  switch (value.type) {
+    case 'Keyword':
+    case 'Null':
+    case 'Color':
+    case 'Dimension':
+    case 'Url':
+    case 'JavaScript':
+    case 'FunctionCall':
+    case 'Sequence':
+    case 'List':
+    case 'Operation':
+    case 'Condition':
+    case 'Block':
+    case 'Branch':
+    case 'Expression':
+    case 'Lookup':
+    case 'Reference':
+    case 'Interpolation':
+    case 'Important':
+    case 'SelectorCapture':
+    case 'AnonymousMixin':
+    case 'Collection':
+    case 'IfValue':
+    case 'Range':
+    case 'Quoted':
+    case 'Any':
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function isSimple(value: unknown): value is SimpleSelector {
@@ -894,11 +935,23 @@ export function isKeyword(value: unknown): value is Keyword {
   );
 }
 
-export function isInterpolation(value: unknown): value is Interpolation {
+export function isUrl(value: unknown): value is Url {
+  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Url';
+}
+
+export function isVarDeclaration(value: unknown): value is VariableDeclaration {
+  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'VariableDeclaration';
+}
+
+export function isStylesheet(value: unknown): value is Stylesheet {
   return isNodeType(
     value,
-    'Interpolation'
+    'Stylesheet'
   );
+}
+
+export function isInterpolation(value: unknown): value is Interpolation {
+  return typeof value === 'object' && value !== null && 'type' in value && value.type === 'Interpolation';
 }
 
 export function isDeclaration(value: unknown): value is Declaration {
@@ -1853,4 +1906,17 @@ export function customValueFromChildren(children: readonly unknown[], dialect: s
     return interpolation(parts);
   }
   return any(parts.map(part => 'lit' in part ? part.lit : '').join(''));
+}
+
+/** A group's arguments as one value: its one argument, or the comma list of them with their authored separators. */
+export function groupValue(values: readonly ValueSlot[], separators: readonly string[]): ValueSlot {
+  if (values.length === 1) {
+    return values[0]!;
+  }
+  return withValueLayout(list([...values], ','), [...separators]);
+}
+
+/** The `else` of a CSS `if()` (css-values-5 §8.3): the branch with no condition. */
+export function isElse(condition: ValueSlot): boolean {
+  return !isValueSlotArray(condition) && condition.type === 'Keyword' && condition.raw.length === 4 && condition.raw.toLowerCase() === 'else';
 }

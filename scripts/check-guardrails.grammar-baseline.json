@@ -777,10 +777,10 @@
       "line": 2567,
       "const": "valueTriviaBoundary",
       "construct": "not(valueRunEndAhead)",
-      "resolved": "67a6d33cddcca2c9",
+      "resolved": "569e611e72906d83",
       "why": "`syntaxTypeOpen` — regex /<(?=-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*>)/: its lookaround `(?=-?[_a-zA-Z\\u0080-\\uffff][-_a-zA-Z0-9\\u0080-\\uffff]*>)` reads past the token",
       "issue": "jesscss/jess#576",
-      "changed": "Narrower: it reads `@{` where it read from any `@` to the next `{`. That scan took `@b, {` in `if(@a and @b, { … })` for a nested at-rule. Narrower again: a run in a `var()` fallback no longer reads the `@{`, so `var(--x, foo(a @{b}))` stays one argument. That condition is now a named gate, in a choice of its own so its first character is checked before the gate runs."
+      "changed": "Narrower: it reads `@{` where it read from any `@` to the next `{`. That scan took `@b, {` in `if(@a and @b, { … })` for a nested at-rule. Narrower again: a run in a `var()` fallback no longer reads the `@{`, so `var(--x, foo(a @{b}))` stays one argument. That condition is now a named gate, in a choice of its own so its first character is checked before the gate runs. A condition's own stop also reads `!=` and `&&`, so the error can sit on them. Each is one token; nothing reads further ahead."
     },
     {
       "rule": "lookahead",
@@ -819,10 +819,10 @@
       "line": 3412,
       "const": "unparenthesizedMixinGuard",
       "construct": "sequence(optional(lessCaseWord('not')), choice(mixinGuardDefaultOperand, g.Call), optional(sequence(mixinGuardOperator, g.MixinGuardOperand)))",
-      "resolved": "b4bd8e3f68b3887a",
+      "resolved": "68d4c21a2cbed586",
       "why": "this arm starts by reading past one token: `regex(/default[ \\t\\n\\r\\f]*\\([ \\t\\n\\r\\f]*\\)(?![-_a-zA-Z0-9\\u0080-\\uffff\\\\])/)`",
       "issue": "jesscss/jess#576",
-      "changed": "`g.Call` now reduces through `valueCallFromChildren`, the value lane's half of the one call reader the statement lane shares (jesscss/jess#657). The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. Its `g.Call` operand ends at the shared group end: `)`, or in a `var()` fallback the css left in the group and then `)`. No wider scan outside a fallback."
+      "changed": "`g.Call` now reduces through `valueCallFromChildren`, the value lane's half of the one call reader the statement lane shares (jesscss/jess#657). The site reads the same text. It now reads punctuation and repeated pieces from shared consts instead of inline copies. The site reads the same text. Its `g.Call` operand ends at the shared group end: `)`, or in a `var()` fallback the css left in the group and then `)`. No wider scan outside a fallback. The comparison operators also match `==`, `!=`, `<>`, `<==` and `>==`, so the error can sit on them. Each is one token; nothing reads further ahead."
     },
     {
       "rule": "lookahead",

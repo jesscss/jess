@@ -10,7 +10,7 @@
     "access": "public"
   },
   "description": "Shared Jess stylesheet diagnostics for editor and CLI surfaces",
-  "version": "2.0.0-alpha.41",
+  "version": "2.0.0-alpha.42",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
@@ -21,6 +21,11 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js",
       "require": "./lib/index.cjs"
+    },
+    "./shared": {
+      "types": "./lib/shared.d.ts",
+      "import": "./lib/shared.js",
+      "require": "./lib/shared.cjs"
     },
     "./package.json": "./package.json"
   },

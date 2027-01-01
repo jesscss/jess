@@ -782,7 +782,7 @@ export function FunctionCallValueNode(name, args, result, computed, raw) {
 }
 FunctionCallValueNode.prototype = valueNode;
 
-export function ArithmeticValueNode(op, left, right, kept, raw, written) {
+export function ArithmeticValueNode(op, left, right, kept, raw, written, sides) {
   this.type = 'Arithmetic';
   this.op = op;
   this.left = left;
@@ -790,6 +790,7 @@ export function ArithmeticValueNode(op, left, right, kept, raw, written) {
   this.kept = kept;
   this.raw = raw;
   this.written = written;
+  this.sides = sides;
 }
 ArithmeticValueNode.prototype = valueNode;
 

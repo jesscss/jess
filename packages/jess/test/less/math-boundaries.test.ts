@@ -479,7 +479,7 @@ describe('Less math boundaries', () => {
       .toBe('.x { w: calc(100% - 12px); k: 12px; }');
   });
 
-  it('validates the units of a lone operation, and keeps math beside a non-dividing slash as written (P35)', async () => {
+  it('validates the units of a lone operation, and keeps a run as written where a side has a unit CSS does not (P35)', async () => {
     expect(await render('.x { w: 2px*3px/1px; }', { unitMode: 'strict' })).toBe('.x { w: 2px * 3px / 1px; }');
     await expect(render('.x { w: (2px*3px)/1px; }', { unitMode: 'strict' })).rejects.toThrow('Invalid unit arithmetic');
     await expect(render('.x { w: 2px*3px; }', { unitMode: 'strict' })).rejects.toThrow('Invalid unit arithmetic');
@@ -499,7 +499,7 @@ describe('Less math boundaries', () => {
     expect(await render('@a: 3; @container style(--x: @a * 2) { .y { k: 1; } } @container style(--x: @{a} * 2) { .y { k: 1; } }'))
       .toBe('@container style(--x: @a * 2) { .y { k: 1; } } @container style(--x: 3 * 2) { .y { k: 1; } }');
     expect(await render('@a: 3; .x { w: var(--y, @a * 2); v: var(--y, 4 / 2 + 5em); }'))
-      .toBe('.x { w: var(--y, 6); v: var(--y, 4 / 2 + 5em); }');
+      .toBe('.x { w: var(--y, 6); v: var(--y, 4 / 7em); }');
     expect(await render('.x { w: var(--y, 1/2); v: foo(1/2); }', { mathMode: 'always' })).toBe('.x { w: var(--y, 0.5); v: foo(0.5); }');
   });
 });

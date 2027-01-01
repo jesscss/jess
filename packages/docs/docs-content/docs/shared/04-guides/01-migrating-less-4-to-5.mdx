@@ -348,8 +348,8 @@ side effect does not rewrite an already-evaluated sibling declaration.
   which a variable always is (`@d: 10px/2; @d * 2` is `10px`;
   `@h: 1/2; percentage(@h + 1)` is `150%`). A function that takes a
   number computes all the math in its argument: `percentage(1/2 + 1)` is `150%`.
-  Written out as a value, a slash beside other math is kept as written:
-  `font-size: 12px / 1 + 1`. A slash list is not
+  Only the division waits for parentheses. The math on each side of the slash is
+  calculated: `12px / 1 + 1` is `12px / 2`. A slash list is not
   converted by a function that accepts any value (`length(16/17)` is `2`),
   directly in a CSS function such as `calc()` or `clamp()`, or where it is
   written out as a value.
@@ -383,7 +383,7 @@ side effect does not rewrite an already-evaluated sibling declaration.
   bottom: 150%;
   z-index: 2;
   height: calc(10px / 2);
-  font-size: 12px / 1 + 1;
+  font-size: 12px / 2;
   margin: 150%;
 }
 ```
