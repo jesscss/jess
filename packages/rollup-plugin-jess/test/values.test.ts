@@ -252,6 +252,11 @@ describe('math on an exposed variable inside a value the page computes', () => {
     ['@less.if((@n + 1 > 10px), a, b)', { n: '4px' }, [{ n: '9px' }, { n: '9.5px' }]],
     ['@less.if((@n - @m = 0), a, b)', { n: '4', m: '3' }, [{ n: '3' }, { m: '3.5' }, { n: '3.5', m: '3.5' }]],
     ['@less.if(((@n + 1) * 2 > 10) and (@n / 2 < 4), a, b)', { n: '4' }, [{ n: '7' }, { n: '9' }]],
+    ['@less.if((@n / 2 < 4), a, b)', { n: '4' }, [{ n: '9' }, { n: '7' }]],
+    ['@less.if((@n / 2 = 2), a, b)', { n: '4' }, [{ n: '9' }]],
+    ['@less.if((@d > 4), a, b); @d: @n / 2', { n: '4' }, [{ n: '12' }]],
+    ['@less.if((@n / 4 = 1/2), a, b)', { n: '2' }, [{ n: '1' }, { n: '3' }]],
+    ['@less.if((@n = 1/2), a, b)', { n: '3' }, [{ n: '0.5' }, { n: '1/2' }, { n: '2/4' }]],
     ['@less.if((@n % 3 = 0), a, b)', { n: '4' }, [{ n: '9' }]],
     ['@less.if((@n * 2 > 50%), a, b)', { n: '4%' }, [{ n: '30%' }]],
     ['@less.if((@less.lightness(@c) * 2 > 90%), a, b)', { c: '#c00' }, [{ c: '#ccc' }, { c: '#000' }]],
@@ -268,6 +273,53 @@ describe('math on an exposed variable inside a value the page computes', () => {
     const { vars } = await page(exposing({ n: '4px' }, '.a { v: @less.if((@n + 1px > 10px), a, b); }'));
     expect(() => vars({ n: '1in' })).toThrow('numbers in one unit');
     expect(() => vars({ n: 'red' })).toThrow('numbers in one unit');
+  });
+});
+
+/** A function that takes a number divides a slash it is given, on a page as in the compile (ledger P35). */
+describe('a slash given to a function that takes a number', () => {
+  it.each<[string, Values, readonly Values[]]>([
+    ['.a { v: @less.percentage(@n / 2); }', { n: '1' }, [{ n: '3' }, { n: '0.5' }]],
+    ['.a { v: @less.percentage(2 / @n); }', { n: '4' }, [{ n: '8' }]],
+    ['.a { v: @less.percentage(@n / @m); }', { n: '1', m: '4' }, [{ n: '3' }, { m: '2' }]],
+    ['.a { v: @less.percentage(@n / 2 + 1); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@n * 3 / 2); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@half); } @half: @n / 2;', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.percentage(@n / 2 / 2); }', { n: '1' }, [{ n: '3' }]],
+    ['.a { v: @less.unit(@gap / 2, em); }', { gap: '5px' }, [{ gap: '9px' }]],
+
+    /* A side that is a slash itself divides first, whichever side is exposed. */
+    ['@ratio: 16 / 9; .a { v: @less.percentage(@n / @ratio); w: @less.percentage(@ratio / @n); }', { n: '1' }, [{ n: '3' }]],
+    ['.col(@i, @c) { v: @less.percentage(@i / @c); } .a { .col(@n / 2, 12); }', { n: '1' }, [{ n: '3' }]],
+    ['@h: @n / 2; @k: @h / 3; .a { v: @less.percentage(@h / 3); w: @less.percentage(@k); x: @less.percentage((@k)); }', { n: '1' }, [{ n: '3' }]],
+
+    /* A function that takes a list reads both sides. */
+    ['.a { v: @less.length(@n / 2); w: @less.extract(@n / 2, 1); }', { n: '1' }, [{ n: '3' }]]
+  ])('%s with %o', async (rules, values, given) => {
+    await follows(rules, values, given, computedMath);
+  });
+
+  /* One the browser can compute needs no script: the division is in the CSS. */
+  it.each<[string, Values, string]>([
+    ['@less.ceil(@gap / 2)', { gap: '5px' }, 'round(up, var(--gap, 5px) / 2, 1px)'],
+    ['@less.min(1px, @gap / 2)', { gap: '5px' }, 'min(1px, var(--gap, 5px) / 2)'],
+    ['@less.darken(#c00, @p / 2)', { p: '20%' }, 'hsl(from #c00 h s clamp(0, l - var(--p, 0.2) * 100 / 2, 100))']
+  ])('%s with %o is CSS', async (value, values, written) => {
+    await expect(compiled(exposing(values, `.a { v: ${value}; }`), 'less')).resolves.toBe(`.a {\n  v: ${written};\n}\n`);
+  });
+});
+
+/** Parens around a variable that holds a slash divide it, so the page writes a division the browser computes, never `(4px / 2)`. */
+describe('parens around a variable that divides an exposed one', () => {
+  it.each([
+    ['(@half)', 'calc(var(--n, 4px) / 2)'],
+    ['0 (@half)', '0 calc(var(--n, 4px) / 2)'],
+    ['((@half))', 'calc(var(--n, 4px) / 2)'],
+    ['[(@half)]', '[calc(var(--n, 4px) / 2)]'],
+    ['@group; @group: (@half)', 'calc(var(--n, 4px) / 2)'],
+    ['@half', 'var(--n, 4px) / 2']
+  ])('%s', async (value, css) => {
+    expect(await compiled(exposing({ n: '4px' }, `.a { v: ${value}; } @half: @n/2;`), 'less')).toContain(`v: ${css};`);
   });
 });
 

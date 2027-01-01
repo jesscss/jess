@@ -67,7 +67,7 @@ function isConditionCall(part: ValueNode): boolean {
 // a guess would be a wrong answer: a word in another case, a word or comparison
 // with no operand, `not 1 > 2`, which does not say what `not` negates, and
 // `@a and(@b)`, where the glued word reads as a call.
-function formArgument(value: ValueSlot): ValueSlot | undefined {
+function formArgument(value: ValueSlot, state: unknown): ValueSlot | undefined {
   const run = writtenRun(value);
   if (!run.some((part, at) => wordOf(part) !== '' || isComparison(part) || (at > 0 && isConditionCall(part)))) {
     return value;
@@ -103,7 +103,7 @@ function formArgument(value: ValueSlot): ValueSlot | undefined {
       // A group alone is a condition; one a comparison compares is a value.
       children.push(isComparison(run[at - 1]) || isComparison(run[at + 1])
         ? part
-        : block(condition(lessConditionGuard(runOperand(part.value)), functionConditionSource(part.value))));
+        : block(condition(lessConditionGuard(runOperand(part.value), state), functionConditionSource(part.value))));
     } else {
       children.push(part);
     }
@@ -123,14 +123,14 @@ function formOf({ steps }: Reference): { readonly form?: string; readonly args: 
 const CONDITION_FORMS: readonly string[] = ['if', 'boolean', 'not', 'and', 'or'];
 
 // The call a condition form is, or `undefined` where an argument is none it takes.
-function formCall(chain: Reference): FunctionCall | undefined {
+function formCall(chain: Reference, state: unknown): FunctionCall | undefined {
   const { form, args } = formOf(chain);
   if (form === undefined || !CONDITION_FORMS.includes(form)) {
     return undefined;
   }
   const read: LessCallArg[] = [];
   for (const { value, name, spread, sigil } of args) {
-    const argument = spread || isMixinCall(value) ? undefined : formArgument(value);
+    const argument = spread || isMixinCall(value) ? undefined : formArgument(value, state);
     if (argument === undefined) {
       return undefined;
     }
@@ -140,16 +140,18 @@ function formCall(chain: Reference): FunctionCall | undefined {
 }
 
 // A chain in a value: `@less.if(c, a, b)` as the conditional it is, any other chain itself.
-export function valueFormFrom(chain: Reference): ValueNode {
-  const call = formCall(chain);
-  const lowered = call === undefined ? chain : lowerLogicalCall(call, chain);
+// Every variable read comes here, and reading the parse state would slow each one, so an
+// error in the condition is thrown, not recorded.
+export function valueFormFrom(chain: Reference, state?: unknown): ValueNode {
+  const call = formCall(chain, state);
+  const lowered = call === undefined ? chain : lowerLogicalCall(call, state, chain);
   return lowered === call ? chain : lowered;
 }
 
 // A chain as a statement: `@less.if(…)` as the choice and `@less.each(…)` as the
 // loop they are, any other call itself. Everything before the callback is what the
 // loop reads: `@less.each(a, b, {…})` loops over a comma list.
-export function statementFormFrom(chain: Reference): Reference | For | If {
+export function statementFormFrom(chain: Reference, state: unknown): Reference | For | If {
   const { form, args } = formOf(chain);
 
   // `!important` marks what a call writes; a choice or a loop is no call, so evaluation refuses it.
@@ -157,8 +159,8 @@ export function statementFormFrom(chain: Reference): Reference | For | If {
     return chain;
   }
   if (form !== 'each') {
-    const call = formCall(chain);
-    const lowered = call === undefined ? chain : lowerLogicalCallStatement(call, chain);
+    const call = formCall(chain, state);
+    const lowered = call === undefined ? chain : lowerLogicalCallStatement(call, state, chain);
     return lowered.type === 'If' ? lowered : chain;
   }
   const callback = args.at(-1)?.value;

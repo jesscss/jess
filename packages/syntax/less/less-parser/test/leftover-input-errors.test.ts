@@ -7,7 +7,7 @@
  * that the parser keeps them apart and localises both.
  */
 import { describe, expect, it } from 'vitest';
-import { parse } from '@jesscss/less-parser';
+import { parse, safeParse } from '@jesscss/less-parser';
 import { parse as parseWithPositions } from '@jesscss/less-parser/positions';
 import type { LessParseError } from '@jesscss/less-parser';
 import { sourceSpanOf } from '@jesscss/core/ast';
@@ -65,6 +65,8 @@ describe('Less leftover-input errors', () => {
     ['in a nested rule, after others', '.x { y: z; }\n.a {\n  .b {\n    color: red\n    width^: 1px;\n  }\n}'],
     ['in @media', '@media print {\n  .a {\n    color: red\n    width^: 1px\n  }\n}'],
     ['before a variable', '.a {\n  color: red\n  @b^: 1px;\n}'],
+    ['before an interpolated selector', '.a {\n  color: red\n  ^.b-@{n} { c: d; }\n}'],
+    ['before an interpolated property', '.a {\n  color: red\n  ^@{p}: 1px;\n}'],
     ['at the furthest of several', '.a {\n  font: bold .t { x: y; }\n  color: red\n  width^: 1px;\n}']
   ])('points at the text after a missing semicolon %s', (_label, marked) => {
     const source = marked.replace('^', '');
@@ -77,10 +79,39 @@ describe('Less leftover-input errors', () => {
     }
   });
 
+  it.each([
+    ['a missing colon', '.a {\n  color: red;\n  ^width 10px;\n}'],
+    ['a missing colon in the last line', '.a {\n  color: red;\n  ^width 10px\n}'],
+    ['a missing colon in a nested rule', '.x { y: z; }\n.a {\n  .b {\n    ^width 10px;\n  }\n}'],
+    ['a missing colon in @media', '@media print {\n  .a {\n    ^width 10px;\n  }\n}'],
+    ['a missing colon in a mixin', '.m() {\n  ^width 10px;\n}'],
+    ['a missing colon in a detached ruleset', '@d: {\n  ^width 10px;\n};'],
+    ['a missing colon in a keyframe', '@keyframes k {\n  to {\n    ^width 10px;\n  }\n}'],
+    ['a stray token', '.a {\n  color: red;\n  ^$$$;\n}'],
+    ['an extra parenthesis', '.a {\n  width: (1px + 2px)^);\n}'],
+    ['a string with no end', '.a {\n  b: ^"abc;\n  c: d;\n}']
+  ])('points at %s', (_label, marked) => {
+    const source = marked.replace('^', '');
+    const before = marked.slice(0, marked.indexOf('^')).split('\n');
+    for (const entry of [parse, parseWithPositions]) {
+      expect(failureOf(source, entry)).toMatchObject({ line: before.length, column: before.at(-1)!.length + 1, message: 'Unexpected Less syntax.' });
+    }
+  });
+
+  it.each([
+    ['an open parenthesis', '.a {\n  ^.m(1, 2;\n  color: red;\n}', 'Unexpected Less syntax.'],
+    ['a missing colon, with a brace missing later', '.a {\n  ^width 10px;\n  .b {\n    c: d;\n}', 'Unexpected Less syntax.'],
+    ['a missing brace alone', '.a {\n  .b {\n    color: red;\n}^', 'Missing closing brace.']
+  ])('safeParse reports the first problem: %s', (_label, marked, message) => {
+    const source = marked.replace('^', '');
+    const before = marked.slice(0, marked.indexOf('^')).split('\n');
+    expect(safeParse('x.less', source).errors[0]).toMatchObject({ line: before.length, column: before.at(-1)!.length + 1, message });
+  });
+
   it.each(['@foo', '@foo bar', '@foo (bar)', '@page'])('keeps a %s body no declaration reads as text, and does not blame it for a later error', (name) => {
     const body = `${name} {\n  color: red\n  width: 1px;\n}`;
     expect(() => parse(body)).not.toThrow();
-    expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 1, column: 1 });
+    expect(failureOf(`.a {\n${body}\n!broken\n}`)).toMatchObject({ line: 6, column: 1 });
   });
 
   it('does not claim a complete stylesheet when nothing was parsed', () => {

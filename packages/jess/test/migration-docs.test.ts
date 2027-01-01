@@ -91,7 +91,7 @@ function tableSpec(text: string): TableSpec {
 
 function collapseNestingOf(text: string): CollapseNesting {
   const { collapseNesting = false } = readSpec(text);
-  if (collapseNesting !== false && collapseNesting !== 'native' && collapseNesting !== 'compact') {
+  if (collapseNesting !== false && collapseNesting !== 'native' && collapseNesting !== 'compact' && collapseNesting !== 'concat') {
     throw new Error(`v5-example marker: unsupported collapseNesting ${String(collapseNesting)}`);
   }
   return collapseNesting;

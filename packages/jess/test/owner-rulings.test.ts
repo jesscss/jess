@@ -106,9 +106,9 @@ describe('owner rulings (Less 5)', () => {
     await expect(render('@c: red;\n.a { --x: @c; }')).resolves.toBe('.a {\n  --x: @c;\n}\n');
   });
 
-  it('owner 2026-10-09 (golden review): .active& under a multi-compound parent keeps .active as the subject', async () => {
+  it('owner 2026-12-30: what is written before a `&` stays first, the parent after it in `:is()`', async () => {
     const out = await render('.extend-this { a: b; }\n.first-level {\n  .second-level {\n    .active&:extend(.extend-this) {}\n  }\n}');
-    expect(out).toContain('.first-level .second-level.active');
+    expect(out).toContain('.active:is(.first-level .second-level)');
   });
 
   it('owner 2026-10-09 (golden review): escaped selector text before & is written as authored, not :is()-wrapped', async () => {
@@ -246,12 +246,12 @@ describe('owner rulings (Less 5)', () => {
       .resolves.toBe('.a {\n  b: (foo(1 + 2));\n  c: (foo(3));\n}\n');
   });
 
-  it('V35 (owner 2026-10-16): the outermost when parens of a guard are not a math group; function arguments follow the math mode', async () => {
+  it('V35 (owner 2026-12-31): a comparison computes its math in every math mode, and compares two slashes as written', async () => {
     const compiler = new Compiler({ compile: { mathMode: 'parens' } });
     await expect(compiler.renderString(
-      '.m() when (1 + 2 = 3) { a: y; } .m() when (default()) { a: n; } .k() when ((1 + 2 = 3)) { f: y; } .x { .m(); .k(); b: if((1 + 2 = 3), y, n); c: boolean(1 + 2 = 3); d: boolean((1 + 2 = 3)); e: not(1 + 2 = 3); }',
+      '.m() when (1 + 2 = 3) { a: y; } .m() when (default()) { a: n; } .k() when ((1 + 2 = 3)) { f: y; } .x { .m(); .k(); b: if((1 + 2 = 3), y, n); c: boolean(1 + 2 = 3); d: boolean((1 + 2 = 3)); e: not(1 + 2 = 3); g: if(10px/2 = 5px, y, n); h: if(2/4 = 1/2, y, n); }',
       { filePath: 'entry.less', extension: '.less', suppressWarnings: true }
-    )).resolves.toBe('.x {\n  a: n;\n  f: y;\n  b: y;\n  c: false;\n  d: true;\n  e: true;\n}\n');
+    )).resolves.toBe('.x {\n  a: y;\n  f: y;\n  b: y;\n  c: true;\n  d: true;\n  e: false;\n  g: y;\n  h: n;\n}\n');
   });
 
   it('P35 (owner 2026-09-23; parens owner 2026-10-06): math inside calc() keeps its authored parentheses', async () => {

@@ -13,14 +13,14 @@
  * out as-is.
  */
 import { type MaybePromise, isThenable, observed } from '@jesscss/awaitable-pipe';
-import { EmptyListValueError, emitValue, isEmptyList, isValueGroupArray, itemBoundary, joinGroup, readText, writtenArgument, type ArgumentKeyword, type EvalModes, type FnScope, type ValueEvaluator, type ValueGroup, type Value, type WrittenArguments } from './value-eval.js';
+import { EmptyListValueError, emitValue, isEmptyList, isValueGroupArray, itemBoundary, joinGroup, readText, writtenArgument, type ArgumentKeyword, type EvalModes, type EvalValue, type FnScope, type ValueEvaluator, type ValueGroup, type Value, type WrittenArguments } from './value-eval.js';
 import { valueLayoutOf } from './provenance.js';
 import type { Fn, FnIo, ParamSpec, SelectorParse } from './functions/types.js';
 import { sepGlue } from './value-eval.js';
 import { groupItems, groupSeparator } from './value-list.js';
 import { isNegatable, keepAsWritten, keptMathOf, mathText, negatedMath, operate } from './value-operate.js';
-import { isMathFunctionName } from './math-functions.js';
-import { writtenCallValue } from './math-operand.js';
+import { isMathFunctionName, writesMath } from './math-functions.js';
+import { printed, writtenCallValue } from './math-operand.js';
 import { compare as compareValues, compareMatch as compareMatchValues, typeCheck as typeCheckValues } from './value-guards.js';
 import type { FnRegistry, FunctionDeclined } from './value-dispatch.js';
 import { numberArguments } from './value-dispatch.js';
@@ -49,12 +49,13 @@ function writtenItem(item: ValueGroup, source: ArgumentKeyword['value'], emit: (
  *  (v5 keeps `/` spaced). A keyword argument keeps its keyword
  *  ({@link writtenArgument}), and pretty output keeps the comments and line
  *  breaks the parser recorded between and inside the `authored` arguments
- *  (ledger F11). */
-function verbatimArgs(args: ValueGroup, modes?: EvalModes, authored?: readonly ArgumentKeyword[], math = false, inCalc = false): string {
+ *  (ledger F11). Math in them is written `whole` where CSS does it. */
+function verbatimArgs(args: ValueGroup, modes?: EvalModes, authored?: readonly ArgumentKeyword[], math = false, inCalc = false, whole = math): string {
   const separator = groupSeparator(args);
   const compress = modes?.compress === true;
   const glue = separator === ' ' ? ' ' : sepGlue(separator, compress);
-  const plain = compress ? emitCompressed : emitValue;
+  const bytesOf = compress ? emitCompressed : emitValue;
+  const plain = whole ? bytesOf : (v: EvalValue): string => bytesOf(printed(v));
   const emit = math
     ? (v: ValueGroup): string => isValueGroupArray(v) ? plain(v) : keptMathOf(v) ?? mathText(v, plain(v))
     : inCalc ? (v: ValueGroup): string => writtenCallValue(v, plain) : plain;
@@ -100,7 +101,7 @@ function fallbackCall(name: string, args: ValueGroup, modes: EvalModes | undefin
   const bare = name.charCodeAt(0) === 45 ? name.slice(1) : name;
   const negative = bare !== name && isNegatable(bare);
   const callee = negative ? bare : name;
-  const out = keepAsWritten(makeFunctionCall(callee, written, `${callee}(${verbatimArgs(written, modes, call.written?.keywords ?? call.authored, isMathFunctionName(callee), callee.charCodeAt(0) !== 45)})`));
+  const out = keepAsWritten(makeFunctionCall(callee, written, `${callee}(${verbatimArgs(written, modes, call.written?.keywords ?? call.authored, isMathFunctionName(callee), callee.charCodeAt(0) !== 45, writesMath(bare))})`));
   return negative ? negatedMath(out) : out;
 }
 

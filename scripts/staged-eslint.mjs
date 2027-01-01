@@ -12,8 +12,7 @@ export async function lintStagedFiles(files, {
   ESLintClass = ESLint,
   readStagedFile = file => execFileSync('git', ['show', `:${file}`], {
     cwd,
-    encoding: 'utf8'
-  })
+    encoding: 'utf8', maxBuffer: Infinity })
 } = {}) {
   const eslint = new ESLintClass({ cwd });
   return Promise.all(files.map(async (file) => {

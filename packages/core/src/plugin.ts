@@ -189,6 +189,13 @@ export interface ScriptSandboxRoute {
 
 export { rerouteForPlacedPlugins } from './plugin-reroute.js';
 
+/** Runs one JavaScript expression, with the CSS of each variable it reads as `this.name.toJS()`. */
+export type InlineJavaScript = (code: string, variables: Readonly<Record<string, string>>) =>
+  | { readonly number: number }
+  | { readonly string: string }
+  | { readonly text: string }
+  | { readonly error: string };
+
 export interface PluginInterface {
   /**
    * e.g. 'less-plugin'
@@ -344,6 +351,9 @@ export interface PluginInterface {
    * as soon as the `@plugin` is planned, before evaluation reaches it.
    */
   readonly sandboxesScripts?: boolean;
+
+  /** Loads what runs Less's inline JavaScript, where that code can read nothing of this machine. */
+  inlineJavaScript?(route?: ScriptSandboxRoute): Promise<InlineJavaScript>;
 
   /** Called at the start of a compile, before its entry is parsed. */
   prewarm?(): void | Promise<void>;

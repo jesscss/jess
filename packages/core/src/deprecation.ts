@@ -59,6 +59,15 @@ export class Deprecation {
     new Deprecation('property-in-unknown-value', {
       description: '$property in custom property values is treated as literal text.'
     }),
+    new Deprecation('numeric-variable-name', {
+      description: 'A Less variable name that starts with a digit (e.g. @14px) is deprecated.'
+    }),
+    new Deprecation('trailing-combinator', {
+      description: 'A selector that ends in a combinator is deprecated. Put the combinator on each nested rule instead.'
+    }),
+    new Deprecation('inline-javascript', {
+      description: 'Inline JavaScript (in backticks) is deprecated. Use a JavaScript module with @use instead.'
+    }),
     new Deprecation('less-plugin', {
       description: 'Less @plugin is deprecated. Use @use / @-use for script integration in .less files.'
     }),
@@ -85,4 +94,21 @@ export class Deprecation {
   static readonly userAuthored = new Deprecation('user-authored', {
     description: null
   });
+}
+
+/** A deprecated spelling a parser reads and notes, warned about by the compiler and by editors. */
+export type DeprecatedSyntaxId = 'variable-in-unknown-value' | 'numeric-variable-name' | 'trailing-combinator' | 'inline-javascript';
+
+/** How a warning names a deprecated spelling, `written` being its text, and what to write instead. */
+export function deprecatedSpelling(id: DeprecatedSyntaxId, written = ''): { what: string; fix: string } {
+  switch (id) {
+    case 'variable-in-unknown-value':
+      return { what: `\`${written}\` in a custom property`, fix: `Write \`@{${written.slice(1)}}\` for the value of the variable.` };
+    case 'numeric-variable-name':
+      return { what: `The variable name \`${written}\``, fix: 'Start the name with a letter, `-` or `_`.' };
+    case 'trailing-combinator':
+      return { what: `A selector that ends in a combinator (\`${written}\`)`, fix: `Put the combinator on each nested rule: \`a { ${written} b { … } }\`.` };
+    case 'inline-javascript':
+      return { what: 'Inline JavaScript', fix: 'Write a function in a JavaScript file and load it with `@use`.' };
+  }
 }

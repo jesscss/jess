@@ -1,23 +1,23 @@
 {
   "format": 1,
   "harness": "e542b69ede393b0c90021c7c5710e3eab01a86f451fbd7124158f26e3721c0f0",
-  "entries": 898,
+  "entries": 900,
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "f6e5b661df5b3978b4f9a36e28df760bd06a685cec050e828b414c81fdf1aa9f",
-      "threw": 102
+      "aggregate": "06292032a43ffeeeed9428de87a56113778c1b9893c2b742bb5c041b0d372870",
+      "threw": 97
     },
     {
       "name": "cst",
-      "aggregate": "20fa4d86f24700819ac6309f175f5f03bf3a734d88b144fdcfd8bf1f04b5c043",
+      "aggregate": "e5182bc9a9d02727aaef02bf942f45b4af90fba4cabd6963f2a7ef4e7eb8c9ab",
       "threw": 0
     }
   ],
   "perEntry": {
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.css": {
       "ast": "35431e59ffec26b1",
-      "cst": "6af060a1bb7aefe6"
+      "cst": "b0fc2c4c807477dc"
     },
     "node_modules/@less/test-data/tests-config/3rd-party/bootstrap4.less": {
       "ast": "37f6b45341a023d6",
@@ -25,30 +25,30 @@
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.css": {
       "ast": "165cf78c8f5cbd87",
-      "cst": "7a390f5bff63a503"
+      "cst": "00cae06873c2cb0a"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed-evaluation/at-rules-compressed-evaluation.less": {
       "ast": "83ac1137374fd26e",
-      "cst": "4a6bb480a49dea57"
+      "cst": "c145a8d966285d40"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed/at-rules-compressed.css": {
       "ast": "98ffe86899f5235f",
-      "cst": "8d4a7e0f1d7d1368"
+      "cst": "ecfbccf0a9037704"
     },
     "node_modules/@less/test-data/tests-config/at-rules-compressed/at-rules-compressed.less": {
       "ast": "92922d515e4fcf6c",
-      "cst": "0694bf8348bc77ee"
+      "cst": "1fdff9610fe91486"
     },
     "node_modules/@less/test-data/tests-config/compression/compression.css": {
       "ast": "3aa048b3915eb7ac",
-      "cst": "3e103a2ac5be98c7"
+      "cst": "239bf96cd8a02625"
     },
     "node_modules/@less/test-data/tests-config/compression/compression.less": {
       "ast": "3b5dec1b10f4180b",
-      "cst": "fecd7b0ab7d9410f"
+      "cst": "b8c8b5903765371f"
     },
     "node_modules/@less/test-data/tests-config/debug/all/linenumbers-all.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "a37e436408efae56"
     },
     "node_modules/@less/test-data/tests-config/debug/all/linenumbers-all.less": {
@@ -72,7 +72,7 @@
       "cst": "4de4c7d291a839b3"
     },
     "node_modules/@less/test-data/tests-config/debug/mediaquery/linenumbers-mediaquery.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "29745de534ab42fc"
     },
     "node_modules/@less/test-data/tests-config/debug/mediaquery/linenumbers-mediaquery.less": {
@@ -136,16 +136,16 @@
       "cst": "a6c0d8b5a5ce10b5"
     },
     "node_modules/@less/test-data/tests-config/js-type-errors/js-type-error.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "6e66f4e99089645b"
+      "ast": "3184a63b636c0109",
+      "cst": "ab10e81f23dfdac4"
     },
     "node_modules/@less/test-data/tests-config/math-always/mixins-guards.less": {
       "ast": "65e50ca8c9113933",
       "cst": "30ab64d7e2a974fd"
     },
     "node_modules/@less/test-data/tests-config/math-always/no-sm-operations.less": {
-      "ast": "47a1783144848205",
-      "cst": "09e73f786d9140a2"
+      "ast": "d97c7ed63a8d96e0",
+      "cst": "4e9c429c242253f8"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/media-math.less": {
       "ast": "9a4a7b05d066fd0e",
@@ -160,12 +160,12 @@
       "cst": "6585c941ddb23b06"
     },
     "node_modules/@less/test-data/tests-config/math-parens-division/parens.less": {
-      "ast": "653136e5ae25469d",
+      "ast": "a0cbea446e3569fd",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math-strict/css.less": {
       "ast": "75ad856a488cd7e3",
-      "cst": "ef5512e286db4aaf"
+      "cst": "15da5dbfbdc91739"
     },
     "node_modules/@less/test-data/tests-config/math-strict/media-math.less": {
       "ast": "25f84e5bb0832c28",
@@ -176,7 +176,7 @@
       "cst": "a031199b70a7a162"
     },
     "node_modules/@less/test-data/tests-config/math-strict/parens.less": {
-      "ast": "653136e5ae25469d",
+      "ast": "a0cbea446e3569fd",
       "cst": "2cb3a4645b3cc6d9"
     },
     "node_modules/@less/test-data/tests-config/math/always/mixins-guards.css": {
@@ -205,14 +205,14 @@
     },
     "node_modules/@less/test-data/tests-config/math/strict/css.css": {
       "ast": "9204329f1a61ef19",
-      "cst": "bf524f1f24ef993f"
+      "cst": "eda950d660868a64"
     },
     "node_modules/@less/test-data/tests-config/math/strict/media-math.css": {
       "ast": "7f155e80723a5031",
       "cst": "bf75e3de21ceeafd"
     },
     "node_modules/@less/test-data/tests-config/math/strict/mixins-args.css": {
-      "ast": "a7c6eef036067a7a",
+      "ast": "b36122e1e555bd27",
       "cst": "fba0145e9f1eedb5"
     },
     "node_modules/@less/test-data/tests-config/math/strict/parens.css": {
@@ -336,8 +336,8 @@
       "cst": "275f6630df9daa08"
     },
     "node_modules/@less/test-data/tests-config/no-js-errors/no-js-errors.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "adaf2b68d6f1444c"
+      "ast": "e8dc4f7b1fa79662",
+      "cst": "846d70dbab30ab90"
     },
     "node_modules/@less/test-data/tests-config/postProcessorPlugin/postProcessor.css": {
       "ast": "0e8131add7b8ca74",
@@ -501,11 +501,11 @@
     },
     "node_modules/@less/test-data/tests-config/static-urls/urls.css": {
       "ast": "79aea97fc2e4ce31",
-      "cst": "25fece73a99a6d6c"
+      "cst": "c7cd4a137bd2f002"
     },
     "node_modules/@less/test-data/tests-config/static-urls/urls.less": {
       "ast": "9e851198957a7bb1",
-      "cst": "b7a21f879157cdb0"
+      "cst": "9e8f244b63158c61"
     },
     "node_modules/@less/test-data/tests-config/strict-imports/imported.less": {
       "ast": "ca40f24e49b52ecf",
@@ -528,7 +528,7 @@
       "cst": "6c8d4bd2e36089df"
     },
     "node_modules/@less/test-data/tests-config/units/loose/loose.less": {
-      "ast": "bc262348be81acc0",
+      "ast": "b2b9597ec56dca71",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/legacy/no-strict.css": {
@@ -540,7 +540,7 @@
       "cst": "10ba65f1e39436a4"
     },
     "node_modules/@less/test-data/tests-config/units/no-strict/no-strict.less": {
-      "ast": "bc262348be81acc0",
+      "ast": "b2b9597ec56dca71",
       "cst": "1036f389dff64cbb"
     },
     "node_modules/@less/test-data/tests-config/units/strict/strict-units.css": {
@@ -553,15 +553,15 @@
     },
     "node_modules/@less/test-data/tests-config/url-args/legacy/urls.css": {
       "ast": "3422e79c1fec49d8",
-      "cst": "aec974b5e4da8fd6"
+      "cst": "fe381ac69aa6355e"
     },
     "node_modules/@less/test-data/tests-config/url-args/urls.css": {
       "ast": "9e352ea11859c2d2",
-      "cst": "d2f0d224be06f28f"
+      "cst": "7de10be46522cf57"
     },
     "node_modules/@less/test-data/tests-config/url-args/urls.less": {
       "ast": "92176ccecf89f36b",
-      "cst": "150934530fc7504e"
+      "cst": "aa894189d197f978"
     },
     "node_modules/@less/test-data/tests-config/visitorPlugin/visitor.css": {
       "ast": "9b7723292e120d96",
@@ -704,8 +704,8 @@
       "cst": "93f684e06d811fd4"
     },
     "node_modules/@less/test-data/tests-error/eval/javascript-undefined-var.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "395078fb2e5c365b"
+      "ast": "c4841d3130e26066",
+      "cst": "531603a67480d195"
     },
     "node_modules/@less/test-data/tests-error/eval/mixin-as-value.less": {
       "ast": "d97c7ed63a8d96e0",
@@ -989,23 +989,23 @@
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/at-rules-bubbling.css": {
       "ast": "d17bc885c81cd199",
-      "cst": "18abb8515af9c3d3"
+      "cst": "70bc4fa8a7612b5e"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/at-rules-bubbling.less": {
       "ast": "c679d8db9b4fee47",
-      "cst": "602c8167954818d4"
+      "cst": "fba051590d9b082a"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-bubbling/legacy/at-rules-bubbling.css": {
       "ast": "0bb846cf1131f5f2",
-      "cst": "9ee9b0f47cc357e8"
+      "cst": "f7c80f01793d5946"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-declarations/at-rules-declarations.css": {
       "ast": "0b94bb5879af7997",
-      "cst": "ee841da6332921cc"
+      "cst": "4765597551ee33db"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-declarations/at-rules-declarations.less": {
       "ast": "f5c43a1149bd79d2",
-      "cst": "a5cdf4c296c8e780"
+      "cst": "f991b7a51d039f34"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-empty-block/at-rules-empty-block.css": {
       "ast": "798261dc8b7b26be",
@@ -1037,27 +1037,27 @@
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/at-rules-targeted.css": {
       "ast": "c94de793cd35f704",
-      "cst": "78f3f4cb630eceab"
+      "cst": "d239f866aea3ee8c"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/at-rules-targeted.less": {
       "ast": "e4e14ada69128782",
-      "cst": "31ef45f5d8cb4f52"
+      "cst": "46b225cd989b03f3"
     },
     "node_modules/@less/test-data/tests-unit/at-rules-targeted/legacy/at-rules-targeted.css": {
       "ast": "1dcf3856eeed75d0",
-      "cst": "db7edab6a6c7a62a"
+      "cst": "367c025e96787725"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/at-rules.css": {
       "ast": "9f810811f683576f",
-      "cst": "d1d8f9180a7937f7"
+      "cst": "d8ab74a0d316d5d8"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/at-rules.less": {
       "ast": "1147b952a10ebbf1",
-      "cst": "b73c73a93cd805a7"
+      "cst": "5478d2fb9bacdb09"
     },
     "node_modules/@less/test-data/tests-unit/at-rules/legacy/at-rules.css": {
       "ast": "66c762f074d83bc7",
-      "cst": "927ca7b0dfce0545"
+      "cst": "2ee2176400267861"
     },
     "node_modules/@less/test-data/tests-unit/calc/calc.css": {
       "ast": "061d1d7649ab7c06",
@@ -1205,15 +1205,15 @@
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.css": {
       "ast": "8ae9809133f502aa",
-      "cst": "6479f2269eaca7d9"
+      "cst": "724013b448c0f54a"
     },
     "node_modules/@less/test-data/tests-unit/css-3/css-3.less": {
       "ast": "4cbf78f87b020fa4",
-      "cst": "fd2293c5d3696cd4"
+      "cst": "734ca5fbb8da449f"
     },
     "node_modules/@less/test-data/tests-unit/css-3/legacy/css-3.css": {
       "ast": "705313be973b75b7",
-      "cst": "d62cc407b10b42a7"
+      "cst": "8404e45467e17455"
     },
     "node_modules/@less/test-data/tests-unit/css-escapes/css-escapes.css": {
       "ast": "c1e35c0182288d89",
@@ -1261,7 +1261,7 @@
     },
     "node_modules/@less/test-data/tests-unit/directives-bubbling/directives-bubbling.css": {
       "ast": "d17bc885c81cd199",
-      "cst": "18abb8515af9c3d3"
+      "cst": "70bc4fa8a7612b5e"
     },
     "node_modules/@less/test-data/tests-unit/empty/empty.css": {
       "ast": "798261dc8b7b26be",
@@ -1388,15 +1388,15 @@
       "cst": "39f5d31244bddce6"
     },
     "node_modules/@less/test-data/tests-unit/functions/legacy/functions.less": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "927e7967dfc522a2"
     },
     "node_modules/@less/test-data/tests-unit/ie-filters-REMOVED/legacy/ie-filters.css": {
-      "ast": "76508f85f3ae113c",
+      "ast": "ff61b30ba9fa3256",
       "cst": "501495ebeff36c94"
     },
     "node_modules/@less/test-data/tests-unit/ie-filters-REMOVED/legacy/ie-filters.less": {
-      "ast": "f6ca48c996f20f59",
+      "ast": "e3e0dc8879ef44d4",
       "cst": "ed70cff082b58068"
     },
     "node_modules/@less/test-data/tests-unit/impor/impor.css": {
@@ -1484,7 +1484,7 @@
       "cst": "9265f68b28fad3e9"
     },
     "node_modules/@less/test-data/tests-unit/import/import-reference.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "1b6785faf1f88d07"
     },
     "node_modules/@less/test-data/tests-unit/import/import-reference.less": {
@@ -1581,7 +1581,7 @@
     },
     "node_modules/@less/test-data/tests-unit/import/import/imports/font.less": {
       "ast": "2bbce06873c4d9e8",
-      "cst": "616cc08ccf7e1315"
+      "cst": "49e299c702c2be3b"
     },
     "node_modules/@less/test-data/tests-unit/import/import/imports/logo.less": {
       "ast": "17c432207bebcf57",
@@ -1628,7 +1628,7 @@
       "cst": "9f307763e77b5265"
     },
     "node_modules/@less/test-data/tests-unit/import/legacy/import-reference.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "55f35fcb5e098ffe"
     },
     "node_modules/@less/test-data/tests-unit/javascript-REMOVED/legacy/javascript.css": {
@@ -1636,8 +1636,8 @@
       "cst": "f41ecc7962dc4a2c"
     },
     "node_modules/@less/test-data/tests-unit/javascript-REMOVED/legacy/javascript.less": {
-      "ast": "12064bc05124b92c",
-      "cst": "dd20c6a4b14eeaba"
+      "ast": "e053cf145e25df84",
+      "cst": "55763fa126a3df59"
     },
     "node_modules/@less/test-data/tests-unit/layer/assets/import/layer-import.less": {
       "ast": "058cbc4677503c13",
@@ -1685,15 +1685,15 @@
     },
     "node_modules/@less/test-data/tests-unit/media/legacy/media.css": {
       "ast": "fc6139a872abbfbf",
-      "cst": "d9ff2e4acf834bf1"
+      "cst": "274ae4723d2dec1e"
     },
     "node_modules/@less/test-data/tests-unit/media/media.css": {
       "ast": "fac1a7638fa534b5",
-      "cst": "5f55a27aa3d3eb3c"
+      "cst": "0778570fc91e6ceb"
     },
     "node_modules/@less/test-data/tests-unit/media/media.less": {
       "ast": "0db121b0a2f8ee05",
-      "cst": "6807a9d66c8a16f4"
+      "cst": "3296b5745ee84fa4"
     },
     "node_modules/@less/test-data/tests-unit/merge/merge.css": {
       "ast": "bf7786e58607ed7f",
@@ -1864,7 +1864,7 @@
       "cst": "bb3eb1bd4a28b853"
     },
     "node_modules/@less/test-data/tests-unit/operations/legacy/operations-advanced.css": {
-      "ast": "d9f84e196a169bcd",
+      "ast": "a18602960fd49df7",
       "cst": "ea97262087e6918f"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations-advanced.css": {
@@ -1880,7 +1880,7 @@
       "cst": "81924a952bc06655"
     },
     "node_modules/@less/test-data/tests-unit/operations/operations.less": {
-      "ast": "40de5d78d56b5506",
+      "ast": "407b294afcbc0e07",
       "cst": "9ef8144047e809b8"
     },
     "node_modules/@less/test-data/tests-unit/parse-interpolation/legacy/parse-interpolation.css": {
@@ -1913,7 +1913,7 @@
     },
     "node_modules/@less/test-data/tests-unit/permissive-parse/permissive-parse.css": {
       "ast": "0a8a5d19c2dec744",
-      "cst": "daccc9a2208fb9ed"
+      "cst": "c67642dfcc3ba9b9"
     },
     "node_modules/@less/test-data/tests-unit/permissive-parse/permissive-parse.less": {
       "ast": "3723f4512753fd7f",
@@ -1940,16 +1940,16 @@
       "cst": "22685533b060cb44"
     },
     "node_modules/@less/test-data/tests-unit/plugin-preeval/plugin-preeval.less": {
-      "ast": "f9ee1d29d4bab225",
+      "ast": "6c8324ea044d4dd9",
       "cst": "4dc40c928d359aba"
     },
     "node_modules/@less/test-data/tests-unit/plugin/plugin.css": {
       "ast": "a12d46ccea52fb8a",
-      "cst": "4967a181e0bcc161"
+      "cst": "7f3d27c38cc379ef"
     },
     "node_modules/@less/test-data/tests-unit/plugin/plugin.less": {
       "ast": "8695037575236d33",
-      "cst": "6ceb056c0230661c"
+      "cst": "37796eb020689c40"
     },
     "node_modules/@less/test-data/tests-unit/property-accessors/legacy/property-accessors.css": {
       "ast": "11f290a350ec7010",
@@ -1964,11 +1964,11 @@
       "cst": "74af450be57c86ab"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/legacy/property-name-interp.css": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "ceeb234fa10b8920"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/property-name-interp.css": {
-      "ast": "733703c285609637",
+      "ast": "05ff841cacec261a",
       "cst": "e118469957166ab1"
     },
     "node_modules/@less/test-data/tests-unit/property-name-interp/property-name-interp.less": {
@@ -2021,11 +2021,11 @@
     },
     "node_modules/@less/test-data/tests-unit/starting-style/starting-style.css": {
       "ast": "f2f1a3921c955707",
-      "cst": "18ee1d593fb99cc3"
+      "cst": "8b0a4ecc484015e5"
     },
     "node_modules/@less/test-data/tests-unit/starting-style/starting-style.less": {
       "ast": "a2402da376ae0632",
-      "cst": "5c558150b5998835"
+      "cst": "5b9fb3d15a1a4c66"
     },
     "node_modules/@less/test-data/tests-unit/strings/strings.css": {
       "ast": "cdc578cd73a5cd20",
@@ -2045,7 +2045,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/actual.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "42b7d961127ecadd"
+      "cst": "2a7d47c43be21cce"
     },
     "node_modules/@less/test-data/tests-unit/urls/assets/nested-gradient-with-svg-gradient/mixin-consumer.less": {
       "ast": "7201d0a151d4379a",
@@ -2069,7 +2069,7 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/import/imports/font.less": {
       "ast": "2bbce06873c4d9e8",
-      "cst": "616cc08ccf7e1315"
+      "cst": "49e299c702c2be3b"
     },
     "node_modules/@less/test-data/tests-unit/urls/import/imports/logo.less": {
       "ast": "bffee15605d4790b",
@@ -2085,11 +2085,11 @@
     },
     "node_modules/@less/test-data/tests-unit/urls/urls.css": {
       "ast": "e6d19cac54a1014c",
-      "cst": "0ecacd3ee13b9f96"
+      "cst": "24b53103282324a4"
     },
     "node_modules/@less/test-data/tests-unit/urls/urls.less": {
       "ast": "a283370112f4f97e",
-      "cst": "a0952e22504f9c4b"
+      "cst": "6dfe3d09fe159c13"
     },
     "node_modules/@less/test-data/tests-unit/variables-in-at-rules/variables-in-at-rules.css": {
       "ast": "29c7fc294b877c62",
@@ -2144,7 +2144,7 @@
       "cst": "d8fa3696ba94318a"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_button-group.less": {
-      "ast": "53e89364d6324580",
+      "ast": "73f90881c7f8ed34",
       "cst": "c45e6fb011a434b9"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_buttons.less": {
@@ -2152,7 +2152,7 @@
       "cst": "33f420f3c00b8aba"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_card.less": {
-      "ast": "be32f12f1ea4d4a4",
+      "ast": "f9e9d912a9e5af19",
       "cst": "7648cb2ee8d3e283"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_carousel.less": {
@@ -2168,7 +2168,7 @@
       "cst": "4796cb0b5eef9e68"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_custom-forms.less": {
-      "ast": "167ebc1e421d0b7f",
+      "ast": "06fe9d4f437dcc54",
       "cst": "e511836c703bc600"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_dropdown.less": {
@@ -2176,7 +2176,7 @@
       "cst": "ee730ff2f197cbda"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_forms.less": {
-      "ast": "67f191707b3eba4f",
+      "ast": "259f51f9dcc791c0",
       "cst": "6058ec1cde10eaf3"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_functions.less": {
@@ -2192,7 +2192,7 @@
       "cst": "0a73c630f02f737f"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_input-group.less": {
-      "ast": "065d49a62e1b89af",
+      "ast": "62b221deb449bfd3",
       "cst": "4b38d4819fa82c8b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_jumbotron.less": {
@@ -2200,7 +2200,7 @@
       "cst": "55675a1ed6413679"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_list-group.less": {
-      "ast": "3bf63c59ea039e7b",
+      "ast": "cf139db7c6f76fd6",
       "cst": "7ead01bbf285347b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_media.less": {
@@ -2212,11 +2212,11 @@
       "cst": "708652823c200e7c"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_modal.less": {
-      "ast": "4a42029f130612c7",
+      "ast": "7fc0e0e73b927e1c",
       "cst": "042a763bf964be2b"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_nav.less": {
-      "ast": "8798def184e5d981",
+      "ast": "b00b51ecc97006d3",
       "cst": "2e183fa2d72144cb"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_navbar.less": {
@@ -2224,16 +2224,16 @@
       "cst": "31b7c99b66e873d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_pagination.less": {
-      "ast": "e136bca5a1240214",
+      "ast": "30307eaeb9aed569",
       "cst": "15258f2e2e84d2fd"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_popover.less": {
-      "ast": "745ab67194a5e2bb",
+      "ast": "2904937b3a22ce96",
       "cst": "a4072398e6795ec2"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_print.less": {
       "ast": "1c537772e80d1d0e",
-      "cst": "36cb88309184a75e"
+      "cst": "c280839ce03e7f65"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/_progress.less": {
       "ast": "107d904fb83cec47",
@@ -2348,7 +2348,7 @@
       "cst": "77aaf66c4acc64d5"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_grid.less": {
-      "ast": "ac3e9cd273912dfb",
+      "ast": "9b611c6eb9d7c100",
       "cst": "ed0d672d9125d936"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/mixins/_hover.less": {
@@ -2472,7 +2472,7 @@
       "cst": "76ba8a3ce6e3be89"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_spacing.less": {
-      "ast": "4cac53d1dc63e8ed",
+      "ast": "341e0b236ce0c632",
       "cst": "3a4c8fffc6d229ff"
     },
     "packages/jess/node_modules/bootstrap-less-port/less/utilities/_stretched-link.less": {
@@ -2510,6 +2510,14 @@
     "packages/jess/test/files/simple.css": {
       "ast": "2bd0d9dc51c098b9",
       "cst": "5ffc8da90a8392c9"
+    },
+    "packages/jess/test/fixtures/conditions/conditions.css": {
+      "ast": "726662f79d0e6ee1",
+      "cst": "e8aa317397dbd32e"
+    },
+    "packages/jess/test/fixtures/conditions/conditions.less": {
+      "ast": "5fc8aad0c3b6bee4",
+      "cst": "9fa4b733a8349a64"
     },
     "packages/jess/test/fixtures/invalid.less": {
       "ast": "05ff841cacec261a",
@@ -3129,7 +3137,7 @@
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-keyframes-fontface.css": {
       "ast": "4ad2f1ef78f599ee",
-      "cst": "e1d08e1934a6ce57"
+      "cst": "17b37a6f656568a8"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/at-rules-statement.css": {
       "ast": "60462521828eb79e",
@@ -3192,7 +3200,7 @@
       "cst": "9d165e41a4709c06"
     },
     "packages/syntax/css/css-parser/test/byte-identity/fixtures/values-glued-components.css": {
-      "ast": "6bb1705b8e321fd4",
+      "ast": "19321d5e93cb74a9",
       "cst": "1fec1cd164cf5668"
     },
     "packages/syntax/css/css-parser/test/css/apply.css": {
@@ -3201,7 +3209,7 @@
     },
     "packages/syntax/css/css-parser/test/css/atrule-decls.css": {
       "ast": "7a0dff90318e5571",
-      "cst": "3c7377511ed9841a"
+      "cst": "689fce0c6b487d36"
     },
     "packages/syntax/css/css-parser/test/css/atrule-empty.css": {
       "ast": "44a3101186724f73",
@@ -3225,7 +3233,7 @@
     },
     "packages/syntax/css/css-parser/test/css/atrule-rules.css": {
       "ast": "95d89bfc3290211a",
-      "cst": "51a0e1db939428cf"
+      "cst": "f87a06013694dfa9"
     },
     "packages/syntax/css/css-parser/test/css/atrule-unknown.css": {
       "ast": "550d50e42d035f60",
@@ -3244,7 +3252,7 @@
       "cst": "c221a167d701d864"
     },
     "packages/syntax/css/css-parser/test/css/custom-properties.css": {
-      "ast": "6f067c20418bebf5",
+      "ast": "0aa89bffbe909dcc",
       "cst": "72761f33d1bf7030"
     },
     "packages/syntax/css/css-parser/test/css/decls.css": {
@@ -3260,16 +3268,16 @@
       "cst": "5d445c5b4a0e1252"
     },
     "packages/syntax/css/css-parser/test/css/errors/atrule-numeric-name.css": {
-      "ast": "47a1783144848205",
+      "ast": "05ff841cacec261a",
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-empty.css": {
       "ast": "05875765c152f691",
-      "cst": "b6f53ac30f296cd3"
+      "cst": "76103dc6e899d3ad"
     },
     "packages/syntax/css/css-parser/test/css/errors/calc-lone-operator.css": {
       "ast": "05875765c152f691",
-      "cst": "b6f53ac30f296cd3"
+      "cst": "76103dc6e899d3ad"
     },
     "packages/syntax/css/css-parser/test/css/errors/charset.css": {
       "ast": "733703c285609637",
@@ -3324,15 +3332,15 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-block-no-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-dimension-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/keyframes-number-selector.css": {
-      "ast": "6d04afbf30e8ab5f",
+      "ast": "05ff841cacec261a",
       "cst": "e3c5764f61007e86"
     },
     "packages/syntax/css/css-parser/test/css/errors/media-decl.css": {
@@ -3380,8 +3388,8 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-class-numeric.css": {
-      "ast": "05ff841cacec261a",
-      "cst": "39f5d31244bddce6"
+      "ast": "d05a51a3e12d7fb6",
+      "cst": "2f91ba470730281a"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-double-combinator.css": {
       "ast": "05ff841cacec261a",
@@ -3412,8 +3420,8 @@
       "cst": "39f5d31244bddce6"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-trailing-combinator.css": {
-      "ast": "05ff841cacec261a",
-      "cst": "39f5d31244bddce6"
+      "ast": "adbe01c0301ab77d",
+      "cst": "ad7a507ba3a6bdae"
     },
     "packages/syntax/css/css-parser/test/css/errors/selector-type-numeric.css": {
       "ast": "05ff841cacec261a",
@@ -3429,15 +3437,15 @@
     },
     "packages/syntax/css/css-parser/test/css/errors/url-interior-whitespace.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-bare-quote.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/url-token-open-paren.css": {
       "ast": "43b1d2967181eb20",
-      "cst": "8846e6ac791c9f37"
+      "cst": "bdd8268cafe8db48"
     },
     "packages/syntax/css/css-parser/test/css/errors/value-stray-close-bracket.css": {
       "ast": "05ff841cacec261a",
@@ -3469,14 +3477,14 @@
     },
     "packages/syntax/css/css-parser/test/css/font-face.css": {
       "ast": "beb33f4967c988f5",
-      "cst": "e4ecef5487528f2f"
+      "cst": "50d82a7511616440"
     },
     "packages/syntax/css/css-parser/test/css/function.css": {
       "ast": "ba438c71169cdac3",
       "cst": "18ca82de8d589129"
     },
     "packages/syntax/css/css-parser/test/css/ie-progid.css": {
-      "ast": "a357a705482a1ca4",
+      "ast": "22d56a25e459a2c5",
       "cst": "9a298eda669f3360"
     },
     "packages/syntax/css/css-parser/test/css/important.css": {
@@ -3501,7 +3509,7 @@
     },
     "packages/syntax/css/css-parser/test/css/nesting.css": {
       "ast": "1150a7c0d016547e",
-      "cst": "c496576e9c7d1863"
+      "cst": "2d164c4090437fc4"
     },
     "packages/syntax/css/css-parser/test/css/prop.css": {
       "ast": "41cc25757039deb9",
@@ -3581,7 +3589,7 @@
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-rejects.css": {
       "ast": "05875765c152f691",
-      "cst": "35bf9e5000e0b410"
+      "cst": "cf228477a980c90b"
     },
     "packages/syntax/css/css-parser/test/render-differential/fixtures/calc-sequence.css": {
       "ast": "0c6d80784aa24dc4",
@@ -3605,10 +3613,10 @@
     },
     "packages/syntax/less/less-parser/test/fixtures/prelude-less-at-rules.less": {
       "ast": "a3852a9a25c2bedc",
-      "cst": "2ee30746643e7e1b"
+      "cst": "d35afc86073807b7"
     }
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "ledger G39 (SETTLED): \":host(), :host-context() and ::slotted() keep their selector argument structured (STRUCTURED_PSEUDOS)\"; Less read a shorter copy of that shared list. Merged under owner 2026-12-27, verbatim: \"yeah man, if they're genuine fixes and you don't need me to answer anything, why are you asking me, you work until we ship the beta\""
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves.\n\n2026-12-31: owner 2026-12-30, verbatim: \"If the parser is more accurate then yes you may always update\". One entry, values-glued-components.css: the operators of a comparison run (`a = d = 2`, `a=b=c`, `x=y=1`) carry their source position, where they had none. Three more entries, ie-filters.css, ie-filters.less and ie-progid.css: punctuation in a value (`=`, `:`) carries its source position, where it had none. No other field moves. (3) 2027-01-01: an operation beside a bare slash the math mode does not divide says it computes where it is written (mathOutsideParens), as the same operation with no slash beside it does; only the slash says it does not. Compared node by node: that label and nothing else; the CST is the same. Entries: tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, and the one under tests-unit/operations/legacy."
 }

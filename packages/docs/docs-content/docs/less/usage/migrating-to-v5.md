@@ -87,7 +87,28 @@ With `collapseNesting: 'native'`, the same source flattens to the shape Less 4.x
 }
 ```
 
-`collapseNesting` takes `false` (the default), `'native'` or `'compact'`. `true` still works as a deprecated spelling of `'native'`.
+`collapseNesting` takes `false` (the default), `'native'`, `'compact'` or `'concat'`. `true` still works as a deprecated spelling of `'native'`.
+
+If a stylesheet you can't edit depends on how Less 4.x joined selectors, use `'concat'`. It joins them as text, one selector per parent, and never writes `:is()`:
+
+```less
+.dot, #b .small {
+  .title { height: 1px; }
+}
+.select .box {
+  .disabled& { color: gray; }
+}
+```
+
+<!-- v5-example {"collapseNesting": "concat"} -->
+```css
+/* Less 5.x, 'concat': the same as Less 4.x */
+.dot .title,
+#b .small .title { height: 1px; }
+.disabled.select .box { color: gray; }
+```
+
+These selectors can match other elements, or weigh less, than the nesting you wrote means in CSS. In the other modes, Less warns when it finds a `.disabled&` that `'concat'` would join differently.
 
 Nested `@media` rules are never merged, in any mode: `@media screen { @media (min-width: 40em) { … } }` stays two nested `@media` rules, which CSS allows. Less 4.x merged them into `@media screen and (min-width: 40em)`.
 
@@ -347,10 +368,9 @@ Most values compile exactly as before. These are the changes you can see in the 
 | --- | --- | --- |
 | `1px + 1em` | `2px` | `calc(1px + 1em)` |
 | `100% - 10px` | `90%` | `calc(100% - 10px)` |
-| `(1px * 2px)` | `2px` | `calc(1px * 2px)` |
 | `@x * 2` with `@x: 1px + 1em` | `4px` | `calc((1px + 1em) * 2)` |
 
-Each kept operation reports an `eval/unexpressible-unit` warning. `unitMode: 'strict'` makes it an error, and `unitMode: 'loose'` gives the Less 4.x answer. See [Unit Mode](./less-options#unit-mode).
+Each kept operation reports an `eval/unexpressible-unit` warning. So does multiplying or dividing two units into one CSS doesn't have: `(1px * 2px)` is `2px`, as in Less 4.x, and the warning tells you to remove one unit. `unitMode: 'strict'` makes it an error, and `unitMode: 'loose'` gives the Less 4.x answer. See [Unit Mode](./less-options#unit-mode).
 
 **Math functions keep math they cannot compute.** `min(100% - 30px)` stays `min(100% - 30px)` (Less 4.x wrote `70%`), with the same warning. In `min()` and `max()`, a unitless argument compares as if it had the other arguments' unit and takes that unit when it wins: `max(4, 3px)` is `4px` (Less 4.x wrote `4`). Arguments in two different units cannot be compared, so the call is written out as you wrote it: `min(6em, 5, 4ex)` stays as written, where Less 4.x reduced it to `min(5, 4ex)`.
 
@@ -442,6 +462,29 @@ Each sheet is still imported once, with these differences from Less 4.x:
 - A `(multiple)` import of a file that is still being imported around it (a file that imports itself with `(multiple)`) is an `import/cycle` error, where Less 4.x never finished.
 - A root `@import "t.less"` that comes after the same sheet was imported inside a ruleset or an at-rule block (`.wrap { @import "t.less"; }` or `@media print { @import "t.less"; }`) still renders the sheet at the root. Less 4.x skipped the root import.
 
+### Ant Design, NG-ZORRO and Semantic UI
+
+These libraries compile with Less 5's defaults, but some of their components rely on how Less 4.x joined selectors or divided units. Without these options, Ant Design 4 and NG-ZORRO lose their right-to-left layouts, Ant Design 4's disabled selects look enabled, and Semantic UI's dropdown arrows move to the corner.
+
+| Library | Add |
+| --- | --- |
+| Ant Design 3 and 4, NG-ZORRO | `collapseNesting: 'concat'`, `unitMode: 'loose'` |
+| Semantic UI | `unitMode: 'loose'` |
+
+```js
+await less.render(source, {
+  filename,
+  math: 'always',
+  javascriptEnabled: true, // Ant Design and NG-ZORRO
+  collapseNesting: 'concat',
+  unitMode: 'loose'
+});
+```
+
+`javascriptEnabled` needs the `@jesscss/plugin-js` package. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+Two differences remain, and both come from the libraries' source. `--x: @var` is written as is, so Ant Design 4 and NG-ZORRO tooltips and popovers have no arrow, and `--antd-wave-shadow-color` (Ant Design 3 too) isn't a color. Declarations stay where they were written, so a borderless number input keeps its border.
+
 ### Options can also come from a `styles.config`
 
 In Less 4.x the options passed to `less.render()` or `lessc` were the whole configuration. Less 5 also reads a `styles.config.*` file, and works the options out for each file it compiles, imported files included:
@@ -502,13 +545,32 @@ If you convert Less files to `.jess`, note that `.jess` math is strict about uni
 
 These are the migration-impact items that frequently break older workflows:
 
-### Inline JavaScript removed
+### Deprecated, but still working
 
-- Inline backtick JavaScript is removed entirely.
-- It reports a fatal unsupported-syntax diagnostic; `javascriptEnabled` does not
-  opt it back in.
-- Existing code that relies on backtick JS must move to a plain Less expression
-  or a JavaScript module loaded with `@use` and called through its namespace.
+Each of these prints a warning and will be removed in a future version:
+
+- **Variable names that start with a digit** (`@14px: 1rem;`). Start the name with a
+  letter, `-` or `_`.
+- **A combinator at the end of a selector** (`table > { thead { … } }`). Move it to the
+  nested rules: `table { > thead { … } }`. Less 5 keeps the combinator, where Less 4
+  dropped it from the output.
+- **Inline JavaScript** in backticks. It needs `javascriptEnabled: true` and the
+  `@jesscss/plugin-js` package, and it can no longer reach files, environment variables
+  or the network. See [Inline JavaScript](../advanced/inline-javascript.md).
+
+### Names that are now an error
+
+These names aren't valid in CSS, so Less 5 stops at them and says so:
+
+- **A mixin or variable named with just a dash** (`.-() { }`, `@-: 1px;`).
+- **A mixin, class or id that starts with a number** (`.1() { }`, `.-1() { }`). Write
+  `.mixin-1() { }`, for example. Variables that start with a digit still work, with the
+  warning above.
+
+### Moving away from inline JavaScript
+
+Use a plain Less expression, or a JavaScript module loaded with `@use` and called through
+its namespace.
 
 Example:
 
@@ -538,11 +600,11 @@ See [Writing functions in JavaScript](../features/javascript-functions.mdx) for 
 - Legacy `strictMath` workflows should move to the `math` option. `strictMath` is still accepted: `true` means `math: 'parens'`, and setting it logs a deprecation warning.
 - `strict-legacy` was removed in Less 4.0; it is still accepted and means `parens`.
 - `math: 'always'` (Less 3.x's eager math) still works; `parens-division` is the default.
-- Under `math: 'always'`, the slash before the alpha in a CSS colour function (`rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`) is a separator, never a division: `rgb(0 128 255 / 50%)` stays `rgb(0 128 255 / 50%)`, where Less 4.x divided it (`#008005`). Wrap a division in parens to keep it: `hwb(1 2% (6% / 2))` is `hwb(1 2% 3%)`.
+- Under `math: 'always'`, the slash before the alpha in a CSS colour function (`rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`) is a separator, never a division: `rgb(0 128 255 / 50%)` stays `rgb(0 128 255 / 50%)`, where Less 4.x divided it (`#008005`). Wrap a division in parens to keep it: `hwb(1 2% (6% / 2))` is `hwb(1 2% 3%)`. So is the slash before the line height in `font`: `font: 14px/1.5 Arial` stays `font: 14px / 1.5 Arial`. Only a slash written in the `font` declaration is one: a variable or a mixin argument is computed before `font` reads it, so `@f: 14px/1.5 Arial; font: @f` still divides. Write those as text, `@f: ~"14px/1.5" Arial`, or use `parens-division`.
 - The `./` division operator is removed: `2px ./ 2` is a parse error. Write `(2px / 2)`.
 - **Breaking change** under `math: 'parens'` (and `strict`): parentheses around a function call do not reach its arguments. `(foo(1 + 2))` stays `(foo(1 + 2))`, where Less 4.x computed it (`foo(3)`). Put the parentheses inside the call to compute the argument: `(foo((1 + 2)))` is `(foo(3))`. Under `parens-division` (the default) and `always`, nothing changes.
-- Under `math: 'parens'` (and `strict`), the arguments of `if()`, `boolean()`, `not()`, `and()` and `or()` follow the math mode like any function argument: `boolean(1 + 2 = 3)` is `false`, while parentheses written inside the call are a paren group, so `boolean((1 + 2 = 3))` is `true` and `if((1 + 2 = 3), a, b)` is `a`. The outermost parentheses of each condition of a guard's `when ( … )` are not a paren group, and every pair inside them is: `when (1 + 2 = 3)` does not match, while `when ((1 + 2 = 3))` and `when ((1 + 2) = 3)` do.
-- Under `parens-division` (the default), a `/` divides inside parentheses, and outside them a slash list stays as written (`font: 12px/1.5`, `grid-area: 1 / 2`, `@f: 12px/1.5; font: @f`). A slash list is converted to its quotient only where its use is unambiguous: as the whole argument of a function parameter that takes a number, written in place or stored (`percentage(16/17)` is `94.11764706%`, `unit(80/16, rem)` is `5rem`), and as one operand of math, which a variable always is (`@d: 10px/2; @d * 2` is `10px`; `@h: 1/2; percentage(@h + 1)` is `150%`). A slash written beside other math is kept as written, because nothing says which side the math belongs to: `font-size: 12px / 1 + 1` and `percentage(1/2 + 1)` stay as they are (write `percentage((1/2) + 1)` for `150%`). A comparison never converts a slash list, stored or written: with `@h: 1/2`, `when (@h = 0.5)` does not match, and neither does `when (10px/2 = 5px)` (write `when ((10px/2) = 5px)`). It is not converted by a function that accepts any value (`length(16/17)` is `2`), directly in a CSS function such as `calc()` or `clamp()`, or where it is written out as a value.
+- **Breaking change:** a comparison always computes the math on both sides, in a guard and in `if()` alike, whatever the `math` option is. Nothing else can be meant there. `when (10px/2 = 5px)` now matches, and so does `when (1 + 2 = 3)` under `math: 'parens'`; Less 4.x compared the text and never matched, so **a guard that never matched before can start adding CSS**. Two slash values are still compared as written: with `@font: 12px/1.5`, `when (@font = 12px/1.5)` matches and `when (@font = 16px/2)` does not, and `2/4 = 1/2` is false. Put one side in parentheses to compare the results: `(2/4) = 1/2`.
+- Under `parens-division` (the default), a `/` divides inside parentheses, and outside them a slash list stays as written (`font: 12px/1.5`, `grid-area: 1 / 2`, `@f: 12px/1.5; font: @f`). A slash list is converted to its quotient only where its use is unambiguous: as the whole argument of a function parameter that takes a number, written in place or stored (`percentage(16/17)` is `94.11764706%`, `unit(80/16, rem)` is `5rem`), and as one operand of math, which a variable always is (`@d: 10px/2; @d * 2` is `10px`; `@h: 1/2; percentage(@h + 1)` is `150%`). A function that takes a number computes all the math in its argument, in every math mode: `percentage(1/2 + 1)` is `150%`. Only the division waits for parentheses. The math on each side of the slash is calculated: `12px / 1 + 1` is `12px / 2`, and `font: @s*1.2/1.5 Arial` with `@s: 12px` is `font: 14.4px / 1.5 Arial`. A slash list is not converted by a function that accepts any value (`length(16/17)` is `2`), directly in a CSS function such as `calc()` or `clamp()`, or where it is written out as a value.
 
 ```less
 @f: 12px/1.5;
@@ -573,8 +635,8 @@ See [Writing functions in JavaScript](../features/javascript-functions.mdx) for 
   bottom: 150%;
   z-index: 2;
   height: calc(10px / 2);
-  font-size: 12px / 1 + 1;
-  margin: percentage(1 / 2 + 1);
+  font-size: 12px / 2;
+  margin: 150%;
 }
 ```
 
@@ -641,8 +703,8 @@ Migration guidance:
 ## Migration checklist
 
 1. Upgrade on a feature branch and run your full Less compile + snapshot diff suite.
-2. Resolve parser/runtime deprecation warnings first, then look at every `eval/unexpressible-unit` warning: each marks math Less 4.x guessed at and Less 5.x keeps as `calc()`.
-3. Search custom properties (`--name: …`) and `style()` queries for a bare `@variable`: Less 5.x writes it as is, with no warning, so write `@{variable}` where you want its value.
+2. Resolve parser/runtime deprecation warnings first, then look at every `eval/unexpressible-unit` warning: each marks math whose units don't work out.
+3. Search custom properties (`--name: …`) and `style()` queries for a bare `@variable`: Less 5.x writes it as is (and warns in a custom property), so write `@{variable}` where you want its value.
 4. Re-test nesting and `extend` output in selector-heavy code.
 5. Verify plugin behavior, especially if JS execution was used previously.
 6. Reconfirm source-map and minification outputs in CI.

@@ -3085,7 +3085,6 @@ describe('public Less parse()', () => {
 
   it('rejects unsupported legacy Less variable names with targeted parser errors', () => {
     for (const source of [
-      '@1: red;',
       '@-: red;',
       '.entry { color: @-; }',
       'each(1, .(@-) { color: red; });'

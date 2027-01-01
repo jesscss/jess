@@ -130,7 +130,7 @@ export function atRuleAfterReferenceCall(
 export function callStatementFrom(children: readonly unknown[], span: Span, state: unknown): Reference | For | If {
   const name = callNameFrom(children[1], span);
   return endedCall(
-    statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact), children.includes(true)), span)),
+    statementFormFrom(withSourceSpan(referenceWithTails(variableReference(name, 'scoped'), `@${name}`, children.filter(isReferenceTailFact), children.includes(true)), span), state),
     children,
     state
   );

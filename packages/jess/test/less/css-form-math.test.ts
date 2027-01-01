@@ -340,11 +340,14 @@ describe('an operand math has no meaning for fails', () => {
   });
 
   it.each([
-    '@d: 1 / var(--x); .x { y: (@d + 1); }',
     '.x { y: ((1, 2) * var(--x)); }',
     '@l: 1, 2; .x { y: (@l * var(--x)); }'
   ])('a list: %s', async (source) => {
     await expect(css(source)).rejects.toMatchObject({ code: 'eval/invalid-operand' });
+  });
+
+  it('but a slash list in a variable is the division it holds', async () => {
+    await expect(css('@d: 1 / var(--x); .x { y: (@d + 1); }')).resolves.toBe('.x {\n  y: calc(1 / var(--x) + 1);\n}\n');
   });
 
   it('a slash list stays a list where nothing asks for its quotient', async () => {

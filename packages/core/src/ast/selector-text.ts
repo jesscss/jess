@@ -3,15 +3,15 @@
  * nested rule's selector list into, one per branch.
  */
 
-import { isQuote, stringEnd } from './css-syntax.js';
+import { isNameCode, isQuote, stringEnd } from './css-syntax.js';
 import { makeKeyword, makeList, makeNull } from './value-factory.js';
 import { isValueGroupArray, type List, type ValueGroup } from './value-eval.js';
 import type { InterpPart } from './nodes.js';
 
-/** Whether `text` has a top-level `,` (outside any `()[]{}` group / quoted string). */
-export function hasTopLevelComma(text: string): boolean {
+/** Where the first top-level `,` of `text` from `start` is (outside any `()[]{}` group / quoted string), `-1` for none. */
+function topLevelComma(text: string, start: number): number {
   let depth = 0;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = start; i < text.length; i++) {
     const c = text[i]!;
     if (isQuote(c)) {
       i = stringEnd(text, i);
@@ -20,10 +20,121 @@ export function hasTopLevelComma(text: string): boolean {
     } else if (c === ')' || c === ']' || c === '}') {
       depth--;
     } else if (depth === 0 && c === ',') {
-      return true;
+      return i;
     }
   }
-  return false;
+  return -1;
+}
+
+export const hasTopLevelComma = (text: string): boolean => topLevelComma(text, 0) !== -1;
+
+/** The selectors of an escaped list (`~'.a, .b'`), one text each. */
+export function splitSelectors(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let at = topLevelComma(text, 0); at !== -1; at = topLevelComma(text, start)) {
+    out.push(text.slice(start, at).trim());
+    start = at + 1;
+  }
+  out.push(text.slice(start).trim());
+  return out;
+}
+
+/**
+ * `parent` with what follows its `&` (`after`). A name there continues the parent's last
+ * name (`.a` and `-t` → `.a-t`), so where the parent ends in the `:is()` a `&` wrote for its
+ * own parents, it continues the last name of each (`.dark:is(.a, .b)` and `-t` →
+ * `.dark:is(.a-t, .b-t)`): `:is(…)-t` is no selector.
+ */
+export function joinName(parent: string, after: string): string {
+  if (!parent.endsWith(')') || !isNameCode(after.charCodeAt(0))) {
+    return parent + after;
+  }
+  let depth = 0;
+  let open = 0;
+  let commas: number[] = [];
+  for (let i = 0; i < parent.length; i++) {
+    const c = parent[i]!;
+    if (c === '\\') {
+      i++;
+    } else if (isQuote(c)) {
+      i = stringEnd(parent, i);
+    } else if (c === '(' || c === '[') {
+      if (depth++ === 0) {
+        open = i;
+        commas = [];
+      }
+    } else if (c === ')' || c === ']') {
+      depth--;
+    } else if (depth === 1 && c === ',') {
+      commas.push(i);
+    }
+  }
+  if (!parent.endsWith(':is', open)) {
+    return parent + after;
+  }
+  let end = 0;
+  while (isNameCode(after.charCodeAt(end))) {
+    end += after[end] === '\\' ? 2 : 1;
+  }
+  const name = after.slice(0, end);
+  let at = open + 1;
+  const arms = [...commas, parent.length - 1].map((comma) => {
+    const arm = joinName(parent.slice(at, comma), name);
+    at = comma + 1;
+    return arm;
+  });
+  return parent.slice(0, open + 1) + arms.join(',') + ')' + after.slice(end);
+}
+
+const ID = 2 ** 32;
+const CLASS = 2 ** 16;
+
+/** The highest specificity among the comma-separated selectors of `selector` from `at` to its end or its closing `)`. */
+function listSpecificity(selector: string, at: number): { most: number; end: number } {
+  let most = 0;
+  let own = 0;
+  let i = at;
+  for (; i < selector.length && selector[i] !== ')'; i++) {
+    const c = selector[i]!;
+    if (c === ',') {
+      most = Math.max(most, own);
+      own = 0;
+    } else if (c === '[') {
+      own += CLASS;
+      while (i < selector.length && selector[i] !== ']') {
+        i = isQuote(selector[i]!) ? stringEnd(selector, i) + 1 : i + 1;
+      }
+    } else if (c === '#' || c === '.' || c === '%' || c === ':' || isNameCode(selector.charCodeAt(i))) {
+      const start = i;
+      i += c === ':' && selector[i + 1] === ':' ? 2 : c === '\\' ? 0 : 1;
+      while (i < selector.length && isNameCode(selector.charCodeAt(i))) {
+        i += selector[i] === '\\' ? 2 : 1;
+      }
+      const name = selector.slice(start, i).toLowerCase();
+      const args = c === ':' && selector[i] === '(' ? listSpecificity(selector, i + 1) : null;
+      if (name === ':is' || name === ':not' || name === ':has' || name === ':matches') {
+        own += args === null ? 0 : args.most;
+      } else if (name !== ':where') {
+        own += c === '#' ? ID : name.startsWith('::') || isNameCode(c.charCodeAt(0)) ? 1 : CLASS;
+      }
+      i = args === null ? i - 1 : args.end;
+    }
+  }
+  return { most: Math.max(most, own), end: i };
+}
+
+/**
+ * Whether the selectors of a composed list all have one specificity (Selectors 4 §17), so
+ * that a `&` standing for it, which weighs as its most specific one, can be written as the
+ * list itself.
+ *
+ * ponytail: reads composed text, as parents reach their children as text; an argument of
+ * `:nth-child(… of S)` counts as nothing.
+ */
+export function isEvenlySpecific(list: readonly string[]): boolean {
+  const scores = list.map(selector => listSpecificity(selector, 0).most);
+  return scores.every(score => score === scores[0]);
 }
 
 /** `lists` read across: the first item of each, then the second of each, and on. */

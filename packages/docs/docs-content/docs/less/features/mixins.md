@@ -239,6 +239,8 @@ writing it `~( … )`; bound to a variable it is the list, so `length(~(1, 2, 3)
 
 Less allows multiple mixins with the same name and different arities/patterns. Matching definitions are merged.
 
+A call uses the nearest scope that has a mixin for its arguments. Mixins of the same name further out are not merged with it.
+
 ```less
 .chip(@tone) {
   color: @tone;

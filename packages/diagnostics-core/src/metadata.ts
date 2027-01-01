@@ -410,7 +410,7 @@ function baseMediaFeatureName(name: string): string {
   return lower;
 }
 
-function unprefixedIdentifier(name: string): string {
+export function unprefixedIdentifier(name: string): string {
   if (name.startsWith('-webkit-')) {
     return name.slice(8);
   }

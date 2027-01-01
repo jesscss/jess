@@ -117,6 +117,8 @@ The four options available for `math` are:
 - `parens` | `strict` - Parens required for all math expressions.
 - `strict-legacy` (removed in 4.0) - Still accepted, and means `parens`, as in Less 4.
 
+The option decides the places where CSS leaves it unclear whether you meant math, such as `font: 12px/1.5`. Where only math makes sense, Less computes it in every mode: on both sides of a comparison (`when (@i + 1 < 5)`, `if(1 + 2 = 3, a, b)`), and in an argument that takes a number (`percentage(16/9)`, `round(10px / 3)`).
+
 **always**
 Example:
 ```less
@@ -159,15 +161,15 @@ A `/` divides inside parentheses. Outside them, a slash list stays as written: `
 A slash list is converted to its quotient only where its use is unambiguous:
 
 - as the whole argument of a function parameter that takes a number, whether written in place or stored: `percentage(16/17)` gives `94.11764706%`, `unit(80/16, rem)` gives `5rem`, and with `@d: 10px/2`, `percentage(@d)` gives `500%`;
+- as one side of a comparison with a number, or with `<` and `>`: `when (10px/2 = 5px)` matches;
 - as one operand of math, which a variable always is: with `@d: 10px/2`, `width: @d * 2` gives `10px`, and with `@h: 1/2`, `percentage(@h + 1)` gives `150%`.
 
 It is not converted:
 
-- beside other math written in place: `font-size: 12px / 1 + 1` and `percentage(1/2 + 1)` are kept as written, because nothing says which side the math belongs to. Parentheses say it: `percentage((1/2) + 1)` gives `150%`, and `12px / (1 + 1)` gives `12px / 2`;
-- in a comparison, stored or written: with `@h: 1/2`, a guard `when (@h = 0.5)` does not match, and neither does `when (10px/2 = 5px)` (write `when ((10px/2) = 5px)`);
+- when it is compared with another slash list: `2/4 = 1/2` is false, and `12px/1.5 = 12px/1.5` is true;
 - by a function that accepts any value: `length(16/17)` is `2`;
 - as a direct argument to a CSS function such as `calc()` or `clamp()`: `calc(10px/2)` stays `calc(10px / 2)`;
-- where it is written out as a value.
+- where it is written out as a value. Only the division waits for parentheses: the math on each side of the slash is calculated, so `12px / 1 + 1` gives `12px / 2`, and `font: @size * 1.2/1.5 Arial` with `@size: 12px` gives `font: 14.4px / 1.5 Arial`.
 
 **strict**
 ```less
@@ -223,9 +225,9 @@ Without strict units, Less attempts to guess at the output unit when it does mat
 
 In this case, things are clearly not right - a length multiplied by a length gives an area, but css does not support specifying areas. So we assume that the user meant for one of the values to be a value, not a unit of length and we output `2px`.
 
-- `loose` — this guessing behavior (the Less 1.x–4.x default).
+- `loose` — this guessing behavior (the Less 1.x–4.x default). Dividing a unit by itself keeps it: `(1em / 2em)` is `0.5em`, where the other modes give `0.5`. Semantic UI needs this for its dropdown arrows.
 - `strict` — assume this is a bug in the calculation and throw an error.
-- `preserve` (the default) — `strict` without the error: anything `strict` would reject is emitted as the authored expression inside `calc()` (`1px + 3em` → `calc(1px + 3em)`, the example above → `calc(1px * 2px)`) instead of guessing, with an `eval/unexpressible-unit` warning; anything `strict` computes, `preserve` computes identically.
+- `preserve` (the default) — `strict` without the error: where `strict` would stop, it writes output and gives an `eval/unexpressible-unit` warning. Adding or subtracting units that don't convert is left to the browser (`1px + 3em` → `calc(1px + 3em)`). Multiplying or dividing into a unit CSS doesn't have is written as the number, as in the example above, because a browser drops `calc(1px * 2px)`; anything `strict` computes, `preserve` computes identically.
 
 A unitless number added to or subtracted from a dimension takes the dimension's unit in every mode, as in Less 4 and Sass: `4 + 3px` is `7px` and `1.5 - 1rem` is `0.5rem`, under `strict` too. `strict` keeps its Less 4 meaning — an error only where two different real units meet (`1px + 1em`).
 
@@ -307,9 +309,7 @@ Less 5 accepts `ieCompat` and ignores it, reporting a `deprecation/ie-compat-opt
 |---|---|
 | `lessc --js` | `{ javascriptEnabled: true }` |
 
-False by default starting in v3.0.0. Enables evaluation of JavaScript inline in `.less` files. This created a security problem for some developers who didn't expect user input for style sheets to have executable code.
-
-Replaced with the `@plugin` option.
+False by default. Runs [inline JavaScript](../advanced/inline-javascript.md) in `.less` files, with no access to files, environment variables or the network. It needs the `@jesscss/plugin-js` package. Inline JavaScript is deprecated and will be removed in a future version; write a function in a JavaScript file and load it with `@use`.
 
 #### Global Variables
 

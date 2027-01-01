@@ -370,12 +370,12 @@ const preparedSourceOf = (
     : { ...prepared, sourceEnd: prepared.sourceOffset + authored.length };
 
 /**
- * Serialize accepts only `false | 'native' | 'compact'`; `collapseNesting: true`
+ * Serialize accepts only `false | 'native' | 'compact' | 'concat'`; `collapseNesting: true`
  * is a deprecated alias for `'native'`. Normalize the config value here.
  */
 const collapseNestingFor = (
   value: OutputOptions['collapseNesting']
-): false | 'native' | 'compact' => (value === true ? 'native' : (value ?? false));
+): false | 'native' | 'compact' | 'concat' => (value === true ? 'native' : (value ?? false));
 
 const createBaseConfig = (): ConfigOptions => ({
   compile: {},
@@ -896,6 +896,13 @@ export class Compiler {
           throw new Error(`Feature not supported. Install ${scriptPluginLabel} where the compiler is installed (beside @jesscss/jess or less) to enable script execution features.`);
         }
         return plugin.import(absoluteFilePath, route);
+      },
+      inlineJavaScript: async (route) => {
+        const plugin = await getPlugin();
+        if (!plugin.inlineJavaScript) {
+          throw new Error('The installed @jesscss/plugin-js is too old to run inline JavaScript. Update it to the version of the compiler.');
+        }
+        return plugin.inlineJavaScript(route);
       },
       importPlugin: async (absoluteFilePath: string, options?: string | null, route?: ScriptSandboxRoute) => {
         const plugin = await getScriptRuntimePlugin();

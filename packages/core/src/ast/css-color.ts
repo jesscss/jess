@@ -21,7 +21,7 @@ import { trimNumber } from './format-number.js';
 import { DimensionValueNode } from './node-ctors.js';
 import { colorAlphaSlash, isCssColorCall, isSrgbColorMix, type AnonymousMixin, type FunctionCall, type ValueSlot } from './nodes.js';
 import { isValueSlotArray } from './css-grammar-helpers.js';
-import { isValueGroupArray, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup } from './value-eval.js';
+import { isDimension, isValueGroupArray, type Color, type Dimension, type FunctionCall as WrittenCall, type ValueGroup } from './value-eval.js';
 import { groupItems, groupSeparator } from './value-list.js';
 import { makeColorHsl, makeColorRgb } from './value-factory.js';
 import { clamp, HSL, hwbToRgb, RGB, rgbToHsl, holdsNone } from './color.js';
@@ -395,9 +395,6 @@ export function channelFunction(name: string, args: readonly ValueGroup[]): Dime
     ? new DimensionValueNode(Math.max(low.number, Math.min(value.number, high.number)), value.unit, '') as Dimension
     : undefined;
 }
-
-const isDimension = (value: ValueGroup | undefined): value is Dimension =>
-  value !== undefined && !isValueGroupArray(value) && value.type === 'Dimension';
 
 export type OriginColor = Pick<Color, 'rgb' | 'hsl' | 'alpha'>;
 

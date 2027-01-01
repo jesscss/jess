@@ -73,10 +73,9 @@ export interface Dimension {
    * (`1px * 1px / 1px` → `1px`, at which point the unit is expressible again and
    * this field is simply not carried forward).
    *
-   * This is why `preserve` is not "decline to compute". Every rung of the ladder
-   * computes; they differ only in what an unexpressible RESULT is allowed to look
-   * like — `loose` fabricates a unit from `backupUnit`, `preserve` says the
-   * expression back, `strict` refuses at the consuming boundary.
+   * Math the author wrote in a `calc()` prints it (`calc((1px * 2px))`), and so
+   * does `.scss`. A value on its own prints its number in `raw`, because a browser
+   * drops a `calc()` of a unit CSS does not have.
    *
    * The same spelling is carried, in every unit mode, by a `calc()` whose
    * argument is written as a paren group: it stays a `calc()`, whose result the
@@ -212,6 +211,14 @@ export interface Arithmetic {
 
   /** The operation written in a math function, whose number operands {@link arithmeticOperand} reads only if something asks. */
   readonly written: Operation | null;
+
+  /**
+   * What a value prints for Less math beside a `/` the math mode does not
+   * divide, each side computed: `12px / 1 + 1` prints `12px / 2` (ledger P35).
+   * Only printing reads it; whatever computes reads the math. `null` for any
+   * other arithmetic, which prints `raw`.
+   */
+  readonly sides: readonly ValueGroup[] | null;
 }
 
 /**
@@ -385,6 +392,9 @@ export type ValueGroup = Value | readonly ValueGroup[];
 
 /** Narrow a structural value group to its raw default-spaced array form. */
 export const isValueGroupArray = (value: ValueGroup): value is readonly ValueGroup[] => Array.isArray(value);
+
+export const isDimension = (value: ValueGroup | undefined): value is Dimension =>
+  value !== undefined && !isValueGroupArray(value) && value.type === 'Dimension';
 
 /** Guard untrusted direct-call input without creating a compatibility wrapper. */
 export const isValueGroup = (value: unknown): value is ValueGroup =>

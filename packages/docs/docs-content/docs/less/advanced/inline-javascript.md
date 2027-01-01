@@ -1,28 +1,43 @@
 ---
-title: "Inline JavaScript Removed"
+title: "Inline JavaScript (Deprecated)"
 slug: "/advanced/inline-javascript"
 audiences:
   - less
 origin: less
 ---
 
-> Backtick inline JavaScript (`` `expr` ``) is removed in Less 5.x.
+> Inline JavaScript in backticks still works in Less 5, but it is deprecated and will be
+> removed in a future version. Every use prints a warning.
 
-Legacy Less could execute inline JavaScript embedded in backticks anywhere a value
-was expected:
+It is off by default, as in Less 4. Turn it on with `javascriptEnabled`, and install the
+package that runs it:
 
-```less
-// 4.x (removed in 5.x)
-@columns: `Math.max(12, 8) `;
-@version: ` "2026-03" `;
+```bash
+npm install @jesscss/plugin-js
 ```
 
-This was a real security concern — any string that reached the compiler could run
-arbitrary JavaScript — and it made values hard to reason about statically. Less 5.x
-**removes inline backtick JavaScript entirely.** It is not an opt-in flag; the
-syntax reports a fatal unsupported-syntax diagnostic and no longer evaluates as
-JavaScript. Editors underline the complete backtick expression and continue
-parsing the rest of the stylesheet.
+```js
+await less.render(source, { javascriptEnabled: true });
+```
+
+```less
+@columns: `Math.max(12, 8)`;
+@name: ~`"button".toUpperCase()`;
+```
+
+## What the code can reach
+
+In Less 4 this code ran inside Node.js, with your files and environment within reach. In
+Less 5 it runs on its own, with no permissions:
+
+- It cannot read or write files, including your project's own.
+- It cannot see environment variables, use the network, load modules or start programs.
+- `process`, `require` and `Deno` do not exist there, so code that uses them is an error.
+
+It can read the stylesheet's variables, as before: `@{name}` inside the backticks, or
+`this.name.toJS()`. Whatever one expression defines globally, later ones can call.
+
+In a custom property (`--x: ...`), backticks are plain text.
 
 ## What to do instead
 

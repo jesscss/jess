@@ -77,7 +77,7 @@ describe('extend :is() grouping keeps native specificity in every output mode', 
     const src = '.a .b { .x& { m: 1 } } .p .q:extend(.b all) {}';
     expect(headerOf(await render(src, false), '.x&')).toBe('.a .b, .a :is(.p .q)');
     for (const mode of ['native', 'compact'] as const) {
-      expect(headerOf(await render(src, mode), 'm: 1')).toBe('.a .b.x, .a :is(.p .q).x');
+      expect(headerOf(await render(src, mode), 'm: 1')).toBe('.x:is(.a .b, .a :is(.p .q))');
     }
   });
 
@@ -182,10 +182,10 @@ describe('extend :is() grouping keeps native specificity in every output mode', 
         .toBe('.t :is(th, td), .foo');
     }
 
-    // A child the extend grouped joins the folded list as its members, in place.
+    // A child the extend grouped joins the folded list as its members, after the authored ones, as in the nested header.
     for (const mode of ['native', 'compact'] as const) {
       expect(headerOf(await render('.t { .a, .c { m: 1 } } .y:extend(.a all) {}', mode), 'm: 1'))
-        .toBe('.t :is(.a, .y, .c)');
+        .toBe('.t :is(.a, .c, .y)');
     }
 
     // What the extend adds keeps to the guard under `'compact'` too.

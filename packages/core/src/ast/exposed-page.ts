@@ -9,6 +9,7 @@ import { depends, emitWrittenPart, isChoice, isFn, isRead, lone, madeFrom, reads
 import { sheetKey } from './exposed-declare.js';
 import { exportTest, type ExportTest, type Operand, type TestArg } from './exposed-test.js';
 import type { BodyOrigin, Fn, FnOrigin, ParamSpec } from './functions/types.js';
+import { isSlashList, numberOperand } from './math-operand.js';
 import type { ValueSlot } from './nodes.js';
 import { minus, minusColor, modulo, moduloColor, over, overColor, plus, plusColor, times, timesColor } from './page-math.js';
 import { takesAny, takesColor, takesOnlyColor } from './value-dispatch.js';
@@ -132,9 +133,10 @@ const armsOf = (e: ExposedLane<unknown>, { parts }: Made, how: Choice, notes: No
 function testsOf(e: ExposedLane<unknown>, parts: readonly EvalValue[], how: Choice, notes: Notes): ReadonlyArray<readonly [ExportTest | null, number]> {
   const operands = new Map(how.slots.map((slot, index): [ValueSlot, Operand] => {
     const value = grouped(parts[index]!);
+    const quotient = quotientOf(e, value, how, notes);
     return [slot, depends(e.s.exports, value)
-      ? { value, reads: true, arg: () => recipeOf(e, value, IN_LARGER_OPERAND, notes) }
-      : { value, reads: false, arg: () => compared(e, parts, value, notes) }];
+      ? { value, quotient, reads: true, arg: () => recipeOf(e, value, IN_LARGER_OPERAND, notes) }
+      : { value, quotient, reads: false, arg: () => compared(e, parts, value, notes) }];
   }));
   const kept: Array<readonly [ExportTest | null, number]> = [];
   for (const [index, guard] of how.guards.entries()) {
@@ -147,6 +149,30 @@ function testsOf(e: ExposedLane<unknown>, parts: readonly EvalValue[], how: Choi
     }
   }
   return kept;
+}
+
+/** What a comparison with a number reads of a slash list the stylesheet writes: the page divides its items as the compile does. */
+function quotientOf(e: ExposedLane<unknown>, v: ValueGroup, { deps }: Choice, notes: Notes): Operand | undefined {
+  const list = lone(v);
+  if (!isSlashList(list) || e.s.exports.made.has(list) || deps.ev === null) {
+    return undefined;
+  }
+  const value = numberOperand<ValueGroup>(list, deps.ev, deps.modes);
+  if (isSlashList(value)) {
+    return undefined;
+  }
+  const fn = { module: RUNTIME, name: 'over' };
+  return depends(e.s.exports, list)
+    ? {
+        value,
+        reads: true,
+        arg: () => {
+          notes.indirect = true;
+          const args = list.value.map(item => argOf(e, item, false, IN_LARGER_OPERAND, notes));
+          return args.slice(1).reduce<ExportArg>((left, right) => ({ fn, args: [left, right], body: { ...fn, any: true, raw: true } }), args[0]!);
+        }
+      }
+    : { value, reads: false, arg: () => emitValue(value) };
 }
 
 const grouped = (v: EvalValue): ValueGroup => typeof v === 'string' ? makeQuoted(v, '', true) : v;

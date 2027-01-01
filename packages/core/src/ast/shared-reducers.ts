@@ -3,14 +3,17 @@
  * dialects. A grammar artifact prints each rule's reducer where the rule uses
  * it, so a body written out in every rule is printed once per rule.
  */
+import { LeadingSeparatorValueError } from '../error/diagnostics.js';
 import { atRuleBlock, atRuleStatement } from './at-rule.js';
 import {
   blockStatements,
+  customValueFromChildren,
   isNthArgument,
   isValue,
   isValueSlotValue,
   functionOpenName,
   optionalValue,
+  requireToken,
   rulesetStatements,
   selectorArgumentText,
   selectorBranches,
@@ -18,7 +21,7 @@ import {
   valueChildren,
   valueSlotChildren
 } from './css-grammar-helpers.js';
-import { withBlockBody } from './grammar-helpers.js';
+import { reportRecovered, withBlockBody } from './grammar-helpers.js';
 import { any, funcCall, keyword, list, selist, spaced, url } from './nodes.js';
 import { withSourceSpan } from './provenance.js';
 import type { AtRuleBlock, AtRuleStatement } from './at-rule.js';
@@ -109,4 +112,14 @@ export function statementBlockFrom(children: readonly unknown[], rawChildren: re
 /** An at-rule block with a declaration list body, after its optional prelude. */
 export function rulesetBlockFrom(children: readonly unknown[], rawChildren: readonly unknown[], span: AstSourceSpan): AtRuleBlock {
   return atRuleBlockFrom(children, optionalValue(children[1]), rulesetStatements(children), rawChildren, span);
+}
+
+/**
+ * A value led by a `/` or `*` (ledger P33): the separator, then the rest of
+ * the value as written, and the error at the value it leads (P45).
+ */
+export function leadingSeparatorValue(children: readonly unknown[], span: AstSourceSpan, state: unknown, dialect: string): ValueSlot {
+  const operator = any(requireToken(children[0], dialect).value);
+  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
+  return [operator, customValueFromChildren(children.slice(1), dialect)];
 }

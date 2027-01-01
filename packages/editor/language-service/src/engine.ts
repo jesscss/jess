@@ -21,11 +21,11 @@ import {
   type CssDiagnosticMetadata,
   type CssPropertyValueFact,
   diagnosticCodeForRuleName,
-  LINT_CODES,
-  type SourceDiagnostic
+  LINT_CODES
 } from '@jesscss/diagnostics-core';
+import { hasQualifier, parsePatternOption, parseSpecificity, suppressedByOptions, type DiagnosticOptions, type SpecificityTuple } from '@jesscss/diagnostics-core/shared';
 import * as colorUtils from './color-utils.js';
-import { cstDocumentSymbols, cstFoldingRanges, cstSelectionRanges } from './cst-analysis.js';
+import { cstDocumentSymbols, cstFoldingRanges, cstSelectionRanges, toRange } from './cst-analysis.js';
 import { cstSymbolAtOffset, cstFindDefinitionInDoc, cstCollectReferencesInDoc, type CstSymbol } from './cst-symbols.js';
 import { cstSemanticTokens, cstVariableNames, cstDeclaredSymbols, cstClassSelectorNames } from './cst-syntactic.js';
 import { TextDocument } from 'vscode-languageserver-textdocument';
@@ -162,10 +162,6 @@ function suggestWithJess(_text: string, _lang: JessLang, _offset: number): Array
   return [];
 }
 
-function hasDiagnosticQualifier(diagnostic: { readonly qualifiers?: readonly string[] }, value: string): boolean {
-  return diagnostic.qualifiers?.includes(value) === true;
-}
-
 function getCurrentWord(text: string, offset: number): string {
   const WORD_BREAKS = ' \t\n\r":{[()]},*>+;}';
 
@@ -220,13 +216,6 @@ function findPropertyNameBeforeColon(text: string, offset: number): string | nul
   }
   const propName = text.substring(start + 1, colonPos).trim();
   return propName || null;
-}
-
-function toRange(document: TextDocument, startOffset: number, endOffset: number): Range {
-  return {
-    start: document.positionAt(Math.max(0, startOffset)),
-    end: document.positionAt(Math.max(Math.max(0, startOffset), endOffset))
-  };
 }
 
 // Net `{`/`}` nesting depth before an offset (>0 = inside a rule block).
@@ -1287,13 +1276,7 @@ export function createEngine(): JessLanguageServiceEngine {
 
   };
   let semanticDiagnosticSeverities = defaultDiagnosticSeverities;
-  type SpecificityTuple = readonly [number, number, number];
-  type SemanticDiagnosticOptions = {
-    readonly notation?: string;
-    readonly pattern?: RegExp;
-    readonly maxSpecificity?: SpecificityTuple;
-  };
-  let semanticDiagnosticOptions: Record<string, SemanticDiagnosticOptions> = {};
+  let semanticDiagnosticOptions: Record<string, DiagnosticOptions> = {};
 
   function parseSeverity(value: unknown): DiagnosticSeverity | null {
     switch (value) {
@@ -1314,35 +1297,7 @@ export function createEngine(): JessLanguageServiceEngine {
     }
   }
 
-  function parsePatternOption(value: unknown): RegExp | undefined {
-    if (value instanceof RegExp) {
-      return value;
-    }
-    if (typeof value === 'string') {
-      try {
-        return new RegExp(value);
-      } catch {
-        return undefined;
-      }
-    }
-    return undefined;
-  }
-
-  function parseSpecificity(value: unknown): SpecificityTuple | undefined {
-    if (typeof value !== 'string') {
-      return undefined;
-    }
-    const parts = value.split(',');
-    if (parts.length !== 3) {
-      return undefined;
-    }
-    const numbers = parts.map(part => Number(part.trim()));
-    return numbers.every(number => Number.isInteger(number) && number >= 0)
-      ? [numbers[0]!, numbers[1]!, numbers[2]!]
-      : undefined;
-  }
-
-  function readDiagnosticOptions(value: unknown): SemanticDiagnosticOptions | undefined {
+  function readDiagnosticOptions(value: unknown): DiagnosticOptions | undefined {
     if (value === null || typeof value !== 'object') {
       return undefined;
     }
@@ -1384,100 +1339,6 @@ export function createEngine(): JessLanguageServiceEngine {
       }
     }
     return names;
-  }
-
-  function patternTarget(diagnostic: SourceDiagnostic, source: string): string | null {
-    const raw = source.slice(diagnostic.start, diagnostic.end);
-    if (diagnostic.code === LINT_CODES.selectorClassPattern) {
-      return raw.startsWith('.') ? raw.slice(1) : raw;
-    }
-    if (
-      diagnostic.code === LINT_CODES.customPropertyPattern
-      || diagnostic.code === LINT_CODES.keyframesNamePattern
-    ) {
-      return raw;
-    }
-    return null;
-  }
-
-  function notationTarget(diagnostic: SourceDiagnostic, source: string): string | null {
-    if (
-      diagnostic.code === LINT_CODES.colorFunctionNotation
-      || diagnostic.code === LINT_CODES.alphaValueNotation
-      || diagnostic.code === LINT_CODES.hueDegreeNotation
-    ) {
-      return source.slice(diagnostic.start, diagnostic.end);
-    }
-    return null;
-  }
-
-  function isAngleNotation(value: string): boolean {
-    const lower = value.toLowerCase();
-    return lower.endsWith('deg')
-      || lower.endsWith('grad')
-      || lower.endsWith('rad')
-      || lower.endsWith('turn');
-  }
-
-  function specificityFromDiagnostic(diagnostic: SourceDiagnostic): SpecificityTuple | null {
-    for (const qualifier of diagnostic.qualifiers ?? []) {
-      if (qualifier.startsWith('specificity:')) {
-        return parseSpecificity(qualifier.slice('specificity:'.length)) ?? null;
-      }
-    }
-    return null;
-  }
-
-  function specificityAllowed(actual: SpecificityTuple, max: SpecificityTuple): boolean {
-    return actual[0] < max[0]
-      || (actual[0] === max[0] && (
-        actual[1] < max[1]
-        || (actual[1] === max[1] && actual[2] <= max[2])
-      ));
-  }
-
-  function suppressByDiagnosticOptions(diagnostic: SourceDiagnostic, source: string): boolean {
-    if (diagnostic.code === LINT_CODES.selectorMaxSpecificity) {
-      const actual = specificityFromDiagnostic(diagnostic);
-      const max = semanticDiagnosticOptions[diagnostic.code]?.maxSpecificity;
-      return actual === null || max === undefined || specificityAllowed(actual, max);
-    }
-    const target = patternTarget(diagnostic, source);
-    if (target !== null) {
-      const pattern = semanticDiagnosticOptions[diagnostic.code]?.pattern;
-      if (pattern === undefined) {
-        return true;
-      }
-      pattern.lastIndex = 0;
-      return pattern.test(target);
-    }
-    const notationTargetText = notationTarget(diagnostic, source);
-    if (notationTargetText === null) {
-      return false;
-    }
-    const notation = semanticDiagnosticOptions[diagnostic.code]?.notation;
-    if (diagnostic.code === LINT_CODES.colorFunctionNotation) {
-      return notation !== 'modern';
-    }
-    if (diagnostic.code === LINT_CODES.alphaValueNotation) {
-      if (notation === 'percentage') {
-        return notationTargetText.endsWith('%');
-      }
-      if (notation === 'number') {
-        return !notationTargetText.endsWith('%');
-      }
-      return true;
-    }
-    if (diagnostic.code === LINT_CODES.hueDegreeNotation) {
-      if (notation === 'angle') {
-        return isAngleNotation(notationTargetText);
-      }
-      if (notation === 'number') {
-        return !isAngleNotation(notationTargetText);
-      }
-      return true;
-    }
-    return false;
   }
 
   /*
@@ -1825,7 +1686,7 @@ export function createEngine(): JessLanguageServiceEngine {
       const options = (diagnosticsObj && typeof diagnosticsObj === 'object' && 'options' in diagnosticsObj)
         ? diagnosticsObj.options
         : undefined;
-      const nextOptions: Record<string, SemanticDiagnosticOptions> = {};
+      const nextOptions: Record<string, DiagnosticOptions> = {};
       if (options && typeof options === 'object') {
         for (const [k, v] of Object.entries(options)) {
           const parsed = readDiagnosticOptions(v);
@@ -2668,10 +2529,10 @@ export function createEngine(): JessLanguageServiceEngine {
         cstDoc.errors.length > 0 || cstDoc.unconsumedFrom !== null
       );
       for (const diagnostic of cstDiagnostics) {
-        if (diagnostic.code === LINT_CODES.emptyRules && hasDiagnosticQualifier(diagnostic, 'mixin-body')) {
+        if (diagnostic.code === LINT_CODES.emptyRules && hasQualifier(diagnostic, 'mixin-body')) {
           continue;
         }
-        if (suppressByDiagnosticOptions(diagnostic, text)) {
+        if (suppressedByOptions(diagnostic, text, semanticDiagnosticOptions[diagnostic.code])) {
           continue;
         }
         const configured = diagnostic.phase === 'parse'

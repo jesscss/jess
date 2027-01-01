@@ -47,10 +47,10 @@ describe('a mixin variable in a selector name', () => {
     expect(await render(source, true)).toBe(expected);
   });
 
-  it('a rule a mixin body writes joins a written rule of its name', async () => {
+  it('a rule a mixin body writes answers a call before one of its name further out', async () => {
     const source = '.v(@v) { @n: @v; } .b-q() { f: 1 } .w() { .v(q); .b-@{n} { i: 0 } } .x { .w(); .y { .b-q(); } }';
-    expect(await render(source)).toBe('.x { .b-q { i: 0; } .y { i: 0; f: 1; } }');
-    expect(await render(source, true)).toBe('.x .b-q { i: 0; } .x .y { i: 0; f: 1; }');
+    expect(await render(source)).toBe('.x { .b-q { i: 0; } .y { i: 0; } }');
+    expect(await render(source, true)).toBe('.x .b-q { i: 0; } .x .y { i: 0; }');
   });
 
   it.each([

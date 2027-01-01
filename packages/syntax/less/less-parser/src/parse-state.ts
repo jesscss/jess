@@ -8,8 +8,8 @@
  */
 import type { Span } from 'parseman';
 import type { MathMode } from '@jesscss/core';
-import type { BareVariableRejection, ForgivenSelectorItem, FunctionScope, SelectorCaptureProblem } from '@jesscss/core/ast';
-import { deriveModuleNamespace } from '@jesscss/core/ast';
+import type { BareVariableRejection, DeprecatedSyntax, ForgivenSelectorItem, FunctionScope, SelectorCaptureProblem } from '@jesscss/core/ast';
+import { deriveModuleNamespace, dropStatementStop } from '@jesscss/core/ast';
 import { LessBareVariableInterpolationError, LessMissingSemicolonError, type LessRecoveredError } from './parse-error.js';
 
 /** A held bare variable's start, end and name: what {@link rejectBareVariable} takes. */
@@ -40,7 +40,17 @@ export interface LessDocumentFacts {
 
   /** Each `:is()` / `:where()` item that is not a selector, for the compiler's warning (`forgivingSelectorItem`). */
   readonly forgivenSelectorItems?: ForgivenSelectorItem[];
+
+  /** Each deprecated spelling read, for the compiler's warning. */
+  readonly deprecated?: DeprecatedSyntax[];
+
+  /** The furthest text in a block that nothing read, or -1 ({@link noteUnread}). */
+  unread?: number;
 }
+
+/** Where a run notes the deprecated spellings it reads, on the one object its reducers share. */
+export const deprecatedSyntaxOf = (state: unknown): DeprecatedSyntax[] | undefined =>
+  stateOf(state)?.document?.deprecated;
 
 export interface LessParseState extends Partial<BareVariableRejection> {
   /**
@@ -92,18 +102,40 @@ export interface LessParseState extends Partial<BareVariableRejection> {
   /**
    * The grammar context a derived state is read under, for the gates that
    * read it: `var-fallback` in a `var()` fallback, where a value run goes on past
-   * an `@{…}`; `at-rule-javascript` in an at-rule prelude, where a
-   * removed backtick JavaScript body reads to its end; `at-rule-value` in the
+   * an `@{…}`; `at-rule-value` in the
    * value of a generic prelude's `(name: value)`, where a bare `@name` is a Less
    * variable; `at-rule-braces` in a `{…}` of such a prelude, where it is text;
-   * `at-rule-rest` in what follows the call head that opened one, where a backtick is.
+   * `at-rule-rest` in what follows the call head that opened one, where a call's text goes on;
+   * `at-rule-body` in the block of an at-rule with no grammar of its own.
    * Like {@link valueStop}, it exists only on derived states.
    */
   readonly context?: LessContext;
 }
 
+/** The reducer of text in a block that nothing read: it notes the place, for the error of a run that stops there. */
+export function noteUnread(_children: unknown, _fields: unknown, span: Span, _rawChildren: unknown, _triviaLog: unknown, state: unknown): undefined {
+  const document = stateOf(state)?.document;
+  if (document !== undefined) {
+    document.unread = Math.max(document.unread ?? -1, span.start);
+  }
+  return undefined;
+}
+
+/** The start {@link noteUnread} noted, or -1. */
+export function unreadOf(state: unknown): number {
+  return stateOf(state)?.document?.unread ?? -1;
+}
+
+/** Entering a body read as text: a place noted in it, unread or where a declaration stopped, is no error. */
+export function dropUnread(state: LessParseState | undefined): LessParseState | undefined {
+  if (state?.document !== undefined) {
+    state.document.unread = -1;
+  }
+  return dropStatementStop(state);
+}
+
 /** A grammar context ({@link LessParseState.context}). */
-export type LessContext = 'var-fallback' | 'at-rule-javascript' | 'at-rule-value' | 'at-rule-braces' | 'at-rule-rest';
+export type LessContext = 'var-fallback' | 'at-rule-value' | 'at-rule-braces' | 'at-rule-rest' | 'at-rule-body';
 
 // The grammar context of the state a gate reads (LessParseState.context).
 export function contextOf(state: unknown): LessContext | undefined {

@@ -10,7 +10,13 @@ permissions:
   contents: write
 
 jobs:
+  libraries:
+    uses: ./.github/workflows/library-check.yml
+    permissions:
+      contents: read
+
   publish-alpha:
+    needs: libraries
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

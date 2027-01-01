@@ -10,12 +10,12 @@
  * That port is now the `loose` rung. §4.7 / V18 put every operation `strict`
  * REJECTS — a non-convertible `+`/`-`, or a composed unit CSS cannot express
  * (a product, a reciprocal, a surviving ratio) — on a three-rung ladder: `loose`
- * folds like 4.x, the default `preserve` keeps the authored expression as
- * `calc(…)` (strict without the error), `strict` rejects it — so the rows below
+ * folds like 4.x, the default `preserve` keeps a `+`/`-` as `calc(…)` and writes
+ * a unit CSS does not have as its number, `strict` rejects both — so the rows below
  * name the mode they assert rather than assuming one answer.
  */
 import { describe, expect, it } from 'vitest';
-import { groupAsWritten, operate, preservedUnitClashes, validateFinalUnits } from '../value-operate.js';
+import { groupAsWritten, isUnexpressible, operate, preservedUnitClashes, validateFinalUnits } from '../value-operate.js';
 import { makeBlock, makeDimension, makeKeyword, makeList } from '../value-factory.js';
 import { UnitArithmeticError } from '../value-eval.js';
 import type { EvalModes, Value } from '../value-eval.js';
@@ -28,50 +28,45 @@ const dim = (n: number, u = ''): Value => makeDimension(n, u);
 const bytesOf = (op: string, a: Value, b: Value, m = PRESERVE) => operate(op, a, b, m).raw;
 
 describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7; digits per DD F6)', () => {
-  it('division of incompatible units: loose folds to the LHS unit, preserve keeps the ratio as calc (V18)', () => {
+  it('division of incompatible units: every mode writes the number, and .scss keeps the ratio as calc (V18)', () => {
     expect(bytesOf('/', dim(4, 'em'), dim(2, 'cm'), LOOSE)).toBe('2em');
     expect(bytesOf('/', dim(14, 'px'), dim(1.4, 'em'), LOOSE)).toBe('10px');
     expect(bytesOf('/', dim(2, 'px'), dim(3, 's'), LOOSE)).toBe('0.6666666667px');
 
     /*
-     * `em/cm` is a surviving ratio, not `em`: strict rejects it at the boundary,
-     * so preserve spells the authored expression instead of dropping `cm`.
+     * `em/cm` is no unit CSS has: strict rejects it at the boundary, and preserve
+     * writes the number and warns there. A browser would drop `calc(4em / 2cm)`.
      */
-    expect(bytesOf('/', dim(4, 'em'), dim(2, 'cm'))).toBe('calc(4em / 2cm)');
-    expect(bytesOf('/', dim(14, 'px'), dim(1.4, 'em'))).toBe('calc(14px / 1.4em)');
-    expect(bytesOf('/', dim(2, 'px'), dim(3, 's'))).toBe('calc(2px / 3s)');
+    expect(bytesOf('/', dim(4, 'em'), dim(2, 'cm'))).toBe('2em');
+    expect(bytesOf('/', dim(14, 'px'), dim(1.4, 'em'))).toBe('10px');
+    expect(bytesOf('/', dim(2, 'px'), dim(3, 's'))).toBe('0.6666666667px');
+    expect(operate('/', dim(4, 'em'), dim(2, 'cm'), PRESERVE, true).raw).toBe('calc(4em / 2cm)');
   });
 
-  /*
-   * §4.7 — a PRODUCT of two united operands is an area, and CSS has no area
-   * unit, so `preserve` keeps the authored expression instead of fabricating one
-   * out of `backupUnit`. `loose` still answers less.js's LHS-unit fold, which is
-   * what these rows asserted before the ladder existed; the answer did not
-   * change, the rung that produces it did.
-   */
-  it('a unit product preserves in preserve mode and folds to the LHS unit in loose', () => {
-    expect(bytesOf('*', dim(4, 'em'), dim(2, 'cm'))).toBe('calc(4em * 2cm)');
-    expect(bytesOf('*', dim(2, 'px'), dim(3, 'px'))).toBe('calc(2px * 3px)');
+  /* §4.7 — a PRODUCT of two united operands is an area, and CSS has no area unit. */
+  it('a unit product is written as its number, and .scss keeps it as calc', () => {
+    expect(bytesOf('*', dim(4, 'em'), dim(2, 'cm'))).toBe('8em');
+    expect(bytesOf('*', dim(2, 'px'), dim(3, 'px'))).toBe('6px');
+    expect(operate('*', dim(2, 'px'), dim(3, 'px'), PRESERVE, true).raw).toBe('calc(2px * 3px)');
     expect(bytesOf('*', dim(4, 'em'), dim(2, 'cm'), LOOSE)).toBe('8em');
     expect(bytesOf('*', dim(2, 'px'), dim(3, 'px'), LOOSE)).toBe('6px');
   });
 
-  it('preserves percentage products as a calc value in preserve mode', () => {
-    expect(bytesOf('*', dim(100, '%'), dim(100, '%'))).toBe('calc(100% * 100%)');
+  it('writes percentage products as their number', () => {
+    expect(bytesOf('*', dim(100, '%'), dim(100, '%'))).toBe('10000%');
     expect(bytesOf('*', dim(100, '%'), dim(100, '%'), LOOSE)).toBe('10000%');
   });
 
   /*
    * §4 row g2. Like units CANCEL, and the cancelled result is a genuine unitless
-   * number in EVERY mode — reaching for `backupUnit` there would re-attach a unit
-   * the value no longer carries. less.js answers `4px`; that is the one row of
-   * this file where every mode diverges from it, because the divergence is the
-   * ruling rather than a mode.
+   * number. `loose` is the opt-in for stylesheets written against Less 4, which kept
+   * the unit (owner 2026-12-30: "let's see if opting into various Less v5 settings can
+   * get us compatible behavior").
    */
-  it('same-unit division cancels to a unitless number in every mode', () => {
+  it('same-unit division cancels to a unitless number, except in loose', () => {
     expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'))).toBe('4');
     expect(bytesOf('/', dim(4, 'em'), dim(2, 'em'))).toBe('2');
-    expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), LOOSE)).toBe('4');
+    expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), LOOSE)).toBe('4px');
     expect(bytesOf('/', dim(8, 'px'), dim(2, 'px'), STRICT)).toBe('4');
   });
 
@@ -79,19 +74,14 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
     /*
      * (8cats * 9dogs) / 4cats → 18dogs, and `preserve` is not an exception.
      *
-     * This is the row that says what §4.7's `preserve` actually governs. The
-     * intermediate `8cats * 9dogs` has no CSS spelling, so it is SPELLED as the
-     * authored expression — but it is still a computed dimension carrying 72 and
-     * the multiset `cats·dogs`, so dividing by `4cats` cancels `cats` and lands
-     * on a plain, expressible `18dogs`. The preserved spelling is then simply not
-     * carried forward, because there is nothing left to preserve.
+     * The intermediate `8cats * 9dogs` has no CSS unit, but it is a computed
+     * dimension carrying 72 and the multiset `cats·dogs`, so dividing by `4cats`
+     * cancels `cats` and lands on a plain, expressible `18dogs`.
      *
      * An earlier revision made `preserve` DECLINE the intermediate, returning an
      * opaque `calc(8cats * 9dogs)` keyword. That answered `calc(8cats * 9dogs /
      * 4cats)` here — a chain that can never cancel, because the magnitude and the
-     * multiset were thrown away at the first unexpressible step. `preserve`
-     * governs the SPELLING of an unexpressible result; it never declines to
-     * compute.
+     * multiset were thrown away at the first unexpressible step.
      */
     const prod = operate('*', dim(8, 'cats'), dim(9, 'dogs'), LOOSE);
     expect(bytesOf('/', prod, dim(4, 'cats'), LOOSE)).toBe('18dogs');
@@ -102,25 +92,32 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
   it('an unexpressible intermediate still cancels back to an expressible unit', () => {
     // `1px * 1px` is an area with no CSS unit; `/ 1px` returns it to a length.
     const area = operate('*', dim(1, 'px'), dim(1, 'px'), PRESERVE);
-    expect(area.raw).toBe('calc(1px * 1px)');
+    expect(area.raw).toBe('1px');
     expect(bytesOf('/', area, dim(1, 'px'))).toBe('1px');
   });
 
-  it('a preserved operand contributes its spelling, never a nested calc, whichever guard composes it', () => {
-    const ratio = operate('/', dim(2, 'em'), dim(1, 'px'), PRESERVE); // calc(2em / 1px)
-    const product = operate('*', dim(2, 'em'), dim(1, 'px'), PRESERVE); // calc(2em * 1px)
-    // additive clash with a preserved LHS/RHS → operate's catch
-    expect(bytesOf('+', ratio, dim(20))).toBe('calc(2em / 1px + 20)');
-    expect(bytesOf('+', dim(20), ratio)).toBe('calc(20 + 2em / 1px)');
-    expect(bytesOf('-', dim(3, 'em'), product)).toBe('calc(3em - 2em * 1px)');
+  it('math on a value CSS has no unit for reads it as its number, never as an invalid calc', () => {
+    const ratio = operate('/', dim(2, 'em'), dim(1, 'px'), PRESERVE); // 2em
+    const product = operate('*', dim(2, 'em'), dim(1, 'px'), PRESERVE); // 2em
+    expect(bytesOf('+', ratio, dim(20))).toBe('22em');
+    expect(bytesOf('+', dim(20), ratio)).toBe('22em');
+    expect(bytesOf('-', dim(3, 'em'), product)).toBe('1em');
+    expect(bytesOf('+', product, dim(1, 'vw'))).toBe('calc(2em + 1vw)');
+
+    // each still warns, a chain on it too
+    for (const value of [operate('-', dim(3, 'em'), product), operate('+', product, dim(1, 'vw')), operate('*', operate('-', dim(3, 'em'), product), dim(2))]) {
+      expect(isUnexpressible(value), value.raw).toBe(true);
+    }
+
+    // `.scss` keeps the math
+    expect(operate('-', dim(3, 'em'), operate('*', dim(2, 'em'), dim(1, 'px'), PRESERVE, true), PRESERVE, true).raw).toBe('calc(3em - 2em * 1px)');
 
     // an additive preserved operand keeps its grouping when spliced
     const sum = operate('+', dim(1, 'px'), dim(3, 'em'), PRESERVE); // calc(1px + 3em)
     expect(bytesOf('-', dim(10, 'cm'), sum)).toBe('calc(10cm - (1px + 3em))');
 
-    // a preserved divisor is grouped so precedence survives: 20 / (2em * 1px)
-    expect(bytesOf('/', dim(20), product)).toBe('calc(20 / (2em * 1px))');
-    expect(bytesOf('*', dim(20), product)).toBe('calc(20 * 2em * 1px)');
+    expect(bytesOf('/', dim(20), product)).toBe('10em');
+    expect(bytesOf('*', dim(20), product)).toBe('40em');
   });
 
   it('addition/subtraction convert a compatible RHS in every mode', () => {
@@ -153,24 +150,23 @@ describe('cross-unit arithmetic — parens-division (unit algebra vs less@4.6.7;
 
     /*
      * §4 row h — EXCEPT a unitless NUMERATOR over a united denominator, whose
-     * result is a reciprocal unit. There is no `px⁻¹` in CSS, so `preserve`
-     * preserves and `loose` answers less.js's dimensionally false `2.5px`.
+     * result is a reciprocal unit. There is no `px⁻¹` in CSS.
      */
-    expect(bytesOf('/', dim(5), dim(2, 'px'))).toBe('calc(5 / 2px)');
+    expect(bytesOf('/', dim(5), dim(2, 'px'))).toBe('2.5px');
     expect(bytesOf('/', dim(5), dim(2, 'px'), LOOSE)).toBe('2.5px');
   });
 
-  it('preserve is strict without the error: calc() exactly where strict rejects, identical where it computes (V18)', () => {
+  it('preserve is strict without the error: a number or a calc() where strict rejects, identical where it computes (V18)', () => {
     /*
      * strict rejects (at the operation or at the final boundary) → preserve
-     * spells the authored expression instead.
+     * writes the number, or the calc() a browser can compute.
      */
     const rejected: ReadonlyArray<readonly [string, Value, Value, string]> = [
-      ['/', dim(4, 'em'), dim(2, 'cm'), 'calc(4em / 2cm)'],
-      ['*', dim(2, 'px'), dim(3, 's'), 'calc(2px * 3s)'],
+      ['/', dim(4, 'em'), dim(2, 'cm'), '2em'],
+      ['*', dim(2, 'px'), dim(3, 's'), '6px'],
       ['+', dim(1, 'px'), dim(3, 'em'), 'calc(1px + 3em)'],
       ['-', dim(100, '%'), dim(10, 'px'), 'calc(100% - 10px)'],
-      ['/', dim(5), dim(2, 'px'), 'calc(5 / 2px)']
+      ['/', dim(5), dim(2, 'px'), '2.5px']
     ];
     for (const [op, a, b, spelled] of rejected) {
       expect(bytesOf(op, a, b, PRESERVE)).toBe(spelled);
@@ -252,9 +248,9 @@ describe('a unitless number ± a dimension with a unit', () => {
     expect(bytesOf('+', dim(1, 'px'), dim(1, 'em'), LOOSE)).toBe('2px');
   });
 
-  it('a compound operand has no CSS unit to adopt and keeps the V18 calc() spelling', () => {
+  it('a unitless number added to a ratio takes the unit the ratio is written with', () => {
     const ratio = operate('/', dim(2, 'em'), dim(1, 'px'), PRESERVE);
-    expect(bytesOf('+', ratio, dim(20))).toBe('calc(2em / 1px + 20)');
+    expect(bytesOf('+', ratio, dim(20))).toBe('22em');
   });
 
   it('an authored paren group keeps its parens around math kept as written, and only there', () => {

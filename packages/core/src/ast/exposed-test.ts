@@ -2,7 +2,7 @@ import type { MaybePromise } from '@jesscss/awaitable-pipe';
 import { namedColor, namesOf, type NamedColor } from './color-names.js';
 import type { ExportArg, ExportIf } from './exposed-page.js';
 import type { GuardNode } from './guard-node.js';
-import { evalGuard, type GuardEvalDeps } from './guard.js';
+import { comparesAsWritten, evalGuard, type GuardEvalDeps } from './guard.js';
 import { coerceNumberWord, sniffUnnamed } from './literal-tag.js';
 import type { ValueSlot } from './nodes.js';
 import { isValueGroupArray, type Dimension, type Value, type ValueGroup } from './value-eval.js';
@@ -58,10 +58,14 @@ export function testArguments(test: ExportTest): readonly TestArg[] {
   }
 }
 
-/** An operand of a condition: its value at compile time, its recipe, which raises when the page could not read it, and whether it reads an export. */
-export type Operand =
-  | { readonly value: ValueGroup; readonly reads: true; readonly arg: () => ExportArg }
-  | { readonly value: ValueGroup; readonly reads: false; readonly arg: () => TestArg };
+/**
+ * An operand of a condition: its value at compile time, its recipe, which raises when the page could not read it, and whether it reads an export.
+ * One that is a slash list written in the stylesheet has its `quotient`, which a comparison with a number reads ({@link comparesAsWritten}).
+ */
+export type Operand = { readonly value: ValueGroup; readonly quotient?: Operand } & (
+  | { readonly reads: true; readonly arg: () => ExportArg }
+  | { readonly reads: false; readonly arg: () => TestArg }
+);
 
 /** What decides a condition at compile time, its errors `located`. */
 export interface Deciding {
@@ -87,16 +91,27 @@ export function exportTest(guard: GuardNode, operands: ReadonlyMap<ValueSlot, Op
       return negated(exportTest(guard.inner, operands, by));
     case 'cmp':
     case 'match': {
+      const compared = (left: Operand, right: Operand): ExportTest | boolean => {
+        if (left.reads !== right.reads) {
+          const [read, literal, at, op] = left.reads ? [left, right, guard.left, guard.op] : [right, left, guard.right, FLIPPED.get(guard.op) ?? guard.op];
+          const test = read.reads ? againstLiteral(guard.g, op, read.arg(), literal.value, value => answer(at, value)) : undefined;
+          if (test !== undefined) {
+            return test;
+          }
+        }
+        return left.reads || right.reads ? { g: guard.g, op: guard.op, left: left.arg(), right: right.arg() } : by.located(answer) === true;
+      };
       const left = known(guard.left);
       const right = known(guard.right);
-      if (left.reads !== right.reads) {
-        const [read, literal, at, op] = left.reads ? [left, right, guard.left, guard.op] : [right, left, guard.right, FLIPPED.get(guard.op) ?? guard.op];
-        const test = read.reads ? againstLiteral(guard.g, op, read.arg(), literal.value, value => answer(at, value)) : undefined;
-        if (test !== undefined) {
-          return test;
-        }
+      const literal = left.reads ? right : left;
+      const read = left.reads ? left : right;
+      if (EQUALITY.has(guard.op) && read.reads && !literal.reads && literal.quotient !== undefined && read.quotient === undefined) {
+        /* A page may be given a slash list, equal to the literal as written, or a number, equal to its quotient. */
+        return either(compared(left, right), left.reads ? compared(left, literal.quotient) : compared(literal.quotient, right));
       }
-      return left.reads || right.reads ? { g: guard.g, op: guard.op, left: left.arg(), right: right.arg() } : by.located(answer) === true;
+      return comparesAsWritten(guard.op, left.value, right.value)
+        ? compared(left, right)
+        : compared(left.quotient ?? left, right.quotient ?? right);
     }
     case 'truth': {
       const value = known(guard.value);

@@ -95,7 +95,10 @@ import {
   appendText,
   crossTexts,
   hasTopLevelComma,
+  splitSelectors,
   interleave,
+  isEvenlySpecific,
+  joinName,
   isOneText,
   isSelectorItem,
   isSelectorValue,
@@ -131,6 +134,7 @@ import type {
   IfValue,
   FunctionCall,
   Interpolation,
+  JavaScript,
   Keyword,
   Reference,
   ReferenceCall,
@@ -212,28 +216,28 @@ import {
   type List as EvalList
 } from './value-eval.js';
 import type { Fn, FnCtx, FnIo, FnOrigin } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
-import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
+import { asAuthored, defineFunction, dividesArgument, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
-import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
+import { isMathFunctionName, isPrefixedCalc, writesMath } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
+import { choose, combine, computesOver, customChecks, dependentRead, depends, groupNumber, inAtRuleBody, inGroup, pageQuotient, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { holdsNames, sameModuleConfig, sameModuleValues } from './import-identity.js';
 import { CssImportOrder, importedName, importPostlude, importedLayer, type CssImportPlan } from './css-import-order.js';
 import { type BindingHit, type BindingOrderState, excludedRead, hideSince, inBindingOrder, inRender, leaksToCaller, liveCellPredecessor, lookupLiveCell, nextBindingOrder, readCycle, readsCaller, restoreHidden, skipped } from './binding-order.js';
-import { isLoneAmpersandList, parentlessBranch, transparentRoot } from './parentless-ampersand.js';
+import { DIRECTIVE_ATRULES, ROOT_AMPERSAND, isLoneAmpersandList, parentlessBranch, rootAmpersandScopes, transparentRoot } from './parentless-ampersand.js';
 import { markImportant, nextReadId, readBinding, scopedRead, type FirstRead } from './first-read.js';
 import { holdsFor, leakedWrite, scopedHeadsMayStart, scopedWrite, scopedWriteCount, watchScopedRead, type PathHeads, type ResolvedPathHeads } from './path-heads.js';
 import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, checkedImportTarget, bindingArgument, boundArgument, keepArgument, keepArgumentSyntax, reachedEvaluated, reachedValueSyntax, reportReached, type InvalidValueSyntax, type ValueCheckLane } from './invalid-value-syntax.js';
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
-import { callSiteLocation, laneSiteLocation } from './call-site-location.js';
+import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
 import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
-import { carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, isKeptOperation, isUnexpressible, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, validateFinalUnits, writtenCalc } from './value-operate.js'; // [calc/unit validation]
-import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeBool, makeList, makeNull, makeQuoted, makeSpelledDimension, makeUrlValue, NULL } from './value-factory.js'; // [calc]
+import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, hasNoCssUnit, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, withoutCancelledUnit, writtenCalc } from './value-operate.js'; // [calc/unit validation]
+import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeWrittenMath, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
 import { lambdaResultValue } from './value-lambda.js';
 import { cssFilterCall, mayBeFilter } from './filter-position.js';
@@ -241,21 +245,22 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleN
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { heldInCalc, isGluedCall, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, besideSlash, isKeptRun, printed, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
-import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
+import { evalGuard, guardUsesDefault, isCssIf, isIfTestCall, partialGuard, pickCssIfBranches, wrapParens, writtenBranch, type GuardEvalDeps, type GuardNode, type ValueResolver, type TypedResolver } from './guard.js'; // [guards]
 import { guardValue } from './guard-node.js';
 import { isTruthy } from './value-truth.js'; // [§4.4] the one typed truthiness predicate
-import { computeExtends, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
-import { atRuleScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
+import { computeExtends, type CollapseMode, type ExtendPlacementResults, type ExtendResults, type NestedRulePlan } from './extend.js'; // [extend]
+import { atRuleScope, isRootScope, recordAstExtendProfile, type AtRuleScopes, type ExtendBoundary, type PlanBubble, type PlanInstruction, type PlanOverlay, type PlanReferenceAtRule, type PlanSubject } from './extend/plan.js';
 import {
   arraysEqualText,
   CHILD_RULE,
   closeDynamicPath,
   CUSTOM_PROPERTY,
   DECLARATION,
+  HIDDEN_COMMENT,
   dynamicPathAt,
   isUnmatched,
   mayBeTarget,
@@ -290,7 +295,7 @@ import {
 import type { DynamicExtendState, DynExtendSlot } from './extend/dynamic.js'; // [extend/selector-interp]
 import type { BlockExtent, NestedWriter } from './extend/rebuild.js';
 import { ANY_ATOM, type Branch, type Level, branchSharesAtom, collectBranchAtoms, descendantBranch, selectorLevel, textSimple } from './extend/ir.js';
-import { bodyHasInterpRule, bodyMayPlanExtend, collectInstructionAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
+import { addGuardedTargets, bodyHasInterpRule, collectInstructionAtoms, collectTargetAtoms, documentExtendClass, documentWalkFacts, dropRulePlacements, EXTEND_TARGET, hasInterpTarget, heldAnonymousMixin, placedSheetExtendClass, placingBody, walkAppliedExtends, withRules, type ExtendClass } from './extend/document.js';
 import { leadsWithElement } from './extend/conflict.js';
 import { isPseudoElementName, isUserActionToken, keepsPseudoElementLast, namesText, nestingGroupKey, partitionGroups, tokenPseudoElement } from './is-grouping.js'; // [nesting] the shared `:is()` grouping
 import type { Context, ResolvedOptions, SourceContext } from '../context.js';
@@ -381,9 +386,10 @@ export interface SerializeOptions {
    * specificity and matching, not the byte-exact CSS Nesting desugaring) — or
    * `'compact'`, which folds every descendant child branch into a single `:is(…)`
    * (group-max specificity). Extend's own `:is()` groups are guarded like
-   * `'native'` in every mode.
+   * `'native'` in both. `'concat'` writes no group: every selector is its
+   * ancestors' text and its own, joined.
    */
-  collapseNesting?: false | 'native' | 'compact';
+  collapseNesting?: false | 'native' | 'compact' | 'concat';
 
   /**
    * [compress] Minified output (`output.compress`). `true` removes all
@@ -2631,8 +2637,12 @@ function publishImportedVariableDeclaration(
   const index = frame.declIndex ??= { byName: new Map(), controlFlow: false };
   const declarations = index.byName.get(declaration.name);
 
-  /* A stack's first entry needs a rank only to be placed against a `$if`/`$while` body. */
-  if (rank !== null && (declarations !== undefined || index.controlFlow)) {
+  /*
+   * Every entry keeps its rank, a stack's first too: a sheet's own facts are published
+   * before those of the sheets it imports, whose place is above them (`dark.less` =
+   * `@import "base"; @c: black;`).
+   */
+  if (rank !== null) {
     (activationOf(frame).factRanks ??= new Map()).set(declaration, rank);
   }
   if (!declarations) {
@@ -2720,7 +2730,7 @@ function claimPrepublishedImportFact(e: Emit, statement: Statement): boolean {
   return !facts.has(statement) && facts.add(statement) === facts;
 }
 
-/** Claim one `@import` whose facts the planner publishes into a `@compose` module's activation. */
+/** Claim one `@import` whose facts are published into `activation` before the walk reaches it. */
 function claimModulePrepublishedImport(e: Emit, activation: Frame, statement: StyleImport): boolean {
   const byFrame = e.prepublishedModuleImports ??= new Map();
   const claimed = byFrame.get(activation);
@@ -2853,30 +2863,34 @@ function frameCandidatesInOrder(f: Frame, name: string, e: Lane): MixinDefinitio
   return out;
 }
 
+/** The candidates of a mixin call in the nearest scope that has any. */
+interface ScopeCandidates {
+  readonly found: MixinDefinition[];
+  readonly above: Frame | null; // where the search goes on when none of `found` takes the call
+}
+
 /**
- * [guards] All source-ordered candidates for a bare `.m()` call up ONE scope chain
- * (nearest frame first). [R20] A caller chain is a separate set: the caller
- * dispatches it only when this one selects nothing ({@link callerPass}). The
- * interleaving replacement for the old `[...lookupMixinCandidates, ...lookupRuleMixins]`
- * concat, which dispatched every rule-mixin after every parametric def and so
- * mis-ordered overloaded output (`A B C border` instead of `A B border C`).
+ * [guards] The source-ordered candidates for a bare `.m()` call in the nearest
+ * scope of ONE chain that has any, a rule-mixin and a parametric def interleaved
+ * as written. [R20] A caller chain is a separate set: the caller dispatches it only
+ * when this one selects nothing ({@link callerPass}).
  */
 function lookupCandidates(
   frame: Frame | null,
   name: string,
   e: Lane,
-  homes?: Map<MixinDefinition, Frame>, // [closure] def → the frame it was DEFINED in
+  homes: Map<MixinDefinition, Frame>, // [closure] def → the frame it was DEFINED in
   pass?: CallerPass // [R20] a caller pass: skip the frames earlier passes walked
-): MaybePromise<MixinDefinition[]> {
-  const out: MixinDefinition[] = [];
+): MaybePromise<ScopeCandidates> {
+  const found: MixinDefinition[] = [];
 
   /*
    * Walk the chain, building each frame's index as it is reached. It stays fully
    * synchronous unless an index genuinely needs awaiting, and then resumes at the
    * frame it waited for.
    */
-  const walk = (from: Frame | null): MaybePromise<MixinDefinition[]> => {
-    for (let f = chainFrame(from, pass, out, e); f; f = chainFrame(f.parent, pass, out, e)) {
+  const walk = (from: Frame | null): MaybePromise<ScopeCandidates> => {
+    for (let f = chainFrame(from, pass, found, e); f; f = chainFrame(f.parent, pass, found, e)) {
       const ready = ensureFrameIndex(f, e);
       if (isThenable(ready)) {
         return ready.then(() => walk(f)); // `f` is this iteration's own binding
@@ -2886,13 +2900,16 @@ function lookupCandidates(
          * [closure/publish] a def UNLOCKED into `f` keeps its authored closure home
          * (`f.mixinHomes`); an ordinarily-declared def is homed at `f`.
          */
-        if (homes && !homes.has(d)) {
+        if (!homes.has(d)) {
           homes.set(d, f.activation?.mixinHomes?.get(d) ?? f);
         }
-        out.push(d);
+        found.push(d);
+      }
+      if (found.length > 0) {
+        return { found, above: f.parent };
       }
     }
-    return out;
+    return { found, above: null };
   };
   return walk(frame);
 }
@@ -3064,19 +3081,9 @@ function selectorBranchTerms(branch: SelectorBranch): SelectorTerm[] {
   return [branch];
 }
 
-function complexCombinators(c: ComplexSelector): Combinator[] {
+function combinatorsOf(parts: ComplexSelector['value'] | RelativeSelector['value']): Combinator[] {
   const out: Combinator[] = [];
-  for (const part of c.value) {
-    if (typeof part === 'string') {
-      out.push(part);
-    }
-  }
-  return out;
-}
-
-function relativeCombinators(c: RelativeSelector): Combinator[] {
-  const out: Combinator[] = [];
-  for (const part of c.value) {
+  for (const part of parts) {
     if (typeof part === 'string') {
       out.push(part);
     }
@@ -3086,10 +3093,10 @@ function relativeCombinators(c: RelativeSelector): Combinator[] {
 
 function selectorBranchCombinators(branch: SelectorBranch): Combinator[] {
   if (branch.type === 'ComplexSelector') {
-    return complexCombinators(branch);
+    return combinatorsOf(branch.value);
   }
   if (branch.type === 'RelativeSelector') {
-    return relativeCombinators(branch);
+    return combinatorsOf(branch.value);
   }
   return [];
 }
@@ -3399,10 +3406,10 @@ function findPathInScope(
  * could not match a compound def (`.jo.ki()`), an `&`-nested step (`.amp.support()`), or a
  * call whose compound run spans a descendant-nested definition
  * (`.do.re.mi.fa.sol.la.si()`). */
-function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, homes: Map<MixinDefinition, Frame>, pass?: CallerPass): MixinDefinition[] {
+function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, homes: Map<MixinDefinition, Frame>, pass?: CallerPass): ScopeCandidates {
   const first = elements[0];
-  const out: MixinDefinition[] = [];
-  for (let f = chainFrame(frame, pass, out, e); f && first !== undefined && out.length === 0; f = chainFrame(f.parent, pass, out, e)) {
+  const found: MixinDefinition[] = [];
+  for (let f = chainFrame(frame, pass, found, e); f && first !== undefined; f = chainFrame(f.parent, pass, found, e)) {
     /*
      * Skip a frame none of whose heads can start the path, so a path that
      * resolves only further on costs O(1) per frame, not a scan of its
@@ -3418,10 +3425,13 @@ function findPathCandidates(frame: Frame | null, elements: string[], e: Lane, ho
 
     /* a frame with a live interpolated head is scanned, which resolves each head once */
     if (!heads || heads.atoms.has(first) || heads.live.length > 0 || (heads.scoped.length > 0 && scopedHeadsMayStart(heads, first, e, resolvedBranchAtoms, lookupScopedBinding))) {
-      findPathInScope(f, elements, homes, out, e);
+      findPathInScope(f, elements, homes, found, e);
+    }
+    if (found.length > 0) {
+      return { found, above: f.parent };
     }
   }
-  return out;
+  return { found, above: null };
 }
 
 /**
@@ -3637,6 +3647,8 @@ function callValueHasLookup<C>(value: CallValue, test: (node: Lookup, context: C
   switch (value.type) {
     case 'Lookup':
       return test(value, context) || (typeof value.name !== 'string' && callValueHasLookup(value.name, test, context));
+    case 'JavaScript':
+      return callValueHasLookup(value.code, test, context);
     case 'Url':
       return callValueHasLookup(value.value, test, context);
     case 'Sequence':
@@ -4240,7 +4252,7 @@ function makeTypedResolver(frame: Frame | null, e: Lane, argument: ArgumentMode 
   /* The lane of a condition's paren group ({@link TypedResolver}), derived once. */
   let paren: Lane | undefined;
   return (v: ValueSlot, group?: boolean) => mapMaybe(
-    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, argument),
+    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, group === true ? ARG_NUMBER : argument),
     value => warnConsumedOperand(value, v, e)
   );
 }
@@ -4470,6 +4482,9 @@ interface EvalSession extends BindingOrderState {
    */
   pseudoElementLists: Map<readonly string[], Uint8Array>;
 
+  /** [nesting] `collapseNesting: 'concat'`: a selector is joined to each parent as text. */
+  concat: boolean;
+
   /**
    * The composed lists every branch of which needs a placeholder to match, keyed as
    * {@link pseudoElementLists} is: a rule under such a header writes nothing unless an
@@ -4491,8 +4506,9 @@ interface EvalSession extends BindingOrderState {
   resolvedUnits: Map<SelectorList, SelectorUnits>;
 
   /**
-   * The interpolated extend targets the pre-pass could not read, which the walk reads
-   * and records where it reaches their rule ({@link recordWalkTargets}).
+   * The extend targets the walk records where it reaches their rule
+   * ({@link recordWalkTargets}): the interpolated ones the pre-pass could not read, and
+   * those a guard decides ({@link addGuardedTargets}).
    */
   walkTargets: Set<SelectorList> | null;
 
@@ -4802,7 +4818,7 @@ function typedAny(node: Any, frame: Frame | null, e: Lane, projectMixinValues: b
     }
   }
   const snapshot = e.s.snapshotValues?.get(node);
-  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
+  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || ((argument === ARG_NUMBER || argument === ARG_GROUP || argument === ARG_WRITTEN) && isSlashList(snapshot)) || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
     ?? snapshotOf(node, frame, e, 'url')
     ?? materializeNode(node, e);
 }
@@ -4831,12 +4847,19 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
    * in the groups written around it is that text wherever it is read, as
    * through a variable: written in its groups (`calc(2 * @t)` with
    * `.m((e("1px + 2px")))` is `calc(2 * (1px + 2px))`), spliced without
-   * them (ledger J16).
+   * them (ledger J16). Math beside an undivided `/` prints its sides and
+   * computes as one piece, so it is that math everywhere ({@link printed}).
    */
   const bound = e.s.snapshotValues?.get(node);
   if (bound !== undefined && !isValueGroupArray(bound)
-    && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
+    && ((bound.type === 'Any' && bound.groups !== 0) || (bound.type === 'Arithmetic' && bound.sides !== null) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
     return bound;
+  }
+
+  /* An argument whose unit CSS does not have warns where the body writes it, not where it computes with it. */
+  const unfit = bound === undefined ? undefined : findFinalValue(bound, isUnfitNumber);
+  if (unfit !== undefined) {
+    warnUnexpressibleUnit(unfit, node, e);
   }
   return literal(node.raw);
 }
@@ -4961,9 +4984,18 @@ function replayedLayoutOf(node: object): readonly string[] | undefined {
  * answer the same question at the same boundary — `strict` throws, `loose` and
  * `preserve` warn — so they need the same location.
  */
-function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation): Value {
+function rememberUnitOwner({ unitOwners }: ExposedState<unknown>, value: Value, node: Operation, operands: readonly EvalValue[]): Value {
   if (isUnexpressible(value)) {
-    unitOwners.set(value, node);
+    /* `(10px * 8px) * 2` has the units its first `*` gave it. */
+    const units = value.type === 'Dimension' ? unitsWritten(value) : undefined;
+    let owner = node;
+    for (const from of units === undefined ? [] : operands) {
+      if (!isLiteral(from) && !isValueGroupArray(from) && from.type === 'Dimension' && isUnexpressible(from) && unitsWritten(from) === units) {
+        owner = unitOwners.get(from) ?? owner;
+        break;
+      }
+    }
+    unitOwners.set(value, owner);
   }
   return value;
 }
@@ -5034,11 +5066,10 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
 
 /**
  * §4.7 — NO RUNG OF THE `unitMode` LADDER IS SILENT. A value whose unit CSS
- * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` (which folds to Less
- * 4.x's dimensionally false answer) and in the default `preserve` (which says
- * the expression back as `calc(…)`); only `strict`, which throws, says nothing
- * extra. Silent preservation is the worst of the three: the author gets output
- * that looks fine and never learns the expression was meaningless.
+ * cannot express (`1px * 2px`, `1 / 2px`) warns in `loose` and in the default
+ * `preserve`, which both write its number; only `strict`, which throws, says
+ * nothing extra. Two units added (`1px + 1em`) warn in `preserve`, which writes
+ * the `calc()`.
  *
  * Raised at the CONSUMING BOUNDARY, beside the `strict` throw, rather than at
  * each operation. The three rungs are three answers to one question — "may this
@@ -5047,7 +5078,7 @@ function arithmeticSiteLocation(node: object, e: Lane, locate = callSiteLocation
  * resolves: `1px * 1px / 1px` is an honest `1px`, and warning about the `1px * 1px`
  * inside it is a false positive about an expression the author got right.
  */
-function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
+function warnUnexpressibleUnit(value: Value, owner: object, e: Lane, written = value.raw): void {
   const context = e.s.context;
   if (context === undefined) {
     return;
@@ -5063,12 +5094,15 @@ function warnUnexpressibleUnit(value: Value, owner: object, e: Lane): void {
     return;
   }
   warnedUnitValues.add(kept);
-  const { unitOwners } = e.s.exports, site = unitOwners.get(value) ?? unitOwners.get(kept) ?? owner;
+  const { unitOwners } = e.s.exports, site = unitOwners.get(kept) ?? unitOwners.get(value) ?? owner;
   context.warn(WARN.unexpressibleUnit({
     node: site,
     ...arithmeticSiteLocation(site, e, laneSiteLocation),
-    kept: kept.type === 'FunctionCall',
-    meta: { expr: (value.type === 'Dimension' ? value.preserved : undefined) ?? value.raw }
+    unitMode: e.modes.unitMode ?? 'preserve',
+    units: kept.type === 'Dimension' ? unitsWritten(kept) : undefined,
+    ...(kept.type === 'Dimension' && { fix: unitFix(kept, site, e.s) }),
+    output: depends(e.s.exports, value) ? undefined : written,
+    meta: { expr: written }
   }));
 }
 
@@ -5120,11 +5154,12 @@ function validateValueGroupUnits(
   value: ValueGroup,
   modes: EvalModes,
   owner: object,
-  e: Lane
+  e: Lane,
+  warns = isUnexpressible
 ): void {
   if (isValueGroupArray(value)) {
     for (const item of value) {
-      validateValueGroupUnits(item, modes, owner, e);
+      validateValueGroupUnits(item, modes, owner, e, warns);
     }
     return;
   }
@@ -5144,7 +5179,7 @@ function validateValueGroupUnits(
    * as it does there.
    */
   const unexpressible = modes.unitMode !== 'strict'
-    ? findFinalValue(value, isUnexpressible)
+    ? findFinalValue(value, warns)
     : e.s.context?.mixedPolicies === true ? findFinalValue(value, isKeptOperation) : undefined;
   if (unexpressible !== undefined) {
     warnUnexpressibleUnit(unexpressible, owner, e);
@@ -5167,7 +5202,7 @@ function validateItemUnits(items: readonly EvalValue[], sources: readonly (Value
     const item = items[index]!;
     if (!isLiteral(item)) {
       const source = sources[index];
-      validateValueGroupUnits(item, e.modes, source === undefined || isValueSlotArray(source) ? owner : source, e);
+      validateValueGroupUnits(printed(item), e.modes, source === undefined || isValueSlotArray(source) ? owner : source, e);
     }
   }
 }
@@ -5181,24 +5216,36 @@ const warnedUnitValues = new WeakSet<Value>();
  * guard that takes one as an operand reads nothing from it: `percentage(1px + 3em)`
  * is written out as-is, a guard comparing it does not match. Unless the
  * consumer hands the kept value on to a later boundary, this is the last place
- * that can say so.
+ * that can say so. A number whose unit CSS does not have (`2px * 3px`) is one the
+ * consumer can read, so it warns only where the call writes it out
+ * (`max(2px * 3px, 1vw)`) or is a rounding of it.
  */
 function warnConsumedKept(operands: ValueGroup, passedOn: EvalValue | undefined, owner: object, e: Lane): void {
-  if ((e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true)
-    || (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isKeptOperation) !== undefined)) {
+  if (e.modes.unitMode === 'strict' && e.s.context?.mixedPolicies !== true) {
     return;
   }
-  if (!isValueGroupArray(operands)) {
-    const kept = findFinalValue(operands, isKeptOperation);
-    if (kept !== undefined) {
-      warnUnexpressibleUnit(kept, owner, e);
+  if (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isUnexpressible) !== undefined) {
+    return;
+  }
+  for (const operand of isValueGroupArray(operands) ? operands : [operands]) {
+    const kept = findFinalValue(operand, isKeptOperation) ?? (passedOn === undefined ? undefined : findFinalValue(operand, isUnexpressible));
+    if (kept === undefined) {
+      continue;
     }
-    return;
-  }
-  for (const operand of operands) {
-    warnConsumedKept(operand, undefined, owner, e);
+    if (kept.type !== 'Dimension') {
+      warnUnexpressibleUnit(kept, owner, e);
+    } else if (passedOn !== undefined) {
+      const written = isLiteral(passedOn) ? passedOn : emitValue(passedOn);
+      const rounded = !isLiteral(passedOn) && !isValueGroupArray(passedOn) && passedOn.type === 'Dimension';
+      if (rounded ? e.ev?.sassOperands !== true && 'name' in owner && typeof owner.name === 'string' && ROUNDING.test(owner.name) : written.includes(kept.raw)) {
+        warnUnexpressibleUnit(kept, owner, e, rounded ? written : kept.raw);
+      }
+    }
   }
 }
+
+/** The Less functions whose number has the unit of the one they are given. */
+const ROUNDING = /^(?:round|ceil|floor|abs)$/i;
 
 /** A typed value that is no function argument. */
 const ARG_NONE = 0;
@@ -5240,10 +5287,17 @@ const ARG_SELECTOR = 5;
 /**
  * An operand of math that computes: a mixin argument bound as bytes is read as
  * the value it was evaluated to, so a slash list it carries divides there
- * ({@link mathOperand}), as one a variable holds does.
+ * ({@link mathOperand}), as one a variable holds does, and any other list is
+ * the error it is there.
  */
 const ARG_OPERAND = 6;
-export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND;
+
+/** A side of a comparison, which also takes a list: only a slash list is read as in {@link ARG_OPERAND}, so it divides. */
+const ARG_NUMBER = 7;
+
+/** What a paren group around a Less reference holds in a value: as {@link ARG_NUMBER}, and a group in it that nothing computes keeps its parens. */
+const ARG_GROUP = 8;
+export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND | typeof ARG_NUMBER | typeof ARG_GROUP;
 
 /** Whether a typed value is written as authored: no callable reads it ({@link ARG_WRITTEN}, {@link ARG_SPLICE}, {@link ARG_SELECTOR}). */
 const writtenAsAuthored = (argument: ArgumentMode): boolean => argument === ARG_WRITTEN || argument === ARG_SPLICE || argument === ARG_SELECTOR;
@@ -5310,6 +5364,8 @@ function evalTyped(
           : node.escaped ? makeAny(content, node.quote) : quotedText(content, node.quote), TEXT), force);
       }
       return node.escaped ? makeAny(node.value, node.quote) : materializeNode(node, e);
+    case 'JavaScript':
+      return mapMaybe(evalJavaScript(node, frame, e), force);
     case 'Url':
       /*
        * A URL becomes a typed value only when a typed consumer asks for it.
@@ -5422,18 +5478,18 @@ function evalTyped(
        * a group computes: the channel is read as a number.
        */
       if (e.reached && groupsOneValue(node)) {
-        return respell(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => reachedGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
+        return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? reachedGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
       }
-      if ((isInertGroup(node) && e.channels === undefined) || (writtenAsAuthored(argument) && slotComputation(node.value, frame, e, true, true) === null)) {
-        return respell(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), writtenGroup);
+      if ((isInertGroup(node) && e.channels === undefined) || ((writtenAsAuthored(argument) || argument === ARG_GROUP) && slotComputation(node.value, frame, e, true, true) === null)) {
+        return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? writtenGroup(v));
       }
-      return respell(e, node, evalTypedSlot(
+      return inGroup(e, node, evalTypedSlot(
         node.value,
         frame,
         deriveLane(e, 'paren'),
         projectMixinValues,
-        writtenAsAuthored(argument) ? argument : ARG_NONE
-      ), v => keepAuthoredGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
+        writtenAsAuthored(argument) ? argument : e.calcDepth === 0 && isLessReference(node) ? ARG_NUMBER : ARG_NONE
+      ), v => groupNumber(node, v, e) ?? keepAuthoredGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
     case 'Collection':
       /*
        * A map reaching a TYPED position (a function argument, an operation) is
@@ -5500,7 +5556,7 @@ function evalTyped(
             node,
             called: 'boolean',
             branches: [{ guard: node.guard, value: true }, { guard: null, value: false }],
-            deps: guardDeps(frame, e, false, true),
+            deps: guardDeps(frame, e, true),
             located: run => withUnitErrors(node, e, run),
             value: taken => makeBool(taken === true)
           });
@@ -5767,6 +5823,9 @@ function groupsOneValue(node: Block): boolean {
     && inner.type !== 'Condition' && inner.type !== 'Branch';
 }
 
+/** A query feature's operand without parens around one value: `(767px)` is no `<mf-value>` (media-queries-4 §2.4), so a browser drops the query. */
+const featureOperand = (node: ValueSlot): ValueSlot => isParenGroup(node) && groupsOneValue(node) ? insideGroups(node) : node;
+
 /** A paren group around math kept as written or around raw bytes: nothing in it computes. */
 function isInertGroup(node: Block): boolean {
   const inner = insideGroups(node.value);
@@ -5788,8 +5847,6 @@ function unconsumedParens(slot: ValueSlot): number {
   }
   return !isValueSlotArray(inner) && (inner.type === 'Operation' || inner.type === 'Any') ? 0 : depth;
 }
-
-const wrapParens = (bytes: string, depth: number): string => depth === 0 ? bytes : `${'('.repeat(depth)}${bytes}${')'.repeat(depth)}`;
 
 /**
  * How many paren levels the author wrote around `slot` when it is a group that
@@ -5835,7 +5892,7 @@ const textGroup = (v: TextValue | KeywordValue | ValueFunctionCall): Value => gr
  * Math on an exposed variable's `var()` in a call written out is the compile's, as at the top level ({@link computesOver}).
  */
 const keepsOperation = (node: Operation, e: Lane, left: ValueGroup, right: ValueGroup): boolean =>
-  (e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right);
+  !negatesWord(node, right, e.ev) && ((e.keepsMath && !computesOver(e, left, right)) || (e.calcDepth ?? 0) > 0 || isConditionOperand(node.left) || isConditionOperand(node.right));
 
 /** An operation over its operands: two known numbers are the operation's, anything else may be CSS's math ({@link operatedOn}). */
 const operated = (node: Operation, [left, right]: readonly [Value, Value], ev: ValueEvaluator, e: Lane, keeps: boolean): Value =>
@@ -5879,9 +5936,12 @@ function keptOperand(parent: Operation, child: ValueNode, value: EvalValue, e: L
   }
   validateValueGroupUnits(value, e.modes, child, e);
   const bytes = emitValue(value);
-  return isValueGroupArray(value)
-    ? bytes
-    : operandAsWritten(value, parent.operator, child === parent.right, bytes, parent.inMathFunction || (e.calcDepth ?? 0) > 0);
+  if (isValueGroupArray(value) || value.type === 'List') {
+    /* A list read typed has dropped the parens around it, written here or in a variable: `(1, 2)`. One of one item has none to keep, and a slash is math, so it needs none on the left. */
+    const bare = (isValueGroupArray(value) ? value : value.value).length === 1 || (isSlashList(value) && !(child === parent.right && /[/%]/.test(parent.operator)));
+    return bare && !(child.type === 'Block' && child.delimiter === 'paren') ? bytes : `(${bytes})`;
+  }
+  return operandAsWritten(value, parent.operator, child === parent.right, bytes, parent.inMathFunction || (e.calcDepth ?? 0) > 0);
 }
 
 /**
@@ -6039,7 +6099,7 @@ function evalLogicalOperation(node: Operation, frame: Frame | null, e: Lane): Ma
       node,
       called: node.operator,
       branches: decidesLeft ? [{ guard, value: node.left }, { guard: null, value: node.right }] : [{ guard, value: node.right }, { guard: null, value: node.left }],
-      deps: { ...guardDeps(frame, e, false, true), resolveTyped: left },
+      deps: { ...guardDeps(frame, e, true), resolveTyped: left },
       located: run => run(),
       value: taken => taken === node.right ? evalTyped(node.right, frame, e) : left()
     });
@@ -6047,6 +6107,50 @@ function evalLogicalOperation(node: Operation, frame: Frame | null, e: Lane): Ma
   return mapMaybe(evalTyped(node.left, frame, e), left => isTruthy(left) === decidesLeft
     ? left
     : evalTyped(node.right, frame, e));
+}
+
+/**
+ * A run of math the `math` mode keeps as written, as the math it is, its
+ * operands read typed for what computes it later. Where the mode computes the
+ * math on each side of a `/`, the run also holds those sides, for printing
+ * ({@link printed}); a side that does not compute prints the run as written.
+ */
+function keptRun(node: Operation, frame: Frame | null, e: Lane, ev: ValueEvaluator): MaybePromise<EvalValue> {
+  const operand = (side: ValueNode): MaybePromise<EvalValue> => isKeptRun(side) ? keptRun(side, frame, e, ev) : evalTyped(side, frame, e, false, ARG_NUMBER);
+  return combine(e, node, [operand(node.left), operand(node.right)], (values) => {
+    const bytes = `${keptOperand(node, node.left, values[0]!, e)} ${node.operator} ${keptOperand(node, node.right, values[1]!, e)}`;
+    const left = sidesIn(node.left, values[0]!), right = sidesIn(node.right, values[1]!);
+    if (left === null || right === null) {
+      return makeWrittenMath(node, values[0]!, values[1]!, bytes);
+    }
+    if (node.operator === '/') {
+      return makeWrittenMath(node, values[0]!, values[1]!, bytes, [...left, ...right]);
+    }
+    return node.mathOutsideParens
+      ? mapMaybe(keptSide(node, left.at(-1)!, right[0]!, frame, e, ev), side => makeWrittenMath(node, values[0]!, values[1]!, bytes, side === null ? null : [...left.slice(0, -1), side, ...right.slice(1)]))
+      : makeWrittenMath(node, values[0]!, values[1]!, bytes);
+  });
+}
+
+/** The sides an operand of a kept run adds to it: a run's own, or the operand. */
+const sidesIn = (node: ValueNode, value: EvalValue): readonly ValueGroup[] | null =>
+  isLiteral(value) ? null : isKeptRun(node) && !isValueGroupArray(value) && value.type === 'Arithmetic' ? value.sides : [value];
+
+/** One operation on a side of an undivided `/`, or `null` where it does not compute, or to a unit CSS does not have. */
+function keptSide(node: Operation, left: ValueGroup, right: ValueGroup, frame: Frame | null, e: Lane, ev: ValueEvaluator): MaybePromise<ValueGroup | null> {
+  try {
+    const side = combine<Frame | null, ValueGroup, ValueGroup>(e, node, [coerceNumberWord(left), coerceNumberWord(right)], ([a, b]) => {
+      const keeps = keepsOperation(node, e, a!, b!);
+      return checkedOperation(node.operator, a!, b!, ev, keeps)
+        ?? rememberUnitOwner(e.s.exports, operated(node, [spelledOperand(node.left, mathOperand(a!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(b!, node.operator, ev, e), frame, e)], ev, e, keeps), node, [a!, b!]);
+    }, node.operator);
+    return mapMaybe(side, value => e.modes.unitMode !== 'loose' && findFinalValue(value, hasNoCssUnit) !== undefined ? null : value);
+  } catch (error) {
+    if (error instanceof UnitArithmeticError || error instanceof InvalidOperandError || error instanceof UnoperableOperandError || error instanceof EmptyOperandError || error instanceof DivisionByZeroError) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -6116,6 +6220,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
           : keptInString(content, node));
       }
       return literal(node.escaped ? node.value : node.raw);
+    case 'JavaScript':
+      return evalJavaScript(node, frame, e);
     case 'Url': {
       /*
        * Quoting is syntax, not a URL-path inference problem. Preserve it
@@ -6286,12 +6392,15 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * group a reference reached or one around a reference, a conditional, a
        * computed mixin argument or an escaped string, so text in it carries the
        * group ({@link isOpaqueText}). A call and math say their own type on this
-       * lane, and a written condition a reference names is written by it.
+       * lane, and a written condition a reference names is written by it. Parens
+       * around a Less reference hold the number it has, a stored slash divided
+       * ({@link groupedNumber}).
        */
       const escaped = !isValueSlotArray(node.value) && node.value.type === 'Quoted' && node.value.escaped;
-      const inner = e.ev && (reached || escaped || (computation !== null && computation.type !== 'FunctionCall'
+      const stored = node.delimiter === 'paren' && e.ev !== null && e.calcDepth === 0 && computation?.type !== 'Condition' && isLessReference(node);
+      const inner = e.ev && (reached || escaped || stored || (computation !== null && computation.type !== 'FunctionCall'
         && computation.type !== 'Operation' && computation.type !== 'Expression' && computation.type !== 'Condition'))
-        ? evalTypedSlot(node.value, frame, ctx)
+        ? evalTypedSlot(node.value, frame, ctx, false, stored ? ARG_GROUP : ARG_NONE)
         : evalValueSlot(node.value, frame, ctx);
 
       /*
@@ -6309,21 +6418,21 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * group ({@link textGroup}). Bytes from a call or an operation are what nothing
        * computed — a call re-emitted as written, math on the non-evaluating lane.
        */
-      return respell(e, node, inner, (v): EvalValue => {
+      return inGroup(e, node, inner, (v): EvalValue => {
         if (node.delimiter !== 'paren') {
           return isLiteral(v)
             ? literal(`${delimiterOpen(node.delimiter)}${v}${delimiterClose(node.delimiter)}`)
             : makeBlock(v, node.delimiter, node.escaped);
         }
         if (reached) {
-          return isLiteral(v) ? v : reachedGroup(v, e, computation?.type === 'FunctionCall');
+          return isLiteral(v) ? v : reachedGroup(groupNumber(node, v, e) ?? v, e, computation?.type === 'FunctionCall');
         }
         if (isLiteral(v)) {
           return computation === null || !e.ev || computation.type === 'FunctionCall' || computation.type === 'Operation'
             ? literal(`(${v})`)
             : v;
         }
-        return computation === null ? writtenGroup(v) : keepAuthoredGroup(v, e, computation.type === 'FunctionCall');
+        return groupNumber(node, v, e) ?? (stored && (computation === null || isSlashList(v)) ? makeBlock(v, 'paren', node.escaped) : computation === null ? writtenGroup(v) : keepAuthoredGroup(v, e, computation.type === 'FunctionCall'));
       });
     }
     case 'Expression': {
@@ -6457,12 +6566,13 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const ev = e.ev;
       const shouldOperate = (!node.inMathFunction || e.channels !== undefined)
         && ((e.calcDepth ?? 0) > 0
-          || node.mathOutsideParens
+          || (node.mathOutsideParens && !besideSlash(node))
           || (e.parenFrames?.at(-1) ?? false));
       if (!shouldOperate) {
-        const l = evalValue(node.left, frame, e);
-        const r = evalValue(node.right, frame, e);
-        return combine(e, node, [l, r], (values) => {
+        if (ev !== null && !node.inMathFunction) {
+          return keptRun(node, frame, e, ev);
+        }
+        return combine(e, node, [evalValue(node.left, frame, e), evalValue(node.right, frame, e)], (values) => {
           const bytes = `${keptOperand(node, node.left, values[0]!, e)} ${node.operator} ${keptOperand(node, node.right, values[1]!, e)}`;
 
           /*
@@ -6473,7 +6583,9 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
            * `calc($val / 2)` came back as `8px / 2` with the wrapper dropped.
            * It is arithmetic, what the `calc()` around it holds.
            */
-          return node.inMathFunction ? writtenPercent(node.operator, values, e.modes, ev) ?? writtenMath(node, [values[0]!, values[1]!], bytes, values, ev.cssMath !== undefined) : literal(bytes);
+          return node.inMathFunction
+            ? writtenPercent(node.operator, values, e.modes, ev) ?? writtenMath(node, [values[0]!, values[1]!], bytes, values, ev.cssMath !== undefined)
+            : literal(bytes);
         });
       }
 
@@ -6502,7 +6614,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
               ev,
               e,
               keeps
-            ), node);
+            ), node, values);
         } catch (error) {
           throwUnitArithmetic(error, node, e);
         }
@@ -6692,6 +6804,54 @@ function evalCollection(
     evalCollectionEntries(node, frame, e, projectMixinValues),
     resolved => makeCollection(resolved.items)
   );
+}
+
+/**
+ * Inline JavaScript (ledger A25): each `@{…}` in the code is its value's CSS,
+ * a list of several values an array of them, and `this.name.toJS()` is the CSS of
+ * `@name`. A number is a number, a string a string, and an array its items between
+ * commas. Where it runs is the script plugin's (`Context.inlineJavaScript`).
+ */
+function evalJavaScript(node: JavaScript, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
+  const failed = (reason: string, fix: string): never => {
+    throw ERR.invalidFunction({ node, ...callSiteLocation(node, e.s), fix, meta: { name: 'Inline JavaScript', reason } });
+  };
+  const runtime = e.s.context?.inlineJavaScript;
+  if (typeof runtime !== 'function') {
+    return failed(runtime?.reason ?? 'it runs only in a compile.', runtime?.fix ?? 'Compile the file with a compiler.');
+  }
+  const pieces = node.code.parts.map(part => 'lit' in part ? part.lit : evalTyped(part.ref, frame, e));
+  return combine(e, node, pieces, (values) => {
+    const code = values.map((value, index) => {
+      if ('lit' in node.code.parts[index]! || isLiteral(value)) {
+        return value;
+      }
+      let items: readonly ValueGroup[] = [value];
+      while (items.length === 1) {
+        const only = items[0]!;
+        const inner = isValueGroupArray(only) ? only : only.type === 'List' ? only.value : null;
+        if (inner === null) {
+          break;
+        }
+        items = inner;
+      }
+      return items.length > 1 ? `[${items.map(item => emitValue(item)).join(', ')}]` : emitValue(value);
+    }).join('');
+    const names = [...new Set([...code.matchAll(/\bthis\.([\w$-]+)\.toJS\(/g)].map(match => match[1]!))];
+    return combine(e, node, names.map(name => evalTyped(variableReference(name, 'scoped'), frame, e)), (read) => {
+      const result = runtime(code, Object.fromEntries(names.map((name, index) => [name, emitValue(read[index]!)])));
+      if ('error' in result) {
+        return failed(result.error, 'Correct the JavaScript, or write a function in a JavaScript file and load it with `@use`.');
+      }
+      if ('number' in result) {
+        return makeDimension(result.number);
+      }
+      if ('text' in result) {
+        return makeAny(result.text);
+      }
+      return node.escaped ? makeAny(result.string, '"') : quotedText(result.string, '"');
+    });
+  });
 }
 
 /**
@@ -8164,7 +8324,7 @@ function evalIntrospection(node: FunctionCall, frame: Frame | null, e: Lane): Ev
  * that resolved to one number (ledger V32): the property clamps a math
  * function's result and not a bare value (P35), so `padding: calc(min(-5px,
  * 1px))` is `calc(-5px)`, never the invalid `-5px`, and `calc(percentage(0.5))`
- * is `calc(50%)`. The number is spelled `calc(…)` ({@link makeSpelledDimension}),
+ * is `calc(50%)`. The number is spelled `calc(…)` ({@link asCalc}),
  * so every position prints the same bytes and a typed consumer still reads it.
  * A Sass calculation ({@link ValueEvaluator.sassCalculations}) is that number,
  * as dart-sass simplifies it. An argument written as a paren group around one
@@ -8183,7 +8343,7 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
   return respell(e, node, evalTypedSlot(arg, frame, ce), (v): EvalValue => {
     if (isParenGroup(arg)) {
       if (!isValueGroupArray(v) && v.type === 'Dimension') {
-        return authored === 0 && e.ev?.sassCalculations === true ? v : makeSpelledDimension(v, wrapParens(v.preserved ?? v.raw, authored));
+        return authored === 0 && e.ev?.sassCalculations === true ? v : asCalc(v, wrapParens(insideCalc(v), authored), e.s.exports.unitOwners);
       }
 
       /* Kept math carries the groups around it in its arithmetic already (`calc((@x))` is `calc((1px + 1em))`). */
@@ -8202,9 +8362,10 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
      * no longer a calculation at all (V31).
      */
     if (isValueGroupArray(v) || v.type !== 'Dimension') {
-      return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? emitValueC(v, e) : mathText(v, emitValueC(v, e))})`));
+      const bytes = e.compress === true ? emitCompressed(v) : emitValue(v);
+      return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? bytes : mathText(v, bytes)})`));
     }
-    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : makeSpelledDimension(v, v.preserved ?? v.raw);
+    return e.ev?.sassCalculations === true || e.channels !== undefined ? v : asCalc(v, insideCalc(v), e.s.exports.unitOwners);
   });
 }
 
@@ -8234,10 +8395,11 @@ function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePr
      * comma (owner rule 2026-08-17) — it is NOT authorship.
      */
     const glue = node.modern ? ' ' : sepGlue(',', compress);
-    let inner = writtenArgument(node.args[0]!, emitValueC(vals[0]!, e), compress);
+    const emit = writesMath(node.name) ? (v: EvalValue): string => compress ? emitCompressed(v) : emitValue(v) : (v: EvalValue): string => emitValueC(v, e);
+    let inner = writtenArgument(node.args[0]!, emit(vals[0]!), compress);
     for (let index = 1; index < vals.length; index += 1) {
       inner += itemBoundary(authored?.[index - 1], glue, compress);
-      inner += writtenArgument(node.args[index]!, emitValueC(vals[index]!, e), compress);
+      inner += writtenArgument(node.args[index]!, emit(vals[index]!), compress);
     }
     return literal(`${node.name}(${inner})`);
   });
@@ -8261,16 +8423,15 @@ function unloweredCall(node: AuthoredCallSlot, frame: Frame | null, e: Lane): Fu
 /** Guard-eval deps sourced from an evaluation context (a value-position condition,
  *  like a CSS ruleset guard, never depends on a mixin `default()` decision). A
  *  condition on the written lane of an F5 call is decided in the context that
- *  lane came from ({@link Lane.writtenFrom}). A ruleset's `when` guard passes
- *  `whenGuard` ({@link GuardEvalDeps.whenGuard}); one that decides a value (`choose`) `follows`
- *  the exposed variables in its operands. */
-function guardDeps(frame: Frame | null, e: Lane, whenGuard = false, follows = false): GuardEvalDeps {
+ *  lane came from ({@link Lane.writtenFrom}). One that decides a value
+ *  (`choose`) `follows` the exposed variables in its operands. */
+function guardDeps(frame: Frame | null, e: Lane, follows = false): GuardEvalDeps {
   const decide = e.writtenFrom ?? e;
   const lane = deriveLane(decide, 'condition');
   if (follows && e.checks !== undefined) {
     lane.checks = UNCHECKED;
   }
-  return { resolveTyped: makeTypedResolver(frame, lane, follows ? ARG_INPUT : ARG_NONE), ev: decide.ev, modes: decide.modes, isDefault: () => false, whenGuard };
+  return { resolveTyped: makeTypedResolver(frame, lane, follows ? ARG_INPUT : ARG_NONE), ev: decide.ev, modes: decide.modes, isDefault: () => false };
 }
 
 /**
@@ -8349,7 +8510,7 @@ function evalIfValue<T extends EvalValue>(
         node: node._asCall ?? node,
         called: 'if',
         branches: node.branches,
-        deps: guardDeps(frame, e, false, true),
+        deps: guardDeps(frame, e, true),
         located: run => withUnitErrors(node, e, run),
         value: taken => use(taken, e)
       });
@@ -8618,7 +8779,7 @@ function carryCompressed(bound: Any, value: ValueGroup, e: Lane): void {
  */
 function eagerSnapshot(source: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<Any> {
   return mapMaybe(evalArgument(source, frame, spliceCtx(e), ARG_NONE), (value) => {
-    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e);
+    validateValueGroupUnits(value, e.modes, isValueSlotArray(source) ? (source[0] ?? {}) : source, e, isKeptOperation);
     const bytes = emitValue(value);
     const bound = argumentSnapshot(bytes, source, frame, e, value);
     carrySnapshot(bound, value, e, bound.raw !== bytes);
@@ -9518,7 +9679,12 @@ function dispatchCall(
       const vals = flat === undefined ? evaluated : flat.vals;
       const keywords = flat === undefined ? node.args : flat.keywords;
       const ordered = named ? orderKeywordArgs(keywords, vals, ev.paramNames(node.name, selected, reach === 'ambient')) : vals;
-      return combine(e, node, ordered, (given) => {
+
+      /* A page is given the quotient a number argument reads, as a step it runs. */
+      const read = fn === undefined || e.s.exports.runtime === undefined
+        ? ordered
+        : ordered.map((value, index) => dividesArgument(fn, index) ? pageQuotient(e, node, value) ?? value : value);
+      return combine(e, node, read, (given) => {
         const args: ValueGroup = node.modern ? given : makeList(given, ',');
 
         /*
@@ -9564,11 +9730,17 @@ function dispatchCall(
 /** Whether a call argument stands for a list's items (`$list...`). */
 const isSpreadArg = (arg: CallArg): boolean => arg.spread === true;
 
-/** A call's arguments, typed: each slot, or a colour call's channels with its alpha ({@link colorAlphaSlash}); a loop, so no closure per call. */
+/**
+ * A call's arguments, typed: each slot, or a colour call's channels with its alpha
+ * ({@link colorAlphaSlash}); a loop, so no closure per call. A colour takes a number, so
+ * the unit `loose` keeps on a division is not written in one ({@link withoutCancelledUnit}).
+ */
 function callArguments(node: FunctionCall, alpha: Operation | null, frame: Frame | null, e: Lane, argument: ArgumentMode): Array<MaybePromise<ValueGroup>> {
   const args: Array<MaybePromise<ValueGroup>> = alpha === null ? [] : [colorChannels(node.args[0]!.value, alpha, frame, e, argument)];
+  const channels = e.modes.unitMode === 'loose' && isCssColorFunction(node);
   for (let i = 0; alpha === null && i < node.args.length; i++) {
-    args.push(evalTypedSlot(node.args[i]!.value, frame, e, true, argument));
+    const arg = evalTypedSlot(node.args[i]!.value, frame, e, true, argument);
+    args.push(channels ? mapMaybe(arg, withoutCancelledUnit) : arg);
   }
   return args;
 }
@@ -9691,7 +9863,7 @@ function writtenBlockBody(
         const guard = rule.guard;
         const holds = guard === undefined
           ? true
-          : withUnitErrors(rule, e, () => evalGuard(guard, guardDeps(bodyFrame, e, true)));
+          : withUnitErrors(rule, e, () => evalGuard(guard, guardDeps(bodyFrame, e)));
         items.push(mapMaybe(holds, guarded => guarded
           ? mapMaybe(selector, header => mapMaybe(
               writtenBlockBody(block, rule, bodyFrame, e, trivia),
@@ -9853,7 +10025,8 @@ function joinSpacedBytes(node: Sequence, frame: Frame | null, e: Lane): MaybePro
  * a typed COMPUTED value folds by its RESULT type ({@link emitCompressed}).
  */
 function emitValueC(v: EvalValue, e: Lane): string {
-  return e.compress === true ? emitCompressed(v) : emitValue(v);
+  const value = printed(v);
+  return e.compress === true ? emitCompressed(value) : emitValue(value);
 }
 
 /** Fold a value node and return its emitted bytes. */
@@ -9866,7 +10039,7 @@ function evalBytes(node: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<
   const elideSink = e.elideSink;
   return mapMaybe(evalValueSlot(node, frame, e), (value) => {
     if (!isLiteral(value)) {
-      validateValueGroupUnits(value, e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
+      validateValueGroupUnits(printed(value), e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
       if (elideSink !== undefined && isElided(value)) {
         elideSink.elided = true;
       }
@@ -9943,7 +10116,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
   const holes = segs.length - 1; // number of `&` occurrences (>= 1 here)
   const n = parents.length;
   if (n === 1) {
-    return [segs.join(parents[0]!)];
+    return [segs.reduce((joined, after) => joined + joinName(parents[0]!, after))];
   }
   const total = n ** holes;
   const out: string[] = new Array(total);
@@ -9951,7 +10124,7 @@ function joinAmpersand(canon: string, parents: string[]): string[] {
     let s = segs[0]!;
     for (let h = 0; h < holes; h++) {
       const digit = Math.floor(i / n ** (holes - 1 - h)) % n;
-      s += parents[digit]! + segs[h + 1]!;
+      s += joinName(parents[digit]!, segs[h + 1]!);
     }
     out[i] = s;
   }
@@ -10024,8 +10197,13 @@ function loneInterpRef(c: SelectorBranch): InterpRef | null {
  */
 function loneInterpBranches(c: SelectorBranch, frame: Frame | null, e: Lane): MaybePromise<string[]> | null {
   const part = loneInterpRef(c);
-  return part && mapMaybe(interpSelectorPart(part, frame, e, PLACE_WHOLE), value =>
-    typeof value === 'string' ? [resolveEmergentInterp(value, frame, e).trimStart()] : value);
+  return part && mapMaybe(interpSelectorPart(part, frame, e, PLACE_WHOLE), (value) => {
+    if (typeof value !== 'string') {
+      return value;
+    }
+    const text = resolveEmergentInterp(value, frame, e).trimStart();
+    return e.s.concat ? splitSelectors(text) : [text];
+  });
 }
 
 /** [selector-capture] The header/parent branch strings one complex contributes.
@@ -10221,13 +10399,6 @@ function resolveSelectorBranchSync(c: SelectorBranch, frame: Frame | null, e: La
   return value;
 }
 
-/** [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
- *  list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
- *  LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes. */
-function ampSub(parents: string[]): string {
-  return parents.length === 1 ? parents[0]! : `:is(${parents.join(', ')})`;
-}
-
 /* [nesting] A composed branch's flag in {@link EvalSession.pseudoElementLists}. */
 const PSEUDO_NONE = 0;
 
@@ -10366,11 +10537,12 @@ function pseudoElementStart(text: string, at: number): number {
 /**
  * [nesting] `parent` as one unit, `:is(parent)`, `text` being what the `&` was written
  * in (`&`, or `&-x`, which continues the parent's name); a pseudo-element the parent
- * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it.
+ * ends with ({@link PARENT_PSEUDO}) stays outside, where `:is()` cannot hold it, and one
+ * that is a whole compound leaves `*` inside (`.a ::before` → `:is(.a *)::before`).
  */
 function parentUnit(parent: string, written: string, kind: number): string {
   const pe = (kind & PARENT_PSEUDO) === 0 ? written.length : pseudoElementStart(parent, lastCompoundStart(parent));
-  return ':is(' + written.slice(0, pe) + ')' + written.slice(pe);
+  return isUnit(written.slice(0, pe) + (pe === lastCompoundStart(written) ? '*' : '')) + written.slice(pe);
 }
 
 /** [nesting] One `&`-bearing token resolved against `parents`, position-aware.
@@ -10408,9 +10580,14 @@ function resolveTokenAmp(
     if (at === 0 && !continuesName(tokens[1]) && text === '&') {
       return kinds !== null && parents.length === 1 && (kinds[0]! & PARENT_SEVERAL) !== 0 ? [parentUnit(subs[0]!, subs[0]!, kinds[0]!)] : subs;
     }
+
+    /* A list glued after another simple is one unit too (`.x&` under `.a, #b` → `.x:is(.a, #b)`), so each match weighs what it weighs nested. */
+    if (text === '&' && parents.length > 1 && !continuesName(tokens[at + 1]) && !e.s.pseudoElementLists.has(parents)) {
+      return subs;
+    }
     return parents.map((p, i) => {
       const kind = kinds === null ? PARENT_AS_WRITTEN : kinds[i]!;
-      const written = p + text.slice(1);
+      const written = joinName(p, text.slice(1));
       return (kind & PARENT_SEVERAL) !== 0 || ((kind & PARENT_ELEMENT) !== 0 && at > 0) ? parentUnit(p, written, kind) : written;
     });
   }));
@@ -10469,18 +10646,15 @@ function resolveCompoundAmp(
       return acc;
     }
 
-    /* The first simple of a `before`, where it is an element; the leftmost is the most significant. */
-    const lead = (first: string): string => ref > 0 && leadsWithElement(first, 0) ? first : '';
-
     /* One variant per parent where the `&` distributes; else one unit of them all, written as it is. */
     const placed = lists[ref]!;
     const aligned = kinds !== null && placed.length === parents.length;
     const out: string[] = [];
-    for (let k = 0; k < before.length; k++) {
+    for (const first of before) {
       for (let j = 0; j < placed.length; j++) {
         for (const after of acc) {
           for (const end of tail) {
-            out.push(placeParent(placed[j]!, before[k]!, lead(lists[0]![Math.floor(k * lists[0]!.length / before.length)]!), after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
+            out.push(placeParent(placed[j]!, first, after, end, head, aligned ? kinds[j]! : PARENT_AS_WRITTEN));
           }
         }
       }
@@ -10510,37 +10684,29 @@ const continuesAfter = (following: InterpPart | undefined, next: SimpleToken | u
  * to the parent, which follows CSS nesting"): it stands for `:is(parent)`, and
  * a selector glued before it is never a name prefix (owner 2026-10-09, of
  * `.fruit-cap-&`: "how do you know it's a prefix? that's why we can't do that").
- * The compound's other simples (`before` and `after` the `&`) describe the parent's
- * element, so they join the parent's LAST compound: `.active&` under `.a .b` is
- * `.a .b.active`, `&.x` is `.a .b.x`, under `li` `.active&` is `li.active` — the
- * meaning and specificity of `.active:is(parent)`. A type or universal selector
- * leads that compound, as only it may (Selectors 4 §3.1): from the parent (`li`),
- * or from `before` (`lead`, `div&` under `.a .b` is `.a div.b`); where both name an
- * element the parent stays one unit (`div:is(li)`). A parent of several compounds is
- * written in place only in the compound that opens the selector (`head`); anywhere
- * else it is one unit (`.c .x&` → `.c .x:is(.a .b)`), since `.c .a .b.x` would move
- * `.c` above `.a`. A one-compound parent that does not open with an element is
- * written as it was (`.x&` under `.a` → `.x.a`). A pseudo-element the parent ends
- * with stays last, the compound's other simples joining it before it (`.x&` under
- * `.a .b::before` → `.a .b.x::before`, never `.x` on `.a`), but for the user-action
- * pseudo-classes that end the compound (`end`), which may follow it. A name built
- * on the parent (`&-x`, `parent` is then `.a .b-x`) is placed the same way; escaped
- * text is written as it is ({@link PSEUDO_TEXT}).
+ *
+ * What is glued before the `&` stays first, as written (owner 2026-12-30: `.disabled&`
+ * under `.select .box` "should be .disabled:is(.select .box)"): `.x&` under `.a .b` is
+ * `.x:is(.a .b)`, under `li` `.x:is(li)`, since `.xli` is another class. A parent of
+ * several compounds is written in place only where the `&` opens the selector (`head`:
+ * `&.x` → `.a .b.x`); after a combinator it is one unit too (`.c &.x` → `.c :is(.a .b).x`),
+ * since `.c .a .b.x` would put `.c` above `.a`. A one-compound parent that does not open
+ * with an element is written as it is (`.x&` under `.a` → `.x.a`). A pseudo-element the
+ * parent ends with stays last and outside the `:is()`, which cannot hold one (`.x&` under
+ * `.a .b::before` → `.x:is(.a .b)::before`), but for the user-action pseudo-classes that
+ * end the compound (`end`), which may follow it. A name built on the parent (`&-x`,
+ * `parent` is then `.a .b-x`) is placed the same way; escaped text is written as it is
+ * ({@link PSEUDO_TEXT}).
  */
-function placeParent(parent: string, before: string, lead: string, after: string, end: string, head: boolean, kind: number): string {
+function placeParent(parent: string, before: string, after: string, end: string, head: boolean, kind: number): string {
   if (kind === PARENT_AS_WRITTEN) {
     return before + parent + after + end;
   }
-  const at = lastCompoundStart(parent);
-  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, at);
-  const named = (kind & PARENT_ELEMENT) !== 0;
-  if (((kind & PARENT_SEVERAL) !== 0 && !head) || (lead.length > 0 && named)) {
-    return before + ':is(' + parent.slice(0, pe) + ')' + after + parent.slice(pe) + end;
-  }
-  if (at === 0 && !named) {
-    return before + parent.slice(0, pe) + after + parent.slice(pe) + end;
-  }
-  return parent.slice(0, at) + lead + parent.slice(at, pe) + before.slice(lead.length) + after + parent.slice(pe) + end;
+  const pe = (kind & PARENT_PSEUDO) === 0 ? parent.length : pseudoElementStart(parent, lastCompoundStart(parent));
+  const unit = before.length > 0 ? (kind & (PARENT_SEVERAL | PARENT_ELEMENT)) !== 0 : (kind & PARENT_SEVERAL) !== 0 && !head;
+  const placed = unit ? parentUnit(parent, parent, kind) : parent;
+  const pseudo = parent.slice(pe);
+  return before + placed.slice(0, placed.length - pseudo.length) + after + pseudo + end;
 }
 
 /**
@@ -10662,7 +10828,9 @@ function resolveTermAmp(
 /** [nesting] Resolve one `&`-bearing complex against MULTIPLE `parents` with
  *  position-aware substitution — the spec-faithful CSS-Nesting parent resolution
  *  that replaces the old context-blind cartesian odometer. A whole selector branch
- *  that is a bare `&` expands to the parent list itself (branch-multiplying); every
+ *  that is a bare `&` expands to the parent list itself (branch-multiplying), or to its
+ *  `:is()` where the parents differ in specificity, which a `&` takes the highest of (CSS
+ *  Nesting 1 §3.2) and a pseudo's `argument` does anyway; every
  *  interior `&` resolves by role in `resolveCompoundAmp`. A parent a `&` cannot take
  *  as written (`kinds`, {@link PARENT_AS_WRITTEN}) is placed by the first `&` of its compound
  *  ({@link placeParent}), a pseudo-element it ends with (`flags`) kept last. */
@@ -10671,20 +10839,27 @@ function resolveSelectorBranchAmp(
   parents: string[],
   frame: Frame | null,
   e: Lane,
-  flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(parents)
+  flags = e.s.pseudoElementLists.size === 0 ? undefined : e.s.pseudoElementLists.get(parents),
+  argument = false
 ): MaybePromise<string[]> {
   const terms = selectorBranchTerms(c);
   const combinators = selectorBranchCombinators(c);
   if (c.type !== 'RelativeSelector' && terms.length === 1 && combinators.length === 0) {
     if (termIsBareAmp(terms[0]!)) {
-      return parents.slice();
+      return argument || flags !== undefined || isEvenlySpecific(parents) ? parents.slice() : [wrapIsList(parents)];
     }
   }
-  const subs = [ampSub(parents)];
+
+  /*
+   * [nesting] The `&` SUBJECT-slot substitution over MULTIPLE parents: the parent
+   * list wraps once in `:is(a, b, …)`; a single parent substitutes bare. Only a bare
+   * LEADING `&` (the compound's subject) uses this — a name-merged `&` distributes.
+   */
+  const subs = [wrapIsList(parents)];
   const last = terms.length - 1;
   const lastSubs = flags !== undefined && keepsPseudoElementLast(terms[last]!) ? parentUnits(parents, flags) : subs;
   let kinds: Uint8Array | null = null;
-  if (ampNeedsPlacement(c) || (flags !== undefined && endsAfterPseudoElement(c))) {
+  if (!e.s.concat && (ampNeedsPlacement(c) || (flags !== undefined && endsAfterPseudoElement(c)))) {
     for (let i = 0; i < parents.length; i++) {
       const kind = parentKind(parents[i]!, flags === undefined ? PSEUDO_NONE : flags[i]!);
       if (kind !== PARENT_AS_WRITTEN) {
@@ -10723,7 +10898,7 @@ function resolveSelectorBranchAmp(
  *  list-accepting pseudo both match the same elements at the same specificity. Carry
  *  `within` through the `&` resolvers if the byte form must agree. */
 function resolveSelectorListAmp(list: SelectorList, parents: string[], frame: Frame | null, e: Lane): MaybePromise<string[]> {
-  return combineAll(list.selectors.map(c => resolveSelectorBranchAmp(c, parents, frame, e)), values => values.flat());
+  return combineAll(list.selectors.map(c => resolveSelectorBranchAmp(c, parents, frame, e, undefined, true)), values => values.flat());
 }
 
 /**
@@ -10747,6 +10922,10 @@ function branchHasTextAmp(c: SelectorBranch): boolean {
   return c.type === 'SimpleSelector' && c.text !== null && c.text.indexOf('&', 1) !== -1;
 }
 
+/** The selectors `texts` writes: `'concat'` joins each selector of an escaped list, as it does a written one; elsewhere the list is one text. */
+const writtenBranches = (texts: SelectorText, e: Lane): readonly string[] =>
+  e.s.concat ? textBranches(texts).flatMap(splitSelectors) : textBranches(texts);
+
 /** Compose ONE child complex over ALL `parents`. A MULTI-parent `&`-bearing child
  * resolves each `&` by structural position (`resolveComplexAmp`); `&`-less children
  * take an implicit descendant prefix, one branch per parent. A SINGLE parent — the
@@ -10763,14 +10942,17 @@ function composeOne(parents: string[], child: SelectorBranch, frame: Frame | nul
      * nothing either way, but written bare (`.a::before .c`) it is invalid and
      * would drop the whole list a bubbled at-rule writes per parent.
      */
-    return mapMaybe(resolveSelectorBranch(child, frame, e), texts => textBranches(texts).flatMap(text =>
+    return mapMaybe(resolveSelectorBranch(child, frame, e), texts => writtenBranches(texts, e).flatMap(text =>
       parents.map((p, i) => (flags !== undefined && flags[i] !== PSEUDO_NONE ? isUnit(p) + ' ' : p + ' ') + text)));
   }
-  if ((parents.length >= 2 || branchHasTextAmp(child) || ((ampNeedsPlacement(child) || (flags !== undefined && endsAfterPseudoElement(child))) && parentKind(parents[0]!, flags === undefined ? PSEUDO_NONE : flags[0]!) !== PARENT_AS_WRITTEN))
+  if (e.s.concat && branchHasTextAmp(child)) {
+    return combineAll(parents.map(p => resolveSelectorBranchAmp(child, [p], frame, e, undefined)), values => values.flat());
+  }
+  if (!e.s.concat && (parents.length >= 2 || branchHasTextAmp(child) || ((ampNeedsPlacement(child) || (flags !== undefined && endsAfterPseudoElement(child))) && parentKind(parents[0]!, flags === undefined ? PSEUDO_NONE : flags[0]!) !== PARENT_AS_WRITTEN))
     && !parents.some(hasTopLevelComma)) {
     return resolveSelectorBranchAmp(child, parents, frame, e, flags);
   }
-  return mapMaybe(resolveSelectorBranch(child, frame, e), texts => textBranches(texts).flatMap(text => joinAmpersand(text, parents)));
+  return mapMaybe(resolveSelectorBranch(child, frame, e), texts => writtenBranches(texts, e).flatMap(text => joinAmpersand(text, parents)));
 }
 
 function compose(parents: string[], child: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> {
@@ -10798,6 +10980,10 @@ function recordPseudoElementBranches(
   e: Lane
 ): string[] {
   const out = values.flat();
+  if (e.s.concat) {
+    /* `'concat'` joins text and never sets a selector apart. */
+    return out;
+  }
   const parentEnds = parentFlags !== undefined && (parentFlags.includes(PSEUDO_LAST) || parentFlags.includes(PSEUDO_SUFFIXED) || parentFlags.includes(PSEUDO_TEXT));
   let flags: Uint8Array | undefined;
   let at = 0;
@@ -11031,7 +11217,7 @@ function opaqueJoin(a: string, child: SelectorList, frame: Frame | null, e: Emit
 }
 
 function ownStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePromise<string[]> {
-  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => values.flat());
+  return combineAll(list.selectors.map(c => expandSelectorBranch(c, frame, e)), values => recordPseudoElementBranches(values, list.selectors, null, undefined, frame, e));
 }
 
 function ownStringsSync(list: SelectorList, frame: Frame | null, e: Lane): string[] {
@@ -11060,7 +11246,7 @@ function rootStrings(list: SelectorList, frame: Frame | null, e: Lane): MaybePro
       parts.push(lone);
       continue;
     }
-    parts.push(mapMaybe(resolveSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e), values => [...textBranches(values)]));
+    parts.push(mapMaybe(resolveSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e), values => [...writtenBranches(values, e)]));
   }
 
   /* A lone `@{s}` group may hold anything, so its branches count as ending with a pseudo-element ({@link tokenPseudoElement}). */
@@ -11081,6 +11267,57 @@ const rootStringsNested = (list: SelectorList, frame: Frame | null, e: Lane): Ma
      * only the parentless `&`s of an `&`-bearing branch are dropped first.
      */
     expandSelectorBranch(selectorBranchHasAmpersand(c) ? parentlessBranch(c, e.s) : c, frame, e)), values => values.flat());
+
+/** The first of `parentsOf()` with several parts that a class glued before its `&` does not join as text. */
+function severalPartParent(parentsOf: () => string[], e: Emit): string | undefined {
+  let parents: string[];
+  try {
+    parents = parentsOf();
+  } catch {
+    /* A name still being computed (an async function's): the rule is written without the warning. */
+    return undefined;
+  }
+
+  /* Flat output writes escaped text as it is, so there the class does join it. */
+  const flags = e.collapseMode === 'nested' ? undefined : e.s.pseudoElementLists.get(parents);
+  return parents.find((parent, i) => !hasTopLevelComma(parent) && lastCompoundStart(parent) > 0 && flags?.[i] !== PSEUDO_TEXT);
+}
+
+/**
+ * A class glued before a `&` (`.x&`, `.@{p}-x&`) whose parent has several parts: it is on
+ * the parent's last part, as in CSS nesting, where Less 4 wrote the two texts together,
+ * which put it on the first.
+ */
+function warnParentNotJoined(selector: SelectorList, parentsOf: () => string[], frame: Frame, e: Emit): void {
+  if (!isLessDocument(e)) {
+    return;
+  }
+  for (const branch of selector.selectors) {
+    for (const term of selectorBranchTerms(branch)) {
+      const amp = term.type === 'CompoundSelector' ? term.value.findIndex(termIsBareAmp) : -1;
+      if (amp < 1 || term.type !== 'CompoundSelector') {
+        continue;
+      }
+      const several = severalPartParent(parentsOf, e);
+      const texts = several === undefined ? [] : term.value.slice(0, amp).map(sim => resolveSimpleTexts(sim, frame, e));
+      for (const text of texts) {
+        if (isThenable(text)) {
+          void observed(text);
+        }
+      }
+      if (several !== undefined && texts.every(text => typeof text === 'string')) {
+        const glued = texts.join('');
+        e.s.context?.warnAtNode('eval/parent-not-joined', 'eval', branch, {
+          written: `${glued}&`,
+          setting: e.collapseMode === 'nested' ? 'false' : `'${e.collapseMode}'`,
+          matches: `${glued}:is(${several})`,
+          joined: glued + several
+        });
+        return;
+      }
+    }
+  }
+}
 
 /* ------------------------------------------------------------- emit engine */
 
@@ -11134,7 +11371,7 @@ interface Emit extends Lane {
    * every descendant child branch into one `:is(…)`; anything else — incl. unset
    * — is `'native'`, folding only equal-specificity branches (see `opaqueJoin`).
    * Read only via `!== 'compact'`, so unset == native. */
-  collapseMode?: 'native' | 'compact';
+  collapseMode?: CollapseMode;
 
   /*
    * [extend] per-rule extend overrides, or null when the document has no
@@ -11200,7 +11437,7 @@ interface Emit extends Lane {
    * block dedup). ONE preallocated record, mutated per block flush (no per-block
    * allocation); its seed `parentKey: null` matches nothing (merge needs pk !== null).
    */
-  lastBlock: { parentKey: object | null; header: string; depth: number; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
+  lastBlock: { parentKey: object | null; header: string; depth: number; hidden: boolean; endChunks: number; droppedSemi: boolean; extent: BlockExtent | null };
 
   /**
    * The files loaded so far, filled as each import or compose renders: a `set`
@@ -11317,6 +11554,15 @@ interface Emit extends Lane {
    */
   hoistedCssImports: Map<CssImport, number[]> | null;
 
+  /*
+   * The chunk of the output prelude that a CSS import no plan has goes to the end of: one
+   * a mixin, a detached ruleset or a root `& { … }` writes at the document root. It is the
+   * last chunk an import was written into, so the imports stay in document order. `null`
+   * when nothing is hoisted. The document's body starts at chunk {@link bodyStart}.
+   */
+  cssImportEnd: number | null;
+  bodyStart: number;
+
   /** Block-comment trivia runs already replayed during this render. */
   emittedBlockTrivia: EmittedTrivia;
 
@@ -11346,6 +11592,7 @@ function scratchEmit(e: Lane): Emit {
       locating: e.s.locating,
       trivia: e.s.trivia,
       pseudoElementLists: e.s.pseudoElementLists,
+      concat: e.s.concat,
       placeholderLists: e.s.placeholderLists,
       resolvedSelectors: e.s.resolvedSelectors,
       resolvedUnits: e.s.resolvedUnits,
@@ -11412,7 +11659,7 @@ function scratchEmit(e: Lane): Emit {
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false,
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, hidden: false, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
@@ -11438,6 +11685,8 @@ function scratchEmit(e: Lane): Emit {
     plannedImportDocuments: null,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -11642,13 +11891,17 @@ function putBlockComment(e: Emit, indent: string, text: string): void {
   if (!keepComment(e, text)) {
     return;
   }
+  const start = e.chunks.length;
   if (e.compress === true) {
     put(e, text);
-    return;
+  } else {
+    put(e, indent);
+    put(e, text);
+    put(e, '\n');
   }
-  put(e, indent);
-  put(e, text);
-  put(e, '\n');
+  if (e.referenceImportDepth > 0) {
+    noteLeaf(e, start, HIDDEN_COMMENT);
+  }
 }
 
 /**
@@ -12632,8 +12885,8 @@ function bodyBlockCommentTexts(owner: object, e: Emit): string[] {
   return out;
 }
 
-/** Write the document's leading comments, or queue them onto `owner`'s next leaf. */
-function emitLeadingDocumentBlockComments(e: Emit, indent = '', owner?: Leaf[]): void {
+/** Write the document's leading comments. */
+function emitLeadingDocumentBlockComments(e: Emit, indent = ''): void {
   const trivia = e.s.trivia;
   if (trivia === undefined) {
     return;
@@ -12651,11 +12904,8 @@ function emitLeadingDocumentBlockComments(e: Emit, indent = '', owner?: Leaf[]):
     return;
   }
   e.emittedBlockTrivia.addIndex(table, 0);
-  const write = owner === undefined
-    ? (comment: string) => putBlockComment(e, indent, comment)
-    : (comment: string) => queueLeafBlockComments(e, owner, [comment]);
   for (let c = table.commentAt[0]!; c < table.commentAt[1]!; c++) {
-    write(src.slice(table.commentStart[c]!, table.commentEnd[c]!));
+    putBlockComment(e, indent, src.slice(table.commentStart[c]!, table.commentEnd[c]!));
   }
 }
 
@@ -12922,7 +13172,7 @@ interface Leaf {
   /** Produced by the core `$apply` expansion; its repeated output stays visible. */
   fromApply: boolean;
 
-  /** A statement call's result, evaluated where the call stands ({@link placeStatementCall}). */
+  /** A statement call's result, evaluated where the call stands ({@link placeStatementCall}), or an `(inline)` import's text. */
   callBytes: string | null;
 
   /** A stay-nested at-rule's call: the one it was placed in, where a runaway in its body is reported ({@link emitLeafOwned}). */
@@ -13030,6 +13280,22 @@ function evaluateLeafStatement(
   }
 }
 
+/**
+ * A variable declaration in source order. One that holds inline JavaScript runs it
+ * here, read or not (ledger A25): Ant Design defines the functions its later code
+ * calls in variables nothing reads. A rejection is the read's to report.
+ */
+function passVariableDeclaration(node: VariableDeclaration | VariableExpose, frame: Frame, e: Emit): void {
+  activateVariableDeclaration(node, frame, e);
+  markSilentStatementBlockCommentTrivia(node, e);
+  if (node.type === 'VariableDeclaration' && !isValueSlotArray(node.value) && node.value.type === 'JavaScript') {
+    const ran = evalJavaScript(node.value, frame, e);
+    if (isThenable(ran)) {
+      ran.then(undefined, () => undefined);
+    }
+  }
+}
+
 /** Publish a definition/variable independently of the selected writer. */
 function evaluateSilentStatement(
   node: MixinDefinition | VariableDeclaration | VariableExpose,
@@ -13038,10 +13304,10 @@ function evaluateSilentStatement(
 ): void {
   if (node.type === 'MixinDefinition') {
     publishSelectedMixinDefinition(frame, node);
+    markSilentStatementBlockCommentTrivia(node, e);
   } else {
-    activateVariableDeclaration(node, frame, e);
+    passVariableDeclaration(node, frame, e);
   }
-  markSilentStatementBlockCommentTrivia(node, e);
 }
 
 /** The resolved property name of a declaration (interp names resolve sync). */
@@ -13560,6 +13826,9 @@ function collectBodyExtendAtoms(statements: readonly Statement[], atoms: Set<str
  */
 const NO_PLAN_BUBBLES: readonly PlanBubble[] = [];
 
+/** A rule of a `(reference)` sheet, by what a plan subject holds of where it is. */
+type UnreadHiddenRule = Pick<PlanSubject, 'parent' | 'referenceAtRule'> & { rule: Ruleset | null };
+
 /** The import preflight's mutable {@link PlanOverlay}. */
 interface ImportPlanOverlay {
   subjects: PlanSubject[];
@@ -13581,6 +13850,9 @@ interface ImportPlanOverlay {
 
   /** Hidden `(reference)` rules whose body holds an `@import` the walk places. */
   importingRules: Set<Ruleset> | null;
+
+  /** The hidden rules whose names only the walk reads: any extend may reveal one ({@link hiddenRulesToReveal}). */
+  unreadHidden: UnreadHiddenRule[] | null;
 }
 
 /**
@@ -13650,6 +13922,9 @@ function reachWrittenSheet(
   }
 }
 
+/** The atoms of the targets named by extends only the walk applies: a rule holding one keeps the marks a fold needs. */
+const dynamicTargets = (overlay: ImportPlanOverlay): Set<string> => overlay.dynamicTargetAtoms ??= new Set();
+
 /**
  * [extend/dynamic] Pre-walk STATIC extend preflight for a loaded imported document.
  * It records the imported document's STATICALLY-placed subjects and `:extend()`
@@ -13681,15 +13956,15 @@ function planImportedStaticExtend(
      */
     const applied = walkAppliedExtends(statement);
     if (applied !== undefined) {
-      collectInstructionAtoms(applied, overlay.dynamicTargetAtoms ??= new Set());
+      collectInstructionAtoms(applied, dynamicTargets(overlay));
       e.importedWalkPlacement = true;
     }
     for (let index = 0, held = heldAnonymousMixin(statement, 0); held !== null; held = heldAnonymousMixin(statement, ++index)) {
       if (held.extendInstructions !== undefined) {
-        collectInstructionAtoms(held.extendInstructions, overlay.dynamicTargetAtoms ??= new Set());
+        collectInstructionAtoms(held.extendInstructions, dynamicTargets(overlay));
         e.importedWalkPlacement = true;
       }
-      if (collectBodyExtendAtoms(held.rules, overlay.dynamicTargetAtoms ??= new Set())) {
+      if (collectBodyExtendAtoms(held.rules, dynamicTargets(overlay))) {
         e.importedWalkPlacement = true;
       }
     }
@@ -13701,7 +13976,10 @@ function planImportedStaticExtend(
        * amended 2026-10-05).
        */
       e.importedWalkPlacement = true;
-      collectBodyExtendAtoms([statement], overlay.dynamicTargetAtoms ??= new Set());
+      collectBodyExtendAtoms([statement], dynamicTargets(overlay));
+      if (hidden) {
+        (overlay.unreadHidden ??= []).push({ rule: statement, parent, referenceAtRule });
+      }
     } else if (statement.type === 'Ruleset') {
       const own = selectorLevel(plannedSelectorList(statement.selector, e));
       const rulePath = [...path, own];
@@ -13728,7 +14006,8 @@ function planImportedStaticExtend(
           }
         }
       }
-      planImportedStaticExtend(statement.rules, e, overlay, rulePath, scope, subject, hidden, boundary, referenceAtRule, placement);
+      const root = isRootScope(path, statement.selector);
+      planImportedStaticExtend(statement.rules, e, overlay, root ? path : rulePath, scope, subject, hidden, boundary, referenceAtRule, placement);
     } else if (statement.type === 'AtRuleBlock') {
       const owner = hidden
         ? { node: statement, parent: referenceAtRule, placement }
@@ -13749,13 +14028,16 @@ function planImportedStaticExtend(
           (overlay.importingRules ??= new Set()).add(parent.rule);
         }
       }
-    } else if (statement.type === 'MixinCall' || statement.type === 'Apply') {
+    } else if (statement.type === 'MixinCall' || statement.type === 'Apply' || (hidden && statement.type === 'Reference')) {
       /* A call or `$apply` places its callee's rules where it lands (see ExtendClass). */
       e.importedWalkPlacement = true;
+      if (hidden && (referenceAtRule !== null || parent !== null)) {
+        (overlay.unreadHidden ??= []).push({ rule: null, parent, referenceAtRule });
+      }
     } else {
       /* A placing body that places a rule arms the walk recorder: that rule is a target. */
       for (let index = 0, body = placingBody(statement, 0); body !== null; body = placingBody(statement, ++index)) {
-        if (collectBodyExtendAtoms(body, overlay.dynamicTargetAtoms ??= new Set())) {
+        if (collectBodyExtendAtoms(body, dynamicTargets(overlay))) {
           e.importedWalkPlacement = true;
         }
       }
@@ -13845,7 +14127,7 @@ function planImportedFacts(
     e.importedWalkPlacement = true;
   }
   const plansImports = e.s.context?.options.processImports !== false && importDocument !== undefined;
-  const probesPlacedImports = mode !== IMPORT_PLAN_PREPARE && extendClass.placedImports !== null && !extendClass.dynamic;
+  const probesPlacedImports = mode !== IMPORT_PLAN_PREPARE && (extendClass.placedImports !== null || extendClass.placesUnaddressedImport);
   if (!plansImports || (!extendClass.static && !probesPlacedImports && !bodyHasPlannedImport(root.rules))) {
     recordAstExtendProfile?.('astExtend.preflight.noFeatureBypasses');
     return {
@@ -13890,7 +14172,8 @@ function planImportedFacts(
     importedCopies: new Map(),
     importPlacements: null,
     dynamicTargetAtoms: null,
-    importingRules: null
+    importingRules: null,
+    unreadHidden: null
   };
 
   /*
@@ -13905,6 +14188,10 @@ function planImportedFacts(
   let plansExtend = !deferUnreadyImports;
   let graphHasExtend = extendClass.static || extendClass.dynamic;
   let pendingPlans: Array<() => void> | null = null;
+
+  /* The imports the walk places in a rule of an imported sheet, to look into for extends. */
+  const placedInSheets: Array<() => MaybePromise<void>> = [];
+  let unaddressed = extendClass.placesUnaddressedImport;
   const planImported = (
     rules: Statement[],
     reference: boolean,
@@ -13928,6 +14215,7 @@ function planImportedFacts(
     if (bodyHasInterpRule(rules)) {
       resolveSelectorInterpForExtend(rules, makeFrame(importer, rules, collectMixins(rules), collectDeclIndex(rules), null), e);
     }
+    e.s.walkTargets = addGuardedTargets(rules, e.s.walkTargets);
     planImportedStaticExtend(rules, e, overlay, [], scope, null, reference, boundary, null, placement);
   };
 
@@ -14202,7 +14490,14 @@ function planImportedFacts(
        * static preflight cannot resolve — the ONE render walk records those (ledger X12).
        */
       if (plansExtend) {
-        if (!graphHasExtend && bodyMayPlanExtend(loaded.document.rules)) {
+        const sheet = documentExtendClass(loaded.document);
+        const { placedImports } = sheet;
+        if (placedImports !== null) {
+          const { withinDocument: within } = loaded;
+          placedInSheets.push(() => inDocument(e, within, () => probePlacedImports(placedImports)));
+        }
+        unaddressed ||= sheet.placesUnaddressedImport;
+        if (!graphHasExtend && (sheet.static || sheet.dynamic)) {
           graphHasExtend = true;
           if (pendingPlans !== null) {
             for (const plan of pendingPlans) {
@@ -14214,7 +14509,7 @@ function planImportedFacts(
         if (graphHasExtend) {
           planImported(loaded.document.rules, sheetHidden, atRules, sheetBoundary, sheetPlacement, scope);
         } else {
-          const rules = loaded.document.rules;
+          const { rules } = loaded.document;
           (pendingPlans ??= []).push(() => planImported(rules, sheetHidden, atRules, sheetBoundary, sheetPlacement, scope));
         }
       }
@@ -14352,37 +14647,64 @@ function planImportedFacts(
 
   /*
    * A sheet the walk places inside a ruleset is never planned, but an extend in it still
-   * needs the walk recorder armed before the first target is written. When nothing else
-   * in the graph extends, load each statically addressed one now (the walk reuses the
-   * loaded document) and look for an extend.
+   * needs the walk recorder armed, and its target known, before the first target is
+   * written. Load each statically addressed one now (the walk reuses the loaded
+   * document), and those it imports, and look for extends.
    */
-  const probePlacedImports = async (): Promise<void> => {
-    for (const st of extendClass.placedImports ?? []) {
-      if (graphHasExtend) {
-        return;
-      }
+  const probed = new Set<Stylesheet>();
+  const probePlacedImports = async (placedImports: readonly StyleImport[]): Promise<void> => {
+    for (const st of placedImports) {
       if (importOptionWords(st.options).includes('inline')) {
         continue;
       }
       const request: ImportDocumentRequest = { node: st, specifier: importSpecifier(st, frame, e), options: importRequestOptions(st.options) };
       const prepared = e.plannedImportDocuments?.get(st);
-      const loaded = prepared === undefined ? await importDocument(request) : prepared.loaded;
+      let loaded = prepared?.loaded;
       if (prepared === undefined) {
+        const errors = e.s.context?.errors;
+        const reported = errors?.length;
+        try {
+          loaded = await importDocument(request);
+        } catch {
+          /* The walk reports a sheet that fails to load, if it reaches the import: a mixin nothing calls does not. */
+          if (errors !== undefined) {
+            errors.length = reported!;
+          }
+          continue;
+        }
         e.plannedImportDocuments?.set(st, { request, loaded });
       }
-      if (loaded !== undefined && !('inline' in loaded) && loaded.document !== null && bodyMayPlanExtend(loaded.document.rules)) {
+      if (loaded === undefined || 'inline' in loaded || loaded.document === null || probed.has(loaded.document)) {
+        continue;
+      }
+      probed.add(loaded.document);
+      const sheet = placedSheetExtendClass(loaded.document);
+      if (sheet.static || sheet.dynamic) {
         graphHasExtend = true;
         e.importedWalkPlacement = true;
+        collectBodyExtendAtoms(loaded.document.rules, dynamicTargets(overlay));
         for (const plan of pendingPlans ?? []) {
           plan();
         }
         pendingPlans = null;
       }
+      unaddressed ||= sheet.placesUnaddressedImport;
+      if (sheet.placedImports !== null) {
+        await inDocument(e, loaded.withinDocument, () => probePlacedImports(sheet.placedImports!));
+      }
     }
   };
   return visit(root.rules, frame, collectCssImports ? order.plan : null, null, false, NO_AT_RULES, prepublishFrame, null, []).then(async () => {
-    if (plansExtend && !graphHasExtend && probesPlacedImports) {
-      await probePlacedImports();
+    if (plansExtend) {
+      await probePlacedImports(extendClass.placedImports ?? []);
+      for (const probe of placedInSheets) {
+        await probe();
+      }
+      if (unaddressed) {
+        /* An extend in a sheet no load can address yet may name any rule. */
+        e.importedWalkPlacement = true;
+        dynamicTargets(overlay).add(ANY_ATOM);
+      }
     }
     return { root, overlay, imports: overlay, extendClass, cssImports: collectCssImports ? order : undefined };
   });
@@ -14420,6 +14742,7 @@ function createRenderSession(
       locating: options?.context,
       trivia: options?.trivia ?? triviaMapOf(root) ?? options?.context?.opts.trivia,
       pseudoElementLists: new Map(), // [nesting] parents ending with a pseudo-element
+      concat: options?.collapseNesting === 'concat',
       placeholderLists: new Set(), // parents no element matches
       resolvedSelectors: new Map(), // [extend/selector-interp] the pre-pass's resolved lists
       resolvedUnits: new Map(),
@@ -14481,7 +14804,7 @@ function createRenderSession(
     drops: [], // [null] declarations that may still elide on the async lane
     depth: 0, // [atrule]
     collapse: options?.collapseNesting !== false, // [nested/R0] default = flatten
-    collapseMode: options?.collapseNesting === 'compact' ? 'compact' : 'native', // [nested] unguarded vs specificity-guarded fold
+    collapseMode: options?.collapseNesting === false ? 'nested' : options?.collapseNesting ?? 'native', // [nested] unguarded vs specificity-guarded fold
     extends: null, // [extend] computed by serialize() after the selector-interp pre-pass
     dynamicExtend: null,
     importedStaticExtendRules: null,
@@ -14489,7 +14812,7 @@ function createRenderSession(
     importPlacements: null,
     importPlacement: undefined,
     hoistMode: false, // [extend]
-    lastBlock: { parentKey: null, header: '', depth: -1, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
+    lastBlock: { parentKey: null, header: '', depth: -1, hidden: false, endChunks: -1, droppedSemi: false, extent: null }, // [adjacent-merge]
     loadedImports: null,
     moduleCopies: null,
     modulePlacements: null,
@@ -14516,6 +14839,8 @@ function createRenderSession(
     plannedImportDocuments: entry.plannedImportDocuments,
     prepublishedImportFacts: null,
     hoistedCssImports: null,
+    cssImportEnd: null,
+    bodyStart: 0,
     emittedBlockTrivia: new EmittedTrivia(),
     charset: null,
     pendingLeafBlockComments: null,
@@ -14623,7 +14948,10 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
       || (planned.imports?.dynamicTargetAtoms?.size ?? 0) > 0 || e.importedWalkPlacement) {
       resolveSelectorInterpForExtend(plannedRoot.rules, rootFrame, e);
     }
-    e.extends = computeExtends(plannedRoot, planned.overlay, e.collapseMode !== 'compact', e.s.resolvedSelectors, e.s.resolvedUnits); // [extend] null when no `:extend()` anywhere
+    if (extendClass.static) {
+      e.s.walkTargets = addGuardedTargets(plannedRoot.rules, e.s.walkTargets);
+    }
+    e.extends = computeExtends(plannedRoot, planned.overlay, e.collapseMode, e.s.resolvedSelectors, e.s.resolvedUnits); // [extend] null when no `:extend()` anywhere
     e.importPlacements = planned.imports?.importPlacements ?? null;
 
     /*
@@ -14637,14 +14965,15 @@ function serializeHolding(root: Stylesheet, options: SerializeOptions | undefine
      */
     if (extendClass.dynamic || e.importedWalkPlacement || e.s.walkTargets !== null || e.s.unreadRules !== null || (extendClass.places && e.extends !== null)) {
       const walkFacts = documentWalkFacts(plannedRoot);
-      const dynamicAtoms = new Set<string>(e.s.walkTargets === null && e.s.unreadRules === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
+      const dynamicAtoms = new Set<string>(e.s.unreadRules === null ? walkFacts.targetAtoms : [ANY_ATOM, ...walkFacts.targetAtoms]);
+      e.s.walkTargets?.forEach(target => collectTargetAtoms(target, dynamicAtoms));
       for (const atom of planned.imports?.dynamicTargetAtoms ?? []) {
         dynamicAtoms.add(atom);
       }
       const written = withRules(walkFacts.staticRules, e.importedStaticExtendRules);
       const unread = e.s.unreadRules;
       const staticRules = unread === null ? written : new Set([...written].filter(rule => !unread.has(rule)));
-      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null);
+      const reveal = hiddenRulesToReveal(planned.overlay, dynamicAtoms, planned.imports?.importingRules ?? null, planned.imports?.unreadHidden ?? null);
       e.dynamicExtend = {
         root: plannedRoot,
         baseOverlay: planned.overlay,
@@ -14870,6 +15199,10 @@ function emitDocumentStatements(
   };
   const flushDocumentGroup = (group: Leaf[]): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
+    if (e.referenceImportDepth !== 0) {
+      group.length = 0;
+      return;
+    }
 
     /* A comment statement (SCSS) at the document level is written there, not in a block. */
     if (group.length !== 0 && group.every(leaf => leaf.node.type === 'Comment')) {
@@ -14942,30 +15275,21 @@ function emitDocumentStatements(
         break;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(child, frame, e);
-        markSilentStatementBlockCommentTrivia(child, e);
+        passVariableDeclaration(child, frame, e);
         break;
+
+      /* [import:reference] A call in a hidden sheet runs for what it defines (its mixins, its inline JavaScript); the declarations it writes are dropped. */
       case 'MixinCall': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandCall(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Apply': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
         return mapMaybe(expandApply(child, frame, makePlacement(null, group, flush, frame), e), flush);
       }
       case 'Reference': {
-        if (e.referenceImportDepth !== 0) {
-          break;
-        }
-
         // A final call step can splice a detached ruleset at document level.
         const group: Leaf[] = [];
         const flush = (): MaybePromise<void> => flushDocumentGroup(group);
@@ -15176,8 +15500,7 @@ function ruleGuardPasses(rule: Ruleset, frame: Frame, e: Lane): MaybePromise<boo
     resolveTyped: makeTypedResolver(frame, deriveLane(e, 'asked')),
     ev: e.ev,
     modes: e.modes,
-    isDefault: () => false,
-    whenGuard: true
+    isDefault: () => false
   }));
 }
 
@@ -15491,7 +15814,7 @@ function readWalkTarget(dyn: DynamicExtendState, inst: ExtendInstruction, frame:
   });
 }
 
-/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets the pre-pass could not read ({@link EvalSession.walkTargets}). */
+/** [extend/dynamic] Record the extends of the innermost open rule, one the static plan holds, whose targets are the walk's ({@link EvalSession.walkTargets}). */
 function recordWalkTargets(dyn: DynamicExtendState, frame: Frame, e: Emit): void {
   const late = e.s.walkTargets === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1]!.extendInstructions?.filter(inst => e.s.walkTargets!.has(inst.target));
   if (late !== undefined && late.length > 0) {
@@ -15525,16 +15848,19 @@ function withDynamicPlacement<T>(
  * placing bodies — the only extends the static plan has not already applied — closed
  * over the hidden static extends they reach (an extender a recorded extend reveals
  * reveals its own targets). A hidden rule whose own level shares one, or whose body
- * holds an `@import` the walk places (`importing`), renders as a RESERVED block,
+ * holds an `@import` the walk places (`importing`), or whose name only the walk can
+ * read (`unread`: `.@{p}-btn`, with `@p` from another sheet; and an at-rule that a call
+ * places rules in), renders as a RESERVED block,
  * which the fold blanks when nothing reveals it. Reads the planner's facts; builds no
  * selector IR.
  */
 function hiddenRulesToReveal(
   overlay: PlanOverlay,
   atoms: Set<string>,
-  importing: ReadonlySet<Ruleset> | null
+  importing: ReadonlySet<Ruleset> | null,
+  unread: readonly UnreadHiddenRule[] | null
 ): { rules: Set<Ruleset>; ancestors: Set<Ruleset>; atRules: Set<AtRuleBlock> | null } | null {
-  if (atoms.size === 0 && importing === null) {
+  if (atoms.size === 0 && importing === null && unread === null) {
     return null;
   }
   for (let size = -1; size !== atoms.size;) {
@@ -15548,14 +15874,10 @@ function hiddenRulesToReveal(
   const rules = new Set<Ruleset>();
   const ancestors = new Set<Ruleset>();
   let atRules: Set<AtRuleBlock> | null = null;
-  for (const s of overlay.subjects) {
-    if (!s.hidden
-      || (!(s.parent !== null && rules.has(s.parent.rule))
-        && importing?.has(s.rule) !== true
-        && !ownSharesAtom(s, atoms))) {
-      continue;
+  const reveal = (s: UnreadHiddenRule): void => {
+    if (s.rule !== null) {
+      rules.add(s.rule);
     }
-    rules.add(s.rule);
     for (let p = s.parent; p !== null && !rules.has(p.rule) && !ancestors.has(p.rule); p = p.parent) {
       ancestors.add(p.rule);
     }
@@ -15564,9 +15886,33 @@ function hiddenRulesToReveal(
     for (let owner = s.referenceAtRule; owner !== null && atRules?.has(owner.node) !== true; owner = owner.parent) {
       (atRules ??= new Set()).add(owner.node);
     }
+  };
+  for (const s of overlay.subjects) {
+    if (!s.hidden
+      || (!(s.parent !== null && rules.has(s.parent.rule))
+        && importing?.has(s.rule) !== true
+        && !ownSharesAtom(s, atoms))) {
+      continue;
+    }
+    reveal(s);
   }
+  const revealBody = (body: readonly Statement[]): void => {
+    for (const st of body) {
+      if (st.type === 'Ruleset') {
+        rules.add(st);
+        revealBody(st.rules);
+      } else if (st.type === 'AtRuleBlock') {
+        (atRules ??= new Set()).add(st);
+        revealBody(st.rules);
+      }
+    }
+  };
+  unread?.forEach((s) => {
+    reveal(s);
+    revealBody(s.rule?.rules ?? []);
+  });
   recordAstExtendProfile?.('astExtend.preflight.revealRules', rules.size);
-  return rules.size === 0 ? null : { rules, ancestors, atRules };
+  return rules.size + ancestors.size === 0 && atRules === null ? null : { rules, ancestors, atRules };
 }
 
 /**
@@ -15581,11 +15927,21 @@ function referenceAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[]
     || e.dynamicExtend?.revealAtRules?.has(node) === true;
 }
 
+/** {@link referenceAtRuleShown} in a body that is being walked: while the walk records extends, every at-rule there but a directive may hold a rule one reveals. */
+function nestedAtRuleShown(node: AtRuleBlock, e: Emit, ctx: readonly string[] | null): boolean {
+  return e.referenceImportDepth === 0
+    || (e.dynamicExtend !== null && !DIRECTIVE_ATRULES.has(node.name.toLowerCase()))
+    || referenceAtRuleShown(node, e, ctx);
+}
+
 /**
  * [import:reference] Where a hidden at-rule block about to be written starts, when only a
  * walk-recorded extend may reveal a rule in it (a RESERVED container); else -1.
  * {@link endRevealContainer} records the range, so the deferred fold blanks it if
- * nothing in it is revealed after all.
+ * nothing in it is revealed after all. An at-rule written nested in a rule is none: the
+ * fold drops it when its hidden rules leave it empty ({@link restructureNestedSlots}), and
+ * a rule that rises out of the rule closes and reopens both inside the range. The at-rules
+ * written around such a rule ({@link insideAtRules}) are one.
  */
 function revealContainerStart(node: AtRuleBlock, e: Emit): number {
   return e.dynamicExtend === null || e.referenceImportDepth === 0
@@ -15736,7 +16092,7 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, 
     return;
   }
   const emitted = block.own!;
-  const reserved = e.referenceImportDepth > 0 || isUnmatched(emitted, e.s.placeholderLists);
+  const reserved = block.hidden || isUnmatched(emitted, e.s.placeholderLists);
   (dyn === null ? e.splitSlots ??= [] : dyn.slots).push({
     rule: block.rule!,
     bubbled: undefined,
@@ -15745,7 +16101,7 @@ function recordNestedDynExtendSlot(e: Emit, block: OpenBlock, blockEnd: number, 
     indent: block.idt,
     hoistMode: e.hoistMode,
     emitted,
-    hiddenRef: e.referenceImportDepth > 0,
+    hiddenRef: block.hidden,
     reserved,
     blockEnd,
     nested: true,
@@ -15772,7 +16128,7 @@ function foldDynamicExtends(e: Emit): void {
   if (!dyn) {
     return e.splitSlots === null ? undefined : restructureNestedSlots(e, e.splitSlots, false, nestedWriter(e));
   }
-  const resolved = resolveDynamicExtends(dyn, e.extends, e.collapseMode !== 'compact');
+  const resolved = resolveDynamicExtends(dyn, e.extends, e.collapseMode);
   if (resolved !== null) {
     e.extends = resolved;
   }
@@ -15977,6 +16333,25 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
    * block's (ledger J13, O17).
    */
   if (nested && source !== null && !source.transparent && selectorBuildsName(rule.selector)) {
+    return riseOut(e, Infinity, () => {
+      if (extendProjection(e)?.nestedPlan.has(rule) || e.dynamicExtend !== null) {
+        return emitHoisted(rule, frame, e, source, at.important);
+      }
+
+      /* Its rules stay nested in it: written flat, one would weigh less than the same rule nested in a sibling. */
+      const landing = nestedPlacement(null, frame);
+      landing.important = at.important;
+      landing.risenFrom = source;
+      return expandRule(rule, frame, landing, e);
+    });
+  }
+
+  /*
+   * CSS nesting gives a `&` under a pseudo-element no meaning (CSS Nesting 1 §4), so a
+   * browser drops the rule (`&::after { & { … } }`): it is written flattened.
+   */
+  if (nested && source !== null && selectorListHasAmpersand(rule.selector)
+    && source.selector.selectors.some(c => pseudoElementFlag(c, source.frame, e) === PSEUDO_LAST)) {
     return riseOut(e, Infinity, () => emitHoisted(rule, frame, e, source, at.important));
   }
   if (nested) {
@@ -16006,7 +16381,8 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
       return;
     }
     if (nested) {
-      return mapMaybe(transparentShells(rule, frame, e), (shells) => {
+      const bare = source === null && at.risenFrom === null && isLoneAmpersandList(rule.selector) && rootAmpersandScopes(e.s);
+      return mapMaybe(bare ? null : transparentShells(rule, frame, e), (shells) => {
         if (shells !== null) {
           return emitTransparentShells(shells, headerSource(rule, rule.selector, frame, at), frame, e, at.important);
         }
@@ -16018,15 +16394,17 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
          */
         const staticPlan = extendProjection(e)?.nestedPlan.get(rule);
         const plan = staticPlan === undefined || reachedViaMixinSplice(frame) ? undefined : staticPlan;
-        if (plan?.collapseTransparent) {
+        if (bare || plan?.collapseTransparent) {
           /*
            * [extend] decl-less `&&` self-collapse: emit the body (the pure-`&` child,
            * which carries its composed header via its own plan) at THIS level, dropping
-           * this rule's wrapper.
+           * this rule's wrapper. A root `& { … }` is written the same way, its own
+           * declarations each in one ({@link Placement.bare}).
            */
-          const childFrame = makeFrame(frame, undefined, collectMixins(rule.rules), collectDeclIndex(rule.rules), null);
+          const childFrame = activateRuleFrame(rule, frame, e);
           const body = nestedPlacement(source, childFrame, rule, bodyLater(e));
           body.important = at.important;
+          body.bare = bare ? { rule, file: srcFile(e) } : null;
           return mapMaybe(
             activateBodyDependencies(rule.rules, childFrame, e),
             () => walkBody(rule.rules, childFrame, body, e)
@@ -16050,9 +16428,10 @@ function expandRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit): MaybeP
 function flattenRule(rule: Ruleset, resolved: SelectorList | null, frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const written = writtenSelectorList(resolved ?? rule.selector);
   const selector = written ?? resolved ?? rule.selector;
+  const parent = at.factored && selectorBuildsName(selector) ? [at.ancestor!] : at.composed;
   return mapMaybe(
-    at.composed === null ? rootStrings(selector, frame, e) : compose(at.composed, selector, frame, e),
-    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, frame, at, e,
+    parent === null ? rootStrings(selector, frame, e) : compose(parent, selector, frame, e),
+    rawComposed => flattenResolved(rule, selector, resolved ?? undefined, parent, frame, at, e,
       noteUnmatched(rawComposed, written === null || isUnmatched(at.composed, e.s.placeholderLists), e.s.placeholderLists))
   );
 }
@@ -16065,13 +16444,12 @@ function flattenResolved(
   rule: Ruleset,
   selector: SelectorList,
   resolved: SelectorList | undefined,
+  parent: string[] | null,
   frame: Frame,
   at: Placement,
   e: Emit,
   rawComposed: string[]
 ): MaybePromise<void> {
-  const parent = at.composed;
-
   /*
    * [nesting] `rawComposed` is the fully-cartesian parent-list carried into nested
    * `&` composition (each `&` substitutes over every parent branch). The EMITTED
@@ -16112,17 +16490,22 @@ function flattenResolved(
       }
     }
     childAncestor = childComposed === null ? '' : wrapIsList(childComposed);
+  } else if (e.s.concat) {
+    headerComposed = rawComposed;
+    childAncestor = '';
   } else if (selectorListHasAmpersand(selector)) {
-    headerComposed = parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
+    if (selector.selectors.some(ampNeedsPlacement)) {
+      warnParentNotJoined(selector, () => parent, frame, e);
+    }
+    const asWritten = at.ancestor !== null && parent.length > 1 && isLoneAmpersandList(selector) && !e.s.pseudoElementLists.has(parent) && !isEvenlySpecific(parent);
+    headerComposed = asWritten ? [at.ancestor] : parent.length < 2 ? rawComposed : composeHeader(parent, selector, frame, e);
 
     /*
      * `headerComposed` can be pending only for an interpolated selector. The
-     * raw composed list is already the correct parent context for children.
+     * raw composed list is already the correct parent context for children. A lone `&`
+     * is the parent as it is written, `:is(.a, #b) :is(.c, .d)`, not the pairs it stands for.
      */
-    childAncestor = wrapIsList(rawComposed);
-  } else if (at.expandBubbledSelectorList) {
-    headerComposed = rawComposed;
-    childAncestor = wrapIsList(rawComposed);
+    childAncestor = asWritten ? at.ancestor : wrapIsList(rawComposed);
   } else {
     headerComposed = opaqueJoin(at.ancestor ?? wrapIsList(parent), selector, frame, e);
 
@@ -16134,8 +16517,10 @@ function flattenResolved(
     noteUnmatched(headerComposed, isUnmatched(rawComposed, e.s.placeholderLists), e.s.placeholderLists);
     const dyn = e.dynamicExtend;
     const ancestorOfChildren = childAncestor ?? wrapIsList(headerComposed);
+    const factored = childAncestor === null && parent !== null && parent.length > 1 && rawComposed.length === parent.length
+      && selector.selectors.length === 1 && !e.s.pseudoElementLists.has(rawComposed) && !e.s.pseudoElementLists.has(parent);
     if (dyn === null) {
-      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren);
+      return flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored);
     }
 
     /* [extend/dynamic] The rule is open on the recorder's path while its body emits. */
@@ -16144,7 +16529,7 @@ function flattenResolved(
       openDynamicPath(dyn, rule, parent === null, headerComposed, false, innermostExtendPlacement(frame, e), resolved),
       dyn.scope,
       dyn.boundary,
-      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren)
+      () => flattenWithHeader(rule, frame, at, e, childComposed, headerComposed, ancestorOfChildren, factored)
     );
   });
 }
@@ -16231,7 +16616,8 @@ function flattenWithHeader(
    */
   childComposed: string[] | null,
   headerComposed: string[],
-  childAncestor: string
+  childAncestor: string,
+  factored: boolean
 ): MaybePromise<void> {
   /*
    * [extend] the rule's HEADER uses its fully-extended composed branches;
@@ -16271,7 +16657,12 @@ function flattenWithHeader(
       : flat ?? headerComposed;
   const recorded = dyn !== null && (!isStatic || viaCall);
   if (dyn !== null) {
-    (recorded ? recordOpenRule : recordWalkTargets)(dyn, frame, e);
+    if (recorded) {
+      /* It nests under the rule it is placed in, whose header its own is written under; where that is opaque it keeps its whole path. */
+      recordOpenRule(dyn, frame, e, nestedSubjectParent(dyn, dyn.pathRules.length - 1) || null);
+    } else {
+      recordWalkTargets(dyn, frame, e);
+    }
   }
 
   /*
@@ -16284,7 +16675,8 @@ function flattenWithHeader(
    * may reveal it, whether the walk or the static plan holds it: `@include` placing
    * `%ph` (jess#499), and `%ph` at the root with its extender in a mixin.
    */
-  let header = header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists) ? null : visibleHeader(rule, header0, frame, e);
+  const placedHidden = viaCall && e.referenceImportDepth > 0; // the plan's answer is for the rule where it is written, not for a copy a call placed
+  let header = placedHidden || (header0 === headerComposed && isUnmatched(header0, e.s.placeholderLists)) ? null : visibleHeader(rule, header0, frame, e);
   const reserved = header === null && (e.referenceImportDepth > 0
     ? recorded || dyn?.revealRules?.has(rule) === true
     : dyn !== null && mayRevealPlaceholder(dyn, rule, e.extends));
@@ -16309,8 +16701,8 @@ function flattenWithHeader(
   if (referenceAncestor) {
     const hidden = makePlacement(noteShown(childComposed, false, e), MOOT_LEAVES, MOOT_FLUSH, childFrame);
     hidden.ancestor = childComposed === null ? null : childAncestor;
+    hidden.factored = factored;
     hidden.important = at.important;
-    hidden.expandBubbledSelectorList = at.expandBubbledSelectorList;
     const executeReferenceAncestor = () => mapMaybe(
       activateBodyDependencies(rule.rules, childFrame, e),
       () => walkReferenceAncestorBody(rule.rules, childFrame, hidden, e)
@@ -16319,16 +16711,18 @@ function flattenWithHeader(
   }
 
   /* `header` is non-null below; the reference-ancestor lane returned above. */
-  const visible = header!;
+  const bare = childComposed === null && isLoneAmpersandList(rule.selector) ? { rule, file: srcFile(e) } : null;
+  const visible = bare === null ? header! : ROOT_AMPERSAND;
   const split = splitFlags(rule, visible, headerComposed, projection, e);
 
   /*
-   * [extend] An at-rule bubbled out of a rule an extend reached writes the rule's
-   * declarations in it under the extended header: an extend reaches its target's
+   * An at-rule bubbled out of a rule writes the rule's declarations in it under the
+   * header the rule is written with: `:is(.a, #b) .c`, not the pairs it stands for, and
+   * [extend] the extended one, as an extend reaches its target's
    * scope and every scope nested in it (EXTEND-SEMANTICS §8), so `.q:extend(.b all)`
    * gives `@media print { .b, .q { … } }` for `.b { @media print { … } }`.
    */
-  if (visible !== headerComposed && childComposed !== null) {
+  if (childComposed !== null && (visible !== headerComposed || visible.length !== childComposed.length)) {
     (e.extendedContexts ??= new Map()).set(childComposed, visible);
     if (split !== undefined) {
       e.s.pseudoElementLists.set(visible, split);
@@ -16399,13 +16793,14 @@ function flattenWithHeader(
     const bodyTrivia = bodyTriviaReplay(rule, e);
     const body = makePlacement(
       noteShown(childComposed, true, e), group, flush, childFrame,
-      at.ownUnread || (at.composed !== null && selectorBuildsName(rule.selector)) || projection?.nestedPlan.get(rule)?.flatten === true
+      at.ownUnread || projection?.nestedPlan.get(rule)?.flatten === true
     );
     body.ancestor = childComposed === null ? null : childAncestor;
+    body.factored = factored;
     body.partition = partition;
     body.important = at.important;
-    body.expandBubbledSelectorList = at.expandBubbledSelectorList;
     body.bodyTrivia = bodyTrivia;
+    body.bare = bare;
     return mapMaybe(
       mapMaybe(
         activateBodyDependencies(rule.rules, childFrame, e),
@@ -16432,14 +16827,16 @@ function flattenWithHeader(
  * [partition] Queue a collapsed child to emit after its parent's block. One an import
  * body queued emits under that import's placement and boundary
  * ({@link withImportPlacement}), not under the parent's, which `trailing` runs under:
- * a rule of a sheet imported inside a ruleset projects as that copy's.
+ * a rule of a sheet imported inside a ruleset projects as that copy's. It runs in the
+ * document that placed it, whose files an `@import` in it names.
  */
 function queueContainer(p: Later, e: Emit, within: RecursiveCall | undefined, emit: () => MaybePromise<void>): void {
   const placement = e.importPlacement;
   const boundary = e.dynamicExtend?.boundary ?? null;
+  const document = e.s.context?.documentContext;
 
   /* It runs under the holds it was placed under, so a detached ruleset that calls itself from a nested rule reads an earlier binding of its name, or none. */
-  const run = heldLater(e.excluded, emit);
+  const run = heldLater(e.excluded, () => withSourceOwner(e, document, emit));
   queueTrailing(p, placement === p.placement && boundary === p.boundary
     ? run
     : () => withImportPlacement(e, placement, boundary, run), within);
@@ -16528,11 +16925,10 @@ function writeLater(later: Later | null, e: Emit, within: RecursiveCall | undefi
     return write();
   }
   const { referenceImportDepth } = e;
-  const document = e.s.context?.documentContext;
   queueContainer(later, e, within, () => {
     const outer = e.referenceImportDepth;
     e.referenceImportDepth = referenceImportDepth;
-    return afterSettled(() => withSourceOwner(e, document, write), () => {
+    return afterSettled(write, () => {
       e.referenceImportDepth = outer;
     });
   });
@@ -16590,6 +16986,9 @@ interface BodyTriviaReplay {
   readonly saved: SavedRuns | undefined;
 }
 
+/** The span of an imported sheet's replay. A sheet's comments are written once however often it is imported, so the replay opens no copy of them. */
+const WHOLE_SHEET: ReplaySpan = { start: 0, end: Infinity };
+
 /**
  * Open the comment replay for ONE written copy of a body — a rule at its place,
  * a mixin call, a detached ruleset call, a ruleset argument, a loop iteration:
@@ -16621,7 +17020,7 @@ function bodyTriviaReplay(owner: object, e: Emit, span?: ReplaySpan): BodyTrivia
   }
   const low = firstRunAtOrAfter(table, start);
   return low < table.runs.length && table.runStart[low]! < end
-    ? { table, end, index: low, declarationEnd: undefined, saved: e.emittedBlockTrivia.openCopy(table, low, end) }
+    ? { table, end, index: low, declarationEnd: undefined, saved: span === WHOLE_SHEET ? undefined : e.emittedBlockTrivia.openCopy(table, low, end) }
     : undefined;
 }
 
@@ -16854,6 +17253,9 @@ interface Placement {
    */
   readonly ancestor: string | null;
 
+  /** Whether {@link ancestor} is one selector over a parent list (`:is(.a, #b) .c`), which a name is built on as {@link nameParents} says. */
+  readonly factored: boolean;
+
   /** [partition] The direct leaves of the block the body writes into, and their writer. */
   readonly group: Leaf[];
   readonly flush: () => MaybePromise<void>;
@@ -16888,8 +17290,14 @@ interface Placement {
    * it, so the walk skips them.
    */
   readonly lambdaBody: boolean;
-  readonly expandBubbledSelectorList: boolean;
   readonly bodyTrivia: BodyTriviaReplay | undefined;
+
+  /**
+   * The root `& { … }` whose body this is, or an at-rule's in it. Its rules are root rules
+   * (ledger O9), so it opens no block around them: each run of its own declarations is
+   * written in a `& { … }` where it stands.
+   */
+  readonly bare: { readonly rule: Ruleset; readonly file: SourceContext['file'] | undefined } | null;
 
   /** [nested] The document the walk is a run of ({@link emitDocumentStatements}), and the stretch of it whose comments the run replays. */
   readonly document: DocumentRun | undefined;
@@ -16928,6 +17336,7 @@ function makePlacement(
   return {
     composed,
     ancestor: null,
+    factored: false,
     group,
     flush,
     partition: null,
@@ -16938,8 +17347,8 @@ function makePlacement(
     propertyScope,
     applyExpansion: false,
     lambdaBody: false,
-    expandBubbledSelectorList: false,
     bodyTrivia: undefined,
+    bare: null,
     document: undefined,
     nested: false,
     source: null,
@@ -16967,6 +17376,7 @@ function splicePlacement(
 ): PlacementDraft {
   const body = makePlacement(at.composed, at.group, at.flush, at.propertyScope, at.ownUnread);
   body.ancestor = at.ancestor;
+  body.factored = at.factored;
   body.partition = at.partition;
   body.later = at.later;
   body.within = within;
@@ -16974,6 +17384,7 @@ function splicePlacement(
   body.applyExpansion = applyExpansion;
   body.lambdaBody = at.lambdaBody;
   body.bodyTrivia = bodyTrivia;
+  body.bare = at.bare;
   body.nested = at.nested;
   body.source = at.source;
   body.sharedLeaves = inline;
@@ -16983,21 +17394,30 @@ function splicePlacement(
 /**
  * Run a sheet imported in a rule as that rule's body: its leaves join the
  * rule's own (`inline` is the nested buffer; a collapsed body shares
- * `at.group`), and its leading comments wait for its first leaf.
- * {@link expandStyleImport} leaves those comments to this dispatcher. The own
- * declarations of a `(reference)` sheet (`hidden`) join a group nothing writes.
+ * `at.group`), and its comments are replayed between them, as a called body's are.
+ * {@link expandStyleImport} leaves its leading ones to this dispatcher. The own
+ * declarations of a `(reference)` sheet (`hidden`) join a group nothing writes; its
+ * rules wait their turn among the rule's others, for an extend to reveal.
  */
 function importedSheet(at: Placement, inline: NestedLeafBuffer | undefined, hidden: boolean, e: Emit) {
   return (document: Stylesheet, importFrame: Frame): MaybePromise<void> => {
-    const body = splicePlacement(at, inline, undefined, false);
+    const leaves = inline?.leaves ?? (at.nested ? undefined : at.group);
+    const replay = leaves === undefined || e.referenceImportDepth > 0 ? undefined : bodyTriviaReplay(document, e, WHOLE_SHEET);
+    const body = splicePlacement(at, inline, replay, false);
     if (hidden) {
       body.group = [];
       body.flush = MOOT_FLUSH;
+      body.later ??= at.partition;
       body.partition = null;
-    } else {
-      emitLeadingDocumentBlockComments(e, '', inline?.leaves ?? (at.nested ? undefined : at.group));
+    } else if (leaves === undefined) {
+      emitLeadingDocumentBlockComments(e);
     }
-    return walkBody(document.rules, importFrame, body, e);
+    return mapMaybe(walkBody(document.rules, importFrame, body, e), () => {
+      if (replay === undefined) {
+        return;
+      }
+      closeBodyTrivia(replay, leaves!, inline === undefined && at.bare === null ? at.partition : null, e);
+    });
   };
 }
 
@@ -17041,7 +17461,7 @@ const NOOP_TRAILING_TRIVIA = (): void => {};
 function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit): MaybePromise<void> {
   const {
     composed, group, flush, partition, later, within, important: imp, propertyScope,
-    applyExpansion, lambdaBody, nested, source, sharedLeaves, owner
+    bare, applyExpansion, lambdaBody, nested, source, sharedLeaves, owner
   } = at;
   let bodyTrivia = at.bodyTrivia;
 
@@ -17058,7 +17478,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
    * body's. A shared or inline walk uses the replay it was handed.
    */
   const ownsReplay = nested && sharedLeaves === undefined && owner !== undefined && bodyTrivia === undefined;
-  if (ownsReplay) {
+  if (ownsReplay && (e.referenceImportDepth === 0 || e.reservedRules > 0)) {
     bodyTrivia = bodyTriviaReplay(owner, e);
   }
   let rootTriviaCursor: number | undefined;
@@ -17089,8 +17509,13 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
         return;
       }
       const trailingBlockComments = takePendingLeafBlockComments(e, buf);
+      if (e.referenceImportDepth > 0 && e.reservedRules === 0) {
+        /* Hidden, and in no hidden rule an extend could reveal: a mixin's comments, at the top of a sheet. */
+        buf.length = 0;
+        return;
+      }
       const leaves = later === null ? buf : buf.slice();
-      void writeLater(later, e, within, () => {
+      const write = (): void => {
         const mergeMode = mergeGroupMode(leaves);
         if (mergeMode !== MERGE_NONE) {
           mergeFold(
@@ -17109,7 +17534,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
             putBlockComment(e, indent, comment);
           }
         }
-      }, false);
+      };
+      void writeLater(later, e, within, bare === null || leaves.every(leaf => leaf.node.type === 'Comment') ? write : () => ownBlock(bare.rule, ROOT_AMPERSAND, e, write, bare.file), false);
       buf.length = 0;
     });
     inlineLeaves = sharedLeaves ?? { leaves: buf, flush: flushBuf };
@@ -17311,14 +17737,14 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * rule's, or a `(reference)` sheet's imported inside a ruleset — renders only
            * where an extend may reveal a rule in it: one the plan revealed, or any while
            * the walk records extends (a reserved container the deferred fold blanks
-           * when nothing in it is revealed).
+           * when nothing in it is revealed). A directive (`@font-face`) holds no rule to reveal.
            */
-          if (e.referenceImportDepth !== 0 && e.dynamicExtend === null && !referenceAtRuleShown(node, e, composed)) {
+          if (!nestedAtRuleShown(node, e, composed)) {
             break;
           }
           if (nested) {
-            /* One in a reserved rule is part of that rule's block, which the fold keeps, empties or drops. */
-            const emitted = placeStatement(node, () => endRevealContainer(e.reservedRules > 0 ? -1 : revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)));
+            /* No reserved container ({@link revealContainerStart}): the fold drops a block its hidden rules leave empty. */
+            const emitted = placeStatement(node, () => expandAtRuleBlock(node, frame, at, e));
             if (isThenable(emitted)) {
               return emitted.then(() => walk(list, index + 1));
             }
@@ -17372,9 +17798,16 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (isCharset(node) || writeHoistedCssImport(node, composed === null && e.depth === 0, frame, e)) {
             break;
           }
+
+          /* [import:reference] One in no rule, a `@layer a;` or a CSS import is no part of a rule, so no extend reveals it. */
+          if (e.referenceImportDepth !== 0 && ((nested ? e.reservedRules === 0 : composed === null) || !staysNested(node.name) || importedName(node) !== null)) {
+            break;
+          }
           const emitStatement = (): void => emitAtRuleStatement(node, frame, e);
           if (nested) {
-            void placeStatement(node, emitStatement);
+            /* No style rule may hold a `@layer a;` or a `@namespace` ({@link DIRECTIVE_ATRULES}). */
+            const rises = source !== null && !staysNested(node.name);
+            void placeStatement(node, rises ? () => riseOut(e, Infinity, emitStatement) : emitStatement);
             break;
           }
 
@@ -17418,7 +17851,8 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * the rule's own (ledger R10). A `(reference)` sheet writes none of its own.
              */
             const reference = e.referenceImportDepth > 0 || importOptionWords(node.options).includes('reference');
-            if (source === null || reference) {
+            const inRule = source !== null || bare !== null;
+            if (!inRule || reference) {
               flushBuf();
             }
             emitBeforeRootStatement(node);
@@ -17438,10 +17872,10 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
               e,
               e.importDocument,
               {
-                emitLoaded: !reference || (source !== null && e.dynamicExtend !== null)
-                  ? importedSheet(at, source === null || reference ? undefined : inlineLeaves, reference, e)
+                emitLoaded: !reference || (inRule && e.dynamicExtend !== null)
+                  ? importedSheet(at, !inRule || reference ? undefined : inlineLeaves, reference, e)
                   : undefined,
-                inRule: source !== null
+                inRule
               }
             ));
             if (isThenable(imported)) {
@@ -17457,12 +17891,20 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           /*
            * [inline-import] `@import (inline)` INSIDE a rule body belongs in that
            * rule's block (`div { …raw… }`), not flushed and spliced at document
-           * root. Buffer it as an ordinary leaf; `emitLeafOwned` emits its raw bytes
-           * inside the block, reserving an async-patch chunk for the (async) read.
+           * root. Buffer it as an ordinary leaf, whose text is read here, where its path
+           * is one in the file being walked; `emitLeafOwned` writes it inside the block.
            */
           if (composed !== null && partition !== null && e.referenceImportDepth === 0
             && importOptionWords(node.options).includes('inline')) {
-            addLeaf(group, partition, evaluatedLeaf(node, frame), e);
+            const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
+            const placed = mapMaybe(e.importDocument?.(request), (loaded) => {
+              if (loaded !== undefined && 'inline' in loaded && !importOptionWords(node.options).includes('reference')) {
+                addLeaf(group, partition, evaluatedLeaf(node, frame, false, false, null, loaded.inline), e);
+              }
+            });
+            if (isThenable(placed)) {
+              return placed.then(() => walk(list, index + 1));
+            }
             break;
           }
 
@@ -17479,7 +17921,13 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
            * abandoned and an otherwise empty Ruleset would render without its
            * splice. Both Context-backed import forms run at this body cursor.
            */
-          if (e.importDocument !== undefined) {
+          if (e.importDocument !== undefined && bare !== null && importOptionWords(node.options).includes('inline')) {
+            /* Text in no rule is written where it stands, as a rule there is. */
+            const placed = placeStatement(node, () => expandStyleImport(node, frame, e, e.importDocument));
+            if (isThenable(placed)) {
+              return placed.then(() => walk(list, index + 1));
+            }
+          } else if (e.importDocument !== undefined) {
             /*
              * A Context-loaded import publishes lookup facts into this exact rule
              * placement. Its continuation must complete before a later sibling
@@ -17496,7 +17944,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * declarations are not marked as a `$apply`'d rule's.
              */
             const hidden = importOptionWords(node.options).includes('reference');
-            const emitLoaded = composed === null ? undefined : importedSheet(at, undefined, hidden, e);
+            const emitLoaded = composed === null && (bare === null || (hidden && e.dynamicExtend === null)) ? undefined : importedSheet(at, undefined, hidden, e);
 
             /*
              * The sheet's declarations join this rule's group, so they stay one block
@@ -17504,7 +17952,11 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
              * (ledger R10). A `(reference)` sheet's declarations stay hidden; its rules
              * still write after the declarations before it.
              */
-            const flushed = composed === null || hidden ? flush() : undefined;
+            const flushed = emitLoaded === undefined || (hidden && partition === null)
+              ? flush()
+              : hidden
+                ? deferContainer(group, partition!, e, within, MOOT_FLUSH)
+                : undefined;
             const imported = mapMaybe(flushed, () => expandStyleImport(node, frame, e, e.importDocument, { emitLoaded, inRule: emitLoaded !== undefined }));
             if (isThenable(imported)) {
               return imported.then(() => walk(list, index + 1));
@@ -17543,7 +17995,7 @@ function walkBody(statements: Statement[], frame: Frame, at: Placement, e: Emit)
           if (nested) {
             flushBuf();
             emitBeforeRootStatement(node);
-            const emitted = emitCallStatement(node, frame, e, write => writeLater(later, e, within, write));
+            const emitted = emitCallStatement(node, frame, e, write => writeLater(later, e, within, bare === null ? write : () => ownBlock(bare.rule, ROOT_AMPERSAND, e, write, bare.file)));
             if (isThenable(emitted)) {
               return emitted.then(() => {
                 markAfterRootStatement(node);
@@ -17606,13 +18058,29 @@ function walkReferenceAncestorBody(
           emitted = expandRule(node, frame, at, e);
           break;
         case 'AtRuleBlock':
-          emitted = referenceAtRuleShown(node, e)
+          emitted = nestedAtRuleShown(node, e, null)
             ? endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e))
             : undefined;
           break;
         case 'For':
           emitted = expandReferenceAncestorFor(node, frame, at, e);
           break;
+        case 'Declaration':
+          recordPropertyDeclaration(frame, node, frame);
+          emitted = undefined;
+          break;
+        case 'MixinCall':
+        case 'Apply':
+        case 'Reference': {
+          /* What the call declares is the hidden rule's own: only the rules it places are kept. */
+          const dropped: Leaf[] = [];
+          const placement = makePlacement(at.composed, dropped, () => void (dropped.length = 0), frame);
+          placement.source = at.source;
+          emitted = node.type === 'MixinCall'
+            ? expandCall(node, frame, placement, e)
+            : node.type === 'Apply' ? expandApply(node, frame, placement, e) : expandReferenceCall(node, frame, placement, e);
+          break;
+        }
         case 'MixinDefinition':
           publishSelectedMixinDefinition(frame, node);
           markSilentStatementBlockCommentTrivia(node, e);
@@ -17620,8 +18088,7 @@ function walkReferenceAncestorBody(
           break;
         case 'VariableExpose':
         case 'VariableDeclaration':
-          activateVariableDeclaration(node, frame, e);
-          markSilentStatementBlockCommentTrivia(node, e);
+          passVariableDeclaration(node, frame, e);
           emitted = undefined;
           break;
         default:
@@ -17656,30 +18123,32 @@ function paramFrame(parent: Frame, rules: Statement[], bindings: Map<string, Bin
 
 /**
  * [mixin-match] The selection a mixin call makes in the chain that starts at
- * `from`: candidate lookup (a namespaced call by path, a bare one by name), then
- * dispatch (arity, patterns, guards, `default()`) with `frame` as the call site,
- * and whether that dispatch tracked plugin-bound sources (`tracked`). A first pass
- * that starts elsewhere is a member call of the composed module `from`, which
- * finds the module's own definitions alone ({@link isOwnMember}).
- * [R20] A chain that selects nothing hands the call to the caller chain the gate
- * allows ({@link callerPass}) as a separate set, never merged with this one.
- * `null` is a miss to report: no chain had a candidate of that name, or the last
- * chain to have one had none of the right arity or pattern. A chain whose
- * candidates all failed their guards ends in an empty selection however the
- * later chains miss.
+ * `from`: the nearest scope with a definition that takes the call's arguments
+ * answers it, as the nearest declaration answers a variable read. Candidate lookup
+ * (a namespaced call by path, a bare one by name) gives one scope at a time, then
+ * dispatch (arity, patterns, guards, `default()`) runs with `frame` as the call
+ * site. A scope whose definitions are all of another arity or pattern leaves the
+ * call to the scopes around it. One whose guards all fail answers it with nothing:
+ * a loop that ends must not go on in another loop of its name. `tracked` is whether
+ * the dispatch tracked plugin-bound sources. A search that starts elsewhere than at
+ * `frame` is a member call of the composed module `from`, which finds the module's
+ * own definitions alone ({@link isOwnMember}).
+ * [R20] A chain with no answer hands the call to the caller chain the gate allows
+ * ({@link callerPass}). `null` is a miss to report: no scope of any chain had a
+ * definition of that name that takes the arguments.
  */
-function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, pass: Frame | CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
-  const caller = 'walked' in pass ? pass : null;
-  const from = 'walked' in pass ? pass.from : pass;
-
+function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinDefinition, Frame>, from: Frame): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> {
   /* [mixin-match] a namespaced or compound call's element-value atoms (`#ns > .m()`, `.a.b()`), path segments then name, once per call */
-  const elements = caller
-    ? caller.elements
-    : call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
-  return mapMaybe(elements
-    ? findPathCandidates(from, elements, e, homes, caller ?? undefined)
-    : lookupCandidates(from, call.name, e, homes, caller ?? undefined), (found) => {
-    const rawCandidates = caller !== null || from === frame ? found : found.filter(definition => isOwnMember(from, definition));
+  const elements = call.path.length > 0 ? pushLeafAtoms(call.name, call.path.reduce<string[]>((out, p) => pushLeafAtoms(p.selector, out), [])) : null;
+
+  /* A ruleset being expanded declined the call ([parent-exclusion]); a scope had only definitions for other arguments. */
+  let declined = false;
+  let missed = false;
+
+  const search = (scope: Frame | null, caller?: CallerPass): MaybePromise<{ selected: Selection[]; tracked: boolean } | null> => mapMaybe(elements
+    ? findPathCandidates(scope, elements, e, homes, caller)
+    : lookupCandidates(scope, call.name, e, homes, caller), ({ found, above }) => {
+    const rawCandidates = caller || from === frame ? found : found.filter(definition => isOwnMember(from, definition));
 
     /*
      * [parent-exclusion] A paren-less ruleset callable as a zero-arg mixin
@@ -17701,31 +18170,32 @@ function selectInChain(call: MixinCall, frame: Frame, e: Emit, homes: Map<MixinD
       ? rawCandidates.filter(d => d.ruleMixin !== true || !parentExcludes(frame, d.rules))
       : rawCandidates;
 
-    /*
-     * No candidate of the name is a miss like one of no viable arity. A ruleset
-     * currently expanding may deliberately exclude itself; that is the recursion
-     * terminator, not a resolution miss.
-     */
-    let arityMiss = rawCandidates.length === 0;
-    if (candidates.length === 0 && !arityMiss) {
-      return { selected: [], tracked: false };
+    if (candidates.length === 0) {
+      declined ||= rawCandidates.length > 0;
+      if (found.length > 0) {
+        return search(above, caller);
+      }
+
+      /*
+       * The chain is over. A ruleset that excluded itself is the recursion
+       * terminator, not a resolution miss, unless the call also missed.
+       */
+      if (declined && !missed) {
+        return { selected: [], tracked: false };
+      }
+      const next = callerPass(caller ?? from, elements, e);
+      return next && search(next.from, next);
     }
 
     /* Read after lookup, which can run a body that loads a plugin, as `dispatch` reads it. */
     const tracked = e.pluginHost?.invokeRawFunction !== undefined && (e.s.scopedFunctionNames?.size ?? 0) > 0;
-    return mapMaybe(arityMiss
-      ? []
-      : dispatch(candidates, call, frame, e, homes, () => {
-          arityMiss = true;
-        }), (selected) => {
-      const next = selected.length === 0 ? callerPass(pass, elements, e) : null;
-      return !next
-        ? selected.length === 0 && arityMiss ? null : { selected, tracked }
-        : arityMiss
-          ? selectInChain(call, frame, e, homes, next)
-          : mapMaybe(selectInChain(call, frame, e, homes, next), later => later ?? { selected, tracked });
-    });
+    let viable = true;
+    return mapMaybe(dispatch(candidates, call, frame, e, homes, () => {
+      viable = false;
+      missed = true;
+    }), selected => viable ? { selected, tracked } : search(above, caller));
   });
+  return search(from);
 }
 
 /**
@@ -17752,8 +18222,8 @@ function expandCall(
    * `Ruleset.find` / `Selector.mixinElements`): combinators and `&` are ignored,
    * a compound run can span a descendant-nested definition, and the name resolves
    * ONLY inside the matched namespace body — it does NOT fall through to same-name
-   * defs in the enclosing/root scope. A bare `.m()` still walks the scope chain
-   * accumulating same-name overloads.
+   * defs in the enclosing/root scope. Same-name overloads are those of one scope,
+   * the nearest that takes the call ({@link selectInChain}).
    * Explicit `MixinDefinition`s AND paren-less/plain rulesets callable as zero-arg mixins
    * (Less: `.foo {}` is a mixin) are both candidates, in definition order.
    * [closure] track each candidate's DEFINITION frame: a mixin body resolves its
@@ -19009,7 +19479,7 @@ function dispatch(
     if (owner instanceof DocumentContext && changesPolicy(guardCtx, owner)) {
       enterPolicy(guardCtx, owner);
     }
-    return { resolveTyped: makeTypedResolver(overlay, guardCtx), ev: guardCtx.ev, modes: guardCtx.modes, isDefault, whenGuard: true };
+    return { resolveTyped: makeTypedResolver(overlay, guardCtx), ev: guardCtx.ev, modes: guardCtx.modes, isDefault };
   };
 
   /*
@@ -19528,6 +19998,10 @@ function flushBlock(
   /* `selector`'s branch flags when one is a unit of its own ({@link SplitBlock}). */
   split?: Uint8Array
 ): MaybePromise<void> {
+  if (selector === ROOT_AMPERSAND && group.every(leaf => leaf.node.type === 'Comment')) {
+    return e.referenceImportDepth > 0 ? undefined : atDepth(e, -1, () => writeDirect(group, trailingBlockComments, e));
+  }
+
   /*
    * A root-level mixin/detached-ruleset call has no selector header. Its ordinary
    * declarations are invalid Less output; custom properties remain legal at root.
@@ -19565,11 +20039,14 @@ function flushBlock(
      * under a common parent (see `Emit.lastBlock`): a non-null parent-expansion key
      * matching the prior block's, same header+depth, and strict adjacency (nothing
      * emitted since it closed) reopen the prior block rather than starting a new one.
+     * A hidden `(reference)` rule and a visible one never share a block: the fold drops
+     * or shows a block whole.
      */
     const pk = parentKey ?? null;
     const lb = e.lastBlock;
     const reopen = pk !== null && lb.parentKey === pk
-      && lb.depth === e.depth && lb.header === header && lb.endChunks === e.chunks.length;
+      && lb.depth === e.depth && lb.header === header && lb.endChunks === e.chunks.length
+      && lb.hidden === (e.referenceImportDepth > 0);
     let splitBlock: SplitBlock | undefined;
     let reopenedSlot: DynExtendSlot | undefined;
     if (reopen) {
@@ -19634,6 +20111,7 @@ function flushBlock(
     lb.parentKey = pk;
     lb.header = header;
     lb.depth = e.depth;
+    lb.hidden = e.referenceImportDepth > 0;
     lb.endChunks = e.chunks.length;
   };
   const mergeMode = mergeGroupMode(group);
@@ -20285,24 +20763,8 @@ function emitLeafOwned(leaf: Leaf, e: Emit, atRoot = false): void {
     emitAtRuleStatement(node, frame, e);
     e.depth--;
   } else if (node.type === 'StyleImport') {
-    const options = importOptionWords(node.options);
-    if (options.includes('inline') && !options.includes('reference')) {
-      /*
-       * [inline-import] Raw `@import (inline)` bytes emit AS this block's body. The
-       * read is async, so keep the walk sync by reserving an async-patch chunk (the
-       * context's own `chunks`/`pending`) that the resolved bytes fill after the walk.
-       */
-      const request: ImportDocumentRequest = {
-        node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options)
-      };
-      const loaded = e.importDocument?.(request);
-      const asBytes = (l: ImportDocument | undefined): string =>
-        l !== undefined && 'inline' in l ? idt + l.inline + '\n' : '';
-      if (isThenable(loaded)) {
-        putPending(e, mapMaybe(loaded, asBytes));
-      } else {
-        put(e, asBytes(loaded));
-      }
+    if (leaf.callBytes !== null) {
+      put(e, idt + leaf.callBytes + '\n');
       if (e.positions) {
         e.positions.push({ node, type: node.type, start, end: e.chunks.length, source: srcFile(e) });
       }
@@ -20419,12 +20881,22 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
       order.read(child, order.plan, keys);
     }
   }
+  e.cssImportEnd = e.chunks.length;
+  put(e, '');
   for (const node of order.plan.flat()) {
     order.slots.get(node)!.push(e.chunks.length);
     put(e, '');
   }
+  e.bodyStart = e.chunks.length;
   e.hoistedCssImports = order.slots.size === 0 ? null : order.slots;
 }
+
+/**
+ * Whether only `@layer a;`, `@import` and comments are written yet, so an import written
+ * now loads where it stands. Moved, it would name its layer before the `@layer` does.
+ */
+const opensBody = (e: Emit): boolean =>
+  e.chunks.slice(e.bodyStart).join('').replace(/\/\*[^]*?\*\/|@layer[^{;]*;|@import[^;]*;/gu, '').trim() === '';
 
 /**
  * Whether `node` is a hoisted CSS import reached at the document root (`root`:
@@ -20434,20 +20906,29 @@ function reserveHoistedCssImports(rules: Statement[], planned: CssImportOrder | 
  * condition reads what is declared before it (`$bp: 600px; @import "a.css"
  * (min-width: $bp)`). Positions recorded while writing it map to that chunk. A
  * placement of the same sheet in a block or a `(reference)` import is not the
- * hoisted one, and is written where it stands, as before. `query` is what a
+ * hoisted one, and is written where it stands, as before. An import no plan has, written
+ * at the root by a call or a root `& { … }`, goes after the last one written: a browser
+ * loads none that follows a rule (css-cascade-5 §2). `query` is what a
  * {@link conditionedCssImport} import carries. An `@layer` block is written as the
  * statement that names its layer ({@link importedLayer}).
  */
 function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: Emit, query = ''): boolean {
-  const slots = e.hoistedCssImports?.get(node);
-  if (slots === undefined || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
+  if (e.cssImportEnd === null || !root || e.atRuleBodyDepth !== 0 || e.referenceImportDepth !== 0) {
     return false;
   }
-  const slot = slots.shift();
+  const slots = e.hoistedCssImports?.get(node);
+  if (slots === undefined && ((node.type !== 'StyleImport' && (node.type !== 'AtRuleStatement' || importedName(node) === null)) || opensBody(e))) {
+    return false;
+  }
+  let slot = e.cssImportEnd;
+  if (slots !== undefined) {
+    const reserved = slots.shift();
 
-  /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
-  if (e.s.context?.importTargets?.hoist(node, slot, e.chunks) ?? slot === undefined) {
-    return true;
+    /* A conversion's `importTargets` records the placement; it answers whether this one is a dropped duplicate. */
+    if (e.s.context?.importTargets?.hoist(node, reserved, e.chunks) ?? reserved === undefined) {
+      return true;
+    }
+    slot = reserved;
   }
   const from = e.chunks.length;
   const marked = e.positions?.length ?? 0;
@@ -20458,7 +20939,8 @@ function writeHoistedCssImport(node: CssImport, root: boolean, frame: Frame, e: 
   } else {
     emitAtRuleStatementRaw(node, frame, e, checkedImportTarget(node, importTargetOf(node, frame, e), e.s));
   }
-  e.chunks[slot] = e.chunks.splice(from).join('');
+  e.chunks[slot] += e.chunks.splice(from).join('');
+  e.cssImportEnd = slot;
   for (let index = marked; index < (e.positions?.length ?? 0); index++) {
     e.positions![index]!.start = slot;
     e.positions![index]!.end = slot + 1;
@@ -21158,33 +21640,59 @@ interface ImportSite {
  * An import that places no CSS, since its output context has the sheet
  * ({@link importIsNoOp}), still gives `frame` the sheet's names, and those of the sheets
  * it imports, when `frame` reads through none that has them: a second `.a { @import "t"; }`,
- * a loop's next iteration, a mixin called again.
+ * a loop's next iteration, a mixin called again. A sheet about to be walked has published
+ * its own names (`own` false) and needs only those of its imports, which a rule before
+ * them may read: an `@import` in a rule or at-rule declares its whole sheet there, as one
+ * at the document root does ({@link planImportedFacts}).
+ *
+ * An import whose path reads a variable a later one declares is taken after the others.
  */
 function publishRepeatedSheet(
   loaded: ImportDocumentTree,
   frame: Frame,
   site: SourceRank | null,
   e: Emit,
-  importDocument: NonNullable<SerializeOptions['importDocument']>
+  importDocument: NonNullable<SerializeOptions['importDocument']>,
+  own = true
 ): MaybePromise<void> {
-  if (loaded.key === undefined || loaded.document === null || !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame)) {
+  if (loaded.key === undefined || loaded.document === null || (own && !holdsNames(e.sheetHolders ??= new Map(), loaded.key, frame))) {
     return;
   }
   const { rules } = loaded.document;
-  return mapMaybe(publishImportedDocumentFacts(rules, frame, e, false, site), () =>
-    inDocument(e, loaded.withinDocument, () => serialForEach(rules, (rule, index) => {
-      if (rule.type === 'VariableDeclaration') {
-        activateVariableDeclaration(rule, frame, e, rules);
+  const waiting: number[] = [];
+  const take = (index: number, last: boolean): MaybePromise<void> => {
+    const rule = rules[index]!;
+    if (rule.type === 'VariableDeclaration') {
+      activateVariableDeclaration(rule, frame, e, rules);
+    }
+    const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
+    if (node === null || node.mode === 'compose') {
+      return;
+    }
+    let specifier: string;
+    try {
+      specifier = importSpecifier(node, frame, e);
+    } catch (error) {
+      if (!(error instanceof ImportPathNotReady)) {
+        throw error;
       }
-      const node = rule.type === 'StyleImport' ? rule : wrappedImport(rule);
-      if (node === null || node.mode === 'compose') {
-        return;
+
+      /* One no import gives a path is reported where the walk reaches it. */
+      if (!last) {
+        waiting.push(index);
       }
-      const request = { node, specifier: importSpecifier(node, frame, e), options: importRequestOptions(node.options) };
-      return mapMaybe(importDocument(request), nested => nested === undefined || 'inline' in nested
+      return;
+    }
+    return mapMaybe(importDocument({ node, specifier, options: importRequestOptions(node.options) }), nested =>
+      nested === undefined || 'inline' in nested || !claimModulePrepublishedImport(e, frame, node)
         ? undefined
         : publishRepeatedSheet(nested, frame, importedFactRank(site, index), e, importDocument));
-    })));
+  };
+  return mapMaybe(own ? publishImportedDocumentFacts(rules, frame, e, false, site) : undefined, () =>
+    inDocument(e, loaded.withinDocument, () => mapMaybe(
+      serialForEach(rules, (_, index) => take(index, false)),
+      () => serialForEach(waiting, index => take(index, true))
+    )));
 }
 
 /**
@@ -21335,7 +21843,14 @@ function expandStyleImport(
         };
         const publishChildren = mapMaybe(configured, (bindings): MaybePromise<void> => {
           if (!isCompose) {
-            return published ? undefined : publishImportedDocumentFacts(children, into, e, false, importSiteRank(into, node));
+            if (published) {
+              return;
+            }
+            const rank = importSiteRank(into, node);
+            return mapMaybe(
+              publishImportedDocumentFacts(children, into, e, false, rank),
+              () => publishRepeatedSheet(loaded, into, rank, e, importDocument, false)
+            );
           }
           if (loaded.key === undefined) {
             return;
@@ -21803,29 +22318,6 @@ function atDepth(e: Emit, by: number, write: () => MaybePromise<void>): MaybePro
 }
 
 /**
- * [atrule-nested] Directive at-rules that BUBBLE out of a ruleset to the same
- * level WITHOUT taking a selector context (their declarations / keyframe
- * selectors stay bare). Distinct from the conditional-group family
- * ({@link BUBBLEABLE_ATRULES}) which projects the enclosing selector inside.
- */
-const DIRECTIVE_ATRULES: ReadonlySet<string> = new Set([
-  '@font-face',
-  '@keyframes',
-  '@-webkit-keyframes',
-  '@-moz-keyframes',
-  '@-o-keyframes',
-  '@page',
-  '@viewport',
-  '@-ms-viewport',
-  '@counter-style',
-  '@property',
-  '@font-feature-values',
-  '@host',
-  '@-x-document',
-  '@namespace'
-]);
-
-/**
  * [atrule-nested] An at-rule that STAYS NESTED inside its parent ruleset (v5,
  * `collapseNesting:false` for this shape): `@starting-style` — whose direct
  * declarations belong to the enclosing selector's starting state and so cannot
@@ -22202,9 +22694,9 @@ function evalQueryPreludeParts(node: ValueSlot, frame: Frame | null, e: Lane): M
         return preludeLeaf(node, frame, e);
       }
       return concatPreludeParts([
-        evalQueryPreludeParts(node.left, frame, e),
+        evalQueryPreludeParts(featureOperand(node.left), frame, e),
         plain(node.operator === ':' ? ': ' : ` ${node.operator} `),
-        (node.operator === ':' ? styleFeatureValue(node.right, frame, e, leaf) : null) ?? evalQueryPreludeParts(node.right, frame, e)
+        (node.operator === ':' ? styleFeatureValue(node.right, frame, e, leaf) : null) ?? evalQueryPreludeParts(featureOperand(node.right), frame, e)
       ]);
     case 'Sequence': {
       const parts: Array<MaybePromise<SupportsPreludePart[]>> = [];
@@ -22440,12 +22932,18 @@ function expandAtRuleBlock(
       if (!at.nested) {
         return writeCollapsedAtRuleBlock(node, bodyFrame, at, e, prelude);
       }
-      const body = nestedPlacement(at.source, bodyFrame, node);
+      const directive = DIRECTIVE_ATRULES.has(node.name.toLowerCase());
+      const rises = at.source !== null && directive;
+      const body = nestedPlacement(rises ? null : at.source, bodyFrame, node);
       body.important = at.important && takesImportant(node.name);
+      body.bare = directive ? null : at.bare;
       const write = (): MaybePromise<void> => mapMaybe(
         activateBodyDependencies(node.rules, bodyFrame, e),
         () => walkBody(node.rules, bodyFrame, body, e)
       );
+      if (rises) {
+        return riseOut(e, Infinity, () => nestedAtRuleShell(node, prelude, e, write));
+      }
       const rules = splitsAnonymousLayer(node, prelude, e) ? blocksToClose(e.openBlocks ?? [], e.openCount, Infinity).filter(block => block.rule !== null) : [];
       return rules.length === 0
         ? nestedAtRuleShell(node, prelude, e, write)
@@ -22637,7 +23135,7 @@ function emitAtRuleBody(
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock':
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e)
+        return nestedAtRuleShown(node, e, null)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -22675,8 +23173,7 @@ function emitAtRuleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
         return undefined;
       default:
         return undefined;
@@ -22709,6 +23206,9 @@ function emitAtRuleBody(
 const OWN_STATEMENTS: ReadonlySet<Statement['type']> = new Set([
   'Declaration', 'Comment', 'FunctionCall', 'AtRuleStatement', 'ModuleImport', 'UnknownAtRuleBlock', 'MixinCall', 'Apply', 'Reference', 'If', 'While'
 ]);
+
+/** The {@link OWN_STATEMENTS} that place a body defined elsewhere. */
+const CALL_STATEMENTS: ReadonlySet<Statement['type']> = new Set(['MixinCall', 'Apply', 'Reference']);
 
 /**
  * [atrule-bubbling] Emit a bubbleable (conditional-group) at-rule body, PROJECTING
@@ -22745,43 +23245,21 @@ function emitBubbleBody(
    */
   const bubbleHeader = owner === undefined ? undefined : extendProjection(e)?.bubbleHeaders?.get(owner);
   const directHeader = ctx === null
-    ? null
+    ? outer.bare && ROOT_AMPERSAND
     : bubbleHeader ?? e.extendedContexts?.get(ctx) ?? ctx;
   const ctxSplit = directHeader === null ? undefined : composedSplitFlags(directHeader, e);
   const own = writesOwn(ctx, e);
   const group: Leaf[] = [];
 
-  /*
-   * Less hoists direct declarations in a bubbled conditional block ahead of
-   * nested rules, even when those declarations occur after a child rule in
-   * authored order (`.a { @media/@container { .b { … } color: blue; } }`).
-   * Keep this narrow: only a static declaration/comment/rule/at-rule body can
-   * be safely staged without executing dynamic mixin/loop/import expansion
-   * twice or changing live-binding activation order. Dynamic bodies retain the
-   * existing streaming path below.
-   */
-  const isStatic = ctx !== null && statements.every(statement =>
-    statement.type === 'Declaration'
-    || statement.type === 'Comment'
-    || statement.type === 'Ruleset'
-    || statement.type === 'AtRuleBlock'
-    || statement.type === 'AtRuleStatement');
-  const staged: Trailing | null = isStatic ? { trailing: [], trailingWithin: null } : null;
-
-  /*
-   * [V19] A staged child, and the declarations before it, read the properties
-   * declared so far, as they do where a body streams. So the declarations after it
-   * are evaluated in a frame of their own, `reads`, whose list adds to a copy of the
-   * one the child was placed under and gives the body's frame when it is written.
-   */
-  let reads = frame;
-  let runs = -1; // how many staged children `reads` stands after
   const flushDirect = (): MaybePromise<void> => {
     const trailingBlockComments = takePendingLeafBlockComments(e, group);
-    if (group.length === 0 && trailingBlockComments.length === 0) {
+    if (!own) {
+      group.length = 0;
+    }
+    if (group.length === 0 && (!own || trailingBlockComments.length === 0)) {
       return;
     }
-    if (ctx === null) {
+    if (directHeader === null) {
       return writeDirect(group, trailingBlockComments, e);
     }
 
@@ -22794,10 +23272,10 @@ function emitBubbleBody(
     const dyn = e.dynamicExtend;
     const rule = dyn === null ? undefined : dyn.pathRules[dyn.pathRules.length - 1];
     return atDepth(e, 1, () => mapMaybe(
-      flushBlock(directHeader!, group.splice(0), e, rule?.selector, undefined, trailingBlockComments, ctxSplit),
+      flushBlock(directHeader, group.splice(0), e, rule?.selector, undefined, trailingBlockComments, ctxSplit),
       () => {
         if (rule !== undefined) {
-          recordDynExtendSlot(e, rule, dyn!.pathPlacements[dyn!.pathPlacements.length - 1], directHeader!, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(rule, frame, e) : isUnmatched(directHeader!, e.s.placeholderLists), bubbleHeader === undefined ? undefined : owner);
+          recordDynExtendSlot(e, rule, dyn!.pathPlacements[dyn!.pathPlacements.length - 1], directHeader, e.referenceImportDepth > 0 ? !referenceRuleIsVisible(rule, frame, e) : isUnmatched(directHeader, e.s.placeholderLists), bubbleHeader === undefined ? undefined : owner);
         }
       }
     ));
@@ -22814,44 +23292,31 @@ function emitBubbleBody(
    * base first, keeping those declarations one level in (not two).
    */
   const at = makePlacement(ctx, group, () => atDepth(e, -1, flushDirect), frame, outer.ownUnread);
-  at.expandBubbledSelectorList = ctx !== null; // [nesting] its rules compose under the context as a list
+  at.ancestor = ctx === null ? null : outer.ancestor;
+  at.factored = ctx !== null && outer.factored;
+  at.bare = outer.bare;
   at.bodyTrivia = bodyTrivia;
   at.important = outer.important;
 
-  /** Write one nested child one level in: where it stands, or after the direct declarations. */
-  const nested = (write: () => MaybePromise<void>): MaybePromise<void> => {
-    if (staged === null) {
-      return mapMaybe(flushDirect(), () => atDepth(e, 1, write));
-    }
-    const seen = reads.propertyTimeline;
-    queueTrailing(staged, () => {
-      frame.propertyTimeline = seen;
-      return atDepth(e, 1, write);
-    }, undefined);
-  };
+  /** Write one nested child one level in, after the direct declarations before it. */
+  const nested = (write: () => MaybePromise<void>): MaybePromise<void> => mapMaybe(flushDirect(), () => atDepth(e, 1, write));
   const one = (node: Statement): MaybePromise<void> => {
     switch (node.type) {
       case 'Declaration':
-        if (staged !== null && staged.trailing.length !== runs) {
-          const before = reads;
-          runs = staged.trailing.length;
-          reads = makeFrame(frame, undefined, null, null, null);
-          reads.propertyTimeline = before.propertyTimeline?.map(fact => fact.frame === before ? { ...fact, frame: reads } : fact);
-        }
         if (!at.ownUnread) {
-          recordPropertyDeclaration(reads, node, reads);
+          recordPropertyDeclaration(frame, node, frame);
         }
 
         // fallthrough
       case 'Comment':
-        addLeaf(group, null, evaluatedLeaf(node, reads, at.important), e);
+        addLeaf(group, null, evaluatedLeaf(node, frame, at.important), e);
         return undefined;
       case 'FunctionCall':
         return placeStatementCall(node, frame, e, leaf => addLeaf(group, null, leaf, e));
       case 'Ruleset':
         return nested(() => expandRule(node, frame, at, e));
       case 'AtRuleBlock': // directly nested, it inherits ctx
-        return e.referenceImportDepth === 0 || referenceAtRuleShown(node, e, ctx)
+        return nestedAtRuleShown(node, e, ctx)
           ? nested(() => endRevealContainer(revealContainerStart(node, e), e, expandAtRuleBlock(node, frame, at, e)))
           : undefined;
       case 'AtRuleStatement':
@@ -22895,8 +23360,7 @@ function emitBubbleBody(
         return undefined;
       case 'VariableExpose':
       case 'VariableDeclaration':
-        activateVariableDeclaration(node, frame, e);
-        markSilentStatementBlockCommentTrivia(node, e);
+        passVariableDeclaration(node, frame, e);
     }
   };
 
@@ -22909,7 +23373,9 @@ function emitBubbleBody(
     for (let index = start; index < list.length; index++) {
       const node = list[index]!;
       replayBodyTriviaBefore(bodyTrivia, node, group, e);
-      if (!own && node.type !== 'If' && OWN_STATEMENTS.has(node.type)) { // an arm's statements are tested one by one
+
+      /* An arm's statements are tested one by one. A call runs for what it defines, which a hidden rule keeps to itself, or for a rule an extend may reveal. */
+      if (!own && node.type !== 'If' && !CALL_STATEMENTS.has(node.type) && OWN_STATEMENTS.has(node.type)) {
         continue;
       }
       const stepped = one(node);
@@ -22922,11 +23388,7 @@ function emitBubbleBody(
     if (owner !== undefined) {
       closeBodyTrivia(bodyTrivia, group, null, e);
     }
-    return staged === null
-      ? flushDirect()
-      : mapMaybe(mapMaybe(flushDirect(), () => runTrailing(staged, 0, e.s)), () => {
-          frame.propertyTimeline = reads.propertyTimeline;
-        });
+    return flushDirect();
   });
 }
 
@@ -22972,6 +23434,9 @@ interface OpenBlock {
   rule: Ruleset | null;
   frame: Frame | null;
   own: string[] | null;
+
+  /** Whether it was opened in a `(reference)` import: a rule in one, rising out of a visible block, closes that block too. */
+  hidden: boolean;
 
   /** The header is a target slot a dynamic extend fold may rewrite ({@link recordNestedDynExtendSlot}). */
   slot: boolean;
@@ -23024,7 +23489,7 @@ function openBlock(
   const pool = e.openBlocks ??= [];
   let block = pool[e.openCount];
   if (block === undefined) {
-    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, above: 0, plan: undefined, tracked: false, extent: null };
+    block = { index: e.openCount, atRule, prelude, idt, depth: e.depth, rule, frame, own, hidden: e.referenceImportDepth > 0, slot, split, mark, markPos, first: mark, headerChunk, body: e.chunks.length, leaves: undefined, opened: -1, closed: false, above: 0, plan: undefined, tracked: false, extent: null };
     pool.push(block);
   } else {
     block.atRule = atRule;
@@ -23034,6 +23499,7 @@ function openBlock(
     block.rule = rule;
     block.frame = frame;
     block.own = own;
+    block.hidden = e.referenceImportDepth > 0;
     block.slot = slot;
     block.split = split;
     block.mark = mark;
@@ -23053,6 +23519,37 @@ function openBlock(
   return block;
 }
 
+/** Write `body` in a block of `rule`, written in `source`, with `header` at `e.depth`, dropped when it holds nothing. */
+function ownBlock(rule: Ruleset, header: string[], e: Emit, body: () => MaybePromise<void>, source = srcFile(e)): MaybePromise<void> {
+  const mark = e.chunks.length;
+  const markPos = e.positions ? e.positions.length : 0;
+  const idt = blockIndent(e);
+  if (idt) {
+    put(e, idt);
+  }
+  const headerChunk = e.chunks.length;
+  put(e, composeSelectorHeader(e, header, idt, null));
+  if (e.positions) {
+    e.positions.push({ node: rule.selector, type: rule.selector.type, start: headerChunk, end: e.chunks.length, source });
+  }
+  put(e, blockOpen(e));
+  const block = openBlock(e, null, '', idt, rule, null, header, false, null, mark, markPos, headerChunk);
+  e.depth++;
+  return mapMaybe(body(), () => {
+    e.depth--;
+    e.openCount--;
+    if (e.chunks.length === block.body) {
+      dropBlockPart(block, e);
+      return;
+    }
+    emitBlockClose(e, block.idt);
+    if (e.positions) {
+      e.positions.push({ node: rule, type: rule.type, start: block.mark, end: e.chunks.length, source });
+    }
+    endPart(block, e.chunks.length, false, e);
+  });
+}
+
 /** Drop the current part of `block`, which wrote nothing: its header and `{`. */
 function dropBlockPart(block: OpenBlock, e: Emit): void {
   e.chunks.length = block.mark;
@@ -23065,16 +23562,6 @@ function dropBlockPart(block: OpenBlock, e: Emit): void {
   if (block.split !== null) {
     e.splitBlocks!.splice(e.splitBlocks!.indexOf(block.split), 1);
   }
-}
-
-/** Write the header of `block` at `idt`. */
-function putBlockHeader(block: OpenBlock, idt: string, e: Emit): void {
-  const atRule = block.atRule;
-  if (atRule === null) {
-    put(e, composeSelectorHeader(e, block.own!, idt, null));
-    return;
-  }
-  put(e, atRuleHead(e, atRule.name, block.prelude));
 }
 
 /** `name prelude`: the header of an at-rule block, as the nested writer writes it. */
@@ -23099,7 +23586,7 @@ function reopenBlock(block: OpenBlock, e: Emit): void {
     block.split = { header: block.headerChunk, end: -1, indent: idt, branches: block.split.branches, flags: block.split.flags };
     (e.splitBlocks ??= []).push(block.split);
   }
-  putBlockHeader(block, idt, e);
+  put(e, block.atRule === null ? composeSelectorHeader(e, block.own!, idt, null) : atRuleHead(e, block.atRule.name, block.prelude));
   if (block.rule !== null && e.positions) {
     e.positions.push({ node: block.rule.selector, type: block.rule.selector.type, start: block.headerChunk, end: e.chunks.length, source: srcFile(e) });
   }
@@ -23179,7 +23666,10 @@ function riseOut(e: Emit, bubble: number, write: () => MaybePromise<void>): Mayb
   });
 }
 
-/** Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds nothing. */
+/**
+ * Write `body` inside the at-rules of `blocks` from `index`, each dropped when it holds
+ * nothing: a hidden `(reference)` rule's, when nothing reveals the rule.
+ */
 function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, body: () => MaybePromise<void>): MaybePromise<void> {
   while (index < blocks.length && blocks[index]!.atRule === null) {
     index++;
@@ -23188,7 +23678,8 @@ function insideAtRules(blocks: readonly OpenBlock[], index: number, e: Emit, bod
     return body();
   }
   const { atRule, prelude } = blocks[index]!;
-  return nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body));
+  const start = e.referenceImportDepth > 0 ? e.chunks.length : -1;
+  return endRevealContainer(start, e, nestedAtRuleShell(atRule!, prelude, e, () => insideAtRules(blocks, index + 1, e, body)));
 }
 
 /**
@@ -23210,6 +23701,7 @@ function insideRules(rules: readonly OpenBlock[], index: number, e: Emit, body: 
   const of = rules[index]!;
   const block = openBlock(e, null, '', '', of.rule, of.frame, of.own, of.slot, of.split, -1, 0, -1);
   block.above = closedAbove(e.openBlocks!, rules[index - 1]?.index ?? of.index, of.index);
+  block.hidden = of.hidden;
   block.plan = of.plan;
   block.tracked = of.tracked;
   block.leaves = of.leaves === undefined ? undefined : null;
@@ -23334,6 +23826,20 @@ function nestedSourceStrings(source: NestedHeaderSource, e: Lane): string[] {
   );
 }
 
+/**
+ * [nesting] The parents a name is built on under `source`: the list around a rule of one
+ * selector stays one `:is()`, as it is in the header of a rule beside it (`.a, #b { .c {
+ * &-on {} .d {} } }` → `:is(.a, #b) .c-on`), so neither weighs more than the other.
+ */
+function nameParents(source: NestedHeaderSource, e: Lane): string[] {
+  const outer = source.parent === null ? null : nameParents(source.parent, e);
+  if (outer === null || e.s.pseudoElementLists.has(outer) || source.selector.selectors.length > 1 || selectorListHasAmpersand(source.selector)) {
+    return nestedSourceStrings(source, e);
+  }
+  const one = composeSync([wrapIsList(outer)], writtenSelectorList(source.selector) ?? source.selector, source.frame, e);
+  return one.length === 1 && !e.s.pseudoElementLists.has(one) ? one : nestedSourceStrings(source, e);
+}
+
 /** A dispatch's selection, its forwarded rulesets mapped to the frames that value them. */
 type Selection = DispatchSelection<Frame>;
 
@@ -23435,40 +23941,15 @@ function emitTransparentShells(
         transparent: (parentSource === null || parentSource.transparent) && isLoneAmpersandList(shell.rule.selector)
       };
       const header = nestedSourceStrings(source, e);
-      const markChunks = e.chunks.length;
-      const markPos = e.positions ? e.positions.length : 0;
-      const idt = blockIndent(e);
-      if (idt) {
-        put(e, idt);
-      }
-      const headerChunk = e.chunks.length;
-      put(e, composeSelectorHeader(e, header, idt, null));
-      put(e, blockOpen(e));
-      const block = openBlock(e, null, '', idt, shell.rule, null, header, false, null, markChunks, markPos, headerChunk);
-      e.depth++;
-      const finish = (): void => {
-        e.depth--;
-        e.openCount--;
-        if (e.chunks.length === block.body) {
-          dropBlockPart(block, e);
-        } else {
-          emitBlockClose(e, block.idt);
-          endPart(block, e.chunks.length, false, e);
-        }
-      };
       const body = nestedPlacement(source, callFrame);
       body.important = imp;
-      const emitted = mapMaybe(
+      const emitted = ownBlock(shell.rule, header, e, () => mapMaybe(
         activateBodyDependencies(shell.def.rules, callFrame, e),
         () => walkBody(shell.def.rules, callFrame, body, e)
-      );
+      ));
       if (isThenable(emitted)) {
-        return emitted.then(() => {
-          finish();
-          return run(index + 1);
-        });
+        return emitted.then(() => run(index + 1));
       }
-      finish();
     }
   };
   return run(0);
@@ -23493,7 +23974,7 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
     return 0;
   }
   const parent = recorded && at.source !== null ? nestedSubjectParent(dyn, depth) : null;
-  block.slot = parent !== false;
+  block.slot = parent !== false || e.referenceImportDepth > 0;
   block.leaves = block.slot && (block.leaves === null || e.compress === true || e.referenceImportDepth > 0 || mayBeTarget(dyn, block.rule!, e.extends)) ? null : undefined;
   if (recorded) {
     recordOpenRule(dyn, block.frame!, e, parent);
@@ -23512,8 +23993,22 @@ function trackForFold(e: Emit, block: OpenBlock, at: Placement, depth: number, r
  * drops WITH its subtree, so an un-extended `%ph { … .nested { … } }` contributes nothing
  * at all, while an extended one reaches output through its plan's header.
  */
-function nestedOwnStrings(own: SelectorList, source: NestedHeaderSource | null, unmatched: boolean, frame: Frame, e: Emit): MaybePromise<string[]> {
+function nestedOwnStrings(
+  own: SelectorList,
+  source: NestedHeaderSource | null,
+  unmatched: boolean,
+  frame: Frame,
+  e: Emit,
+  risenFrom: NestedHeaderSource | null = null
+): MaybePromise<string[]> {
   const written = writtenSelectorList(own);
+  if (risenFrom !== null && selectorBuildsName(own)) {
+    const parents = nameParents(risenFrom, e);
+    return mapMaybe(
+      compose(parents, written ?? own, frame, e),
+      list => noteUnmatched(list, written === null || isUnmatched(parents, e.s.placeholderLists), e.s.placeholderLists)
+    );
+  }
 
   /*
    * [nesting] ROOT context (no enclosing selector, incl. a bubbled at-rule
@@ -23572,8 +24067,12 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       })
     : plan !== undefined && plan.header.length > 0
       ? plan.header
-      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e);
+      : nestedOwnStrings(rule.selector, at.source, plan !== undefined, frame, e, at.risenFrom);
   return mapMaybe(ownMaybe, (own) => {
+    const { source } = at;
+    if (source !== null && rule.selector.selectors.some(ampNeedsPlacement)) {
+      warnParentNotJoined(rule.selector, () => nestedSourceStrings(source, e), frame, e);
+    }
     const recorded = e.dynamicExtend !== null && (!placedStatically(rule, e) || reachedViaMixinSplice(frame));
 
     /* A placeholder rule an extend may reveal is written RESERVED: the fold rewrites it to its extenders or drops it (jess#499). */
@@ -23605,7 +24104,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
       && rule.selector.selectors.some(selectorBranchHasInterp);
     const lb = e.lastBlock;
     const reopen = rootSibling && lb.parentKey === frame && lb.depth === e.depth
-      && lb.header === header && lb.endChunks === e.chunks.length;
+      && lb.header === header && lb.endChunks === e.chunks.length && lb.hidden === (e.referenceImportDepth > 0);
     let headerChunkIndex = -1;
     if (reopen) {
       popClose(e, idt);
@@ -23659,6 +24158,7 @@ function writeNestedRule(rule: Ruleset, frame: Frame, at: Placement, e: Emit, pl
           lb.parentKey = frame;
           lb.header = header;
           lb.depth = e.depth;
+          lb.hidden = e.referenceImportDepth > 0;
           lb.endChunks = e.chunks.length;
         }
 
@@ -23690,6 +24190,11 @@ function emitHoisted(rule: Ruleset, frame: Frame, e: Emit, source: NestedHeaderS
   const parent = source === null ? null : nestedSourceStrings(source, e);
   const flat = makePlacement(parent, MOOT_LEAVES, MOOT_FLUSH, frame);
   flat.important = imp;
+  if (source !== null && selectorBuildsName(rule.selector)) {
+    const built = nameParents(source, e);
+    flat.factored = built.length === 1;
+    flat.ancestor = built[0]!;
+  }
   const emitted = expandRule(rule, frame, flat, e);
   const done = (): void => {
     e.hoistMode = prev;

@@ -50,8 +50,8 @@ const READ_IMPORTANT = 1 << 10;
 const PROJECT = 1 << 9;
 const ARGUMENT_SHIFT = 11;
 
-/** Every argument mode by its number (`serialize.ts` `ARG_NONE` to `ARG_OPERAND`), to read one back out of packed flags. */
-const ARGUMENT_MODES: readonly ArgumentMode[] = [0, 1, 2, 3, 4, 5, 6];
+/** Every argument mode by its number (`serialize.ts` `ARG_NONE` to `ARG_GROUP`), to read one back out of packed flags: a mode missing here does not compile. */
+const ARGUMENT_MODES: readonly ArgumentMode[] = [0, 1, 2, 3, 4, 5, 6, 7, 8] as const satisfies { readonly [Mode in ArgumentMode]: Mode };
 
 /**
  * Scoped-store lookups made so far ({@link FirstRead.epoch}). ponytail: one

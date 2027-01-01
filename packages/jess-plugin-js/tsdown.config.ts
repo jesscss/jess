@@ -6,7 +6,9 @@ export default defineConfig({
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'runtime-worker': './src/runtime-worker.ts',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    'plugin-runtime': './src/plugin-runtime.ts'
+    'plugin-runtime': './src/plugin-runtime.ts',
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'inline-javascript': './src/inline-javascript.ts'
   },
   format: ['esm', 'cjs'],
   dts: true,

@@ -16,10 +16,9 @@
  * parameterised by.
  */
 
-import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens } from '@jesscss/core/ast';
-import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot, VariableDeclaration } from '@jesscss/core/ast';
-import { DeprecatedIfFunctionWarning, LeadingSeparatorValueError } from '@jesscss/core/diagnostics';
-import type { ScssRecoveredError } from './parse-error.js';
+import { NO_SPAN, any, block, keyword, interpolation, appendInterpolationLiteral, appendCustomValueParts as appendCustomValuePartsIn, atRuleStatement, branch, callArg, withSourceSpan, cssBaseMathOutsideParens, importIsCompileTime, importTargetSpelling, sassImportUrlIsPlainCss, spaced, styleImport, customValueFromChildren as customValueFromChildrenIn, funcCall, ifValue, inParens, isGuardNodeOf, isInterpolation, isMathOperator, isQuoted, isSelectorList, isStaticQuoted, isToken, isValueSlotArray, isValueSlotOf, list, operation, quoted, reference, requireForBinding as requireForBindingIn, requireGuardNodeOf, requireInterpolation as requireInterpolationIn, requireSelectorList as requireSelectorListIn, requireString as requireStringIn, requireToken as requireTokenIn, valueLayoutOf, valueSlot, withValueLayout, lookupStep, pseudoSelector, url, guardLogical, guardNot, guardValue, withWrite, withParens, groupValue, isElse, isIfTest, isUrl, isVarDeclaration, reportRecovered } from '@jesscss/core/ast';
+import type { Any, AstSourceSpan, AtRuleStatement, Block, Branch, Operation, CallArg, Collection, CollectionEntry, Color, Comment, Declaration, Dimension, ForBinding, FunctionCall, GuardNode, IfValue, IfValueBranch, Interpolation, Keyword, Lookup, Quoted, Reference, ReferenceStep, SourceSpan, SelectorList, SimpleToken, Statement, StyleImport, Token, Url, ValueNode, ValueSlot } from '@jesscss/core/ast';
+import { DeprecatedIfFunctionWarning } from '@jesscss/core/diagnostics';
 
 export type ScssValuePair = { readonly separator: string; readonly value: ValueSlot };
 
@@ -96,13 +95,6 @@ export function staticQuoted(children: readonly unknown[]): Quoted {
     quote,
     false
   );
-}
-
-export function isUrl(value: unknown): value is Url {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value && value.type === 'Url'
-    && 'value' in value && isScssValue(value.value);
 }
 
 export function scssCombinatorText(value: unknown): ' ' | '>' | '+' | '~' | '||' {
@@ -601,15 +593,6 @@ function argumentRun(children: readonly unknown[]): ValueSlot {
   return withValueLayout(values, layout);
 }
 
-/**
- * Whether the parse is reading a CSS `if()` condition, where `media()`,
- * `supports()` and `style()` are CSS tests (css-values-5 §8.3), read with
- * css's query grammar, rather than Sass function calls.
- */
-export function isIfTest(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && 'ifTest' in state && state.ifTest === true;
-}
-
 /** Whether the parse is inside a math function's arguments (`calc()`, `min()`, …), a Sass calculation. */
 export function isInCalculation(state: unknown): boolean {
   return typeof state === 'object' && state !== null && 'calculation' in state && state.calculation === true;
@@ -623,39 +606,6 @@ export function leaveCalculation(state: unknown): unknown {
 /** The parse state inside a math function's arguments. */
 export function enterCalculation(state: unknown): object {
   return typeof state === 'object' && state !== null ? { ...state, calculation: true } : { calculation: true };
-}
-
-/** The parse state inside an `if()` call: its conditions are read as CSS `if()` conditions. */
-export function enterIfTest(state: unknown): object {
-  return typeof state === 'object' && state !== null ? { ...state, ifTest: true } : { ifTest: true };
-}
-
-/** The parse state of a value inside an `if()` call that is not a condition: the state it had outside, unchanged when it was not set. */
-export function leaveIfTest(state: unknown): unknown {
-  return isIfTest(state) && typeof state === 'object' && state !== null ? { ...state, ifTest: false } : state;
-}
-
-/**
- * A problem the grammar recovered from (P45), kept on the run's
- * `state.diagnostics`. A raw-grammar run keeps none, and a reducer can run in
- * an attempt the parser abandons (`div:hover & { … }` is tried as a
- * declaration first), so without a sink the report is dropped, never thrown.
- */
-export function reportRecovered(error: ScssRecoveredError, state: unknown): void {
-  const sink: unknown = typeof state === 'object' && state !== null && 'diagnostics' in state ? state.diagnostics : null;
-  if (Array.isArray(sink)) {
-    sink.push(error);
-  }
-}
-
-/**
- * A value led by a `/` or `*` (ledger P33): the separator, then the rest of
- * the value as written, and the error at the value it leads (P45).
- */
-export function leadingSeparatorValue(children: readonly unknown[], span: { readonly start: number; readonly end: number }, state: unknown): ValueSlot {
-  const operator = any(requireToken(children[0]).value);
-  reportRecovered(new LeadingSeparatorValueError(span.start, span.end, operator.raw, operator), state);
-  return [operator, customValueFromChildren(children.slice(1))];
 }
 
 /**
@@ -790,14 +740,6 @@ interface ArgumentGroup {
   readonly separators: string[];
 }
 
-/** A group's arguments as one value: its one argument, or the comma list of them with their authored separators. */
-function groupValue(values: readonly ValueSlot[], separators: readonly string[]): ValueSlot {
-  if (values.length === 1) {
-    return values[0]!;
-  }
-  return withValueLayout(list([...values], ','), [...separators]);
-}
-
 /**
  * A call whose arguments are a branch list (ledger P38): each `;` group a
  * `Branch` when its first argument is one, its value the group's comma list,
@@ -847,10 +789,6 @@ function lowerCssIf(groups: readonly ArgumentGroup[], name: string): IfValue | u
   }
   const [first, ...others] = branches;
   return first === undefined ? undefined : ifValue([first, ...others], null, trailingSemicolon, name);
-}
-
-function isElse(condition: ValueSlot): boolean {
-  return !isValueSlotArray(condition) && condition.type === 'Keyword' && condition.raw.length === 4 && condition.raw.toLowerCase() === 'else';
 }
 
 /**
@@ -1133,17 +1071,6 @@ export function isScssValueTail(value: unknown): value is ScssValueTail {
     && 'separator' in value
     && typeof value.separator === 'string'
     && 'glued' in value;
-}
-
-export function isVarDeclaration(value: unknown): value is VariableDeclaration {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'VariableDeclaration'
-    && 'name' in value
-    && typeof value.name === 'string'
-    && 'value' in value
-    && isScssValueSlotValue(value.value);
 }
 
 /*

@@ -62,6 +62,9 @@ export interface ParserFailure {
   readonly expected?: readonly string[];
   readonly reason?: string;
   readonly fix?: string;
+
+  /** `offset` is the text the parser could not read, not the start of the statement it gave up on. */
+  readonly exact?: boolean;
 }
 
 export type ParserDiagnosticOptions = {
@@ -117,7 +120,8 @@ function parserFailureFrom(error: unknown): ParserFailure | undefined {
       : undefined;
   const fix =
     'fix' in error && typeof error.fix === 'string' ? error.fix : undefined;
-  return { code, offset, endOffset, line, column, endLine, endColumn, expected, reason, fix };
+  const exact = 'exact' in error && error.exact === true;
+  return { code, offset, endOffset, line, column, endLine, endColumn, expected, reason, fix, exact };
 }
 
 type ParserExpectedSummary = {
@@ -141,6 +145,59 @@ const SINGLE_QUOTE = '\u0027';
 
 function hasExpected(expected: ReadonlySet<string>, value: string): boolean {
   return expected.has(value);
+}
+
+/**
+ * A clean, human message for a parse failure, chosen from the SHAPE of the
+ * expected set — never by printing the set. Parseman surfaces expected atoms as
+ * regex literals and lexer token-class names; joining them into the message
+ * leaks parser internals to the author and makes the text a function of the
+ * compiled table. Each dialect surfaces its value atoms its own way, so its
+ * parser says whether the set is a value position (`atValue`).
+ */
+export function expectedMessage(dialect: string, expected: readonly string[], atValue: boolean): string {
+  if (expected.length === 0) {
+    return `Unexpected ${dialect} syntax.`;
+  }
+  const expectedSet = new Set(expected);
+
+  /*
+   * The one at-rule-specific atom here. The `@charset` prelude is a
+   * `<string>` and nothing else (css-syntax-3 §3.2), so a refusal there has a
+   * real answer to give and must not read as the generic fallback. Emitted by
+   * the css grammar's `CHARSET_PRELUDE_EXPECTED`; the spelling is duplicated
+   * here for the same reason `'")"'` is — this module holds no grammar import.
+   */
+  if (hasExpected(expectedSet, '@charset quoted string')) {
+    return 'An @charset prelude must be a quoted string, as in @charset "utf-8";.';
+  }
+  if (hasExpected(expectedSet, '")"')) {
+    return 'Missing closing parenthesis.';
+  }
+  if (expectedSet.size === 1) {
+    if (hasExpected(expectedSet, '"]"')) {
+      return 'Missing closing bracket.';
+    }
+    if (hasExpected(expectedSet, '"}"')) {
+      return 'Missing closing brace.';
+    }
+  }
+  if (atValue) {
+    return `Unexpected ${dialect} syntax. Expected a ${dialect} value.`;
+  }
+  if (hasExpected(expectedSet, '";"')) {
+    return 'Missing semicolon.';
+  }
+  return `Unexpected ${dialect} syntax. Expected valid ${dialect} syntax here.`;
+}
+
+/** What a parser says when its run completed over a value that is not a document: a defect in the grammar, not in the source. */
+export function noStylesheet(dialect: string): { message: string; reason: string; fix: string } {
+  return {
+    message: `${dialect} parser did not produce a stylesheet.`,
+    reason: `The ${dialect} parser matched the input but returned a value that is not a stylesheet document.`,
+    fix: 'Report this as a parser bug with the source that triggered it.'
+  };
 }
 
 function expectedValueSummary(
@@ -444,7 +501,10 @@ function sourceSyntaxSummary(
   if (expectedSyntaxSummary(dialect, failure.expected) !== undefined) {
     return undefined;
   }
-  return delimiterConflictSummary(dialect, source);
+  const summary = delimiterConflictSummary(dialect, source);
+
+  /* The first problem in the source is the one to report. */
+  return summary !== undefined && failure.exact === true && failure.offset < summary.offset ? undefined : summary;
 }
 
 /**
@@ -1489,27 +1549,23 @@ export const WARN = {
   },
 
   /**
-   * §4.7 — a value whose composed unit CSS cannot express. Raised on the
-   * `loose` and `preserve` rungs of the `unitMode` ladder, which both PRODUCE a
-   * value: `loose` folds to Less 4.x's dimensionally false answer and
-   * `preserve` says the authored expression back as `calc(…)`. Neither is
-   * silent, because a plausible-looking wrong answer is worse than a
-   * diagnostic. Only `strict`, which refuses the value outright, reports
-   * through `ERR` instead.
+   * §4.7 — a value whose unit CSS does not have. Raised on the `loose` and
+   * `preserve` rungs of the `unitMode` ladder, which both PRODUCE a value; only
+   * `strict`, which refuses the value outright, reports through `ERR` instead.
    *
-   * `kept` is a `+` or `-` of two units that do not convert, which `calc()` can
-   * hold (`calc(100% - 10px)`): that one is not said to have no CSS spelling.
+   * `units` are the ones multiplied or divided (`px * px`). Without them the
+   * value is a `+` or `-` of two units that do not convert, which `calc()` can
+   * hold (`calc(100% - 10px)`). `output` is the value as it was output,
+   * undefined where a page's variable is in it, whose value the page decides.
    */
-  unexpressibleUnit({ kept, ...args }: Common & { kept: boolean; meta: { expr: string } }) {
+  unexpressibleUnit({ unitMode, units, output, ...args }: Common & { unitMode: string; units: string | undefined; output: string | undefined; meta: { expr: string } }) {
     return makeJessError({
       severity: 'warn',
       code: 'eval/unexpressible-unit',
       phase: 'eval',
-      ...(kept && {
-        summary: 'Different units are left to the browser',
-        reason: `The units do not convert into each other, so this is written as ${args.meta.expr}.`,
-        fix: 'Write the calc() yourself if you meant it, or use units that convert.'
-      }),
+      summary: units === undefined ? 'Different units are left to the browser' : `\`${units}\` isn't a valid CSS unit`,
+      reason: `${units === undefined ? 'The units do not convert into each other. ' : ''}${output === undefined ? 'The math is left to the browser.' : `With \`unitMode: '${unitMode}'\` (current), this was output as \`${output}\`.`}`,
+      ...(units === undefined && { fix: 'Write the calc() yourself if you meant it, or use units that convert.' }),
       ...args
     });
   },

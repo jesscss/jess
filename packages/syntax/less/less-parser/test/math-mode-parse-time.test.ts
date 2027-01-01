@@ -94,18 +94,25 @@ describe('Less `math:` resolves at PARSE time onto Operation.mathOutsideParens',
 
   /*
    * One division rule reads every slash; the mode picks its shape (P34/P35).
-   * Where the mode does not divide, the slash is the value's loosest separator
-   * — `4 / 2 + 5em` is `4` and `2 + 5em` — and math beside it is ambiguous, so
-   * it does not compute: the run is kept as written (ledger P35, owner
-   * 2026-10-30: "it should be as-written if they have parens-division"). Under
-   * `always` the slash is a division at product precedence.
+   * Where the mode does not divide, a slash alone separates two values. Math
+   * beside one stays one piece of math, each operation saying whether the mode
+   * computes it where it is written (ledger P35, owner 2027-01-01: "If
+   * parens-division is on, then we don't divide, but it implies other math
+   * expressions are calculated"): it prints `4 / 7em`, and is a number to what
+   * reads it as one later (`@v: 4 / 2 + 5em; @v * 2` is `14em`).
+   * Under `always` the slash is a division at product precedence.
    */
-  it('a non-dividing slash keeps the math beside it as written', () => {
+  it('only the division beside other math waits for parens', () => {
     const slash = parseValue('.a { k: 4 / 2 + 5em; }', 'parens-division');
-    expect(slash).toMatchObject({ type: 'List', sep: '/' });
-    expect(requireOperation(slash).mathOutsideParens).toBe(false);
+    expect(slash).toMatchObject({
+      type: 'Operation',
+      operator: '+',
+      left: { type: 'Operation', operator: '/', mathOutsideParens: false },
+      mathOutsideParens: true
+    });
+    expect(parseValue('.a { k: 4 / 2; }', 'parens-division')).toMatchObject({ type: 'List', sep: '/' });
     expect(parseOperation('.a { k: 2 + 5em; }', 'parens-division').mathOutsideParens).toBe(true);
-    expect(parseValue('.a { k: 4 / 2 + 5em; }', 'strict')).toMatchObject({ type: 'List', sep: '/' });
+    expect(parseValue('.a { k: 4 / 2 + 5em; }', 'strict')).toMatchObject({ type: 'Operation', operator: '+', mathOutsideParens: false });
     expect(parseOperation('.a { k: 4 / 2 + 5em; }', 'always')).toMatchObject({
       operator: '+',
       left: { type: 'Operation', operator: '/', mathOutsideParens: true },

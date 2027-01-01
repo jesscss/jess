@@ -1,0 +1,48 @@
+name: Library check
+
+# Published Less libraries in Chrome, against scripts/library-check/accepted.json.
+# publish-alpha.yml calls this and waits for it. Pull requests run it only when they
+# change the check itself: it downloads packages and takes minutes.
+#
+# A job of its own, with read-only access: it runs code from those packages (Ant Design's
+# inline JavaScript, in Less 4), which must not share a job with the right to publish.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/library-check/**'
+      - '.github/workflows/library-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    name: Published Less libraries in Chrome
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm run build:release
+
+      - name: Compare the libraries
+        run: pnpm run verify:libraries

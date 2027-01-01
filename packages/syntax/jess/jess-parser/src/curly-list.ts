@@ -4,9 +4,9 @@
  * reviewable size.
  */
 import type { Span } from 'parseman';
-import { block, collection, isToken, isValueSlotArray, list, withSourceSpan } from '@jesscss/core/ast';
+import { block, collection, isToken, isValueSlotArray, list, withSourceSpan, reportRecovered } from '@jesscss/core/ast';
 import type { Block, Collection } from '@jesscss/core/ast';
-import { isCollectionItem, isJessValueSlotValue, reportRecovered } from './grammar-helpers.js';
+import { isCollectionItem, isJessValueSlotValue } from './grammar-helpers.js';
 import { JessBareBraceMapError } from './parse-error.js';
 
 /**

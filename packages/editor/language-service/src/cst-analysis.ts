@@ -13,17 +13,14 @@
  * memoizes those offsets once per tree, so feature code can stay positional and
  * avoid per-feature tree walks.
  */
-import type { CssCstChild, CssCstNode } from '@jesscss/css-parser';
+import type { CssCstNode } from '@jesscss/css-parser';
 import { buildCstIndex, type CstIndex, type CstIndexEntry } from '@jesscss/diagnostics-core';
+import { ATRULE_TYPES, cstChildrenOf, hasDescendantOfType, isWhitespaceOnly } from '@jesscss/diagnostics-core/shared';
 import { SymbolKind, FoldingRangeKind, Position, type DocumentSymbol, type FoldingRange, type Range, type SelectionRange } from 'vscode-languageserver-types';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 
 export function cstHasTag(node: CssCstNode, tag: string): boolean {
   return node.tags?.includes(tag) === true;
-}
-
-export function cstChildrenOf(node: CssCstNode): readonly CssCstChild[] {
-  return node.rules;
 }
 
 /*
@@ -44,7 +41,6 @@ const SELECTOR_TYPES = new Set([
   'UniversalSelector'
 ]);
 const LESS_SELECTOR_TYPES = new Set(['SelectorBranch', 'CompoundSelector']);
-const ATRULE_TYPES = new Set(['AtRuleBlock', 'AtRuleStatement', 'UnknownAtRuleBlock', 'QueryAtRuleBlock']);
 
 export function cstIsSelector(node: CssCstNode): boolean {
   return cstHasTag(node, 'Selector') || SELECTOR_TYPES.has(node.grammarType);
@@ -69,31 +65,9 @@ function firstSelectorChild(node: CssCstNode): CssCstNode | null {
   return null;
 }
 
-function hasDescendantOfType(node: CssCstNode, grammarType: string): boolean {
-  for (const child of cstChildrenOf(node)) {
-    if (child._tag !== 'node') {
-      continue;
-    }
-    if (child.grammarType === grammarType || hasDescendantOfType(child, grammarType)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isMixinDefinitionNode(node: CssCstNode): boolean {
   return MIXIN_TYPES.has(node.grammarType)
     || (node.grammarType === MIXIN_STATEMENT_TYPE && hasDescendantOfType(node, 'MixinDefinition'));
-}
-
-function onlyTriviaBetween(source: string, start: number, end: number): boolean {
-  for (let i = start; i < end; i++) {
-    const code = source.charCodeAt(i);
-    if (code !== 9 && code !== 10 && code !== 12 && code !== 13 && code !== 32) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function previousLessSelector(index: CstIndex, source: string, node: CssCstNode): CssCstNode | null {
@@ -106,7 +80,7 @@ function previousLessSelector(index: CstIndex, source: string, node: CssCstNode)
     if (
       !LESS_SELECTOR_TYPES.has(entry.node.grammarType)
       || entry.end > span.start
-      || !onlyTriviaBetween(source, entry.end, span.start)
+      || !isWhitespaceOnly(source, entry.end, span.start)
     ) {
       continue;
     }
@@ -122,8 +96,11 @@ function previousLessSelector(index: CstIndex, source: string, node: CssCstNode)
   return best?.node ?? null;
 }
 
-function toRange(doc: TextDocument, start: number, end: number): Range {
-  return { start: doc.positionAt(start), end: doc.positionAt(end) };
+export function toRange(doc: TextDocument, start: number, end: number): Range {
+  return {
+    start: doc.positionAt(Math.max(0, start)),
+    end: doc.positionAt(Math.max(Math.max(0, start), end))
+  };
 }
 
 function containsRange(outer: Range, inner: Range): boolean {

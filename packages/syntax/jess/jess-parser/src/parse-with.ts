@@ -7,10 +7,11 @@
  * both compiled tables executes both at load time. Each entry imports exactly
  * the one table it parses with, and this module imports none.
  */
-import { buildLineIndex, offsetToLineCol, run } from 'parseman/run';
-import type { Span } from 'parseman';
+import { run } from 'parseman/run';
 import {
   createTriviaMapFromParseman,
+  inSourceOrder,
+  isStylesheet,
   recoveredInTree,
   selectorStringComponents,
   simpleSelectorIsPlaceholder,
@@ -28,6 +29,7 @@ import {
   type ForgivenSelectorItem,
   type Stylesheet
 } from '@jesscss/core/ast';
+import { lineColAt, lineOptions, noStylesheet } from '@jesscss/core/diagnostics';
 import type { ApplySelectorKind, ExtendSelectorKind } from '@jesscss/core';
 import type { jessGrammar } from './grammar/ast.js';
 import { bareArithmeticIn } from './grammar-helpers.js';
@@ -45,15 +47,6 @@ export interface JessParseOptions {
    * composition feature by default, so unset means class selectors only.
    */
   readonly allowApplySelectors?: readonly ApplySelectorKind[];
-}
-
-function isStylesheet(value: unknown): value is Stylesheet {
-  return typeof value === 'object'
-    && value !== null
-    && 'type' in value
-    && value.type === 'Stylesheet'
-    && 'rules' in value
-    && Array.isArray(value.rules);
 }
 
 const DEFAULT_APPLY_SELECTOR_KINDS: readonly ApplySelectorKind[] = ['class'];
@@ -189,40 +182,6 @@ function validateJessOptions(document: Stylesheet, options: JessParseOptions = {
   });
 }
 
-/**
- * Line/column at a bare offset. The leftover-input offset is not the start of
- * any span the run returned — `result.span` covers the text that *was*
- * consumed — so the position has to be derived from the offset itself. Only
- * ever reached on a throw path, so building the index here costs a parse
- * nothing.
- */
-function positionAt(input: string, offset: number): { line: number; column: number } {
-  const { line, col } = offsetToLineCol(buildLineIndex(input), offset);
-  return { line, column: col };
-}
-
-/**
- * Line/column for a failure span. The compiled table without line tracking
- * leaves a span's line fields unset, so fall back to deriving them; an error
- * that reports an offset but no line is barely actionable in an editor.
- */
-function lineOptions(input: string, span: Span): {
-  line?: number;
-  column?: number;
-  endLine?: number;
-  endColumn?: number;
-} {
-  if (span.startLine === undefined) {
-    return positionAt(input, span.start);
-  }
-  return {
-    line: span.startLine,
-    column: span.startColumn,
-    endLine: span.endLine,
-    endColumn: span.endColumn
-  };
-}
-
 /** A parse that recovered: the document, and the located errors it carried on past (ledger P45). */
 export interface JessParsed {
   readonly document: Stylesheet;
@@ -307,7 +266,7 @@ export function parseRecoveringWith(grammar: JessAstGrammar, input: string, opti
         reason:
           'The parser read a complete Jess stylesheet before this point, so the remaining text sits outside every rule, declaration, and at-rule.',
         fix: 'Delete the trailing text, or remove the extra "}" — over-closing a nested block ends the stylesheet early.',
-        ...positionAt(input, result.unconsumedFrom)
+        ...lineColAt(input, result.unconsumedFrom)
       });
     }
     throw new JessParseError(result.unconsumedFrom, [], {
@@ -315,16 +274,13 @@ export function parseRecoveringWith(grammar: JessAstGrammar, input: string, opti
       reason:
         'The parser could not read this token as the start of a Jess rule, declaration, assignment, or at-rule.',
       fix: 'Remove the token, or rewrite it as a selector block, a "$name: value" assignment, or an at-rule.',
-      ...positionAt(input, result.unconsumedFrom)
+      ...lineColAt(input, result.unconsumedFrom)
     });
   }
   if (!isStylesheet(result.value)) {
     throw new JessParseError(result.span.end, [], {
-      message: 'Jess parser did not produce a stylesheet.',
-      reason:
-        'The Jess parser matched the input but returned a value that is not a stylesheet document.',
-      fix: 'Report this as a parser bug with the source that triggered it.',
-      ...positionAt(input, result.span.end)
+      ...noStylesheet('Jess'),
+      ...lineColAt(input, result.span.end)
     });
   }
   const document = withForgivenSelectorItems(withTriviaMap(
@@ -337,16 +293,4 @@ export function parseRecoveringWith(grammar: JessAstGrammar, input: string, opti
     document,
     recovered: inSourceOrder(stars.length === 0 ? recovered : [...recovered, ...bareArithmeticIn(document, stars)])
   };
-}
-
-/** One report per item, ordered by where it is written: a reducer may run more than once. */
-function inSourceOrder(diagnostics: readonly JessRecoveredError[]): readonly JessRecoveredError[] {
-  if (diagnostics.length < 2) {
-    return diagnostics;
-  }
-  const byItem = new Map<string, JessRecoveredError>();
-  for (const error of diagnostics) {
-    byItem.set(`${error.offset}:${error.endOffset}:${error.message}`, error);
-  }
-  return [...byItem.values()].sort((a, b) => a.offset - b.offset);
 }

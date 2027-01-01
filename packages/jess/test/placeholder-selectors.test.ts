@@ -153,7 +153,7 @@ describe('placeholder selectors', () => {
       [
         '%card { .title { .ic { color: red; } } .head { @extend .title; .ic { color: green; } } } .x { @extend %card; }',
         '.x .title, .x .head { .ic { color: red; } } .x .head { .ic { color: green; } }',
-        '.x .title .ic, .x .head .ic { color: red; } .x .head .ic { color: green; }'
+        ':is(.x .title, .x .head) .ic { color: red; } .x .head .ic { color: green; }'
       ],
 
       // In a list of a pseudo-class, with no extend.
@@ -238,7 +238,7 @@ describe('placeholder selectors', () => {
       ['.nav :is(a%link, .btn) { color: blue; } a.ext { @extend %link; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }', '.nav :is(a.ext, .btn) { color: blue; } .nav .btn { color: gray; }'],
       ['a%link, .btn { &.on { x: y; } } a.ext { @extend %link; }', 'a.ext, .btn { &.on { x: y; } }', ':is(a.ext, .btn).on { x: y; }'],
       ['a%link, .btn { &.on { x: y; } } .toolbar .tool { @extend %link; }', '.toolbar a.tool, .btn { &.on { x: y; } }', ':is(.toolbar a.tool, .btn).on { x: y; }'],
-      ['.btn, a%link { &.on { x: y; } } .toolbar .tool { @extend %link; } a.ext { @extend %link; }', '.btn, .toolbar a.tool, a.ext { &.on { x: y; } }', ':is(.btn, a.ext).on, .toolbar a.tool.on { x: y; }'],
+      ['.btn, a%link { &.on { x: y; } } .toolbar .tool { @extend %link; } a.ext { @extend %link; }', '.btn, .toolbar a.tool, a.ext { &.on { x: y; } }', ':is(.btn, .toolbar a.tool, a.ext).on { x: y; }'],
       ['button%btn, .link { &:not(.off) { x: y; } } button.primary { @extend %btn; }', 'button.primary, .link { &:not(.off) { x: y; } }', ':is(button.primary, .link):not(.off) { x: y; }'],
       ['.card %title, .heading { .ic { x: y; } } h2 { @extend %title; }', '.card h2, .heading { .ic { x: y; } }', ':is(.card h2, .heading) .ic { x: y; }'],
 

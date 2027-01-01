@@ -441,102 +441,61 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('reports every removed Less backtick value and keeps parsing later rules', () => {
+  it('warns at each inline JavaScript value, with the compiler\'s words, and keeps reading', () => {
     const source = [
+      '@a: `"@{b}"`;',
       '.legacy {',
-      '  first: foo`1 + 1`bar;',
-      '  second: calc(`2 + 2`);',
-      '  calc-adjacent: calc(before`3 + 3`after);',
-      '  --third: before`Math.random()`after;',
-      '  fourth: `unfinished;',
+      '  first: `1 + 1`;',
+      '  escaped: ~`"a"`;',
+      '  statements: `(function(){ // ) ] }',
+      '    return 1; })()`;',
+      '  in-calc: calc(`2 + 2`);',
+      '  in-call: fn(`/[;})]/.test(value)`);',
+      '  --text: `3`;',
       '}',
       '.after {}'
     ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const diagnostics = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
+    const { diagnostics } = collectTolerantDiagnostics({ source, language: 'less' });
+    const warned = diagnostics.filter(diagnostic => diagnostic.code === 'deprecation/inline-javascript');
 
-    expect(diagnostics.map(diagnostic => ({
-      message: diagnostic.message,
-      reason: diagnostic.reason,
-      fix: diagnostic.fix,
-      source: source.slice(diagnostic.start, diagnostic.end)
-    }))).toEqual([
-      {
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        source: '`1 + 1`'
-      },
-      {
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        source: '`2 + 2`'
-      },
-      {
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        source: '`3 + 3`'
-      },
-      {
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        source: '`Math.random()`'
-      },
-      {
-        message:
-          'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-        reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-        fix:
-          'Move it to a module loaded with @use.',
-        source: '`unfinished'
-      }
+    expect(warned.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
+      '`"@{b}"`',
+      '`1 + 1`',
+      '~`"a"`',
+      '`(function(){ // ) ] }\n    return 1; })()`',
+      '`2 + 2`',
+      '`/[;})]/.test(value)`'
     ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
+    expect(warned[0]).toMatchObject({
+      reason: 'Inline JavaScript is deprecated and will be removed in a future version.',
+      fix: 'Write a function in a JavaScript file and load it with `@use`.'
+    });
+    expect(diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
+    expect(diagnostics.some(diagnostic =>
       diagnostic.code === LINT_CODES.emptyRules
       && diagnostic.start >= source.indexOf('.after')
     )).toBe(true);
   });
 
-  it('recovers unfinished Less backticks before parent-owned delimiters', () => {
-    const source = [
-      '.legacy {',
-      '  function-value: fn(`function);',
-      '  calc-value: calc(`calc);',
-      '  --custom-group: fn(`custom);',
-      '}',
-      '@legacy foo`header { color: red; }',
-      '.after {}'
-    ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
+  it('reports an unfinished backtick as it does an unfinished string', () => {
+    for (const quote of ['`', '"']) {
+      const { diagnostics } = collectTolerantDiagnostics({ source: `.a { b: ${quote}1; }\n.after { c: d; }`, language: 'less' });
+      expect(diagnostics.map(diagnostic => diagnostic.code)).toContain('parse/syntax-error');
+    }
+  });
 
-    expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
-      '`function',
-      '`calc',
-      '`custom',
-      '`header '
-    ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
-      diagnostic.code === LINT_CODES.emptyRules
-      && diagnostic.start >= source.indexOf('.after')
-    )).toBe(true);
+  it('reports a mixin, class or id name that is a dash or starts with a digit', () => {
+    const source = '.- { a: b; }\n.a { .1(); .-2 { c: d; } }\n#1a { e: f; }\n@g { #000 0%; }';
+    const { diagnostics } = collectTolerantDiagnostics({ source, language: 'less' });
+    expect(diagnostics.filter(diagnostic => diagnostic.defaultSeverity === 'error').map(diagnostic => [diagnostic.code, source.slice(diagnostic.start, diagnostic.end)]))
+      .toEqual(['.-', '.1', '.-2', '#1a'].map(name => ['parse/unsupported-mixin-name', name]));
+  });
+
+  it('warns at a variable name that starts with a digit', () => {
+    const source = '@14px: 1rem;\n.a { width: @14px; }';
+    const { diagnostics } = collectTolerantDiagnostics({ source, language: 'less' });
+    expect(diagnostics.filter(diagnostic => diagnostic.code === 'deprecation/numeric-variable-name')
+      .map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual(['14px', '14px']);
   });
 
   it('keeps a complete multiline Less backtick as one diagnostic construct', () => {
@@ -549,157 +508,11 @@ describe('collectTolerantDiagnostics', () => {
     ].join('\n');
     const result = collectTolerantDiagnostics({ source, language: 'less' });
     const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
+      diagnostic => diagnostic.code === 'deprecation/inline-javascript'
     );
 
     expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
       '`(function(){var x = 1 + 1;\n    return x})()`'
-    ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
-      diagnostic.code === LINT_CODES.emptyRules
-      && diagnostic.start >= source.indexOf('.after')
-    )).toBe(true);
-  });
-
-  it('keeps interpolation and line-comment delimiters inside complete Less backticks', () => {
-    const source = [
-      '@a: `@{b}`;',
-      '.legacy {',
-      '  escaped: `1 + \\`tick\\``;',
-      '  statements: `let x = 1; x`;',
-      '  label: `let x = 1; label: x`;',
-      '  object-label: `let x = 1; obj: {a: 1}`;',
-      '  function-label: fn(`let x = 1; label: x`);',
-      '  calc-label: calc(`let x = 1; label: x`);',
-      '  --custom-label: `let x = 1; label: x`;',
-      '  object: `{a: 1, b: 2}`;',
-      '  comma: `a, b`;',
-      '  regex: `/[;})]/.test(value)`;',
-      '  division: `a / b`;',
-      '  continued-string: `"a\\',
-      'b"`;',
-      '  commented: `(function(){ // ) ] }',
-      '    return 1; })()`;',
-      '  unfinished-group: `fn(;',
-      '}',
-      '@legacy `{a: 1}` { color: red; }',
-      '@legacy-label `let x = 1; label: x` { color: blue; }',
-      '.after {}'
-    ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
-
-    expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
-      '`@{b}`',
-      '`1 + \\`tick\\``',
-      '`let x = 1; x`',
-      '`let x = 1; label: x`',
-      '`let x = 1; obj: {a: 1}`',
-      '`let x = 1; label: x`',
-      '`let x = 1; label: x`',
-      '`let x = 1; label: x`',
-      '`{a: 1, b: 2}`',
-      '`a, b`',
-      '`/[;})]/.test(value)`',
-      '`a / b`',
-      '`"a\\\nb"`',
-      '`(function(){ // ) ] }\n    return 1; })()`',
-      '`fn(',
-      '`{a: 1}`',
-      '`let x = 1; label: x`'
-    ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
-      diagnostic.code === LINT_CODES.emptyRules
-      && diagnostic.start >= source.indexOf('.after')
-    )).toBe(true);
-  });
-
-  it('does not pair an unfinished backtick with the next declaration', () => {
-    const source = [
-      '.legacy {',
-      '  first: `bad;',
-      '  second: `good`;',
-      '  color: red;',
-      '}',
-      '.after {}'
-    ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
-
-    expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
-      '`bad',
-      '`good`'
-    ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
-      diagnostic.code === LINT_CODES.emptyRules
-      && diagnostic.start >= source.indexOf('.after')
-    )).toBe(true);
-  });
-
-  it('does not pair unfinished backticks across Less declaration heads', () => {
-    const source = [
-      '@first: `bad;',
-      '@second: /* comment */ `also bad;',
-      '@{third}: `dynamic bad;',
-      '@map: {',
-      '  first: `map bad;',
-      '  <: `punctuation bad;',
-      '};',
-      '.legacy {',
-      '  first: `nested bad;',
-      '  1: `numeric bad;',
-      '  \\63 olor: `escaped bad;',
-      '  foo-@{third}: `interpolated bad;',
-      '}',
-      '.after {}'
-    ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
-
-    expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
-      '`bad',
-      '`also bad',
-      '`dynamic bad',
-      '`map bad',
-      '`punctuation bad',
-      '`nested bad',
-      '`numeric bad',
-      '`escaped bad',
-      '`interpolated bad'
-    ]);
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
-    expect(result.diagnostics.some(diagnostic =>
-      diagnostic.code === LINT_CODES.emptyRules
-      && diagnostic.start >= source.indexOf('.after')
-    )).toBe(true);
-  });
-
-  it('does not pair an escaped unfinished line with a later backtick', () => {
-    const source = [
-      '.legacy {',
-      '  escaped: `slash\\',
-      '  ;',
-      '  next: `next;',
-      '}',
-      '.after {}'
-    ].join('\n');
-    const result = collectTolerantDiagnostics({ source, language: 'less' });
-    const backticks = result.diagnostics.filter(
-      diagnostic => diagnostic.code === 'parse/unsupported-inline-javascript'
-    );
-
-    expect(backticks.map(diagnostic => source.slice(diagnostic.start, diagnostic.end))).toEqual([
-      '`slash\\',
-      '`next'
     ]);
     expect(result.diagnostics.some(diagnostic => diagnostic.code === 'parse/syntax-error')).toBe(false);
     expect(result.diagnostics.some(diagnostic =>

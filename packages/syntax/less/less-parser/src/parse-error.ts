@@ -1,55 +1,14 @@
-import type { ExposeDeclarationError, ExposeSpelling, InvalidRulePreludeError, MalformedExposeError } from '@jesscss/core/diagnostics';
+import { expectedMessage, type ExposeDeclarationError, type ExposeSpelling, type InvalidRulePreludeError, type MalformedExposeError } from '@jesscss/core/diagnostics';
 
 /** Less writes the expose statement `@expose` and a variable's read `@` (ledger A20). */
 export const LESS_EXPOSE: ExposeSpelling = { keyword: '@expose', sigil: '@' };
 
-function expectedIncludes(expected: ReadonlySet<string>, value: string): boolean {
-  return expected.has(value);
-}
-
-function expectedMessage(expected: readonly string[]): string {
-  if (expected.length === 0) {
-    return 'Unexpected Less syntax.';
-  }
-  const expectedSet = new Set(expected);
-  /*
-   * The one at-rule-specific atom in this file. The `@charset` prelude is a
-   * `<string>` and nothing else (css-syntax-3 §3.2), so a refusal there has a
-   * real answer to give and must not read as the generic fallback. Emitted by
-   * the css grammar's `CHARSET_PRELUDE_EXPECTED`; the spelling is duplicated
-   * here for the same reason `'")"'` is — this module holds no grammar import.
-   */
-  if (expectedIncludes(expectedSet, '@charset quoted string')) {
-    return 'An @charset prelude must be a quoted string, as in @charset "utf-8";.';
-  }
-  if (expectedIncludes(expectedSet, '")"')) {
-    return 'Missing closing parenthesis.';
-  }
-  if (expectedSet.size === 1) {
-    if (expectedIncludes(expectedSet, '"]"')) {
-      return 'Missing closing bracket.';
-    }
-    if (expectedIncludes(expectedSet, '"}"')) {
-      return 'Missing closing brace.';
-    }
-  }
-  const hasValueCore =
-    expectedIncludes(expectedSet, 'NumberToken')
-    && expectedIncludes(expectedSet, 'DimensionUnit')
-    && expectedIncludes(expectedSet, 'not(regex)');
-  const looksLikeValueProduction =
-    hasValueCore
-    && (
-      expectedIncludes(expectedSet, 'ValueIdentifier')
-      || expectedIncludes(expectedSet, 'HexColor')
-    );
-  if (looksLikeValueProduction) {
-    return 'Unexpected Less syntax. Expected a Less value.';
-  }
-  if (expectedIncludes(expectedSet, '";"')) {
-    return 'Missing semicolon.';
-  }
-  return 'Unexpected Less syntax. Expected valid Less syntax here.';
+/** Less names its value atoms by token class. */
+function atValue(expected: readonly string[]): boolean {
+  return expected.includes('NumberToken')
+    && expected.includes('DimensionUnit')
+    && expected.includes('not(regex)')
+    && (expected.includes('ValueIdentifier') || expected.includes('HexColor'));
 }
 
 /** Structured failure from the public direct Less parser. */
@@ -64,6 +23,9 @@ export class LessParseError extends SyntaxError {
   readonly reason?: string;
   readonly fix?: string;
 
+  /** `offset` is the text the parser could not read, not the start of the statement it gave up on. */
+  readonly exact?: boolean;
+
   constructor(
     offset: number,
     expected: readonly string[],
@@ -75,9 +37,10 @@ export class LessParseError extends SyntaxError {
       column?: number;
       endLine?: number;
       endColumn?: number;
+      exact?: boolean;
     } = {}
   ) {
-    super(options.message ?? expectedMessage(expected));
+    super(options.message ?? expectedMessage('Less', expected, atValue(expected)));
     this.name = 'LessParseError';
     this.offset = offset;
     this.expected = expected;
@@ -87,6 +50,7 @@ export class LessParseError extends SyntaxError {
     this.endColumn = options.endColumn;
     this.reason = options.reason;
     this.fix = options.fix;
+    this.exact = options.exact;
   }
 }
 
@@ -101,25 +65,6 @@ export class LessDynamicCharsetError extends SyntaxError {
   constructor(offset: number, endOffset: number) {
     super('Interpolation is not valid in @charset.');
     this.name = 'LessDynamicCharsetError';
-    this.offset = offset;
-    this.endOffset = endOffset;
-  }
-}
-
-/** Executable inline backtick JavaScript is recognized so diagnostics can be precise. */
-export class LessInlineJavaScriptError extends SyntaxError {
-  readonly code = 'parse/unsupported-inline-javascript' as const;
-  readonly offset: number;
-  readonly endOffset: number;
-  readonly reason = 'Backtick JavaScript expressions cannot be enabled or evaluated.';
-  readonly fix =
-    'Move it to a module loaded with @use.';
-
-  constructor(offset: number, endOffset: number) {
-    super(
-      'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.'
-    );
-    this.name = 'LessInlineJavaScriptError';
     this.offset = offset;
     this.endOffset = endOffset;
   }
@@ -149,7 +94,7 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   readonly code = 'parse/unsupported-variable-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Less variable names must not be numeric-leading or dash-only.';
+  readonly reason = 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.';
   readonly fix: string;
 
   constructor(offset: number, endOffset: number, name: string) {
@@ -161,13 +106,13 @@ export class LessUnsupportedVariableNameError extends SyntaxError {
   }
 }
 
-/** Legacy dash-only mixin names are recognized so diagnostics can be precise. */
+/** A name CSS does not have (`.-`, `.1`) is read as a mixin's so the diagnostic can sit on it; the parse carries on (P45). */
 export class LessUnsupportedMixinNameError extends SyntaxError {
   readonly code = 'parse/unsupported-mixin-name' as const;
   readonly offset: number;
   readonly endOffset: number;
-  readonly reason = 'Dash-only Less mixin names are not supported.';
-  readonly fix = 'Rename the mixin to a descriptive selector-like name, for example .mixin().';
+  readonly reason = 'A mixin, class or id name cannot be just a dash or start with a number.';
+  readonly fix = 'Rename it to start with a letter, for example `.mixin()`.';
 
   constructor(offset: number, endOffset: number) {
     super('This Less mixin name is not supported.');
@@ -403,6 +348,42 @@ export class LessConditionKeywordCaseError extends SyntaxError {
   }
 }
 
+/** What to write for a condition operator other languages have and Less does not. */
+const NOT_EQUAL_FIX = 'Negate an equality: `not (@a = 1)`.';
+const CONDITION_OPERATOR_FIXES: ReadonlyMap<string, string> = new Map([
+  ['==', 'Write `=`.'],
+  ['===', 'Write `=`.'],
+  ['!=', NOT_EQUAL_FIX],
+  ['!==', NOT_EQUAL_FIX],
+  ['<>', NOT_EQUAL_FIX],
+  ['<==', 'Write `<=`.'],
+  ['>==', 'Write `>=`.'],
+  ['&&', 'Write `and`.'],
+  ['||', 'Write `or`.']
+]);
+
+/** Whether a comparison or joining operator is another language's. */
+export function isForeignOperator(operator: string): boolean {
+  return CONDITION_OPERATOR_FIXES.has(operator);
+}
+
+/** `==`, `!=`, `&&` and the like in a guard or an `if()`. Located at the operator; the parse carries on (P45). */
+export class LessConditionOperatorError extends SyntaxError {
+  readonly code = 'parse/condition-operator' as const;
+  readonly offset: number;
+  readonly endOffset: number;
+  readonly reason = 'A Less condition compares with `=`, `<`, `>`, `<=` and `>=`, and joins conditions with `and`, `or` and `not`.';
+  readonly fix: string;
+
+  constructor(offset: number, operator: string) {
+    super(`Less has no \`${operator}\` operator.`);
+    this.name = 'LessConditionOperatorError';
+    this.offset = offset;
+    this.endOffset = offset + operator.length;
+    this.fix = CONDITION_OPERATOR_FIXES.get(operator) ?? '';
+  }
+}
+
 /**
  * A value-position `selector(…)` whose argument is not a selector list
  * (`selector()`, `selector(1px)`, `selector(@x)`): it captures a selector list,
@@ -432,10 +413,10 @@ export class LessSelectorCaptureArgumentError extends SyntaxError {
  * A problem the grammar recovered from: a located error diagnostic the parse
  * carries on past (ledger P45).
  */
-export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError
+export type LessRecoveredError = LessMixinArgumentError | LessAmbiguousNotError | LessConditionKeywordCaseError | LessConditionOperatorError
   | LessSelectorCaptureArgumentError | LessLeadingSeparatorValueError | LessImportantMixinReferenceError
   | ExposeDeclarationError | MalformedExposeError | LessUnresolvedPreludeInterpolationError
-  | LessMissingSemicolonError | InvalidRulePreludeError;
+  | LessMissingSemicolonError | InvalidRulePreludeError | LessUnsupportedMixinNameError;
 
 /**
  * `@-import` is the dashed spelling of a Less import. Unlike bare `@import`, it

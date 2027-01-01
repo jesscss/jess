@@ -57,7 +57,7 @@ export function nameValueIeSyntax(name: string): InvalidValueSyntax {
  * one of it from the owner's list or `:`, `<`, `>`, `$`, `%`, `&`. Tested
  * against the token the parser built, never against the source around it.
  */
-const INVALID_DELIM_SPELLING = /^[-+*/<>$@%&:.~=|^?]*[<>$%&:.~=|^?][-+*/<>$@%&:.~=|^?]*$/;
+const INVALID_DELIM_SPELLING = /^[-+*/<>$@%&:.~=|^?!]*[<>$%&:.~=|^?][-+*/<>$@%&:.~=|^?]*$/;
 
 /**
  * A delim component (the `Any` a `PunctuationValue` builds) holding `.`, `~`,

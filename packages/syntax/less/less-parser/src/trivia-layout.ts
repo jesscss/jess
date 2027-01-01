@@ -3,16 +3,7 @@
  * separators a list captured. Every Less reducer that keeps authored padding
  * reads it through these.
  */
-import { triviaTextAt } from '@jesscss/core/ast';
-
-export function sourceFromState(state: unknown): string | undefined {
-  return typeof state === 'object'
-    && state !== null
-    && 'source' in state
-    && typeof state.source === 'string'
-    ? state.source
-    : undefined;
-}
+import { triviaTextAt, sourceFromState } from '@jesscss/core/ast';
 
 export const LESS_NODE_TRIVIA_STRIDE = 4;
 
@@ -131,4 +122,13 @@ export function valueRunSeparators(
     boundary = false;
   }
   return out;
+}
+
+/** The child indexes with a gap written before them. */
+export function gapsBefore(triviaLog: readonly number[]): ReadonlySet<number> {
+  const gapBefore = new Set<number>();
+  for (let index = 0; index < lessTriviaEntryCount(triviaLog); index += 1) {
+    gapBefore.add(lessTriviaEntryInsertIndex(triviaLog, index));
+  }
+  return gapBefore;
 }

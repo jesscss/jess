@@ -74,6 +74,13 @@ const OWNERSHIP = {
  * `--report` lists it with its reason.
  */
 const EXCEPTIONS = [
+  ...['text.slice(start, at)', 'text.slice(start)'].map(snippet => ({
+    file: 'packages/core/src/ast/selector-text.ts',
+    rule: 'no-source-text-rescan',
+    snippet,
+    reason: 'An escaped list (`~".a, .b"`) is a string the parser does not read, so no node holds its selectors. '
+      + 'Only `collapseNesting: \'concat\'` (ledger O10) splits one, once where a rule names it.'
+  })),
   ...['text.indexOf(\'e\')', 'text.slice(0, e)', 'text.slice(e + 1)'].map(snippet => ({
     file: 'packages/core/src/ast/decimal.ts',
     rule: 'no-source-text-rescan',
@@ -108,6 +115,13 @@ const EXCEPTIONS = [
       + 'A selector `&` term has no span (-1), so the scan reads only that branch\'s own span. '
       + 'Delete when the parser gives selector `&` terms a span.'
   })),
+  {
+    file: 'packages/core/src/ast/call-site-location.ts',
+    rule: 'no-source-text-rescan',
+    snippet: 'source.slice(span.start, span.end)',
+    reason: 'unitFix quotes the one operation a unit warning is about, so the warning can show the math without its extra unit. '
+      + 'Runs only once that warning is being reported, never on a render that reports none.'
+  },
   ...['text.charCodeAt(0)', 'text.slice(1)'].map(snippet => ({
     file: 'packages/core/src/ast/parentless-ampersand.ts',
     rule: 'no-source-text-rescan',
@@ -126,6 +140,13 @@ const EXCEPTIONS = [
     snippet,
     reason: `The receiver is an evaluated call\'s printed text, which the evaluator wrote, not source text: no parsed node holds it. ${reason}`
   })),
+  {
+    file: 'packages/core/src/ast/serialize.ts',
+    rule: 'no-source-text-rescan',
+    snippet: 'code.matchAll(/\\bthis\\.([\\w$-]+)\\.toJS\\(/g)',
+    reason: 'evalJavaScript reads which variables inline JavaScript asks for (`this.name.toJS()`). The receiver is JavaScript with its `@{…}` '
+      + 'already spliced in, which no Less parse reads, and it is read once per backtick expression, only when the option that runs one is on.'
+  },
   {
     file: 'packages/core/src/ast/serialize.ts',
     rule: 'no-loop-invariant-accessor',

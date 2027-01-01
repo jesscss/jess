@@ -17,9 +17,9 @@ export type JessErrorCode =
   | 'parse/syntax-error'
   | 'parse/invalid-value'
   | 'parse/dynamic-charset'
-  | 'parse/unsupported-inline-javascript'
   | 'parse/unsupported-bare-variable-interpolation'
   | 'parse/unsupported-variable-name'
+  | 'parse/deprecated-syntax'
   | 'parse/unsupported-mixin-name'
   | 'parse/unparenthesized-mixin-guard'
   | 'parse/leading-separator-value'
@@ -36,6 +36,7 @@ export type JessErrorCode =
   | 'parse/expose-declaration'
   | 'parse/malformed-expose'
   | 'parse/condition-keyword-case'
+  | 'parse/condition-operator'
   | 'parse/selector-capture-argument'
   | 'parse/arithmetic-outside-expression'
   | 'parse/deprecated-if-function'
@@ -77,8 +78,10 @@ export type JessErrorCode =
   | 'eval/unexpressible-unit'
   | 'eval/unresolved-builtin'
   | 'eval/url-option-skipped'
+  | 'parse/variable-as-text'
   | 'eval/charset-not-utf8'
   | 'css/nested-import'
+  | 'eval/parent-not-joined'
   | 'eval/incomparable-operands'
   | 'eval/empty-operand'
   | 'eval/empty-list-value'
@@ -180,15 +183,6 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
-    'parse/unsupported-inline-javascript',
-    {
-      summary:
-        'Inline JavaScript was removed in Less v5. Move it to a module loaded with @use.',
-      reason: 'Backtick JavaScript expressions cannot be enabled or evaluated.',
-      fix: 'Move it to a module loaded with @use.'
-    }
-  ],
-  [
     'parse/unsupported-bare-variable-interpolation',
     {
       summary: 'Bare variable interpolation is not valid here',
@@ -198,10 +192,18 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
+    'parse/deprecated-syntax',
+    {
+      summary: 'Deprecated syntax',
+      reason: '${what} is deprecated and will be removed in a future version.',
+      fix: '${fix}'
+    }
+  ],
+  [
     'parse/unsupported-variable-name',
     {
       summary: 'Unsupported Less variable name',
-      reason: 'Less variable names must not be numeric-leading or dash-only.',
+      reason: 'A variable name cannot be a lone dash, and one in `@expose` cannot start with a digit.',
       fix: 'Rename the variable to a descriptive name and update its references.'
     }
   ],
@@ -209,8 +211,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'parse/unsupported-mixin-name',
     {
       summary: 'Unsupported Less mixin name',
-      reason: 'Dash-only Less mixin names are not supported.',
-      fix: 'Rename the mixin to a descriptive selector-like name, for example .mixin().'
+      reason: 'A mixin, class or id name cannot be just a dash or start with a number.',
+      fix: 'Rename it to start with a letter, for example `.mixin()`.'
     }
   ],
   [
@@ -284,6 +286,14 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
       summary: 'Invalid mixin argument',
       reason: 'This item cannot be an argument or parameter of a mixin in this position.',
       fix: 'Rewrite the argument as a value, or separate it with ";".'
+    }
+  ],
+  [
+    'parse/condition-operator',
+    {
+      summary: 'An operator Less does not have in a condition',
+      reason: 'A Less condition compares with `=`, `<`, `>`, `<=` and `>=`, and joins conditions with `and`, `or` and `not`.',
+      fix: 'Write `=` for `==`, `not (@a = 1)` for `!=`, `and` for `&&` and `or` for `||`.'
     }
   ],
   [
@@ -645,9 +655,8 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
   [
     'eval/unexpressible-unit',
     {
-      summary: 'Unit has no CSS spelling',
-      reason:
-        '${expr} has no CSS value: its units combine into one that CSS does not have.',
+      summary: 'Not a valid CSS unit',
+      reason: 'The units combine into one that CSS does not have, so this was output as `${expr}`.',
       fix: 'Cancel the units, or drop one side\'s unit.'
     }
   ],
@@ -668,11 +677,27 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     }
   ],
   [
+    'eval/parent-not-joined',
+    {
+      summary: '`${written}` applies to the last part of its parent',
+      reason: 'With `collapseNesting: ${setting}` (current), this matches `${matches}`.',
+      fix: 'For `${joined}`, as in Less 4, write that selector or set `collapseNesting: \'concat\'`.'
+    }
+  ],
+  [
     'eval/url-option-skipped',
     {
       summary: '${option} is not added to ${url}',
       reason: '${url} has an escaped body, which no URL option changes, so ${option} is not added to it.',
       fix: 'Write the URL as a quoted string, url("…"), to have ${option} added, or write it into the escaped string.'
+    }
+  ],
+  [
+    'parse/variable-as-text',
+    {
+      summary: '${what} is text, not a variable',
+      reason: 'A custom property\'s value can be any text, so it is written as it is.',
+      fix: '${fix}'
     }
   ],
   [

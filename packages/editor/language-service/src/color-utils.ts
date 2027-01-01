@@ -421,13 +421,13 @@ function rgbToHWB(r: number, g: number, b: number): { h: number; w: number; b: n
   };
 }
 
+function toLinear(c: number): number {
+  c = Math.max(0, Math.min(1, c));
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
 function rgbToXYZ(r: number, g: number, b: number): { x: number; y: number; z: number } {
   // Convert to linear RGB
-  const toLinear = (c: number) => {
-    c = Math.max(0, Math.min(1, c));
-    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-
   r = toLinear(r);
   g = toLinear(g);
   b = toLinear(b);
@@ -480,11 +480,6 @@ function labToLCH(lab: { l: number; a: number; b: number }): { l: number; c: num
 
 function rgbToOKLAB(r: number, g: number, b: number): { l: number; a: number; b: number } {
   // Convert to linear RGB
-  const toLinear = (c: number) => {
-    c = Math.max(0, Math.min(1, c));
-    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  };
-
   r = toLinear(r);
   g = toLinear(g);
   b = toLinear(b);

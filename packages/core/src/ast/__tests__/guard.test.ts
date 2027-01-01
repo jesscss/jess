@@ -37,8 +37,7 @@ describe('evalGuard', () => {
       },
       ev: null,
       modes: {},
-      isDefault: () => false,
-      whenGuard: true
+      isDefault: () => false
     })).toBe(true);
   });
 });
