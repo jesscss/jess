@@ -1,16 +1,16 @@
 {
   "format": 1,
   "harness": "e542b69ede393b0c90021c7c5710e3eab01a86f451fbd7124158f26e3721c0f0",
-  "entries": 898,
+  "entries": 900,
   "surfaces": [
     {
       "name": "ast",
-      "aggregate": "e7c7189e3839141e57952bea21a787108ac0d5a02835f7a069ec022f75148183",
+      "aggregate": "6357b011bb7d6371b010f44e5b6cdb803762968a4287452c23ba3123f9c25b09",
       "threw": 97
     },
     {
       "name": "cst",
-      "aggregate": "c2e2d76ab78a0f777de91466bd27e12e66e0b9d26845a138e9a08c84fcea323c",
+      "aggregate": "e5182bc9a9d02727aaef02bf942f45b4af90fba4cabd6963f2a7ef4e7eb8c9ab",
       "threw": 0
     }
   ],
@@ -2511,6 +2511,14 @@
       "ast": "2bd0d9dc51c098b9",
       "cst": "5ffc8da90a8392c9"
     },
+    "packages/jess/test/fixtures/conditions/conditions.css": {
+      "ast": "726662f79d0e6ee1",
+      "cst": "e8aa317397dbd32e"
+    },
+    "packages/jess/test/fixtures/conditions/conditions.less": {
+      "ast": "5fc8aad0c3b6bee4",
+      "cst": "9fa4b733a8349a64"
+    },
     "packages/jess/test/fixtures/invalid.less": {
       "ast": "05ff841cacec261a",
       "cst": "39f5d31244bddce6"
@@ -3610,5 +3618,5 @@
   },
   "lessTestData": "e287ce64cb2abe1e6617c72f2cf696f031583586",
   "lessTestDataTree": "7eb9959be4d662ea89e95d321ed73de1bb82007d",
-  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast."
+  "authority": "Owner 2026-12-30, on saved parser output: 'If the parser is more accurate then yes you may always update'. (1) A minus in front of a variable or a group (-@x, -(@x)), and the math group that holds only that, record where they are written; they had no position, so an error about one pointed at line 1. (2) Math kept as written because it has a bare slash beside other math (4 / 2 + 5em) is stored in the order it computes, where it was split at the slash, so @v * 2 read a wrong value from it. Compared node by node over 901 files: those two and nothing else; the CST is the same. Entries: bootstrap-less-port/less/_button-group.less|ast, bootstrap-less-port/less/_card.less|ast, bootstrap-less-port/less/_custom-forms.less|ast, bootstrap-less-port/less/_forms.less|ast, bootstrap-less-port/less/_input-group.less|ast, bootstrap-less-port/less/_list-group.less|ast, bootstrap-less-port/less/_modal.less|ast, bootstrap-less-port/less/_nav.less|ast, bootstrap-less-port/less/_pagination.less|ast, bootstrap-less-port/less/_popover.less|ast, bootstrap-less-port/less/mixins/_grid.less|ast, bootstrap-less-port/less/utilities/_spacing.less|ast, tests-config/math-parens-division/parens.less|ast, tests-config/math-strict/parens.less|ast, tests-config/math/strict/mixins-args.css|ast, tests-config/units/loose/loose.less|ast, tests-config/units/no-strict/no-strict.less|ast, tests-unit/operations/legacy/operations-advanced.css|ast, tests-unit/operations/operations.less|ast. Also adds the two entries of a new test file, packages/jess/test/fixtures/conditions/conditions.less, which is the one Less 4 tests itself with; no other entry moves."
 }
