@@ -1786,6 +1786,9 @@ export const isStaticQuoted = (n: ValueNode): n is Quoted => n.type === 'Quoted'
 export const dimension = (number: number, unit = '', src = `${number}${unit}`): Dimension =>
   (new DimensionNode(number, unit, src));
 
+/** The `-1` a minus right before its operand multiplies by (`-@x`), so math the author wrote as `-1 * @x` is told from it. */
+export const GLUED_MINUS = dimension(-1, '', '-1');
+
 /** A value literal that emits its `src` verbatim when inert (all five literal
  *  types). Narrows a `ValueNode` to the leaf union. A string that interpolates is
  *  not a literal: its content is read from the frame it is evaluated in. */

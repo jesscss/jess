@@ -126,7 +126,7 @@ export function numberArguments(fn: Fn, items: readonly ValueGroup[], ev: Pick<V
     }
     const isWord = item.type === 'Keyword';
     const isMath = item.type === 'FunctionCall' && item.result === 'numeric' && ev.sassCalculations !== true;
-    if (!isMath && !isWord && (item.type !== 'List' || item.sep !== '/')) {
+    if (!isMath && !isWord && item.type !== 'Arithmetic' && (item.type !== 'List' || item.sep !== '/')) {
       continue;
     }
     const param = fn.params[index] ?? tail;

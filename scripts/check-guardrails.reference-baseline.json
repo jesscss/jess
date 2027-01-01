@@ -252,7 +252,6 @@
     "`.generic(1, true) when (@a < @b)` has no ordering and therefore does not match; lessc 4.6.3 agrees, and so does the owner-maintained expected CSS."
   ],
   "packages/syntax/less/less-parser/src/grammar.ts": [
-    "Rejecting a `-` before a comment opener (`/*` or `//`) as well stops the dimension at `px`, so the operator folds `1px-/**\\/2px` to `-1px` like lessc while `1px-2px` (`-` glued to a digit) and `1px- /**\\/2px` (`-` glued to whitespace, then a comment) are untouched.",
     "The option clause is import machinery with no CSS meaning, so it is simply absent from that statement — exactly as Less 4.x emits it.",
     "The parser keeps the shape; evaluation supplies the name, as Less 4.x does (`var(@v)` with `@v: --x` is `var(--x)`).",
     "Leading with that arm is the whole disambiguation needed — a bare `default` is an ordinary ident SHAPE and reduces to a Keyword, as less.js does (`@a: default; .m() when (@a = default)` matches there).",

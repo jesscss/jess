@@ -132,11 +132,11 @@ describe('a kept value is the value a read computes', () => {
   const ratio = ['@a: 10px / 2;', ['a: @a', 'b: @a + 0', 'c: calc(@a + 1px)', 'd: (@a)', 'e: (@a * 2)']] as const;
   const cases = [
     ['parens-division', sum, ['a: 5px', 'b: 5px', 'c: calc(5px * 2)', 'd: 5px', 'e: 2.5px', 'f: 5px / 2']],
-    ['parens-division', ratio, ['a: 10px / 2', 'b: 5px', 'c: calc(10px / 2 + 1px)', 'd: (10px / 2)', 'e: 10px']],
+    ['parens-division', ratio, ['a: 10px / 2', 'b: 5px', 'c: calc(10px / 2 + 1px)', 'd: 5px', 'e: 10px']],
     ['always', sum, ['a: 5px', 'b: 5px', 'c: calc(5px * 2)', 'd: 5px', 'e: 2.5px', 'f: 2.5px']],
     ['always', ratio, ['a: 5px', 'b: 5px', 'c: calc(5px + 1px)', 'd: 5px', 'e: 10px']],
     ['parens', sum, ['a: 2px + 3px', 'b: 2px + 3px + 0', 'c: calc(5px * 2)', 'd: 5px', 'e: 2.5px', 'f: 2px + 3px / 2']],
-    ['parens', ratio, ['a: 10px / 2', 'b: 10px / 2 + 0', 'c: calc(10px / 2 + 1px)', 'd: (10px / 2)', 'e: 10px']]
+    ['parens', ratio, ['a: 10px / 2', 'b: 10px / 2 + 0', 'c: calc(10px / 2 + 1px)', 'd: 5px', 'e: 10px']]
   ] as const;
   for (const [math, [declaration, uses], answer] of cases) {
     it(`reads in different contexts each get their own value (math: ${math}, ${declaration}), in either order`, async () => {

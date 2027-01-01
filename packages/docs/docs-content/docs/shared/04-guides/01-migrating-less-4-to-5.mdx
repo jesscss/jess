@@ -333,12 +333,12 @@ side effect does not rewrite an already-evaluated sibling declaration.
 - Under `math=parens` (and `strict`), parentheses around a function call do not
   reach its arguments: `(foo(1 + 2))` stays `(foo(1 + 2))`, where Less 4.x computed
   it (`foo(3)`). Write `(foo((1 + 2)))` to compute the argument.
-- Under `math=parens` (and `strict`), the arguments of `if()`, `boolean()`, `not()`,
-  `and()` and `or()` follow the math mode like any function argument:
-  `boolean(1 + 2 = 3)` is `false`, and `boolean((1 + 2 = 3))` is `true`. The
-  outermost parentheses of each condition of a guard's `when ( … )` are not a
-  paren group, and every pair inside them is: write `when ((1 + 2 = 3))` or
-  `when ((1 + 2) = 3)` to compute.
+- **Breaking change:** a comparison always computes the math on both sides, in a
+  guard and in `if()` alike, whatever the math mode is. `when (10px/2 = 5px)` now
+  matches, and so does `when (1 + 2 = 3)` under `math=parens`. Less 4.x never
+  matched them, so a guard that never matched before can start adding CSS. Two
+  slash values are still compared as written: `2/4 = 1/2` is false, and
+  `12px/1.5 = 12px/1.5` is true.
 - Under `parens-division` (the default), a `/` divides inside parentheses, and
   outside them a slash list stays as written (`font: 12px/1.5`, `grid-area: 1 / 2`,
   `@f: 12px/1.5; font: @f`). A slash list is converted to its quotient only
@@ -346,12 +346,10 @@ side effect does not rewrite an already-evaluated sibling declaration.
   that takes a number, written in place or stored (`percentage(16/17)` is
   `94.11764706%`, `unit(80/16, rem)` is `5rem`), and as one operand of math,
   which a variable always is (`@d: 10px/2; @d * 2` is `10px`;
-  `@h: 1/2; percentage(@h + 1)` is `150%`). A slash written beside other math is
-  kept as written, because nothing says which side the math belongs to:
-  `font-size: 12px / 1 + 1` and `percentage(1/2 + 1)` stay as they are (write
-  `percentage((1/2) + 1)` for `150%`). A comparison never converts a slash list,
-  stored or written: with `@h: 1/2`, `when (@h = 0.5)` does not match, and
-  neither does `when (10px/2 = 5px)` (write `when ((10px/2) = 5px)`). It is not
+  `@h: 1/2; percentage(@h + 1)` is `150%`). A function that takes a
+  number computes all the math in its argument: `percentage(1/2 + 1)` is `150%`.
+  Written out as a value, a slash beside other math is kept as written:
+  `font-size: 12px / 1 + 1`. A slash list is not
   converted by a function that accepts any value (`length(16/17)` is `2`),
   directly in a CSS function such as `calc()` or `clamp()`, or where it is
   written out as a value.
@@ -386,7 +384,7 @@ side effect does not rewrite an already-evaluated sibling declaration.
   z-index: 2;
   height: calc(10px / 2);
   font-size: 12px / 1 + 1;
-  margin: percentage(1 / 2 + 1);
+  margin: 150%;
 }
 ```
 

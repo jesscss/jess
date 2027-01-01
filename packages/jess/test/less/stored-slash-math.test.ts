@@ -96,9 +96,9 @@ describe('a stored slash divides once it is used in math', () => {
  * A slash list converts to its quotient only where its use is unambiguous —
  * owner 2026-10-30 (DESIGN-DECISIONS P35): "the only time we can do division
  * is when the use is unambiguous". It is the whole argument of a parameter
- * typed as a number, or one operand of math, which a reference always is. A
- * comparison never converts, and a slash written beside other math is kept as
- * written.
+ * typed as a number, one operand of math, which a reference always is, or a side
+ * of a comparison with a number or for order (V35, owner 2026-12-31). Written
+ * out as a value, a slash beside other math is kept as written.
  */
 describe('a slash list is its quotient where its use is unambiguous', () => {
   const guarded = (call: string): string =>
@@ -123,26 +123,61 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
    * Owner 2026-10-30: "you're right..... 1/2 + 1 is ambiguous"; "like imagine
    * font-size: 12px / 1 + 1 ... what does it mean?"; "it should be as-written
    * if they have parens-division. They stated that as their intent!!". Parens
-   * state the intent, so a group still computes.
+   * state the intent, so a group still computes, and so does an argument that
+   * only takes a number: on `percentage(1/2 + 1)`, owner 2026-12-31, "Yeah I'd
+   * be happy with 150%".
    */
   it('keeps a slash written in place beside other math as written', async () => {
     expect(await render('@w: 4 / 2 + 5em; .x { a: percentage(1/2 + 1); font-size: 12px / 1 + 1; b: round(10px/3 * 2); c: 1/2 * 3; w: @w; }', 'parens-division'))
-      .toBe('.x { a: percentage(1 / 2 + 1); font-size: 12px / 1 + 1; b: round(10px / 3 * 2); c: 1 / 2 * 3; w: 4 / 2 + 5em; }');
+      .toBe('.x { a: 150%; font-size: 12px / 1 + 1; b: 7px; c: 1 / 2 * 3; w: 4 / 2 + 5em; }');
     expect(await render('.x { a: percentage((1/2) + 1); b: percentage(1/(2 + 1)); c: 12px / (1 + 1); }', 'parens-division'))
       .toBe('.x { a: 150%; b: 33.33333333%; c: 12px / 2; }');
   });
 
   /*
-   * Owner 2026-10-30: "the second case with when is more ambiguous so yes i
-   * agree we wouldn't compare"; "so 'does match' cannot resolve, we should roll
-   * that rule back".
+   * Owner 2026-12-31: "if the comparison would essentially be an error, but
+   * mathing it wouldn't be, then those cases we should math" (ledger V35).
    */
-  it('never converts a slash list for a comparison, stored or written', async () => {
-    expect(await render('@d: 1/2; .m() when (@d = 0.5) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: no; }');
-    expect(await render(guarded('@d: 10px/2; .x { .m(@d); } .y { .m(10px/2); }'), 'parens-division')).toBe('.x { g: no; } .y { g: no; }');
-    expect(await render('@d: 10px/2; .x when (@d > 4px) { g: yes; } .y { g: no; }', 'parens-division')).toBe('.y { g: no; }');
-    await expect(render('@d: 10px/2; .x { a: if(@d > 4px, y, n); }', 'parens-division')).rejects.toMatchObject({ code: 'eval/incomparable-operands' });
-    await expect(render('$d: 10px / 2; .x { @if $d > 4px { i: yes; } }', 'parens-division', 'preserve', '.scss')).rejects.toMatchObject({ code: 'eval/incomparable-operands' });
+  it('divides a slash list compared with a number or for order, stored or written', async () => {
+    expect(await render('@d: 1/2; .m() when (@d = 0.5) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
+    expect(await render(guarded('@d: 10px/2; .x { .m(@d); } .y { .m(10px/2); }'), 'parens-division')).toBe('.x { g: yes; } .y { g: yes; }');
+    expect(await render('@d: 10px/2; .x when (@d > 4px) { g: yes; } .y { g: no; }', 'parens-division')).toBe('.x { g: yes; } .y { g: no; }');
+    expect(await render('@d: 10px/2; .x { a: if(@d > 4px, y, n); }', 'parens-division')).toBe('.x { a: y; }');
+    expect(await render('$d: 10px / 2; .x { @if $d > 4px { i: yes; } }', 'parens-division', 'preserve', '.scss')).toBe('.x { i: yes; }');
+  });
+
+  it('rejects math on a list a mixin argument carries, as on one a variable holds', async () => {
+    for (const use of ['b: @x * 2', 'margin: -@x', 'b: (@x / 2)', 'b: if(@x * 2 = 20px, y, n)', 'b: percentage(@x * 2)']) {
+      await expect(render(`@p: 10px 20px; .m(@x) { ${use}; } .a { .m(@p); }`, 'parens-division'), use).rejects.toThrow();
+    }
+  });
+
+  it('keeps the parens of a list in math kept as written, and around a reference to one', async () => {
+    expect(await render('@paren: (1, 2); @t: (1 2 10px/2); .a { b: foo(@paren + 1); c: 2*@t; }', 'strict')).toBe('.a { b: foo((1, 2) + 1); c: 2 * (1 2 10px / 2); }');
+    expect(await render('@paren: (1, 2); @l: 1 2; @s: 12px/normal; .a { b: 2 / @paren + 3; c: ((@l)); d: (@paren); e: ((@s)); f: (@s); }', 'parens-division'))
+      .toBe('.a { b: 2 / (1, 2) + 3; c: ((1 2)); d: ((1, 2)); e: ((12px / normal)); f: (12px / normal); }');
+  });
+
+  it('is a calc() as an operand of math when a side is only known in the browser', async () => {
+    const css = '.a { b: calc(-1 * var(--gap) / 2); c: calc(var(--gap) / 2 * 3); d: calc(var(--gap) / 2 + 1px); e: calc(var(--gap) / 2 * 3); f: calc(2 / (var(--gap) / 2)); g: calc(1px - var(--gap) / 2); }';
+    const uses = (name: string): string => `b: -${name}; c: ${name} * 3; d: ${name} + 1px; e: (${name}) * 3; f: (2 / ${name}); g: 1px - ${name};`;
+    expect(await render(`@half: var(--gap)/2; .a { ${uses('@half')} }`, 'parens-division')).toBe(css);
+    expect(await render(`@half: var(--gap)/2; .m(@x) { ${uses('@x')} } .a { .m(@half); }`, 'parens-division')).toBe(css);
+  });
+
+  it('drops the parens around a colour a reference holds, as around any one value', async () => {
+    for (const mathMode of ['parens-division', 'parens', 'strict', 'always'] as const) {
+      expect(await render('@c: rgb(255,0,0); @h: #fff; @y: @c; .m(@x) { e: (@x); } .a { b: (@c); c: 1px solid (@c); d: ((@c)); f: (@h); g: (@y); .m(@c); }', mathMode))
+        .toBe('.a { b: rgb(255, 0, 0); c: 1px solid rgb(255, 0, 0); d: rgb(255, 0, 0); f: #fff; g: rgb(255, 0, 0); e: rgb(255, 0, 0); }');
+    }
+  });
+
+  it('rejects parens around a ruleset or a map, as the value without them', async () => {
+    for (const held of ['{ a: b; }', '{ k: 10px/2; }']) {
+      for (const use of ['b: (@r)', 'b: 0 (@r)', 'b: ((@r))']) {
+        await expect(render(`@r: ${held}; .a { ${use}; }`, 'parens-division'), `${held} ${use}`).rejects.toThrow(/ruleset/i);
+      }
+    }
   });
 
   it('converts a slash list a mixin argument carries for a parameter typed as a number', async () => {
@@ -173,11 +208,10 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       .toBe('.x { a: percentage(1 / 0); b: percentage(12px / normal); }');
   });
 
-  /* A slash written in place in a comparison is the math mode's (V35); a group divides it. */
-  it('leaves a slash written in place in a comparison to the math mode', async () => {
-    expect(await render('.x { c: if(10px/2 = 5px, y, n); d: boolean(10px/2 = 5px); }', 'parens-division')).toBe('.x { c: n; d: false; }');
+  it('compares a slash written in place as its quotient', async () => {
+    expect(await render('.x { c: if(10px/2 = 5px, y, n); d: boolean(10px/2 = 5px); }', 'parens-division')).toBe('.x { c: y; d: true; }');
     expect(await render('.x { c: if((10px/2) = 5px, y, n); }', 'parens-division')).toBe('.x { c: y; }');
-    expect(await render('.m() when (10px/2 = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: no; }');
+    expect(await render('.m() when (10px/2 = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
     expect(await render('.m() when ((10px/2) = 5px) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
   });
 

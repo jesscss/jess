@@ -1985,7 +1985,7 @@ function functionConditionTermFrom(
       src += ` ${requireTerminalText(children[at]).trim()} ${functionConditionSource(requireValueNode(children[at + 1]))}`;
     }
     const bare = lessMathInValue(operand.run, state);
-    left = { guard: lessTruth(bare), src, grouped: false, hasComparison: false, bare };
+    left = { guard: lessTruth(bare), src, grouped: false, hasComparison: false, bare, raw: operand.run };
     index = operand.next;
   }
   if (index < children.length && (index + 2 < children.length || guardOperatorText(children[index]) === null || children.some(holdsDelimRun))) {
@@ -2152,15 +2152,15 @@ function parenConditionTermFrom(children: readonly unknown[], rawChildren: reado
       reportAmbiguousNot(rawChildren[at], state);
     }
     /*
-     * The group is a paren group (ledger V35), so a `/` in an operand that is a math run alone
-     * divides, as in `(10px/2)`; a longer run (`10px/2 3px`) folded as a value's (`OperandRun`).
+     * An operand's `/` is a slash list, as in a guard; the comparison divides it where it is compared
+     * with a number (ledger V35).
      * A further operator (`(a=b=c)`) makes the operands a CSS run (ledger N18).
      */
     return functionConditionTermFrom([
       ...lead,
       ...children
         .filter(child => isMathOperand(child) || isComparisonOperator(child))
-        .map(child => isMathOperand(child) ? lessComputation(lessMathInGroup(child, state)) : child)
+        .map(child => isMathOperand(child) ? lessMathInValue(child, state) : child)
     ], [], state, notGluedAt);
   }
   const value = lessMathInValue(left!, state);
@@ -2466,12 +2466,11 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
  *
  * - where the policy divides a bare slash (`math: always`), the slash is a
  *   division at product precedence like every other operator;
- * - where it does not, the slash binds LOOSEST of the math operators —
- *   everything on each side of it is that side's own operand (P35), so
- *   `4 / 2 + 5em` is `4` and `2 + 5em`, and the result is a slash-separated
- *   `List` of the two sides. Math beside that slash does not compute: the
- *   run is kept as written (`4 / 2 + 5em`). That list sits INSIDE a
- *   space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
+ * - where it does not, slashes alone separate values, a slash `List` (P35).
+ *   Math beside a slash does not compute: the run is kept as written
+ *   (`4 / 2 + 5em`), as math in the order math computes, so parens, `calc()`
+ *   or an operation that reads it later gets its value (`7em`). The list sits
+ *   INSIDE a space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
  *   where the css slash rung sits above the space level
  *   (`12px / [1.5 Arial]`); which level is right for Less is an open question
  *   for the owner, not decided here.
@@ -2493,20 +2492,12 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
    * *"it should be as-written if they have parens-division. They stated that
    * as their intent!!"*). A run with no slash computes as usual.
    */
-  let sides: ValueNode[] | undefined;
-  let from = 0;
-  for (let index = 0; index < value.operators.length; index += 1) {
-    if (value.operators[index] === '/') {
-      (sides ??= []).push(lessComputation(foldLessMath(value, from, index, undefined)));
-      from = index + 1;
-    }
+  if (!value.operators.includes('/')) {
+    return lessComputation(foldLessMath(value, 0, last, mode));
   }
-  const tail = lessComputation(foldLessMath(value, from, last, sides === undefined ? mode : undefined));
-  if (sides === undefined) {
-    return tail;
-  }
-  sides.push(tail);
-  return list(sides, '/');
+  return value.operators.every(operator => operator === '/')
+    ? list(value.operands.map(lessComputation), '/')
+    : foldLessMath(value, 0, last, undefined);
 }
 
 /**

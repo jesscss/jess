@@ -77,7 +77,7 @@ describe('Less mixin semantic contracts through the public AST route', () => {
       .m() when (4 / 2 = 2) { c: d }
       .m(@n) when (@n - 1 > 0) and (@n * 2 < 10) { e: @n }
       .x { .m(); .m(2); .m(9); }
-    `)).resolves.toBe('.x {\n  a: b;\n  e: 2;\n}\n');
+    `)).resolves.toBe('.x {\n  a: b;\n  c: d;\n  e: 2;\n}\n');
     await expect(parseAndRender('.y when (1 + 1 = 2) { a: b }'))
       .resolves.toBe('.y {\n  a: b;\n}\n');
   });
