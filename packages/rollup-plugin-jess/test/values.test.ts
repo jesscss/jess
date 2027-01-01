@@ -276,6 +276,19 @@ describe('math on an exposed variable inside a value the page computes', () => {
   });
 });
 
+/** Parens around a variable that holds a slash divide it, so the page writes a division the browser computes, never `(4px / 2)`. */
+describe('parens around a variable that divides an exposed one', () => {
+  it.each([
+    ['(@half)', 'calc(var(--n, 4px) / 2)'],
+    ['0 (@half)', '0 calc(var(--n, 4px) / 2)'],
+    ['((@half))', 'calc(var(--n, 4px) / 2)'],
+    ['@group; @group: (@half)', 'calc(var(--n, 4px) / 2)'],
+    ['@half', 'var(--n, 4px) / 2']
+  ])('%s', async (value, css) => {
+    expect(await compiled(exposing({ n: '4px' }, `.a { v: ${value}; } @half: @n/2;`), 'less')).toContain(`v: ${css};`);
+  });
+});
+
 /** A list an exposed variable is an item of is made again on the page, as the compile makes it. */
 describe('a function over a list that holds an exposed variable', () => {
   it.each<[string, Values, readonly Values[]]>([

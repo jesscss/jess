@@ -222,7 +222,7 @@ import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, 
 import { namedColor } from './color-names.js';
 import { isMathFunctionName, isPrefixedCalc } from './math-functions.js';
 import { channelFunction, channelMath, channelOf, formChannels, isComputedColorCall, rejectChannelMath, resolveColorCall, type ChannelBinder, type ColorChannels, type FormChannels } from './css-color.js';
-import { choose, combine, computesOver, customChecks, dependentRead, depends, inAtRuleBody, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
+import { choose, combine, computesOver, customChecks, dependentRead, depends, groupNumber, inAtRuleBody, inGroup, isForm, read, respell, structural, TEXT, TEXT_URL, UNCHECKED, UNRUNNABLE, unread, written, type ExposedState } from './exposed.js';
 import { argumentStatementKind, compileHoldingMixed, declareExpose, excluding, exportFinals, exposedName, exposedState, forEachExpose, holdExports, runtimeData, settle, structuralHit, writeCell, writeReassign, type ExportHold, type ExportRuntimeData } from './exposed-declare.js';
 import { inOneUnit } from './exposed-units.js';
 import { holdsNames, sameModuleConfig, sameModuleValues } from './import-identity.js';
@@ -245,7 +245,7 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleN
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { groupedNumber, heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
@@ -4262,7 +4262,7 @@ function makeTypedResolver(frame: Frame | null, e: Lane, argument: ArgumentMode 
   /* The lane of a condition's paren group ({@link TypedResolver}), derived once. */
   let paren: Lane | undefined;
   return (v: ValueSlot, group?: boolean) => mapMaybe(
-    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, group === true ? ARG_OPERAND : argument),
+    evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, group === true ? ARG_NUMBER : argument),
     value => warnConsumedOperand(value, v, e)
   );
 }
@@ -4828,7 +4828,7 @@ function typedAny(node: Any, frame: Frame | null, e: Lane, projectMixinValues: b
     }
   }
   const snapshot = e.s.snapshotValues?.get(node);
-  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || (argument === ARG_OPERAND && isSlashList(snapshot)) || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
+  return (snapshot !== undefined && (!isStructuredGroup(snapshot) || argument === ARG_OPERAND || ((argument === ARG_NUMBER || argument === ARG_WRITTEN) && isSlashList(snapshot)) || (argument === ARG_SELECTOR && (isCommaList(snapshot) || isSelectorItem(snapshot)))) ? snapshot : undefined)
     ?? snapshotOf(node, frame, e, 'url')
     ?? materializeNode(node, e);
 }
@@ -5294,13 +5294,16 @@ const ARG_SPLICE = 4;
 const ARG_SELECTOR = 5;
 
 /**
- * A place that takes a number (an operand of math that computes, a side of a
- * comparison, a paren group): a slash list a mixin argument bound as bytes is
- * read as the list, so it divides there ({@link mathOperand}), as one a variable
- * holds does. Any other list is read as its bytes, as everywhere.
+ * An operand of math that computes: a mixin argument bound as bytes is read as
+ * the value it was evaluated to, so a slash list it carries divides there
+ * ({@link mathOperand}), as one a variable holds does, and any other list is
+ * the error it is there.
  */
 const ARG_OPERAND = 6;
-export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND;
+
+/** A side of a comparison, which also takes a list: only a slash list is read as in {@link ARG_OPERAND}, so it divides. */
+const ARG_NUMBER = 7;
+export type ArgumentMode = typeof ARG_NONE | typeof ARG_INPUT | typeof ARG_WRITTEN | typeof ARG_BINDING | typeof ARG_SPLICE | typeof ARG_SELECTOR | typeof ARG_OPERAND | typeof ARG_NUMBER;
 
 /** Whether a typed value is written as authored: no callable reads it ({@link ARG_WRITTEN}, {@link ARG_SPLICE}, {@link ARG_SELECTOR}). */
 const writtenAsAuthored = (argument: ArgumentMode): boolean => argument === ARG_WRITTEN || argument === ARG_SPLICE || argument === ARG_SELECTOR;
@@ -5481,18 +5484,18 @@ function evalTyped(
        * a group computes: the channel is read as a number.
        */
       if (e.reached && groupsOneValue(node)) {
-        return respell(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupedNumber(node, v, e.ev, e) ?? reachedGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
+        return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? reachedGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
       }
       if ((isInertGroup(node) && e.channels === undefined) || (writtenAsAuthored(argument) && slotComputation(node.value, frame, e, true, true) === null)) {
-        return respell(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupedNumber(node, v, e.ev, e) ?? writtenGroup(v));
+        return inGroup(e, node, evalTypedSlot(node.value, frame, e, projectMixinValues, argument), v => groupNumber(node, v, e) ?? writtenGroup(v));
       }
-      return respell(e, node, evalTypedSlot(
+      return inGroup(e, node, evalTypedSlot(
         node.value,
         frame,
         deriveLane(e, 'paren'),
         projectMixinValues,
-        writtenAsAuthored(argument) ? argument : e.calcDepth === 0 && isLessReference(node) ? ARG_OPERAND : ARG_NONE
-      ), v => groupedNumber(node, v, e.ev, e) ?? keepAuthoredGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
+        writtenAsAuthored(argument) ? argument : e.calcDepth === 0 && isLessReference(node) ? ARG_NUMBER : ARG_NONE
+      ), v => groupNumber(node, v, e) ?? keepAuthoredGroup(v, e, !isValueSlotArray(node.value) && node.value.type === 'FunctionCall'));
     case 'Collection':
       /*
        * A map reaching a TYPED position (a function argument, an operation) is
@@ -5942,8 +5945,9 @@ function keptOperand(parent: Operation, child: ValueNode, value: EvalValue, e: L
   validateValueGroupUnits(value, e.modes, child, e);
   const bytes = emitValue(value);
   if (isValueGroupArray(value) || value.type === 'List') {
-    /* A list read typed has dropped the parens written around it: `(1, 2)`. */
-    return child.type === 'Block' && child.delimiter === 'paren' ? `(${bytes})` : bytes;
+    /* A list read typed has dropped the parens around it, written here or in a variable: `(1, 2)`. A slash is math, so it needs none on the left. */
+    const bare = isSlashList(value) && !(child.type === 'Block' && child.delimiter === 'paren') && !(child === parent.right && /[/%]/.test(parent.operator));
+    return bare ? bytes : `(${bytes})`;
   }
   return operandAsWritten(value, parent.operator, child === parent.right, bytes, parent.inMathFunction || (e.calcDepth ?? 0) > 0);
 }
@@ -6360,7 +6364,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const stored = node.delimiter === 'paren' && e.ev !== null && e.calcDepth === 0 && computation?.type !== 'Condition' && isLessReference(node);
       const inner = e.ev && (reached || escaped || stored || (computation !== null && computation.type !== 'FunctionCall'
         && computation.type !== 'Operation' && computation.type !== 'Expression' && computation.type !== 'Condition'))
-        ? evalTypedSlot(node.value, frame, ctx, false, stored ? ARG_OPERAND : ARG_NONE)
+        ? evalTypedSlot(node.value, frame, ctx, false, stored ? ARG_WRITTEN : ARG_NONE)
         : evalValueSlot(node.value, frame, ctx);
 
       /*
@@ -6378,21 +6382,21 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * group ({@link textGroup}). Bytes from a call or an operation are what nothing
        * computed — a call re-emitted as written, math on the non-evaluating lane.
        */
-      return respell(e, node, inner, (v): EvalValue => {
+      return inGroup(e, node, inner, (v): EvalValue => {
         if (node.delimiter !== 'paren') {
           return isLiteral(v)
             ? literal(`${delimiterOpen(node.delimiter)}${v}${delimiterClose(node.delimiter)}`)
             : makeBlock(v, node.delimiter, node.escaped);
         }
         if (reached) {
-          return isLiteral(v) ? v : reachedGroup(groupedNumber(node, v, e.ev, e) ?? v, e, computation?.type === 'FunctionCall');
+          return isLiteral(v) ? v : reachedGroup(groupNumber(node, v, e) ?? v, e, computation?.type === 'FunctionCall');
         }
         if (isLiteral(v)) {
           return computation === null || !e.ev || computation.type === 'FunctionCall' || computation.type === 'Operation'
             ? literal(`(${v})`)
             : v;
         }
-        return groupedNumber(node, v, e.ev, e) ?? (stored && (computation === null || isSlashList(v)) ? makeBlock(v, 'paren', node.escaped) : computation === null ? writtenGroup(v) : keepAuthoredGroup(v, e, computation.type === 'FunctionCall'));
+        return groupNumber(node, v, e) ?? (stored && (computation === null || isSlashList(v)) ? makeBlock(v, 'paren', node.escaped) : computation === null ? writtenGroup(v) : keepAuthoredGroup(v, e, computation.type === 'FunctionCall'));
       });
     }
     case 'Expression': {
@@ -6531,8 +6535,8 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       if (!shouldOperate) {
         /* Math the `math` mode keeps as written is still math for what computes it later, so its operands are read typed. */
         const kept = ev !== null && !node.inMathFunction && !isQueryRelation(node.operator);
-        const l = kept ? evalTyped(node.left, frame, e) : evalValue(node.left, frame, e);
-        const r = kept ? evalTyped(node.right, frame, e) : evalValue(node.right, frame, e);
+        const l = kept ? evalTyped(node.left, frame, e, false, ARG_NUMBER) : evalValue(node.left, frame, e);
+        const r = kept ? evalTyped(node.right, frame, e, false, ARG_NUMBER) : evalValue(node.right, frame, e);
         return combine(e, node, [l, r], (values) => {
           const bytes = `${keptOperand(node, node.left, values[0]!, e)} ${node.operator} ${keptOperand(node, node.right, values[1]!, e)}`;
 

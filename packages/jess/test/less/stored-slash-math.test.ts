@@ -135,7 +135,6 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
   /*
    * Owner 2026-12-31: "if the comparison would essentially be an error, but
    * mathing it wouldn't be, then those cases we should math" (ledger V35).
-   * Dart Sass answers `$d > 4px` the same way.
    */
   it('divides a slash list compared with a number or for order, stored or written', async () => {
     expect(await render('@d: 1/2; .m() when (@d = 0.5) { g: yes; } .m() when (default()) { g: no; } .x { .m(); }', 'parens-division')).toBe('.x { g: yes; }');
@@ -143,6 +142,18 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
     expect(await render('@d: 10px/2; .x when (@d > 4px) { g: yes; } .y { g: no; }', 'parens-division')).toBe('.x { g: yes; } .y { g: no; }');
     expect(await render('@d: 10px/2; .x { a: if(@d > 4px, y, n); }', 'parens-division')).toBe('.x { a: y; }');
     expect(await render('$d: 10px / 2; .x { @if $d > 4px { i: yes; } }', 'parens-division', 'preserve', '.scss')).toBe('.x { i: yes; }');
+  });
+
+  it('rejects math on a list a mixin argument carries, as on one a variable holds', async () => {
+    for (const use of ['b: @x * 2', 'margin: -@x', 'b: (@x / 2)', 'b: if(@x * 2 = 20px, y, n)', 'b: percentage(@x * 2)']) {
+      await expect(render(`@p: 10px 20px; .m(@x) { ${use}; } .a { .m(@p); }`, 'parens-division'), use).rejects.toThrow();
+    }
+  });
+
+  it('keeps the parens of a list in math kept as written, and around a reference to one', async () => {
+    expect(await render('@paren: (1, 2); @t: (1 2 10px/2); .a { b: foo(@paren + 1); c: 2*@t; }', 'strict')).toBe('.a { b: foo((1, 2) + 1); c: 2 * (1 2 10px / 2); }');
+    expect(await render('@paren: (1, 2); @l: 1 2; @s: 12px/normal; .a { b: 2 / @paren + 3; c: ((@l)); d: (@paren); e: ((@s)); f: (@s); }', 'parens-division'))
+      .toBe('.a { b: 2 / (1, 2) + 3; c: ((1 2)); d: ((1, 2)); e: ((12px / normal)); f: (12px / normal); }');
   });
 
   it('converts a slash list a mixin argument carries for a parameter typed as a number', async () => {
