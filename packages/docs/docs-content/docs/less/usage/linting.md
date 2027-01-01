@@ -5,66 +5,20 @@ audiences:
   - less
 origin: less
 ---
-Linting finds mistakes in your Less files without writing CSS.
+`--lint` checks a Less file without writing any CSS:
 
 ```bash
-npm install --save-dev jess@alpha
-npx jess lint "src/**/*.less"
+npx lessc --lint styles.less
 ```
 
-For this file:
+It compiles the file and everything it imports, and reports what stops it from compiling:
+a syntax error, an undefined variable or mixin, or a missing import.
 
-```less title="src/app.less"
-@import "theme";
-
+```less title="styles.less"
 .card {
-  widht: 10px;
+  width: 10px;
   color: @brnad;
 }
-
-.empty {
-}
-```
-
-it prints the line and column, the severity, the rule and the problem:
-
-```text
-src/app.less
-  4:3  warning  property-no-unknown  Unknown property: 'widht'
-  8:8  warning  block-no-empty       Do not use empty rulesets
-Linted 2 file(s): 0 error(s), 2 warning(s)
-```
-
-It finds misspelled properties and at-rules, wrong hex colors, properties written twice, empty
-rules and syntax errors. The [full list of rules](https://github.com/jesscss/jess/tree/dev/packages/lint#stable-rules)
-is in the package's README.
-
-## Settings
-
-Turn rules `'off'`, or make them a `'warn'` or an `'error'`, in `styles.config.js`:
-
-```js title="styles.config.js"
-export default {
-  lint: {
-    files: ['src/**/*.less'],
-    rules: {
-      'property-no-unknown': 'error',
-      'block-no-empty': 'off'
-    }
-  }
-};
-```
-
-With `files` set, `npx jess lint` is enough. It exits with 1 when it finds an error. Add
-`--max-warnings 0` to fail on warnings too.
-
-## Undefined variables and mixins
-
-`jess lint` reads each file by itself, so it does not know what an import defines. To find
-`@brnad`, compile the file without writing CSS:
-
-```bash
-npx lessc --lint src/app.less
 ```
 
 ```text
@@ -73,10 +27,19 @@ npx lessc --lint src/app.less
   "@brnad" is undefined in this scope.
   Fix: Define "@brnad" or import a file that provides it.
 
-  ╭─[src/app.less:5:10]
-4 │   widht: 10px;
-5 │   color: @brnad;
+  ╭─[styles.less:3:10]
+2 │   width: 10px;
+3 │   color: @brnad;
   │          ╿
-6 │ }
+4 │ }
   ╰─
 ```
+
+It stops at the first error and exits with 1, so it works as a check before a commit or in CI.
+
+It also prints warnings, such as something that is deprecated or that Less 5 reads
+differently from Less 4. Warnings do not change the exit code. When there is nothing to
+report, it prints nothing and exits with 0.
+
+It checks one file at a time. Your [options](./less-options) apply, so pass the same ones as
+when you compile. It does not check that a property name is real CSS.
