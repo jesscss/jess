@@ -126,6 +126,8 @@ export default {
         'usage/programmatic-usage',
         'usage/api',
         'usage/using-less-in-the-browser',
+        'usage/bundlers',
+        'usage/linting',
         'usage/browser-support',
         'usage/less-options',
         'usage/sourcemaps',

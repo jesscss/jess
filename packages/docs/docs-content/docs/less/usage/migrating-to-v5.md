@@ -8,6 +8,38 @@ origin: less
 
 This guide focuses on practical migration from Less 4.x to the 5.x track.
 
+## The big changes
+
+Most Less 4 files compile in Less 5 as they are. These are the changes you are most likely
+to notice. Each links to the details below.
+
+| | Less 4 | Less 5 | To keep the old result |
+|---|---|---|---|
+| [Nested rules](#css-nesting-support) | Flattened: `.a .b { … }` | Written as CSS nesting: `.a { .b { … } }` | `collapseNesting: 'concat'` |
+| [The browser](#browser-usage-status) | `less.js` compiles in the page | Compiled before you publish. The page changes values with `set()` | A development build, not for production |
+| [A variable in a custom property](#custom-properties) | `--x: @c` gives `--x: red` | `--x: @c`, with a warning | Write `--x: @{c}` |
+| [A variable as a whole media query](#at-rule-variables-require-interpolation) | `@media @phone { … }` | An error | Write `@media @{phone} { … }` |
+| [Math on different units](#values-and-math) | `1px + 1em` gives `2px` | `calc(1px + 1em)`, with a warning | `unitMode: 'loose'` |
+| A media query inside a media query | Joined with `and` | Nested, which browsers read the same way | |
+| [Inline JavaScript](#deprecated-but-still-working) | Built in, off by default | Needs `@jesscss/plugin-js`, and is deprecated | `javascriptEnabled: true`, with that package |
+| [`@plugin` and JavaScript files](#safer-javascript-execution-model) | Run in Node.js, and can read your files | Run in a sandbox, and need `@jesscss/plugin-js` | |
+| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports` |
+| Node.js | 18 or later | 20.19, 22.12 or later | |
+
+### Try it on your project
+
+1. Install it beside your other tools: `npm install --save-dev less@alpha`. With Vite or
+   webpack, [npm needs one more setting](./bundlers).
+2. Check each file you compile: `npx lessc --lint styles.less`. It writes nothing, and says
+   what to change and where. See [Linting](./linting).
+3. To compare with your Less 4 CSS, use the two options that keep Less 4's output:
+
+   ```bash
+   npx lessc --collapse-nesting=concat --unit-mode=loose styles.less styles.css
+   ```
+
+4. If the page uses `less.js`, [move it to a build](./using-less-in-the-browser#move-a-page-from-less-4).
+
 ## Browser usage status
 
 Less 5 does not compile in the browser in production. Compile at build time, and use [`@expose`](./using-less-in-the-browser) for the values the page changes while it runs. It replaces `less.modifyVars()`:
@@ -690,17 +722,11 @@ lessc --relative-urls --line-numbers=all src/styles.less dist/styles.css
 lessc --rewrite-urls=all --source-map src/styles.less dist/styles.css
 ```
 
-### Browser-runtime option model changes in 5.x
+### Options for the page
 
-In 4.x docs, Less.js documents a browser-runtime option block for in-page behavior (for example async/file loading, polling/cache behavior, and runtime browser diagnostics).
-
-Those options do not apply to Less 5, which compiles at build time.
-
-Migration guidance:
-
-- Do not carry over 4.x browser runtime option blocks into 5.x config.
-- Move compilation behavior to Node/tooling configuration.
-- Replace `less.modifyVars()` with [`@expose`](./using-less-in-the-browser).
+`errorReporting`, `async`, `poll` and the other options that Less 4 read in the page work in
+the [development build](./using-less-in-the-browser#development-build) only. A production page
+has no compiler to set up.
 
 ## Migration checklist
 

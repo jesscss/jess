@@ -14,14 +14,14 @@ Less 5 compiles at build time, in Node.js. To change values while the page runs,
 For one-off compile runs, use install-on-demand commands:
 
 ```bash
-$ npx --yes --package less@beta lessc styles.less styles.css
-$ pnpm --package=less@beta dlx lessc styles.less styles.css
+$ npx --yes --package less@alpha lessc styles.less styles.css
+$ pnpm --package=less@alpha dlx lessc styles.less styles.css
 ```
 
 For repeat local usage in a project, prefer a dev dependency plus package-manager exec:
 
 ```bash
-$ pnpm add -D less@beta
+$ pnpm add -D less@alpha
 $ pnpm exec lessc styles.less styles.css
 ```
 

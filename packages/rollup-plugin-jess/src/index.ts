@@ -89,6 +89,10 @@ export default function jessRollupPlugin(options: JessRollupPluginOptions = {}):
       styles.viteRoot = config.root;
       styles.viteMaps = wantsMaps(config);
       styles.viteAliases = viteAliases(config.root, config.resolve.alias);
+      const ignored = Object.keys(config.css?.preprocessorOptions?.less ?? {});
+      if (ignored.length > 0) {
+        config.logger.warn(`The jess plugin compiles .less files in place of Vite, so \`css.preprocessorOptions.less\` has no effect (${ignored.join(', ')}). Put the options in \`styles.config.js\` or the plugin's \`config\`, or remove the plugin to use Vite's own Less support.`);
+      }
     },
 
     watchChange(file) {

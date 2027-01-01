@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import vue from '@vitejs/plugin-vue';
 import ts from '@typescript/typescript6';
-import { build, createServer, type InlineConfig, type ViteDevServer } from 'vite';
+import { build, createLogger, createServer, resolveConfig, type InlineConfig, type ViteDevServer } from 'vite';
 import jess from '../src/index.js';
 
 type Runtime = { css: string; vars: (values: Record<string, string>) => Record<string, string> };
@@ -81,6 +81,15 @@ describe('vite-plugin-jess', () => {
     });
     const css = [result].flat().flatMap(each => 'output' in each ? each.output : []).find(item => item.fileName.endsWith('.css'));
     expect(css?.type === 'asset' ? String(css.source).replace(/\s+/g, ' ').trim() : '').toBe('.near { color: blue; } .app { width: 4px; }');
+  });
+
+  it.each([
+    ['options Vite would give to Less', { less: { math: 'always', modifyVars: { a: 1 } } }, ['(math, modifyVars)']],
+    ['none for Less', { scss: {}, less: {} }, []]
+  ])('warns about %s', async (_, preprocessorOptions, expected) => {
+    const warnings: string[] = [];
+    await resolveConfig({ root: __dirname, configFile: false, plugins: [jess()], css: { preprocessorOptions }, customLogger: { ...createLogger('silent'), warn: message => warnings.push(message) } }, 'build');
+    expect(warnings.map(message => /\(.*?\)/.exec(message)?.[0])).toEqual(expected);
   });
 
   it('bundles the CSS and the runtime of a stylesheet that exposes variables', async () => {

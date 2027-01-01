@@ -5,9 +5,152 @@ audiences:
   - less
 origin: less
 ---
-Less 5 compiles at build time. Nothing is parsed or compiled in the browser: the
-page gets plain CSS, and if you want to change values while it runs, a very small
-script that does only that.
+Less 4 had one script that did everything in the page: it compiled your stylesheets, and
+`less.modifyVars()` compiled them again with new values. Less 5 has a tool for each job.
+
+| You want to | Use | For |
+|---|---|---|
+| Show a page styled with Less | [Compile ahead of time](./bundlers), and link the CSS. No script | Production |
+| Change colors, sizes or a theme while the page runs | [`@expose` and `set()`](#change-values-in-the-page) | Production |
+| Edit Less and reload, with no build step | [The development build](#development-build) | Your own machine, demos, playgrounds |
+
+Nothing is parsed or compiled in the browser in production. The page gets plain CSS, and
+`set()` is a small script that only changes values.
+
+## Move a page from Less 4
+
+This page compiles Less in the browser and changes the brand color:
+
+```html title="Less 4"
+<link rel="stylesheet/less" href="theme.less">
+<script>less = { globalVars: { radius: '4px' } };</script>
+<script src="less.js"></script>
+<script>
+  function pickColor(color) {
+    less.modifyVars({ '@brand': color });
+  }
+</script>
+```
+
+```less title="theme.less"
+@brand: #c00;
+
+.button {
+  background: @brand;
+  border-color: darken(@brand, 10%);
+  border-radius: @radius;
+}
+```
+
+**1. Name the variables the page changes.** Add `@expose` to the stylesheet. That also
+makes it a [modern mode](../features/modern-mode) file, so add `@use "#less";` and put
+`@less.` in front of its Less functions. Your other files stay as they are.
+
+```less title="theme.less"
+@use "#less";
+@expose brand;
+
+@brand: #c00;
+@radius: 4px;
+
+.button {
+  background: @brand;
+  border-color: @less.darken(@brand, 10%);
+  border-radius: @radius;
+}
+```
+
+A variable from `globalVars` can be declared in the stylesheet now, like `@radius` here.
+
+**2. Build the page**, with [Vite, Rollup, webpack or esbuild](./bundlers). For Vite:
+
+```bash
+npm install --save-dev vite vite-plugin-jess@alpha
+```
+
+```js title="vite.config.js"
+import jess from 'vite-plugin-jess';
+
+export default {
+  plugins: [jess()]
+};
+```
+
+**3. Import what the page calls** from the stylesheet, and take out `less.js`:
+
+```html title="index.html"
+<script type="module" src="/src/main.js"></script>
+```
+
+```js title="src/main.js"
+import { modifyVars } from './theme.less';
+
+window.pickColor = (color) => modifyVars({ '@brand': color });
+```
+
+`modifyVars()` is [another name for `set()`](#modifyvars), so you can keep your calls.
+
+### What each Less 4 call becomes
+
+| In the page, with Less 4 | In Less 5 |
+|---|---|
+| `less.modifyVars({ '@brand': '#08f' })` | `set({ brand: '#08f' })`, or `modifyVars()` with the same values |
+| `less.modifyVars({})`, to reset | `element.style.removeProperty('--brand')` |
+| `globalVars` | A variable in the stylesheet, or the [same option](./less-options) of `lessc` and `less.render()`. If only the page knows the value, expose the variable and call `set()` |
+| `functions: { … }` | A JavaScript file that the stylesheet loads: `@use "./functions.js";`. See [JavaScript Functions](../features/javascript-functions.mdx) |
+| `less.watch()`, `less.refresh()` | Your bundler's dev server, which updates the CSS when you save |
+| `less.render(text)` of something a visitor typed | The [development build](#development-build), on that page only |
+| `errorReporting`, `async`, `fileAsync`, `poll`, `useFileCache` | Nothing. Errors stop the build |
+
+### What `set()` cannot change
+
+`set()` changes custom properties, and CSS only reads those in a property's value. A
+variable used anywhere else is an error when you compile, so you find out before your
+visitors do:
+
+```text
+Exposed variable read where a page cannot follow it: @wide is exposed, so a CSS value
+that reads it becomes var(--wide, …); here it is read outside a CSS value (a selector,
+an at-rule prelude, a mixin guard or other condition that picks rules).
+```
+
+Less 4 could change these because it compiled everything again. Here is what to write
+instead:
+
+| Your page changes | Write |
+|---|---|
+| Which rules apply, such as a dark theme | Both themes in the stylesheet, and a class or attribute on `<html>` that the page switches |
+| A breakpoint in `@media` | A rule for each breakpoint you offer, switched the same way. Or a [container query](https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_containment/Container_queries), and change the container's width |
+| A selector or a property name | A rule for each name you need |
+| Which file is imported | Each theme as its own CSS file, and change the `href` of the `<link>` |
+| One value for another in a property, such as `if((@theme = dark), white, black)` | Nothing to do: `@less.if()` in a value follows `set()` |
+
+For example, a dark theme that a guard chose in Less 4:
+
+```less title="Less 4"
+.card when (@theme = dark) {
+  background: #222;
+  color: white;
+}
+```
+
+```less title="Less 5"
+.card {
+  background: white;
+  color: #222;
+
+  [data-theme=dark] & {
+    background: #222;
+    color: white;
+  }
+}
+```
+
+```js
+document.documentElement.dataset.theme = 'dark';
+```
+
+## Change values in the page
 
 To make a variable changeable, name it in `@expose`:
 
@@ -38,35 +181,8 @@ value from your stylesheet as the fallback:
 }
 ```
 
-So the page looks right before any script runs, and without one.
-
-A generated property is named for the variable and the function, then a short key
-for the stylesheet's path and one for the calculation, so two stylesheets never
-share one by accident. Two packages built separately can share a path,
-such as `src/theme.less`; a calculation written the same in both then has one name.
-The name stays the same from build to build.
-
-`@use "#less"` imports the Less functions, which are then called as `@less.name()`.
-A file with `@expose` needs it to use them: see [Legacy and Modern Mode](../features/modern-mode).
-
-## Set it up
-
-With Vite:
-
-```bash
-npm install --save-dev vite-plugin-jess@alpha
-```
-
-```js title="vite.config.js"
-import jess from 'vite-plugin-jess';
-
-export default {
-  plugins: [jess()]
-};
-```
-
-Then import the stylesheet from JavaScript. The import adds its CSS to the page
-and gives you `set` and `vars`:
+So the page looks right before any script runs, and without one. With a
+[bundler](./bundlers), import the stylesheet from JavaScript to get `set`:
 
 ```js
 import { set } from './theme.less';
@@ -76,41 +192,14 @@ document.querySelector('input[type=color]').addEventListener('input', (event) =>
 });
 ```
 
-With Rollup 3 or 4, use `rollup-plugin-jess` the same way, together with
-`@rollup/plugin-node-resolve`. It writes the CSS to a file beside the bundle,
-which you link from the page yourself. For webpack or another
-bundler, see [With another bundler](#with-another-bundler).
+A generated property is named for the variable and the function, then a short key
+for the stylesheet's path and one for the calculation, so two stylesheets never
+share one by accident. Two packages built separately can share a path,
+such as `src/theme.less`; a calculation written the same in both then has one name.
+The name stays the same from build to build.
 
-Imports follow the aliases in your Vite config. With `resolve: { alias: { '@': '/src' } }`,
-`@import "@/theme.less"` loads `src/theme.less`.
-
-In Vite's dev server, saving a stylesheet swaps its CSS without reloading the
-page. The page reloads when the edit changes what `set()` does.
-
-The default export is the CSS as a string. A script that already read it keeps the
-old string after such a swap. If you put that string on the page yourself, as in a
-shadow root, import `./theme.less?inline`: editing it reloads the page.
-
-### Vue
-
-`<style lang="less">` works in a `.vue` file with `vite-plugin-jess`. A component
-cannot import `set` from its own `<style>`: put `@expose` in a `.less` file, and
-import that file in `<script>`.
-
-A `scoped` or `module` style is always written without nesting, whatever
-`collapseNesting` says, so that `:deep()` works in a nested rule.
-
-### TypeScript
-
-Add the plugin's types to `tsconfig.json`, so that TypeScript knows `set` and
-`vars`:
-
-```json title="tsconfig.json"
-{ "compilerOptions": { "types": ["vite-plugin-jess/client"] } }
-```
-
-With Rollup, use `rollup-plugin-jess/client`. The types are the same for every
-stylesheet, so they do not check the names you pass.
+`@use "#less"` imports the Less functions, which are then called as `@less.name()`.
+A file with `@expose` needs it to use them: see [Legacy and Modern Mode](../features/modern-mode).
 
 ## `set(values, element?)`
 
@@ -250,36 +339,90 @@ const { css, js } = await less.render(source, { filename: 'theme.less', js: true
 that your page's code imports. It does not work in a `<script>` tag as it is. If the
 stylesheet calls your own functions, `js` imports their files by full path.
 
-## Without a bundler
+## Keep a visitor's choice
 
-`lessc` writes the same CSS, but no script. You can set the custom property yourself:
+`set()` lasts until the page reloads. To keep it, save the values and call `set()` again
+when the page loads:
 
 ```js
-document.documentElement.style.setProperty('--brand', '#08f');
+import { set } from './theme.less';
+
+const saved = JSON.parse(localStorage.getItem('theme') ?? '{}');
+set(saved);
+
+export function choose(values) {
+  Object.assign(saved, values);
+  localStorage.setItem('theme', JSON.stringify(saved));
+  set(values);
+}
 ```
 
-A percentage is stored as a number, as the CSS shows: `@w: 50%` becomes
-`var(--w, 0.5)`, so set `--w` to `0.6` for `60%`. `set()` does that for you.
-
-Everything written as CSS follows it. A calculated property such as
-`--brand-lightness-gg8qx-13wg` does not, so use the plugin when a stylesheet has one.
+The page shows your stylesheet's own values until that script runs. If your server knows
+the visitor's choice, write [`vars(values)`](#varsvalues) into the `style` of `<html>`
+instead, and the first paint is right.
 
 ## Development build
 
-`dist/less-browser-dev.js` compiles Less in the page, for demos, playgrounds and
-quick experiments. **It contains the whole compiler and is not meant for
-production.**
+`dist/less-browser-dev.js` compiles Less in the page, as Less 4's `less.js` did. **It is
+the whole compiler, about 1.1 MB, and is not meant for production.**
 
 ```html
 <link rel="stylesheet/less" href="styles.less">
-<script src="https://unpkg.com/less@beta"></script>
+<script src="https://unpkg.com/less@alpha"></script>
 ```
 
-A stylesheet in a `<link>` or a `<style type="text/less">` can `@import` and
-`@compose` other files. Each is fetched from your server, relative to the
-stylesheet it is written in. It cannot load a web address, a JSON or JavaScript
-file, or an npm package.
+That is all. The page needs a web server, because a browser does not let a page opened from
+a file read other files. Any will do, such as `npx serve`.
 
-It provides `window.less` with `render()`, `refresh()` and `modifyVars()`, a
-subset of the Less 4 browser API. In production, replace `modifyVars()` with
-`@expose` and `set()`.
+**What it does**
+
+- Compiles each `<link rel="stylesheet/less">` and `<style type="text/less">`, and the files
+  they import. The page stays hidden until its CSS is in.
+- Shows an error in the page, with the file, the line and the source, until you fix it.
+- Recompiles when you save a file, if `#!watch` is at the end of the page's address or the
+  page calls `less.watch()`. Values from `less.modifyVars()` stay.
+
+**What the page can call**
+
+| | |
+|---|---|
+| `less.modifyVars({ '@brand': '#08f' })` | Compiles again with these values. Another call starts from the stylesheet's own values |
+| `less.refresh()` | Compiles again |
+| `less.watch()`, `less.unwatch()` | Starts and stops recompiling when a file changes |
+| `less.render(text, options?)` | Compiles text, with the page's options |
+| `less.registerStylesheets()` | Finds the sheets you added to the page. `less.refresh()` compiles them |
+
+**Options** go in a `less` object before the script, or in `data-` attributes of the script
+tag or of one `<link>`:
+
+```html
+<script>
+  less = {
+    globalVars: { radius: '4px' },
+    math: 'always',
+    functions: { double: (size) => new less.tree.Dimension(size.value * 2, size.unit) }
+  };
+</script>
+<script src="https://unpkg.com/less@alpha" data-poll="500"></script>
+```
+
+| Option | Default | |
+|---|---|---|
+| `errorReporting` | `'html'` | `'console'` writes errors to the console only. A function is called with `('add', error, href)` and `('remove', href)` |
+| `async` | `false` | `true` shows the page before its CSS is ready |
+| `poll` | `1500` | How often `watch()` looks for changes, in milliseconds |
+| `onReady` | `true` | `false` compiles nothing until you call `less.refresh()` |
+| `env` | | `'production'` puts errors in the console instead of the page |
+| `functions` | | Your own functions, by name |
+| `plugins` | | Less plugins. `window.LESS_PLUGINS` works too |
+
+The [Less options](./less-options) work as well, such as `math`, `globalVars` and `rootpath`.
+
+**Differences from Less 4's script**
+
+- `@plugin` in a page's stylesheet is not supported. Use `plugins` or `functions`.
+- `fileAsync`, `useFileCache` and `logLevel` do nothing.
+- `@import` loads files from your server. It cannot load a JSON or JavaScript file, an npm
+  package, or a file from another site.
+
+Before you publish the page, [move it to a build](#move-a-page-from-less-4).
