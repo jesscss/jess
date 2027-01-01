@@ -51,9 +51,12 @@ const joined = (left: string, operator: Operator, right: string, before: string,
     ? `${left} - ${right}`
     : `${left}${before}${operator}${after}${right}`;
 
-const valuesOf = async (cases: ReadonlyArray<{ source: string }>): Promise<string[]> => {
+type MathMode = 'parens-division' | 'parens' | 'strict';
+const MODES: readonly MathMode[] = ['parens-division', 'parens', 'strict'];
+
+const valuesOf = async (cases: ReadonlyArray<{ source: string }>, mathMode: MathMode = 'parens-division'): Promise<string[]> => {
   const source = `${DEFINITIONS}${cases.map((item, index) => item.source.replaceAll('.c ', `.c${index} `).replaceAll('@v', `@v${index}`)).join('\n')}`;
-  const { css, errors } = await new Compiler().renderToResult({ source, filePath: '/sweep.less', language: 'less' }, { suppressWarnings: true });
+  const { css, errors } = await new Compiler({ compile: { mathMode } }).renderToResult({ source, filePath: '/sweep.less', language: 'less' }, { suppressWarnings: true });
   expect(errors.map(error => `${error.line}: ${error.reason ?? error.message} | ${source.split('\n')[error.line! - 1]}`)).toEqual([]);
   const found = new Map([...css.matchAll(/\.c(\d+) \{\s+(?:x: 7;\s+)?b: ([^;]*);/g)].map(match => [Number(match[1]), match[2]!]));
   return cases.map((_, index) => found.get(index) ?? 'nothing');
@@ -76,6 +79,28 @@ describe('Less math, every operand beside every other', () => {
   });
 });
 
+describe('Less math with units, every operand beside every other', () => {
+  const lengths: readonly Term[] = [
+    { src: '6px', value: 6 },
+    { src: '.25px', value: 0.25 },
+    { src: '-3px', value: -3 },
+    { src: '@l', value: 4 },
+    { src: '-@l', value: -4 },
+    { src: '(@l)', value: 4 },
+    { src: '@half', value: 5 },
+    { src: '(@half)', value: 5 },
+    { src: 'ceil(1.5px)', value: 2 }
+  ];
+  it.each([['glued', '', ''], ['spaced', ' ', ' '], ['a space after', '', ' ']])('%s', async (_name, before, after) => {
+    const cases = lengths.flatMap(left => SIGNS.flatMap(operator => (operator === '+' || operator === '-' ? lengths : OPERANDS).map(right => ({
+      source: `.c { x: 7; b: unit((${joined(left.src, operator, right.src, before, after)}), px); }`,
+      value: calculate(operator, left.value, right.value)
+    }))));
+    const printed = await valuesOf([...cases, { source: '@l: 4px;\n@half: 10px/2;' }]);
+    expect(wrongIn(cases, printed.map(value => value.replace(/px$/, '')))).toEqual([]);
+  });
+});
+
 /** Mulberry32: the same expressions on every run. */
 function randomFrom(seed: number): () => number {
   let state = seed;
@@ -87,17 +112,33 @@ function randomFrom(seed: number): () => number {
   };
 }
 
-const PLACES: ReadonlyArray<readonly [name: string, write: (expression: string) => string]> = [
+/** A condition that holds only where the expression has the value: 1, or the rule that is not written. */
+const near = (expression: string, value: number): string => `(${expression} > ${value - 0.001}) and (${expression} < ${value + 0.001})`;
+
+/** Where only math can be meant: it computes in every math mode, with no parentheses of its own. */
+const EVERY_MODE: ReadonlyArray<readonly [name: string, write: (expression: string, value: number) => string, holds?: true]> = [
   ['a group', expression => `.c { x: 7; b: (${expression}); }`],
-  ['a variable, then math', expression => `.c { x: 7; @v: ${expression}; b: @v * 1; }`],
   ['a variable, then a group', expression => `.c { x: 7; @v: ${expression}; b: (@v); }`],
-  ['a negated variable', expression => `.c { x: 7; @v: ${expression}; b: -@v * -1; }`],
+  ['a mixin argument, then a group', expression => `.c { x: 7; .grouped(${expression}); }`],
   ['a mixin argument', expression => `.c { x: 7; .echo((${expression})); }`],
-  ['a function argument', expression => `.c { x: 7; b: unit((${expression})); }`]
+  ['a function argument', expression => `.c { x: 7; b: unit(${expression}); }`],
+  ['if()', (expression, value) => `.c { x: 7; b: if(${near(expression, value)}, 1, 0); }`, true],
+  ['a guard', (expression, value) => `.c when ${near(expression.replaceAll('$x', '7'), value)} { b: 1; }`, true]
+];
+
+/** Where the math mode decides: the default computes it. */
+const DEFAULT_MODE: typeof EVERY_MODE = [
+  ['a variable, then math', expression => `.c { x: 7; @v: ${expression}; b: @v * 1; }`],
+  ['a negated variable', expression => `.c { x: 7; @v: ${expression}; b: -@v * -1; }`],
+  ['a mixin argument, then math', expression => `.c { x: 7; .times(${expression}); }`]
+];
+const PLACES = [
+  ...MODES.flatMap(mode => EVERY_MODE.map(([name, write, holds]) => ({ name, mode, write, holds }))),
+  ...DEFAULT_MODE.map(([name, write, holds]) => ({ name, mode: MODES[0]!, write, holds }))
 ];
 
 describe('Less math, random expressions with nested groups', () => {
-  it.each(PLACES)('in %s', async (_name, write) => {
+  it.each(PLACES)('in $name, math: $mode', async ({ write, mode, holds }) => {
     const random = randomFrom(20261231);
     const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)]!;
     const operand = (depth: number): Term => {
@@ -134,12 +175,12 @@ describe('Less math, random expressions with nested groups', () => {
     };
 
     const cases: Array<{ source: string; value: number }> = [];
-    while (cases.length < 500) {
+    while (cases.length < 250) {
       const { src, value } = expression(2);
       if (Number.isFinite(value) && Math.abs(value) < 1e6) {
-        cases.push({ source: write(src), value });
+        cases.push({ source: write(src, value), value: holds ? 1 : value });
       }
     }
-    expect(wrongIn(cases, await valuesOf([...cases, { source: '.echo(@z) { b: @z; }' }]))).toEqual([]);
+    expect(wrongIn(cases, await valuesOf([...cases, { source: '.echo(@z) { b: @z; } .grouped(@z) { b: (@z); } .times(@z) { b: @z * 1; }' }], mode))).toEqual([]);
   });
 });
