@@ -115,17 +115,6 @@ const EXCEPTIONS = [
       + 'A selector `&` term has no span (-1), so the scan reads only that branch\'s own span. '
       + 'Delete when the parser gives selector `&` terms a span.'
   })),
-  ...[
-    { file: 'packages/core/src/ast/provenance.ts', snippet: 'new WeakMap<List, ValueNode>()' },
-    { file: 'packages/core/src/ast/math-operand.ts', snippet: 'new WeakMap<List, Value>()' }
-  ].map(({ file, snippet }) => ({
-    file,
-    rule: 'no-node-keyed-side-map',
-    snippet,
-    reason: 'Written only for a slash list with other math in it (`12px / 1 + 1`), which a stylesheet rarely has, and read only for a slash list. '
-      + 'A field would sit on every list there is, comma lists included, to hold nothing. '
-      + 'Delete if a slash list becomes its own node, which could hold it.'
-  })),
   {
     file: 'packages/core/src/ast/call-site-location.ts',
     rule: 'no-source-text-rescan',

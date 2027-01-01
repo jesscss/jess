@@ -24,7 +24,7 @@ import type { MathMode } from '@jesscss/core';
 import { callArgumentSource, expressionWroteParens, mixinArgumentSource } from './mixin-reference-source.js';
 import { flattenRuns, groupContent, holdsDelimRun, isComparisonOperator } from './delim-runs.js';
 import { cssConditionRun, cssGroup, cssNegation, cssOperand, withCss } from './css-if-condition.js';
-import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment, sourceFromState, isInterpolation, withWrittenMath } from '@jesscss/core/ast';
+import { NO_SPAN, structuredPseudoFrom, walkAuthoredValue, isQuoted, isMixinCall, appendInterpolationLiteral, isValueNode, any, isAnonymousMixin, isValueSlotArray, block, interpolatedSimpleSelector, javaScript, rule, withBlockBody, callArg, generalEnclosedGroup, quoted, condition, inParens, isDeclaration, isNodeType, isIfTestCall, delimiterClose, delimiterOpen, sepGlue, withFirstBranchCondition, expression, funcCall, ifNode, ifValue, interpolation, isSpannedToken, keyword, list, mixinCall, operation, propertyReference, pseudoSelector, reference, relativeSelector, selectorBranchCanonical, selectorBranchOf, selist, compoundSelectorOf, isSelectorTerm, isSelectorBranch, isSelectorList, isSimpleToken, branchSegments, semanticGapText, simpleSelector, sourceEndOf, sourceSpanOf, sourceStartOf, spaced, variableReference, withFunctionScope, valueLayoutOf, withSourceSpan, withValueLayout, lookupStep, referenceCall, guardCall, guardCompare, guardDefault, guardLogical, guardNot, withFields, withMixinPath, mixinPathSegment, sourceFromState, isInterpolation } from '@jesscss/core/ast';
 import type { AnonymousMixin, Any, Block, Ruleset, CallArg, Combinator as SelectorCombinator, ComplexSegment, Declaration, DeprecatedSyntax, Expression, ExtendInstruction, FunctionCall, If, IfBranch, IfValueBranch, Interpolation, JavaScript, Keyword, Lookup, MixinCall, MixinDefinition, MixinPathSegment, Operation, Param, Quoted, Reference, ReferenceStep, SelectorBranch, SelectorList, SelectorTerm, SimpleSelector, SimpleToken, SourceSpan, SpannedToken, Statement, Token, ValueNode, ValueSlot } from '@jesscss/core/ast';
 import { mixinListProblems, type MixinListItemShape } from './mixin-list.js';
 import { LESS_NODE_TRIVIA_STRIDE, gapsBefore, hasTriviaAtInsertIndex, rawLeafText, separatorRawIndexes, separatorWithSurroundingTrivia, triviaTextAtInsertIndex } from './trivia-layout.js';
@@ -2358,9 +2358,9 @@ const LESS_SUM_OPERATORS: ReadonlySet<string> = new Set(['+', '-']);
  * Fold `operands[from..to]` left-associatively, product before sum. Each folded
  * pair records whether Less's configured `math:` policy computes it with no
  * enclosing math context, so the evaluator never reads that policy from ambient
- * config (§12.6b). With no `mode`, no pair computes: the run is kept as written.
+ * config (§12.6b).
  */
-function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode | undefined): ValueNode {
+function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode): ValueNode {
   const { operands, operators, spans } = run;
   // The product term being built, and the sum of the terms before it.
   let term = operands[from]!;
@@ -2393,16 +2393,16 @@ function foldLessMath(run: LessMathRun, from: number, to: number, mode: MathMode
 
 /**
  * One folded pair of {@link foldLessMath}, with the span of both its operands
- * when both have one. With no `mode` the run is kept as written: nothing computes.
+ * when both have one.
  */
 function foldPair(
   operator: string,
   left: ValueNode,
   right: ValueNode,
   span: SourceSpan | undefined,
-  mode: MathMode | undefined
+  mode: MathMode
 ): ValueNode {
-  const folded = operation(operator, left, right, false, mode !== undefined && computesBare(mode, operator));
+  const folded = operation(operator, left, right, false, computesBare(mode, operator));
   return span === undefined ? folded : withSourceSpan(folded, span);
 }
 
@@ -2427,42 +2427,37 @@ function lessMathInGroup(value: ValueNode | LessMathRun, state: unknown): ValueN
  * - where the policy divides a bare slash (`math: always`), the slash is a
  *   division at product precedence like every other operator;
  * - where it does not, slashes alone separate values, a slash `List` (P35).
- *   All other math computes, on each side of the slash: `12px / 1 + 1` is
- *   `12px / 2`. The list remembers the math it was written as, for what takes a
- *   number (`percentage(1 / 2 + 1)` is `150%`). Where the policy computes no
- *   bare math (`math: parens`), the run is kept as written. The list sits
+ *   Math beside a slash stays one piece of math, each operation saying
+ *   whether the policy computes it where it is written: `12px / 1 + 1` prints
+ *   `12px / 2`, and is `13px` to parens, `calc()` or a number argument that
+ *   reads it later. The list sits
  *   INSIDE a space-separated value (`font: 12px/1.5 Arial` is `[12px / 1.5, Arial]`),
  *   where the css slash rung sits above the space level
  *   (`12px / [1.5 Arial]`); which level is right for Less is an open question
  *   for the owner, not decided here.
  */
 function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueNode {
+  if ('type' in value) {
+    return lessComputation(value);
+  }
+  const last = value.operands.length - 1;
   const mode = mathModeOf(state);
-  if ('type' in value || computesBare(mode, '/') || !value.operators.includes('/')) {
-    return lessComputation(lessMathInGroup(value, state));
+  if (computesBare(mode, '/')) {
+    return lessComputation(foldLessMath(value, 0, last, mode));
   }
 
   /*
-   * Only the division waits for parens; the math on each side of it computes (ledger P35,
-   * owner 2027-01-01: *"If parens-division is on, then we don't divide, but it implies other
-   * math expressions are calculated"*).
+   * Only the division waits for parens; the math on each side of it computes
+   * (ledger P35, owner 2027-01-01: *"If parens-division is on, then we don't
+   * divide, but it implies other math expressions are calculated"*). A run with
+   * no slash computes as usual.
    */
-  const { operators } = value;
-  const end = operators.length;
-  const whole = operators.every(operator => operator === '/') ? undefined : foldLessMath(value, 0, end, undefined);
-  if (whole && !computesBare(mode, '*')) {
-    return whole;
+  if (!value.operators.includes('/')) {
+    return lessComputation(foldLessMath(value, 0, last, mode));
   }
-  const sides: ValueNode[] = [];
-  let from = 0;
-  for (let to = 0; to <= end; to += 1) {
-    if (to === end || operators[to] === '/') {
-      sides.push(lessComputation(foldLessMath(value, from, to, mode)));
-      from = to + 1;
-    }
-  }
-  const slashed = list(sides, '/');
-  return whole ? withWrittenMath(slashed, whole) : slashed;
+  return value.operators.every(operator => operator === '/')
+    ? list(value.operands.map(lessComputation), '/')
+    : foldLessMath(value, 0, last, mode);
 }
 
 /**
@@ -2482,16 +2477,20 @@ function lessMathInValue(value: ValueNode | LessMathRun, state: unknown): ValueN
  *   `.jess` `$( a * (b + c) )` spells them.
  */
 function lessComputation(node: ValueNode): ValueNode {
-  const grouped = isMathGroup(node);
-  if (!grouped && !(isArithmetic(node) && node.mathOutsideParens)) {
+  let inner: ValueNode;
+  if (isArithmetic(node) && node.mathOutsideParens) {
+    inner = node;
+  } else if (isMathGroup(node)) {
+    inner = requireMathGroupValue(node);
+  } else {
     return node;
   }
-  const computation = expression(grouped ? node.value : node);
+  const computation = expression(inner);
   const start = sourceStartOf(node);
   return start === NO_SPAN ? computation : withSourceSpan(computation, { start, end: sourceEndOf(node) });
 }
 
-function isMathGroup(node: ValueNode): node is Block & { value: ValueNode } {
+function isMathGroup(node: ValueNode): node is Block {
   return node.type === 'Block'
     && node.delimiter === 'paren'
     && node.escaped !== true
@@ -2503,6 +2502,10 @@ function isMathGroup(node: ValueNode): node is Block & { value: ValueNode } {
 function isArithmetic(node: ValueNode): node is Operation {
   return node.type === 'Operation'
     && (LESS_PRODUCT_OPERATORS.has(node.operator) || LESS_SUM_OPERATORS.has(node.operator));
+}
+
+function requireMathGroupValue(node: Block): ValueNode {
+  return isValueNode(node.value) ? node.value : lost('Less math group lost its operation.');
 }
 
 export {

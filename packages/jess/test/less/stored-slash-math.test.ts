@@ -133,6 +133,36 @@ describe('a slash list is its quotient where its use is unambiguous', () => {
       + 'e: calc((var(--n) / 2 + 1) * 100%); f: calc((var(--n) / 2 + 1) * 100%); g: round(up, var(--a) * 2 / 3, 1); h: -13px; i: calc(1px + 13px); j: 26px; q: 12px / 2 13px 26px; }');
   });
 
+  /* In a CSS math function a slash can only divide, so the math in it is CSS's: `2rem + 4rem / 2` is 4rem, never `6rem / 2`. */
+  it('leaves the math in a CSS math function whole', async () => {
+    for (const value of [
+      'clamp(1rem, 1rem + 10vw / 2, 2rem)', 'clamp(1rem, 2rem + 4rem / 2, 5rem)', 'min(100% - 20px / 2, 400px)', 'min(100vw / 2 - 10px, 400px)',
+      'max(1rem + 10vw / 2, 2rem)', 'hypot(3px + 10vw / 2, 4px)', 'round(up, 100vw / 3 + 1px, 5px)', 'mod(100vw / 3 + 1px, 5px)'
+    ]) {
+      expect(await render(`.x { a: ${value}; }`, 'parens-division')).toBe(`.x { a: ${value}; }`);
+    }
+    expect(await render('@w: 100vw; @v: var(--gap) / 2 + 1px; .x { a: clamp(1rem, @w / 2 - 10px, 4rem); b: min(@v, 100px); }', 'parens-division'))
+      .toBe('.x { a: clamp(1rem, 100vw / 2 - 10px, 4rem); b: min(var(--gap) / 2 + 1px, 100px); }');
+  });
+
+  it('gives a mixin argument the same math as a variable, in a function, in calc() and passed on', async () => {
+    const used = '{ a: @v; b: (@v); c: @v * 2; d: -@v; e: ceil(@v); f: calc(100% - @v); }';
+    const written = '.x { a: 30px / 3px; b: 16px; c: 32px; d: -16px; e: 16px; f: calc(100% - (30px / 2 + 1px)); }';
+    for (const source of [
+      `.m(@v) ${used} .x { .m(30px / 2 + 1px); }`,
+      `.m(@v: 30px / 2 + 1px) ${used} .x { .m(); }`,
+      `.m(@v) ${used} .x { .m(@v: 30px / 2 + 1px); }`,
+      `@s: 30px / 2 + 1px; .m(@v) ${used} .x { .m(@s); }`,
+      `.in(@v) ${used} .m(@v) { .in(@v); } .x { .m(30px / 2 + 1px); }`
+    ]) {
+      expect(await render(source, 'parens-division')).toBe(written);
+    }
+    expect(await render('@base: 16px; .font(@size) { a: round(@size, 2); } .col(@v) { b: percentage(@v); } .x { .font(24px / @base * 1rem); .col(3 * 1 / 12); }', 'parens-division'))
+      .toBe('.x { a: 1.5rem; b: 25%; }');
+    expect(await render('.loop(@i, @v) when (@i > 0) { a-@{i}: @v * 2; .loop(@i - 1, @v); } .x { .loop(2, 12px / 1 + 1); }', 'parens-division'))
+      .toBe('.x { a-2: 26px; a-1: 26px; }');
+  });
+
   it('warns about a unit CSS does not have only where a side prints', async () => {
     const warned = async (value: string): Promise<string[]> => (await new Compiler().renderToResult(
       { source: `@px: 24px; @base: 16px; .x { a: ${value}; }`, filePath: '/w.less', language: 'less' },

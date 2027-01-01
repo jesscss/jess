@@ -1,5 +1,5 @@
 import type { Trivia, TriviaMap } from '../types/index.js';
-import type { Expression, FunctionCall, List, Statement, StyleImport, ValueNode } from './nodes.js';
+import type { Expression, FunctionCall, Statement, StyleImport, ValueNode } from './nodes.js';
 
 /**
  * Parser-authored source spans for canonical AST nodes.
@@ -196,7 +196,7 @@ interface StoredValueLayout extends ReadonlyArray<string> {
  * Parser packages consume the public `@jesscss/core/ast` subpath while core
  * evaluation is also loaded through the package root, so build tools may
  * materialize more than one copy of this module. A process-global symbol keeps
- * this table shared across those module identities.
+ * this one remaining side table shared across those module identities.
  */
 const layoutStoreKey = Symbol.for('jess.ast.value-layout-store');
 const layoutGlobal = globalThis as typeof globalThis & {
@@ -406,25 +406,6 @@ export function sourceStartOf(node: object): number {
 export function sourceEndOf(node: object): number {
   return (node as Partial<SpanSlots>)._e ?? NO_SPAN;
 }
-
-/**
- * The math a slash list was written as, where a side of it computes: `1 / 2 + 1`
- * is the list `1 / 3`, and `1.5` where a number is wanted. Shared between copies
- * of this module, as the layouts are: the parser writes it and the evaluator reads it.
- */
-const mathStoreKey = Symbol.for('jess.ast.written-math-store');
-const mathGlobal = globalThis as typeof globalThis & {
-  [mathStoreKey]?: WeakMap<List, ValueNode>;
-};
-const writtenAsMath = mathGlobal[mathStoreKey] ??= new WeakMap<List, ValueNode>();
-
-/** `list`, remembering the one piece of math it was written as. */
-export function withWrittenMath(list: List, math: ValueNode): List {
-  writtenAsMath.set(list, math);
-  return list;
-}
-
-export const writtenMathOf = (list: List): ValueNode | undefined => writtenAsMath.get(list);
 
 /**
  * An `Expression` the author spelled as a paren group — its span opens at the

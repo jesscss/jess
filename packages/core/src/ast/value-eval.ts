@@ -211,6 +211,14 @@ export interface Arithmetic {
 
   /** The operation written in a math function, whose number operands {@link arithmeticOperand} reads only if something asks. */
   readonly written: Operation | null;
+
+  /**
+   * What a value prints for Less math beside a `/` the math mode does not
+   * divide, each side computed: `12px / 1 + 1` prints `12px / 2` (ledger P35).
+   * Only printing reads it; whatever computes reads the math. `null` for any
+   * other arithmetic, which prints `raw`.
+   */
+  readonly sides: readonly ValueGroup[] | null;
 }
 
 /**

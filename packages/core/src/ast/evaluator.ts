@@ -13,14 +13,14 @@
  * out as-is.
  */
 import { type MaybePromise, isThenable, observed } from '@jesscss/awaitable-pipe';
-import { EmptyListValueError, emitValue, isEmptyList, isValueGroupArray, itemBoundary, joinGroup, readText, writtenArgument, type ArgumentKeyword, type EvalModes, type FnScope, type ValueEvaluator, type ValueGroup, type Value, type WrittenArguments } from './value-eval.js';
+import { EmptyListValueError, emitValue, isEmptyList, isValueGroupArray, itemBoundary, joinGroup, readText, writtenArgument, type ArgumentKeyword, type EvalModes, type EvalValue, type FnScope, type ValueEvaluator, type ValueGroup, type Value, type WrittenArguments } from './value-eval.js';
 import { valueLayoutOf } from './provenance.js';
 import type { Fn, FnIo, ParamSpec, SelectorParse } from './functions/types.js';
 import { sepGlue } from './value-eval.js';
 import { groupItems, groupSeparator } from './value-list.js';
 import { isNegatable, keepAsWritten, keptMathOf, mathText, negatedMath, operate } from './value-operate.js';
 import { isMathFunctionName } from './math-functions.js';
-import { writtenCallValue } from './math-operand.js';
+import { printed, writtenCallValue } from './math-operand.js';
 import { compare as compareValues, compareMatch as compareMatchValues, typeCheck as typeCheckValues } from './value-guards.js';
 import type { FnRegistry, FunctionDeclined } from './value-dispatch.js';
 import { numberArguments } from './value-dispatch.js';
@@ -54,7 +54,8 @@ function verbatimArgs(args: ValueGroup, modes?: EvalModes, authored?: readonly A
   const separator = groupSeparator(args);
   const compress = modes?.compress === true;
   const glue = separator === ' ' ? ' ' : sepGlue(separator, compress);
-  const plain = compress ? emitCompressed : emitValue;
+  const bytesOf = compress ? emitCompressed : emitValue;
+  const plain = math ? bytesOf : (v: EvalValue): string => bytesOf(printed(v));
   const emit = math
     ? (v: ValueGroup): string => isValueGroupArray(v) ? plain(v) : keptMathOf(v) ?? mathText(v, plain(v))
     : inCalc ? (v: ValueGroup): string => writtenCallValue(v, plain) : plain;

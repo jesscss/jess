@@ -60,10 +60,10 @@ describe('Less math fold', () => {
     expect(result.spans).toEqual(spans);
   });
 
-  it('computes each side of a slash the policy does not divide', () => {
+  it('marks only the slash of a run as not computed where the policy does not divide it', () => {
     expect(folded('1 + 2 / 3 * 4 - 5', 'parens-division')).toEqual({
-      tree: '[$(1 + 2) / $((3 * 4) - 5)]',
-      spans: ['1 + 2', '3 * 4 - 5', '3 * 4']
+      tree: '((1 + ((2 /! 3) * 4)) - 5)',
+      spans: ['1 + 2 / 3 * 4 - 5', '1 + 2 / 3 * 4', '2 / 3 * 4', '2 / 3']
     });
   });
 

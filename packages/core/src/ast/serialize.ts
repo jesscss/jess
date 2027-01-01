@@ -216,7 +216,7 @@ import {
   type List as EvalList
 } from './value-eval.js';
 import type { Fn, FnCtx, FnIo, FnOrigin } from './functions/types.js'; // [plugin/P1] scoped-fn registry; [io] file-read seam
-import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs, takesNumber } from './value-dispatch.js';
+import { asAuthored, defineFunction, FunctionDeclined, orderKeywordArgs } from './value-dispatch.js';
 import { type MaybePromise, afterSettled, combineAll, isThenable, mapMaybe, observed, serialForEach } from '@jesscss/awaitable-pipe';
 import { coerceNumberWord, colorFromSrc, dimensionFromFields, quotedFromFields, sniffLiteral } from './literal-tag.js'; // [value node model]
 import { namedColor } from './color-names.js';
@@ -245,7 +245,7 @@ import { alreadyLoadedUnconfigured, ambiguousMember, chainNotFound, claimModuleN
 import { ASKED, asksType, bindsByReference, calledAt, isMixinReference, readMixinReference, whileReached, writtenVariable } from './value-read.js';
 import { carriedMap, snapshotOf } from './snapshot-binding.js';
 import { exclude, heldLater, holds, noExclusions, release, unheld, type Exclusion } from './exclusion.js';
-import { withWholeMath, wholeOf, heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
+import { heldInCalc, isGluedCall, isLessReference, isSlashList, negatesWord, isSupportsCall, mathOperand, negatedCall, besideSlash, isKeptRun, printed, slashOperated, testedCall, writtenMath, writtenPercent } from './math-operand.js';
 import { groupItems } from './value-list.js';
 import { bindModuleFunction, isModuleCallable, moduleAstValue, moduleMemberName, moduleMembers, requireModuleMember, type ModuleCallable } from './module-values.js';
 import { DefaultGuardAmbiguityError, bindArgs, closureParams, isTypedCallValue, recordDefaultFrame, type DefaultFrames, isValueSlot, selectDefinitions, type Selection as DispatchSelection, type DefaultResolver, type BoundSourceResolver, type BoundSourceResolvers, type RestBoundSourceResolver, type BoundSourceTracker, type CallArg, type CallValue, holdArgumentFrame, isHeldCall } from './mixin-dispatch.js'; // [guards]
@@ -309,7 +309,7 @@ import { reachingOwner, unresolvedWatch } from './unresolved-builtin.js';
 import { writtenListValue, writtenResult } from './empty-list.js';
 import { JessError } from '../error/jess-error.js';
 import { lineColAt } from '../error/code-frame.js';
-import { NO_SPAN, writtenMathOf, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withSourceSpan, withValueLayout, type AstSourceSpan, wrappedImport } from './provenance.js';
+import { NO_SPAN, bodyEndOf, bodySpanOf, bodyStartOf, copyValueLayout, generalEnclosedSourceOf, hasAmbientFunctions, isAuthoredGroupExpression, isGeneralEnclosedTemplate, isGluedConditionKeyword, sourceEndOf, sourceSpanOf, sourceStartOf, triviaMapOf, valueBoundaryTriviaOf, valueLayoutOf, withSourceSpan, withValueLayout, type AstSourceSpan, wrappedImport } from './provenance.js';
 import type { Trivia, TriviaMap } from '../types/index.js';
 
 /* The serializer-only node constructors: nodes.ts's default export, kept out of the public `@jesscss/core/ast` entry. */
@@ -4253,12 +4253,9 @@ function makeTypedResolver(frame: Frame | null, e: Lane, argument: ArgumentMode 
   let paren: Lane | undefined;
   return (v: ValueSlot, group?: boolean) => mapMaybe(
     evalTypedSlot(v, frame, group === undefined ? e : group ? (paren ??= deriveLane(e, 'paren')) : deriveLane(e, 'call'), false, group === true ? ARG_NUMBER : argument),
-    value => warnConsumedOperand(group === true ? wholeOf(value) : value, v, e)
+    value => warnConsumedOperand(value, v, e)
   );
 }
-
-/** An operand of math that computes: a word that is a number, and a slash list written as math, are what they compute as. */
-const operandValue = (value: ValueGroup): ValueGroup => coerceNumberWord(wholeOf(value));
 
 /** A guard reads its operands and emits none of them, so it consumes a kept operation (§4.7). */
 function warnConsumedOperand(value: ValueGroup, slot: ValueSlot, e: Lane): ValueGroup {
@@ -4850,11 +4847,12 @@ function writtenAny(node: Any, frame: Frame | null, e: Lane): EvalValue {
    * in the groups written around it is that text wherever it is read, as
    * through a variable: written in its groups (`calc(2 * @t)` with
    * `.m((e("1px + 2px")))` is `calc(2 * (1px + 2px))`), spliced without
-   * them (ledger J16).
+   * them (ledger J16). Math beside an undivided `/` prints its sides and
+   * computes as one piece, so it is that math everywhere ({@link printed}).
    */
   const bound = e.s.snapshotValues?.get(node);
   if (bound !== undefined && !isValueGroupArray(bound)
-    && ((bound.type === 'Any' && bound.groups !== 0) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
+    && ((bound.type === 'Any' && bound.groups !== 0) || (bound.type === 'Arithmetic' && bound.sides !== null) || ((e.calcDepth ?? 0) > 0 && keptMathOf(bound) !== undefined))) {
     return bound;
   }
 
@@ -5229,8 +5227,7 @@ function warnConsumedKept(operands: ValueGroup, passedOn: EvalValue | undefined,
   if (passedOn !== undefined && !isLiteral(passedOn) && findFinalValue(passedOn, isUnexpressible) !== undefined) {
     return;
   }
-  for (const given of isValueGroupArray(operands) ? operands : [operands]) {
-    const operand = wholeOf(given);
+  for (const operand of isValueGroupArray(operands) ? operands : [operands]) {
     const kept = findFinalValue(operand, isKeptOperation) ?? (passedOn === undefined ? undefined : findFinalValue(operand, isUnexpressible));
     if (kept === undefined) {
       continue;
@@ -5311,26 +5308,6 @@ const writtenAsAuthored = (argument: ArgumentMode): boolean => argument === ARG_
  * out as bytes, so no other typed evaluation reads the layout table.
  */
 const replaysLayout = (argument: ArgumentMode): boolean => argument === ARG_BINDING || argument === ARG_SPLICE || argument === ARG_SELECTOR;
-
-/**
- * The sides a slash list prints, holding the math they were written as for what
- * computes it. A side whose unit CSS has no unit for is an error only where it
- * prints, so a value that is only computed with (`@px / @base * 1rem`, in
- * parens where it is used) stays that math.
- */
-function slashSides(sides: readonly ValueSlot[], math: ValueNode, frame: Frame | null, e: Lane, projectMixinValues: boolean, argument: ArgumentMode): MaybePromise<ValueGroup> {
-  const whole = evalTyped(math, frame, e, false, argument);
-  let typed: Array<MaybePromise<ValueGroup>>;
-  try {
-    typed = sides.map(side => evalTypedSlot(side, frame, e, projectMixinValues, argument));
-  } catch (error) {
-    if (error instanceof JessError && error.code === 'eval/invalid-unit-arithmetic') {
-      return whole;
-    }
-    throw error;
-  }
-  return combineAll([...typed, whole], values => withWholeMath(makeList(values.slice(0, -1), '/'), values.at(-1)!));
-}
 
 function evalTyped(
   node: ValueNode,
@@ -5532,13 +5509,6 @@ function evalTyped(
        * `extract`, counted by `length`, or compared). The structure the parser owns
        * is handed to the value layer directly — no re-splitting a joined string.
        */
-      const math = node.sep === '/' ? writtenMathOf(node) : undefined;
-      if (math !== undefined && (e.calcDepth > 0 || argument === ARG_OPERAND || argument === ARG_NUMBER || argument === ARG_GROUP)) {
-        return evalTyped(math, frame, e, projectMixinValues, argument);
-      }
-      if (math !== undefined) {
-        return slashSides(node.value, math, frame, e, projectMixinValues, argument);
-      }
       const typed = node.value.map(it => evalTypedSlot(it, frame, e, projectMixinValues, argument));
       const layout = replaysLayout(argument) ? replayedLayoutOf(node) : undefined;
       return combineAll(typed, vals => layout === undefined ? makeList(vals, node.sep) : withValueLayout(makeList(vals, node.sep), layout));
@@ -5766,11 +5736,7 @@ function slotComputation(slot: ValueSlot, frame: Frame | null, e: Lane, referenc
       }
 
       /* A list is not one value: dropped, the parens would let what surrounds it re-read it (`100% / (@v)` with `@v: 50vh/2`). */
-      case 'List': {
-        /* One written as math is the one value that math has: `@v: 12px / 1 + 1; (@v)` is `13px`. */
-        const math = writtenMathOf(inner);
-        return math === undefined ? null : computationIn(math) ?? reference;
-      }
+      case 'List':
       case 'Sequence':
         return null;
       default:
@@ -6149,6 +6115,49 @@ function evalLogicalOperation(node: Operation, frame: Frame | null, e: Lane): Ma
  * operation/function). Lifts to `MaybePromise` only when a function call returns
  * a genuine thenable.
  */
+/**
+ * A run of math the `math` mode keeps as written, as the math it is, its
+ * operands read typed for what computes it later. Where the mode computes the
+ * math on each side of a `/`, the run also holds those sides, for printing
+ * ({@link printed}); a side that does not compute prints the run as written.
+ */
+function keptRun(node: Operation, frame: Frame | null, e: Lane, ev: ValueEvaluator): MaybePromise<EvalValue> {
+  const operand = (side: ValueNode): MaybePromise<EvalValue> => isKeptRun(side) ? keptRun(side, frame, e, ev) : evalTyped(side, frame, e, false, ARG_NUMBER);
+  return combine(e, node, [operand(node.left), operand(node.right)], (values) => {
+    const bytes = `${keptOperand(node, node.left, values[0]!, e)} ${node.operator} ${keptOperand(node, node.right, values[1]!, e)}`;
+    const left = sidesIn(node.left, values[0]!), right = sidesIn(node.right, values[1]!);
+    if (left === null || right === null) {
+      return makeWrittenMath(node, values[0]!, values[1]!, bytes);
+    }
+    if (node.operator === '/') {
+      return makeWrittenMath(node, values[0]!, values[1]!, bytes, [...left, ...right]);
+    }
+    return node.mathOutsideParens
+      ? mapMaybe(keptSide(node, left.at(-1)!, right[0]!, frame, e, ev), side => makeWrittenMath(node, values[0]!, values[1]!, bytes, side === null ? null : [...left.slice(0, -1), side, ...right.slice(1)]))
+      : makeWrittenMath(node, values[0]!, values[1]!, bytes);
+  });
+}
+
+/** The sides an operand of a kept run adds to it: a run's own, or the operand. */
+const sidesIn = (node: ValueNode, value: EvalValue): readonly ValueGroup[] | null =>
+  isLiteral(value) ? null : isKeptRun(node) && !isValueGroupArray(value) && value.type === 'Arithmetic' ? value.sides : [value];
+
+/** One operation on a side of an undivided `/`, or `null` where it does not compute. */
+function keptSide(node: Operation, left: ValueGroup, right: ValueGroup, frame: Frame | null, e: Lane, ev: ValueEvaluator): MaybePromise<ValueGroup | null> {
+  try {
+    return combine<Frame | null, ValueGroup, ValueGroup>(e, node, [coerceNumberWord(left), coerceNumberWord(right)], ([a, b]) => {
+      const keeps = keepsOperation(node, e, a!, b!);
+      return checkedOperation(node.operator, a!, b!, ev, keeps)
+        ?? operated(node, [spelledOperand(node.left, mathOperand(a!, node.operator, ev, e), frame, e), spelledOperand(node.right, mathOperand(b!, node.operator, ev, e), frame, e)], ev, e, keeps);
+    }, node.operator);
+  } catch (error) {
+    if (error instanceof UnitArithmeticError || error instanceof InvalidOperandError || error instanceof UnoperableOperandError || error instanceof EmptyOperandError || error instanceof DivisionByZeroError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<EvalValue> {
   switch (node.type) {
     /*
@@ -6327,13 +6336,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * boundary, replay that side-table run without adding a public `separators`
        * field to the semantic List shape. Inline comma spacing remains canonical
        * (`a,b` -> `a, b`); only a boundary containing a line break is replayed.
-       *
-       * Inside `calc()` a stored slash list is the math it was written as.
        */
-      const math = e.calcDepth > 0 && e.ev !== null && node.sep === '/' ? writtenMathOf(node) : undefined;
-      if (math !== undefined) {
-        return evalValueSlot(math, frame, e);
-      }
       const items = node.value.map(it => evalValueSlot(it, frame, e));
       return combine(e, node, items, (vals) => {
         validateItemUnits(vals, node.value, node, e);
@@ -6562,14 +6565,13 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
       const ev = e.ev;
       const shouldOperate = (!node.inMathFunction || e.channels !== undefined)
         && ((e.calcDepth ?? 0) > 0
-          || node.mathOutsideParens
+          || (node.mathOutsideParens && !besideSlash(node))
           || (e.parenFrames?.at(-1) ?? false));
       if (!shouldOperate) {
-        /* Math the `math` mode keeps as written is still math for what computes it later, so its operands are read typed. */
-        const kept = ev !== null && !node.inMathFunction && !isQueryRelation(node.operator);
-        const l = kept ? evalTyped(node.left, frame, e, false, ARG_NUMBER) : evalValue(node.left, frame, e);
-        const r = kept ? evalTyped(node.right, frame, e, false, ARG_NUMBER) : evalValue(node.right, frame, e);
-        return combine(e, node, [l, r], (values) => {
+        if (ev !== null && !node.inMathFunction) {
+          return keptRun(node, frame, e, ev);
+        }
+        return combine(e, node, [evalValue(node.left, frame, e), evalValue(node.right, frame, e)], (values) => {
           const bytes = `${keptOperand(node, node.left, values[0]!, e)} ${node.operator} ${keptOperand(node, node.right, values[1]!, e)}`;
 
           /*
@@ -6582,7 +6584,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
            */
           return node.inMathFunction
             ? writtenPercent(node.operator, values, e.modes, ev) ?? writtenMath(node, [values[0]!, values[1]!], bytes, values, ev.cssMath !== undefined)
-            : kept ? makeWrittenMath(node, values[0]!, values[1]!, bytes) : literal(bytes);
+            : literal(bytes);
         });
       }
 
@@ -6594,7 +6596,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
        * that do not convert still raise here, and under `preserve` the kept
        * `calc(…)` still reaches the boundary that warns about it (ledger F8).
        */
-      return combine(e, node, [mapMaybe(evalTyped(node.left, frame, e, false, ARG_OPERAND), operandValue), mapMaybe(evalTyped(node.right, frame, e, false, ARG_OPERAND), operandValue)], (values) => {
+      return combine(e, node, [mapMaybe(evalTyped(node.left, frame, e, false, ARG_OPERAND), coerceNumberWord), mapMaybe(evalTyped(node.right, frame, e, false, ARG_OPERAND), coerceNumberWord)], (values) => {
         const keeps = keepsOperation(node, e, values[0]!, values[1]!);
         try {
           /*
@@ -8359,7 +8361,8 @@ function evalCalc(node: FunctionCall, frame: Frame | null, e: Lane): MaybePromis
      * no longer a calculation at all (V31).
      */
     if (isValueGroupArray(v) || v.type !== 'Dimension') {
-      return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? emitValueC(v, e) : mathText(v, emitValueC(v, e))})`));
+      const bytes = e.compress === true ? emitCompressed(v) : emitValue(v);
+      return keepAsWritten(makeCalc(v, `calc(${isValueGroupArray(v) ? bytes : mathText(v, bytes)})`));
     }
     return e.ev?.sassCalculations === true || e.channels !== undefined ? v : asCalc(v, insideCalc(v), e.s.exports.unitOwners);
   });
@@ -8391,10 +8394,11 @@ function preserveCall(node: FunctionCall, frame: Frame | null, e: Lane): MaybePr
      * comma (owner rule 2026-08-17) — it is NOT authorship.
      */
     const glue = node.modern ? ' ' : sepGlue(',', compress);
-    let inner = writtenArgument(node.args[0]!, emitValueC(vals[0]!, e), compress);
+    const emit = isMathFunctionName(node.name) ? (v: EvalValue): string => compress ? emitCompressed(v) : emitValue(v) : (v: EvalValue): string => emitValueC(v, e);
+    let inner = writtenArgument(node.args[0]!, emit(vals[0]!), compress);
     for (let index = 1; index < vals.length; index += 1) {
       inner += itemBoundary(authored?.[index - 1], glue, compress);
-      inner += writtenArgument(node.args[index]!, emitValueC(vals[index]!, e), compress);
+      inner += writtenArgument(node.args[index]!, emit(vals[index]!), compress);
     }
     return literal(`${node.name}(${inner})`);
   });
@@ -9674,12 +9678,7 @@ function dispatchCall(
       const vals = flat === undefined ? evaluated : flat.vals;
       const keywords = flat === undefined ? node.args : flat.keywords;
       const ordered = named ? orderKeywordArgs(keywords, vals, ev.paramNames(node.name, selected, reach === 'ambient')) : vals;
-
-      /* A page is given the math a number argument computes, not the sides it prints. */
-      const read = fn === undefined || e.s.exports.runtime === undefined
-        ? ordered
-        : ordered.map((value, index) => takesNumber(fn.params[index], 'List') ? wholeOf(value) : value);
-      return combine(e, node, read, (given) => {
+      return combine(e, node, ordered, (given) => {
         const args: ValueGroup = node.modern ? given : makeList(given, ',');
 
         /*
@@ -10020,7 +10019,8 @@ function joinSpacedBytes(node: Sequence, frame: Frame | null, e: Lane): MaybePro
  * a typed COMPUTED value folds by its RESULT type ({@link emitCompressed}).
  */
 function emitValueC(v: EvalValue, e: Lane): string {
-  return e.compress === true ? emitCompressed(v) : emitValue(v);
+  const value = printed(v);
+  return e.compress === true ? emitCompressed(value) : emitValue(value);
 }
 
 /** Fold a value node and return its emitted bytes. */
@@ -10033,7 +10033,7 @@ function evalBytes(node: ValueSlot, frame: Frame | null, e: Lane): MaybePromise<
   const elideSink = e.elideSink;
   return mapMaybe(evalValueSlot(node, frame, e), (value) => {
     if (!isLiteral(value)) {
-      validateValueGroupUnits(value, e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
+      validateValueGroupUnits(printed(value), e.modes, Array.isArray(node) ? (node[0] ?? {}) : node, e);
       if (elideSink !== undefined && isElided(value)) {
         elideSink.elided = true;
       }

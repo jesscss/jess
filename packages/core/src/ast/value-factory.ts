@@ -199,11 +199,11 @@ export const callKeyword = (call: FunctionCall | Arithmetic): Keyword => new Key
 
 /** Arithmetic spelled `bytes` ({@link Arithmetic}). */
 export const makeArithmetic = (op: string, left: EvalValue, right: EvalValue, kept: boolean, bytes: string): Arithmetic =>
-  new ArithmeticValueNode(op, left, right, kept, bytes, null);
+  new ArithmeticValueNode(op, left, right, kept, bytes, null, null);
 
 /** Arithmetic written in a math function, its numbers still the operation's ({@link arithmeticOperand}). */
-export const makeWrittenMath = (written: Operation, left: EvalValue, right: EvalValue, bytes: string): Arithmetic =>
-  new ArithmeticValueNode(written.operator, left, right, false, bytes, written);
+export const makeWrittenMath = (written: Operation, left: EvalValue, right: EvalValue, bytes: string, sides: Arithmetic['sides'] = null): Arithmetic =>
+  new ArithmeticValueNode(written.operator, left, right, false, bytes, written, sides);
 
 /** One side of arithmetic as a value: a number written in a math function is the number it is, its text never read. */
 export function arithmeticOperand(math: Arithmetic, side: 'left' | 'right'): EvalValue {
