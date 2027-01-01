@@ -94,8 +94,7 @@ src/app.less
 Linted 2 file(s): 1 error(s), 0 warning(s)
 ```
 
-A rule is `'off'`, `'warn'` or `'error'`. Names match Stylelint's where the rule does the
-same job. The [full list](https://github.com/jesscss/jess/tree/dev/packages/lint#stable-rules)
+A rule is `'off'`, `'warn'` or `'error'`. The [full list](https://github.com/jesscss/jess/tree/dev/packages/lint#stable-rules)
 is in the package's README.
 
 ### In CI
@@ -112,18 +111,3 @@ An error exits with 1. Warnings do not, unless you say so:
 
 `--format json` prints every problem with its rule, position and severity, for an editor or
 another tool.
-
-## Stylelint
-
-If you already use Stylelint with [`postcss-less`](https://github.com/shellscape/postcss-less),
-it reads Less 5 files as well. Tell it about the new at-rules:
-
-```js title="stylelint.config.js"
-export default {
-  customSyntax: 'postcss-less',
-  rules: {
-    'property-no-unknown': true,
-    'at-rule-no-unknown': [true, { ignoreAtRules: ['use', 'compose', 'expose'] }]
-  }
-};
-```
