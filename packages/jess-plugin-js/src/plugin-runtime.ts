@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mapMaybe } from '@jesscss/awaitable-pipe';
 import {
+  builtInFunction,
   callLessFunction,
   checkedResult,
   lessLogger,
@@ -104,7 +105,7 @@ Object.defineProperties(lessFacade, REFUSED_LESS_MEMBERS);
 
 /** The `less` a plugin, and every file it requires, sees: the facade plus its function registry. */
 const createPluginLess = functionRegistry =>
-  Object.defineProperties({ ...lessFacade, functions: { functionRegistry } }, REFUSED_LESS_MEMBERS);
+  Object.defineProperties({ ...lessFacade, functions: { functionRegistry }, data: {} }, REFUSED_LESS_MEMBERS);
 
 /* The 4.x PluginManager members that add, list or expose what v5 never runs. */
 const REFUSED_MANAGER_METHODS = [
@@ -221,7 +222,7 @@ const createLegacyLessPluginRuntime = (modulePath, options) => {
       }
     },
     get(name) {
-      return localFunctions.get(String(name).toLowerCase());
+      return localFunctions.get(String(name).toLowerCase()) ?? builtInFunction(name);
     }
   };
   const less = createPluginLess(functions);
