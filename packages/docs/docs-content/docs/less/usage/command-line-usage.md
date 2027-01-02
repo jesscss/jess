@@ -106,4 +106,4 @@ lessc --no-color
 
 #### Clean CSS
 
-The `less-plugin-clean-css` plugin does not work with Less 5. Use [`--compress`](./less-options#compress).
+Less 5 has no `--clean-css`. Use [`--compress`](./less-options#compress). The plugin is no longer maintained, and clean-css deletes CSS rules nested in a rule.

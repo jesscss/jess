@@ -3,13 +3,13 @@
  * this process, or, once it reaches a stylesheet script, whole in the
  * `@jesscss/plugin-js` Deno engine.
  */
-import type { ErrorDiagnostic, ExportRuntimeData, JessSpellingGap, PluginInterface, ScriptSandboxRoute, WarningDiagnostic } from '@jesscss/core';
+import type { ErrorDiagnostic, ExportRuntimeData, FinishedCss, JessSpellingGap, PluginInterface, ScriptSandboxRoute, WarningDiagnostic } from '@jesscss/core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ConfigWithMeta, HostConfigs, UnusableConfig } from './config.js';
 import { colorsByDefault } from './diagnostics.js';
-import type { ConfigOptions } from './index.js';
+import type { ConfigOptions, RenderedStylesheet } from './index.js';
 
 export type RenderInput = string | { source: string; filePath?: string; language?: string; extension?: string };
 
@@ -90,7 +90,10 @@ export type EnginePlugin = PluginInterface & {
 
     /** The host's config search above a read root, for `configs.above` (see `configsAboveReadRoot`). */
     configsAbove?: (root: string) => ConfigWithMeta | UnusableConfig | undefined;
-  }): Promise<unknown>;
+
+    /** {@link SandboxedCss.flat} */
+    flatCss?: boolean;
+  }): Promise<{ value: unknown; css: unknown }>;
 
   /** Starts the engine before a render needs it; `releaseEngine` ends it unused. */
   prewarmEngine?(request: {
@@ -240,6 +243,33 @@ const isRenderResultLike = (value: unknown): value is {
  */
 export const inScriptSandbox = (): boolean => Reflect.get(globalThis, Symbol.for('@jesscss/plugin-js/engine')) === true;
 
+/**
+ * What a render in the sandbox leaves for its host: the CSS before any plugin changes
+ * it. Such a plugin is the user's own code, with the access of their process, and can
+ * read a file the CSS names, as a minifier does for `@import`. So it runs on the host
+ * once the sandbox has answered, and nothing it makes goes back to a script.
+ */
+export type SandboxedCss = {
+  /** Whether one of the host's plugins needs nested rules flattened. */
+  readonly flat: boolean;
+  css?: FinishedCss;
+};
+
+const isSandboxedCss = (value: unknown): value is SandboxedCss => typeof value === 'object' && value !== null && 'flat' in value;
+
+/** Where a render in the sandbox leaves its CSS; `undefined` outside it. */
+export const sandboxedCss = (): SandboxedCss | undefined => {
+  const left: unknown = Reflect.get(globalThis, Symbol.for('@jesscss/compiler/sandboxed-css'));
+  return isSandboxedCss(left) ? left : undefined;
+};
+
+/** The CSS a render left, as the sandbox sent it. */
+const leftCss = (value: unknown): FinishedCss | undefined => {
+  const css: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'css') : undefined;
+  const map: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, 'map') : undefined;
+  return typeof css === 'string' ? { css, ...(typeof map === 'string' ? { map } : {}) } : undefined;
+};
+
 /** Whether a render in this process has started an engine ahead of time (one does, at most). */
 let prewarmed = false;
 
@@ -259,6 +289,9 @@ export type RoutedCall<T> = {
   /** Checks what the engine returned as this entry point's result. */
   check: (value: unknown) => T | Promise<T>;
 
+  /** Puts the CSS of an engine's render in its result; `finished` runs the plugins that change it. */
+  finish?: (result: T, finished: () => Promise<RenderedStylesheet>) => Promise<T>;
+
   /** The render in this process; it reaches the script plugin with `route`. */
   here: (route: ScriptSandboxRoute | undefined) => Promise<T>;
 };
@@ -271,14 +304,13 @@ export type RoutedCall<T> = {
  */
 export const routeRender = async <T>(call: RoutedCall<T> & {
   entries: Set<string>;
-  inEngine: () => Promise<unknown>;
+  inEngine: () => Promise<T>;
 
   /** Starts the engine ahead of time (the first render in a process); the returned release ends it unused. */
   prewarm?: () => () => void;
 }): Promise<T> => {
-  const inEngine = async () => call.check(await call.inEngine());
   if (call.memoKey !== undefined && call.entries.has(call.memoKey)) {
-    return inEngine();
+    return call.inEngine();
   }
   let release: (() => void) | undefined;
   if (!prewarmed && call.prewarm !== undefined) {
@@ -312,7 +344,7 @@ export const routeRender = async <T>(call: RoutedCall<T> & {
   if (call.memoKey !== undefined) {
     call.entries.add(call.memoKey);
   }
-  return inEngine();
+  return call.inEngine();
 };
 
 /** The script plugin's engine per script-plugin config key: one Deno process each. */
@@ -386,10 +418,12 @@ export const runInEngine = async (
     args: readonly unknown[];
     configs?: HostConfigs;
     configsAbove?: (root: string) => ConfigWithMeta | UnusableConfig | undefined;
+    flatCss: boolean;
   }
-): Promise<unknown> => {
+): Promise<{ value: unknown; css: FinishedCss | undefined }> => {
   try {
-    return await (await engineFor(source)).renderInEngine(engineRequest(request));
+    const { value, css } = await (await engineFor(source)).renderInEngine(engineRequest(request));
+    return { value, css: leftCss(css) };
   } catch (err) {
     if (request.filePath !== undefined && err instanceof Error && Reflect.get(err, 'code') === 'plugin/engine-option') {
       Object.assign(err, { filename: request.filePath });

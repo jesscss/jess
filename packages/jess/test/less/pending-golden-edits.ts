@@ -4,7 +4,7 @@
  * the edited golden. Each `from` must occur exactly once in the golden, so the entry
  * fails — and must be removed — once the owner applies the edit. Every test that reads
  * a Less fixture's golden (`all-less.test.ts`, `extend-exact-oracle.test.ts`,
- * `strict-units.test.ts`, `operations-placement.test.ts`) applies these same edits.
+ * `strict-units.test.ts`, `operations-placement.test.ts`, `sourcemaps.test.ts`) applies these same edits.
  *
  * An edit no ruling decides yet is NOT applied: the harness would assert it as if the
  * owner had accepted it. Such an edit is listed here, in a comment, and its fixture is
@@ -12,6 +12,11 @@
  * none.
  */
 const pendingGoldenEdits = new Map<string, ReadonlyArray<readonly [from: string, to: string]>>([
+  /* Ledger O3 (owner 2027-01-01: "improve `compress`"): `rgba()` is written as its hex when that is shorter. */
+  ['tests-config/compression/compression.less', [
+    ['color3:rgba(255,238,170,.1);', 'color3:#ffeeaa1a;']
+  ]],
+
   /* Ledger P35 (owner 2027-01-01: "If parens-division is on, then we don't divide, but it implies other math expressions are calculated"). */
   ['tests-config/math-parens-division/parens.less', [
     ['border-radius-keep: 4px * 2 / 4 + 3px;', 'border-radius-keep: 8px / 7px;']

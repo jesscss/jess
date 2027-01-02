@@ -547,11 +547,10 @@ runtime switch.
 A file-based `@plugin` script may `require()` its own sibling CommonJS files
 (`./file`, `../file`) inside that sandbox root; Node built-ins and npm packages
 are not available to it. Plugins that register functions keep working, and so do
-plugins in the `plugins` option that add a [file manager](./plugins#file-managers).
-The other Less 4 plugin-manager hooks do not: a plugin that adds a visitor,
-pre-processor or post-processor is refused with a `plugin/unsupported-feature`
-error naming the replacement (`compress` for minifier plugins such as
-`less-plugin-clean-css`, and running other post-processors on the compiled CSS).
+plugins in the `plugins` option that add a [file manager](./plugins#file-managers)
+or [change the finished CSS](./plugins#plugins-that-change-the-css), such as
+`less-plugin-autoprefix`. A plugin that adds a visitor
+or pre-processor is refused with a `plugin/unsupported-feature` error.
 See [Plugins](../features/plugins).
 
 Example migration path:
@@ -712,7 +711,7 @@ Example:
 - `insecure` is ignored, and `lessc` no longer accepts `--insecure`: remote imports are https-only and always verify the certificate.
 - `strictImports` / `--strict-imports` is removed: it is still accepted, has no effect, and reports a `deprecation/strict-imports-option` warning. Every `@import` is processed where it is written, including one inside a selector block, which Less 4 silently dropped under this option.
 - Error and warning positions count lines from the file as you wrote it. Less 4.x counted the text that `banner` and `globalVars` add in front of it.
-- Built-in `compress` is **not** deprecated in 5.x — it is a supported minifier and replaces `less-plugin-clean-css` (see [Compressed Output](../advanced/compressed-output)).
+- Built-in `compress` is **not** deprecated in 5.x — use it instead of `less-plugin-clean-css`, which is no longer maintained (see [Compressed Output](../advanced/compressed-output)).
 
 Example:
 
