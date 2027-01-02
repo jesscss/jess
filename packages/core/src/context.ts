@@ -1771,6 +1771,9 @@ export class Context {
       /* A dialect that has just said no to the file parses its extension: a stylesheet, never a module. */
       plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(ext) && plugin.import && !(plugin.canImportModule && plugin.safeParse));
       if (!plugin) {
+        if (plugins.some(plugin => plugin.safeParse && plugin.supportedExtensions?.includes(ext))) {
+          throw new Error(`"${friendlyPath}" is a stylesheet, not a module. Load it with \`@compose\`, or \`@-compose\` in a .jess file.`);
+        }
         plugin = await this.opts.loadPluginForExtension?.(ext);
         if (plugin && !this.plugins.includes(plugin)) {
           this.plugins.push(plugin);
@@ -1782,9 +1785,6 @@ export class Context {
       if (!plugin) {
         if (isScriptModuleImport) {
           throw new Error(SCRIPT_RUNTIME_MISSING_MESSAGE);
-        }
-        if (plugins.some(plugin => plugin.safeParse && plugin.supportedExtensions?.includes(ext))) {
-          throw new Error(`"${friendlyPath}" is a stylesheet, not a module. Load it with \`@compose\`, or \`@-compose\` in a .jess file.`);
         }
         throw new Error(`File "${friendlyPath}" not supported`);
       }

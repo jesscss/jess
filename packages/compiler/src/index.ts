@@ -864,6 +864,9 @@ export class Compiler {
         };
       });
       this.jsPluginFactoryCache.set(key, factoryPromise);
+
+      /* A failure is reported by what asks for the plugin; a compile that never asks has nothing to report. */
+      factoryPromise.catch(() => undefined);
     }
     return {
       key,
