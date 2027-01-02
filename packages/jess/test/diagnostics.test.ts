@@ -869,4 +869,16 @@ describe('Diagnostic display tiers', () => {
     expect(stderr).toBe('');
     expect(out).toBe('');
   });
+
+  it('gives each warning its line of source with `verbose`, in an imported file too', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jess-verbose-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'b.less'), '.b {\n  --y: @zz;\n}\n');
+      fs.writeFileSync(path.join(dir, 'a.less'), '@import "b";\n');
+      const { warnings } = await new Compiler().renderToResult(path.join(dir, 'a.less'), { verbose: true, suppressWarnings: true });
+      expect(warnings[0]).toMatchObject({ line: 2, lines: { 2: '  --y: @zz;' } });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

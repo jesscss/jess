@@ -635,7 +635,7 @@ export class Context {
    */
   get warnings(): WarningDiagnostic[] {
     if (this._warningsSnapshot === undefined) {
-      const includeLines = this.warnConfig.display === 'frame';
+      const includeLines = this.warnConfig.display === 'frame' || this.warnConfig.verbose;
       const rows: WarningDiagnostic[] = [];
       for (let index = 0; index < this._warningCodes.length; index++) {
         const source = this._warningSources[index];
@@ -1750,11 +1750,12 @@ export class Context {
       };
     }
 
-    if (isScriptModuleImport && (this.opts.disableScriptModules || this.opts.disablePluginRule)) {
+    /* A dialect's own module, such as `#less`, is part of the compiler: no script runs to load it. */
+    let plugin = type ? undefined : plugins.find(plugin => plugin.import && plugin.canImportModule?.(resolvedPath) === true);
+
+    if (isScriptModuleImport && !plugin && (this.opts.disableScriptModules || this.opts.disablePluginRule)) {
       throw new Error(SCRIPT_MODULES_DISABLED_MESSAGE);
     }
-
-    let plugin: PluginInterface | undefined;
 
     if (type) {
       plugin = plugins.find(plugin => plugin.name === type);
@@ -1767,8 +1768,8 @@ export class Context {
     }
 
     if (!plugin) {
-      plugin = plugins.find(plugin => plugin.import && plugin.canImportModule?.(resolvedPath) === true)
-        ?? plugins.find(plugin => plugin.supportedExtensions?.includes(ext) && plugin.import);
+      /* One with `canImportModule` has just said no: its extensions are the stylesheets it parses. */
+      plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(ext) && plugin.import && !plugin.canImportModule);
       if (!plugin) {
         plugin = await this.opts.loadPluginForExtension?.(ext);
         if (plugin && !this.plugins.includes(plugin)) {
@@ -1782,8 +1783,14 @@ export class Context {
         if (isScriptModuleImport) {
           throw new Error(SCRIPT_RUNTIME_MISSING_MESSAGE);
         }
+        if (plugins.some(plugin => plugin.supportedExtensions?.includes(ext))) {
+          throw new Error(`"${friendlyPath}" is a stylesheet, not a module. Load it with \`@compose\`, or \`@-compose\` in a .jess file.`);
+        }
         throw new Error(`File "${friendlyPath}" not supported`);
       }
+    }
+    if (plugin.sandboxesScripts && (this.opts.disableScriptModules || this.opts.disablePluginRule)) {
+      throw new Error(SCRIPT_MODULES_DISABLED_MESSAGE);
     }
 
     this.loadedFiles.add(resolvedPath);
