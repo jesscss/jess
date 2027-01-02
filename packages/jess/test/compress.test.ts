@@ -99,6 +99,12 @@ describe('output.compress — value folds (must fold)', () => {
       .toBe('a{transition:color 1px,background 2px}');
   });
 
+  it('tightens a slash between values, but not division, and the lists in a selector', async () => {
+    expect(await min('@f: 12px/1.5; a { font: @f A; grid-area: 1 / 2 / 3 }')).toBe('a{font:12px/1.5 A;grid-area:1/2/3}');
+    expect(await min('a { width: calc(1px / var(--n)); color: rgb(0 0 0 / 50%) }')).toBe('a{width:calc(1px / var(--n));color:rgb(0 0 0 / 50%)}');
+    expect(await min('.a:not(.b, .c), [d="p, q"] { top: 1px }')).toBe('.a:not(.b,.c),[d="p, q"]{top:1px}');
+  });
+
   it('tightens function-arg commas (list dividers) and folds args by classification', async () => {
     /*
      * The list-divider (comma) space is minified. A CSS-shaped call whose bytes are

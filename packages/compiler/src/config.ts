@@ -90,7 +90,7 @@ const knownSettingsOf = (meta: ConfigWithMeta, dir: string): ConfigWithMeta | Un
 
 /** The settings to send with a sandboxed render for the folder the host resolved (`above` is added beside the read roots). */
 export const hostConfigsFor = (entryDir: string | undefined): HostConfigs => ({
-  folders: entryDir === undefined ? {} : { [path.resolve(entryDir)]: knownSettingsOf(getConfigWithMeta(entryDir), entryDir) },
+  folders: entryDir === undefined || !loadsConfigs(path.resolve(entryDir), entryDir) ? {} : { [path.resolve(entryDir)]: knownSettingsOf(getConfigWithMeta(entryDir), entryDir) },
   above: {}
 });
 
@@ -99,7 +99,7 @@ export const hostConfigsFor = (entryDir: string | undefined): HostConfigs => ({
  * root is a package root, where every search from inside it stops.
  */
 export const configsAboveReadRoot = (root: string): ConfigWithMeta | UnusableConfig | undefined =>
-  isPackageRoot(root) ? undefined : knownSettingsOf(getConfigWithMeta(path.dirname(root)), path.dirname(root));
+  isPackageRoot(root) || !loadsConfigs(path.dirname(root), root) ? undefined : knownSettingsOf(getConfigWithMeta(path.dirname(root)), path.dirname(root));
 
 const isRecord = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
@@ -213,6 +213,53 @@ export const getConfigWithMeta = (searchFrom?: string): ConfigWithMeta => {
     throw unusable(dir, folder);
   }
   return folder ?? withConfigsAbove(dir, host);
+};
+
+/** The network share (host and folder) a Windows path is on; undefined for a local path. */
+const networkShare = (dir: string): string | undefined =>
+  /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?([^\\/]+[\\/][^\\/]+)/i.exec(dir)?.[1]!.replace(/\//g, '\\').toLowerCase();
+
+/** The folder's path on disk: links followed and, where the disk ignores case, in its own case. */
+const realFolder = (dir: string): string => {
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+};
+
+const PACKAGES = /[\\/]node_modules(?:[\\/]|$)/i;
+
+const packagePassed = new Map<string, boolean>();
+
+/**
+ * Whether a config search up from `dir` starts in or passes through an installed
+ * package, by name or by a link. Answered once per folder for the process, as the
+ * search itself is.
+ */
+const passesPackage = (dir: string, rules: path.PlatformPath): boolean => {
+  let passes = packagePassed.get(dir);
+  if (passes === undefined) {
+    const parent = rules.dirname(dir);
+    passes = PACKAGES.test(realFolder(dir)) || (parent !== dir && passesPackage(parent, rules));
+    packagePassed.set(dir, passes);
+  }
+  return passes;
+};
+
+/**
+ * Whether the files in `dir` get their `styles.config` settings. A config is
+ * code, so none is loaded for an installed package, by whatever path it is
+ * reached: compiling a project never runs a dependency's config. Nor is one
+ * loaded from a network share the compile did not start on (`entryDir`), which
+ * the text of a stylesheet alone can name. `rules` are the machine's path rules.
+ */
+export const loadsConfigs = (dir: string, entryDir: string, rules: path.PlatformPath = path): boolean => {
+  const share = networkShare(dir);
+  return rules.isAbsolute(dir)
+    && !PACKAGES.test(dir)
+    && !passesPackage(dir, rules)
+    && (share === undefined || share === networkShare(entryDir));
 };
 
 export interface OutputTestConfig {

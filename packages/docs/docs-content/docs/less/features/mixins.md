@@ -98,8 +98,10 @@ button {
 Outputs
 
 ```css
-button:hover {
-  border: 1px solid red;
+button {
+  &:hover {
+    border: 1px solid red;
+  }
 }
 ```
 

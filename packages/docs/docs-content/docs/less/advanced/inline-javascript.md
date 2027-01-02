@@ -13,7 +13,7 @@ It is off by default, as in Less 4. Turn it on with `javascriptEnabled`, and ins
 package that runs it:
 
 ```bash
-npm install @jesscss/plugin-js
+npm install @jesscss/plugin-js@alpha
 ```
 
 ```js

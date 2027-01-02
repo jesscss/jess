@@ -9,29 +9,9 @@ origin: less
 Compile `.less` files to `.css` from the command line with `lessc`.
 :::
 
-<span class="warning">Heads up! If the command line isn't your thing, learn more about [GUIs for Less](../tools/guis-for-less).</span>
+If you would rather not use the command line, see [GUIs for Less](../tools/guis-for-less).
 
 ## Installing
-
-Install with [npm](https://www.npmjs.org/)
-
-```bash
-npm install less -g
-```
-
-The `-g` option installs the `lessc` command available globally. For a specific version (or tag) you can add `@VERSION` after our package name, e.g. `npm install less@2.7.1 -g`.
-
-### Installing for Node Development
-
-Alternatively, if you don't want to use the compiler globally, you may be after
-
-```bash
-npm i less --save-dev
-```
-
-This will install the latest official version of lessc in your project folder, also adding it to the `devDependencies` in your project's `package.json`.
-
-### Less 5
 
 Less 5 is in alpha. Install it with the `alpha` tag, or npm gives you Less 4:
 
@@ -39,27 +19,25 @@ Less 5 is in alpha. Install it with the `alpha` tag, or npm gives you Less 4:
 npm install --save-dev less@alpha
 ```
 
-## Server-Side and Command Line Usage
+Then run `npx lessc` in your project. To have `lessc` in every folder, install it globally:
 
-The binary included in this repository, `bin/lessc` works with [Node.js](http://nodejs.org/) on *nix, OS X and Windows.
+```bash
+npm install --global less@alpha
+```
 
-**Usage**: `lessc [option option=parameter ...] <source> [destination]`
-
-### Command Line Usage
+## Usage
 
 ```bash
 lessc [option option=parameter ...] <source> [destination]
 ```
 
-If source is set to `-' (dash or hyphen-minus), input is read from stdin.
+Compile `styles.less` to `styles.css`:
 
-#### Examples
-
-Compile bootstrap.less to bootstrap.css
-
-```bash 
-lessc bootstrap.less bootstrap.css
+```bash
+lessc styles.less styles.css
 ```
+
+Without a destination, `lessc` prints the CSS. If the source is `-`, it reads the Less from stdin.
 
 ## Options specific to `lessc`
 
@@ -67,10 +45,12 @@ _For all other options, see [Less Options](./less-options)._
 
 #### Silent
 
-lessc -s
-lessc --silent
+```bash
+lessc --silent styles.less styles.css
+lessc --quiet styles.less styles.css
+```
 
-Stops any warnings from being shown.
+`--silent`, or `-s`, prints no errors or warnings. `--quiet` prints no warnings.
 
 #### Version
 
@@ -78,12 +58,13 @@ Stops any warnings from being shown.
 lessc -v
 lessc --version
 ```
+
 #### Help
 
-| | |
-|---|---|
-| `lessc --help` | |
-| `lessc -h` | |
+```bash
+lessc -h
+lessc --help
+```
 
 Prints a help message with available options and exits.
 
@@ -98,11 +79,11 @@ Prints a makefile rule for the CSS file, listing every file it is built from. It
 
 #### No Color
 
-*Deprecated*.
-
 ```bash
-lessc --no-color
+lessc --no-color styles.less styles.css
 ```
+
+Prints errors and warnings without colors. The `NO_COLOR` environment variable does the same.
 
 #### Clean CSS
 

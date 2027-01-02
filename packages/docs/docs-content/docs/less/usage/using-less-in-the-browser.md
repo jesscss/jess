@@ -178,7 +178,7 @@ value from your stylesheet as the fallback:
   color: var(--brand, #c00);
   border-color: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));
   padding: calc(var(--gap-size, 10px) * 2);
-  opacity: var(--brand-lightness-gg8qx-13wg, 40%);
+  opacity: var(--brand-lightness-gg8qx-ycpo, 40%);
 }
 ```
 
@@ -216,7 +216,7 @@ set({ brand: '#08f' }, card);    // only `card` and what is inside it
 The first call leaves this on `<html>`:
 
 ```html
-<html style="--brand: #08f; --brand-lightness-gg8qx-13wg: 50%;">
+<html style="--brand: #08f; --brand-lightness-gg8qx-ycpo: 50%;">
 ```
 
 - **Names.** Leave out the sigil. A dash becomes camelCase: `gap-size` is
@@ -318,7 +318,7 @@ element, or on a server:
 import { vars } from './theme.less';
 
 <div style={vars({ brand: '#08f' })}>…</div>
-// { '--brand': '#08f', '--brand-lightness-gg8qx-13wg': '50%' }
+// { '--brand': '#08f', '--brand-lightness-gg8qx-ycpo': '50%' }
 ```
 
 ## What can be exposed

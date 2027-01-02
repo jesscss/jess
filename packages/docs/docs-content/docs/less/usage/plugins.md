@@ -9,22 +9,17 @@ origin: less
 Load plugins before parsing begins in Less.js so plugin features are available during compilation.
 :::
 
-:::warning 5.x+ status
-In the 5.x+ track, `@plugin` is **deprecated** and currently **experimental**.
+### Where a plugin runs
 
-`@use` script modules are the replacement for imported functions and data.
-Less derives their namespace from the file name; it does not implement `@from`.
-For the canonical syntax and support status, see
-[Modules and Imports](../features/modules-and-imports.mdx).
-:::
+A plugin that a stylesheet names with [`@plugin`](../features/plugins), which is deprecated,
+runs in a sandbox. Install the package that runs it:
 
-### Less 5.x script runtime policy
+```bash
+npm install --save-dev @jesscss/plugin-js@alpha
+```
 
-Legacy file-based `@plugin` scripts are treated as executable code. They do not
-run in the Node host process. To load a local or package `.js`/`.ts` plugin file,
-configure `@jesscss/plugin-js`; that path runs the legacy Less wrapper inside a
-Deno sandbox with Less-compatible injected variables such as `functions`, `tree`,
-`less`, and `registerPlugin`.
+A plugin you pass to Less yourself, in the `plugins` option or on the command line, runs in
+Node.js and needs no extra package.
 
 The sandbox read root is the project root: the directory of the
 `styles.config.*` above the entry Less file, or the entry file's own directory
@@ -35,17 +30,15 @@ exception: an installed package the stylesheet names (`@plugin "name"`), which
 package resolution found in a `node_modules` outside the root. The directory of
 that package is readable too, and nothing else around it. Set
 `compile.jsReadRoot` in a `styles.config.*` to an absolute path to choose
-another root. Environment and process access are denied, and network access is
-disabled unless plugin-js policy explicitly allows it.
+another root. A script cannot read environment variables, start a program or, unless you [allow it](./migrating-to-v5#safer-javascript-execution-model), use the network.
 
 This is a deliberate difference from Less 4.x, which ran a plugin script in the
 Node process with full access to the file system, the environment, and the
 network.
 
-Use `disableScriptModules` to disable executable script modules entirely,
-including file-based `@plugin`. The old Less-compatible `disablePluginRule`
-option is accepted as a deprecated alias for the same behavior; new configs and
-CLI flags should use `disableScriptModules`.
+To run no scripts at all, pass `disableScriptModules: true`, or `--disable-script-modules`
+to `lessc`. `@plugin`, and a JavaScript file in `@use`, are then errors. Less 4's
+`disablePluginRule` and `--disable-plugin-rule` do the same, and are deprecated.
 
 While the easiest way to use a plugin is using the [`@plugin` at-rule](../features/plugins), in a Node.js environment, you can pre-load a global Less.js plugin via the command line or by specifying it in the [Less options](./less-options).
 

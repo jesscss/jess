@@ -53,14 +53,12 @@ Here the `desktop-and-old-ie` mixin defines the media query and root class so th
 ```css
 header {
   background-color: blue;
-}
-@media screen and (min-width: 1200px) {
-  header {
+  @media screen and (min-width: 1200px) {
     background-color: red;
   }
-}
-html.lt-ie9 header {
-  background-color: red;
+  html.lt-ie9 & {
+    background-color: red;
+  }
 }
 ```
 
@@ -74,7 +72,7 @@ A ruleset can be now assigned to a variable or passed in to a mixin and can cont
   };
 ```
 
-You can even take advantage of [media query bubbling](./nested#nested-media-queries), for instance
+It can hold [media queries](./nested#nested-media-queries) too, for instance
 
 ```less
 @my-ruleset: {
@@ -92,9 +90,11 @@ You can even take advantage of [media query bubbling](./nested#nested-media-quer
 which will output
 
 ```css
-@media (orientation: portrait) and tv {
+@media (orientation: portrait) {
   .my-selector {
-    background-color: black;
+    @media tv {
+      background-color: black;
+    }
   }
 }
 ```
@@ -213,7 +213,7 @@ A ruleset does not gain access to new scopes just by being referenced there:
 
 throws an error:
 ````
-ERROR 1:32 The variable "@one" was not declared.
+Name not found: "@one" is undefined in this scope.
 ````
 
 #### Unlocking *Will* Modify Detached Ruleset Scope

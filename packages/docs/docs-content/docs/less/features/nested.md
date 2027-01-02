@@ -11,7 +11,7 @@ origin: less
 
 ### Nested media queries
 
-Media queries can be nested in the same way as selectors, and output will create the appropriate rules within media queries.
+Media queries can be nested in the same way as selectors. Less writes them nested, as browsers read them: a rule applies when every query around it matches.
 
 For example:
 
@@ -29,14 +29,12 @@ For example:
 Will output:
 
 ```css
-@media (width: 400px) {
-  .one {
+.one {
+  @media (width: 400px) {
     font-size: 1.2em;
-  }
-}
-@media (width: 400px) and print and color {
-  .one {
-    color: blue;
+    @media print and color {
+      color: blue;
+    }
   }
 }
 ```
@@ -56,7 +54,7 @@ For example:
   }
 }
 .blue {
-  .mixin;
+  .mixin();
   color:blue;
 }
 
@@ -65,14 +63,15 @@ For example:
 Will output
 
 ```css
-.mixin:hover {
-  color: cyan;
+.mixin {
+  &:hover {
+    color: cyan;
+  }
 }
-
 .blue {
+  &:hover {
+    color: cyan;
+  }
   color: blue;
-}
-.blue:hover {
-  color: cyan;
 }
 ```

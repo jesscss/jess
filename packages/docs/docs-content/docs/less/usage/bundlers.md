@@ -209,6 +209,9 @@ await writeFile('src/theme.js', js);
 }
 ```
 
+With webpack, also take `"type": "commonjs"` out of `package.json` if it is there. Recent
+versions of `npm init` add it, and webpack then refuses `import` in `src/index.js`.
+
 Then import both files:
 
 ```js title="src/index.js"
@@ -217,9 +220,6 @@ import { set } from './theme.js';
 
 set({ brand: '#08f' });
 ```
-
-If webpack says that `import` is not allowed in `src/index.js`, take `"type": "commonjs"` out
-of `package.json`. Recent versions of `npm init` add it.
 
 `theme.js` does not change until you run `build-theme.mjs` again. To run it each time you
 save, use `node --watch-path=src/theme.less build-theme.mjs` beside your bundler.
@@ -245,6 +245,6 @@ Everything written as CSS follows it. Two things `set()` does for you:
 
 - A percentage is stored as a number. `@w: 50%` becomes `var(--w, 0.5)`, so set `--w` to
   `0.6` for `60%`.
-- A property with a longer generated name, such as `--brand-lightness-gg8qx-13wg`, holds
+- A property with a longer generated name, such as `--brand-lightness-gg8qx-ycpo`, holds
   something CSS cannot calculate. It does not change with `--brand`, so build the page's
   script when your CSS has one.

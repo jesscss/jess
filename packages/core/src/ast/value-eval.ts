@@ -469,12 +469,12 @@ export const readText = (v: EvalValue): string =>
 
 /**
  * The glue joining a list's items for its separator (`,`→`, `, `/`→` / `).
- * Compressed output tightens the comma (`,`); `/` stays spaced in both.
+ * Compressed output writes each without its spaces.
  */
 export const sepGlue = (sep: ListSeparator, compress = false): string => {
   switch (sep) {
     case ',': return compress ? ',' : ', ';
-    case '/': return ' / ';
+    case '/': return compress ? '/' : ' / ';
     case ' ': return ' ';
     case ';': return compress ? ';' : '; ';
   }

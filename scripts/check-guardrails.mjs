@@ -443,7 +443,9 @@ function referenceBlocks(rel, lines) {
         out.push([{ i, text: line }]);
         return;
       }
-      const code = line.replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '');
+
+      /* `[^\\]`, not `.`: a backslash read two ways takes exponential time on a line with many. */
+      const code = line.replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '');
       if (!/^\s*(?:\/\*+|\*|\/\/)/.test(line) && !/\/\*|\/\//.test(code)) {
         flush();
         return;

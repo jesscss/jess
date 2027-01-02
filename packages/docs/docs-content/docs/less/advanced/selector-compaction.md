@@ -67,6 +67,7 @@ A deeply-nested block factors its prefix instead of exploding combinatorially:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "compact"} -->
 ```css
 #first #deux :is(#fourth, #five, #six) :is(.seven, .eight > #nine) {
   margin: 0;
@@ -110,6 +111,7 @@ its group specificity into the join:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 :is(.a, #b) .c {
   color: red;
@@ -161,6 +163,7 @@ A common real-world shape is a table reset that nests several element selectors 
 }
 ```
 
+<!-- v5-example {"collapseNesting": "compact"} -->
 ```css
 .table-borderless :is(th, td, thead th, tbody + tbody) {
   border: 0;
@@ -202,7 +205,7 @@ an `:is()` when **all** of these hold:
   without its `@namespace`); or the attribute `s` flag (`[type="a" s]`, which Chromium
   does not implement).
 - **No functional pseudo-class other than `:is()`, `:not()`, `:has()` and `:where()`.**
-  Jess does not yet read the argument of `:nth-child()`, `:nth-of-type()`, `:lang()`,
+  Less does not yet read the argument of `:nth-child()`, `:nth-of-type()`, `:lang()`,
   `:dir()` and the like, so it can neither score `:nth-child(2n of .x)` nor tell
   whether an argument is one every browser accepts (`:lang(en, fr)` is not, in
   Chromium). These branches stay distributed for now.
@@ -218,6 +221,7 @@ Branches that fail a check join the ancestor on their own, and the rest still fo
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 .table-borderless :is(th, td),
 .table-borderless thead th,
@@ -240,6 +244,7 @@ appear in the order their first branch appears:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 .t :is(th, td),
 .t :is(.x, .y) {

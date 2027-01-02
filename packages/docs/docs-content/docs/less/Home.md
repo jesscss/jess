@@ -11,9 +11,8 @@ It is CSS with superpowers: familiar syntax, better reuse, and smarter organizat
 
 :::info Why teams still pick Less
 - **Incremental adoption**: start with plain CSS and add features where they help.
-- **Backwards compatible output**: predictable CSS for production pipelines.
 - **Built for large stylesheets**: structure design tokens, utilities, and components without fighting your tooling.
-- **Clear upgrade runway**: when you are ready, Less 5.x lets teams migrate seamlessly to the Jess language without rewriting everything at once.
+- **A guide for moving from Less 4**: [what changed in Less 5](./usage/migrating-to-v5), and the settings that bring back Less 4's behavior.
 :::
 
 ## Start fast

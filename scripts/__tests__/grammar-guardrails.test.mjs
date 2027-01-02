@@ -642,9 +642,9 @@ test('the gate command exits non-zero on every planted failure', () => {
   const read = rel => readFileSync(at(rel), 'utf8');
   const gate = (...args) => {
     const run = spawnSync(process.execPath, ['scripts/check-guardrails.mjs', ...args], { cwd: tree, encoding: 'utf8', maxBuffer: 1 << 28 });
-    return { status: run.status, out: run.stdout + run.stderr };
+    return { status: run.status, stdout: run.stdout, out: run.stdout + run.stderr };
   };
-  const list = () => JSON.parse(gate('--list-grammar').out);
+  const list = () => JSON.parse(gate('--list-grammar').stdout); // stderr may warn about file sizes
   const fails = (name, message, ...args) => {
     const { status, out } = gate(...args);
     assert.notEqual(status, 0, `${name}: exited zero\n${out}`);

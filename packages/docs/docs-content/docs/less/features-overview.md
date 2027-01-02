@@ -128,7 +128,7 @@ You can also bundle pseudo-selectors with mixins (`&` references the current sel
 
 At-rules such as `@media` or `@supports` can be nested in the same way as selectors.
 
-In the 5.x track, when `collapseNesting: true` is enabled, nested at-rules are lifted outward but their nested structure is preserved. In other words, nested media queries are not automatically merged into a single `and (...)` condition.
+In the 5.x track, when [`collapseNesting`](./usage/less-options#nested-output) is set, nested at-rules are lifted outward but their nested structure is preserved. In other words, nested media queries are not automatically merged into a single `and (...)` condition.
 
 Less 4.x often emitted combined media conditions in this pattern, so if you are comparing outputs across versions this is an expected difference.
 
@@ -147,8 +147,9 @@ Less 4.x often emitted combined media conditions in this pattern, so if you are 
 }
 
 ```
-One 5.x output shape with `collapseNesting: true`:
+With `collapseNesting: 'native'`:
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 .component {
   width: 300px;
@@ -419,7 +420,7 @@ Both block-style and inline comments may be used:
 
 Importing works pretty much as expected. You can import a `.less` file, and all the variables in it will be available. The extension is optionally specified for `.less` files.
 
-```css
+```less
 @import "./library"; // ./library.less
 @import "./typo.css";
 ```

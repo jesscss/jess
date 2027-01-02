@@ -66,3 +66,34 @@ describe('a Less built-in from the function registry of a Less 4 plugin', () => 
       .resolves.toContain('the built-in function "unit" can be called only from inside a function of the plugin');
   });
 });
+
+/* What less-plugin-functions, less-plugin-lists and less-plugin-est reach for first. */
+describe('a Less 4 plugin that cannot work', () => {
+  const refusal = async (body: string) => {
+    const { errors } = await new Compiler().renderToResult(
+      { source: '.a { b: c; }', filePath: path.join(os.tmpdir(), 'main.less'), language: 'less' },
+      { compile: { plugins: [lessPlugin({ plugins: [{ name: 'their-plugin', install: Reflect.construct(Function, ['less', 'manager', body]) }] })] } }
+    );
+    return errors.map(({ code, message, fix }) => ({ code, message, fix }));
+  };
+
+  it.each([
+    ['tree.mixin', 'less.tree.mixin.Call;'],
+    ['tree.Selector', 'new less.tree.Selector([]);'],
+    ['pluginManager.addPreProcessor()', 'if (less.version[0] >= 3) { manager.addPreProcessor({}); }']
+  ])('is refused by name for %s, with what to do', async (feature, body) => {
+    expect(await refusal(body)).toEqual([{
+      code: 'plugin/unsupported-feature',
+      message: `Plugin "their-plugin" uses ${feature}, which is not supported`,
+      fix: expect.stringContaining('remove the plugin')
+    }]);
+  });
+
+  it('is named when it fails for any other reason', async () => {
+    expect(await refusal('less.nothing.here();')).toEqual([{
+      code: 'plugin/load-failed',
+      message: 'Plugin "their-plugin" could not be loaded: Cannot read properties of undefined (reading \'here\')',
+      fix: 'Check that this version of the plugin supports Less 5, or remove it.'
+    }]);
+  });
+});
