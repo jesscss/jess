@@ -217,7 +217,7 @@ export const getConfigWithMeta = (searchFrom?: string): ConfigWithMeta => {
 
 /** The network share (host and folder) a Windows path is on; undefined for a local path. */
 const networkShare = (dir: string): string | undefined =>
-  /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.exec(dir)?.[0].replace(/\//g, '\\').toLowerCase();
+  /^[\\/]{2}(?:[?.][\\/]UNC[\\/])?([^\\/]+[\\/][^\\/]+)/i.exec(dir)?.[1]!.replace(/\//g, '\\').toLowerCase();
 
 /** The folder's path on disk: links followed and, where the disk ignores case, in its own case. */
 const realFolder = (dir: string): string => {
@@ -226,6 +226,24 @@ const realFolder = (dir: string): string => {
   } catch {
     return dir;
   }
+};
+
+const PACKAGES = /[\\/]node_modules(?:[\\/]|$)/i;
+
+const packagePassed = new Map<string, boolean>();
+
+/**
+ * Whether a config search up from `dir` starts in or passes through an installed
+ * package, by name or by a link. Answered once per folder for the process, as the
+ * search itself is.
+ */
+const passesPackage = (dir: string): boolean => {
+  let passes = packagePassed.get(dir);
+  if (passes === undefined) {
+    passes = PACKAGES.test(realFolder(dir)) || (path.dirname(dir) !== dir && passesPackage(path.dirname(dir)));
+    packagePassed.set(dir, passes);
+  }
+  return passes;
 };
 
 /**
@@ -238,7 +256,8 @@ const realFolder = (dir: string): string => {
 export const loadsConfigs = (dir: string, entryDir: string): boolean => {
   const share = networkShare(dir);
   return path.isAbsolute(dir)
-    && ![dir, realFolder(dir)].some(folder => /[\\/]node_modules(?:[\\/]|$)/i.test(folder))
+    && !PACKAGES.test(dir)
+    && !passesPackage(dir)
     && (share === undefined || share === networkShare(entryDir));
 };
 

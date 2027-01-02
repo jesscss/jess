@@ -14,7 +14,9 @@ describe('which folders\' styles.config files run, on Windows', () => {
     [path.win32.resolve('C:\\proj', '/\\host\\share'), 'C:\\proj', false],
     ['\\\\host\\share\\x', '\\\\HOST\\share\\proj', true],
     ['\\\\other\\share\\x', '\\\\host\\share\\proj', false],
-    ['\\\\?\\UNC\\host\\share', 'C:\\proj', false]
+    ['\\\\?\\UNC\\host\\share', 'C:\\proj', false],
+    ['\\\\?\\UNC\\other\\share', '\\\\?\\UNC\\host\\share\\proj', false],
+    ['\\\\?\\UNC\\host\\share', '\\\\host\\share\\proj', true]
   ])('%s, compiling from %s: %s', (dir, entryDir, loads) => {
     expect(loadsConfigs(dir, entryDir)).toBe(loads);
   });
