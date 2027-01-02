@@ -1,5 +1,8 @@
 import { isThenable, type MaybePromise } from '@jesscss/awaitable-pipe';
 import type { ValueGroup } from '@jesscss/core';
+import { lessExportNames } from '@jesscss/fns/less/registry';
+import { Anonymous, Unit } from './value-nodes.js';
+import { isRecord } from './convert.js';
 import { callBuiltIn, toNativeLessValue } from './values.js';
 
 /*
@@ -12,14 +15,14 @@ import { callBuiltIn, toNativeLessValue } from './values.js';
 export type LessLogRecord = { level: 'warn' | 'error' | 'info' | 'debug'; message: string };
 
 /**
- * `less.logger` is captured by a plugin at LOAD time but must reach the host
- * diagnostics of whichever CALL is in flight, so it writes to the records of
- * the call that is running.
+ * A plugin keeps `less.logger` and `less.functions.functionRegistry` from when it
+ * LOADS, but what they do belongs to whichever CALL is in flight: its diagnostics,
+ * and its call site, which evaluates a built-in.
  */
-let activeLogs: LessLogRecord[] | null = null;
+let active: { readonly logs: LessLogRecord[]; readonly facts: LessCallFacts } | null = null;
 
 const recorded = (level: LessLogRecord['level']) => (message: unknown): void => {
-  activeLogs?.push({ level, message: String(message) });
+  active?.logs.push({ level, message: String(message) });
 };
 
 export const lessLogger = {
@@ -60,8 +63,30 @@ const liveCall = (fnName: string, answer: unknown): unknown => {
   if (answer === null || answer === undefined) {
     throw new Error(`Less @plugin: built-in function "${fnName}" could not be evaluated with these arguments.`);
   }
-  return toNativeLessValue(answer);
+  const node = toNativeLessValue(answer);
+
+  /* A plugin reads the parts of the unit `get-unit()` gives it (`.value.backupUnit`). */
+  return fnName.toLowerCase() === 'get-unit' && isRecord(node) && typeof node.value === 'string' ? new Anonymous(new Unit(node.value)) : node;
 };
+
+const callLive = (facts: LessCallFacts, fnName: string, args: readonly unknown[]): unknown =>
+  liveCall(fnName, callBuiltIn(fnName, args, (called, values) => facts.call(called, values)));
+
+let builtInNames: ReadonlyMap<string, string> | undefined;
+
+/** The Less built-in `name`, as the function registry a plugin is installed with gives it; `undefined` when there is none. */
+export function builtInFunction(name: unknown): ((...args: unknown[]) => unknown) | undefined {
+  const fnName = String(name);
+  builtInNames ??= lessExportNames();
+  return builtInNames.has(fnName.toLowerCase())
+    ? (...args) => {
+        if (active === null) {
+          throw new Error(`Less plugin: the built-in function "${fnName}" can be called only from inside a function of the plugin, not while the plugin loads.`);
+        }
+        return callLive(active.facts, fnName, args);
+      }
+    : undefined;
+}
 
 /** The manager a plugin was installed with: its members, and the `less` it was handed. */
 type InstalledManager = { readonly less: object };
@@ -117,7 +142,7 @@ function createCallContext(installed: InstalledManager, facts: LessCallFacts) {
   const functionRegistry = {
     get(name: unknown) {
       const fnName = String(name);
-      return (...callArgs: unknown[]) => liveCall(fnName, callBuiltIn(fnName, callArgs, (called, args) => facts.call(called, args)));
+      return (...callArgs: unknown[]) => callLive(facts, fnName, callArgs);
     },
     add: refuseRegistrationInBody,
     addMultiple: refuseRegistrationInBody
@@ -149,28 +174,28 @@ export function callLessFunction(
 ): MaybePromise<LessCallOutcome> {
   const context = createCallContext(installed, facts);
   const logs: LessLogRecord[] = [];
-  const outer = activeLogs;
+  const outer = active;
   const finish = (raw: unknown): LessCallOutcome => ({
     raw,
     logs,
     important: context.importantScope.some(entry => Boolean(entry?.important))
   });
   let raw: unknown;
-  activeLogs = logs;
+  active = { logs, facts };
   try {
     raw = fn.apply(context, args.map(toNativeLessValue));
   } finally {
     /* A promise's function is still running, so what it logs is still this call's. */
     if (!isThenable(raw)) {
-      activeLogs = outer;
+      active = outer;
     }
   }
   if (!isThenable(raw)) {
     return finish(raw);
   }
   return Promise.resolve(raw).then(finish).finally(() => {
-    if (activeLogs === logs) {
-      activeLogs = null;
+    if (active?.logs === logs) {
+      active = null;
     }
   });
 }

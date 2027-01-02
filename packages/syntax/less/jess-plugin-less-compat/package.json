@@ -39,10 +39,10 @@
   },
   "dependencies": {
     "@jesscss/awaitable-pipe": "workspace:*",
-    "@jesscss/core": "workspace:*"
+    "@jesscss/core": "workspace:*",
+    "@jesscss/fns": "workspace:*"
   },
   "devDependencies": {
-    "@jesscss/fns": "workspace:*",
     "@jesscss/less-parser": "workspace:*",
     "less-plugin-autoprefix": "^2.0.0",
     "less-plugin-clean-css": "^1.6.0",
