@@ -55,3 +55,41 @@
   font: 0.85em var(--ifm-font-family-monospace);
   forced-color-adjust: none;
 }
+
+/* The ad above a page's table of contents. Its space is kept while it loads. */
+.carbon {
+  min-height: 8.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.carbon[hidden] {
+  display: none;
+}
+
+@media (max-width: 996px) {
+  .carbon {
+    display: none;
+  }
+}
+
+.carbon a {
+  color: inherit;
+}
+
+.carbon .carbon-wrap {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.carbon .carbon-img img {
+  display: block;
+}
+
+.carbon .carbon-poweredby {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--ifm-color-emphasis-700);
+  font-size: 0.7rem;
+}

@@ -22,4 +22,5 @@ From the repository root:
 ## Publishing
 
 `.github/workflows/deploy-lesscss-org.yml` publishes to `less/less.github.io` when `alpha`
-changes, once the repository variable `LESSCSS_ORG_DEPLOY` is `on`.
+changes, once the repository variable `LESSCSS_ORG_DEPLOY` is `on`. Its deploy key is a secret of the
+`lesscss-org` environment, which only `alpha` can use.

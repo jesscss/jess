@@ -2,8 +2,8 @@ name: Deploy lesscss.org
 
 # Publishes the Less docs whenever `alpha` changes, so that the site describes
 # what is on npm. It does nothing until the repository variable LESSCSS_ORG_DEPLOY
-# is `on`, and needs LESSCSS_DOCS_DEPLOY_KEY: a deploy key that can write to
-# less/less.github.io.
+# is `on`. LESSCSS_DOCS_DEPLOY_KEY, a secret of the `lesscss-org` environment, is
+# a deploy key that can write to less/less.github.io.
 
 on:
   push:
