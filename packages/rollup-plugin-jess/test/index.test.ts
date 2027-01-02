@@ -258,7 +258,8 @@ describe('rollup-plugin-jess', () => {
    */
   it.each([
     ['a parse error', '.a {\n  color: red;\n', 'Missing closing brace.'],
-    ['an undefined variable', '.a {\n  color: $missing;\n}\n', 'Name not found']
+    ['an undefined variable', '.a {\n  color: $missing;\n}\n', 'Name not found'],
+    ['a module that is a stylesheet', '@-use "./entry.jess";\n', 'is a stylesheet, not a module']
   ])('reports %s once, through the rejected build', async (_name, source, message) => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'rollup-plugin-jess-'));
     const printed: string[] = [];
@@ -273,6 +274,7 @@ describe('rollup-plugin-jess', () => {
       fs.writeFileSync(input, source);
       const build = rollup.rollup({ input, plugins: [jess()] });
       await expect(build).rejects.toThrow(message);
+      expect(String(await build.catch((error: unknown) => error)).split(message)).toHaveLength(2);
     } finally {
       stdout.mockRestore();
       stderr.mockRestore();

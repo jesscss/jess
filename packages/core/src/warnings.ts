@@ -197,11 +197,12 @@ export function makeSuppressionSummary(
   code: string,
   stats: CodeWarnStats
 ): WarningDiagnostic {
+  const count = stats.suppressedCount;
   const sites = stats.suppressedSites.size;
   return {
     code,
     phase: stats.phase,
-    message: `${code}: ${stats.suppressedCount} warnings suppressed across ${sites} sites — run with { verbose: true } to see all.`,
+    message: `${count} more ${count === 1 ? 'warning' : 'warnings'} like this, in ${sites} ${sites === 1 ? 'place' : 'places'}. Turn on \`verbose\` to see ${count === 1 ? 'it' : 'them all'}.`,
     reason: '',
     fix: '',
     line: 0,

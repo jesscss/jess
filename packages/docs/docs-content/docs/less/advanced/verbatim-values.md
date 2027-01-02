@@ -67,7 +67,7 @@ value and is emitted in canonical form:
 ```css
 .c {
   width: 2px;
-  color: #9a9a9a;
+  color: #999999;
 }
 ```
 
@@ -110,7 +110,7 @@ or given a Less overload/variable argument (`rgba(#fff)`, `hsl(@h, 50%, 40%)`):
 ```css
 .e {
   a: hsl(200, 50%, 40%);
-  b: #4d9fd9;
+  b: hsl(200, 50%, 50%);
 }
 ```
 
@@ -136,7 +136,7 @@ single space before the `(`:
 ```css
 .f {
   border-a: 1px solid(#a8000b);
-  border-b: 1px solid #a8000b;
+  border-b: 1px solid #6f0004;
 }
 ```
 

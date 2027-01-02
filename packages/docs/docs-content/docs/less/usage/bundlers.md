@@ -245,6 +245,6 @@ Everything written as CSS follows it. Two things `set()` does for you:
 
 - A percentage is stored as a number. `@w: 50%` becomes `var(--w, 0.5)`, so set `--w` to
   `0.6` for `60%`.
-- A property with a longer generated name, such as `--brand-lightness-gg8qx-13wg`, holds
+- A property with a longer generated name, such as `--brand-lightness-gg8qx-ycpo`, holds
   something CSS cannot calculate. It does not change with `--brand`, so build the page's
   script when your CSS has one.

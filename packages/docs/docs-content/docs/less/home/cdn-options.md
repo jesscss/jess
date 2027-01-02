@@ -19,8 +19,8 @@ The builds here compile Less in the page. That is for development and demos: in 
 <script src="https://cdn.jsdelivr.net/npm/less@4/dist/less.min.js"></script>
 ```
 
-For legacy 4.x browser-runtime testing, pin a specific patch version:
+To always get the same version, name all of it:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/less@4.2.2/dist/less.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/less@4.11.1/dist/less.min.js"></script>
 ```

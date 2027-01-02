@@ -11,18 +11,18 @@ Less 5 compiles at build time, in Node.js. To change values while the page runs,
 
 ## Installation
 
-For one-off compile runs, use install-on-demand commands:
+To compile once, without installing anything in your project:
 
 ```bash
-$ npx --yes --package less@alpha lessc styles.less styles.css
-$ pnpm --package=less@alpha dlx lessc styles.less styles.css
+npx --yes --package less@alpha lessc styles.less styles.css
+# or: pnpm --package=less@alpha dlx lessc styles.less styles.css
 ```
 
-For repeat local usage in a project, prefer a dev dependency plus package-manager exec:
+In a project, install it as a development dependency:
 
 ```bash
-$ pnpm add -D less@alpha
-$ pnpm exec lessc styles.less styles.css
+pnpm add -D less@alpha
+pnpm exec lessc styles.less styles.css
 ```
 
 ## Command-line Usage
@@ -30,22 +30,22 @@ $ pnpm exec lessc styles.less styles.css
 Compile from the command line:
 
 ```bash
-$ lessc styles.less
+lessc styles.less
 ```
 
 This will output the compiled CSS to `stdout`. To save the CSS result to a file of your choice use:
 
 ```bash
-$ lessc styles.less styles.css
+lessc styles.less styles.css
 ```
 
 To minify the CSS, add `--compress`:
 
 ```bash
-$ lessc --compress styles.less styles.min.css
+lessc --compress styles.less styles.min.css
 ```
 
-To see all command-line options, run `lessc` without parameters or see [Less.js Options](./less-options).
+To see all command-line options, run `lessc --help` or see [Less.js Options](./less-options).
 
 ## Changing values in the browser
 

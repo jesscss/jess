@@ -138,12 +138,6 @@
   "packages/core/src/context.ts": [
     "A path that locates to a URL is never read: as in Less 4.x, these functions read local files only, so it is missing and `data-uri()` keeps its `url()` fallback."
   ],
-  "packages/docs/docs-content/docs/less/advanced/compressed-output.md": [
-    "All comments are removed **except** \"bang\" comments (`/*! … */`), which are preserved for license headers — matching Less 4.x, dart-sass, cssnano, and lightningcss."
-  ],
-  "packages/docs/docs-content/docs/less/advanced/extend-is-wrapping.md": [
-    "Alternatives that differ in specificity form separate equal-specificity groups, and an alternative that cannot join a group is written out as its own selector — the Less 4.x expanded form, where the selector parts before the match attach to the alternative's first part and those after it to its last part (`.a > .m.c` extended by `.p .q` gives `.a > .m.p .q`)."
-  ],
   "packages/fns/src/less/__tests__/color-serialize.test.ts": [
     "an OPAQUE hex (`#rgb` / `#rrggbb`) that becomes translucent serializes as `rgba(…)`, NOT 8-digit hex (Less 4.x/v5 parity); 2."
   ],

@@ -178,34 +178,6 @@
       "snippet": "text.charCodeAt(0)"
     },
     {
-      "file": "packages/core/src/ast/extend/ir.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "7b81f8b772b71d6a",
-      "ordinal": 0,
-      "snippet": "text.charCodeAt(i)"
-    },
-    {
-      "file": "packages/core/src/ast/extend/ir.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "3be0976f9961df60",
-      "ordinal": 0,
-      "snippet": "text.slice(i, i + 2)"
-    },
-    {
-      "file": "packages/core/src/ast/extend/ir.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "02ce751f44d68061",
-      "ordinal": 0,
-      "snippet": "text.charCodeAt(next)"
-    },
-    {
-      "file": "packages/core/src/ast/extend/ir.ts",
-      "rule": "no-source-text-rescan",
-      "fingerprint": "02ce751f44d68061",
-      "ordinal": 1,
-      "snippet": "text.charCodeAt(next)"
-    },
-    {
       "file": "packages/core/src/ast/extend/match.ts",
       "rule": "no-rescan-in-loop",
       "fingerprint": "ba4c99fe26c3ea3f",

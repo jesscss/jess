@@ -253,7 +253,6 @@ Outputs
 .doubleQuote {
   color: blue;
 }
-
 [title='identifier'],
 .noQuote,
 .singleQuote,

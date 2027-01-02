@@ -23,14 +23,15 @@ results in:
 ```css
 a {
   color: blue;
-}
-
-a:hover {
-  color: green;
+  &:hover {
+    color: green;
+  }
 }
 ```
 
-Notice that without the `&`, the above example would result in `a :hover` rule (a descendant selector that matches hovered elements inside of `<a>` tags) and this is not what we typically would want with the nested `:hover`.
+Browsers read `&:hover` here as `a:hover`. Less writes nested rules as you wrote them. To have it write `a:hover` instead, set [`collapseNesting`](../usage/less-options#nested-output).
+
+Notice that without the `&`, the above example would mean `a :hover` (a descendant selector that matches hovered elements inside of `<a>` tags) and this is not what we typically would want with the nested `:hover`.
 
 The "parent selectors" operator has a variety of uses. Basically any time you need the selectors of the nested rules to be combined in other ways than the default. For example another typical use of the `&` is to produce repetitive class names:
 
@@ -87,8 +88,9 @@ output:
 }
 ```
 
-will output:
+with `collapseNesting: 'concat'`, writes:
 
+<!-- v5-example {"collapseNesting": "concat"} -->
 ```css
 .link + .link {
   color: red;
@@ -129,8 +131,9 @@ Note that `&` represents all parent selectors (not just the nearest ancestor) so
 }
 ```
 
-results in:
+Without nesting ([`collapseNesting: 'concat'`](../usage/less-options#nested-output)), it writes:
 
+<!-- v5-example {"collapseNesting": "concat"} -->
 ```css
 .grand .parent > .grand .parent {
   color: red;
@@ -164,8 +167,9 @@ For example, when using Modernizr, you might want to specify different rules bas
 }
 ```
 
-The selector `.no-borderradius &` will prepend `.no-borderradius` to its parent `.header .menu` to form the`.no-borderradius .header .menu` on output:
+The selector `.no-borderradius &` puts `.no-borderradius` in front of its parent, `.header .menu`. By default Less writes this nested, just as you wrote it. Without nesting ([`collapseNesting: 'concat'`](../usage/less-options#nested-output)), it writes:
 
+<!-- v5-example {"collapseNesting": "concat"} -->
 ```css
 .header .menu {
   border-radius: 5px;
@@ -189,8 +193,9 @@ p, a, ul, li {
 }
 ```
 
-This expands to all possible (16) combinations of the specified elements:
+`& + &` matches all 16 combinations of these elements. By default Less writes this nested, just as you wrote it. Without nesting ([`collapseNesting: 'concat'`](../usage/less-options#nested-output)), it writes:
 
+<!-- v5-example {"collapseNesting": "concat"} -->
 ```css
 p,
 a,

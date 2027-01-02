@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { configsAboveReadRoot, getConfigWithMeta, hostConfigsFor, prepareConfigsFor, type ConfigWithMeta } from './config.js';
+import { configsAboveReadRoot, getConfigWithMeta, hostConfigsFor, loadsConfigs, prepareConfigsFor, type ConfigWithMeta } from './config.js';
 import {
   Context,
   ImportTargets,
@@ -529,14 +529,6 @@ const resolveJsReadRoot = (
   return entryRoot ?? configRoot ?? process.cwd();
 };
 
-/**
- * Whether a source file's settings load its `styles.config` files. A config is
- * code, so none is loaded for a file in an installed package: compiling a
- * project never runs a dependency's config.
- */
-const loadsConfig = (sourcePath: string): boolean =>
-  path.isAbsolute(sourcePath) && !sourcePath.split(path.sep).includes('node_modules');
-
 /** The files a render read (`RenderResult.loadedUrls`). */
 const importedFiles = (context: Context): string[] => {
   const entry = path.resolve(context.entryFilePath);
@@ -596,7 +588,8 @@ export class Compiler {
     renderOptions?: Partial<ConfigOptions>,
     parseInput: { language?: string; extension?: string } = {}
   ): ResolvedRenderConfig {
-    const entryFolder: ConfigWithMeta = filePath ? getConfigWithMeta(path.dirname(filePath)) : { config: {} };
+    const entryDir = path.resolve(filePath ? path.dirname(filePath) : '.');
+    const entryFolder: ConfigWithMeta = filePath && loadsConfigs(entryDir, entryDir) ? getConfigWithMeta(path.dirname(filePath)) : { config: {} };
     const { config: loadedFileConfig, configFilePath } = entryFolder;
     const explicitConfig: ConfigOptions = mergeConfig(createBaseConfig(), this.baseOptsNormalized, renderOptions);
     const effectiveConfig: ConfigOptions = mergeConfig(createBaseConfig(), loadedFileConfig, explicitConfig);
@@ -627,13 +620,9 @@ export class Compiler {
       sourceLanguage: string,
       pluginSettings?: Readonly<Record<string, unknown>>
     ): SourceSettings => {
-      /*
-       * A config file is code: none is loaded for a file in an installed
-       * package, so compiling a project never runs a dependency's config.
-       */
       const folder: ConfigWithMeta = sourcePath === filePath
         ? entryFolder
-        : loadsConfig(sourcePath)
+        : loadsConfigs(path.dirname(sourcePath), entryDir)
           ? getConfigWithMeta(path.dirname(sourcePath))
           : { config: {} };
       const params = { language: sourceLanguage, input: sourcePath };
@@ -875,6 +864,9 @@ export class Compiler {
         };
       });
       this.jsPluginFactoryCache.set(key, factoryPromise);
+
+      /* A failure is reported by what asks for the plugin; a compile that never asks has nothing to report. */
+      factoryPromise.catch(() => undefined);
     }
     return {
       key,
@@ -926,7 +918,7 @@ export class Compiler {
       import: async (absoluteFilePath, route) => {
         const plugin = await getPlugin();
         if (!plugin.import) {
-          throw new Error(`Feature not supported. Install ${scriptPluginLabel} where the compiler is installed (beside @jesscss/jess or less) to enable script execution features.`);
+          throw new Error(`A script needs the ${scriptPluginLabel} package. Install it beside less or jess.`);
         }
         return plugin.import(absoluteFilePath, route);
       },
@@ -940,7 +932,7 @@ export class Compiler {
       importPlugin: async (absoluteFilePath: string, options?: string | null, route?: ScriptSandboxRoute) => {
         const plugin = await getScriptRuntimePlugin();
         if (!isExecutablePluginInterface(plugin)) {
-          throw new Error(`Feature not supported. Install ${scriptPluginLabel} where the compiler is installed (beside @jesscss/jess or less) to enable executable plugin modules.`);
+          throw new Error(`A script needs the ${scriptPluginLabel} package. Install it beside less or jess.`);
         }
         return plugin.importPlugin(absoluteFilePath, options, route);
       },
@@ -1093,13 +1085,18 @@ export class Compiler {
     if (resolved.effectiveConfig.breakOnError !== undefined) {
       contextOptions.breakOnError = resolved.effectiveConfig.breakOnError;
     }
+
+    /* What is collected reads these two, as what is printed does: a limit on repeats, and codes to drop or throw. */
+    contextOptions.verbose ??= resolved.effectiveConfig.verbose;
+    contextOptions.warnings ??= resolved.effectiveConfig.warnings;
     if (route !== undefined) {
       contextOptions.scriptSandbox = route;
     }
 
     /* In the sandbox, the config chain a file's settings need is decoded before it is parsed. */
     if (inScriptSandbox()) {
-      contextOptions.prepareSource = file => (loadsConfig(file) ? prepareConfigsFor(path.dirname(file)) : undefined);
+      const entryDir = path.resolve(resolved.filePath ? path.dirname(resolved.filePath) : '.');
+      contextOptions.prepareSource = file => (loadsConfigs(path.dirname(file), entryDir) ? prepareConfigsFor(path.dirname(file)) : undefined);
     }
     const usesDeprecatedDisablePluginRule = Boolean(contextOptions.disablePluginRule);
     contextOptions.disableScriptModules = Boolean(contextOptions.disableScriptModules

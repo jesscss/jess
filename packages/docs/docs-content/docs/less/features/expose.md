@@ -61,7 +61,7 @@ List the names without their `@`, separated by commas. Declare the variables as 
 | Math: `(@gap * 2)` | `calc(var(--gap, 10px) * 2)` |
 | Text: `"Hi @{name}"`, `url("@{img}.png")`, `@{n}px` | `var(--name-text-gg8qx-u911, "Hi Ann")`, put together again by `set()` |
 | A function CSS can express: `@less.darken(@brand, 10%)` | the CSS for it, such as `hsl(from var(--brand, #c00) …)` |
-| A function CSS cannot express: `@less.lightness(@brand)` | `var(--brand-lightness-gg8qx-13wg, 40%)`, recalculated by `set()` |
+| A function CSS cannot express: `@less.lightness(@brand)` | `var(--brand-lightness-gg8qx-ycpo, 40%)`, recalculated by `set()` |
 | A function from your own JavaScript file: `@sizes.double(@gap)` | `var(--gap-double-gg8qx-k0s3, 20px)`, run again by `set()` |
 | A choice by an exposed variable: `@less.if((@theme = dark), white, black)` | `var(--theme-if-gg8qx-vwwa, black)`, decided again by `set()` |
 | Anything not based on an exposed variable | its calculated value, as always |

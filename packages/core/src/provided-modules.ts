@@ -66,8 +66,15 @@ export class ProvidedModules {
     return this.files().has(file);
   }
 
-  /** Load a provided module with the plugin's own loader. */
+  /**
+   * Load a provided module with the plugin's own loader, which runs it outside the
+   * script sandbox. So it takes only the plugin's own modules: any other file, a
+   * stylesheet included, would run as a program with full access.
+   */
   import(file: string): Promise<Record<string, unknown>> {
+    if (!this.owns(file)) {
+      return Promise.reject(new Error(`Module "${file}" is not one this plugin provides.`));
+    }
     const module: unknown = this.load(file);
     if (typeof module !== 'object' || module === null) {
       return Promise.reject(new TypeError(`Module "${file}" did not export an object.`));

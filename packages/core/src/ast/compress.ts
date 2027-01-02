@@ -190,7 +190,7 @@ export function emitCompressed(v: EvalValue): string {
  * `.a>.b`, `.a + .b`→`.a+.b`, `.a ~ .b`→`.a~.b`), leaving the descendant space
  * intact. Quote- and attribute-bracket-aware so a ` > ` inside `[title="a > b"]`
  * or a quoted string is never touched; combinators inside pseudo parens
- * (`:has(.a > .b)`) DO collapse. The header is a serializer-composed string, so
+ * (`:has(.a > .b)`) DO collapse, and so does the space after a comma (`:not(.a, .b)`). The header is a serializer-composed string, so
  * this is a whitespace transform, not a re-classification of the selector.
  *
  * An attribute value that is an identifier loses its quotes (`[type="text"]`→
@@ -225,6 +225,11 @@ export function compressSelectorHeader(header: string): string {
     if (c === ']') {
       bracket = bracket > 0 ? bracket - 1 : 0;
       out += c;
+      continue;
+    }
+    if (c === ',' && bracket === 0 && header[i + 1] === ' ') {
+      out += c;
+      i++;
       continue;
     }
     if (

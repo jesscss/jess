@@ -422,7 +422,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'import/load-failed',
     {
       summary: 'Import "${specifier}" could not be loaded: ${reason}',
-      reason: 'Loading the stylesheet import failed: ${reason}',
+      reason: '${reason}',
       fix: 'Check that the imported file can be read and parsed, or remove the import.'
     }
   ],
@@ -922,7 +922,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
        * message shows.
        */
       summary: 'Plugin "${specifier}" could not be loaded: ${reason}',
-      reason: 'Loading the @plugin failed: ${reason}',
+      reason: '${reason}',
       fix: 'Check the plugin path and that the script runs without throwing at load time.'
     }
   ],

@@ -20,7 +20,7 @@ Returns: `color`
 
 Example: `rgb(90, 129, 32)`
 
-Output: `#5a8120`
+Output: `rgb(90, 129, 32)`
 
 
 ### rgba
@@ -70,9 +70,9 @@ Returns: `color`
 
 Example: `hsl(90, 100%, 50%)`
 
-Output: `#80ff00`
+Output: `hsl(90, 100%, 50%)`
 
-This is useful if you want to create a new color based on another color's channel, forExample: `@new: hsl(hue(@old), 45%, 90%);`
+This is useful if you want to create a new color based on another color's channel, for example: `@new: hsl(hue(@old), 45%, 90%);`
 
 `@new` will have `@old`'s *hue*, and its own saturation and lightness.
 
@@ -91,7 +91,7 @@ Returns: `color`
 
 Example: `hsla(90, 100%, 50%, 0.5)`
 
-Output: `rgba(128, 255, 0, 0.5)`
+Output: `hsla(90, 100%, 50%, 0.5)`
 
 
 ### hsv
