@@ -358,7 +358,7 @@ False by default. Runs [inline JavaScript](../advanced/inline-javascript.md) in 
 |---|---|
 | `lessc --disable-script-modules` | `{ disableScriptModules: true }` |
 
-Less never runs a script: [`@plugin`](../features/plugins), a JavaScript file in [`@use`](../features/use#javascript-modules) and inline JavaScript are errors. Plugins you pass in the `plugins` option still run. Less 4's `--disable-plugin-rule` and `disablePluginRule` do the same, and are deprecated.
+Less never runs a script: [`@plugin`](../features/plugins), a JavaScript file in [`@use`](../features/use#javascript-modules) and inline JavaScript are errors. Your own setup still runs: plugins you pass in the `plugins` option, and `styles.config` files, including one beside a stylesheet you import. A config inside an installed package never runs. Less 4's `--disable-plugin-rule` and `disablePluginRule` do the same, and are deprecated.
 
 #### Global Variables
 
