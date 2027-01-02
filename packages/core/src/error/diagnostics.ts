@@ -824,10 +824,10 @@ export class DeprecatedIfFunctionWarning extends SyntaxError {
 }
 
 const NO_VISITORS = 'Less v5 has no visitor API: remove the plugin, or port what it does to a function plugin or to a step that runs on the compiled CSS.';
-const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: transform the source before it reaches the compiler.';
+const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: remove the plugin, and import what it adds or change the source before it reaches the compiler.';
 const NO_POST_PROCESSORS = 'A script loaded with @plugin runs in a sandbox, and cannot change the finished CSS: pass the plugin in the plugins option of less.render() or lessPlugin({ plugins }), or to lessc as --plugin.';
 const NO_FILE_MANAGERS = 'Only the Less plugin loads imports: pass the plugin that has the file manager to it, in the plugins option of less.render() or lessPlugin({ plugins }). Imports from packages need no plugin (@jesscss/plugin-node-modules).';
-const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword or list): write the rest in the stylesheet.';
+const VALUES_ONLY = 'A Less v5 plugin can add functions that return a value (a dimension, color, string, keyword or list), but cannot build or change rules: remove the plugin, and write the rules in the stylesheet.';
 
 /*
  * Less 4 tree nodes beyond the function-plugin value surface, each with the
@@ -846,6 +846,7 @@ const UNSUPPORTED_TREE_NODE_REASONS: ReadonlyArray<readonly [string, string]> = 
   ['Media', `@media is a statement, not a value. ${VALUES_ONLY}`],
   ['MixinCall', `Mixin calls are dispatched by the compiler. ${VALUES_ONLY}`],
   ['MixinDefinition', `Mixin definitions are statements, not values. ${VALUES_ONLY}`],
+  ['mixin', `Mixins are defined and called by the compiler. ${VALUES_ONLY}`],
   ['NamespaceValue', `Namespace lookups are resolved by the compiler. ${VALUES_ONLY}`],
   ['Selector', `Selectors are statement structure. ${VALUES_ONLY}`],
   ['VariableCall', `Detached-ruleset calls are dispatched by the compiler. ${VALUES_ONLY}`]
