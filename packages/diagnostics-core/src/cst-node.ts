@@ -25,6 +25,11 @@ export function cstChildrenOf(node: CssCstNode): readonly CssCstChild[] {
   return node.rules;
 }
 
+/** The declaration a body item holds: Less wraps one, with its `;`, in a `DeclarationItem`. */
+export function declarationOfItem(item: CssCstNode): CssCstNode {
+  return item.grammarType === 'DeclarationItem' ? cstChildrenOf(item).find(isCstNode) ?? item : item;
+}
+
 export function hasDescendantOfType(node: CssCstNode, grammarType: string): boolean {
   for (const child of cstChildrenOf(node)) {
     if (!isCstNode(child)) {

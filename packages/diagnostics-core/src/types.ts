@@ -66,6 +66,9 @@ export interface CssDiagnosticMetadata {
   isKnownProperty(name: string): boolean;
   cssPropertyStatus?(name: string): CssFeatureStatus | undefined;
   isKnownPropertyValue(name: string, value: CssPropertyValueFact): boolean | undefined;
+
+  /** Where in the value the part that {@link isKnownPropertyValue} says no to is. */
+  unknownPropertyValuePart?(name: string, value: CssPropertyValueFact): { readonly start: number; readonly end: number } | undefined;
   isKnownAtRule(name: string): boolean;
   isKnownAtRuleDescriptor(atRuleName: string, descriptorName: string): boolean | undefined;
   isKnownAtRuleDescriptorValue?(atRuleName: string, descriptorName: string, value: CssPropertyValueFact): boolean | undefined;

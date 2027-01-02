@@ -5,11 +5,13 @@ audiences:
   - less
 origin: less
 ---
-`--lint` checks a Less file, and the files of yours it imports, without writing any CSS:
+`--lint` checks Less files, and the files of yours they import, without writing any CSS:
 
 ```bash
-npx lessc --lint app.less
+npx lessc --lint app.less admin.less
 ```
+
+For example, in `app.less`:
 
 ```less title="app.less"
 @gap: 8px;
@@ -49,10 +51,10 @@ be an error.
 
 ## Change a rule
 
-Set rules in a `styles.config.js` next to your files or in a folder above them. Each can be
+Set rules in a `styles.config.mjs` next to your files or in a folder above them. Each can be
 `'off'`, `'warn'` or `'error'`:
 
-```js title="styles.config.js"
+```js title="styles.config.mjs"
 export default {
   lint: {
     rules: {

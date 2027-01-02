@@ -106,4 +106,4 @@ lessc --no-color
 
 #### Clean CSS
 
-In v2 of less, Clean CSS is no longer included as a direct dependency. To use clean css with lessc, use the [clean css plugin](https://github.com/less/less-plugin-clean-css).
+The `less-plugin-clean-css` plugin does not work with Less 5. Use [`--compress`](./less-options#compress).

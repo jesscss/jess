@@ -82,7 +82,8 @@ set({ brand: '#08f' });
 
 :::warning The plugin does not read `css.preprocessorOptions.less`
 It compiles every `.less` file in place of Vite, so options there have no effect. Put them
-in [`styles.config.js`](./less-options) or in the plugin's `config`:
+in [`styles.config.mjs`](./less-options) or in the plugin's `config`, where `math` is
+called `mathMode`:
 
 ```js title="vite.config.js"
 export default {
@@ -130,7 +131,7 @@ stylesheet, so they do not check the names you pass.
 npm install --save-dev rollup rollup-plugin-jess@alpha @rollup/plugin-node-resolve
 ```
 
-```js title="rollup.config.js"
+```js title="rollup.config.mjs"
 import { nodeResolve } from '@rollup/plugin-node-resolve';
 import jess from 'rollup-plugin-jess';
 
@@ -142,14 +143,15 @@ export default {
 ```
 
 `src/main.js` imports the stylesheet as with Vite. Rollup writes the CSS beside the bundle,
-here `dist/theme.css`, and does not add it to the page. Link it yourself:
+here `dist/theme.css`, and does not add it to the page. Run `npx rollup -c`, and link it
+yourself:
 
 ```html
 <link rel="stylesheet" href="dist/theme.css">
 <script type="module" src="dist/main.js"></script>
 ```
 
-Rollup 3 and 4 work. Options go in `config` or `styles.config.js`, as with Vite.
+Rollup 3 and 4 work. Options go in `config` or `styles.config.mjs`, as with Vite.
 
 ## webpack
 
@@ -216,9 +218,15 @@ import { set } from './theme.js';
 set({ brand: '#08f' });
 ```
 
+If webpack says that `import` is not allowed in `src/index.js`, take `"type": "commonjs"` out
+of `package.json`. Recent versions of `npm init` add it.
+
+`theme.js` does not change until you run `build-theme.mjs` again. To run it each time you
+save, use `node --watch-path=src/theme.less build-theme.mjs` beside your bundler.
+
 `theme.js` imports small parts of `less`, so it has to go through the bundler. When CSS can do
 all the calculations, it adds about 0.6 KB. When `set()` has to calculate something itself,
-such as `lightness()`, esbuild adds about 14 KB where Vite adds 3 KB, because esbuild leaves
+such as `lightness()`, esbuild adds about 14 KB where Vite adds 4 KB, because esbuild leaves
 in code that is not used.
 
 ## Without a bundler
