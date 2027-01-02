@@ -101,9 +101,9 @@ describe('context.warn de-duplication', () => {
     expect(context.warnings.filter(w => w.code === 'selector/duplicate')).toHaveLength(1);
 
     context.finalizeWarnings();
-    const summary = context.warnings.find(w => w.message.includes('suppressed'));
+    const summary = context.warnings.find(w => w.message.includes('like this'));
     expect(summary).toBeDefined();
-    expect(summary!.message).toContain('199 warnings suppressed across 1 sites');
+    expect(summary!.message).toContain('199 more warnings like this, in 1 place.');
   });
 
   it('caps distinct sites per code and reports the over-cap sites', () => {
@@ -116,8 +116,8 @@ describe('context.warn de-duplication', () => {
     expect(context.warnings.filter(w => w.code === 'selector/duplicate')).toHaveLength(5);
 
     context.finalizeWarnings();
-    const summary = context.warnings.find(w => w.message.includes('suppressed'));
-    expect(summary!.message).toContain('3 warnings suppressed across 3 sites');
+    const summary = context.warnings.find(w => w.message.includes('like this'));
+    expect(summary!.message).toContain('3 more warnings like this, in 3 places.');
   });
 
   it('respects a custom maxSitesPerCode', () => {
@@ -135,7 +135,7 @@ describe('context.warn de-duplication', () => {
     }
     context.finalizeWarnings();
     context.finalizeWarnings();
-    expect(context.warnings.filter(w => w.message.includes('suppressed'))).toHaveLength(1);
+    expect(context.warnings.filter(w => w.message.includes('like this'))).toHaveLength(1);
   });
 });
 
@@ -185,8 +185,9 @@ describe('context.warn verbose / limitRepetition:false', () => {
       context.warn(diag('selector/duplicate', { line: 1 }));
     }
     expect(context.warnings).toHaveLength(20);
+    expect(Object.keys(context.warnings[0]!)).toContain('lines');
     context.finalizeWarnings();
-    expect(context.warnings.some(w => w.message.includes('suppressed'))).toBe(false);
+    expect(context.warnings.some(w => w.message.includes('like this'))).toBe(false);
   });
 
   it('limitRepetition:false disables capping', () => {
@@ -196,7 +197,7 @@ describe('context.warn verbose / limitRepetition:false', () => {
     }
     expect(context.warnings).toHaveLength(20);
     context.finalizeWarnings();
-    expect(context.warnings.some(w => w.message.includes('suppressed'))).toBe(false);
+    expect(context.warnings.some(w => w.message.includes('like this'))).toBe(false);
   });
 });
 
@@ -227,7 +228,7 @@ describe('context.warn accepts a JessError from WARN.*', () => {
     expect(kept).toHaveLength(1);
     expect(kept[0]!.line).toBe(2);
     context.finalizeWarnings();
-    expect(context.warnings.find(w => w.message.includes('suppressed'))!.message).toContain('2 warnings suppressed across 1 sites');
+    expect(context.warnings.find(w => w.message.includes('like this'))!.message).toContain('2 more warnings like this, in 1 place.');
   });
 
   it('deprecation routing stamps deprecation/<id> and surfaces the single site', () => {

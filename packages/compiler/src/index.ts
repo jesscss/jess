@@ -1093,6 +1093,10 @@ export class Compiler {
     if (resolved.effectiveConfig.breakOnError !== undefined) {
       contextOptions.breakOnError = resolved.effectiveConfig.breakOnError;
     }
+
+    /* What is collected reads these two, as what is printed does: a limit on repeats, and codes to drop or throw. */
+    contextOptions.verbose ??= resolved.effectiveConfig.verbose;
+    contextOptions.warnings ??= resolved.effectiveConfig.warnings;
     if (route !== undefined) {
       contextOptions.scriptSandbox = route;
     }
