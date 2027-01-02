@@ -1,11 +1,8 @@
 ---
 title: "String Functions"
 slug: "/functions/string-functions"
-audiences:
-  - less
-origin: less
 ---
-### escape
+## escape
 
 > Applies [URL-encoding](http://en.wikipedia.org/wiki/Percent-encoding) to special characters found in the input string.
 
@@ -31,7 +28,7 @@ a%3D1
 Note: if the parameter is not a string, output is not defined. The current implementation returns `undefined` on color and unchanged input on any other kind of argument. This behavior should not be relied on and may change in the future.
 
 
-### e
+## e
 
 > String escaping.
 
@@ -55,7 +52,7 @@ filter: ms:alwaysHasItsOwnSyntax.For.Stuff();
 ```
 
 
-### % format
+## % format
 
 > The function `%(string, arguments ...)` formats a string.
 
@@ -93,7 +90,7 @@ format-s-upper: "repetitions: 3 file: directory%2Ffile.less";
 ```
 
 
-### replace
+## replace
 
 > Replaces a text within a string.
 

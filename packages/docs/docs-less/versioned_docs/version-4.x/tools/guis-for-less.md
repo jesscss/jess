@@ -1,13 +1,10 @@
 ---
-title: "GUIs for Less.js"
+title: "GUIs for Less"
 slug: "/tools/guis-for-less"
-audiences:
-  - less
-origin: less
 ---
 <span class="warning">**Tip**: try out the different Less tools available for your platform to see which one meets your needs.</span>
 
-_This page focuses on GUI compilers. For command-line usage and tools see [Command Line Usage](../usage/command-line-usage)._
+_This page focuses on GUI compilers. For command line usage and tools see [Command Line Usage](/docs/usage/command-line-usage)._
 
 ## Cross platform
 

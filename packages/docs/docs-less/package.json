@@ -9,10 +9,6 @@
     "dev": "docusaurus start",
     "prebuild": "pnpm run build:facings",
     "build": "pnpm run build:facings && docusaurus build",
-    "version:4x": "node ./scripts/refresh-4x-version.mjs",
-    "version:4x:refresh": "node ./scripts/refresh-4x-version.mjs",
-    "swizzle": "docusaurus swizzle",
-    "deploy": "docusaurus deploy",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear"
   },
@@ -28,6 +24,7 @@
     "@docusaurus/plugin-content-docs": "~3.8.1",
     "@docusaurus/theme-classic": "~3.8.1",
     "@docusaurus/types": "~3.8.1",
-    "@types/react": "~19.1.10"
+    "@types/react": "~19.1.10",
+    "postcss": "^8.5.23"
   }
 }

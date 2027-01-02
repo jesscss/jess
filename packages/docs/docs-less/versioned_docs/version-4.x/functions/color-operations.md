@@ -1,13 +1,10 @@
 ---
-title: "Color Operations"
+title: "Color Operation Functions"
 slug: "/functions/color-operations"
-audiences:
-  - less
-origin: less
 ---
 Color operations generally take parameters in the same units as the values they are changing, and percentages are handled as absolutes, so increasing a 10% value by 10% results in 20%. Set the option method parameter to relative for relative percentages. When using relative percentages increasing a 10% value by 10% results in 11%. Values are clamped to their allowed ranges; they do not wrap around. Where return values are shown, we've used formats that make it clear what each function has done, in addition to the hex versions that you will usually be be working with.
 
-### saturate
+## saturate
 
 > Increase the saturation of a color in the HSL color space by an absolute amount.
 
@@ -23,9 +20,9 @@ Example: `saturate(hsl(90, 80%, 50%), 20%)`
 
 Output: `#80ff00 // hsl(90, 100%, 50%)`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80e619;color:#000000">#80e619</span> ➜ <span class="swatch" style="background:#80ff00;color:#000000">#80ff00</span>
 
-### desaturate
+## desaturate
 
 > Decrease the saturation of a color in the HSL color space by an absolute amount.
 
@@ -41,9 +38,9 @@ Example: `desaturate(hsl(90, 80%, 50%), 20%)`
 
 Output: `#80cc33 // hsl(90, 60%, 50%)`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80e619;color:#000000">#80e619</span> ➜ <span class="swatch" style="background:#80cc33;color:#000000">#80cc33</span>
 
-### lighten
+## lighten
 
 > Increase the lightness of a color in the HSL color space by an absolute amount.
 
@@ -59,9 +56,9 @@ Example: `lighten(hsl(90, 80%, 50%), 20%)`
 
 Output: `#b3f075 // hsl(90, 80%, 70%)`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80e619;color:#000000">#80e619</span> ➜ <span class="swatch" style="background:#b3f075;color:#000000">#b3f075</span>
 
-### darken
+## darken
 
 > Decrease the lightness of a color in the HSL color space by an absolute amount.
 
@@ -77,9 +74,9 @@ Example: `darken(hsl(90, 80%, 50%), 20%)`
 
 Output: `#4d8a0f // hsl(90, 80%, 30%)`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80e619;color:#000000">#80e619</span> ➜ <span class="swatch" style="background:#4d8a0f;color:#000000">#4d8a0f</span>
 
-### fadein
+## fadein
 
 > Decrease the transparency (or increase the opacity) of a color, making it more opaque.
 
@@ -98,7 +95,7 @@ Example: `fadein(hsla(90, 90%, 50%, 0.5), 10%)`
 Output: `rgba(128, 242, 13, 0.6) // hsla(90, 90%, 50%, 0.6)`
 
 
-### fadeout
+## fadeout
 
 > Increase the transparency (or decrease the opacity) of a color, making it less opaque. To fade in the other direction use `fadein`.
 
@@ -115,7 +112,7 @@ Example: `fadeout(hsla(90, 90%, 50%, 0.5), 10%)`
 Output: `rgba(128, 242, 13, 0.4) // hsla(90, 90%, 50%, 0.4)`
 
 
-### fade
+## fade
 
 > Set the absolute opacity of a color. Can be applied to colors whether they already have an opacity value or not.
 
@@ -131,7 +128,7 @@ Example: `fade(hsl(90, 90%, 50%), 10%)`
 Output: `rgba(128, 242, 13, 0.1) //hsla(90, 90%, 50%, 0.1)`
 
 
-### spin
+## spin
 
 > Rotate the hue angle of a color in either direction.
 
@@ -170,11 +167,11 @@ Output:
 #f20d59 // hsl(340, 90%, 50%)
 ```
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#f2330d;color:#000000">#f2330d</span> ➜ <span class="swatch" style="background:#f2a60d;color:#000000">#f2a60d</span>
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#f2330d;color:#000000">#f2330d</span> ➜ <span class="swatch" style="background:#f20d59;color:#000000">#f20d59</span>
 
-### mix
+## mix
 
 > Mix two colors together in variable proportion. Opacity is included in the calculations.
 
@@ -200,9 +197,9 @@ Output:
 rgba(75, 25, 0, 0.75)
 ```
 
-`[color swatch]` + `[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#ff0000;color:#ffffff">#ff0000</span> + <span class="swatch" style="background:#0000ff;color:#ffffff">#0000ff</span> ➜ <span class="swatch" style="background:#800080;color:#ffffff">#800080</span>
 
-### tint
+## tint
 
 > Mix color with white in variable proportion. It is the same as calling ``mix(#ffffff, @color, @weight)``
 
@@ -227,9 +224,9 @@ no-alpha: #80bfff;
 with-alpha: rgba(191, 191, 255, 0.75);
 ```
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#ff00ff;color:#ffffff">#ff00ff</span> ➜ <span class="swatch" style="background:#ff80ff;color:#ffffff">#ff80ff</span>
 
-### shade
+## shade
 
 > Mix color with black in variable proportion. It is the same as calling ``mix(#000000, @color, @weight)``
 
@@ -254,13 +251,13 @@ no-alpha: #004080;
 with-alpha: rgba(0, 0, 64, 0.75);
 ```
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#ff00ff;color:#ffffff">#ff00ff</span> ➜ <span class="swatch" style="background:#800080;color:#ffffff">#800080</span>
 
-### greyscale
+## greyscale
 
 > Remove all saturation from a color in the HSL color space; the same as calling `desaturate(@color, 100%)`.
 
-Because the saturation is not affected by hue, the resulting color mapping may be somewhat dull or muddy; [`luma`](./color-channel#luma) may provide a better result as it extracts perceptual rather than linear brightness, for example `greyscale('#0000ff')` will return the same value as `greyscale('#00ff00')`, though they appear quite different in brightness to the human eye.
+Because the saturation is not affected by hue, the resulting color mapping may be somewhat dull or muddy; [`luma`](/docs/functions/color-channel#luma) may provide a better result as it extracts perceptual rather than linear brightness, for example `greyscale('#0000ff')` will return the same value as `greyscale('#00ff00')`, though they appear quite different in brightness to the human eye.
 
 Parameters: `color`: A color object.
 
@@ -270,7 +267,7 @@ Example: `greyscale(hsl(90, 90%, 50%))`
 
 Output: `#808080 // hsl(90, 0%, 50%)`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80f20d;color:#000000">#80f20d</span> ➜ <span class="swatch" style="background:#808080;color:#000000">#808080</span>
 
 Notice that the generated grey looks darker than the original green, even though its lightness value is the same.
 
@@ -283,15 +280,15 @@ color: rgb(@c, @c, @c);
 
 Output: `#cacaca`
 
-`[color swatch]` ➜ `[color swatch]`
+<span class="swatch" style="background:#80f20d;color:#000000">#80f20d</span> ➜ <span class="swatch" style="background:#cacaca;color:#000000">#cacaca</span>
 
 This time the grey's lightness looks about the same as the green, though its value is actually higher.
 
-### contrast
+## contrast
 
 > Choose which of two colors provides the greatest contrast with another.
 
-This is useful for ensuring that a color is readable against a background, which is also useful for accessibility compliance. This function works the same way as the [contrast function in Compass for SASS](http://compass-style.org/reference/compass/utilities/color/contrast/). In accordance with [WCAG 2.0](http://www.w3.org/TR/2008/REC-WCAG20-20081211/#relativeluminancedef), colors are compared using their gamma-corrected [luma](./color-channel#luma) value, not their lightness.
+This is useful for ensuring that a color is readable against a background, which is also useful for accessibility compliance. This function works the same way as the [contrast function in Compass for SASS](http://compass-style.org/reference/compass/utilities/color/contrast/). In accordance with [WCAG 2.0](http://www.w3.org/TR/2008/REC-WCAG20-20081211/#relativeluminancedef), colors are compared using their gamma-corrected [luma](/docs/functions/color-channel#luma) value, not their lightness.
 
 The light and dark parameters can be supplied in either order - the function will calculate their luma values and assign light and dark automatically, which means you can't use this function to select the *least* contrasting color by reversing the order.
 
@@ -329,8 +326,8 @@ p {
 ```
 These examples use the above calculated colors for background and foreground; you can see that you never end up with white-on-white, nor black-on-black, though it's possible to use the threshold to permit lower-contrast outcomes, as in the last example:
 
-`[color swatch]`
-`[color swatch]`
-`[color swatch]`
-`[color swatch]`
-`[color swatch]`
+<span class="swatch" style="background:#bbbbbb;color:#000000">#000000</span>
+<span class="swatch" style="background:#222222;color:#ffffff">#ffffff</span>
+<span class="swatch" style="background:#222222;color:#dddddd">#dddddd</span>
+<span class="swatch" style="background:#80ff00;color:#000000">#000000</span>
+<span class="swatch" style="background:#80ff00;color:#ffffff">#ffffff</span>

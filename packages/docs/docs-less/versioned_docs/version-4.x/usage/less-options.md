@@ -1,9 +1,6 @@
 ---
 title: "Less.js Options"
 slug: "/usage/less-options"
-audiences:
-  - less
-origin: less
 ---
 ## Cross-Platform Options
 
@@ -38,7 +35,7 @@ By default URLs are kept as-is (`off`), so if you import a file in a sub-directo
 
 ```css
 /* main.less */
-@import "./global/fonts.less";
+@import "global/fonts.less";
 ```
 
 ```css
@@ -181,7 +178,7 @@ Output:
 
 #### Strict Math (Deprecated)
 
-_This has been replaced by the [`math`](#math) option._
+_This has been replaced by the [`math`](/docs/usage/less-options#math) option._
 
 
 
@@ -266,7 +263,7 @@ Generates inline source-mapping. This was the only option before browsers starte
 
 #### Pre-Loaded Plugin
 
-See: [Pre-Loaded Plugins](./plugins)
+See: [Pre-Loaded Plugins](/docs/usage/plugins)
 
 
 #### Lint

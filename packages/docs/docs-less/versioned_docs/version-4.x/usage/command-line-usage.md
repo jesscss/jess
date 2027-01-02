@@ -1,15 +1,10 @@
 ---
 title: "Command Line Usage"
 slug: "/usage/command-line-usage"
-audiences:
-  - less
-origin: less
 ---
-:::info
-Compile `.less` files to `.css` from the command line with `lessc`.
-:::
+> Compile `.less` files to `.css` using the command line
 
-<span class="warning">Heads up! If the command line isn't your thing, learn more about [GUIs for Less](../tools/guis-for-less).</span>
+<span class="warning">Heads up! If the command line isn't your thing, learn more about [GUIs for Less](/docs/tools/guis-for-less).</span>
 
 ## Installing
 
@@ -62,7 +57,7 @@ lessc bootstrap.less bootstrap.css
 
 ## Options specific to `lessc`
 
-_For all other options, see [Less Options](./less-options)._
+_For all other options, see [Less Options](/docs/usage/less-options)._
 
 #### Silent
 

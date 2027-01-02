@@ -1,11 +1,8 @@
 ---
 title: "Misc Functions"
 slug: "/functions/misc-functions"
-audiences:
-  - less
-origin: less
 ---
-### color
+## color
 
 > Parses a color, so a string representing a color becomes a color.
 
@@ -17,7 +14,7 @@ Example: `color("#aaa");`
 
 Output: `#aaa`
 
-### image-size
+## image-size
 
 > Gets the image dimensions from a file.
 
@@ -33,7 +30,7 @@ Note: this function needs to be implemented by each environment. It is currently
 
 Added in: v2.2.0
 
-### image-width
+## image-width
 
 > Gets the image width from a file.
 
@@ -49,7 +46,7 @@ Note: this function needs to be implemented by each environment. It is currently
 
 Added in: v2.2.0
 
-### image-height
+## image-height
 
 > Gets the image height from a file.
 
@@ -65,13 +62,13 @@ Note: this function needs to be implemented by each environment. It is currently
 
 Added in: v2.2.0
 
-### convert
+## convert
 
 > Convert a number from one unit into another.
 
 The first argument contains a number with units and second argument contains units. If the units are compatible, the number is converted. If they are not compatible, the first argument is returned unmodified.
 
-See [unit](#unit) for changing the unit without conversion.
+See [unit](/docs/functions/misc-functions#unit) for changing the unit without conversion.
 
 _Compatible unit groups_:
 
@@ -102,7 +99,7 @@ Output:
 ```
 
 
-### data-uri
+## data-uri
 
 > Inlines a resource and falls back to `url()` if the ieCompat option is on and the resource is too large, or if you use the function in the browser. If the MIME type is not given then node uses the mime package to determine the correct mime type.
 
@@ -128,7 +125,7 @@ Example: `data-uri('image/svg+xml;charset=UTF-8', 'image.svg');`
 
 Output: `url("data:image/svg+xml;charset=UTF-8,%3Csvg%3E%3Ccircle%20r%3D%229%22%2F%3E%3C%2Fsvg%3E");`
 
-### default
+## default
 
 > Available only inside guard conditions and returns `true` only if no other mixin matches, `false` otherwise.
 
@@ -261,7 +258,7 @@ div {
 ```
 
 
-### unit
+## unit
 
 > Remove or change the unit of a dimension
 
@@ -269,7 +266,7 @@ Parameters:
 * `dimension`: A number, with or without a dimension.
 * `unit`: (Optional) the unit to change to, or if omitted it will remove the unit.
 
-See [convert](#convert) for changing the unit with conversion.
+See [convert](/docs/functions/misc-functions#convert) for changing the unit with conversion.
 
 Example: `unit(5, px)`
 
@@ -281,7 +278,7 @@ Output: `5`
 
 
 
-### get-unit
+## get-unit
 
 > Returns units of a number.
 
@@ -300,7 +297,7 @@ Output: ` //nothing`
 
 
 
-### svg-gradient
+## svg-gradient
 
 > Generates multi-stop svg gradients.
 

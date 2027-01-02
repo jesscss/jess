@@ -1,13 +1,10 @@
 ---
 title: "Variables"
 slug: "/features/variables"
-audiences:
-  - less
-origin: less
 ---
 > Control commonly used values in a single location.
 
-### Overview
+## Overview
 
 It's not uncommon to see the same value repeated dozens _if not hundreds of times_ across your stylesheets:
 
@@ -43,12 +40,12 @@ a:hover {
 }
 ```
 
-### Variable Interpolation
+## Variable Interpolation
 
 The examples above focused on using variables to control _values in CSS rules_, but they can also be used in other places as well, such as selector names, property names, URLs and `@import` statements.
 
 
-#### Selectors
+### Selectors
 
 _v1.4.0_
 
@@ -73,7 +70,7 @@ Compiles to:
 }
 ```
 
-#### URLs
+### URLs
 
 ```less
 // Variables
@@ -86,7 +83,7 @@ body {
 }
 ```
 
-#### Import Statements
+### Import Statements
 
 _v1.4.0_
 
@@ -104,7 +101,7 @@ Example:
 @import "@{themes}/tidal-wave.less";
 ```
 
-#### At-Rule Preludes and Names
+### At-Rule Preludes and Names
 
 Use explicit interpolation when a variable supplies part or all of an at-rule
 prelude, name, or identifier:
@@ -125,11 +122,11 @@ prelude, name, or identifier:
 }
 ```
 
-The older bare form (`@media @breakpoint`) still compiles but emits a deprecation
-warning, and is not accepted by Less 5.x. Use `@{breakpoint}` when a variable is
-part of at-rule syntax; ordinary declaration values continue to use `@breakpoint`.
+The older bare form (`@media @breakpoint`) is deprecated in Less 4.x and is not
+accepted by Less 5.x. Use `@{breakpoint}` when a variable is part of at-rule
+syntax; ordinary declaration values continue to use `@breakpoint`.
 
-#### Properties
+### Properties
 
 _v1.6.0_
 
@@ -151,7 +148,7 @@ Compiles to:
 }
 ```
 
-### Variable Variables
+## Variable Variables
 
 In Less, you can define a variable's name using another variable.
 
@@ -178,7 +175,7 @@ Which compiles to:
 
 <span class="anchor-target" id="variables-feature-lazy-loading"></span>
 <!-- ^ please keep old anchor to not break zillion outer links -->
-### Lazy Evaluation
+## Lazy Evaluation
 
 > Variables do not have to be declared before being used.
 
@@ -249,7 +246,7 @@ Essentially, each scope has a "final" value, similar to properties in the browse
 This means that, unlike other CSS pre-processing languages, Less variables behave very much like CSS's.
 
 
-### Properties as Variables **(NEW!)**
+## Properties as Variables **(NEW!)**
 
 _v3.0.0_
 
@@ -296,7 +293,7 @@ Compiles to:
 }
 ```
 
-### Default Variables
+## Default Variables
 
 We sometimes get requests for default variables - an ability to set a variable only if it is not already set. This feature is not required because you can easily override a variable by putting the definition afterwards.
 
@@ -308,8 +305,8 @@ For instance:
 @dark-color: darken(@base-color, 10%);
 
 // use of library
-@import "./library.less";
+@import "library.less";
 @base-color: red;
 ```
 
-This works fine because of [Lazy Evaluation](#lazy-evaluation) - `@base-color` is overridden and `@dark-color` is a dark red.
+This works fine because of [Lazy Loading](/docs/features/variables#lazy-evaluation) - `@base-color` is overridden and `@dark-color` is a dark red.

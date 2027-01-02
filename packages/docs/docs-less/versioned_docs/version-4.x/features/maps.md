@@ -1,9 +1,6 @@
 ---
 title: "Maps"
 slug: "/features/maps"
-audiences:
-  - less
-origin: less
 ---
 Released [v3.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
@@ -65,7 +62,7 @@ Outputs:
 }
 ```
 
-You can also make this easier by [aliasing mixins](./mixins#mixins-aliasing-feature).  That is:
+You can also make this easier by [aliasing mixins](/docs/features/mixins-aliasing).  That is:
 
 ```less
 .button {
@@ -95,7 +92,7 @@ In this way, rulesets and variable calls can emulate a type of "namespacing", si
 
 As far as whether to use mixins or rulesets assigned to variables as maps, it's up to you. You may want to replace entire maps by re-declaring a variable assigned to a rulset. Or you may want to "merge" individual key/value pairs, in which case mixins as maps might be more appropriate.
 
-### Using variable variables in lookups
+## Using variable variables in lookups
 
 One important thing to notice is that the value in `[@lookup]` is the key (variable) name `@lookup`, and is not evaluated as a variable. If you want the key name itself to be variable, you can use the `@@variable` syntax.
 

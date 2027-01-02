@@ -1,15 +1,10 @@
 ---
 title: "CSS Guards"
 slug: "/features/css-guards"
-audiences:
-  - less
-origin: less
 ---
-:::info
-CSS Guards are effectively `if` conditions around selectors.
-:::
+> "if"'s around selectors
 
-Released in [v1.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md).
+Released [v1.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
 Like Mixin Guards, guards can also be applied to css selectors, which is syntactic sugar for declaring the mixin and then calling it immediately.
 

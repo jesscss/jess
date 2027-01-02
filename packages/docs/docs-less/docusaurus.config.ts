@@ -1,237 +1,87 @@
 import type { Config } from '@docusaurus/types';
 import { themes } from 'prism-react-renderer';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { execSync } from 'node:child_process';
 
-const resolveLocalLessVersion = (): string => {
-  const lessPackageJson = path.resolve(__dirname, '../../../../less.js/packages/less/package.json');
+/** The versions on npm now, to label the two sets of docs. */
+function published(): { latest: string; alpha: string } {
   try {
-    const raw = fs.readFileSync(lessPackageJson, 'utf8');
-    const parsed: { version?: string } = JSON.parse(raw);
-    const version = parsed.version ?? '';
-    if (version) {
-      return version;
-    }
+    const tags: { latest: string; alpha: string } = JSON.parse(
+      execSync('npm view less dist-tags --json', { stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).toString()
+    );
+    return tags;
   } catch {
-    // Fall through to default label when local less.js checkout is unavailable.
+    return { latest: '4.x', alpha: '5.0 alpha' };
   }
-  return '5.x-alpha';
-};
+}
 
-type ParsedVersion = {
-  major: number;
-  minor: number;
-  patch: number;
-  prerelease: string[];
-};
+const { latest, alpha } = published();
 
-const parseVersion = (version: string): ParsedVersion | null => {
-  const match = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
-  if (!match) {
-    return null;
-  }
-  const [, major, minor, patch, prerelease = ''] = match;
-  return {
-    major: Number(major),
-    minor: Number(minor),
-    patch: Number(patch),
-    prerelease: prerelease ? prerelease.split('.') : []
-  };
-};
-
-const compareIdentifiers = (a: string, b: string): number => {
-  const aNum = /^\d+$/.test(a);
-  const bNum = /^\d+$/.test(b);
-  if (aNum && bNum) {
-    return Number(a) - Number(b);
-  }
-  if (aNum) {
-    return -1;
-  }
-  if (bNum) {
-    return 1;
-  }
-  return a.localeCompare(b);
-};
-
-const compareVersions = (a: string, b: string): number => {
-  const pa = parseVersion(a);
-  const pb = parseVersion(b);
-  if (!pa || !pb) {
-    return a.localeCompare(b);
-  }
-  if (pa.major !== pb.major) {
-    return pa.major - pb.major;
-  }
-  if (pa.minor !== pb.minor) {
-    return pa.minor - pb.minor;
-  }
-  if (pa.patch !== pb.patch) {
-    return pa.patch - pb.patch;
-  }
-  if (pa.prerelease.length === 0 && pb.prerelease.length === 0) {
-    return 0;
-  }
-  if (pa.prerelease.length === 0) {
-    return 1;
-  }
-  if (pb.prerelease.length === 0) {
-    return -1;
-  }
-  const maxLen = Math.max(pa.prerelease.length, pb.prerelease.length);
-  for (let i = 0; i < maxLen; i += 1) {
-    const ai = pa.prerelease[i];
-    const bi = pb.prerelease[i];
-    if (ai === undefined) {
-      return -1;
-    }
-    if (bi === undefined) {
-      return 1;
-    }
-    const cmp = compareIdentifiers(ai, bi);
-    if (cmp !== 0) {
-      return cmp;
-    }
-  }
-  return 0;
-};
-
-const resolveNpmLessVersions = (): { latest4x: string; latest5x: string } => {
-  const fallback5x = resolveLocalLessVersion();
-  try {
-    const raw = execSync('npm view less versions --json', {
-      cwd: __dirname,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 4000
-    }).toString('utf8');
-    const versions: string[] = JSON.parse(raw);
-    const parsed = versions.filter(v => parseVersion(v) !== null);
-    const v4 = parsed.filter(v => v.startsWith('4.')).sort(compareVersions).at(-1);
-    const v5 = parsed.filter(v => v.startsWith('5.')).sort(compareVersions).at(-1);
-    return {
-      latest4x: v4 ?? '4.x',
-      latest5x: v5 ?? fallback5x
-    };
-  } catch {
-    return {
-      latest4x: '4.x',
-      latest5x: fallback5x
-    };
-  }
-};
-
-const { latest4x, latest5x } = resolveNpmLessVersions();
-const pinned4xVersionKey = '4.x';
+/** The docs of the version `npm install less` gives, shown at `/docs`. */
+const RELEASED = '4.x';
 
 export default {
   future: {
-    v4: true
+    /* Not `v4: true`: its cascade layers make the theme's styles win over `custom.css`. */
+    v4: { removeLegacyPostBuildHeadAttribute: true }
   },
   title: 'Less',
   tagline: 'It\'s CSS, with just a little more.',
+  favicon: 'img/favicon.ico',
   customFields: {
     siteAudience: 'less'
   },
   url: 'https://lesscss.org',
   baseUrl: '/',
-  onBrokenLinks: 'warn',
-  onBrokenMarkdownLinks: 'warn',
-  onBrokenAnchors: 'warn',
+  trailingSlash: false,
+  onBrokenLinks: 'throw',
+  onBrokenAnchors: 'throw',
   markdown: {
-    /*
-     * Existing Less docs are CommonMark (.md); the shared audience-gated page is
-     * .mdx and needs real MDX so JSX props like `include={['less']}` evaluate.
-     * 'detect' picks the format per file extension.
-     */
+    /* `.md` is CommonMark; the pages shared with the Jess site are `.mdx`. */
     format: 'detect'
   },
   organizationName: 'less',
-  projectName: 'lesscss.org',
-  plugins: [],
+  projectName: 'less.github.io',
   themeConfig: {
     colorMode: {
-      disableSwitch: false,
       respectPrefersColorScheme: true
     },
+    algolia: {
+      appId: 'LELS6COOLE',
+      apiKey: 'ad081396555d043318b6a9af4f27a9ec',
+      indexName: 'lesscss',
+      contextualSearch: false
+    },
     prism: {
-      theme: themes.oneLight,
+      theme: themes.github,
       darkTheme: themes.oneDark,
-      additionalLanguages: ['less', 'css', 'javascript']
+      additionalLanguages: ['less', 'css', 'bash']
     },
     navbar: {
-      title: 'Less',
       style: 'dark',
       logo: {
-        alt: 'Less logo',
-        src: 'img/less_logo.png'
+        alt: 'Less',
+        src: 'img/less_logo.png',
+        width: 73,
+        height: 32
       },
       items: [
-        {
-          type: 'docSidebar',
-          sidebarId: 'docs',
-          label: 'Docs',
-          position: 'left'
-        },
-        {
-          href: 'https://lesscss.org/less-preview/',
-          label: 'Playground',
-          position: 'left'
-        },
-        {
-          href: 'https://github.com/less/less.js',
-          label: 'GitHub',
-          position: 'right'
-        },
-        {
-          type: 'docsVersionDropdown',
-          position: 'left'
-        }
+        { to: '/docs', label: 'Docs', position: 'left', activeBaseRegex: '^/docs(/features.*)?$' },
+        { to: '/docs/functions/logical-functions', label: 'Functions', position: 'left', activeBaseRegex: '^/docs/functions' },
+        { to: '/docs/usage/command-line-usage', label: 'Using Less.js', position: 'left', activeBaseRegex: '^/docs/usage' },
+        { to: '/docs/tools/editors-and-plugins', label: 'Tools', position: 'left', activeBaseRegex: '^/docs/tools' },
+        { href: 'https://lesscss.org/less-preview/', label: 'Playground', position: 'left' },
+        { href: 'https://github.com/less/less.js', label: 'GitHub', position: 'right' }
       ]
     },
     footer: {
       style: 'dark',
       links: [
-        {
-          title: 'Docs',
-          items: [
-            {
-              label: 'Overview',
-              to: '/docs/home'
-            },
-            {
-              label: 'Getting Started',
-              to: '/docs/home/getting-started'
-            },
-            {
-              label: 'Language',
-              to: '/docs/features-overview'
-            },
-            {
-              label: 'Functions',
-              to: '/docs/functions/math-functions'
-            }
-          ]
-        },
-        {
-          title: 'More',
-          items: [
-            {
-              label: 'Playground',
-              href: 'https://lesscss.org/less-preview/'
-            },
-            {
-              label: 'GitHub',
-              href: 'https://github.com/less/less.js'
-            },
-            {
-              label: 'Documentation issues',
-              href: 'https://github.com/less/less-docs/issues'
-            }
-          ]
-        }
+        { label: 'Report a Less bug', href: 'https://github.com/less/less.js/issues' },
+        { label: 'Report a docs mistake', href: 'https://github.com/less/less-docs/issues' },
+        { label: 'Community', to: '/docs/about/community' },
+        { label: 'History', to: '/docs/about/history' }
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Less. Built with Docusaurus.`
+      copyright: 'Less and these docs are maintained by the core Less team. Documentation is under CC BY 3.0.'
     },
     tableOfContents: {
       minHeadingLevel: 2,
@@ -242,27 +92,33 @@ export default {
     [
       'classic',
       {
+        gtag: { trackingID: 'G-0LBC5XBD1L' },
         docs: {
           path: '../docs-content/.site/less',
           sidebarPath: './sidebars.mjs',
           routeBasePath: 'docs',
-          includeCurrentVersion: true,
-          onlyIncludeVersions: ['current', '4.x'],
-          lastVersion: '4.x',
+          lastVersion: RELEASED,
           versions: {
+            /*
+             * Less 5, while it is an alpha: reached by its address only. Nothing
+             * in the 4.x docs links to it, search engines are told to skip it,
+             * and each page says that it is not the released version.
+             */
             current: {
-              label: latest5x,
+              label: alpha,
               path: 'next',
-              badge: false,
-              banner: 'none'
+              banner: 'unreleased',
+              noIndex: true
             },
-            [pinned4xVersionKey]: {
-              label: latest4x,
-              path: ''
+            [RELEASED]: {
+              label: latest,
+              path: '',
+              badge: false
             }
           },
-          editUrl:
-            'https://github.com/jesscss/jess/tree/master/packages/docs/docs-content/docs/less/'
+          editUrl: ({ version, docPath }) => version === 'current'
+            ? 'https://github.com/jesscss/jess/tree/dev/packages/docs/docs-content/docs/less/'
+            : `https://github.com/jesscss/jess/edit/dev/packages/docs/docs-less/versioned_docs/version-4.x/${docPath}`
         },
         blog: false,
         theme: {

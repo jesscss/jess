@@ -1,9 +1,6 @@
 ---
 title: "Detached Rulesets"
 slug: "/features/detached-rulesets"
-audiences:
-  - less
-origin: less
 ---
 > Assign a ruleset to a variable
 
@@ -29,7 +26,7 @@ compiles into:
 }
 ````
 
-Parentheses after a detached ruleset call are mandatory (except when followed by a [lookup value](#property--variable-accessors)). The call `@detached-ruleset;` would not work.
+Parentheses after a detached ruleset call are mandatory (except when followed by a [lookup value](/docs/features/detached-rulesets#property--variable-accessors)). The call `@detached-ruleset;` would not work.
 
 It is useful when you want to define a mixin that abstracts out either wrapping a piece of code in a media query or a non-supported browser class name. The rulesets can be passed to mixin so that the mixin can wrap the content, e.g.
 
@@ -74,7 +71,7 @@ A ruleset can be now assigned to a variable or passed in to a mixin and can cont
   };
 ```
 
-You can even take advantage of [media query bubbling](./nested#nested-media-queries), for instance
+You can even take advantage of [media query bubbling](/docs#nested-at-rules-and-bubbling), for instance
 
 ```less
 @my-ruleset: {
@@ -140,7 +137,7 @@ A detached ruleset can use all variables and mixins accessible where it is *defi
 
 Lastly, a detached ruleset can gain access to scope by being unlocked (imported) into it.
 
-_Note: unlocking variables into scope via a called mixin is deprecated. Use [property / variable accessors](#property--variable-accessors)._
+_Note: unlocking variables into scope via a called mixin is deprecated. Use [property / variable accessors](/docs/features/detached-rulesets#property--variable-accessors)._
 
 #### Definition and Caller Scope Visibility
 A detached ruleset sees the caller's variables and mixins:
