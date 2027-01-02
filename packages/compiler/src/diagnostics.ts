@@ -139,7 +139,7 @@ function renderTiered(diagnostics: AnyDiagnostic[], ctx: TierContext): void {
         renderBlock(diagnostic, diagnostic.message, ctx.icon, ctx.stream);
         break;
       case 'block':
-        renderBlock(diagnostic, explained(diagnostic).join('  '), ctx.icon, ctx.stream);
+        renderBlock(diagnostic, explained(diagnostic).join('\n  '), ctx.icon, ctx.stream);
         break;
       case 'line':
         renderLine(diagnostic, ctx.icon, ctx.stream, ctx.colors);
@@ -170,7 +170,7 @@ function resolveTier(
   verbose: boolean,
   framedCodes: Set<string>
 ): RenderTier {
-  // No usable location -> bare one-liner, whatever the configured tier.
+  // No usable location -> no frame or link, whatever the configured tier.
   if (!hasLocation(diagnostic)) {
     return 'block';
   }
@@ -250,7 +250,7 @@ function renderLine(
   stream.write(`${icon} ${code}  ${explained(diagnostic).join('  ')}  ·  ${link}\n`);
 }
 
-/** `block` fallback: a one-liner with no link and no frame. */
+/** `block` fallback: the text with no link and no frame. */
 function renderBlock(
   diagnostic: AnyDiagnostic,
   text: string,

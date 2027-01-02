@@ -822,7 +822,7 @@ const TEMPLATES = new Map<JessErrorCode, Template>([
     'plugin/unsupported-feature',
     {
       summary: 'Plugin "${plugin}" uses ${feature}, which is not supported',
-      reason: 'Plugin "${plugin}" uses ${feature}, which this compiler does not provide, so the plugin cannot be installed.',
+      reason: 'This compiler does not provide it, so the plugin cannot be installed.',
       fix: '${replacement}'
     }
   ],
