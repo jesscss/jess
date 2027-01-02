@@ -18,7 +18,7 @@ origin: less
 render(source, { output: { compress: true } })
 ```
 
-`compress` is orthogonal to [`collapseNesting`](/advanced/output-model): nesting
+`compress` is orthogonal to [`collapseNesting`](./output-model): nesting
 decides *placement* (whether a nested block bubbles out of its parent), `compress`
 decides *spelling* (how the emitted bytes are written). Both can be set together.
 
@@ -39,7 +39,7 @@ Two rules govern what is in scope:
 
 Compressed output stays fully **source-map-compatible**: the emitter records
 mappings from output offsets regardless of the bytes it writes, so a compressed
-render produces a correct [source map](/usage/sourcemaps) — this is why source-map
+render produces a correct [source map](../usage/sourcemaps) — this is why source-map
 support was built before compression.
 
 ## Structural transforms (whitespace & layout)
@@ -112,7 +112,7 @@ context, Jess keeps every unit for consistency and correctness — the trade is 
 bytes on a length zero.
 
 Jess normally preserves an **authored** literal verbatim (see
-[Verbatim values](/advanced/verbatim-values)); `compress` is the one mode that
+[Verbatim values](./verbatim-values)); `compress` is the one mode that
 re-spells authored literals into their shortest equivalent.
 
 ## Conflict resolutions
@@ -155,7 +155,7 @@ These change structure or risk the cascade and are **not** part of `compress`
 - Dropping the unit on a zero value (`0px` → `0`) — not context-free.
 - `calc()` simplification / constant folding of authored expressions.
 - `@media` query merging — Jess never merges media queries regardless of
-  `compress` (see [output model](/advanced/output-model)); nested conditional
+  `compress` (see [output model](./output-model)); nested conditional
   group rules are valid CSS.
 
 Everything a compress pass does is a local, reversible-in-meaning byte rewrite;

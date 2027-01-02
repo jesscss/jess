@@ -454,6 +454,22 @@ Tried and not taken:
   `less_exports` namespace from `@jesscss/fns/less`, which the compiler rejects
   as a stylesheet value.
 
+### Replacing a whole stylesheet against patching its rules (2027-01-01)
+
+Should the development build change only the rules that differ? Measured on a page of real
+Ant Design 4 markup and its CSS (4,526 rules), changing the primary color, in Chrome,
+median of 20, script and style recalculation together:
+
+| Elements on the page | Replace the `<style>` text | New adopted sheet | Patch changed rules | Patch changed declarations | `set()` on a custom property |
+| --- | --- | --- | --- | --- | --- |
+| 3,378 | 15.6 ms | 15.7 ms | 27.9 ms | 27.5 ms | 7.4 ms |
+| 33,735 | 90.3 ms | 87.0 ms | 97.1 ms | 95.4 ms | 75.3 ms |
+
+Chrome spends the same time on style either way, and finding the changed rules costs about
+12 ms of script. So the development build replaces the text, and skips the write when the
+CSS is the same. An earlier run on generated markup favoured patching at 15,000 elements;
+it was not a page anyone has.
+
 ## Fixtures (the standard inputs)
 
 - `packages/jess/benchmark/benchmark.less` (104KB) + `benchmark.css` (expected) — the main perf fixture. EXEMPT from byte-identity gates.

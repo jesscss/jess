@@ -6,7 +6,8 @@ export type ViteConfig = {
   readonly root: string;
   readonly command: string;
   readonly resolve: { readonly alias: readonly ViteAlias[] };
-  readonly css?: { readonly devSourcemap?: boolean };
+  readonly css?: { readonly devSourcemap?: boolean; readonly preprocessorOptions?: { readonly less?: object } };
+  readonly logger: { warn(message: string): void };
 
   /** Vite 8 has the setting here, `css.devSourcemap` included. */
   readonly dev?: { readonly sourcemap?: boolean | { readonly css?: boolean } };
