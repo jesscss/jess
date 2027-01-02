@@ -138,9 +138,6 @@
   "packages/core/src/context.ts": [
     "A path that locates to a URL is never read: as in Less 4.x, these functions read local files only, so it is missing and `data-uri()` keeps its `url()` fallback."
   ],
-  "packages/docs/docs-content/docs/less/advanced/compressed-output.md": [
-    "All comments are removed **except** \"bang\" comments (`/*! … */`), which are preserved for license headers — matching Less 4.x, dart-sass, cssnano, and lightningcss."
-  ],
   "packages/fns/src/less/__tests__/color-serialize.test.ts": [
     "an OPAQUE hex (`#rgb` / `#rrggbb`) that becomes translucent serializes as `rgba(…)`, NOT 8-digit hex (Less 4.x/v5 parity); 2."
   ],
