@@ -1,0 +1,107 @@
+name: Deploy lesscss.org
+
+# Publishes the Less docs whenever `alpha` changes, so that the site describes
+# what is on npm. It does nothing until the repository variable LESSCSS_ORG_DEPLOY
+# is `on`, and needs LESSCSS_DOCS_DEPLOY_KEY: a deploy key that can write to
+# less/less.github.io.
+
+on:
+  push:
+    branches:
+      - alpha
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lesscss-org
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and publish lesscss.org
+    if: vars.LESSCSS_ORG_DEPLOY == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: lesscss-org
+      url: https://lesscss.org/
+    steps:
+      - name: Checkout Jess source
+        uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: source/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: source
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate canonical docs content
+        working-directory: source
+        run: pnpm run docs:content:validate
+
+      - name: Build the Less docs and check the old site's links
+        working-directory: source
+        run: pnpm run docs:less:build && pnpm run docs:less:links
+
+      - name: Record source revision
+        run: printf '%s\n' "$GITHUB_SHA" > source/packages/docs/docs-less/build/deploy-revision.txt
+
+      - name: Checkout Pages repository
+        uses: actions/checkout@v4
+        with:
+          repository: less/less.github.io
+          ref: master
+          path: site
+          ssh-key: ${{ secrets.LESSCSS_DOCS_DEPLOY_KEY }}
+
+      - name: Publish generated site
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          # --checksum: rsync's default quick check skips a file whose size and
+          # whole-second mtime match. deploy-revision.txt is always the same
+          # size and is often written in the same second the Pages checkout
+          # lands, so without it the new revision was silently not copied.
+          # `public/` holds the old site's logo and images, which other pages link to.
+          rsync -a --checksum --delete --exclude='/.git/' --exclude='/CNAME' --exclude='/LICENSE-*' --exclude='/README.md' --exclude='/public/' source/packages/docs/docs-less/build/ site/
+          cd site
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The public site already contains ${SOURCE_SHA}"
+          else
+            git commit -m "Deploy website - based on ${SOURCE_SHA}"
+            git push origin HEAD:master
+          fi
+
+      - name: Verify public revision
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          for attempt in {1..30}; do
+            published_sha="$(curl --fail --silent --show-error --max-time 10 \
+              https://lesscss.org/deploy-revision.txt || true)"
+            if [[ "$published_sha" == "$SOURCE_SHA" ]]; then
+              echo "Published ${SOURCE_SHA}"
+              exit 0
+            fi
+            echo "Waiting for GitHub Pages (${attempt}/30)"
+            sleep 10
+          done
+          echo "GitHub Pages did not publish ${SOURCE_SHA} within five minutes" >&2
+          exit 1

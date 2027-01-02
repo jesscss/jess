@@ -50,13 +50,11 @@ Get more info: [http://winless.org](http://winless.org)
 
 ### OS X
 
-#### [CodeKit](http://incident57.com/codekit)
+#### [CodeKit](https://codekitapp.com/)
 
 > CodeKit is the successor to LESS.app, and supports Less among many other preprocessing languages, such as SASS, Jade, Markdown, and many more.
 
-Get more info: [http://incident57.com/codekit](http://incident57.com/codekit)
-
-![CodeKit screenshot](http://incident57.com/codekit/images/screenshot-images.jpg)
+Get more info: [codekitapp.com](https://codekitapp.com/)
 
 #### [LiveReload](http://livereload.com)
 

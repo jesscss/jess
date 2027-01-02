@@ -32,15 +32,7 @@ Community members have translated Less documentation into various languages. Non
 * **Belarusian**: <http://www.designcontest.com/show/lesscss-be>
 * **中文 (Chinese)**: <http://lesscss.cn>
 * **Danish**: <http://lesscss.dk>
-* **German**: <http://www.lesscss.de>
-* **Indonesian**: <http://bertzzie.com/post/7/dokumentasi-less-bahasa-indonesia>
-* **Iranian**: <http://lesscss-iran.ir>
-* **Japanese**: <http://less-ja.studiomohawk.com/>
-* **Polish**: <http://ciembor.github.com/lesscss.org/>
-* **Portuguese**: <http://giovanneafonso.github.io/lesscss.org/>
-* **Russian**: <https://lesscss.ru>
 * **Spanish**: <http://amatellanes.github.io/lesscss.org/>
-* **Ukrainian**: <http://komaval.github.com/lesscss.org/>
 * **Vietnamese**: <http://less.eten.vn/>
 
 Have another language to add, or perhaps a different or better translation? Let us know by [opening an issue](https://github.com/less/less.js/issues/new).

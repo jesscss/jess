@@ -8,14 +8,12 @@ Also see: [GUIs for Less](/docs/tools/guis-for-less)
 
 * [Crunch 2!](https://getcrunch.co/) (built-in compiling, debugging, and searching across @imports)
 * [Mindscape Web Workbench][web-workbench] (built-in support)
-* [NetBeans][netbeans] (built-in [syntax highlighting][netbeans-sh])
+* [NetBeans][netbeans] (built-in syntax highlighting)
 * [TextMate](https://github.com/appden/less.tmbundle)
 * [Vim](https://github.com/groenewege/vim-less)
 * [Emacs](https://github.com/purcell/less-css-mode)
 * [JetBrains WebStorm][webstorm], [PhpStorm][phpstorm] and other JetBrains IDEs ([built-in support][jbhelp])
 * [Brackets][brackets] (built-in syntax highlighting, [several extensions][brackets-ext] for compilation)
-* [CodeLobster][codelobster] (built-in [syntax highlighting][codelobster-sh])
-* [KineticWing IDE][kineticwing] (built-in [support][kineticwing-less])
 * [nodeMirror](https://www.npmjs.org/package/node-mirror) (built-in support, built-in HTML/CSS/Less preview)
 * [HTML-Kit Tools](http://www.htmlkit.com/tools/) (built-in support)
 * [Dreamweaver CC](http://www.adobe.com/products/dreamweaver) (built-in support)
@@ -74,13 +72,8 @@ Also see: [GUIs for Less](/docs/tools/guis-for-less)
 [Npp-How-to]: http://sourceforge.net/apps/mediawiki/notepad-plus/?title=User_Defined_Language_Files#How_to_install_user_defined_language_files "how to install User Defined Language files"
 [brackets]: http://brackets.io/
 [brackets-ext]: https://github.com/adobe/brackets/wiki/Brackets-Extensions
-[codelobster]: http://www.codelobster.com/
-[codelobster-sh]: http://www.codelobster.com/sass_less.html
 [netbeans]: https://netbeans.org/downloads/
-[netbeans-sh]: http://wiki.netbeans.org/NetBeans_74_NewAndNoteworthy#CSS_Preprocessors
 [webstorm]: http://www.jetbrains.com/webstorm/
 [phpstorm]: http://www.jetbrains.com/phpstorm/
 [mswebtools]: http://www.asp.net/downloads
-[kineticwing]: http://kineticwing.com/download
-[kineticwing-less]: http://kineticwing.com//assets/img/screenshots/LessEditor.png
 [jbhelp]: https://www.jetbrains.com/help/webstorm/transpiling-sass-less-and-scss-to-css.html

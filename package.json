@@ -184,6 +184,7 @@
     "docs:jess:build": "pnpm --filter jess-docs build",
     "docs:less:dev": "pnpm --filter @jesscss/docs-less dev",
     "docs:less:build": "pnpm --filter @jesscss/docs-less build",
+    "docs:less:links": "node packages/docs/docs-less/check-old-links.mjs",
     "docs:content:migrate:jess": "pnpm --filter @jesscss/docs-content run migrate:jess",
     "docs:content:import:less": "pnpm --filter @jesscss/docs-content run import:less",
     "docs:content:normalize": "pnpm --filter @jesscss/docs-content run normalize",

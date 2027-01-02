@@ -121,7 +121,7 @@ var createLess = require("less/libs/less"),
     myLess = createLess(environment, [myFileManager]);
 ```
 
-The environment api is specified in [packages/less/src/less/environment/environment-api.ts](https://github.com/less/less.js/blob/master/packages/less/src/less/environment/environment-api.ts)
-and the file manager api is specified in [packages/less/src/less/environment/file-manager-api.ts](https://github.com/less/less.js/blob/master/packages/less/src/less/environment/file-manager-api.ts).
+The environment api is specified in [packages/less/lib/less/environment/environment-api.ts](https://github.com/less/less.js/blob/master/packages/less/lib/less/environment/environment-api.ts)
+and the file manager api is specified in [packages/less/lib/less/environment/file-manager-api.ts](https://github.com/less/less.js/blob/master/packages/less/lib/less/environment/file-manager-api.ts).
 
 For file managers we highly recommend setting the prototype as a new AbstractFileManager - this allows you to override what is needed and allows us to implement new functions without breaking existing file managers. For an example of file managers, see the 2 node implementations, the browser implementation or the npm import plugin implementation.

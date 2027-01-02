@@ -29,7 +29,6 @@ slug: "/tools/plugins"
 ## Import Plugins
 | | |
 |---|---|
-| [bower-resolve](https://github.com/Mercateo/less-plugin-bower-resolve) | Import from a Bower package
 | [glob](https://github.com/just-boris/less-plugin-glob) | Globbing support in Less imports
 | [npm-import](https://github.com/less/less-plugin-npm-import) | Import from npm packages
 | [resolve-blocks](https://github.com/Dalee/less-plugin-resolve-blocks) | Going up a tree to find specified component
