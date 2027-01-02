@@ -2192,7 +2192,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report invalid typed custom property values in dialect files before value facts exist', () => {
+  it('reports invalid typed custom property values in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '@property --gap { syntax: "<length>"; initial-value: red; inherits: false; }',
       language: 'scss'
@@ -2203,7 +2203,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(true);
   });
 
   it('reports unknown CSS @supports declaration-condition properties and values', () => {

@@ -396,16 +396,34 @@ function isKnownDimensionUnit(unit: string | undefined): boolean {
     || RESOLUTION_UNITS.has(lower);
 }
 
+/** What browsers take that the grammars do not have; `|` adds to one. */
+const EXTRA_PROPERTY_SYNTAX = Object.fromEntries([
+  ['cx', '| <number>'],
+  ['cy', '| <number>'],
+  ['position-visibility', '| anchors-visible'],
+  ['r', '| <number>'],
+  ['rx', '| <number>'],
+  ['ry', '| <number>'],
+  ['speak', '| none'],
+  ['text-justify', '| distribute'],
+  ['text-orientation', '| sideways-right'],
+  ['x', '| <number>'],
+  ['y', '| <number>']
+]);
+
+/** With more comma-separated layers than this the matcher can run out of steps, and prints that it did. */
+const MAX_JUDGED_LAYERS = 5;
+
 let lexer: Lexer | undefined;
 
 /** CSS's own value grammars, with the newest specs' patches. Built on first use. */
 function valueLexer(): Lexer {
-  lexer ??= fork(syntaxPatches.next).lexer;
+  lexer ??= fork({ ...syntaxPatches.next, properties: { ...syntaxPatches.next.properties, ...EXTRA_PROPERTY_SYNTAX } }).lexer;
   return lexer;
 }
 
 /** A value only a browser can judge: an old-browser hack, a vendor's own keyword, or a function that can stand for any type. */
-const UNJUDGED_VALUE = /\\\d|(?:^|[\s,(])-(?:webkit|moz|ms|o|khtml)-|\b(?:attr|calc-size|env|if|inherit|sibling-count|sibling-index|var)\(/i;
+const UNJUDGED_VALUE = /\\\d|(?:^|[\s,(])-(?:apple|webkit|moz|ms|o|khtml)-|\b(?:attr|calc-size|cross-fade|env|if|inherit|sibling-count|sibling-index|var)\(/i;
 
 interface ValueMatch {
   readonly known: boolean;
@@ -416,7 +434,7 @@ interface ValueMatch {
 
 /** Whether `raw` fits the grammar `match` looks up; undefined when that grammar or the value is not one we can judge. */
 function valueMatch(raw: string, match: (tree: CssNode) => LexerMatchResult): ValueMatch | undefined {
-  if (UNJUDGED_VALUE.test(raw)) {
+  if (UNJUDGED_VALUE.test(raw) || raw.replace(/\([^()]*\)/g, '').split(',').length > MAX_JUDGED_LAYERS) {
     return undefined;
   }
   let tree: CssNode;
@@ -429,7 +447,9 @@ function valueMatch(raw: string, match: (tree: CssNode) => LexerMatchResult): Va
   if (error === null) {
     return { known: true };
   }
-  if (!('mismatchOffset' in error)) {
+
+  /* It gives up after a number of steps, which says nothing about the value. */
+  if (!('mismatchOffset' in error) || error.rawMessage !== 'Mismatch') {
     return undefined;
   }
   let { start: { offset: start }, end: { offset: end } } = error.loc;
@@ -441,6 +461,9 @@ function valueMatch(raw: string, match: (tree: CssNode) => LexerMatchResult): Va
     end = raw.length;
   }
   const inCheckedFunction = /\b(?:linear-gradient\(\s*|(?:rgb|hsl)a?\([^)]*)$/i.test(raw.slice(0, start));
+  if (start === end) {
+    return { known: false };
+  }
   return inCheckedFunction || hasOwnRule(raw.slice(start, end)) ? undefined : { known: false, part: { start, end } };
 }
 

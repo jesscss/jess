@@ -1903,9 +1903,9 @@ describe('JessLanguageServiceEngine', () => {
         expect(diag?.severity).toBe(1); // Error
       });
 
-      it('does not fire in dialect files before value facts exist', () => {
+      it('fires in Less too', () => {
         const engine = createEngine();
-        const doc = createDocument('less', '.a { color: hsl(120 50 50%); }');
+        const doc = createDocument('less', '.a { color: hsl(120 50px 50%); }');
         engine.open(doc.uri, doc.languageId, doc.version, doc.getText());
         expect(codesOf(engine, doc.uri)).toContain('lint/invalid-color-function-channels');
       });

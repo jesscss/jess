@@ -373,12 +373,15 @@ const RULE_SELECTOR_BRANCH_TYPES = new Set([...SELECTOR_BRANCH_TYPES, 'SelectorB
 
 /** Less keeps a compound selector as one node, so its type selector is read from the front of it. */
 /** The names Less answers itself. */
-const LESS_FUNCTION_NAMES: ReadonlySet<string> = new Set(lessFns.map(fn => fn.name.toLowerCase()));
+const LESS_FUNCTION_NAMES: ReadonlySet<string> = new Set([
+  ...lessFns.map(fn => fn.name.toLowerCase()),
+  'boolean', 'default', 'each', 'if', 'isdefined', 'isruleset'
+]);
 const LESS_COMPOUND_TYPES = new Set(['CompoundSelector', 'InlineExtendSubjectCompound', 'PseudoArgumentCompound']);
 
 /** The Less values whose text is the whole value; anything else is decided by evaluation. */
 const LESS_LITERAL_TYPES = new Set(['Identifier', 'Num', 'Dimension', 'Percentage', 'Color', 'Quoted', 'Url']);
-const LESS_VALUE_LIST_TYPES = new Set(['ValueList', 'ValueSequence', 'MathValue']);
+const LESS_VALUE_LIST_TYPES = new Set(['ValueList', 'ValueSequence', 'MathValue', 'FunctionArgument']);
 
 /** The at-rules whose body holds descriptors; Less has one node for every block at-rule. */
 const LESS_DESCRIPTOR_AT_RULES = new Set(['font-face', 'property', 'counter-style']);
@@ -481,6 +484,10 @@ type ParseDiagnosticSource = {
 };
 
 type VisitContext = {
+  readonly inMap: boolean;
+
+  /** In a declaration whose whole value CSS accepts, so a `--name` in it is a name: `anchor-name: --tip`. */
+  readonly takesDashedName: boolean;
   readonly inMath: boolean;
   readonly inVarCall: boolean;
   readonly inDeclaration: boolean;
@@ -714,6 +721,8 @@ type StaticGuardValue =
   | { readonly kind: 'string'; readonly value: string };
 
 const ROOT_VISIT_CONTEXT_BASE = {
+  inMap: false,
+  takesDashedName: false,
   inMath: false,
   inVarCall: false,
   inDeclaration: false,
@@ -803,7 +812,9 @@ function forwardPreludeOf(node: CssCstNode, src: string): string | null {
 function propNameOf(slice: string): string {
   const colon = slice.indexOf(':');
   const head = colon >= 0 ? slice.slice(0, colon) : slice;
-  return head.trim();
+
+  /* Less's `name+:` and `name+_:` merge the values of one property. */
+  return head.replace(/\+_?\s*$/, '').trim();
 }
 
 function emptyBracedBody(source: string, start: number, end: number): boolean {
@@ -1002,7 +1013,7 @@ function typeSelectorNameSpan(source: string, node: CssCstNode): { name: string;
   let name = source.slice(start, end);
   let nameStart = start;
   if (LESS_COMPOUND_TYPES.has(node.grammarType)) {
-    name = /^[a-z][\w-]*(?![\w|-]|[@#$]\{)/i.exec(name)?.[0] ?? '';
+    name = /^[a-z][\w-]*(?![\w|\\-]|[@#$]\{)/i.exec(name)?.[0] ?? '';
 
     /* A detached ruleset of keyframes reads as rules on `from` and `to`. */
     if (/^(?:from|to)$/i.test(name)) {
@@ -1294,22 +1305,40 @@ function declarationPropertyValue(source: string, node: CssCstNode): PropertyVal
 }
 
 /** Whether a Less value is its own text: nothing in it for Less to look up or work out. */
-function isLiteralLessValue(node: CssCstNode): boolean {
+function isLiteralLessValue(source: string, node: CssCstNode): boolean {
   if (LESS_LITERAL_TYPES.has(node.grammarType)) {
     return true;
   }
   const children = childNodesOf(node);
-  return LESS_VALUE_LIST_TYPES.has(node.grammarType) && children.length > 0 && children.every(isLiteralLessValue);
+  return children.length > 0 && children.every(child => isLiteralLessValue(source, child))
+    && (LESS_VALUE_LIST_TYPES.has(node.grammarType) || (node.grammarType === 'Call' && !LESS_FUNCTION_NAMES.has(functionNameOf(source, absoluteStart(node), absoluteEnd(node)) ?? '')));
+}
+
+function acceptsDashedName(source: string, node: CssCstNode, name: string, cssData: CssDiagnosticMetadata): boolean {
+  const text = declarationValueText(source, node);
+  return text !== null
+    && /(?:^|[\s,(])--/.test(text.text)
+    && cssData.isKnownPropertyValue(name, { raw: text.text, normalized: text.text.toLowerCase(), kind: 'unknown' }) === true;
 }
 
 /** A declaration's whole value, when it can be judged as written. */
 function literalDeclarationValue(source: string, node: CssCstNode, language: JessLanguage): PropertyValueDiagnosticFact | null {
   const value = declarationValueNode(node);
-  if (value === null || (language === 'less' && !isLiteralLessValue(value))) {
+  if (value === null || (language === 'less' && !isLiteralLessValue(source, value))) {
     return null;
   }
   const whole = declarationPropertyValue(source, node);
-  return whole === null || hasDynamicSyntax(whole.fact.raw) ? null : whole;
+  if (whole === null || hasDynamicSyntax(whole.fact.raw)) {
+    return null;
+  }
+  if (language !== 'less' || !whole.fact.raw.includes('//')) {
+    return whole;
+  }
+
+  /* CSS has no line comment: judge the value as if it were blank there. */
+  return /url\(/i.test(whole.fact.raw)
+    ? null
+    : { ...whole, fact: { ...whole.fact, raw: whole.fact.raw.replace(/\/\/.*/g, comment => ' '.repeat(comment.length)) } };
 }
 
 function isValidHexColor(value: string): boolean {
@@ -1754,7 +1783,7 @@ function isCssRatio(value: string): boolean {
 }
 
 function blankStrings(value: string): string {
-  return value.replace(/"[^"]*"|'[^']*'/g, m => ' '.repeat(m.length));
+  return value.replace(/"[^"]*"|'[^']*'|\burl\([^)]*\)/gi, m => ' '.repeat(m.length));
 }
 
 function blankStringsAndComments(value: string): string {
@@ -2059,7 +2088,7 @@ function incompatibleMathFunctionUnits(source: string, node: CssCstNode, functio
      * CalcSequence; older grammars emitted ValueSequence. Accept both so a
      * grammar rename does not silently mute the lint.
      */
-    if (!isCstNode(child) || (child.grammarType !== 'CalcSequence' && child.grammarType !== 'ValueSequence')) {
+    if (!isCstNode(child) || (child.grammarType !== 'CalcSequence' && child.grammarType !== 'ValueSequence' && child.grammarType !== 'FunctionArgument')) {
       continue;
     }
     const fact = mathArgumentFact(source, child);
@@ -2203,6 +2232,15 @@ function colorFunctionChannels(source: string, node: CssCstNode): ColorNotationF
    */
   const channels: ColorChannelFact[] = [];
   let alphaIndex: number | null = null;
+  if (argumentTerms[0]!.grammarType === 'FunctionArgument') {
+    /* Less reads the slash as math, whose two sides are the last channel and the alpha. */
+    const sequence = firstChildNodeOf(argumentTerms[0]!, 'ValueSequence');
+    for (const value of sequence === undefined ? childNodesOf(argumentTerms[0]!) : childNodesOf(sequence)) {
+      const math = value.grammarType === 'MathValue' ? firstChildNodeOf(value, 'MathSum') : undefined;
+      channels.push(...(math === undefined ? [value] : childNodesOf(math)).map(channel => colorChannelFact(source, channel)));
+    }
+    return { channels, alphaIndex, legacyCommaSyntax: false };
+  }
   for (const term of childNodesOfType(argumentTerms[0]!, 'ValueTerm')) {
     const values = childNodesOfType(term, 'Value');
     for (let index = 0; index < values.length; index++) {
@@ -2231,7 +2269,7 @@ function isPercentageColorChannel(channel: ColorChannelFact): boolean {
   return channel.text.toLowerCase() === 'none' || channel.kind === 'percentage';
 }
 
-function invalidColorFunctionChannels(source: string, node: CssCstNode, functionName: string): ColorFunctionChannelProblem | null {
+function invalidColorFunctionChannels(source: string, node: CssCstNode, functionName: string, language: JessLanguage): ColorFunctionChannelProblem | null {
   const lowerName = functionName.toLowerCase();
   if (!COLOR_FUNCTION_NAMES.has(lowerName)) {
     return null;
@@ -2241,8 +2279,13 @@ function invalidColorFunctionChannels(source: string, node: CssCstNode, function
     return null;
   }
   const parsed = colorFunctionChannels(source, node);
-  if (parsed === null || parsed.channels.some(channel => channel.kind === 'unknown')) {
+  if (parsed === null || parsed.channels.some(channel => channel.kind === 'unknown' || channel.text.toLowerCase() === 'from')) {
     return null;
+  }
+  if (language === 'less') {
+    /* Less's own colour functions also take a colour, and numbers for percentages. */
+    const wrong = parsed.channels.find((channel, index) => channel.kind === 'dimension' || (channel.kind === 'angle' && index > 0));
+    return wrong === undefined ? null : { message: `Invalid ${functionName}() color channel "${wrong.text}"`, span: wrong.span };
   }
   const expectedAlphaIndex = parsed.channels.length === 4 ? 3 : null;
   if (parsed.channels.length !== 3 && parsed.channels.length !== 4) {
@@ -2750,7 +2793,7 @@ function typedCustomPropertyInitialValue(source: string, node: CssCstNode): Type
     if (
       functionName !== null
       && COLOR_FUNCTION_NAMES.has(functionName)
-      && invalidColorFunctionChannels(source, nestedFunction, functionName) === null
+      && invalidColorFunctionChannels(source, nestedFunction, functionName, 'css') === null
     ) {
       return { text, kind: 'color', numberValue: null, span };
     }
@@ -2824,7 +2867,8 @@ function isTypedCustomPropertyInitialValueCompatible(
 function typedCustomPropertyValueProblem(source: string, node: CssCstNode): TypedCustomPropertyValueProblem | null {
   let syntax: TypedCustomPropertySyntax | null = null;
   let value: TypedCustomPropertyInitialValue | null = null;
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child) || !DECLARATION_TYPES.has(child.grammarType)) {
       continue;
     }
@@ -2849,7 +2893,8 @@ function typedCustomPropertyRegistrationProblem(source: string, node: CssCstNode
   let hasInitialValue = false;
   let syntaxRequiresInitialValue = false;
   let hasSyntaxDescriptor = false;
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child) || !DECLARATION_TYPES.has(child.grammarType)) {
       continue;
     }
@@ -3361,6 +3406,18 @@ function lessRuleBranches(source: string, node: CssCstNode): readonly SelectorBr
 
   /* `& { … }` only groups what is in it. */
   return all.every(branch => branch.key === '&') ? [] : all;
+}
+
+/** Whether a Less body gets declarations from a mixin, a detached ruleset or an interpolated name, which its text does not show. */
+function mayGetDeclarations(body: CssCstNode): boolean {
+  return childNodesOf(body).map(declarationOfItem).some(child => child.grammarType === 'VarCall'
+    || firstChildNodeOf(child, 'InterpolatedProperty') !== undefined
+    || (child.grammarType === 'Statement' && firstChildNodeOf(firstChildNodeOf(child, 'MixinStatement') ?? child, 'MixinCall') !== undefined));
+}
+
+/** Whether a Less `{ … }` value holds only `key: value` pairs, which makes it a map, whose keys are the author's own. */
+function isLessMap(node: CssCstNode): boolean {
+  return node.grammarType === 'ValueBlock' && childNodesOf(node).every(child => DECLARATION_TYPES.has(declarationOfItem(child).grammarType));
 }
 
 function ownedMixinGuardNode(node: CssCstNode): CssCstNode | null {
@@ -4862,6 +4919,7 @@ function fontShorthandFamilyStart(source: string, valueStart: number, valueEnd: 
 function containsDynamicFontValue(value: string): boolean {
   const lower = value.toLowerCase();
   return lower.includes('var(')
+    || value.includes('//')
     || value.includes('@{')
     || value.includes('#{')
     || value.includes('${')
@@ -5526,9 +5584,9 @@ export function cstLintDiagnostics(
     const isImageSetFunction = functionName !== null && unprefixedIdentifier(functionName) === 'image-set';
     const atRuleName = gt === 'DescriptorBlock' || (language === 'less' && gt === 'AtRuleBlock') ? atRuleNameOf(source, start, end) : null;
     const descriptorAtRuleName = gt === 'DescriptorBlock' || (atRuleName !== null && (LESS_DESCRIPTOR_AT_RULES.has(atRuleName) || atRuleName.endsWith('viewport'))) ? atRuleName : null;
-    const pageDescriptorContext = gt === 'MarginAtRule' && context.pageDescriptorContext === 'page'
+    const pageDescriptorContext = (gt === 'MarginAtRule' || gt === 'AtRuleBlock') && context.pageDescriptorContext === 'page'
       ? 'page-margin'
-      : gt === 'PageBlock'
+      : gt === 'PageBlock' || atRuleName === 'page'
         ? 'page'
         : context.pageDescriptorContext;
     const isMediaAtRule = gt === 'QueryAtRuleBlock'
@@ -5541,6 +5599,8 @@ export function cstLintDiagnostics(
       && source.charCodeAt(start) === 64
       && source.slice(start + 1, atRuleNameEnd(source, start, end)).toLowerCase() === 'font-face';
     const nodeContext: VisitContext = {
+      takesDashedName: context.takesDashedName || (declarationName !== null && acceptsDashedName(source, node, declarationName, cssData)),
+      inMap: language === 'less' && (gt === 'ValueBlock' ? isLessMap(node) : context.inMap && !RULESET_TYPES.has(gt)),
       inMath: context.inMath || gt === 'CalcCall' || gt === 'MathSum' || (functionName !== null && CSS_MATH_FUNCTION_NAMES.has(unprefixedIdentifier(functionName))),
       inVarCall: context.inVarCall || (gt === 'VarCall' && !isAtRuleVarCall(node)),
       inDeclaration: context.inDeclaration || DECLARATION_TYPES.has(gt) || gt === 'NestedPropertyDeclaration',
@@ -5835,7 +5895,7 @@ export function cstLintDiagnostics(
     }
 
     if (cssOrLess && descriptorAtRuleName === 'font-face') {
-      const missing = hasDescendantOfType(node, 'MixinCall') ? [] : fontFaceMissingRequiredProperties(source, node);
+      const missing = mayGetDeclarations(node) ? [] : fontFaceMissingRequiredProperties(source, node);
       if (missing.length > 0) {
         const requirement = missing.map(name => `"${name}"`).join(' and ');
         push(
@@ -5873,7 +5933,7 @@ export function cstLintDiagnostics(
         if (nameEnd > start + 1) {
           const rawName = source.slice(start + 1, nameEnd);
           const name = rawName.toLowerCase();
-          if (!cssData.isKnownAtRule(name) && !dialectAtRules.has(name)) {
+          if (!cssData.isKnownAtRule(name) && !dialectAtRules.has(name) && context.pageDescriptorContext !== 'page') {
             push(LINT_CODES.unknownAtRules, 'warning', `Unknown at-rule @${rawName}`, spanAtOrContaining(node, start, nameEnd));
           }
         }
@@ -6176,7 +6236,7 @@ export function cstLintDiagnostics(
           hue.span
         );
       }
-      const colorProblem = invalidColorFunctionChannels(source, node, functionName);
+      const colorProblem = invalidColorFunctionChannels(source, node, functionName, language);
       if (colorProblem !== null) {
         push(
           LINT_CODES.invalidColorFunctionChannels,
@@ -6187,7 +6247,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (CUSTOM_PROPERTY_VALUE_TYPES.has(gt) && !nodeContext.inVarCall && !nodeContext.inCustomDeclaration) {
+    if (CUSTOM_PROPERTY_VALUE_TYPES.has(gt) && !nodeContext.inVarCall && !nodeContext.inCustomDeclaration && !nodeContext.takesDashedName) {
       const name = source.slice(start, end).trim();
       push(
         LINT_CODES.customPropertyMissingVarFunction,
@@ -6243,14 +6303,13 @@ export function cstLintDiagnostics(
     if (DECLARATION_TYPES.has(gt)) {
       const slice = source.slice(start, end);
       const colon = slice.indexOf(':');
-
-      /* Less's `name+:` and `name+_:` merge the values of one property. */
-      const name = propNameOf(slice).replace(language === 'less' ? /\+_?$/ : /$^/, '').trim();
+      const name = propNameOf(slice);
       const descriptor = name.length > 0 ? descriptorStatusForContext(nodeContext, cssData, name) : null;
 
       if (name.length > 0) {
         const lower = name.toLowerCase();
-        const skip = lower.startsWith('--')
+        const skip = nodeContext.inMap
+          || lower.startsWith('--')
           || lower.startsWith('-')
           || lower.startsWith('$')
           || lower.startsWith('@')
@@ -6293,6 +6352,7 @@ export function cstLintDiagnostics(
           );
         } else if (
           cssOrLess
+          && !nodeContext.inMap
           && descriptor?.status === undefined
           && lower.startsWith('-')
           && !lower.startsWith('--')
@@ -6343,7 +6403,7 @@ export function cstLintDiagnostics(
             );
           }
         }
-        if (cssOrLess && descriptor === null && name.length > 0 && !lowerName.startsWith('--')) {
+        if (cssOrLess && descriptor === null && !nodeContext.inMap && name.length > 0 && !lowerName.startsWith('--')) {
           const propertyMetadataName = lowerName.startsWith('_') && cssData.isKnownProperty(lowerName.slice(1))
             ? lowerName.slice(1)
             : lowerName;
@@ -6526,7 +6586,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    const childContext: VisitContext = RULESET_TYPES.has(gt) || ATRULE_TYPES.has(gt) || gt === 'MixinDefinition'
+    const childContext: VisitContext = RULESET_TYPES.has(gt) || ATRULE_TYPES.has(gt) || (language === 'less' && gt !== 'Statement' && source.charCodeAt(end - 1) === 125 /* } */)
       ? {
           ...nodeContext,
           selectorLists: new Map(),
@@ -6537,9 +6597,7 @@ export function cstLintDiagnostics(
     const checkCssRulesetDeclarations = cssOrLess && RULESET_TYPES.has(gt) && !nodeContext.inKeyframeBlock;
 
     /* A mixin can supply the property one of these checks would call missing. */
-    const callsMixin = language === 'less' && RULESET_TYPES.has(gt)
-      && childNodesOf(node).some(child => child.grammarType === 'Statement'
-        && firstChildNodeOf(firstChildNodeOf(child, 'MixinStatement') ?? child, 'MixinCall') !== undefined);
+    const callsMixin = language === 'less' && RULESET_TYPES.has(gt) && mayGetDeclarations(node);
     let seenProps: Map<string, string> | undefined;
     let seenCustomProps: Set<string> | undefined;
     let hasDisplayInlineBlock = false;
@@ -6888,7 +6946,7 @@ export function cstLintDiagnostics(
 }
 
 function stopMessage(source: string, at: number): string {
-  if (/[+-]/.test(source.charAt(at)) && /[\w%)]\s*$/.test(source.slice(0, at))) {
+  if (/[+-]/.test(source.charAt(at)) && /[\w%)]\s*$/.test(source.slice(0, at)) && !/^\s.\s/.test(source.slice(at - 1, at + 2))) {
     return `Expected a space on each side of "${source.charAt(at)}"`;
   }
   return /\bvar\(\s*$/i.test(source.slice(0, at))

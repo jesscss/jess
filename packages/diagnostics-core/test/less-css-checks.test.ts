@@ -20,7 +20,10 @@ describe('what plain CSS gets wrong is reported in a .less file too', () => {
     ['@media (min-widht: 1px) { .a { top: 1px; } }', LINT_CODES.unknownMediaFeatureNames, 'min-widht'],
     ['@keyframes k { from { top: 0 !important; } }', LINT_CODES.keyframeDeclarationNoImportant, '0 !important'],
     ['.a { -webkit-transform: none; }', LINT_CODES.vendorPrefix, '-webkit-transform'],
-    ['.a { color: var(brand); }', 'parse/syntax-error', 'brand']
+    ['.a { color: var(brand); }', 'parse/syntax-error', 'brand'],
+    ['.a { transform: rotate(45); }', LINT_CODES.unknownPropertyValues, '45'],
+    ['.a { width: min(1px, 2s); }', LINT_CODES.incompatibleMathFunctionUnits, '2s'],
+    ['@property --x { syntax: "<color>"; inherits: false; }', LINT_CODES.invalidTypedCustomPropertyRegistration, '@property']
   ])('%s', (source, code, text) => {
     expect(found(source)).toContainEqual([code, text]);
   });
