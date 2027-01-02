@@ -39,10 +39,10 @@ This will output the compiled CSS to `stdout`. To save the CSS result to a file 
 $ lessc styles.less styles.css
 ```
 
-To output minified CSS you can use the [`clean-css` plugin](https://github.com/less/less-plugin-clean-css). When the plugin is installed, a minified CSS output is specified with `--clean-css` option: 
+To minify the CSS, add `--compress`:
 
 ```bash
-$ lessc --clean-css styles.less styles.min.css
+$ lessc --compress styles.less styles.min.css
 ```
 
 To see all command-line options, run `lessc` without parameters or see [Less.js Options](./less-options).

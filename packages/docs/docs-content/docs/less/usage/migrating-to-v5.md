@@ -6,7 +6,7 @@ audiences:
 origin: less
 ---
 
-This guide focuses on practical migration from Less 4.x to the 5.x track.
+What changes when you move from Less 4 to Less 5, and what to do about it.
 
 ## The big changes
 
@@ -23,15 +23,17 @@ to notice. Each links to the details below.
 | A media query inside a media query | Joined with `and` | Nested, which browsers read the same way | |
 | [Inline JavaScript](#deprecated-but-still-working) | Built in, off by default | Needs `@jesscss/plugin-js`, and is deprecated | `javascriptEnabled: true`, with that package |
 | [`@plugin` and JavaScript files](#safer-javascript-execution-model) | Run in Node.js, and can read your files | Run in a sandbox, and need `@jesscss/plugin-js` | |
-| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports` |
+| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports`, with `@jesscss/plugin-remote-import` |
+| `less.render()` with a callback | Can call it before `render()` returns | Always calls it later | |
 | Node.js | 18 or later | 20.19, 22.12 or later | |
 
 ### Try it on your project
 
 1. Install it beside your other tools: `npm install --save-dev less@alpha`. With Vite or
    webpack, [npm needs one more setting](./bundlers).
-2. Check each file you compile: `npx lessc --lint styles.less`. It writes nothing, and says
-   what to change and where. See [Linting](./linting).
+2. Check each file you compile: `npx lessc --lint styles.less`. It writes nothing, and lists
+   what stops the file from compiling and what it can tell has changed. See
+   [Linting](./linting).
 3. To compare with your Less 4 CSS, use the two options that keep Less 4's output:
 
    ```bash
@@ -61,7 +63,7 @@ A [development build](./using-less-in-the-browser#development-build) that compil
 
 ### New Jess engine
 
-Less 5.x in this docs track runs on the Jess engine, which is designed to match CSS behavior more accurately while keeping Less semantics where expected.
+Less 5 runs on the Jess engine, which is designed to match CSS behavior more accurately while keeping Less semantics where expected.
 
 ### Legacy and modern mode
 
@@ -452,7 +454,7 @@ CSS has no `//` comment, so `//` inside a custom property is part of the value:
 }
 ```
 
-Less 5.x writes `--x: // note red;`; Less 4.x removed the `// note`. The same holds in a `var()` fallback. Because the text after `//` is value text, a quote in it opens a string, and a string cannot run past the end of the line, so this is a parse error:
+Less 5.x keeps both lines of the value, `// note` and `red`; Less 4.x removed the `// note`. The same holds in a `var()` fallback. Because the text after `//` is value text, a quote in it opens a string, and a string cannot run past the end of the line, so this is a parse error:
 
 ```less
 .a {

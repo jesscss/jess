@@ -95,9 +95,10 @@ window.pickColor = (color) => modifyVars({ '@brand': color });
 | In the page, with Less 4 | In Less 5 |
 |---|---|
 | `less.modifyVars({ '@brand': '#08f' })` | `set({ brand: '#08f' })`, or `modifyVars()` with the same values |
-| `less.modifyVars({})`, to reset | `element.style.removeProperty('--brand')` |
+| `less.modifyVars({})`, to reset | [Remove the properties](#go-back) |
 | `globalVars` | A variable in the stylesheet, or the [same option](./less-options) of `lessc` and `less.render()`. If only the page knows the value, expose the variable and call `set()` |
-| `functions: { … }` | A JavaScript file that the stylesheet loads: `@use "./functions.js";`. See [JavaScript Functions](../features/javascript-functions.mdx) |
+| `functions: { … }` | A JavaScript file that the stylesheet loads: `@use "./functions.js";`. Install `@jesscss/plugin-js` beside the compiler. See [JavaScript Functions](../features/javascript-functions.mdx) |
+| `less.pageLoadFinished` | Nothing to wait for: the CSS is a normal stylesheet |
 | `less.watch()`, `less.refresh()` | Your bundler's dev server, which updates the CSS when you save |
 | `less.render(text)` of something a visitor typed | The [development build](#development-build), on that page only |
 | `errorReporting`, `async`, `fileAsync`, `poll`, `useFileCache` | Nothing. Errors stop the build |
@@ -240,8 +241,18 @@ The first call leaves this on `<html>`:
   those too, which adds about 1 KB. A color name throws unless you pass
   `colorNames: true` to the plugin, which adds the list of names to your bundle.
   Other color functions, such as `hwb()` and `oklch()`, throw.
-- **To go back**, remove the property: `element.style.removeProperty('--brand')`,
-  and the same for a calculated one such as `--brand-lightness-gg8qx-13wg`.
+
+### Go back to the stylesheet's values {#go-back}
+
+Remove what `set()` wrote. `vars()` names every property, the calculated ones included:
+
+```js
+import { vars } from './theme.less';
+
+for (const name in vars({ brand: '#000' })) {
+  document.documentElement.style.removeProperty(name);
+}
+```
 
 ### `modifyVars()`
 
@@ -260,7 +271,7 @@ It does not recompile your stylesheet, so some calls behave differently:
 | | Less 4 | Less 5 |
 |---|---|---|
 | A second call | Starts again from the stylesheet's values | Adds to the first call |
-| `modifyVars({})` | Resets every variable | Does nothing. [Remove the property](#setvalues-element) to go back |
+| `modifyVars({})` | Resets every variable | Does nothing. [Remove the properties](#go-back) to go back |
 | A value | Any Less, such as `darken(@brand, 10%)` or `@other` | CSS only, such as `'#08f'` or `'4px'`. A Less expression is not calculated |
 | A variable not named in `@expose` | Changes | Throws, and nothing in that call changes |
 | When it is done | When its promise resolves | When it returns. There is no promise |
@@ -318,11 +329,12 @@ Any variable that is only used in property values. [`@expose`](../features/expos
 
 Your CSS, and a script made for that stylesheet. In a Vite production build, a
 stylesheet whose calculations are all CSS adds about 0.5 KB of JavaScript, and
-one that recalculates `lightness()` adds about 3 KB. One that puts text together
-adds 1.3 to 1.6 KB, and one that calls a function on the result of another, such as
-`@less.lightness(@less.darken(@brand, 10%))`, about 16 KB. One whose `if()` tests for a
-word, such as `(@theme = dark)`, adds about 1.3 KB, and one whose `if()` compares
-numbers adds about 5 KB, or 7 KB with math in the condition. One that calls your own
+one that recalculates `lightness()` adds about 4 KB. One that puts text together
+adds about 2 KB, and one that calls a function on the result of another, such as
+`@less.lightness(@less.darken(@brand, 10%))`, about 17 KB. One whose `if()` tests for a
+word, such as `(@theme = dark)`, adds about 1.5 KB, and one whose `if()` compares
+numbers adds about 6 KB, or 8 KB with math in the condition. These are sizes before gzip,
+which halves them. One that calls your own
 function adds 9 to 16 KB. No parser or compiler is included.
 
 ## With another bundler
@@ -426,3 +438,12 @@ The [Less options](./less-options) work as well, such as `math`, `globalVars` an
   package, or a file from another site.
 
 Before you publish the page, [move it to a build](#move-a-page-from-less-4).
+
+## Stay on Less 4
+
+Less 5 has no `dist/less.js` or `dist/less.min.js`. A page that loads Less without naming a
+version will stop working when Less 5 becomes the latest one, so name it:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/less@4/dist/less.min.js"></script>
+```

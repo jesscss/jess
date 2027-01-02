@@ -23,8 +23,7 @@ less.render(lessInput, options)
 less.render(css, options, function(error, output) {})
 ```
 
-The options argument is optional. If you specify a callback then a promise will not be returned, where as if you do not specify a callback a promise will be given.
-Under the hood, the callback version is used so that less can be used synchronously.
+The options argument is optional. With a callback, `less.render()` calls it when the CSS is ready. Without one, it returns a promise. Both finish after `less.render()` returns. In Less 4 a callback could run before that, so move any code that relied on it into the callback. Less 5 has no `syncImport` option.
 
 If you wanted to render a file, you would first read it into a string (to pass to less.render) and then set the filename field on options to be the filename of the main file. less will handle all the processing of the imports.
 
@@ -35,19 +34,19 @@ less.render(lessInput)
     .then(function(output) {
         // output.css = string of css
         // output.map = undefined
-}
-//,
+    });
+
 less.render(lessInput, {sourceMap: {}})
     .then(function(output) {
         // output.css = string of css
         // output.map = string of sourcemap
-}
-//or,
+    });
+
 less.render(lessInput, {sourceMap: {sourceMapFileInline: true}})
     .then(function(output) {
         // output.css = string of css \n /*# sourceMappingURL=data:application/json;base64,eyJ2ZXJ..= */
         // output.map = undefined
-}
+    });
 ```
 
 ### Getting Access to the Log

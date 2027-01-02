@@ -354,7 +354,7 @@ See: [Pre-Loaded Plugins](./plugins)
 |---|---|
 | `lessc --lint -l` | `{ lint: true }` |
 
-Runs the less parser and just reports errors without any output.
+Compiles the files named and checks them for mistakes, without writing any CSS. See [Linting](./linting).
 
 
 #### Compress
