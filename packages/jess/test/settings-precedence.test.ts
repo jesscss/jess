@@ -220,6 +220,23 @@ describe('a folder\'s styles.config applies only to the files in that folder', (
     expect((await render('entry.less')).css).toBe('.p { k: calc(1px + 1em); }');
   });
 
+  it.each([
+    ['through a link', 'entry.less', '@import \'linked/part.less\';'],
+    ['by a name in another case', 'entry.less', '@import \'Node_Modules/pkg/part.less\';'],
+    ['as the file to compile', 'node_modules/pkg/part.less', undefined]
+  ])('nor is it when the package is reached %s', async (_, entry, source) => {
+    write(
+      ['entry.less', source ?? ''],
+      ['node_modules/pkg/part.less', '.p { k: 1px + 1em; }'],
+      ['node_modules/pkg/styles.config.cjs', 'module.exports = { compile: { unitMode: \'loose\' } };\n']
+    );
+    fs.symlinkSync(path.join(dir, 'node_modules/pkg'), path.join(dir, 'linked'), 'junction');
+    if (!fs.existsSync(path.join(dir, 'Node_Modules'))) {
+      fs.symlinkSync(path.join(dir, 'node_modules'), path.join(dir, 'Node_Modules'), 'junction');
+    }
+    expect((await render(entry)).css).toBe('.p { k: calc(1px + 1em); }');
+  });
+
   it('an explicit language setting wins over the imported file\'s folder config', async () => {
     write(
       ['entry.less', '@import \'sub/part.less\';'],

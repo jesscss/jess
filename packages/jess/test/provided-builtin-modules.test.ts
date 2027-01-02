@@ -88,6 +88,20 @@ describe('a file `@use` names is never run outside the sandbox', () => {
     await expect(provided.import('/project/evil.less')).rejects.toThrow('is not one this plugin provides');
   });
 
+  it('a plugin that is no dialect still loads its own extension, and no script when scripts are off', () => inDir(async (dir) => {
+    const plugin = {
+      name: 'data',
+      supportedExtensions: ['.yaml', '.js'],
+      canImportModule: (file: string) => file.endsWith('.js'),
+      import: async () => ({ a: 1 })
+    };
+    fs.writeFileSync(path.join(dir, 'd.yaml'), '');
+    fs.writeFileSync(path.join(dir, 'm.js'), '');
+    const compile = { plugins: [plugin], disableScriptModules: true };
+    expect(await errorOf('@use "./d.yaml"; .a { b: @d.a; }', dir, { compile })).toContain('b: 1');
+    expect(await errorOf('@use "./m.js"; .a { b: @m.a; }', dir, { compile })).toContain('disabled by disableScriptModules');
+  }));
+
   it('`disableScriptModules` leaves the dialect\'s own functions', () => inDir(async (dir) => {
     const off = { compile: { disableScriptModules: true } };
     expect(await errorOf('@use "#less"; .a { b: @less.darken(red, 10%); }', dir, off)).toContain('#cc0000');

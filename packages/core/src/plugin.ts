@@ -332,7 +332,8 @@ export interface PluginInterface {
   /**
    * Claim a resolved module path before extension-based executable-module
    * selection. This is for trusted package-owned modules whose file extension
-   * is also used by sandboxed user scripts.
+   * is also used by sandboxed user scripts. A plugin that parses stylesheets
+   * (`safeParse`) is asked to import only the files it claims here.
    */
   canImportModule?(absoluteFilePath: string): boolean;
 

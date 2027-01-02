@@ -1750,10 +1750,10 @@ export class Context {
       };
     }
 
-    /* A dialect's own module, such as `#less`, is part of the compiler: no script runs to load it. */
     let plugin = type ? undefined : plugins.find(plugin => plugin.import && plugin.canImportModule?.(resolvedPath) === true);
 
-    if (isScriptModuleImport && !plugin && (this.opts.disableScriptModules || this.opts.disablePluginRule)) {
+    /* A module a dialect provides, such as `#less`, is part of the compiler, not a script of the project's. */
+    if (isScriptModuleImport && !plugin?.packageModule && (this.opts.disableScriptModules || this.opts.disablePluginRule)) {
       throw new Error(SCRIPT_MODULES_DISABLED_MESSAGE);
     }
 
@@ -1768,8 +1768,8 @@ export class Context {
     }
 
     if (!plugin) {
-      /* One with `canImportModule` has just said no: its extensions are the stylesheets it parses. */
-      plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(ext) && plugin.import && !plugin.canImportModule);
+      /* A dialect that has just said no to the file parses its extension: a stylesheet, never a module. */
+      plugin = plugins.find(plugin => plugin.supportedExtensions?.includes(ext) && plugin.import && !(plugin.canImportModule && plugin.safeParse));
       if (!plugin) {
         plugin = await this.opts.loadPluginForExtension?.(ext);
         if (plugin && !this.plugins.includes(plugin)) {
@@ -1783,7 +1783,7 @@ export class Context {
         if (isScriptModuleImport) {
           throw new Error(SCRIPT_RUNTIME_MISSING_MESSAGE);
         }
-        if (plugins.some(plugin => plugin.supportedExtensions?.includes(ext))) {
+        if (plugins.some(plugin => plugin.safeParse && plugin.supportedExtensions?.includes(ext))) {
           throw new Error(`"${friendlyPath}" is a stylesheet, not a module. Load it with \`@compose\`, or \`@-compose\` in a .jess file.`);
         }
         throw new Error(`File "${friendlyPath}" not supported`);
