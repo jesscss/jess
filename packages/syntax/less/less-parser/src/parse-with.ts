@@ -15,7 +15,7 @@ import { DEFAULT_LESS_MATH_MODE, diagnosticsOf, rejectBareVariable, rejectHeldBa
  * this module's static import graph, and Node executes all of it for a caller
  * that only wants `parse`.
  */
-import { lineColAt, lineOptions, noStylesheet, parserDiagnostic } from '@jesscss/core/diagnostics';
+import { knownMistake, lineColAt, lineOptions, noStylesheet, parserDiagnostic } from '@jesscss/core/diagnostics';
 import {
   MATH_MODES,
   MODULE_MODES,
@@ -289,8 +289,13 @@ function parseRecovering(
   } finally {
     rejectHeldBareVariable(state);
   }
-  const failure = runFailure(result, input, state);
+  let failure = runFailure(result, input, state);
   if (failure !== null) {
+    const mistake = knownMistake(input, failure.offset);
+    if (mistake !== undefined) {
+      // NOT-WELL-FORMED: refuses nothing itself. It rewords the failure above, which `runFailure` explains.
+      failure = new LessParseError(mistake.at, [], { ...mistake, ...lineColAt(input, mistake.at), exact: true });
+    }
     throw failure;
   }
   if (!isStylesheet(result.value)) {

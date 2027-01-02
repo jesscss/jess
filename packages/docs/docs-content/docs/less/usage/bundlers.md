@@ -226,8 +226,8 @@ save, use `node --watch-path=src/theme.less build-theme.mjs` beside your bundler
 
 `theme.js` imports small parts of `less`, so it has to go through the bundler. When CSS can do
 all the calculations, it adds about 0.6 KB. When `set()` has to calculate something itself,
-such as `lightness()`, esbuild adds about 14 KB where Vite adds 4 KB, because esbuild leaves
-in code that is not used.
+such as `lightness()`, webpack and esbuild add about 14 KB where Vite adds 4 KB, because they
+leave in code that is not used.
 
 ## Without a bundler
 

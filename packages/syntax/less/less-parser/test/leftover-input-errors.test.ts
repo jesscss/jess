@@ -173,3 +173,23 @@ describe('Less leftover-input errors', () => {
     }
   });
 });
+
+describe('mistakes with an error of their own', () => {
+  it.each([
+    ['.a { color: #ab123; }', 12, '"#ab123" is not a color.'],
+    ['@c: #ab123;', 4, '"#ab123" is not a color.'],
+    ['.a { b: 1px, #1234567 }', 13, '"#1234567" is not a color.'],
+    ['.a { w: calc(1px +2px); }', 17, 'A space is missing after "+".'],
+    ['.a { w: calc(100% -@g); }', 18, 'A space is missing after "-".']
+  ])('%s', (source, offset, message) => {
+    expect(failureOf(source)).toMatchObject({ offset, message });
+  });
+
+  it.each([
+    '.a { color: #abc; b: #abcd #aabbcc #aabbccdd; }',
+    '.a { #ab123 { c: d; } } #ab123 { c: d; }',
+    '.a { margin: 1px -2px; w: calc(1px + 2px); x: (1px -2px); }'
+  ])('leaves %s alone', (source) => {
+    expect(() => parse(source)).not.toThrow();
+  });
+});
