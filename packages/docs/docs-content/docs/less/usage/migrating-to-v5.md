@@ -402,7 +402,7 @@ This is a breaking change from older Less behavior, but it matches a more predic
 }
 ```
 
-To get `9%`, change `@var` where you use it, or pass `@a` to a mixin.
+To get `9%`, define `@var` again beside that `@a`: `@var: @a;`.
 
 ### Values and math
 

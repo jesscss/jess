@@ -15,8 +15,7 @@
   "packages/core/src/ast/extend/ir.ts": [
     "is-text: return `:is(${s.branches.map(branchText).join(', ')})`;",
     "is-text: return s.t === 'text' ? s.out ?? s.text : `:is(${s.branches.map(branchOut).join(', ')})`;",
-    "name-code-point: code === 0x2D || code === 0x5F || code >= 0x80",
-    "quote-scan: } else if (quote !== 0 || code === 0x22 || code === 0x27) {"
+    "name-code-point: code === 0x2D || code === 0x5F || code >= 0x80"
   ],
   "packages/core/src/ast/is-grouping.ts": [
     "name-code-point: } else if (!(code === 45 /* - */ || code === 95 /* _ */ || code >= 128",

@@ -7,7 +7,7 @@
  * shapes plus the text, clone, from-AST, and atom primitives they all share.
  */
 
-import { stringEnd } from '../css-syntax.js';
+import { isQuote, stringEnd } from '../css-syntax.js';
 import { renderCombinator } from '../node.js';
 import type { Combinator } from '../node.js';
 import { ANY_ELEMENT, pseudoHasInterp, simpleTokenText } from '../nodes.js';
@@ -332,12 +332,23 @@ const isIdentifierCode = (code: number): boolean =>
 const isWhitespaceCode = (code: number): boolean =>
   code === 0x20 || code === 0x09 || code === 0x0A || code === 0x0C || code === 0x0D;
 
+/** An unquoted attribute value, a `\62 ` escape's own space included. Sticky; set `lastIndex` to its start. */
+const unquotedValue = /(?:\\(?:[\da-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^])|[^\]\\ \t\n\r\f])*/y;
+
+/** An escape: its hex digits, or the character it stands for (CSS Syntax 3 §4.3.7). */
+const escapes = /\\(?:([\da-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\r\n|[\n\r\f]|([^]))/g;
+
+const unescaped = (value: string): string => value.replace(escapes, (_, hex: string | undefined, char = '') => {
+  const code = hex === undefined ? 0 : parseInt(hex, 16);
+  return hex === undefined ? char : code === 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(code);
+});
+
 /**
  * An attribute selector's identity: its authored spelling (ledger O7 keeps the
  * whitespace) with every gap dropped except one that separates two identifier
- * characters, since `[a y]` is not `[ay]`, and with the value in double quotes,
- * however it was written. Escapes are kept as written. So `[ b ]` and `[b]`, or
- * `[href=x i]` and `[href='x'i]`, are one selector to extend.
+ * characters, since `[a y]` is not `[ay]`, and with the value it asks for in one
+ * spelling, however it was quoted or escaped (ledger X6). So `[ b ]` and `[b]`,
+ * or `[href=x i]` and `[href='x'i]`, are one selector to extend.
  *
  * ponytail: rescans the attribute token's text, which only an extend document's
  * IR does, once per token. A parser-built identity on the node is the upgrade
@@ -350,18 +361,15 @@ function attributeSelectorIdentity(text: string): string {
     if (code === 0x5C) {
       out += text.slice(i, i + 2);
       i++;
-    } else if (code === 0x22 || code === 0x27) {
-      const end = stringEnd(text, i);
-      const value = text.slice(i + 1, end);
-      out += value.includes('"') ? text.slice(i, end + 1) : `"${value}"`;
-      i = end;
-    } else if (out.charCodeAt(out.length - 1) === 0x3D && !isWhitespaceCode(code)) {
-      let end = i;
-      while (end < text.length && text.charCodeAt(end) !== 0x5D && !isWhitespaceCode(text.charCodeAt(end))) {
-        end += text.charCodeAt(end) === 0x5C ? 2 : 1;
-      }
-      out += `"${text.slice(i, end)}"`;
-      i = end - 1;
+    } else if (code === 0x3D) {
+      do {
+        i++;
+      } while (isWhitespaceCode(text.charCodeAt(i)));
+      const quoted = isQuote(text[i]);
+      unquotedValue.lastIndex = i;
+      const value = quoted ? text.slice(i + 1, stringEnd(text, i)) : unquotedValue.exec(text)![0];
+      out += `=${JSON.stringify(unescaped(value))}`;
+      i += value.length + (quoted ? 1 : -1);
     } else if (isWhitespaceCode(code)) {
       let next = i + 1;
       while (next < text.length && isWhitespaceCode(text.charCodeAt(next))) {

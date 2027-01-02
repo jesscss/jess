@@ -17,13 +17,20 @@ describe(':extend() and attribute quotes', () => {
     ['[t="x" i]', '[t=x i]'],
     ['[t=\'x\'i]', '[ t = x i ]'],
     ['[t~=x]', '[t~="x"]'],
-    ['[t=""]', '[t=\'\']']
+    ['[t=""]', '[t=\'\']'],
+    ['[t=\\@x]', '[t="@x"]'],
+    ['[t=\\31 0]', '[t="10"]'],
+    ['[t=a\\62 c]', '[t="abc"]'],
+    ['[t=\'a\\\'b\']', '[t="a\'b"]'],
+    ['[*|t=x]', '[*|t="x"]']
   ])('%s is %s', async (written, target) => {
     expect(await matches(written, target)).toEqual([true, true]);
   });
 
   it.each([
     ['[t="x i"]', '[t=x i]'],
+    ['[t=a\\62 i]', '[t="ab" i]'],
+    ['[t=a\\62  i]', '[t=a\\62 i]'],
     ['[t=x]', '[t=y]'],
     ['[t=x]', '[t~=x]'],
     ['[t=x]', '[t]']

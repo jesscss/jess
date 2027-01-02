@@ -213,7 +213,7 @@ A ruleset does not gain access to new scopes just by being referenced there:
 
 throws an error:
 ````
-ERROR 1:32 The variable "@one" was not declared.
+Name not found: "@one" is undefined in this scope.
 ````
 
 #### Unlocking *Will* Modify Detached Ruleset Scope

@@ -131,7 +131,7 @@ Note that `&` represents all parent selectors (not just the nearest ancestor) so
 }
 ```
 
-By default Less writes this nested, just as you wrote it. Without nesting ([`collapseNesting: 'concat'`](../usage/less-options#nested-output)), it writes:
+Without nesting ([`collapseNesting: 'concat'`](../usage/less-options#nested-output)), it writes:
 
 <!-- v5-example {"collapseNesting": "concat"} -->
 ```css

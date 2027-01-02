@@ -7,6 +7,7 @@
  * options (`collapseNesting`, `math`); without one, the default options give it.
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { Compiler } from '../src/index.js';
 
@@ -29,9 +30,15 @@ interface Example { at: number; input: string; output: string; options: string }
 /* A function call a page shows alone, and its value, as a declaration. */
 const declared = (value: string): string => `.a { v: ${value.replace(/;?\s*(?:\/\/.*)?$/, '')}; }`;
 
-/* Whitespace and comments aside; the two parts of a name in `var(--…)` that come from the file's path are left out. */
-const normal = (css: string): string => css.replace(/\/\*[^]*?\*\//g, '').replace(/(var\(--[\w-]+?)-[a-z0-9]{5}-[a-z0-9]{4}\b/g, '$1')
-  .replace(/\s+/g, ' ').replace(/ ?([{};,>:]) ?/g, '$1').replace(/;\}/g, '}').trim();
+/* Whitespace and comments aside; strings are compared as written. */
+const normal = (css: string): string => css
+  .replace(/("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')|\/\*[^]*?\*\//g, (_, string = '') => string)
+  .replace(/("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')|\s+/g, (_, string = ' ') => string)
+  .replace(/("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*')| ?([{};,>]) ?|(:) /g, (_, string, mark, colon) => string ?? mark ?? colon)
+  .replace(/;\}/g, '}').trim();
+
+/* The file the pages name; the names `@expose` generates hold a key for its path. */
+const FILE = fileURLToPath(new URL('../theme.less', import.meta.url));
 
 function examples(text: string): Example[] {
   const found: Example[] = [];
@@ -62,7 +69,7 @@ function examples(text: string): Example[] {
       if (calls.every(call => /^[a-z%][\w-]*\(.*\)\s*;?\s*(?:\/\/.*)?$/.test(call))) {
         const values = m[2]!.trim().split('\n');
         calls.forEach((call, i) => found.push({ at: line(m.index) + 1 + i, input: declared(call), output: declared(values[i] ?? ''), options }));
-      } else if (m[1] === 'css') {
+      } else {
         found.push({ at: line(m.index), input, output: m[2]!, options });
       }
     }
@@ -75,10 +82,11 @@ const pages = readdirSync(DOCS, { recursive: true, encoding: 'utf8' })
   .map(name => ({ name, found: examples(readFileSync(new URL(name, DOCS), 'utf8')) })).filter(page => page.found.length > 0);
 
 async function compile(source: string, options: string): Promise<string> {
-  const { collapseNesting, math }: { collapseNesting?: 'native' | 'compact' | 'concat'; math?: 'always' | 'parens' } = JSON.parse(options);
+  const { collapseNesting, math, ...unknown }: { collapseNesting?: 'native' | 'compact' | 'concat'; math?: 'always' | 'parens' } = JSON.parse(options);
+  expect(unknown, 'options this test does not pass on').toEqual({});
   const result = await new Compiler({ compile: math === undefined ? {} : { mathMode: math }, output: { collapseNesting: collapseNesting ?? false } })
-    .renderToResult({ source, filePath: '/virtual/main.less', language: 'less' }, { suppressWarnings: true });
-  return result.errors.length > 0 ? `error: ${result.errors[0]!.message}` : result.css;
+    .renderToResult({ source, filePath: FILE, language: 'less' }, { suppressWarnings: true });
+  return result.errors.length > 0 ? `${result.errors[0]!.message}: ${result.errors[0]!.reason}` : result.css;
 }
 
 describe.each(pages)('docs page $name', ({ found }) => {

@@ -37,7 +37,7 @@ value from your stylesheet as the fallback:
   color: var(--brand, #c00);
   border-color: hsl(from var(--brand, #c00) h s clamp(0, l - 10, 100));
   padding: calc(var(--gap-size, 10px) * 2);
-  opacity: var(--brand-lightness-a5cm8-13wg, 40%);
+  opacity: var(--brand-lightness-a5cm8-ycpo, 40%);
 }
 ```
 
@@ -124,7 +124,7 @@ set({ brand: '#08f' }, card);    // only `card` and what is inside it
 The first call leaves this on `<html>`:
 
 ```html
-<html style="--brand: #08f; --brand-lightness-a5cm8-13wg: 50%;">
+<html style="--brand: #08f; --brand-lightness-a5cm8-ycpo: 50%;">
 ```
 
 - **Names.** Leave out the sigil. A dash becomes camelCase: `gap-size` is
@@ -147,7 +147,7 @@ The first call leaves this on `<html>`:
   `<input type="color">` gives you. A color name throws unless you pass
   `colorNames: true` to the plugin, which adds the list of names to your bundle.
 - **To go back**, remove the property: `element.style.removeProperty('--brand')`,
-  and the same for a calculated one such as `--brand-lightness-a5cm8-13wg`.
+  and the same for a calculated one such as `--brand-lightness-a5cm8-ycpo`.
 
 ## `vars(values)`
 
@@ -160,7 +160,7 @@ framework owns the element, or on a server:
 import { vars } from './theme.jess';
 
 <div style={vars({ brand: '#08f' })}>…</div>
-// { '--brand': '#08f', '--brand-lightness-a5cm8-13wg': '50%' }
+// { '--brand': '#08f', '--brand-lightness-a5cm8-ycpo': '50%' }
 ```
 
 ## What can be exposed
