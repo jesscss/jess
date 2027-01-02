@@ -248,6 +248,9 @@ const RENDER_METHODS = new Set(['render', 'renderToResult', 'renderString', 'saf
 /** Where the compiler reads the host's resolved `styles.config` settings during a render (its `HostConfigs`). */
 const HOST_CONFIGS = Symbol.for('@jesscss/compiler/host-configs');
 
+/** Where the compiler leaves the CSS of a render for the host's plugins to change (its `SandboxedCss`). */
+const SANDBOXED_CSS = Symbol.for('@jesscss/compiler/sandboxed-css');
+
 /** The config files a chain merges, else the folder it was searched from: what a chain that cannot load is named by. */
 const configFilesOf = (chain, dir) => (Array.isArray(chain?.configFilePaths) && chain.configFilePaths.length > 0 ? chain.configFilePaths.join(', ') : dir);
 
@@ -299,12 +302,14 @@ export const renderInEngine = async (req) => {
     }
     const compiler = await compilerFor(req);
     globalThis[HOST_CONFIGS] = await decodeHostConfigs(req.configs);
+    const sandboxed = globalThis[SANDBOXED_CSS] = { flat: req.flatCss === true };
     const value = await compiler[req.method](...await decodeEngineValue(req.args));
-    return { ok: true, value, stderr: printed.join('') };
+    return { ok: true, value, css: sandboxed.css, stderr: printed.join('') };
   } catch (err) {
     return { ok: false, stderr: printed.join(''), ...errorToData(err) };
   } finally {
     delete globalThis[HOST_CONFIGS];
+    delete globalThis[SANDBOXED_CSS];
     stderr.write = write;
     console.error = consoleError;
     console.warn = consoleWarn;

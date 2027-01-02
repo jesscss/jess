@@ -86,9 +86,6 @@
   "docs/state/less-v5-alpha-readiness.md": [
     "`color-func-invalid-color.less` and `svg-gradient1.less` through `svg-gradient6.less` now surface errors under the Less-4-parity error options used by `all-less-error.test.ts`; the remaining accepted color fixture is `color-func-invalid-color-2.less`, intentionally preserved because `darken(var(--x), ...)` cannot be evaluated at build time."
   ],
-  "packages/compiler/src/index.ts": [
-    "ponytail: positions index into the serialized CSS; a postprocessor that rewrites `css` desyncs the map (same limitation as Less 4.x, whose map is also built pre-postprocess)."
-  ],
   "packages/config/src/types.ts": [
     "- 'preserve': render the call as-is (like an unknown CSS function) + warn - 'error': throw the underlying function error (Less 4.x behavior) Unknown function names always render as-is regardless."
   ],

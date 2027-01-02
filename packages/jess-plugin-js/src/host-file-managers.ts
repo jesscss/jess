@@ -102,7 +102,7 @@ export class HostFileManagers {
   /**
    * Installs `plugins` here. Those that add functions are made again in the sandbox,
    * with those that add nothing, whose state a function may read. The rest stay:
-   * `group` names the file managers of all.
+   * `group` names the file managers of all, and the compiler runs the post-processors.
    */
   keep(plugins: readonly NativeLessPlugin[]): { sent: ReadonlySet<NativeLessPlugin>; group: number | undefined } {
     let group = this.#groups.findIndex(known => known.plugins === plugins);
@@ -110,10 +110,10 @@ export class HostFileManagers {
       group = this.#groups.push({ plugins, bridge: new LessApiBridge(plugins) }) - 1;
     }
     const { bridge } = this.#groups[group]!;
-    const { functionPlugins, fileManagerPlugins, fileManagers } = bridge;
+    const { functionPlugins, fileManagerPlugins, fileManagers, postProcessorPlugins } = bridge;
     const sent = functionPlugins.size === 0
       ? []
-      : plugins.filter(plugin => functionPlugins.has(plugin) || !fileManagerPlugins.has(plugin));
+      : plugins.filter(plugin => functionPlugins.has(plugin) || !(fileManagerPlugins.has(plugin) || postProcessorPlugins.has(plugin)));
     return { sent: new Set(sent), group: fileManagers.length > 0 ? group : undefined };
   }
 

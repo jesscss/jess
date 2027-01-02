@@ -16,6 +16,9 @@ export const preludeUrlToken = /(?<![-\w\u0080-\uffff\\])[uU][rR][lL]\((?:\\[\s\
  */
 export const trailingWhitespace = /(?<![^\\][ \t\n\r\f])(?<!(?<!\\)(?:\\\\)*\\)[ \t\n\r\f]+$/u;
 
+/** A quoted attribute value that is a name, and what follows cannot join it (`"b"i`). Sticky; set `lastIndex` to the quote. */
+export const quotedName = /(["'])(-?[A-Za-z_][\w-]*)\1(?=[\] ])/y;
+
 /** Whether `c` opens a CSS string token (CSS Syntax 3 §4.3.1). */
 export function isQuote(c: string | undefined): boolean {
   return c === '"' || c === '\'';

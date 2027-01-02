@@ -51,9 +51,24 @@ While the easiest way to use a plugin is using the [`@plugin` at-rule](../featur
 
 ### Preprocessing
 
-In Less 4.x, pre-loading plugins was necessary to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](../tools/plugins). Less 5 does not run pre-processors (or visitors or post-processors): such a plugin is refused with an error naming the replacement. See [Plugins](../features/plugins).
+In Less 4.x, pre-loading plugins was necessary to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](../tools/plugins). Less 5 does not run pre-processors or visitors: such a plugin is refused with an error naming the replacement. See [Plugins](../features/plugins).
 
 Less 4.x _pre-evaluation_ plugins (visitors that run after the Less source is parsed, but before it is evaluated) are refused in the same way.
+
+### Plugins that change the CSS
+
+A plugin can change the finished CSS with `pluginManager.addPostProcessor()`, as [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) does. Pass it in the `plugins` option:
+
+```js
+import less from 'less';
+import LessPluginAutoPrefix from 'less-plugin-autoprefix';
+
+const { css } = await less.render('.a { .b { user-select: none; } }', {
+  plugins: [new LessPluginAutoPrefix({ browsers: ['last 2 versions'] })]
+});
+```
+
+With such a plugin, Less 5 writes flat CSS (`.a .b { … }`) instead of nested rules. Some of these plugins were written before CSS nesting, and delete the rules inside a rule. To give a plugin nested CSS, set [`collapseNesting: false`](../advanced/output-model).
 
 ### File managers
 
