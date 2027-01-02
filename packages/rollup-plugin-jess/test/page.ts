@@ -9,10 +9,11 @@ import { expect, vi } from 'vitest';
 import jess from '../src/index.js';
 
 export type Values = Readonly<Record<string, string>>;
-export type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void };
+export type Runtime = { vars: (values: Values) => Values; set: (values: Values, target?: PageElement) => void; modifyVars: (values: Readonly<Record<string, string | number>>, target?: PageElement) => void };
 
 export const isRuntime = (module: unknown): module is Runtime =>
-  typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function' && 'set' in module && typeof module.set === 'function';
+  typeof module === 'object' && module !== null && 'vars' in module && typeof module.vars === 'function' && 'set' in module && typeof module.set === 'function'
+  && 'modifyVars' in module && typeof module.modifyVars === 'function';
 
 /** The author's functions tests call as `@own`, from beside a stylesheet in this folder. */
 export const OWN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'own.js');
@@ -47,7 +48,7 @@ export async function page(source: string, language = 'less', files: readonly (r
     if (css?.type !== 'asset' || !isRuntime(module)) {
       throw new Error('no runtime');
     }
-    return { vars: module.vars, set: module.set, css: String(css.source), code: output[0].code, modules: Object.entries(output[0].modules).flatMap(([id, { renderedLength }]) => renderedLength > 0 ? [id] : []) };
+    return { vars: module.vars, set: module.set, modifyVars: module.modifyVars, css: String(css.source), code: output[0].code, modules: Object.entries(output[0].modules).flatMap(([id, { renderedLength }]) => renderedLength > 0 ? [id] : []) };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

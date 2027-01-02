@@ -1,11 +1,8 @@
 ---
 title: "List Functions"
 slug: "/functions/list-functions"
-audiences:
-  - less
-origin: less
 ---
-### length
+## length
 
 > Returns the number of elements in a value list.
 
@@ -29,7 +26,7 @@ Output:
 n: 4;
 ```
 
-### extract
+## extract
 
 > Returns the value at a specified position in a list.
 
@@ -53,7 +50,7 @@ Output:
 value: coconut;
 ```
 
-### range
+## range
 
 _Released v3.9.0_
 
@@ -83,7 +80,7 @@ Outputs:
 value: 10px 20px 30px;
 ```
 
-### each
+## each
 
 _Released v3.7.0_
 
@@ -139,7 +136,7 @@ This will output:
 ```
 Since you can, of course, call mixins with guards for each ruleset call, this makes `each()` a very powerful function.
 
-#### Setting variable names in `each()`
+### Setting variable names in `each()`
 
 You don't have to use `@value`, `@key`, and `@index` in your `each()` function. In Less 3.7, with the `each()` function, Less is introducing the concept of anonymous mixins, which may expand to other parts of the syntax at a later date.
 
@@ -169,7 +166,7 @@ This outputs, as expected:
 The `each()` function will take the variable names defined in the anonymous mixin and bind them to the `@value`, `@key` and `@index` values, in that order. If you only write `each(@list, #(@value) {})`, then neither `@key` nor `@index` will be defined.
 
 
-#### Creating a `for` loop using `range` and `each`
+### Creating a `for` loop using `range` and `each`
 
 _Requires Less v3.9.0_
 

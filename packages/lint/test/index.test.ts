@@ -294,6 +294,19 @@ describe('stable rule set', () => {
 });
 
 describe('lintText', () => {
+  it.each(['css', 'less', 'scss', 'jess'] as const)('reports the line and column in a .%s file', async (language) => {
+    const { diagnostics } = await lintText({ source: '.a { color: red; }\n.b {\n  widht: 1px;\n}\n.c { hieght: 1px; }\n', language });
+    expect(diagnostics.map(({ ruleName, line, column, endLine, endColumn }) => [ruleName, line, column, endLine, endColumn])).toEqual([
+      ['property-no-unknown', 3, 3, 3, 8],
+      ['property-no-unknown', 5, 6, 5, 12]
+    ]);
+  });
+
+  it.each(['css', 'less', 'scss', 'jess'] as const)('puts a stray brace in a .%s file on its own line', async (language) => {
+    const { diagnostics } = await lintText({ source: '.a { color: red; }\n\n\n\n}\n', language });
+    expect(diagnostics.map(({ line, column }) => [line, column])).toEqual([[5, 1]]);
+  });
+
   it('applies per-diagnostic severity policy without owning detection', async () => {
     const result = await lintText(
       {
@@ -1784,7 +1797,7 @@ describe('lintText', () => {
   it('applies policy to invalid color function channel diagnostics', async () => {
     const result = await lintText(
       {
-        source: '.a { color: hsl(120 50 50%); }',
+        source: '.a { color: hsl(120, 50, 50%); }',
         filePath: '/tmp/input.css'
       },
       {

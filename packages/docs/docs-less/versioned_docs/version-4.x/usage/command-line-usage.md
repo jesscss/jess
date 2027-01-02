@@ -1,15 +1,10 @@
 ---
 title: "Command Line Usage"
 slug: "/usage/command-line-usage"
-audiences:
-  - less
-origin: less
 ---
-:::info
-Compile `.less` files to `.css` from the command line with `lessc`.
-:::
+> Compile `.less` files to `.css` using the command line
 
-<span class="warning">Heads up! If the command line isn't your thing, learn more about [GUIs for Less](../tools/guis-for-less).</span>
+<span class="warning">Heads up! If the command line isn't your thing, learn more about [GUIs for Less](/docs/tools/guis-for-less).</span>
 
 ## Installing
 
@@ -62,7 +57,7 @@ lessc bootstrap.less bootstrap.css
 
 ## Options specific to `lessc`
 
-_For all other options, see [Less Options](./less-options)._
+_For all other options, see [Less Options](/docs/usage/less-options)._
 
 #### Silent
 
@@ -105,4 +100,4 @@ lessc --no-color
 
 #### Clean CSS
 
-In v2 of less, Clean CSS is no longer included as a direct dependency. To use clean css with lessc, use the [clean css plugin](https://github.com/less/less-plugin-clean-css).
+To make the CSS smaller, use [`--compress`](./less-options#compress-deprecated). The `less-plugin-clean-css` plugin is no longer maintained, and clean-css deletes CSS rules nested in a rule.

@@ -116,8 +116,9 @@ What they share:
 - `less-loader` also reads and reassigns `pluginManager.fileManagers` and
   `installedPlugins`, and both tools read `result.imports`.
 
-Function plugins (`functions.add`) work today and must keep working. Visitors,
-pre-processors and post-processors stay refused (ledger A12).
+Function plugins (`functions.add`) work today and must keep working. Visitors
+and pre-processors stay refused (ledger A12). Post-processors run on the finished CSS:
+core's `postProcessCss`, which the Less plugin answers from its `plugins`.
 
 ## What was built: the Less plugin fulfils its own imports
 
@@ -250,6 +251,14 @@ link, a URL and the process's folder, and for a script that asks for itself.
 
 A file manager that gives a wrong name for its text can still pass text over, as it can
 in any compile: it is code the project chose to run in Node.
+
+**Plugins that change the finished CSS.** They run after the sandbox has answered, in
+the user's process (`SandboxedCss` in `sandbox-route.ts`). The sandbox leaves its CSS
+and map, and nothing these plugins make goes back in. Asking for it during the render,
+as a file manager is asked, handed a script any file the plugin reads: `clean-css`
+puts the file of an `@import` in the CSS it returns. `post-processors.test.ts` holds
+the proof. What such a plugin reads can still be in the compile's output, as it is when
+the same tool runs on the CSS afterwards.
 
 ## Which plugin answers (2026-12-27, built)
 

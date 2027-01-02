@@ -4,6 +4,7 @@ import {
   type UrlTransformRequest,
   ERR,
   EXTERNAL_IMPORT_SPECIFIER,
+  type FinishedCss,
   type ISafeParseResult,
   type PluginInterface,
   type SafeParseOptions,
@@ -19,7 +20,7 @@ import {
   resolvePaths,
   UNIT_MODES,
   logger, recordPluginModule, type ImportRequest, type PluginHost, type ValueEvaluator } from '@jesscss/core';
-import { makeLessRegistry } from '@jesscss/fns/less/registry';
+import { lessExportNames, makeLessRegistry } from '@jesscss/fns/less/registry';
 import { LESS_MODULE, jessFunctions } from './jess-functions.js';
 import { LessApiBridge, type NativeLessFileManager, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
 import { getOptions, type MathMode, type ModuleMode, type UnitMode, type LessOptions } from 'styles-config';
@@ -60,7 +61,12 @@ export const lessPluginDefaults = {
   moduleMode: 'auto' as ModuleMode
 } as const;
 
-const lessValueEvaluator = buildEvaluator(makeLessRegistry(), { knownMath });
+/* Where a page that changes an exposed variable gets each built-in, called with or without `#less` imported. */
+const lessFunctions = makeLessRegistry();
+for (const [call, name] of lessExportNames()) {
+  Object.assign(lessFunctions.get(call)!, { origin: { module: LESS_MODULE, name } });
+}
+const lessValueEvaluator = buildEvaluator(lessFunctions, { knownMath });
 
 /**
  * The documented values of each mode option. Any other value is rejected: read
@@ -685,6 +691,15 @@ export class LessPlugin implements PluginInterface {
   prewarm(): void {
     const { plugins = [] } = this.opts;
     this.#installed = plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+  }
+
+  /** Less 4 plugins were written before CSS nesting: `clean-css` drops the rules inside a rule. */
+  get needsFlatCss(): boolean {
+    return this.#installed !== undefined && this.#installed.postProcessors.length > 0;
+  }
+
+  postProcessCss(output: FinishedCss): FinishedCss | Promise<FinishedCss> {
+    return this.needsFlatCss ? this.#installed!.postProcess(output) : output;
   }
 
   setContext(context: Context): void {

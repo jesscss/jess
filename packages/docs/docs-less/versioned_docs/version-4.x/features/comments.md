@@ -1,14 +1,7 @@
 ---
 title: "Comments"
 slug: "/features/comments"
-audiences:
-  - less
-origin: less
 ---
-:::note
-Comment semantics in Less follow CSS expectations with additional single-line silent comments.
-:::
-
 ## CSS Comments
 
 CSS-style comments are preserved by Less:
@@ -30,8 +23,3 @@ Single-line comments are also valid in Less, but they are ‘silent’, they don
   color: white
 }
 ```
-
-:::info
-Future enhancements for this page include documenting `/*! ... */` and `--s0`/`--s1` output options.
-:::
-

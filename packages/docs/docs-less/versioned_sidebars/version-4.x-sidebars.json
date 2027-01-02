@@ -2,67 +2,91 @@
   "docs": [
     {
       "type": "doc",
-      "id": "Home",
+      "id": "overview",
       "label": "Overview"
     },
     {
       "type": "category",
-      "label": "Getting Started",
+      "label": "Language",
       "items": [
-        "home/getting-started",
-        "home/download-options",
-        "home/cdn-options",
-        "about/history",
-        "about/learn-more"
-      ]
-    },
-    {
-      "type": "category",
-      "label": "Language and Features",
-      "items": [
-        "features-overview",
         "features/variables",
-        "features/mixins",
-        "features/nested",
+        "features/nesting",
         "features/parent-selectors",
-        "features/imports",
+        {
+          "type": "category",
+          "label": "Mixins",
+          "link": {
+            "type": "doc",
+            "id": "features/mixins"
+          },
+          "items": [
+            "features/mixins-parametric",
+            "features/mixins-as-functions",
+            "features/mixin-loops",
+            "features/mixin-guards",
+            "features/mixins-aliasing"
+          ]
+        },
         "features/extend",
-        "features/maps",
         "features/merge",
-        "features/scope",
-        "features/comments",
-        "features/css-guards",
         "features/detached-rulesets",
-        "features/plugins",
-        "features/strictmath"
+        "features/maps",
+        "features/scope",
+        "features/imports",
+        "features/css-guards",
+        "features/comments",
+        "features/plugins"
       ]
     },
     {
       "type": "category",
       "label": "Functions",
       "items": [
-        "functions/math-functions",
         "functions/logical-functions",
         "functions/string-functions",
         "functions/list-functions",
+        "functions/math-functions",
         "functions/type-functions",
         "functions/misc-functions",
         "functions/color-definition",
         "functions/color-channel",
         "functions/color-operations",
-        "functions/color-blending",
-        "functions/examples/examples"
+        "functions/color-blending"
       ]
     },
     {
       "type": "category",
-      "label": "Usage and Tooling",
+      "label": "Using Less.js",
       "items": [
-        "usage/using-less",
+        "usage/command-line-usage",
+        "usage/programmatic-usage",
+        "usage/api",
         "usage/using-less-in-the-browser",
         "usage/less-options",
-        "usage/tooling",
-        "usage/advanced-reference"
+        "usage/plugins",
+        "usage/developing-less"
+      ]
+    },
+    {
+      "type": "category",
+      "label": "Tools",
+      "items": [
+        "tools/editors-and-plugins",
+        "tools/guis-for-less",
+        "tools/online-less-compilers",
+        "tools/plugins",
+        "tools/third-party-compilers",
+        "tools/frameworks-using-less",
+        "tools/ports"
+      ]
+    },
+    {
+      "type": "category",
+      "label": "About",
+      "items": [
+        "about/history",
+        "about/learn-more",
+        "about/community"
       ]
     }
   ]

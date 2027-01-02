@@ -825,7 +825,7 @@ export class DeprecatedIfFunctionWarning extends SyntaxError {
 
 const NO_VISITORS = 'Less v5 has no visitor API: remove the plugin, or port what it does to a function plugin or to a step that runs on the compiled CSS.';
 const NO_PRE_PROCESSORS = 'Less v5 does not run source pre-processors: transform the source before it reaches the compiler.';
-const NO_POST_PROCESSORS = 'Less v5 does not run CSS post-processors: for minification (less-plugin-clean-css) set output.compress (`compress` in less.render / lessc); otherwise run the tool, e.g. PostCSS with autoprefixer, on the compiled CSS.';
+const NO_POST_PROCESSORS = 'A script loaded with @plugin runs in a sandbox, and cannot change the finished CSS: pass the plugin in the plugins option of less.render() or lessPlugin({ plugins }), or to lessc as --plugin.';
 const NO_FILE_MANAGERS = 'Only the Less plugin loads imports: pass the plugin that has the file manager to it, in the plugins option of less.render() or lessPlugin({ plugins }). Imports from packages need no plugin (@jesscss/plugin-node-modules).';
 const VALUES_ONLY = 'A Less v5 function plugin returns a value (a dimension, color, string, keyword or list): write the rest in the stylesheet.';
 

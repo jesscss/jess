@@ -1,9 +1,6 @@
 ---
-title: "Imports"
+title: "@import At-Rules"
 slug: "/features/imports"
-audiences:
-  - less
-origin: less
 ---
 > Import styles from other style sheets
 
@@ -15,26 +12,24 @@ Example:
 .foo {
   background: #900;
 }
-@import "./this-is-valid.less";
+@import "this-is-valid.less";
 ```
 
 ## File Extensions
 `@import` statements may be treated differently by Less depending on the file extension:
 
-* If the file has a `.css` extension it will be treated as CSS and the `@import` statement left as-is (see the [inline option](#inline) below).
+* If the file has a `.css` extension it will be treated as CSS and the `@import` statement left as-is (see the [inline option](/docs/features/imports#inline) below).
 * If it has _any other extension_ it will be treated as Less and imported.
 * If it does not have an extension, `.less` will be appended and it will be included as a imported Less file.
 
 Examples:
 
 ```less
-@import "./foo";      // ./foo.less is imported
-@import "./foo.less"; // ./foo.less is imported
-@import "./foo.php";  // ./foo.php imported as a Less file
-@import "./foo.css";  // statement left in place, as-is
+@import "foo";      // foo.less is imported
+@import "foo.less"; // foo.less is imported
+@import "foo.php";  // foo.php imported as a Less file
+@import "foo.css";  // statement left in place, as-is
 ```
-
-When importing a file relative to the current file, prefer `./` for clarity. Less also supports bare specifiers (for example `@import "my-module";`) which often resolve package/module imports, so explicit `./` helps signal local-file intent.
 
 The following options can be used to override this behavior.
 
@@ -62,14 +57,14 @@ Use `@import (reference)` to import external files, but without adding the impor
 
 Released [v1.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
-Example: `@import (reference) "./foo.less";`
+Example: `@import (reference) "foo.less";`
 
-Imagine that `reference` marks every at-rule and selector with a _reference flag_ in the imported file, imports as normal, but when the CSS is generated, "reference" selectors (as well as any media queries containing only reference selectors) are not output. `reference` styles will not show up in your generated CSS unless the reference styles are used as [mixins](./mixins) or [extended](./extend).
+Imagine that `reference` marks every at-rule and selector with a _reference flag_ in the imported file, imports as normal, but when the CSS is generated, "reference" selectors (as well as any media queries containing only reference selectors) are not output. `reference` styles will not show up in your generated CSS unless the reference styles are used as [mixins](/docs/features/mixins) or [extended](/docs/features/extend).
 
 Additionally, **`reference`** produces different results depending on which method was used (mixin or extend):
 
-* **[extend](./extend)**: When a selector is extended, only the new selector is marked as _not referenced_, and it is pulled in at the position of the reference `@import` statement.
-* **[mixins](./mixins)**: When a `reference` style is used as an [implicit mixin](./mixins), its rules are mixed-in, marked "not reference", and appear in the referenced place as normal.
+* **[extend](/docs/features/extend)**: When a selector is extended, only the new selector is marked as _not referenced_, and it is pulled in at the position of the reference `@import` statement.
+* **[mixins](/docs/features/mixins)**: When a `reference` style is used as an [implicit mixin](/docs/features/mixins), its rules are mixed-in, marked "not reference", and appear in the referenced place as normal.
 
 
 #### reference example
@@ -104,7 +99,7 @@ Released [v1.4.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 Example:
 
 ```less
-@import (less) "./foo.css";
+@import (less) "foo.css";
 ```
 
 ### css
@@ -116,12 +111,12 @@ Released [v1.4.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 Example:
 
 ```less
-@import (css) "./foo.less";
+@import (css) "foo.less";
 ```
 outputs
 
 ```less
-@import "./foo.less";
+@import "foo.less";
 ```
 
 ### once
@@ -135,8 +130,8 @@ This is the default behavior of `@import` statements.
 Example:
 
 ```less
-@import (once) "./foo.less";
-@import (once) "./foo.less"; // this statement will be ignored
+@import (once) "foo.less";
+@import (once) "foo.less"; // this statement will be ignored
 ```
 
 
@@ -154,8 +149,8 @@ Example:
   color: green;
 }
 // file: main.less
-@import (multiple) "./foo.less";
-@import (multiple) "./foo.less";
+@import (multiple) "foo.less";
+@import (multiple) "foo.less";
 ```
 Outputs
 

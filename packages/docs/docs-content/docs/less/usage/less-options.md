@@ -354,7 +354,7 @@ See: [Pre-Loaded Plugins](./plugins)
 |---|---|
 | `lessc --lint -l` | `{ lint: true }` |
 
-Runs the less parser and just reports errors without any output.
+Compiles the files named and checks them for mistakes, without writing any CSS. See [Linting](./linting).
 
 
 #### Compress
@@ -363,7 +363,7 @@ Runs the less parser and just reports errors without any output.
 |---|---|
 | `lessc --compress -x` | `{ compress: true }` |
 
-Emits minified CSS. In 5.x, compressed output is a supported feature rather than a deprecated one: it applies every safe fold that Less 4.x `compress` and dart-sass `compressed` apply, and never a transform that could change what the CSS means. It also replaces minifying plugins such as `less-plugin-clean-css`. See [Compressed Output](../advanced/compressed-output) for exactly what it changes.
+Emits minified CSS. In 5.x, compressed output is a supported feature rather than a deprecated one: it applies every safe fold that Less 4.x `compress` and dart-sass `compressed` apply, and never a transform that could change what the CSS means. You don't need a minifying plugin. See [Compressed Output](../advanced/compressed-output) for exactly what it changes.
 
 
 #### Remote Imports

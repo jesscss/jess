@@ -6,7 +6,41 @@ audiences:
 origin: less
 ---
 
-This guide focuses on practical migration from Less 4.x to the 5.x track.
+What changes when you move from Less 4 to Less 5, and what to do about it.
+
+## The big changes
+
+Most Less 4 files compile in Less 5 as they are. These are the changes you are most likely
+to notice. Each links to the details below.
+
+| | Less 4 | Less 5 | To keep the old result |
+|---|---|---|---|
+| [Nested rules](#css-nesting-support) | Flattened: `.a .b { … }` | Written as CSS nesting: `.a { .b { … } }` | `collapseNesting: 'concat'` |
+| [The browser](#browser-usage-status) | `less.js` compiles in the page | Compiled before you publish. The page changes values with `set()` | A development build, not for production |
+| [A variable in a custom property](#custom-properties) | `--x: @c` gives `--x: red` | `--x: @c`, with a warning | Write `--x: @{c}` |
+| [A variable as a whole media query](#at-rule-variables-require-interpolation) | `@media @phone { … }` | An error | Write `@media @{phone} { … }` |
+| [Math on different units](#values-and-math) | `1px + 1em` gives `2px` | `calc(1px + 1em)`, with a warning | `unitMode: 'loose'` |
+| A media query inside a media query | Joined with `and` | Nested, which browsers read the same way | |
+| [Inline JavaScript](#deprecated-but-still-working) | Built in, off by default | Needs `@jesscss/plugin-js`, and is deprecated | `javascriptEnabled: true`, with that package |
+| [`@plugin` and JavaScript files](#safer-javascript-execution-model) | Run in Node.js, and can read your files | Run in a sandbox, and need `@jesscss/plugin-js` | |
+| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports`, with `@jesscss/plugin-remote-import` |
+| `less.render()` with a callback | Can call it before `render()` returns | Always calls it later | |
+| Node.js | 18 or later | 20.19, 22.12 or later | |
+
+### Try it on your project
+
+1. Install it beside your other tools: `npm install --save-dev less@alpha`. With Vite or
+   webpack, [npm needs one more setting](./bundlers).
+2. Check each file you compile: `npx lessc --lint styles.less`. It writes nothing, and lists
+   what stops the file from compiling and what it can tell has changed. See
+   [Linting](./linting).
+3. To compare with your Less 4 CSS, use the two options that keep Less 4's output:
+
+   ```bash
+   npx lessc --collapse-nesting=concat --unit-mode=loose styles.less styles.css
+   ```
+
+4. If the page uses `less.js`, [move it to a build](./using-less-in-the-browser#move-a-page-from-less-4).
 
 ## Browser usage status
 
@@ -21,13 +55,15 @@ import { set } from './theme.less';
 set({ brand: '#08f' });
 ```
 
+`modifyVars` is also exported, as [another name for `set`](./using-less-in-the-browser#modifyvars) that takes `'@brand'`.
+
 A [development build](./using-less-in-the-browser#development-build) that compiles in the page is still included.
 
 ## Changes in 5.x
 
 ### New Jess engine
 
-Less 5.x in this docs track runs on the Jess engine, which is designed to match CSS behavior more accurately while keeping Less semantics where expected.
+Less 5 runs on the Jess engine, which is designed to match CSS behavior more accurately while keeping Less semantics where expected.
 
 ### Legacy and modern mode
 
@@ -418,7 +454,7 @@ CSS has no `//` comment, so `//` inside a custom property is part of the value:
 }
 ```
 
-Less 5.x writes `--x: // note red;`; Less 4.x removed the `// note`. The same holds in a `var()` fallback. Because the text after `//` is value text, a quote in it opens a string, and a string cannot run past the end of the line, so this is a parse error:
+Less 5.x keeps both lines of the value, `// note` and `red`; Less 4.x removed the `// note`. The same holds in a `var()` fallback. Because the text after `//` is value text, a quote in it opens a string, and a string cannot run past the end of the line, so this is a parse error:
 
 ```less
 .a {
@@ -448,6 +484,7 @@ Rewriting the body could write a broken URL: for `url(~"'b.png'")`, Less 4.x wro
 
 ### Selectors
 
+- **A top-level selector cannot start with a combinator.** `> .container { … }` outside any rule is an error, since it has nothing to be a child of. Inside a rule (`.navbar { > .container { … } }`) it works as before. Bootstrap's Less port 2.5.1 has one such rule in `_navbar.less`; wrap it in `.navbar { … }`.
 - **Slashed combinators are invalid selectors.** `/deep/`, `/shadow/` and any other `/word/` between selectors are not CSS, and `.a /deep/ .b { … }` is a parse error. Less 4.x passed them through. A `/word/` inside a declaration value (`src: local(Foo/Bar/Baz)`) is unaffected.
 - **Attribute selectors keep their spelling.** `a[href="y"i]` stays tight; Less 4.x inserted a space before the flag.
 - **`An+B` arguments are written without spaces.** `:nth-child(2n + 1)` is `:nth-child(2n+1)` and `:nth-child( odd )` is `:nth-child(odd)`; Less 4.x kept your spacing.
@@ -510,11 +547,10 @@ runtime switch.
 A file-based `@plugin` script may `require()` its own sibling CommonJS files
 (`./file`, `../file`) inside that sandbox root; Node built-ins and npm packages
 are not available to it. Plugins that register functions keep working, and so do
-plugins in the `plugins` option that add a [file manager](./plugins#file-managers).
-The other Less 4 plugin-manager hooks do not: a plugin that adds a visitor,
-pre-processor or post-processor is refused with a `plugin/unsupported-feature`
-error naming the replacement (`compress` for minifier plugins such as
-`less-plugin-clean-css`, and running other post-processors on the compiled CSS).
+plugins in the `plugins` option that add a [file manager](./plugins#file-managers)
+or [change the finished CSS](./plugins#plugins-that-change-the-css), such as
+`less-plugin-autoprefix`. A plugin that adds a visitor
+or pre-processor is refused with a `plugin/unsupported-feature` error.
 See [Plugins](../features/plugins).
 
 Example migration path:
@@ -675,7 +711,7 @@ Example:
 - `insecure` is ignored, and `lessc` no longer accepts `--insecure`: remote imports are https-only and always verify the certificate.
 - `strictImports` / `--strict-imports` is removed: it is still accepted, has no effect, and reports a `deprecation/strict-imports-option` warning. Every `@import` is processed where it is written, including one inside a selector block, which Less 4 silently dropped under this option.
 - Error and warning positions count lines from the file as you wrote it. Less 4.x counted the text that `banner` and `globalVars` add in front of it.
-- Built-in `compress` is **not** deprecated in 5.x — it is a supported minifier and replaces `less-plugin-clean-css` (see [Compressed Output](../advanced/compressed-output)).
+- Built-in `compress` is **not** deprecated in 5.x — use it instead of `less-plugin-clean-css`, which is no longer maintained (see [Compressed Output](../advanced/compressed-output)).
 
 Example:
 
@@ -687,17 +723,11 @@ lessc --relative-urls --line-numbers=all src/styles.less dist/styles.css
 lessc --rewrite-urls=all --source-map src/styles.less dist/styles.css
 ```
 
-### Browser-runtime option model changes in 5.x
+### Options for the page
 
-In 4.x docs, Less.js documents a browser-runtime option block for in-page behavior (for example async/file loading, polling/cache behavior, and runtime browser diagnostics).
-
-Those options do not apply to Less 5, which compiles at build time.
-
-Migration guidance:
-
-- Do not carry over 4.x browser runtime option blocks into 5.x config.
-- Move compilation behavior to Node/tooling configuration.
-- Replace `less.modifyVars()` with [`@expose`](./using-less-in-the-browser).
+`errorReporting`, `async`, `poll` and the other options that Less 4 read in the page work in
+the [development build](./using-less-in-the-browser#development-build) only. A production page
+has no compiler to set up.
 
 ## Migration checklist
 

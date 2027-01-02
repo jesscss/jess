@@ -106,6 +106,8 @@ This allows you to pull in only specific, targeted styles from a library such as
 
 And you will pull in only `.navbar` related styles from Bootstrap.
 
+In Less 5.0, an extend does not reach a rule that a mixin call, a detached ruleset call, a loop or an `if()` writes in the referenced file, such as Bootstrap 3's `.col-md-6`. It adds nothing to the CSS, and Less gives no warning. Import the file without `(reference)` to extend those.
+
 
 ### inline
 

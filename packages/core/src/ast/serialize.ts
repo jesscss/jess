@@ -4796,6 +4796,9 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
 const followedLane = (e: Lane): Lane =>
   e.checks === undefined && e.s.exports.runtime !== undefined ? Object.assign(deriveLane(e, 'unchecked'), { checks: UNCHECKED }) : e;
 
+/** A quoted `url()` as evaluated. `compress` drops its quotes only where it is printed, so it stays typed for that; a comparison reads what was written. */
+const writtenUrl = (text: string, e: Lane): EvalValue => e.compress === true ? makeUrlValue(text) : literal(text);
+
 /** The lane that evaluates what `e` writes: an exposed variable is read typed, as its `var()` says what it stands for. */
 const evaluatingLane = (e: Lane): Lane =>
   e.writtenFrom === undefined ? e : Object.assign(deriveLane(e.writtenFrom, 'unchecked'), { checks: e.checks });
@@ -6248,7 +6251,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             return literal(`url(${content})`);
           }
           const target = e.s.context?.transformUrl(content, true) ?? content;
-          return literal(`url(${body.quote}${target}${body.quote})`);
+          return writtenUrl(`url(${body.quote}${target}${body.quote})`, e);
         };
         return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT_URL);
       }
@@ -6269,7 +6272,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
          */
         if (!isValueGroupArray(value) && value.type === 'Quoted' && !value.escaped) {
           const target = e.s.context?.transformUrl(value.value, true) ?? value.value;
-          return literal(target === value.value ? `url(${emitValue(value)})` : `url(${value.quote}${target}${value.quote})`);
+          return writtenUrl(target === value.value ? `url(${emitValue(value)})` : `url(${value.quote}${target}${value.quote})`, e);
         }
         if (!isValueGroupArray(value) && (value.type === 'Quoted' || (value.type === 'Any' && value.escapedQuote !== ''))) {
           const content = emitValue(value);

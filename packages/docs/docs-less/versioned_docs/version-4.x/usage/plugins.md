@@ -1,20 +1,14 @@
 ---
 title: "Pre-Loaded Plugins"
 slug: "/usage/plugins"
-audiences:
-  - less
-origin: less
 ---
-:::info
-Load plugins before parsing begins in Less.js so plugin features are available during compilation.
-:::
+> Loading plugins before parsing begins in Less.js
 
-
-While the easiest way to use a plugin is using the [`@plugin` at-rule](../features/plugins), in a Node.js environment, you can pre-load a global Less.js plugin via the command line or by specifying it in the [Less options](./less-options).
+While the easiest way to use a plugin is using the [`@plugin` at-rule](/docs/features/plugins), in a Node.js environment, you can pre-load a global Less.js plugin via the command line or by specifying it in the [Less options](/docs/usage/less-options).
 
 ### Preprocessing
 
-Pre-loading plugins is necessary if you want to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](../tools/plugins).
+Pre-loading plugins is necessary if you want to add a Less.js Pre-processor. That is, a plugin that gets called and passed the raw Less source before parsing even starts. An example of this would be a [Sass-To-Less Pre-processor plugin](/docs/tools/plugins).
 
 Note: pre-loading is not necessary for _pre-evaluation_ plugins (after Less source is parsed, but before it is evaluated).
 

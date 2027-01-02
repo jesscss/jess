@@ -9,7 +9,7 @@
     "access": "public"
   },
   "description": "Less function compatibility bridge for Jess",
-  "version": "2.0.0-alpha.42",
+  "version": "2.0.0-alpha.43",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
@@ -39,10 +39,10 @@
   },
   "dependencies": {
     "@jesscss/awaitable-pipe": "workspace:*",
-    "@jesscss/core": "workspace:*"
+    "@jesscss/core": "workspace:*",
+    "@jesscss/fns": "workspace:*"
   },
   "devDependencies": {
-    "@jesscss/fns": "workspace:*",
     "@jesscss/less-parser": "workspace:*",
     "less-plugin-autoprefix": "^2.0.0",
     "less-plugin-clean-css": "^1.6.0",

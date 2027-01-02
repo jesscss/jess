@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'fs';
 import * as path from 'path';
 import { Compiler } from '../../src/index.js';
 import { getConfig } from '@jesscss/compiler/config';
+import { applyPendingGoldenEdits } from './pending-golden-edits.js';
 import {
   decodeSourceMapMappings,
   mappingKind,
@@ -247,7 +248,7 @@ describe('Less compression fixtures with a source map', () => {
         output: { collapseNesting: true, ...(config.output ?? {}), sourceMap: true }
       }).renderToResult(lessPath, {});
       expect(result.errors).toEqual([]);
-      const golden = readFileSync(lessPath.replace(/\.less$/, '.css'), 'utf8');
+      const golden = applyPendingGoldenEdits(file, readFileSync(lessPath.replace(/\.less$/, '.css'), 'utf8'));
       expect(result.css).toBe(`${golden}/*# sourceMappingURL=${path.basename(file, '.less')}.css.map */`);
       checkRoundTrip(golden, JSON.parse(result.map!) as V3Map, path.dirname(lessPath));
     });

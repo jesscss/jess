@@ -5,7 +5,7 @@ audiences:
   - less
 origin: less
 ---
-Use this page as your tooling hub. Detailed pages still exist, but this guide gives you faster paths depending on how you work: local prototyping, CI builds, or runtime theming.
+Where to find each tool that works with Less.
 
 ## Editor and IDE Support
 
@@ -41,12 +41,14 @@ For quick experimentation and browser-first workflows:
 
 Use [Server-side Usage](./using-less) with Node-based compilation in build pipelines.
 
-### Local development convenience
+### Vite, Rollup, webpack and esbuild
 
-Use [Browser Usage](./using-less-in-the-browser) for rapid iteration, then move to precompile before production.
+See [Vite, Rollup, webpack and esbuild](./bundlers).
 
-### Runtime theming scenarios
+### Changing values while the page runs
 
-Prefer browser usage only when live variable/theme customization is a first-class feature.
+Use [`@expose` and `set()`](./using-less-in-the-browser).
 
-If you are planning a phased upgrade, keep these tooling choices stable while you evaluate the Less 5.x (Jess-powered) track.
+### Checking files
+
+See [Linting](./linting).

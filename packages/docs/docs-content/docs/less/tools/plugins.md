@@ -15,10 +15,14 @@ Less plugin support is documented in the official usage docs:
 * [npm search: less-plugin](https://www.npmjs.com/search?q=less-plugin)
 * [GitHub topic: less-plugin](https://github.com/topics/less-plugin)
 
-## Commonly Used Plugins
+These kinds of plugins work in Less 5:
 
-| Plugin | Purpose |
+| What the plugin does | Examples |
 |---|---|
-| [less-plugin-clean-css](https://github.com/less/less-plugin-clean-css) | Minification during Less compilation. |
-| [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) | Vendor-prefix postprocessing in Less workflows. |
-| [less-plugin-npm-import](https://github.com/less/less-plugin-npm-import) | Import resolution from npm package roots. |
+| Changes where `@import` finds files | [less-plugin-npm-import](https://github.com/less/less-plugin-npm-import), [less-plugin-glob](https://www.npmjs.com/package/less-plugin-glob) |
+| Changes the finished CSS | [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) |
+| Adds functions | [Write your own](../features/plugins) |
+
+Plugins that change the Less source, or the parsed stylesheet, do not.
+
+To make the CSS smaller, use [`compress`](../usage/less-options#compress), which needs no plugin. `less-plugin-clean-css` is no longer maintained.

@@ -31,12 +31,13 @@ npm i less --save-dev
 
 This will install the latest official version of lessc in your project folder, also adding it to the `devDependencies` in your project's `package.json`.
 
-### Beta releases of lessc
+### Less 5
 
-Periodically, as new functionality is being developed, lessc builds will be published to npm, tagged as beta. These builds will _not_ be published as a `@latest` official release, and will typically have beta in the version (use `lessc -v` to get current version).
+Less 5 is in alpha. Install it with the `alpha` tag, or npm gives you Less 4:
 
-Since patch releases are non-breaking we will publish patch releases immediately and alpha/beta/candidate versions will be published as minor or major version upgrades (we endeavour since 1.4.0 to follow [semantic versioning](http://semver.org/)).
-
+```bash
+npm install --save-dev less@alpha
+```
 
 ## Server-Side and Command Line Usage
 
@@ -89,11 +90,11 @@ Prints a help message with available options and exits.
 #### Makefile
 
 ```bash
-lessc -M
-lessc --depends
+lessc -M styles.less styles.css
+lessc --depends styles.less styles.css
 ```
 
-Outputs a makefile import dependency list to stdout.
+Prints a makefile rule for the CSS file, listing every file it is built from. It writes no CSS, and needs the name of the CSS file to print the rule for.
 
 #### No Color
 
@@ -105,4 +106,4 @@ lessc --no-color
 
 #### Clean CSS
 
-In v2 of less, Clean CSS is no longer included as a direct dependency. To use clean css with lessc, use the [clean css plugin](https://github.com/less/less-plugin-clean-css).
+Less 5 has no `--clean-css`. Use [`--compress`](./less-options#compress). The plugin is no longer maintained, and clean-css deletes CSS rules nested in a rule.

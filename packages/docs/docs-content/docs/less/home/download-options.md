@@ -5,13 +5,13 @@ audiences:
   - less
 origin: less
 ---
-#### [Install the 5.x alpha in your project](https://www.npmjs.com/package/less)
+#### [Install the Less 5 alpha in your project](https://www.npmjs.com/package/less)
 
-For 5.x docs/testing, install the alpha track as a project dependency:
+Less 5 is in alpha. Without `@alpha`, npm installs Less 4:
 
 ```bash
-pnpm add -D less@alpha
-# or: npm install --save-dev less@alpha
+npm install --save-dev less@alpha
+# or: pnpm add -D less@alpha
 ```
 
 Then run the compiler from your project toolchain:

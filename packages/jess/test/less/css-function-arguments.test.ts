@@ -162,7 +162,7 @@ describe('a CSS function in a declaration evaluates its arguments', () => {
 
   it('compressed', async () => {
     await expect(compile(`${VARIABLES}.y { a: rgba(@a * 2, 0, 0, .5); b: var(--w, @w * 2, b); c: var(--@{p}-color, blue); }`, { compress: true }))
-      .resolves.toBe('.y{a:rgba(20,0,0,.5);b:var(--w,8px,b);c:var(--my-color,blue)}');
+      .resolves.toBe('.y{a:#14000080;b:var(--w,8px,b);c:var(--my-color,blue)}');
   });
 
   it('a line break inside a fallback stays', async () => {

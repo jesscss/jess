@@ -271,6 +271,9 @@ jobs:
       - name: Jess docs production build
         run: pnpm run docs:jess:build
 
+      - name: Less docs production build, and lesscss.org's old links
+        run: pnpm run docs:less:build && pnpm run docs:less:links
+
       # --- tests: the build-free opt-out suite (`pnpm -r --filter='!jess' test`)
       # runs in the PARALLEL `test-source` job below, not here — it needs only a
       # ~3s core/fns/parser-shared prime, so pinning it behind this job's full

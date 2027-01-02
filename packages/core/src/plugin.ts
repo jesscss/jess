@@ -403,9 +403,24 @@ export interface PluginInterface {
   /** Optional compiler hooks used by compatibility plugins. */
   setContext?(context: Context): void;
   setCurrentFilePath?(filePath: string): void;
-  runPostProcessors?(css: string, opts: Record<string, unknown>): string;
-  postProcessCss?(css: string, context: Context): string;
+
+  /**
+   * Changes the finished CSS, as a minifier or Autoprefixer does. Plugins run in
+   * order, each on what the last one returned.
+   */
+  postProcessCss?(output: FinishedCss): FinishedCss | Promise<FinishedCss>;
+
+  /** Whether `postProcessCss` may not know CSS nesting: nested rules are then flattened unless `collapseNesting` is set. */
+  readonly needsFlatCss?: boolean;
 }
+
+/** A compile's CSS, before the comment that names its source map is added. */
+export type FinishedCss = {
+  readonly css: string;
+
+  /** The source map of `css`, as JSON, when the compile makes one. A plugin that moves text returns the map of the new CSS. */
+  readonly map?: string;
+};
 
 /**
  * Each path made absolute from the importing folder, then from each search path.

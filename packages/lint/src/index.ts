@@ -406,9 +406,14 @@ export async function lintFiles(patterns: string | readonly string[], options: L
       metadata,
       shouldCollect: code => shouldCollectDiagnostic(code, lintConfig)
     });
+
+    /* With other files around, one of them can hold what an extend looks for. */
+    const diagnostics = files.length === 1
+      ? collected.diagnostics
+      : collected.diagnostics.filter(({ code }) => code !== LINT_CODES.deadExtends);
     results.push(toLintResult(
       filePath,
-      applyPolicy(collected.diagnostics, source, lintConfig, options),
+      applyPolicy(diagnostics, source, lintConfig, options),
       options.includeLegacyDiagnostics === true
     ));
   }
