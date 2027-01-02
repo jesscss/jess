@@ -113,15 +113,10 @@
     "lint": "eslint '**/*.{js,ts}'"
   },
   "dependencies": {
-    "@jesscss/core": "workspace:*",
     "@jesscss/awaitable-pipe": "workspace:*",
+    "@jesscss/core": "workspace:*",
     "@jesscss/patch-css": "workspace:*",
-    "color-name": "~2.0.0",
-    "lodash-es": "^4.17.21",
-    "superstruct": "1.0.3"
-  },
-  "devDependencies": {
-    "@types/lodash-es": "^4.17.8"
+    "color-name": "~2.0.0"
   },
   "author": "Matthew Dean <matthew-dean@users.noreply.github.com>",
   "license": "MIT",

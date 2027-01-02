@@ -1,5 +1,3 @@
-import '@ungap/set-methods';
-
 /**
  * Public API surface. The old tree classes are intentionally not exported from
  * the package root; consumers should use the AST/value entrypoints below.
