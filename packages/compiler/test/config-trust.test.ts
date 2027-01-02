@@ -1,11 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as path from 'node:path';
 import { loadsConfigs } from '../src/config.js';
-
-vi.mock('path', async (original) => {
-  const real = await original<typeof import('node:path')>();
-  return { ...real.win32, default: real.win32 };
-});
 
 describe('which folders\' styles.config files run, on Windows', () => {
   it.each([
@@ -18,6 +13,6 @@ describe('which folders\' styles.config files run, on Windows', () => {
     ['\\\\?\\UNC\\other\\share', '\\\\?\\UNC\\host\\share\\proj', false],
     ['\\\\?\\UNC\\host\\share', '\\\\host\\share\\proj', true]
   ])('%s, compiling from %s: %s', (dir, entryDir, loads) => {
-    expect(loadsConfigs(dir, entryDir)).toBe(loads);
+    expect(loadsConfigs(dir, entryDir, path.win32)).toBe(loads);
   });
 });
