@@ -76,8 +76,9 @@ jobs:
           # whole-second mtime match. deploy-revision.txt is always the same
           # size and is often written in the same second the Pages checkout
           # lands, so without it the new revision was silently not copied.
-          # `public/` holds the old site's logo and images, which other pages link to.
-          rsync -a --checksum --delete --exclude='/.git/' --exclude='/CNAME' --exclude='/LICENSE-*' --exclude='/README.md' --exclude='/public/' source/packages/docs/docs-less/build/ site/
+          # `public/` holds the old site's logo and images, which other pages link to,
+          # and `feed.xml` is its feed.
+          rsync -a --checksum --delete --exclude='/.git/' --exclude='/CNAME' --exclude='/LICENSE-*' --exclude='/README.md' --exclude='/public/' --exclude='/feed.xml' source/packages/docs/docs-less/build/ site/
           cd site
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

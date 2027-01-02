@@ -29,7 +29,10 @@ function CarbonAd(): ReactNode {
       parent.hidden = true;
     };
     parent.append(script);
-    return () => parent.replaceChildren();
+    return () => {
+      script.onerror = null;
+      parent.replaceChildren();
+    };
   }, [pathname]);
   return <div ref={box} className="carbon" />;
 }
