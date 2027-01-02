@@ -54,10 +54,8 @@ plugin boundary:
   JavaScript and TypeScript require `@jesscss/plugin-js`. Use the deprecated
   `@plugin` bridge only for legacy Less plugins.
 
-`javascriptEnabled` no longer re-enables inline backticks; at most it gates
-`@plugin` loading. To turn executable scripts off entirely use
-`disableScriptModules` (the old `disablePluginRule` still maps to it for
-compatibility).
+To turn scripts off, `@plugin` included, use `disableScriptModules`. Less 4's
+`disablePluginRule` does the same, and is deprecated.
 
 </AudienceGate>
 

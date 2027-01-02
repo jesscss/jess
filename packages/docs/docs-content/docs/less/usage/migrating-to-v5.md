@@ -23,7 +23,7 @@ to notice. Each links to the details below.
 | A media query inside a media query | Joined with `and` | Nested, which browsers read the same way | |
 | [Inline JavaScript](#deprecated-but-still-working) | Built in, off by default | Needs `@jesscss/plugin-js`, and is deprecated | `javascriptEnabled: true`, with that package |
 | [`@plugin` and JavaScript files](#safer-javascript-execution-model) | Run in Node.js, and can read your files | Run in a sandbox, and need `@jesscss/plugin-js` | |
-| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports`, with `@jesscss/plugin-remote-import` |
+| [Files imported from a URL](#remote-imports-are-opt-in) | Downloaded when you compile | Left for the browser, unless you allow the site | `--allow-remote-imports=cdn.example.com`, with `@jesscss/plugin-remote-import` |
 | `less.render()` with a callback | Can call it before `render()` returns | Always calls it later | |
 | Node.js | 18 or later | 20.19, 22.12 or later | |
 
@@ -591,7 +591,7 @@ Prefer explicit Less expressions/functions where possible:
 @columns: max(12, 8);
 ```
 
-If your project still requires JS evaluation, move that usage behind the optional plugin/runtime policy path and validate behavior in CI before enabling broadly.
+For anything a Less function cannot do, [write a function in a JavaScript file](../features/use) and load it with `@use`.
 
 ### Remote imports are opt-in
 
