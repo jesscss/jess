@@ -65,7 +65,7 @@ const hookCases: Array<[string, HookUse, string]> = [
   /* A tree node beyond the function-plugin value surface (A12), as a constructor or its 4.x factory. */
   ['tree.AtRule', less => Reflect.get(less.tree, 'AtRule'), 'statements, not values'],
   ['tree.AtRule', less => Reflect.apply(Reflect.get(less, 'atrule'), less, ['@media']), 'statements, not values'],
-  ['tree.Selector', less => Reflect.apply(Reflect.get(less, 'selector'), less, ['.a']), 'write the rest in the stylesheet']
+  ['tree.Selector', less => Reflect.apply(Reflect.get(less, 'selector'), less, ['.a']), 'write the rules in the stylesheet']
 ];
 
 describe('legacy Less plugin-manager hooks', () => {

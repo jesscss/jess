@@ -278,7 +278,7 @@ const NODES = {
 export type LessTree = typeof NODES;
 
 /** `less.tree`, and every node's constructor as a lowercase factory (`less.dimension(1, 'px')`). */
-export type LessTreeApi = { tree: LessTree } & {
+export type LessTreeApi = { tree: LessTree; version: [number, number, number] } & {
   [Name in keyof LessTree as Lowercase<Name>]: (...args: ConstructorParameters<LessTree[Name]>) => InstanceType<LessTree[Name]>;
 };
 
@@ -293,7 +293,7 @@ export function lessTreeApi(refuse: (feature: string) => never = refuseLessPlugi
     { ...NODES },
     Object.fromEntries(UNSUPPORTED_LESS_TREE_NODES.map(name => [name, { get: () => refuse(`tree.${name}`) }]))
   );
-  const less: Record<string, unknown> = { tree };
+  const less: Record<string, unknown> = { tree, version: [5, 0, 0] };
   for (const name of [...Object.keys(NODES), ...UNSUPPORTED_LESS_TREE_NODES]) {
     less[name.toLowerCase()] = (...args: unknown[]): unknown => Reflect.construct(Reflect.get(tree, name), args);
   }

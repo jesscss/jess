@@ -2,6 +2,7 @@ import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe
 import {
   defineFunction,
   ERR,
+  JessError,
   type FinishedCss,
   type Fn,
   type PluginCallCtx,
@@ -246,7 +247,14 @@ export class LessApiBridge {
       try {
         manager.addPlugin(plugin);
       } catch (error) {
-        throw lessPluginRefusal(label, error) ?? error;
+        throw lessPluginRefusal(label, error) ?? (error instanceof JessError
+          ? error
+          : ERR.pluginLoadFailed({
+              meta: { specifier: label, reason: error instanceof Error ? error.message : String(error) },
+              reason: `"${label}" failed when it was installed: ${error instanceof Error ? error.message : String(error)}`,
+              fix: 'Check that this version of the plugin supports Less 5, or remove it.',
+              cause: error
+            }));
       }
     });
     this.#installing = undefined;
