@@ -34,19 +34,21 @@ yarn add rollup-plugin-jess@alpha -D
 
 ## Usage
 
-Create a `rollup.config.js` [configuration file](https://www.rollupjs.org/guide/en/#configuration-files) and import the plugin to compile `.jess` files:
+Create a `rollup.config.js` [configuration file](https://www.rollupjs.org/guide/en/#configuration-files) and add the plugin:
 
 ```js
-import jess from 'rollup-plugin-jess'
+import { nodeResolve } from '@rollup/plugin-node-resolve';
+import jess from 'rollup-plugin-jess';
 
 export default {
-  entry: 'src/entry.js',
-  // ...
-  plugins: [
-    jess()
-  ]
+  input: 'src/main.js',
+  output: { dir: 'dist', format: 'es' },
+  plugins: [nodeResolve(), jess()]
 };
 ```
+
+`@rollup/plugin-node-resolve` is needed for a stylesheet with `@expose`, whose script
+imports parts of this package.
 
 Then call `rollup` either via the [CLI](https://www.rollupjs.org/guide/en/#command-line-reference) or the [API](https://www.rollupjs.org/guide/en/#javascript-api).
 
