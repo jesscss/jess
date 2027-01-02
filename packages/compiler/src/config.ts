@@ -237,10 +237,11 @@ const packagePassed = new Map<string, boolean>();
  * package, by name or by a link. Answered once per folder for the process, as the
  * search itself is.
  */
-const passesPackage = (dir: string): boolean => {
+const passesPackage = (dir: string, rules: path.PlatformPath): boolean => {
   let passes = packagePassed.get(dir);
   if (passes === undefined) {
-    passes = PACKAGES.test(realFolder(dir)) || (path.dirname(dir) !== dir && passesPackage(path.dirname(dir)));
+    const parent = rules.dirname(dir);
+    passes = PACKAGES.test(realFolder(dir)) || (parent !== dir && passesPackage(parent, rules));
     packagePassed.set(dir, passes);
   }
   return passes;
@@ -251,13 +252,13 @@ const passesPackage = (dir: string): boolean => {
  * code, so none is loaded for an installed package, by whatever path it is
  * reached: compiling a project never runs a dependency's config. Nor is one
  * loaded from a network share the compile did not start on (`entryDir`), which
- * the text of a stylesheet alone can name.
+ * the text of a stylesheet alone can name. `rules` are the machine's path rules.
  */
-export const loadsConfigs = (dir: string, entryDir: string): boolean => {
+export const loadsConfigs = (dir: string, entryDir: string, rules: path.PlatformPath = path): boolean => {
   const share = networkShare(dir);
-  return path.isAbsolute(dir)
+  return rules.isAbsolute(dir)
     && !PACKAGES.test(dir)
-    && !passesPackage(dir)
+    && !passesPackage(dir, rules)
     && (share === undefined || share === networkShare(entryDir));
 };
 
