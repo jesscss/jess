@@ -9,7 +9,7 @@ import {
   type PluginRawArgument,
   type ValueGroup
 } from '@jesscss/core';
-import { callLessFunction, lessLogger } from './call-context.js';
+import { builtInFunction, callLessFunction, lessLogger } from './call-context.js';
 import { LessFileManager, type NativeLessFileManager } from './less-file-manager.js';
 import { lessPluginRefusal, lessTreeApi, type LessTreeApi } from './less-tree.js';
 import { checkedResult, fromConvertedValue, fromNativeLessResult } from './values.js';
@@ -109,6 +109,9 @@ export type NativeLessApi = LessTreeApi & {
   readonly logger: typeof lessLogger;
   readonly FileManager: typeof LessFileManager;
   functions: { functionRegistry: NativeLessFunctionRegistry };
+
+  /** What plugins keep to share between their functions. */
+  readonly data: Record<string, unknown>;
 };
 
 type LoadedPluginModule = {
@@ -172,9 +175,9 @@ export class LessApiBridge {
           this.registry.add(name, fn);
         }
       },
-      get: name => this.#registered.get(name.toLowerCase())
+      get: name => this.#registered.get(name.toLowerCase()) ?? builtInFunction(name)
     };
-    this.less = { ...lessTreeApi(), logger: lessLogger, FileManager: LessFileManager, functions: { functionRegistry: this.registry } };
+    this.less = { ...lessTreeApi(), logger: lessLogger, FileManager: LessFileManager, functions: { functionRegistry: this.registry }, data: {} };
     const { fileManagers, postProcessors } = this;
     let previous = {};
     const installedPlugins: NativeLessPlugin[] = [];
@@ -197,7 +200,7 @@ export class LessApiBridge {
 
       /* 4.x plugins reach these before the hook call (`new less.visitors.Visitor(this)`). */
       const less = Object.defineProperties(
-        { ...lessTreeApi(refuse), logger: lessLogger, FileManager: LessFileManager, functions: this.less.functions },
+        { ...lessTreeApi(refuse), logger: lessLogger, FileManager: LessFileManager, functions: this.less.functions, data: this.less.data },
         refusedGetters('less', ['visitors', 'environment'])
       );
       const manager: NativeLessPluginManager = {

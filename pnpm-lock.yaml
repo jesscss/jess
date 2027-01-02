@@ -841,10 +841,10 @@ importers:
       '@jesscss/core':
         specifier: workspace:*
         version: link:../../../core
-    devDependencies:
       '@jesscss/fns':
         specifier: workspace:*
         version: link:../../../fns
+    devDependencies:
       '@jesscss/less-parser':
         specifier: workspace:*
         version: link:../less-parser
