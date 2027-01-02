@@ -31,7 +31,7 @@ import {
 
 /** Extensions of script modules and executable `@plugin` scripts. */
 const SCRIPT_MODULE_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts']);
-const SCRIPT_RUNTIME_MISSING_MESSAGE = 'Feature not supported. Install @jesscss/plugin-js where the compiler is installed (beside @jesscss/jess or less) to enable script execution features.';
+const SCRIPT_RUNTIME_MISSING_MESSAGE = 'A script needs the @jesscss/plugin-js package. Install it beside less or jess.';
 const holdsInlineJavaScript = (document: Stylesheet): boolean =>
   document._deprecated?.some(({ id }) => id === 'inline-javascript') === true;
 
