@@ -37,7 +37,7 @@ Say you have `foo.png` and `foo@2x.png` in your source folder, the script produc
 This allows you to create a `.less` file like this:
 
 ```less
-@import "./gfx.less" //file produced by the script
+@import "./gfx.less"; // file produced by the script
 
 .foo {
   background: url(@foo-img) no-repeat center center;

@@ -219,7 +219,16 @@ Valid Less snippet:
 @var: @a;
 @a: 9%;
 ```
-this is valid Less too:
+
+compiles into:
+
+```css
+.lazy-eval {
+  width: 9%;
+}
+```
+
+A variable's value is read where that variable is defined, not where it is used. Here `@var` is defined at the root, so it reads the root's `@a`:
 
 ```less
 .lazy-eval {
@@ -230,11 +239,10 @@ this is valid Less too:
 @var: @a;
 @a: 100%;
 ```
-both compile into:
 
 ```css
 .lazy-eval {
-  width: 9%;
+  width: 100%;
 }
 ```
 
@@ -258,10 +266,10 @@ Compiles to:
 
 ```css
 .class {
+  .brass {
+    three: 3;
+  }
   one: 1;
-}
-.class .brass {
-  three: 3;
 }
 ```
 
@@ -269,7 +277,7 @@ Essentially, each scope has a "final" value, similar to properties in the browse
 ```css
 .header {
   --color: white;
-  color: var(--color);  // the color is black
+  color: var(--color);  /* the color is black */
   --color: black;
 }
 ```
@@ -315,11 +323,11 @@ as being the "final" value.
 Compiles to:
 ```css
 .block {
-  color: red; 
-  color: blue;  
-} 
-.block .inner {
-  background-color: blue; 
+  color: red;
+  .inner {
+    background-color: blue;
+  }
+  color: blue;
 }
 ```
 

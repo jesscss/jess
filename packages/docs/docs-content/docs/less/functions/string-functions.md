@@ -28,7 +28,7 @@ Output:
 a%3D1
 ```
 
-Note: if the parameter is not a string, output is not defined. The current implementation returns `undefined` on color and unchanged input on any other kind of argument. This behavior should not be relied on and may change in the future.
+A value that is not a string is escaped as it would be written: `escape(#fff)` is `%23fff`.
 
 
 ### e
@@ -44,7 +44,7 @@ Returns: `string` - the escaped string, without quotes.
 Example:
 
 ```less
-@mscode: "ms:alwaysHasItsOwnSyntax.For.Stuff()" 
+@mscode: "ms:alwaysHasItsOwnSyntax.For.Stuff()";
 filter: e(@mscode);
 ```
 
@@ -87,9 +87,9 @@ Output:
 
 ```css
 format-a-d: "repetitions: 3 file: "directory/file.less"";
-format-a-d-upper: "repetitions: 3 file: %22directory%2Ffile.less%22";
+format-a-d-upper: 'repetitions: 3 file: %22directory%2Ffile.less%22';
 format-s: "repetitions: 3 file: directory/file.less";
-format-s-upper: "repetitions: 3 file: directory%2Ffile.less";
+format-s-upper: 'repetitions: 3 file: directory%2Ffile.less';
 ```
 
 

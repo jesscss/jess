@@ -74,16 +74,14 @@ uses for nested selector lists:
   major browser implements (`:is()` silently drops an argument a browser does not
   understand, where a plain selector list drops the whole rule);
 - an alternative with a **combinator** (`.p .x`) joins an `:is()` only when the
-  `:is()` starts the selector. After a combinator, `.a > :is(.p .x)` would also match a
-  `.p` that is not inside `.a`; after another simple selector, `.m:is(.p .x)` means
-  `.p .m.x` where 4.x's expansion is `.m.p .x`.
+  `:is()` starts the selector.
 
 Alternatives that differ in specificity form separate equal-specificity groups, and an
-alternative that cannot join a group is written out as its own selector — the Less 4.x
-expanded form, where the selector parts before the match attach to the alternative's
-first part and those after it to its last part (`.a > .m.c` extended by `.p .q` gives
-`.a > .m.p .q`). One difference from 4.x: a repeated element type is written once
-(`div.c` extended by `div.b` gives `div.b`, where 4.x wrote `divdiv.b`).
+alternative that cannot join a group is written out as its own selector. An alternative
+with a combinator stays one unit there: `.a > .c` extended by `.p .q` gives
+`.a > :is(.p .q)`, a `.p .q` element directly inside `.a`, wherever its `.p` is. Less 4.x
+wrote `.a > .p .q`, where `.p` has to be directly inside `.a` instead. A repeated element
+type is written once: `div.c` extended by `div.b` gives `div.b`.
 
 ```less
 .a > .c { color: red; }
@@ -96,7 +94,7 @@ first part and those after it to its last part (`.a > .m.c` extended by `.p .q` 
 ```css
 .a > :is(.c, .x, .y),
 .a > #b,
-.a > .p .q {
+.a > :is(.p .q) {
   color: red;
 }
 ```
@@ -137,13 +135,16 @@ nesting turned off they keep that weight, so both outputs behave the same:
 ```
 
 ```css
-/* nested (the default) */
 .b.k, #x.k {
   .p { margin: 1px; }
   color: red;
 }
+```
 
-/* collapseNesting: true */
+With `collapseNesting: 'native'`:
+
+<!-- v5-example {"collapseNesting": "native"} -->
+```css
 :is(.b.k, #x.k) .p { margin: 1px; }
 .b.k, #x.k { color: red; }
 ```

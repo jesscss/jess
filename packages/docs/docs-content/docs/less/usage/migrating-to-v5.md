@@ -299,6 +299,8 @@ An `all` extend that matches part of a selector adds the extender inside an `:is
 }
 ```
 
+An extender that has a space or a combinator stays one unit after the selector it joins: with `.p .q:extend(.c all)`, `.a > .c` adds `.a > :is(.p .q)`, which matches a `.p .q` directly inside `.a`, wherever its `.p` is. Less 4.x wrote `.a > .p .q`.
+
 An extend now also matches an `:nth-*()` target written with different spacing: `.b:extend(.x:nth-child(2n+1))` extends `.x:nth-child(2n + 1)`, which Less 4.x left alone.
 
 See [Extend and `:is()` Wrapping](../advanced/extend-is-wrapping) for the full rules.
@@ -381,6 +383,27 @@ Less 5.x compiles this to:
 
 This is a breaking change from older Less behavior, but it matches a more predictable evaluation model: later side effects do not retroactively change earlier sibling declarations.
 
+**A variable is read where it is defined.** Below, `@var` is defined at the root, so its `@a` is the root's. Less 4.x read the `@a` next to the use, and wrote `9%`:
+
+```less
+@a: 100%;
+@var: @a;
+
+.lazy-eval {
+  @a: 9%;
+  width: @var;
+}
+```
+
+<!-- v5-example -->
+```css
+.lazy-eval {
+  width: 100%;
+}
+```
+
+To get `9%`, define `@var` again beside that `@a`: `@var: @a;`.
+
 ### Values and math
 
 Most values compile exactly as before. These are the changes you can see in the output. For comparisons and guards, see the evaluation table in [Migrating Less 4.x → 5.x](../guides/migrating-less-4-to-5#evaluation-differences-comparison-truthiness-arguments).
@@ -392,6 +415,8 @@ Most values compile exactly as before. These are the changes you can see in the 
 **Parentheses around text are kept.** An escaped string (`~"…"`, `e()`, `escape()`) is text, not a computed value, so it prints as written, the parentheses written around it included, through a variable or a mixin argument too: `(e("foo"))` is `(foo)`, and with `@t: (e("1px + 2px"))`, `calc(2 * @t)` is `calc(2 * (1px + 2px))`, where Less 4.x wrote `calc(2 * 1px + 2px)`, which means something else. Only an interpolation or a function reading the text gets it without them: `@a: (~"x"); .x-@{a}` is `.x-x`.
 
 **Numbers you write are kept as written.** `0.50em`, `1.0px` and `1.23456789123px` stay as they are; Less 4.x wrote `0.5em`, `1px` and `1.23456789px`. A computed number is no longer rounded to 8 decimal places: `(1 / 3)` is `0.33333333333` and `(10px / 3)` is `3.3333333333px`, where Less 4.x wrote `0.33333333` and `3.33333333px`.
+
+**Mixing a transparent color gives a different color.** `mix()`, `tint()` and `shade()` now weigh each color by how opaque it is, as CSS `color-mix()`, gradients and transitions do: `mix(rgba(100, 0, 0, 1), rgba(0, 100, 0, 0.5))` is `rgba(67, 33, 0, 0.75)`, where Less 4.x wrote `rgba(75, 25, 0, 0.75)`. Two opaque colors mix as before.
 
 **Repeated declarations are kept.** `a: 1; a: 1;` is written twice, with `compress` too; Less 4.x dropped an identical repeat.
 

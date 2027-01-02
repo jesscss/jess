@@ -38,7 +38,7 @@ compiles to
   color: #fe33ac;
   border-color: #fdcdea;
   div {
-    box-shadow: 0 10px 24px rgb(15 23 42 / 0.24);
+    box-shadow: 0 10px 24px rgb(15 23 42 / 24%);
   }
 }
 ```

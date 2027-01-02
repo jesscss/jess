@@ -62,7 +62,7 @@ Example: `round(1.67, 1)`
 
 Output: `1.7`
 
-An exact half rounds away from zero: `round(-2.5)` is `-3`, as in Less 4.x.
+An exact half rounds away from zero: `round(-2.5)` is `-3`.
 
 
 ### sqrt
@@ -94,7 +94,7 @@ sqrt(18.6%)
 Output:
 
 ```js
-4.312771730569565%;
+4.312771731%
 ```
 
 
@@ -136,9 +136,9 @@ sin(1grad); // sine of 1 gradian
 Output:
 
 ```
-0.8414709848078965; // sine of 1 radian
-0.01745240643728351; // sine of 1 degree
-0.015707317311820675; // sine of 1 gradian
+0.8414709848 // sine of 1 radian
+0.017452406437 // sine of 1 degree
+0.015707317312 // sine of 1 gradian
 ```
 
 
@@ -165,7 +165,7 @@ Output:
 ```
 -1rad
 0rad
-NaNrad
+asin(2) // no number has this sine, so the call is kept
 ```
 
 
@@ -190,9 +190,9 @@ cos(1grad) // cosine of 1 gradian
 Output:
 
 ```
-0.5403023058681398 // cosine of 1 radian
-0.9998476951563913 // cosine of 1 degree
-0.9998766324816606 // cosine of 1 gradian
+0.5403023059 // cosine of 1 radian
+0.9998476952 // cosine of 1 degree
+0.9998766325 // cosine of 1 gradian
 ```
 
 
@@ -219,7 +219,7 @@ Output:
 ```
 1rad
 0rad
-NaNrad
+acos(2) // no number has this cosine, so the call is kept
 ```
 
 
@@ -244,9 +244,9 @@ tan(1grad) // tangent of 1 gradian
 Output:
 
 ```
-1.5574077246549023   // tangent of 1 radian
-0.017455064928217585 // tangent of 1 degree
-0.015709255323664916 // tangent of 1 gradian
+1.5574077247 // tangent of 1 radian
+0.017455064928 // tangent of 1 degree
+0.015709255324 // tangent of 1 gradian
 ```
 
 
@@ -273,7 +273,7 @@ Output:
 ```
 -1rad
 0rad
-1.525373rad;
+1.525373rad
 ```
 
 
@@ -294,7 +294,7 @@ pi()
 Output:
 
 ```
-3.141592653589793
+3.1415926536
 ```
 
 
@@ -326,8 +326,8 @@ Output:
 1cm
 0.0016
 5
-NaN
-NaN%
+pow(-25, 0.5) // not a real number, so the call is kept
+pow(-25%, -0.5)
 ```
 
 
@@ -354,9 +354,9 @@ mod(-26%, -5);
 Output:
 
 ```
-NaNcm;
+mod(0cm, 0px) // division by zero, so the call is kept
 5cm
--1%;
+-1%
 ```
 
 
