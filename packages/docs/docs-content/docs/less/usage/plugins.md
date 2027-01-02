@@ -57,7 +57,7 @@ Less 4.x _pre-evaluation_ plugins (visitors that run after the Less source is pa
 
 ### Plugins that change the CSS
 
-A plugin can change the finished CSS with `pluginManager.addPostProcessor()`, as [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) and [less-plugin-clean-css](https://github.com/less/less-plugin-clean-css) do. Pass it in the `plugins` option:
+A plugin can change the finished CSS with `pluginManager.addPostProcessor()`, as [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) does. Pass it in the `plugins` option:
 
 ```js
 import less from 'less';
@@ -68,7 +68,7 @@ const { css } = await less.render('.a { .b { user-select: none; } }', {
 });
 ```
 
-With such a plugin, Less 5 writes flat CSS (`.a .b { … }`) instead of nested rules. These plugins were written before CSS nesting, and `less-plugin-clean-css` deletes the rules inside a rule. To give a plugin nested CSS, set [`collapseNesting: false`](./less-options#collapse-nesting).
+With such a plugin, Less 5 writes flat CSS (`.a .b { … }`) instead of nested rules. Some of these plugins were written before CSS nesting, and delete the rules inside a rule. To give a plugin nested CSS, set [`collapseNesting: false`](../advanced/output-model).
 
 ### File managers
 

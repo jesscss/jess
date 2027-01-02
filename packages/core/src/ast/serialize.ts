@@ -235,7 +235,7 @@ import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, chec
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
-import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
+import { compressDimensionBytes, compressSelectorHeader, compressUrl, emitCompressed, shortestColorFromHex } from './compress.js';
 import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, hasNoCssUnit, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, withoutCancelledUnit, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeWrittenMath, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
@@ -6248,7 +6248,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             return literal(`url(${content})`);
           }
           const target = e.s.context?.transformUrl(content, true) ?? content;
-          return literal(`url(${body.quote}${target}${body.quote})`);
+          return literal(`url(${e.compress ? compressUrl(target, body.quote) : `${body.quote}${target}${body.quote}`})`);
         };
         return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT_URL);
       }
@@ -6269,6 +6269,9 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
          */
         if (!isValueGroupArray(value) && value.type === 'Quoted' && !value.escaped) {
           const target = e.s.context?.transformUrl(value.value, true) ?? value.value;
+          if (e.compress) {
+            return literal(`url(${compressUrl(target, value.quote)})`);
+          }
           return literal(target === value.value ? `url(${emitValue(value)})` : `url(${value.quote}${target}${value.quote})`);
         }
         if (!isValueGroupArray(value) && (value.type === 'Quoted' || (value.type === 'Any' && value.escapedQuote !== ''))) {

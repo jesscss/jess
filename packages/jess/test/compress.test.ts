@@ -102,13 +102,13 @@ describe('output.compress — value folds (must fold)', () => {
   it('tightens function-arg commas (list dividers) and folds args by classification', async () => {
     /*
      * The list-divider (comma) space is minified. A CSS-shaped call whose bytes are
-     * PRESERVED (rgba/rgb/hsl/… in a .less doc) keeps its arg SEPARATORS verbatim,
+     * PRESERVED (hsl/… in a .less doc) keeps its arg SEPARATORS verbatim,
      * but each arg is still folded by its NODE CLASSIFICATION — a `Dimension` arg
      * trims its leading zero (`0.1`→`.1`) off the node type, never by re-scanning the
      * joined string. Position does not change a token's shape.
      */
     expect(await min('a { color: rgba(255, 238, 170, 0.1) }'))
-      .toBe('a{color:rgba(255,238,170,.1)}');
+      .toBe('a{color:#ffeeaa1a}');
 
     // a generic (evaluated) call folds via typed nodes AND tightens commas
     expect(await min('a { transform: translate(1px, 2px) }'))
@@ -137,11 +137,38 @@ describe('output.compress — value folds (must fold)', () => {
     expect(await min('a { margin: 1px\n    2px }')).toBe('a{margin:1px 2px}');
     expect(await min('a { margin: 1px /* gap */ 2px }')).toBe('a{margin:1px 2px}');
     expect(await min('a { transform: translate(\n    1px,\n    2px\n  ) }')).toBe('a{transform:translate(1px,2px)}');
-    expect(await min('a { color: rgba(\n    0,\n    0,\n    0,\n    0.5\n  ) }')).toBe('a{color:rgba(0,0,0,.5)}');
+    expect(await min('a { color: rgba(\n    0,\n    0,\n    0,\n    0.5\n  ) }')).toBe('a{color:#00000080}');
   });
 
-  it('writes a computed function-form color compactly, in the same form', async () => {
-    expect(await min('a { color: fade(#ff0000, 50%) }')).toBe('a{color:rgba(255,0,0,.5)}');
+  it('writes rgb() and rgba() as the hex or name when that is shorter and the same color', async () => {
+    expect(await min('a { color: rgba(0, 0, 0, 0.65); background: rgb(255, 0, 0); border: 1px solid rgba(0, 0, 0, 0) }'))
+      .toBe('a{color:#000000a6;background:red;border:1px solid #0000}');
+    expect(await min('a { color: fade(#ff0000, 50%) }')).toBe('a{color:#ff000080}');
+    expect(await min('a { background: linear-gradient(rgba(1, 2, 3, 0.5), white) }')).toBe('a{background:linear-gradient(#01020380,white)}');
+    for (const kept of ['rgba(1,2,3,.125)', 'rgba(300,0,0,1)', 'rgb(1.5,0,0)', 'rgb(10%,20%,30%)', 'rgba(var(--x),.5)', 'hsl(0,100%,50%)', 'rgb(from red r g b)']) {
+      expect(await min(`a { color: ${kept} }`)).toBe(`a{color:${kept}}`);
+    }
+  });
+
+  it('reads each alpha of two decimals back from its hex byte', () => {
+    for (let hundredths = 0; hundredths <= 100; hundredths += 1) {
+      expect(Math.round(Math.round(hundredths / 100 * 255) / 255 * 100)).toBe(hundredths);
+    }
+  });
+
+  it('drops the quotes a url() or an attribute value does not need', async () => {
+    expect(await min('a { background: url("a.png"), url(\'b.png\') }')).toBe('a{background:url(a.png),url(b.png)}');
+    expect(await min('@u: "a.png"; a { background: url(@u) }')).toBe('a{background:url(a.png)}');
+    for (const kept of ['url("a b.png")', 'url("a(1).png")', 'url("")', 'url("a\\62 .png")', 'url("a\'b.png")']) {
+      expect(await min(`a { background: ${kept} }`)).toBe(`a{background:${kept}}`);
+    }
+    expect(await min('[type="text"] > [a^=\'d-\' i] { b: 1 }')).toBe('[type=text]>[a^=d- i]{b:1}');
+    for (const kept of ['[a="1b"]', '[a=""]', '[a="--b"]', '[a="b c"]', '[a="b"i]', '[a="[b=\'c\']"]', ':is([a="é"])']) {
+      expect(await min(`${kept} { b: 1 }`)).toBe(`${kept}{b:1}`);
+    }
+  });
+
+  it('writes a computed hsl() color compactly, in the same form', async () => {
     expect(await min('a { color: spin(hsla(10, 50%, 50%, 0.5), 10) }')).toBe('a{color:hsla(20,50%,50%,.5)}');
   });
 
@@ -151,7 +178,7 @@ describe('output.compress — value folds (must fold)', () => {
 
   it('folds a value the same whether it reaches the declaration directly or through a mixin', async () => {
     const direct = await min('a { b: rgba(255, 0, 0, 0.5) }');
-    expect(direct).toBe('a{b:rgba(255,0,0,.5)}');
+    expect(direct).toBe('a{b:#ff000080}');
     expect(await min('.m(@a) { b: @a } a { .m(rgba(255, 0, 0, 0.5)) }')).toBe(direct);
     expect(await min('@c: rgba(255, 0, 0, 0.5); .m(@a) { b: @a } a { .m(@c) }')).toBe(direct);
     expect(await min('.m(@a: rgba(255, 0, 0, 0.5)) { b: @a } a { .m() }')).toBe(direct);

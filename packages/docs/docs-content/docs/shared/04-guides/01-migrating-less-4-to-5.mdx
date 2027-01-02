@@ -531,7 +531,7 @@ Numeric comparison, unit conversion between compatible units, and colour equalit
 - `insecure` is ignored, and `lessc` no longer accepts `--insecure`: remote imports are https-only and always verify the certificate.
 - `strictImports` / `--strict-imports` is removed: it is still accepted, has no effect, and reports a `deprecation/strict-imports-option` warning. Every `@import` is processed where it is written, including one inside a selector block, which Less 4 silently dropped under this option.
 - `dumpLineNumbers` / `--line-numbers` → accepted with a warning and otherwise ignored; use sourcemaps.
-- built-in `compress` is **not** deprecated: it is a supported minifier in 5.x, so you may not need `less-plugin-clean-css`.
+- built-in `compress` is **not** deprecated: use it instead of `less-plugin-clean-css`, which is no longer maintained.
 
 ## Runs on the Jess engine
 

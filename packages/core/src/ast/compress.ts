@@ -10,9 +10,11 @@
  */
 import { parseHex } from './literal-tag.js';
 import { shortestColorName } from './color-names.js';
-import { colorRgb, HEX, serializeColor } from './color.js';
+import { colorRgb, HEX, RGB, serializeColor } from './color.js';
+import { quotedName } from './css-syntax.js';
 import { formatNumber } from './format-number.js';
-import { delimiterClose, delimiterOpen, isValueGroupArray, joinGroup, sepGlue, writtenText, type EvalValue } from './value-eval.js';
+import { delimiterClose, delimiterOpen, isValueGroupArray, joinGroup, sepGlue, writtenText, type EvalValue, type ValueGroup } from './value-eval.js';
+import { groupItems, groupSeparator } from './value-list.js';
 
 const hx = (v: number): string => {
   const h = (v & 255).toString(16);
@@ -53,6 +55,40 @@ export function shortestColor(r: number, g: number, b: number, alpha: number): s
   const name = shortestColorName(r, g, b, alpha);
   return name !== undefined && name.length < folded.length ? name : folded;
 }
+
+/**
+ * A color written `text`, as its hex or name when that is shorter
+ * (`rgba(0,0,0,.65)`→`#000000a6`). Only whole channels of 0-255, and an alpha of
+ * up to two decimals, which reads back from its hex byte as the same number
+ * (CSS Color 4 §15.2); any other color stays as written.
+ */
+function shortestRgb(channels: readonly number[], text: string): string {
+  const [r = 0, g = 0, b = 0, alpha = 1] = channels;
+  if (!(alpha >= 0 && alpha <= 1 && Math.round(alpha * 100) / 100 === alpha) || ![r, g, b].every(channel => Number.isInteger(channel) && channel >= 0 && channel <= 255)) {
+    return text;
+  }
+  const short = shortestColor(r, g, b, alpha);
+  return short.length < text.length ? short : text;
+}
+
+/** An `rgb()` or `rgba()` call of plain numbers between commas, as {@link shortestRgb}; any other call as it is written. */
+function compressCall(name: string, args: ValueGroup, text: string): string {
+  if ((name !== 'rgb' && name !== 'rgba') || groupSeparator(args) !== ',') {
+    return text;
+  }
+  const channels: number[] = [];
+  for (const arg of groupItems(args)) {
+    if (isValueGroupArray(arg) || arg.type !== 'Dimension' || arg.unit !== '') {
+      return text;
+    }
+    channels.push(arg.number);
+  }
+  return channels.length === 3 || channels.length === 4 ? shortestRgb(channels, text) : text;
+}
+
+/** The content of a `url()`, without its quotes when it is a valid url-token without them (CSS Syntax 3 §4.3.6). */
+export const compressUrl = (address: string, quote: string): string =>
+  /^[^\s"'()\\\p{Cc}]+$/u.test(address) ? address : `${quote}${address}${quote}`;
 
 /**
  * The shortest spelling of a `#hex` COLOR LITERAL. The hex fold works on the
@@ -116,6 +152,10 @@ export function emitCompressed(v: EvalValue): string {
     case 'Dimension':
       return compressDimensionBytes(v.raw);
     case 'Color': {
+      if (v.format === RGB && v.modernSyntax !== true && v.rgbPct === undefined) {
+        return shortestRgb([...colorRgb(v), v.alpha], serializeColor(v, compressedNumber, ','));
+      }
+
       /* A color still spelled by its NAME is a named-color keyword: verbatim. */
       if (v.authored && v.raw.charCodeAt(0) !== 35 /* # */) {
         return v.raw;
@@ -136,6 +176,8 @@ export function emitCompressed(v: EvalValue): string {
         : `${delimiterOpen(v.delimiter)}${emitCompressed(v.value)}${delimiterClose(v.delimiter)}`;
     case 'Any':
       return writtenText(v);
+    case 'FunctionCall':
+      return compressCall(v.name, v.args, v.raw);
     default:
       return v.raw;
   }
@@ -148,9 +190,12 @@ export function emitCompressed(v: EvalValue): string {
  * or a quoted string is never touched; combinators inside pseudo parens
  * (`:has(.a > .b)`) DO collapse. The header is a serializer-composed string, so
  * this is a whitespace transform, not a re-classification of the selector.
+ *
+ * An attribute value that is an identifier loses its quotes (`[type="text"]`→
+ * `[type=text]`): Selectors 4 §6.1 takes either, and they mean the same.
  */
 export function compressSelectorHeader(header: string): string {
-  if (header.indexOf(' ') === -1) {
+  if (header.indexOf(' ') === -1 && header.indexOf('[') === -1) {
     return header;
   }
   let out = '';
@@ -166,6 +211,15 @@ export function compressSelectorHeader(header: string): string {
       continue;
     }
     if (c === '"' || c === '\'') {
+      if (bracket > 0) {
+        quotedName.lastIndex = i;
+        const ident = quotedName.exec(header)?.[2];
+        if (ident !== undefined) {
+          out += ident;
+          i += ident.length + 1;
+          continue;
+        }
+      }
       quote = c;
       out += c;
       continue;

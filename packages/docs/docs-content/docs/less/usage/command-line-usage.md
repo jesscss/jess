@@ -106,12 +106,4 @@ lessc --no-color
 
 #### Clean CSS
 
-[`--compress`](./less-options#compress) needs no plugin. To use [clean-css](https://github.com/clean-css/clean-css) instead, install its plugin:
-
-```bash
-npm install less-plugin-clean-css
-```
-
-```bash
-lessc --clean-css styles.less styles.css
-```
+Less 5 has no `--clean-css`. Use [`--compress`](./less-options#compress). The plugin is no longer maintained, and clean-css deletes CSS rules nested in a rule.

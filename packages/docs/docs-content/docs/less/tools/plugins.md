@@ -20,7 +20,9 @@ These kinds of plugins work in Less 5:
 | What the plugin does | Examples |
 |---|---|
 | Changes where `@import` finds files | [less-plugin-npm-import](https://github.com/less/less-plugin-npm-import), [less-plugin-glob](https://www.npmjs.com/package/less-plugin-glob) |
-| Changes the finished CSS | [less-plugin-clean-css](https://github.com/less/less-plugin-clean-css), [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) |
+| Changes the finished CSS | [less-plugin-autoprefix](https://github.com/less/less-plugin-autoprefix) |
 | Adds functions | [Write your own](../features/plugins) |
 
 Plugins that change the Less source, or the parsed stylesheet, do not.
+
+To make the CSS smaller, use [`compress`](../usage/less-options#compress), which needs no plugin. `less-plugin-clean-css` is no longer maintained.
