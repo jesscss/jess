@@ -23,6 +23,7 @@ import { lineColAt } from '@jesscss/core/diagnostics';
 import { parseJessCst as parseJessDiagnosticCst, parseJessDoc as parseJessDiagnosticDoc } from '@jesscss/jess-parser/cst/positions';
 import { LessMixinArgumentError, mixinListProblems, parseLessCst as parseLessDiagnosticCst, parseLessDoc as parseLessDiagnosticDoc, type MixinListItemShape } from '@jesscss/less-parser/cst/positions';
 import { parseScssCst as parseScssDiagnosticCst, parseScssDoc as parseScssDiagnosticDoc } from '@jesscss/scss-parser/cst/positions';
+import { lessFns } from '@jesscss/fns/less/registry';
 import { defaultCssDiagnosticMetadata, VENDOR_PREFIXED_PROPERTY_VALUES, unprefixedIdentifier } from './metadata.js';
 import {
   ATRULE_TYPES,
@@ -34,7 +35,9 @@ import {
   absoluteEnd,
   absoluteStart,
   cstChildrenOf,
+  declarationOfItem,
   dollarBraceVariableNameOf,
+  hasDescendantOfType,
   isAtRuleVarCall,
   isCstNode,
   isWhitespaceOnly
@@ -153,6 +156,7 @@ const RESOLUTION_UNITS = new Set(['dpi', 'dpcm', 'dppx', 'x']);
 const VERTICAL_GRADIENT_SIDES = new Set(['top', 'bottom']);
 const HORIZONTAL_GRADIENT_SIDES = new Set(['left', 'right']);
 const MATH_FUNCTION_NAMES = new Set(['min', 'max', 'clamp']);
+const CSS_MATH_FUNCTION_NAMES = new Set(['calc', 'min', 'max', 'clamp', 'round', 'mod', 'rem', 'abs', 'hypot', 'calc-size']);
 const COLOR_FUNCTION_NAMES = new Set(['rgb', 'rgba', 'hsl', 'hsla']);
 const OPACITY_PROPERTY_NAMES = new Set([
   'opacity',
@@ -326,7 +330,9 @@ const DIMENSION_TYPES = new Set(['Dimension']);
 const PERCENTAGE_TYPES = new Set(['Percentage']);
 const KEYFRAMES_TYPES = new Set(['Keyframes']);
 const KEYFRAME_BLOCK_TYPES = new Set(['KeyframeBlock']);
-const IMPORTANT_TYPES = new Set(['Important']);
+
+/* Less has no node for the flag itself: the value that carries one is a `ValueListWithPriority`. */
+const IMPORTANT_TYPES = new Set(['Important', 'ValueListWithPriority']);
 const IMPORT_RULE_TYPES = new Set(['ImportStatement']);
 const MODULE_LOAD_TYPES = new Set(['UseRule', 'ForwardRule', 'ModuleImport', 'StyleImport']);
 const STATIC_IMPORT_TARGET_TYPES = new Set(['Quoted', 'ImportTarget', 'Url']);
@@ -336,7 +342,7 @@ const MAP_LIKE_VALUE_TYPES = new Set(['Collection', 'ValueBlock']);
 
 /* The css CST node holding a query feature's name (`Property`) and value (`QueryValue`) children. */
 const MEDIA_FEATURE_NAME_TYPES = new Set(['QueryFeatureContents']);
-const PSEUDO_SELECTOR_TYPES = new Set(['PseudoSelector']);
+const PSEUDO_SELECTOR_TYPES = new Set(['PseudoSelector', 'GenericPseudo', 'NthChildPseudo', 'NthTypePseudo']);
 const ANB_PSEUDO_CLASSES = new Set([
   'nth-child',
   'nth-column',
@@ -349,7 +355,7 @@ const SELECTOR_ARGUMENT_PSEUDO_CLASSES = new Set(['is', 'not', 'has']);
 const ZERO_SPECIFICITY_PSEUDO_CLASSES = new Set(['where']);
 const ADDITIVE_SELECTOR_ARGUMENT_PSEUDO_CLASSES = new Set(['host', 'host-context']);
 const ADDITIVE_SELECTOR_ARGUMENT_PSEUDO_ELEMENTS = new Set(['slotted']);
-const NTH_ARGUMENT_TYPES = new Set(['PseudoArgument', 'OfTypePseudoArgument']);
+const NTH_ARGUMENT_TYPES = new Set(['PseudoArgument', 'OfTypePseudoArgument', 'NthChildArgument', 'AnPlusB']);
 const BASIC_SELECTOR_TYPES = new Set([
   'BasicSelector',
   'ClassSelector',
@@ -364,6 +370,21 @@ const SELECTOR_LIST_TYPES = new Set(['SelectorList', 'TopLevelSelectorList']);
 const SELECTOR_BRANCH_TYPES = new Set(['ComplexSelector', 'RelativeSelector']);
 const RULE_SELECTOR_TYPES = new Set(['SelectorList', 'TopLevelSelectorList', 'SelectorListWithExtends']);
 const RULE_SELECTOR_BRANCH_TYPES = new Set([...SELECTOR_BRANCH_TYPES, 'SelectorBranch']);
+
+/** Less keeps a compound selector as one node, so its type selector is read from the front of it. */
+/** The names Less answers itself. */
+const LESS_FUNCTION_NAMES: ReadonlySet<string> = new Set([
+  ...lessFns.map(fn => fn.name.toLowerCase()),
+  'boolean', 'default', 'each', 'if', 'isdefined', 'isruleset'
+]);
+const LESS_COMPOUND_TYPES = new Set(['CompoundSelector', 'InlineExtendSubjectCompound', 'PseudoArgumentCompound']);
+
+/** The Less values whose text is the whole value; anything else is decided by evaluation. */
+const LESS_LITERAL_TYPES = new Set(['Identifier', 'Num', 'Dimension', 'Percentage', 'Color', 'Quoted', 'Url']);
+const LESS_VALUE_LIST_TYPES = new Set(['ValueList', 'ValueSequence', 'MathValue', 'FunctionArgument']);
+
+/** The at-rules whose body holds descriptors; Less has one node for every block at-rule. */
+const LESS_DESCRIPTOR_AT_RULES = new Set(['font-face', 'property', 'counter-style']);
 const LEGACY_SINGLE_COLON_PSEUDO_ELEMENTS = new Set(['before', 'after', 'first-line', 'first-letter']);
 const IGNORED_TYPE_SELECTOR_PSEUDO_CLASSES = new Set([
   'active-view-transition-type',
@@ -381,7 +402,7 @@ const IGNORED_TYPE_SELECTOR_PSEUDO_ELEMENTS = new Set([
 ]);
 const DIALECT_PSEUDO_CLASSES: Record<JessLanguage, Set<string>> = {
   css: new Set(),
-  less: new Set(),
+  less: new Set(['extend']),
   scss: new Set(['global', 'local']),
   jess: new Set(['global', 'local'])
 };
@@ -463,6 +484,11 @@ type ParseDiagnosticSource = {
 };
 
 type VisitContext = {
+  readonly inMap: boolean;
+
+  /** In a declaration whose whole value CSS accepts, so a `--name` in it is a name: `anchor-name: --tip`. */
+  readonly takesDashedName: boolean;
+  readonly inMath: boolean;
   readonly inVarCall: boolean;
   readonly inDeclaration: boolean;
   readonly queryAtRuleKind: 'media' | 'supports' | null;
@@ -695,6 +721,9 @@ type StaticGuardValue =
   | { readonly kind: 'string'; readonly value: string };
 
 const ROOT_VISIT_CONTEXT_BASE = {
+  inMap: false,
+  takesDashedName: false,
+  inMath: false,
   inVarCall: false,
   inDeclaration: false,
   queryAtRuleKind: null,
@@ -783,7 +812,9 @@ function forwardPreludeOf(node: CssCstNode, src: string): string | null {
 function propNameOf(slice: string): string {
   const colon = slice.indexOf(':');
   const head = colon >= 0 ? slice.slice(0, colon) : slice;
-  return head.trim();
+
+  /* Less's `name+:` and `name+_:` merge the values of one property. */
+  return head.replace(/\+_?\s*$/, '').trim();
 }
 
 function emptyBracedBody(source: string, start: number, end: number): boolean {
@@ -975,12 +1006,21 @@ function isCustomElementName(name: string): boolean {
 
 function typeSelectorNameSpan(source: string, node: CssCstNode): { name: string; start: number; end: number } | null {
   const start = absoluteStart(node);
-  const end = absoluteEnd(node);
+  let end = absoluteEnd(node);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     return null;
   }
   let name = source.slice(start, end);
   let nameStart = start;
+  if (LESS_COMPOUND_TYPES.has(node.grammarType)) {
+    name = /^[a-z][\w-]*(?![\w|\\-]|[@#$]\{)/i.exec(name)?.[0] ?? '';
+
+    /* A detached ruleset of keyframes reads as rules on `from` and `to`. */
+    if (/^(?:from|to)$/i.test(name)) {
+      return null;
+    }
+    end = nameStart + name.length;
+  }
 
   /*
    * A namespace-qualified selector (`svg|circle`, `*|unknown`) parses as one
@@ -1264,50 +1304,41 @@ function declarationPropertyValue(source: string, node: CssCstNode): PropertyVal
   return value === null ? null : propertyValueDiagnosticFact(source, value.text, value.span);
 }
 
-function declarationPropertyValueCandidates(source: string, node: CssCstNode): readonly PropertyValueDiagnosticFact[] {
+/** Whether a Less value is its own text: nothing in it for Less to look up or work out. */
+function isLiteralLessValue(source: string, node: CssCstNode): boolean {
+  if (LESS_LITERAL_TYPES.has(node.grammarType)) {
+    return true;
+  }
+  const children = childNodesOf(node);
+  return children.length > 0 && children.every(child => isLiteralLessValue(source, child))
+    && (LESS_VALUE_LIST_TYPES.has(node.grammarType) || (node.grammarType === 'Call' && !LESS_FUNCTION_NAMES.has(functionNameOf(source, absoluteStart(node), absoluteEnd(node)) ?? '')));
+}
+
+function acceptsDashedName(source: string, node: CssCstNode, name: string, cssData: CssDiagnosticMetadata): boolean {
+  const text = declarationValueText(source, node);
+  return text !== null
+    && /(?:^|[\s,(])--/.test(text.text)
+    && cssData.isKnownPropertyValue(name, { raw: text.text, normalized: text.text.toLowerCase(), kind: 'unknown' }) === true;
+}
+
+/** A declaration's whole value, when it can be judged as written. */
+function literalDeclarationValue(source: string, node: CssCstNode, language: JessLanguage): PropertyValueDiagnosticFact | null {
   const value = declarationValueNode(node);
-  if (value === null) {
-    return [];
+  if (value === null || (language === 'less' && !isLiteralLessValue(source, value))) {
+    return null;
+  }
+  const whole = declarationPropertyValue(source, node);
+  if (whole === null || hasDynamicSyntax(whole.fact.raw)) {
+    return null;
+  }
+  if (language !== 'less' || !whole.fact.raw.includes('//')) {
+    return whole;
   }
 
-  /*
-   * A comma member is ONE `ValueSequence` — the space level — whose items are
-   * `ValueTerm` slash groups (P33 as amended 2026-09-24: the slash groups only
-   * its direct neighbours). Only a member that is one term holding one value
-   * can be a simple member; a slash-separated one (`1px / 2px`) is not.
-   */
-  const members = childNodesOfType(value, 'ValueSequence');
-  if (members.length <= 1) {
-    const single = declarationPropertyValue(source, node);
-    return single === null ? [] : [single];
-  }
-  const candidates: PropertyValueDiagnosticFact[] = [];
-  for (const member of members) {
-    const terms = childNodesOfType(member, 'ValueTerm');
-    if (terms.length !== 1) {
-      continue;
-    }
-    const sequence = member;
-    const values = childNodesOfType(terms[0]!, 'Value');
-    if (values.length !== 1) {
-      continue;
-    }
-    const start = absoluteStart(sequence);
-    const end = absoluteEnd(sequence);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-      continue;
-    }
-    const trimmed = trimOffsets(source.slice(start, end), start);
-    if (trimmed.start >= trimmed.end) {
-      continue;
-    }
-    candidates.push(propertyValueDiagnosticFact(
-      source,
-      source.slice(trimmed.start, trimmed.end),
-      spanAtOrContaining(sequence, trimmed.start, trimmed.end)
-    ));
-  }
-  return candidates;
+  /* CSS has no line comment: judge the value as if it were blank there. */
+  return /url\(/i.test(whole.fact.raw)
+    ? null
+    : { ...whole, fact: { ...whole.fact, raw: whole.fact.raw.replace(/\/\/.*/g, comment => ' '.repeat(comment.length)) } };
 }
 
 function isValidHexColor(value: string): boolean {
@@ -1339,7 +1370,9 @@ function hasDynamicSyntax(value: string): boolean {
     || value.includes('@{')
     || value.includes('#{')
     || value.includes('${')
-    || value.includes('$');
+    || value.includes('$')
+    || value.includes('@')
+    || /~["'`]|`/.test(value);
 }
 
 function isCssIdentifier(value: string): boolean {
@@ -1750,7 +1783,7 @@ function isCssRatio(value: string): boolean {
 }
 
 function blankStrings(value: string): string {
-  return value.replace(/"[^"]*"|'[^']*'/g, m => ' '.repeat(m.length));
+  return value.replace(/"[^"]*"|'[^']*'|\burl\([^)]*\)/gi, m => ' '.repeat(m.length));
 }
 
 function blankStringsAndComments(value: string): string {
@@ -2055,7 +2088,7 @@ function incompatibleMathFunctionUnits(source: string, node: CssCstNode, functio
      * CalcSequence; older grammars emitted ValueSequence. Accept both so a
      * grammar rename does not silently mute the lint.
      */
-    if (!isCstNode(child) || (child.grammarType !== 'CalcSequence' && child.grammarType !== 'ValueSequence')) {
+    if (!isCstNode(child) || (child.grammarType !== 'CalcSequence' && child.grammarType !== 'ValueSequence' && child.grammarType !== 'FunctionArgument')) {
       continue;
     }
     const fact = mathArgumentFact(source, child);
@@ -2112,7 +2145,7 @@ function nonstandardLinearGradientDirection(source: string, node: CssCstNode, fu
    * A function argument is one `ValueSequence` (the space level, whose items
    * are `ValueTerm` slash groups — P33 as amended 2026-09-24).
    */
-  const firstArg = firstChildNodeOf(node, 'ValueSequence');
+  const firstArg = firstChildNodeOf(node, 'ValueSequence') ?? firstChildNodeOf(node, 'FunctionArgument');
   if (firstArg === undefined || firstDescendantNodeMatching(firstArg, FUNCTION_TYPES) !== undefined) {
     return null;
   }
@@ -2128,6 +2161,11 @@ function nonstandardLinearGradientDirection(source: string, node: CssCstNode, fu
   }
   const words = gradientDirectionWords(normalizedCssWords(raw).split(' ').filter(Boolean));
   if (words.length === 0) {
+    return null;
+  }
+
+  /* A prefixed gradient is the older syntax, where a bare side is right. */
+  if (words[0] !== 'to' && unprefixedIdentifier(functionName) !== functionName) {
     return null;
   }
   if (words[0] === 'to') {
@@ -2173,7 +2211,7 @@ function colorChannelFact(source: string, node: CssCstNode): ColorChannelFact {
 
 function colorFunctionChannels(source: string, node: CssCstNode): ColorNotationFacts | null {
   /* Each comma-separated argument is one `ValueSequence` (P33). */
-  const argumentTerms = childNodesOfType(node, 'ValueSequence');
+  const argumentTerms = childNodesOf(node).filter(child => child.grammarType === 'ValueSequence' || child.grammarType === 'FunctionArgument');
   if (argumentTerms.length === 0) {
     return { channels: [], alphaIndex: null, legacyCommaSyntax: false };
   }
@@ -2194,6 +2232,15 @@ function colorFunctionChannels(source: string, node: CssCstNode): ColorNotationF
    */
   const channels: ColorChannelFact[] = [];
   let alphaIndex: number | null = null;
+  if (argumentTerms[0]!.grammarType === 'FunctionArgument') {
+    /* Less reads the slash as math, whose two sides are the last channel and the alpha. */
+    const sequence = firstChildNodeOf(argumentTerms[0]!, 'ValueSequence');
+    for (const value of sequence === undefined ? childNodesOf(argumentTerms[0]!) : childNodesOf(sequence)) {
+      const math = value.grammarType === 'MathValue' ? firstChildNodeOf(value, 'MathSum') : undefined;
+      channels.push(...(math === undefined ? [value] : childNodesOf(math)).map(channel => colorChannelFact(source, channel)));
+    }
+    return { channels, alphaIndex, legacyCommaSyntax: false };
+  }
   for (const term of childNodesOfType(argumentTerms[0]!, 'ValueTerm')) {
     const values = childNodesOfType(term, 'Value');
     for (let index = 0; index < values.length; index++) {
@@ -2222,7 +2269,7 @@ function isPercentageColorChannel(channel: ColorChannelFact): boolean {
   return channel.text.toLowerCase() === 'none' || channel.kind === 'percentage';
 }
 
-function invalidColorFunctionChannels(source: string, node: CssCstNode, functionName: string): ColorFunctionChannelProblem | null {
+function invalidColorFunctionChannels(source: string, node: CssCstNode, functionName: string, language: JessLanguage): ColorFunctionChannelProblem | null {
   const lowerName = functionName.toLowerCase();
   if (!COLOR_FUNCTION_NAMES.has(lowerName)) {
     return null;
@@ -2232,8 +2279,13 @@ function invalidColorFunctionChannels(source: string, node: CssCstNode, function
     return null;
   }
   const parsed = colorFunctionChannels(source, node);
-  if (parsed === null || parsed.channels.some(channel => channel.kind === 'unknown')) {
+  if (parsed === null || parsed.channels.some(channel => channel.kind === 'unknown' || channel.text.toLowerCase() === 'from')) {
     return null;
+  }
+  if (language === 'less') {
+    /* Less's own colour functions also take a colour, and numbers for percentages. */
+    const wrong = parsed.channels.find((channel, index) => channel.kind === 'dimension' || (channel.kind === 'angle' && index > 0));
+    return wrong === undefined ? null : { message: `Invalid ${functionName}() color channel "${wrong.text}"`, span: wrong.span };
   }
   const expectedAlphaIndex = parsed.channels.length === 4 ? 3 : null;
   if (parsed.channels.length !== 3 && parsed.channels.length !== 4) {
@@ -2257,7 +2309,7 @@ function invalidColorFunctionChannels(source: string, node: CssCstNode, function
         ? isNumberOrPercentageChannel(channel)
         : i === 0
           ? isHueChannel(channel)
-          : isPercentageColorChannel(channel);
+          : isPercentageColorChannel(channel) || (!parsed.legacyCommaSyntax && channel.kind === 'number');
     if (!valid) {
       return {
         message: `Invalid ${functionName}() color channel "${channel.text}"`,
@@ -2322,7 +2374,7 @@ function hueDegreeNotationProblems(source: string, node: CssCstNode, functionNam
 }
 
 function declarationValueNode(node: CssCstNode): CssCstNode | null {
-  return firstChildNodeOf(node, 'ValueList') ?? null;
+  return firstChildNodeOf(firstChildNodeOf(node, 'ValueListWithPriority') ?? node, 'ValueList') ?? null;
 }
 
 function declarationValueText(source: string, node: CssCstNode): { readonly text: string; readonly span: DiagnosticSpan } | null {
@@ -2340,6 +2392,20 @@ function declarationValueText(source: string, node: CssCstNode): { readonly text
     text: source.slice(trimmed.start, trimmed.end),
     span: spanAtOrContaining(node, trimmed.start, trimmed.end)
   };
+}
+
+/**
+ * A value with its numbers and named colours levelled. Two of one property in a
+ * row whose shapes differ are a fallback: `display: block; display: flex`.
+ */
+function valueShape(source: string, node: CssCstNode): string {
+  const text = declarationValueText(source, node)?.text ?? '';
+  return text
+    .toLowerCase()
+    .replace(/#[\da-f]{3,8}\b/g, '#')
+    .replace(/[a-z][\w-]*/g, word => namedColor(word) === undefined ? word : '#')
+    .replace(/\d*\.?\d+/g, '0')
+    .replace(/\s+/g, ' ');
 }
 
 function staticDeclarationKeywordValue(source: string, node: CssCstNode): string | null {
@@ -2563,7 +2629,8 @@ function applyBoxModelDeclaration(
 
 function fontFaceMissingRequiredProperties(source: string, node: CssCstNode): readonly string[] {
   const required = new Set(['font-family', 'src']);
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child) || !DECLARATION_TYPES.has(child.grammarType)) {
       continue;
     }
@@ -2726,7 +2793,7 @@ function typedCustomPropertyInitialValue(source: string, node: CssCstNode): Type
     if (
       functionName !== null
       && COLOR_FUNCTION_NAMES.has(functionName)
-      && invalidColorFunctionChannels(source, nestedFunction, functionName) === null
+      && invalidColorFunctionChannels(source, nestedFunction, functionName, 'css') === null
     ) {
       return { text, kind: 'color', numberValue: null, span };
     }
@@ -2800,7 +2867,8 @@ function isTypedCustomPropertyInitialValueCompatible(
 function typedCustomPropertyValueProblem(source: string, node: CssCstNode): TypedCustomPropertyValueProblem | null {
   let syntax: TypedCustomPropertySyntax | null = null;
   let value: TypedCustomPropertyInitialValue | null = null;
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child) || !DECLARATION_TYPES.has(child.grammarType)) {
       continue;
     }
@@ -2825,7 +2893,8 @@ function typedCustomPropertyRegistrationProblem(source: string, node: CssCstNode
   let hasInitialValue = false;
   let syntaxRequiresInitialValue = false;
   let hasSyntaxDescriptor = false;
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child) || !DECLARATION_TYPES.has(child.grammarType)) {
       continue;
     }
@@ -3316,6 +3385,39 @@ function contradictoryDefaultBranchSpan(source: string, node: CssCstNode): Diagn
     }
   }
   return null;
+}
+
+/**
+ * The selectors of a Less rule that has no guard, whole. One that starts with a
+ * class or an id is a `Statement`, whose `Ruleset` holds the rest of the list.
+ */
+function lessRuleBranches(source: string, node: CssCstNode): readonly SelectorBranchFact[] {
+  const rule = node.grammarType === 'Statement' ? firstChildNodeOf(node, 'Ruleset') : node;
+  if (rule?.grammarType !== 'Ruleset' || firstChildNodeOf(rule, 'MixinGuard') !== undefined) {
+    return [];
+  }
+  const branches = childNodesOfType(node, 'SelectorBranch');
+  if (node === rule && branches.length > 0) {
+    return [];
+  }
+  const list = firstChildNodeOf(rule, 'SelectorListWithExtends');
+  const rest = childNodesOfType(rule, 'SelectorBranch').flatMap(branch => childNodesOfType(branch, 'SelectorBranch'));
+  const all = [...branches, ...rest, ...list === undefined ? [] : [list]].flatMap(branch => collectRuleSelectorBranches(source, branch));
+
+  /* `& { … }` only groups what is in it. */
+  return all.every(branch => branch.key === '&') ? [] : all;
+}
+
+/** Whether a Less body gets declarations from a mixin, a detached ruleset or an interpolated name, which its text does not show. */
+function mayGetDeclarations(body: CssCstNode): boolean {
+  return childNodesOf(body).map(declarationOfItem).some(child => child.grammarType === 'VarCall'
+    || firstChildNodeOf(child, 'InterpolatedProperty') !== undefined
+    || (child.grammarType === 'Statement' && firstChildNodeOf(firstChildNodeOf(child, 'MixinStatement') ?? child, 'MixinCall') !== undefined));
+}
+
+/** Whether a Less `{ … }` value holds only `key: value` pairs, which makes it a map, whose keys are the author's own. */
+function isLessMap(node: CssCstNode): boolean {
+  return node.grammarType === 'ValueBlock' && childNodesOf(node).every(child => DECLARATION_TYPES.has(declarationOfItem(child).grammarType));
 }
 
 function ownedMixinGuardNode(node: CssCstNode): CssCstNode | null {
@@ -4043,7 +4145,8 @@ function selectorListKey(branches: readonly SelectorBranchFact[]): string {
 }
 
 function rulesetContainsCascadeDeclaration(node: CssCstNode): boolean {
-  for (const child of cstChildrenOf(node)) {
+  for (const item of cstChildrenOf(node)) {
+    const child = isCstNode(item) ? declarationOfItem(item) : item;
     if (!isCstNode(child)) {
       continue;
     }
@@ -4816,10 +4919,13 @@ function fontShorthandFamilyStart(source: string, valueStart: number, valueEnd: 
 function containsDynamicFontValue(value: string): boolean {
   const lower = value.toLowerCase();
   return lower.includes('var(')
+    || value.includes('//')
     || value.includes('@{')
     || value.includes('#{')
     || value.includes('${')
-    || value.includes('$');
+    || value.includes('$')
+    || value.includes('@')
+    || /~["'`]|`/.test(value);
 }
 
 function isDeclarationValueContext(source: string, offset: number): boolean {
@@ -5281,6 +5387,11 @@ function metadataWithDefaults(metadata?: Partial<CssDiagnosticMetadata>): CssDia
     isKnownPropertyValue(name, value) {
       return metadata?.isKnownPropertyValue?.(name, value) ?? defaultCssDiagnosticMetadata.isKnownPropertyValue(name, value);
     },
+    unknownPropertyValuePart(name, value) {
+      return metadata?.isKnownPropertyValue?.(name, value) === undefined
+        ? defaultCssDiagnosticMetadata.unknownPropertyValuePart?.(name, value)
+        : undefined;
+    },
     isKnownAtRule(name) {
       return metadata?.isKnownAtRule?.(name) ?? defaultCssDiagnosticMetadata.isKnownAtRule(name);
     },
@@ -5407,8 +5518,13 @@ export function cstLintDiagnostics(
   const ruleSelectorKeys = new Set<string>();
   const exactExtendTargets: ExactExtendTargetFact[] = [];
   let hasExternalSources = false;
+  const unknownFunctions: { readonly name: string; readonly span: DiagnosticSpan }[] = [];
   const cssData = metadataWithDefaults(metadata);
   const dialectAtRules = DIALECT_AT_RULES[language];
+  const sourceOwner = {};
+
+  /* Less writes plain CSS with its own additions, so a check of plain CSS holds in both. */
+  const cssOrLess = language === 'css' || language === 'less';
   const pushDiagnostic = (
     code: string,
     severity: DiagnosticSeverityName,
@@ -5466,10 +5582,11 @@ export function cstLintDiagnostics(
       }
     }
     const isImageSetFunction = functionName !== null && unprefixedIdentifier(functionName) === 'image-set';
-    const descriptorAtRuleName = gt === 'DescriptorBlock' ? atRuleNameOf(source, start, end) : null;
-    const pageDescriptorContext = gt === 'MarginAtRule' && context.pageDescriptorContext === 'page'
+    const atRuleName = gt === 'DescriptorBlock' || (language === 'less' && gt === 'AtRuleBlock') ? atRuleNameOf(source, start, end) : null;
+    const descriptorAtRuleName = gt === 'DescriptorBlock' || (atRuleName !== null && (LESS_DESCRIPTOR_AT_RULES.has(atRuleName) || atRuleName.endsWith('viewport'))) ? atRuleName : null;
+    const pageDescriptorContext = (gt === 'MarginAtRule' || gt === 'AtRuleBlock') && context.pageDescriptorContext === 'page'
       ? 'page-margin'
-      : gt === 'PageBlock'
+      : gt === 'PageBlock' || atRuleName === 'page'
         ? 'page'
         : context.pageDescriptorContext;
     const isMediaAtRule = gt === 'QueryAtRuleBlock'
@@ -5482,6 +5599,9 @@ export function cstLintDiagnostics(
       && source.charCodeAt(start) === 64
       && source.slice(start + 1, atRuleNameEnd(source, start, end)).toLowerCase() === 'font-face';
     const nodeContext: VisitContext = {
+      takesDashedName: context.takesDashedName || (declarationName !== null && acceptsDashedName(source, node, declarationName, cssData)),
+      inMap: language === 'less' && (gt === 'ValueBlock' ? isLessMap(node) : context.inMap && !RULESET_TYPES.has(gt)),
+      inMath: context.inMath || gt === 'CalcCall' || gt === 'MathSum' || (functionName !== null && CSS_MATH_FUNCTION_NAMES.has(unprefixedIdentifier(functionName))),
       inVarCall: context.inVarCall || (gt === 'VarCall' && !isAtRuleVarCall(node)),
       inDeclaration: context.inDeclaration || DECLARATION_TYPES.has(gt) || gt === 'NestedPropertyDeclaration',
       queryAtRuleKind: isMediaAtRule ? 'media' : isSupportsAtRule ? 'supports' : context.queryAtRuleKind,
@@ -5578,8 +5698,36 @@ export function cstLintDiagnostics(
       }
     }
 
+    if (language === 'less' && !nodeContext.inKeyframeBlock) {
+      const branches = lessRuleBranches(source, node);
+      if (branches.length > 0) {
+        const key = selectorListKey(branches);
+        const previous = nodeContext.selectorLists.get(key);
+        const first = branches[0]!;
+        const seen = new Set<string>();
+        for (const branch of branches) {
+          if (seen.has(branch.key)) {
+            push(LINT_CODES.duplicateSelectors, 'warning', `Duplicate selector "${branch.display}" in the same list`, branch.span);
+          }
+          seen.add(branch.key);
+        }
+        const line = lineColAt(source, Number(first.span.start), sourceOwner).line;
+        if (previous === undefined) {
+          nodeContext.selectorLists.set(key, { line });
+        } else {
+          push(
+            LINT_CODES.duplicateSelectors,
+            'warning',
+            `Duplicate selector "${branches.map(branch => branch.display).join(', ')}", first used at line ${previous.line}`,
+            first.span
+          );
+        }
+      }
+    }
+
     if (RULESET_TYPES.has(gt)) {
-      if (emptyBracedBody(source, start, end)) {
+      /* A Less rule can be there only to extend another. */
+      if (emptyBracedBody(source, start, end) && !hasDescendantOfType(node, 'ExtendPseudo')) {
         push(LINT_CODES.emptyRules, 'warning', 'Do not use empty rulesets', node.span);
       }
       const selector = firstChildNodeMatching(node, RULE_SELECTOR_TYPES);
@@ -5714,7 +5862,7 @@ export function cstLintDiagnostics(
       );
     }
 
-    if (language === 'css' && gt === 'DescriptorBlock' && descriptorAtRuleName === 'property') {
+    if (cssOrLess && descriptorAtRuleName === 'property') {
       const registeredName = customPropertyRegistrationName(source, node);
       if (registeredName !== null) {
         declaredCustomProperties.add(registeredName.name);
@@ -5746,8 +5894,8 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (language === 'css' && gt === 'DescriptorBlock' && descriptorAtRuleName === 'font-face') {
-      const missing = fontFaceMissingRequiredProperties(source, node);
+    if (cssOrLess && descriptorAtRuleName === 'font-face') {
+      const missing = mayGetDeclarations(node) ? [] : fontFaceMissingRequiredProperties(source, node);
       if (missing.length > 0) {
         const requirement = missing.map(name => `"${name}"`).join(' and ');
         push(
@@ -5785,7 +5933,7 @@ export function cstLintDiagnostics(
         if (nameEnd > start + 1) {
           const rawName = source.slice(start + 1, nameEnd);
           const name = rawName.toLowerCase();
-          if (!cssData.isKnownAtRule(name) && !dialectAtRules.has(name)) {
+          if (!cssData.isKnownAtRule(name) && !dialectAtRules.has(name) && context.pageDescriptorContext !== 'page') {
             push(LINT_CODES.unknownAtRules, 'warning', `Unknown at-rule @${rawName}`, spanAtOrContaining(node, start, nameEnd));
           }
         }
@@ -5860,7 +6008,7 @@ export function cstLintDiagnostics(
       const pseudo = pseudoNameSpan(source, start, end);
       if (pseudo !== null) {
         const bareLower = pseudo.bare.toLowerCase();
-        if (language === 'css' && ANB_PSEUDO_CLASSES.has(bareLower)) {
+        if (cssOrLess && ANB_PSEUDO_CLASSES.has(bareLower)) {
           const argument = nthArgumentSpan(source, node);
           if (argument !== null && isUnmatchableAnbArgument(source.slice(argument.start, argument.end))) {
             push(
@@ -5939,7 +6087,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (language === 'css' && !nodeContext.inIgnoredTypeSelectorPseudo && TYPE_SELECTOR_TYPES.has(gt)) {
+    if (cssOrLess && !nodeContext.inIgnoredTypeSelectorPseudo && (language === 'less' ? LESS_COMPOUND_TYPES : TYPE_SELECTOR_TYPES).has(gt)) {
       const selector = typeSelectorNameSpan(source, node);
       if (
         selector !== null
@@ -5955,7 +6103,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (language === 'css' && nodeContext.queryAtRuleKind === 'media' && MEDIA_FEATURE_NAME_TYPES.has(gt)) {
+    if (cssOrLess && nodeContext.queryAtRuleKind === 'media' && MEDIA_FEATURE_NAME_TYPES.has(gt)) {
       const feature = mediaFeatureNameSpan(source, node);
       if (feature !== null) {
         const lower = feature.name.toLowerCase();
@@ -6030,20 +6178,18 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (language === 'css' && nodeContext.inDeclaration && FUNCTION_TYPES.has(gt) && functionName !== null) {
+    if (cssOrLess && nodeContext.inDeclaration && FUNCTION_TYPES.has(gt) && functionName !== null) {
+      if (language === 'less' && functionName === 'var' && childNodesOf(node)[0]?.grammarType === 'Identifier') {
+        pushDiagnostic('parse/syntax-error', 'error', stopMessage('var(', 4), childNodesOf(node)[0]!.span, { phase: 'parse' });
+      }
       if (gt === 'VarCall') {
         const customPropertyReference = customPropertyReferenceOfVarCall(source, node);
         if (customPropertyReference !== null) {
           customPropertyReferences.push(customPropertyReference);
         }
       }
-      if (!functionName.startsWith('--') && !cssData.isKnownFunction(functionName)) {
-        push(
-          LINT_CODES.unknownFunctions,
-          'warning',
-          `Unknown function "${functionName}"`,
-          spanAtOrContaining(node, start, start + functionName.length)
-        );
+      if (!functionName.startsWith('--') && !cssData.isKnownFunction(functionName) && !(language === 'less' && LESS_FUNCTION_NAMES.has(functionName))) {
+        unknownFunctions.push({ name: functionName, span: spanAtOrContaining(node, start, start + functionName.length) });
       }
       if (MATH_FUNCTION_NAMES.has(functionName)) {
         const mismatch = incompatibleMathFunctionUnits(source, node, functionName);
@@ -6090,7 +6236,7 @@ export function cstLintDiagnostics(
           hue.span
         );
       }
-      const colorProblem = invalidColorFunctionChannels(source, node, functionName);
+      const colorProblem = invalidColorFunctionChannels(source, node, functionName, language);
       if (colorProblem !== null) {
         push(
           LINT_CODES.invalidColorFunctionChannels,
@@ -6101,7 +6247,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    if (CUSTOM_PROPERTY_VALUE_TYPES.has(gt) && !nodeContext.inVarCall && !nodeContext.inCustomDeclaration) {
+    if (CUSTOM_PROPERTY_VALUE_TYPES.has(gt) && !nodeContext.inVarCall && !nodeContext.inCustomDeclaration && !nodeContext.takesDashedName) {
       const name = source.slice(start, end).trim();
       push(
         LINT_CODES.customPropertyMissingVarFunction,
@@ -6132,7 +6278,10 @@ export function cstLintDiagnostics(
     if (DIMENSION_TYPES.has(gt)) {
       const slice = source.slice(start, end).trim();
       const m = /^([+-]?(?:\d+\.?\d*|\.\d+))([a-z%]+)$/i.exec(slice);
-      if (m && Number(m[1]) === 0 && LENGTH_UNITS.has(m[2]!.toLowerCase())) {
+
+      /* Math needs the unit, and a variable's or a custom property's value can end up in math. */
+      const isPlainValue = nodeContext.inDeclaration && !nodeContext.inMath && !nodeContext.inCustomDeclaration;
+      if (m && isPlainValue && Number(m[1]) === 0 && LENGTH_UNITS.has(m[2]!.toLowerCase())) {
         push(LINT_CODES.zeroUnits, 'hint', `The unit "${m[2]}" is unnecessary for a zero value`, node.span);
       }
       const unitSpan = dimensionUnitSpan(source, start, end);
@@ -6159,7 +6308,8 @@ export function cstLintDiagnostics(
 
       if (name.length > 0) {
         const lower = name.toLowerCase();
-        const skip = lower.startsWith('--')
+        const skip = nodeContext.inMap
+          || lower.startsWith('--')
           || lower.startsWith('-')
           || lower.startsWith('$')
           || lower.startsWith('@')
@@ -6174,7 +6324,7 @@ export function cstLintDiagnostics(
           ? lower.slice(1)
           : null;
         const propertyMetadataName = strippedIeHackName ?? lower;
-        const propertyStatus = language === 'css' && descriptor?.status === undefined && !skip
+        const propertyStatus = cssOrLess && descriptor?.status === undefined && !skip
           ? cssData.cssPropertyStatus?.(propertyMetadataName)
           : undefined;
         if (descriptor !== null && descriptor.status === false) {
@@ -6201,7 +6351,8 @@ export function cstLintDiagnostics(
             spanAtOrContaining(node, nameStart, nameStart + name.length)
           );
         } else if (
-          language === 'css'
+          cssOrLess
+          && !nodeContext.inMap
           && descriptor?.status === undefined
           && lower.startsWith('-')
           && !lower.startsWith('--')
@@ -6237,8 +6388,11 @@ export function cstLintDiagnostics(
         const lowerName = name.toLowerCase();
         const important = firstChildNodeOf(node, 'Important');
         const absoluteValueStart = start + valueStart;
-        const absoluteValueEnd = important ? absoluteStart(important) : end;
-        if (language === 'css' && descriptor?.status === true) {
+        const valueNode = declarationValueNode(node);
+        const absoluteValueEnd = important
+          ? absoluteStart(important)
+          : language === 'less' && valueNode !== null ? absoluteEnd(valueNode) : end;
+        if (cssOrLess && descriptor?.status === true) {
           const descriptorValueProblem = atRuleDescriptorValueProblem(source, node, cssData, descriptor.atRuleName, lowerName);
           if (descriptorValueProblem !== null) {
             push(
@@ -6249,19 +6403,20 @@ export function cstLintDiagnostics(
             );
           }
         }
-        if (language === 'css' && descriptor?.status === undefined && name.length > 0 && !lowerName.startsWith('--')) {
+        if (cssOrLess && descriptor === null && !nodeContext.inMap && name.length > 0 && !lowerName.startsWith('--')) {
           const propertyMetadataName = lowerName.startsWith('_') && cssData.isKnownProperty(lowerName.slice(1))
             ? lowerName.slice(1)
             : lowerName;
-          for (const propertyValue of declarationPropertyValueCandidates(source, node)) {
-            if (cssData.isKnownPropertyValue(propertyMetadataName, propertyValue.fact) === false) {
-              push(
-                LINT_CODES.unknownPropertyValues,
-                'warning',
-                `Unknown value "${propertyValue.fact.raw}" for property "${name}"`,
-                propertyValue.span
-              );
-            }
+          const propertyValue = literalDeclarationValue(source, node, language);
+          if (propertyValue !== null && cssData.isKnownPropertyValue(propertyMetadataName, propertyValue.fact) === false) {
+            const part = cssData.unknownPropertyValuePart?.(propertyMetadataName, propertyValue.fact);
+            const offset = Number(propertyValue.span.start);
+            push(
+              LINT_CODES.unknownPropertyValues,
+              'warning',
+              `Unknown value "${part === undefined ? propertyValue.fact.raw : propertyValue.fact.raw.slice(part.start, part.end)}" for property "${name}"`,
+              part === undefined ? propertyValue.span : spanAtOrContaining(node, offset + part.start, offset + part.end)
+            );
           }
         }
         if (language === 'css' && (lowerName === 'animation' || lowerName === 'animation-name')) {
@@ -6287,7 +6442,7 @@ export function cstLintDiagnostics(
             ? fontShorthandFamilyStart(source, absoluteValueStart, absoluteValueEnd)
             : null;
 
-        if (language === 'css' && (lowerName === 'grid' || lowerName === 'grid-template' || lowerName === 'grid-template-areas')) {
+        if (cssOrLess && (lowerName === 'grid' || lowerName === 'grid-template' || lowerName === 'grid-template-areas')) {
           const rows = gridAreaRows(source, node);
           const emptyRow = rows.find(row => row.tokens.length === 0);
           if (emptyRow !== undefined) {
@@ -6345,7 +6500,9 @@ export function cstLintDiagnostics(
           const seenFontFamilies = new Map<string, FontFamilyPart>();
           for (const family of fontFamilies) {
             const previous = seenFontFamilies.get(family.normalized);
-            if (previous !== undefined) {
+
+            /* `monospace, monospace` is there to keep the font size a browser would shrink. */
+            if (previous !== undefined && family.normalized !== 'monospace') {
               push(
                 LINT_CODES.fontFamilyDuplicateNames,
                 'warning',
@@ -6429,7 +6586,7 @@ export function cstLintDiagnostics(
       }
     }
 
-    const childContext: VisitContext = RULESET_TYPES.has(gt) || ATRULE_TYPES.has(gt)
+    const childContext: VisitContext = RULESET_TYPES.has(gt) || ATRULE_TYPES.has(gt) || (language === 'less' && gt !== 'Statement' && source.charCodeAt(end - 1) === 125 /* } */)
       ? {
           ...nodeContext,
           selectorLists: new Map(),
@@ -6437,7 +6594,10 @@ export function cstLintDiagnostics(
           variableScope: createChildVariableScope(context.variableScope)
         }
       : nodeContext;
-    const checkCssRulesetDeclarations = language === 'css' && RULESET_TYPES.has(gt) && !nodeContext.inKeyframeBlock;
+    const checkCssRulesetDeclarations = cssOrLess && RULESET_TYPES.has(gt) && !nodeContext.inKeyframeBlock;
+
+    /* A mixin can supply the property one of these checks would call missing. */
+    const callsMixin = language === 'less' && RULESET_TYPES.has(gt) && mayGetDeclarations(node);
     let seenProps: Map<string, string> | undefined;
     let seenCustomProps: Set<string> | undefined;
     let hasDisplayInlineBlock = false;
@@ -6449,17 +6609,19 @@ export function cstLintDiagnostics(
     let vendorPrefixGroups: Map<string, VendorPrefixGroup> | undefined;
     let boxModelFacts: BoxModelFacts | undefined;
     let previousDeclarationKey: string | undefined;
-    for (const child of cstChildrenOf(node)) {
-      if (!isCstNode(child)) {
+    let previousShape: string | undefined;
+    for (const item of cstChildrenOf(node)) {
+      if (!isCstNode(item)) {
         continue;
       }
+      const child = declarationOfItem(item);
       const childGrammarType = child.grammarType;
       if (DECLARATION_TYPES.has(childGrammarType)) {
         const childStart = absoluteStart(child);
         const childEnd = absoluteEnd(child);
         const childSource = source.slice(childStart, childEnd);
         const name = propNameOf(childSource);
-        if (name.length > 0 && !name.includes('#{') && !name.includes('@{') && !name.includes('${')) {
+        if (name.length > 0 && !name.includes('#{') && !name.includes('@{') && !name.includes('${') && !/\+_?$/.test(name)) {
           const key = name.toLowerCase();
           if (checkCssRulesetDeclarations) {
             boxModelFacts ??= createBoxModelFacts();
@@ -6512,7 +6674,8 @@ export function cstLintDiagnostics(
             }
           }
           seenProps ??= new Map();
-          if (seenProps.has(key)) {
+          const shape = valueShape(source, child);
+          if (seenProps.has(key) && !(previousDeclarationKey === key && shape !== previousShape)) {
             const qualifiers = previousDeclarationKey === key ? ['consecutive-duplicate'] : undefined;
             push(LINT_CODES.duplicateProperties, 'warning', `Duplicate property '${name}'`, child.span, qualifiers);
           }
@@ -6535,6 +6698,7 @@ export function cstLintDiagnostics(
           }
           seenProps.set(key, name);
           previousDeclarationKey = key;
+          previousShape = shape;
         } else {
           previousDeclarationKey = undefined;
         }
@@ -6566,10 +6730,10 @@ export function cstLintDiagnostics(
           }
         }
       }
-      visit(child, childContext);
+      visit(item, childContext);
     }
     if (checkCssRulesetDeclarations) {
-      if (boxModelFacts !== undefined && !boxModelFacts.hasBoxSizing) {
+      if (boxModelFacts !== undefined && !boxModelFacts.hasBoxSizing && !callsMixin) {
         const widthProblems = [...boxModelFacts.left, ...boxModelFacts.right];
         if (boxModelFacts.width !== null && widthProblems.length > 0) {
           const warned = new Set<CssCstNode>();
@@ -6621,7 +6785,7 @@ export function cstLintDiagnostics(
           declaration.span
         );
       }
-      for (const declaration of vendorPrefixedDeclarations ?? []) {
+      for (const declaration of callsMixin ? [] : vendorPrefixedDeclarations ?? []) {
         if (standardProperties?.has(declaration.suffix) === true) {
           continue;
         }
@@ -6692,6 +6856,13 @@ export function cstLintDiagnostics(
           span
         );
       }
+    }
+  }
+
+  /* A Less function can come from a script this file loads. */
+  if (language === 'css' || !hasExternalSources) {
+    for (const { name, span } of unknownFunctions) {
+      push(LINT_CODES.unknownFunctions, 'warning', `Unknown function "${name}"`, span);
     }
   }
 
@@ -6774,6 +6945,15 @@ export function cstLintDiagnostics(
   return out;
 }
 
+function stopMessage(source: string, at: number): string {
+  if (/[+-]/.test(source.charAt(at)) && /[\w%)]\s*$/.test(source.slice(0, at)) && !/^\s.\s/.test(source.slice(at - 1, at + 2))) {
+    return `Expected a space on each side of "${source.charAt(at)}"`;
+  }
+  return /\bvar\(\s*$/i.test(source.slice(0, at))
+    ? 'Expected a custom property name, which starts with "--"'
+    : 'Unexpected syntax';
+}
+
 /** `found` with the lines and columns of its offsets: most grammars leave them out of their spans, and a syntax error's are the root's. */
 function located(found: SourceDiagnostic, source: string, file: object): SourceDiagnostic {
   const start = lineColAt(source, found.start, file);
@@ -6797,6 +6977,12 @@ export function collectTolerantDiagnostics(input: CollectDiagnosticsInput): Coll
     : needsTolerantSourceScan
       ? tolerantSourceScanDiagnostics(input.source, input.language, input.filePath)
       : [];
-  const diagnostics = [...parseDiagnosticsForDoc(result, input.filePath), ...lintDiagnostics];
+  const parseDiagnostics = parseDiagnosticsForDoc(result, input.filePath);
+  if (!result.ok && parseDiagnostics.length === 0) {
+    /* A parse that stops inside a rule says only where. */
+    const at = Number(result.span.start);
+    parseDiagnostics.push(diagnostic('parse/syntax-error', 'error', stopMessage(input.source, at), spanFromOffsets(at, at + 1), { filePath: input.filePath }));
+  }
+  const diagnostics = [...parseDiagnostics, ...lintDiagnostics];
   return { diagnostics: diagnostics.map(found => located(found, input.source, result)) };
 }
