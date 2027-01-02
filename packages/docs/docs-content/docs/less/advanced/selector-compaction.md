@@ -205,7 +205,7 @@ an `:is()` when **all** of these hold:
   without its `@namespace`); or the attribute `s` flag (`[type="a" s]`, which Chromium
   does not implement).
 - **No functional pseudo-class other than `:is()`, `:not()`, `:has()` and `:where()`.**
-  Jess does not yet read the argument of `:nth-child()`, `:nth-of-type()`, `:lang()`,
+  Less does not yet read the argument of `:nth-child()`, `:nth-of-type()`, `:lang()`,
   `:dir()` and the like, so it can neither score `:nth-child(2n of .x)` nor tell
   whether an argument is one every browser accepts (`:lang(en, fr)` is not, in
   Chromium). These branches stay distributed for now.
