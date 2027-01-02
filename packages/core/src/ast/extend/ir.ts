@@ -7,7 +7,6 @@
  * shapes plus the text, clone, from-AST, and atom primitives they all share.
  */
 
-import { isQuote, stringEnd } from '../css-syntax.js';
 import { renderCombinator } from '../node.js';
 import type { Combinator } from '../node.js';
 import { ANY_ELEMENT, pseudoHasInterp, simpleTokenText } from '../nodes.js';
@@ -325,16 +324,6 @@ function simpleFromToken(sim: SimpleToken): Simple {
   return textSimple(text, undefined, sim);
 }
 
-const isIdentifierCode = (code: number): boolean =>
-  code === 0x2D || code === 0x5F || code >= 0x80
-  || (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
-
-const isWhitespaceCode = (code: number): boolean =>
-  code === 0x20 || code === 0x09 || code === 0x0A || code === 0x0C || code === 0x0D;
-
-/** An unquoted attribute value, a `\62 ` escape's own space included. Sticky; set `lastIndex` to its start. */
-const unquotedValue = /(?:\\(?:[\da-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^])|[^\]\\ \t\n\r\f])*/y;
-
 /** An escape: its hex digits, or the character it stands for (CSS Syntax 3 §4.3.7). */
 const escapes = /\\(?:([\da-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|\r\n|[\n\r\f]|([^]))/g;
 
@@ -343,6 +332,9 @@ const unescaped = (value: string): string => value.replace(escapes, (_, hex: str
   return hex === undefined ? char : code === 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(code);
 });
 
+/** What one spelling of an attribute selector may have and another not: a quoted or unquoted value, and gaps. */
+const attributeParts = /=\s*(?:"((?:\\[^]|[^"\\])*)"|'((?:\\[^]|[^'\\])*)'|((?:\\(?:[\da-fA-F]{1,6}(?:\r\n|[ \t\n\r\f])?|[^])|[^\]\\ \t\n\r\f])*))\s*|(?<=[-\w\u0080-\uFFFF])(\s)\s*(?=[-\w\u0080-\uFFFF])|(\\[^])|\s+/g;
+
 /**
  * An attribute selector's identity: its authored spelling (ledger O7 keeps the
  * whitespace) with every gap dropped except one that separates two identifier
@@ -350,41 +342,14 @@ const unescaped = (value: string): string => value.replace(escapes, (_, hex: str
  * spelling, however it was quoted or escaped (ledger X6). So `[ b ]` and `[b]`,
  * or `[href=x i]` and `[href='x'i]`, are one selector to extend.
  *
- * ponytail: rescans the attribute token's text, which only an extend document's
+ * ponytail: reads the attribute token's text, which only an extend document's
  * IR does, once per token. A parser-built identity on the node is the upgrade
  * if a hot consumer ever needs it.
  */
-function attributeSelectorIdentity(text: string): string {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code === 0x5C) {
-      out += text.slice(i, i + 2);
-      i++;
-    } else if (code === 0x3D) {
-      do {
-        i++;
-      } while (isWhitespaceCode(text.charCodeAt(i)));
-      const quoted = isQuote(text[i]);
-      unquotedValue.lastIndex = i;
-      const value = quoted ? text.slice(i + 1, stringEnd(text, i)) : unquotedValue.exec(text)![0];
-      out += `=${JSON.stringify(unescaped(value))}`;
-      i += value.length + (quoted ? 1 : -1);
-    } else if (isWhitespaceCode(code)) {
-      let next = i + 1;
-      while (next < text.length && isWhitespaceCode(text.charCodeAt(next))) {
-        next++;
-      }
-      if (isIdentifierCode(out.charCodeAt(out.length - 1)) && isIdentifierCode(text.charCodeAt(next))) {
-        out += ' ';
-      }
-      i = next - 1;
-    } else {
-      out += text[i];
-    }
-  }
-  return out;
-}
+const attributeSelectorIdentity = (text: string): string => text.replace(attributeParts, (_, double, single, bare, gap, escape) => {
+  const value: string | undefined = double ?? single ?? bare;
+  return value !== undefined ? `=${JSON.stringify(unescaped(value))}` : gap === undefined ? escape ?? '' : ' ';
+});
 
 function compoundFromTokens(value: SimpleToken[]): Compound {
   return { value: value.map(simpleFromToken) };
