@@ -54,8 +54,8 @@ export const double = size => dimension(size.number * 2, size.unit);
 
 The same file works from `.less`, `.scss` and `.jess`. A function gets the same nodes from each.
 
-Scripts need the `@jesscss/plugin-js` package and [Deno](https://deno.com), and run in Deno's
-sandbox:
+Scripts need the `@jesscss/plugin-js` package. They run in the sandbox of
+[Deno](https://deno.com), which the package installs:
 
 ```bash
 npm install --save-dev @jesscss/plugin-js

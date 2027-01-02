@@ -352,6 +352,14 @@ Less 5 accepts `ieCompat` and ignores it, reporting a `deprecation/ie-compat-opt
 
 False by default. Runs [inline JavaScript](../advanced/inline-javascript.md) in `.less` files, with no access to files, environment variables or the network. It needs the `@jesscss/plugin-js` package. Inline JavaScript is deprecated and will be removed in a future version; write a function in a JavaScript file and load it with `@use`.
 
+#### Turn Off Scripts
+
+| | |
+|---|---|
+| `lessc --disable-script-modules` | `{ disableScriptModules: true }` |
+
+Less never runs a script: [`@plugin`](../features/plugins), a JavaScript file in [`@use`](../features/use#javascript-modules) and inline JavaScript are errors. Plugins you pass in the `plugins` option still run. Less 4's `--disable-plugin-rule` and `disablePluginRule` do the same, and are deprecated.
+
 #### Global Variables
 
 | | |

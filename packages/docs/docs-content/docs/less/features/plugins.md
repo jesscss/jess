@@ -9,18 +9,18 @@ Released [v2.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
 > Import JavaScript plugins to add Less.js functions and features
 
-`@plugin` is deprecated. For a new function, use [`@use`](./use) and [the node API](./javascript-functions.mdx).
-
-:::warning 5.x+ status
-In the 5.x+ track, `@plugin` is **deprecated** and **experimentally supported**.
-
-`@use` script modules are the replacement for imported functions and data.
-Less derives their namespace from the file name; it does not implement `@from`.
-For the canonical syntax and support status, see
-[Modules and Imports](./modules-and-imports.mdx).
+:::warning
+`@plugin` is deprecated. It still works in Less 5, and each use prints a warning. To write
+a new function, load a JavaScript file with [`@use`](./use#javascript-modules).
 :::
 
 ## Writing your first plugin
+
+`@plugin` needs one more package, which runs your script in a sandbox:
+
+```bash
+npm install --save-dev @jesscss/plugin-js
+```
 
 Using a `@plugin` at-rule is similar to using an `@import` for your `.less` files.
 ```less
@@ -36,7 +36,7 @@ registerPlugin({
     }
 })
 ```
-or you can use `module.exports` (shimmed to work in browser as well as Node.js).
+or you can use `module.exports`.
 ```js
 module.exports = {
     install: function(less, pluginManager, functions) {
@@ -46,7 +46,7 @@ module.exports = {
     }
 };
 ```
-Note that other Node.js CommonJS conventions, like `require()` are not available in the browser. Keep this in mind when writing cross-platform plugins.
+`require()` loads only your own files, by a relative path such as `require('./helpers')`. It cannot load a package, or a part of Node.js such as `path`.
 
 What can you do with a plugin? A lot, but let's start with the basics. We'll focus first on what you might put inside the `install` function. Let's say you write this:
 
@@ -71,24 +71,20 @@ If you were to use this in your stylesheet:
 You would get:
 ```less
 .show-me-pi {
-  value: 3.141592653589793;
+  value: 3.1415926536;
 }
 ```
-However, you would need to return a proper Less node if you wanted to, say, multiply that against other values or do other Less operations. Otherwise the output in your stylesheet is plain text (which may be fine for your purposes).
-
-Meaning, this is more correct:
+A JavaScript number is a number in Less. For one with a unit, return a Less node:
 ```js
 functions.add('pi', function() {
-    return new tree.Dimension(Math.PI);
+    return new tree.Dimension(Math.PI, 'px');
 });
 ```
-_Note: A dimension is a number with or without a unit, like "10px", which would be `less.Dimension(10, "px")`. For broader API reference, see [Less API](../usage/api)._
-
-Now you can use your function in operations.
+You can use either one in operations.
 ```less
 @plugin "my-plugin";
 .show-me-pi {
-  value: pi() * 2;
+  value: pi() * 2;   // 6.283185307px
 }
 ```
 
@@ -136,12 +132,12 @@ This will produce:
 }
 ```
 
-For plugin authors sharing their plugins, that means you can also effectively make private functions by placing them in a particular scope. As in, this will cause an error:
+For plugin authors sharing their plugins, that means you can also effectively make private functions by placing them in a particular scope. Outside the scope, the function is not known, so Less writes the call as it is:
 ```less
 .el {
     @plugin "lib1";
 }
-@value: foo();
+@value: foo();   // foo()
 ```
 
 As of Less 3.0, functions can return any kind of Node type, and can be called at any level.
@@ -227,8 +223,8 @@ Its methods for visitors and pre-processors do not work, because Less 5 runs nei
  - visitors (e.g. [less-plugin-inline-urls](https://github.com/less/less-plugin-inline-urls)): there is no visitor API; port the transform to a function plugin or a step on the compiled CSS.
 
 :::note 5.x
-The full Less 4.x `less.tree` API is not part of Less 5. Function plugins are
-still supported (see the status note at the top of this page).
+The full Less 4.x `less.tree` API is not part of Less 5. Function plugins
+still work (see the note at the top of this page).
 :::
 
 ## Pre-Loaded Plugins
