@@ -15,7 +15,7 @@ A plugin that a stylesheet names with [`@plugin`](../features/plugins), which is
 runs in a sandbox. Install the package that runs it:
 
 ```bash
-npm install --save-dev @jesscss/plugin-js
+npm install --save-dev @jesscss/plugin-js@alpha
 ```
 
 A plugin you pass to Less yourself, in the `plugins` option or on the command line, runs in
@@ -30,7 +30,7 @@ exception: an installed package the stylesheet names (`@plugin "name"`), which
 package resolution found in a `node_modules` outside the root. The directory of
 that package is readable too, and nothing else around it. Set
 `compile.jsReadRoot` in a `styles.config.*` to an absolute path to choose
-another root. A script cannot read environment variables, start a program or use the network.
+another root. A script cannot read environment variables, start a program or, unless you [allow it](./migrating-to-v5#safer-javascript-execution-model), use the network.
 
 This is a deliberate difference from Less 4.x, which ran a plugin script in the
 Node process with full access to the file system, the environment, and the

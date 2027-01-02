@@ -66,4 +66,4 @@ less.logger.addListener({
 });
 ```
 
-Note: all functions are optional. `warn` gets each warning about the stylesheet, such as a deprecated feature, with its file and line. They are also in `output.warnings`. An error is not logged: it is passed to the callback, or rejects the promise.
+Note: all functions are optional. `warn` gets each warning about the stylesheet, such as a deprecated feature, with its file and line. They are also in `output.warnings`. After five of one kind, the rest are counted in one line; the option `verbose: true` gives every one. `warn` also tells you about a deprecated option. An error is not logged: it is passed to the callback, or rejects the promise.

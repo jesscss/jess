@@ -15,7 +15,7 @@ A change to how Less compiles goes in `jesscss/jess`. Its
 
 ## Work on the `less` package
 
-You need [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io).
+You need [Node.js](https://nodejs.org) 20.19 or 22.12 and up, and [pnpm](https://pnpm.io).
 
 ```bash
 git clone --branch alpha https://github.com/less/less.js.git

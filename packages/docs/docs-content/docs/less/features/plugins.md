@@ -19,7 +19,7 @@ a new function, load a JavaScript file with [`@use`](./use#javascript-modules).
 `@plugin` needs one more package, which runs your script in a sandbox:
 
 ```bash
-npm install --save-dev @jesscss/plugin-js
+npm install --save-dev @jesscss/plugin-js@alpha
 ```
 
 Using a `@plugin` at-rule is similar to using an `@import` for your `.less` files.

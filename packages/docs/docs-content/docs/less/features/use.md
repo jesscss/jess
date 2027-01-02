@@ -100,7 +100,7 @@ A function receives nodes, not plain numbers: `10px` arrives as an object whose 
 This needs the `@jesscss/plugin-js` package. JavaScript runs in the sandbox of [Deno](https://deno.com), which the package installs, while your stylesheet compiles:
 
 ```bash
-npm install --save-dev @jesscss/plugin-js
+npm install --save-dev @jesscss/plugin-js@alpha
 ```
 
 A function also runs in the browser when you give it a variable you [`@expose`](./expose#your-own-functions), so that its result follows the variable.

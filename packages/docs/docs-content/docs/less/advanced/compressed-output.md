@@ -5,7 +5,7 @@ audiences:
   - less
 origin: less
 ---
-`compress` writes the smallest CSS that means exactly the same thing:
+`compress` writes smaller CSS that means the same thing:
 
 ```bash
 npx lessc --compress styles.less styles.css
@@ -15,7 +15,7 @@ npx lessc --compress styles.less styles.css
 const { css } = await less.render(source, { compress: true });
 ```
 
-It removes whitespace and comments, and writes each value in its shortest form. It never merges,
+It removes whitespace and comments, and writes numbers, colors and quotes in a shorter form. It never merges,
 reorders or drops declarations, so the cascade stays as you wrote it. It works with
 [nested or collapsed output](./output-model) and with [source maps](../usage/sourcemaps).
 
@@ -28,11 +28,12 @@ reorders or drops declarations, so the cascade stays as you wrote it. It works w
 | Combinators | `.a > .b`, `.a + .b`, `.a ~ .b` | `.a>.b`, `.a+.b`, `.a~.b` |
 | At-rules | `@media (min-width: 40em)` | `@media(min-width:40em)` |
 | Lists with commas | `a 1s, b 2s` | `a 1s,b 2s` |
+| A slash between values | `12px / 1.5` | `12px/1.5` |
 | `!important` | `1px !important` | `1px!important` |
 | Empty rules | `.a { }` | *(removed)* |
 | Comments | `/* note */` | *(removed)* |
 
-A comment that starts with `/*!`, such as a license, is kept.
+A comment that starts with `/*!`, such as a license, is kept, unless it is inside a value.
 
 ## Values
 
@@ -55,6 +56,8 @@ Internet Explorer does not read a hex color with an alpha, such as `#000000a6`.
   after commas and the extra zeros go.
 - **Text a variable becomes part of.** With `@c: #ffffff`, `.s-@{c}` and `"@{c}"` keep all six
   digits, because shorter text would be a different name or string.
+- **Custom properties.** `--gap: 0.50px` keeps its value, spaces and comments, because a script can
+  read them.
 - **`calc()`**, and values such as `margin: 0 0 0 0` that have a shorter equivalent.
 - **Repeated rules, selectors and media queries.** They are not merged.
 
@@ -63,8 +66,10 @@ Internet Explorer does not read a hex color with an alpha, such as `#000000a6`.
 | | Less 4 | Less 5 |
 | --- | --- | --- |
 | A zero length from a variable or math | `0` | `0px` |
+| `a / b`, as in `grid-area: 1 / 2` | Stays | `a/b` |
+| Custom properties | Shortened | Stay as written |
 | `#ff0000` | Stays | `red` |
-| `rgba()` | Stays | Hex, when shorter |
+| `rgba()` with transparency | Stays | Hex, when shorter |
 | `@media (…)` | Keeps the space | `@media(…)` |
 | `!important` | Keeps the space | No space |
 | Unneeded quotes in `url()` and attribute selectors | Kept | Removed |
