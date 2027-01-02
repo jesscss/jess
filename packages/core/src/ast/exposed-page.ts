@@ -501,7 +501,10 @@ export function derivedName(e: ExposedLane<unknown>, v: EvalValue, recipe: Expor
   if (known !== undefined) {
     return known;
   }
-  const base = `--${firstOf(e, v)}-${called.slice(called.lastIndexOf('.') + 1)}-${sheetKey(e.s.context)}`;
+  const word = called.slice(called.lastIndexOf('.') + 1);
+
+  /* Less's `%()` is no part of a name, so the function's own stands for it. */
+  const base = `--${firstOf(e, v)}-${word === '%' && 'fn' in recipe ? recipe.fn.name : word}-${sheetKey(e.s.context)}`;
 
   /* An author's own function is named by its file, which is somewhere else on each machine. */
   const portable = (key: string, value: unknown): unknown => key === 'module' && typeof value === 'string' && isAbsolute(value) ? portablePath(value) : value;

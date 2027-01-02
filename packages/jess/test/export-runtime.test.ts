@@ -82,8 +82,13 @@ describe('the export runtime', () => {
     'mix(@a, @b, 150%)',
     'mix(@a, var(--z), 150%)',
     'mix(var(--y), @a, 150%)'
-  ])('does not print a built-in with no form, unimported in a classic partial: %s', async (call) => {
-    expect((await compileWithPartial(`.a { color: ${call}; }`)).errors).toMatchObject([{ code: 'eval/expose-not-a-value', reason: expect.stringContaining('@a is exposed') }]);
+  ])('recomputes a built-in with no form in a classic partial as in a file that imports it: %s', async (call) => {
+    const classic = await compileWithPartial(`.a { color: ${call}; }`);
+    const modern = await compile(`@use "#less";\n@expose a, b;\n@a: #c00;\n@b: #00c;\n.a { color: @less.${call}; }`);
+
+    expect(classic.errors).toEqual([]);
+    expect(Object.values(classic.runtime!.derived)).toEqual(Object.values(modern.runtime!.derived));
+    expect(classic.css).toContain('color: var(--a-mix-');
   });
 
   it.each([
@@ -111,6 +116,20 @@ describe('the export runtime', () => {
     const recompiled = await compile(`@use "#less";\n@brand: ${value};\n.a { v: ${expression}; }`);
     expect(vars['--brand']).toBe(value);
     expect(recompiled.css).toContain(`v: ${vars[property!]};`);
+  });
+
+  it.each([
+    'lightness(@a)',
+    'red(@a)',
+    'multiply(@a, #888)',
+    '%("%a", @a)'
+  ])('writes what a compile writes for %s in a file that does not import #less', async (expression) => {
+    const result = await compileWithPartial(`.x { y: ${expression}; }`);
+    const recompiled = await compile(`@a: #0a0;\n.x { y: ${expression}; }`);
+    const [name] = Object.keys(result.runtime!.derived);
+
+    expect(name).toMatch(/^--a-[\w-]+$/);
+    expect(recompiled.css).toContain(`y: ${varsOf(result)({ a: '#0a0' })[name!]};`);
   });
 
   it('leaves a function with a CSS form to the browser', async () => {
