@@ -24,6 +24,7 @@ export {
   expectedMessage,
   makeJessError,
   makeJessErrorFromDiagnostic,
+  knownMistake,
   noStylesheet,
   parserDiagnostic,
   toDiagnostic

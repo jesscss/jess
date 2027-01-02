@@ -191,6 +191,37 @@ export function expectedMessage(dialect: string, expected: readonly string[], at
   return `Unexpected ${dialect} syntax. Expected valid ${dialect} syntax here.`;
 }
 
+/** A `#` and its hex digits, where a value starts: here, or after a `:` or `,`. */
+const HEX_DIGITS = /([:,]\s*)?#([\da-f]+)(?![\w-])/iy;
+
+/** A `+` or `-` with a space before it and none after, as in `1px +2px`. */
+const GLUED_SIGN = /(?<=\s)[+-](?=[\d.@$(])/y;
+
+/** The wording for two mistakes that stop a parser on text it can name, and where that text is; else `undefined`. */
+export function knownMistake(input: string, stop: number): { at: number; message: string; reason: string; fix: string } | undefined {
+  HEX_DIGITS.lastIndex = stop;
+  const hex = HEX_DIGITS.exec(input);
+  const digits = hex?.[2]!.length;
+  if (hex !== null && digits !== 3 && digits !== 4 && digits !== 6 && digits !== 8) {
+    return {
+      at: stop + (hex[1]?.length ?? 0),
+      message: `"#${hex[2]}" is not a color.`,
+      reason: `A hex color has 3, 4, 6 or 8 digits, and this has ${digits}.`,
+      fix: 'Correct the color.'
+    };
+  }
+  GLUED_SIGN.lastIndex = stop;
+  const sign = GLUED_SIGN.exec(input)?.[0];
+  return sign === undefined
+    ? undefined
+    : {
+        at: stop,
+        message: `A space is missing after "${sign}".`,
+        reason: `With a space before "${sign}" and none after, it is the sign of the next value, not math.`,
+        fix: `Write a space on both sides of "${sign}".`
+      };
+}
+
 /** What a parser says when its run completed over a value that is not a document: a defect in the grammar, not in the source. */
 export function noStylesheet(dialect: string): { message: string; reason: string; fix: string } {
   return {
