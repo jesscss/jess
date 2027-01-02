@@ -9,7 +9,6 @@ slug: "/tools/plugins"
 |---|---|
 | [Autoprefixer](https://github.com/less/less-plugin-autoprefix) | Add vendor prefixes
 | [CSScomb](https://github.com/bassjobsen/less-plugin-csscomb/) | Beautify/format
-| [clean-css](https://github.com/less/less-plugin-clean-css) | Compress/minify
 | [CSSWring](https://github.com/bassjobsen/less-plugin-csswring) | Compress/minify
 | [css-flip](https://github.com/bassjobsen/less-plugin-css-flip) | Generate left-to-right (LTR) or right-to-left (RTL) CSS
 | [functions](https://github.com/seven-phases-max/less-plugin-functions) | Write custom Less functions in Less itself

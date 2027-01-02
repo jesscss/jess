@@ -206,7 +206,7 @@ A Less.js plugin should export an object that has one or more of these propertie
 The PluginManager instance for the `install()` function provides methods for adding visitors, file managers, and post-processors.
 
 Here are some example repos showing the different plugin types.
- - post-processor: https://github.com/less/less-plugin-clean-css
+ - post-processor: https://github.com/less/less-plugin-autoprefix
  - visitor: https://github.com/less/less-plugin-inline-urls
  - file-manager: https://github.com/less/less-plugin-npm-import
 

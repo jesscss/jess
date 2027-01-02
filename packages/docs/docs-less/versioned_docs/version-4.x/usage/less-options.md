@@ -275,13 +275,13 @@ See: [Pre-Loaded Plugins](/docs/usage/plugins)
 Runs the less parser and just reports errors without any output.
 
 
-#### Compress (Deprecated)
+#### Compress {#compress-deprecated}
 
 | | |
 |---|---|
 | `lessc --compress -x` | `{ compress: true }` |
 
-Compress using less built-in compression. This does an okay job but does not utilise all the tricks of dedicated css compression. In general, we recommend looking at third-party tools that clean and compress CSS after your Less has been transformed to CSS.
+Makes the CSS smaller by removing the whitespace it does not need. Less 4.11.0 and earlier print a deprecation warning for it, which you can ignore: `compress` stays, and Less 5 has it too.
 
 
 #### Allow Imports from Insecure HTTPS Hosts
