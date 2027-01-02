@@ -13,7 +13,6 @@
       "@jridgewell/resolve-uri",
       "@jridgewell/sourcemap-codec",
       "@jridgewell/trace-mapping",
-      "@ungap/set-methods",
       "chalk"
     ],
     "bytes": 564015

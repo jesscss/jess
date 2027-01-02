@@ -53,7 +53,6 @@
   },
   "dependencies": {
     "@jesscss/core": "workspace:*",
-    "linecraft": "0.2.8",
     "styles-config": "workspace:*"
   },
   "author": "Matthew Dean <matthew-dean@users.noreply.github.com>",
@@ -62,5 +61,8 @@
     "url": "https://github.com/jesscss/jess/issues"
   },
   "homepage": "https://github.com/jesscss/jess#readme",
-  "module": "lib/index.js"
+  "module": "lib/index.js",
+  "devDependencies": {
+    "linecraft": "0.2.8"
+  }
 }

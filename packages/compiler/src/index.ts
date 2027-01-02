@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { configsAboveReadRoot, getConfigWithMeta, hostConfigsFor, prepareConfigsFor, type ConfigWithMeta } from './config.js';
+import { configsAboveReadRoot, getConfigWithMeta, hostConfigsFor, loadsConfigs, prepareConfigsFor, type ConfigWithMeta } from './config.js';
 import {
   Context,
   ImportTargets,
@@ -529,14 +529,6 @@ const resolveJsReadRoot = (
   return entryRoot ?? configRoot ?? process.cwd();
 };
 
-/**
- * Whether a source file's settings load its `styles.config` files. A config is
- * code, so none is loaded for a file in an installed package: compiling a
- * project never runs a dependency's config.
- */
-const loadsConfig = (sourcePath: string): boolean =>
-  path.isAbsolute(sourcePath) && !sourcePath.split(path.sep).includes('node_modules');
-
 /** The files a render read (`RenderResult.loadedUrls`). */
 const importedFiles = (context: Context): string[] => {
   const entry = path.resolve(context.entryFilePath);
@@ -596,7 +588,8 @@ export class Compiler {
     renderOptions?: Partial<ConfigOptions>,
     parseInput: { language?: string; extension?: string } = {}
   ): ResolvedRenderConfig {
-    const entryFolder: ConfigWithMeta = filePath ? getConfigWithMeta(path.dirname(filePath)) : { config: {} };
+    const entryDir = path.resolve(filePath ? path.dirname(filePath) : '.');
+    const entryFolder: ConfigWithMeta = filePath && loadsConfigs(entryDir, entryDir) ? getConfigWithMeta(path.dirname(filePath)) : { config: {} };
     const { config: loadedFileConfig, configFilePath } = entryFolder;
     const explicitConfig: ConfigOptions = mergeConfig(createBaseConfig(), this.baseOptsNormalized, renderOptions);
     const effectiveConfig: ConfigOptions = mergeConfig(createBaseConfig(), loadedFileConfig, explicitConfig);
@@ -627,13 +620,9 @@ export class Compiler {
       sourceLanguage: string,
       pluginSettings?: Readonly<Record<string, unknown>>
     ): SourceSettings => {
-      /*
-       * A config file is code: none is loaded for a file in an installed
-       * package, so compiling a project never runs a dependency's config.
-       */
       const folder: ConfigWithMeta = sourcePath === filePath
         ? entryFolder
-        : loadsConfig(sourcePath)
+        : loadsConfigs(path.dirname(sourcePath), entryDir)
           ? getConfigWithMeta(path.dirname(sourcePath))
           : { config: {} };
       const params = { language: sourceLanguage, input: sourcePath };
@@ -1103,7 +1092,8 @@ export class Compiler {
 
     /* In the sandbox, the config chain a file's settings need is decoded before it is parsed. */
     if (inScriptSandbox()) {
-      contextOptions.prepareSource = file => (loadsConfig(file) ? prepareConfigsFor(path.dirname(file)) : undefined);
+      const entryDir = path.resolve(resolved.filePath ? path.dirname(resolved.filePath) : '.');
+      contextOptions.prepareSource = file => (loadsConfigs(path.dirname(file), entryDir) ? prepareConfigsFor(path.dirname(file)) : undefined);
     }
     const usesDeprecatedDisablePluginRule = Boolean(contextOptions.disablePluginRule);
     contextOptions.disableScriptModules = Boolean(contextOptions.disableScriptModules

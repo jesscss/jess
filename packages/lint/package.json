@@ -38,12 +38,12 @@
   "dependencies": {
     "@jesscss/core": "workspace:*",
     "@jesscss/diagnostics-core": "workspace:*",
-    "glob": "^10.2.1",
-    "linecraft": "0.2.8",
+    "glob": "^15.0.21",
     "styles-config": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
+    "linecraft": "0.2.8",
     "postcss-less": "~6.0.0",
     "postcss-scss": "~4.0.9",
     "stylelint": "~17.14.1",
