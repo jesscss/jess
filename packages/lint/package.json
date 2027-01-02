@@ -38,7 +38,7 @@
   "dependencies": {
     "@jesscss/core": "workspace:*",
     "@jesscss/diagnostics-core": "workspace:*",
-    "glob": "^15.0.21",
+    "glob": "^15.0.14",
     "styles-config": "workspace:*"
   },
   "devDependencies": {
