@@ -43,7 +43,7 @@ first. Less 4.x anchored the merged output at the first occurrence; 5.x anchors 
 the last. This is an intentional divergence, not a bug.
 
 ```less
-.shadow-base {
+.shadow-base() {
   box-shadow+: rgba(0, 0, 0, 0.12);
 }
 .shadow-elevated {

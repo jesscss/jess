@@ -7,6 +7,7 @@
  * shapes plus the text, clone, from-AST, and atom primitives they all share.
  */
 
+import { stringEnd } from '../css-syntax.js';
 import { renderCombinator } from '../node.js';
 import type { Combinator } from '../node.js';
 import { ANY_ELEMENT, pseudoHasInterp, simpleTokenText } from '../nodes.js';
@@ -334,9 +335,9 @@ const isWhitespaceCode = (code: number): boolean =>
 /**
  * An attribute selector's identity: its authored spelling (ledger O7 keeps the
  * whitespace) with every gap dropped except one that separates two identifier
- * characters, since `[a=y i]` (a value and its flag) is not `[a=yi]`. Strings
- * and escapes are kept as written. So `[ b ]` and `[b]`, or `[href="x" i]` and
- * `[href="x"i]`, are one selector to extend.
+ * characters, since `[a y]` is not `[ay]`, and with the value in double quotes,
+ * however it was written. Escapes are kept as written. So `[ b ]` and `[b]`, or
+ * `[href=x i]` and `[href='x'i]`, are one selector to extend.
  *
  * ponytail: rescans the attribute token's text, which only an extend document's
  * IR does, once per token. A parser-built identity on the node is the upgrade
@@ -344,15 +345,23 @@ const isWhitespaceCode = (code: number): boolean =>
  */
 function attributeSelectorIdentity(text: string): string {
   let out = '';
-  let quote = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code === 0x5C) {
       out += text.slice(i, i + 2);
       i++;
-    } else if (quote !== 0 || code === 0x22 || code === 0x27) {
-      quote = quote === 0 ? code : code === quote ? 0 : quote;
-      out += text[i];
+    } else if (code === 0x22 || code === 0x27) {
+      const end = stringEnd(text, i);
+      const value = text.slice(i + 1, end);
+      out += value.includes('"') ? text.slice(i, end + 1) : `"${value}"`;
+      i = end;
+    } else if (out.charCodeAt(out.length - 1) === 0x3D && !isWhitespaceCode(code)) {
+      let end = i;
+      while (end < text.length && text.charCodeAt(end) !== 0x5D && !isWhitespaceCode(text.charCodeAt(end))) {
+        end += text.charCodeAt(end) === 0x5C ? 2 : 1;
+      }
+      out += `"${text.slice(i, end)}"`;
+      i = end - 1;
     } else if (isWhitespaceCode(code)) {
       let next = i + 1;
       while (next < text.length && isWhitespaceCode(text.charCodeAt(next))) {

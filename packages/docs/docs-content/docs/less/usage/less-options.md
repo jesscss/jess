@@ -129,6 +129,7 @@ Example:
 }
 ```
 Outputs:
+<!-- v5-example {"math": "always"} -->
 ```css
 .math {
   a: 2;
@@ -180,6 +181,7 @@ It is not converted:
 }
 ```
 Output:
+<!-- v5-example {"math": "parens"} -->
 ```css
 .math {
   a: 1 + 1;
@@ -206,6 +208,41 @@ _This has been replaced by the [`math`](#math) option._ Less 5 still accepts it 
 
 _Has been replaced by `rewriteUrls: "all"`._ Less 5 accepts `relativeUrls` in options and in a `styles.config` as a deprecated spelling of `rewriteUrls`: `true` means `rewriteUrls: "all"`, `false` leaves the default, and an explicit `rewriteUrls` wins. Setting it logs a deprecation warning. `lessc` does not accept `--relative-urls`: use `--rewrite-urls=all`, or its short form `-ru=all`.
 
+
+### Nested Output
+
+| | |
+|---|---|
+| `lessc --collapse-nesting=MODE` | `{ collapseNesting: MODE }` |
+
+How nested rules are written. Without this option (`false`), Less writes them nested, as CSS that browsers read themselves. A `MODE` writes them without nesting:
+
+- `native` — for browsers without CSS nesting. The selectors match and weigh the same as the nested rules. `lessc --collapse-nesting` and `{ collapseNesting: true }` mean this mode.
+- `compact` — as `native`, and groups more selectors in `:is()`. The output is smaller, and some selectors weigh more.
+- `concat` — joins the selectors as text, as Less 4 did. Use it for a stylesheet that depends on the Less 4 selectors.
+
+```less
+.a, #b {
+  .c { color: red; }
+}
+```
+
+<!-- v5-example {"collapseNesting": "native"} -->
+```css
+:is(.a, #b) .c {
+  color: red;
+}
+```
+
+<!-- v5-example {"collapseNesting": "concat"} -->
+```css
+.a .c,
+#b .c {
+  color: red;
+}
+```
+
+See [CSS nesting support](./migrating-to-v5.md#css-nesting-support) for what each mode changes coming from Less 4, and [Selector Compaction](../advanced/selector-compaction.md) for every rule.
 
 ### Unit Mode
 

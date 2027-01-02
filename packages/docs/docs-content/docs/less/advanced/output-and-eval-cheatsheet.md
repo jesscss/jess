@@ -119,7 +119,7 @@ written `rgb(3px > 2px, 1, 2)`.
 ```
 ```css
 .a { color: hsl(200, 50%, 40%); }
-.b { color: #4d9fd9; }
+.b { color: hsl(200, 50%, 50%); }
 ```
 
 ### Nested output + `:is()` compaction

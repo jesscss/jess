@@ -30,9 +30,7 @@ Outputs:
 ```css
 .navbar {
   display: block;
-}
-@media (min-width: 768px) {
-  .navbar {
+  @media (min-width: 768px) {
     display: inline-block;
   }
 }

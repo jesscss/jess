@@ -67,6 +67,7 @@ A deeply-nested block factors its prefix instead of exploding combinatorially:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "compact"} -->
 ```css
 #first #deux :is(#fourth, #five, #six) :is(.seven, .eight > #nine) {
   margin: 0;
@@ -110,6 +111,7 @@ its group specificity into the join:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 :is(.a, #b) .c {
   color: red;
@@ -161,6 +163,7 @@ A common real-world shape is a table reset that nests several element selectors 
 }
 ```
 
+<!-- v5-example {"collapseNesting": "compact"} -->
 ```css
 .table-borderless :is(th, td, thead th, tbody + tbody) {
   border: 0;
@@ -218,6 +221,7 @@ Branches that fail a check join the ancestor on their own, and the rest still fo
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 .table-borderless :is(th, td),
 .table-borderless thead th,
@@ -240,6 +244,7 @@ appear in the order their first branch appears:
 }
 ```
 
+<!-- v5-example {"collapseNesting": "native"} -->
 ```css
 .t :is(th, td),
 .t :is(.x, .y) {

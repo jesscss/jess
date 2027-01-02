@@ -149,7 +149,7 @@ Returns: `percentage` 0-100%
 
 Example: `luma(rgb(100, 200, 30))`
 
-Output: `44%`
+Output: `44.11161568%`
 
 
 ### luminance
@@ -162,4 +162,4 @@ Returns: `percentage` 0-100%
 
 Example: `luminance(rgb(100, 200, 30))`
 
-Output: `65%`
+Output: `65.28078431%`
