@@ -1,11 +1,8 @@
 ---
 title: "Math Functions"
 slug: "/functions/math-functions"
-audiences:
-  - less
-origin: less
 ---
-### ceil
+## ceil
 
 > Rounds up to the next highest integer.
 
@@ -18,7 +15,7 @@ Example: `ceil(2.4)`
 Output: `3`
 
 
-### floor
+## floor
 
 > Rounds down to the next lowest integer.
 
@@ -31,7 +28,7 @@ Example: `floor(2.6)`
 Output: `2`
 
 
-### percentage
+## percentage
 
 > Converts a floating point number into a percentage string.
 
@@ -44,7 +41,7 @@ Example: `percentage(0.5)`
 Output: `50%`
 
 
-### round
+## round
 
 > Applies rounding.
 
@@ -63,7 +60,7 @@ Example: `round(1.67, 1)`
 Output: `1.7`
 
 
-### sqrt
+## sqrt
 
 > Calculates square root of a number. Keeps units as they are.
 
@@ -96,7 +93,7 @@ Output:
 ```
 
 
-### abs
+## abs
 
 > Calculates absolute value of a number. Keeps units as they are.
 
@@ -113,7 +110,7 @@ Example #2: `abs(-18.6%)`
 Output: `18.6%;`
 
 
-### sin
+## sin
 
 > Calculates sine function.
 
@@ -140,7 +137,7 @@ Output:
 ```
 
 
-### asin
+## asin
 
 > Calculates arcsine (inverse of sine) function.
 
@@ -167,7 +164,7 @@ NaNrad
 ```
 
 
-### cos
+## cos
 
 > Calculates cosine function.
 
@@ -194,7 +191,7 @@ Output:
 ```
 
 
-### acos
+## acos
 
 > Calculates arccosine (inverse of cosine) function.
 
@@ -221,7 +218,7 @@ NaNrad
 ```
 
 
-### tan
+## tan
 
 > Calculates tangent function.
 
@@ -248,7 +245,7 @@ Output:
 ```
 
 
-### atan
+## atan
 
 > Calculates arctangent (inverse of tangent) function.
 
@@ -275,7 +272,7 @@ Output:
 ```
 
 
-### pi
+## pi
 
 > Returns &pi; (pi);
 
@@ -296,7 +293,7 @@ Output:
 ```
 
 
-### pow
+## pow
 
 > Returns the value of the first argument raised to the power of the second argument.
 
@@ -329,7 +326,7 @@ NaN%
 ```
 
 
-### mod
+## mod
 
 > Returns the value of the first argument modulus second argument.
 
@@ -358,7 +355,7 @@ NaNcm;
 ```
 
 
-### min
+## min
 
 > Returns the lowest of one or more values.
 
@@ -375,7 +372,7 @@ Example: `min(3px, 42px, 1px, 16px);`
 Output: `1px`
 
 
-### max
+## max
 
 > Returns the highest of one or more values.
 

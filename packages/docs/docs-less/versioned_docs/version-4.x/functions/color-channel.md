@@ -1,11 +1,8 @@
 ---
-title: "Color Channel"
+title: "Color Channel Functions"
 slug: "/functions/color-channel"
-audiences:
-  - less
-origin: less
 ---
-### hue
+## hue
 
 > Extracts the hue channel of a color object in the HSL color space.
 
@@ -18,7 +15,7 @@ Example: `hue(hsl(90, 100%, 50%))`
 Output: `90`
 
 
-### saturation
+## saturation
 
 > Extracts the saturation channel of a color object in the HSL color space.
 
@@ -31,7 +28,7 @@ Example: `saturation(hsl(90, 100%, 50%))`
 Output: `100%`
 
 
-### lightness
+## lightness
 
 > Extracts the lightness channel of a color object in the HSL color space.
 
@@ -44,7 +41,7 @@ Example: `lightness(hsl(90, 100%, 50%))`
 Output: `50%`
 
 
-### hsvhue
+## hsvhue
 
 > Extracts the hue channel of a color object in the HSV color space.
 
@@ -57,7 +54,7 @@ Example: `hsvhue(hsv(90, 100%, 50%))`
 Output: `90`
 
 
-### hsvsaturation
+## hsvsaturation
 
 > Extracts the saturation channel of a color object in the HSV color space.
 
@@ -70,7 +67,7 @@ Example: `hsvsaturation(hsv(90, 100%, 50%))`
 Output: `100%`
 
 
-### hsvvalue
+## hsvvalue
 
 > Extracts the value channel of a color object in the HSV color space.
 
@@ -83,7 +80,7 @@ Example: `hsvvalue(hsv(90, 100%, 50%))`
 Output: `50%`
 
 
-### red
+## red
 
 > Extracts the red channel of a color object.
 
@@ -96,7 +93,7 @@ Example: `red(rgb(10, 20, 30))`
 Output: `10`
 
 
-### green
+## green
 
 > Extracts the green channel of a color object.
 
@@ -109,7 +106,7 @@ Example: `green(rgb(10, 20, 30))`
 Output: `20`
 
 
-### blue
+## blue
 
 > Extracts the blue channel of a color object.
 
@@ -122,7 +119,7 @@ Example: `blue(rgb(10, 20, 30))`
 Output: `30`
 
 
-### alpha
+## alpha
 
 > Extracts the alpha channel of a color object.
 
@@ -135,7 +132,7 @@ Example: `alpha(rgba(10, 20, 30, 0.5))`
 Output: `0.5`
 
 
-### luma
+## luma
 
 > Calculates the [luma](http://en.wikipedia.org/wiki/Luma_%28video%29) (perceptual brightness) of a color object.
 
@@ -152,7 +149,7 @@ Example: `luma(rgb(100, 200, 30))`
 Output: `44%`
 
 
-### luminance
+## luminance
 
 > Calculates the value of the luma without gamma correction (this function was named `luma` before v1.7.0)
 

@@ -1,11 +1,8 @@
 ---
 title: "Type Functions"
 slug: "/functions/type-functions"
-audiences:
-  - less
-origin: less
 ---
-### isnumber
+## isnumber
 
 > Returns `true` if a value is a number, `false` otherwise.
 
@@ -27,7 +24,7 @@ isnumber(url(...)); // false
 ```
 
 
-### isstring
+## isstring
 
 > Returns `true` if a value is a string, `false` otherwise.
 
@@ -49,7 +46,7 @@ isstring(url(...)); // false
 ```
 
 
-### iscolor
+## iscolor
 
 > Returns `true` if a value is a color, `false` otherwise.
 
@@ -71,7 +68,7 @@ iscolor(url(...)); // false
 ```
 
 
-### iskeyword
+## iskeyword
 
 > Returns `true` if a value is a keyword, `false` otherwise.
 
@@ -93,7 +90,7 @@ iskeyword(url(...)); // false
 ```
 
 
-### isurl
+## isurl
 
 > Returns `true` if a value is a url, `false` otherwise.
 
@@ -115,7 +112,7 @@ isurl(url(...)); // true
 ```
 
 
-### ispixel
+## ispixel
 
 > Returns `true` if a value is a number in pixels, `false` otherwise.
 
@@ -137,7 +134,7 @@ ispixel(url(...)); // false
 ```
 
 
-### isem
+## isem
 
 > Returns `true` if a value is an em value, `false` otherwise.
 
@@ -159,7 +156,7 @@ isem(url(...)); // false
 ```
 
 
-### ispercentage
+## ispercentage
 
 > Returns `true` if a value is a percentage value, `false` otherwise.
 
@@ -181,7 +178,7 @@ ispercentage(url(...)); // false
 ```
 
 
-### isunit
+## isunit
 
 > Returns `true` if a value is a number in specified units, `false` otherwise.
 
@@ -206,7 +203,7 @@ isunit("mm", mm);  // false
 ```
 
 
-### isruleset
+## isruleset
 
 > Returns `true` if a value is a ruleset, `false` otherwise.
 
@@ -233,7 +230,7 @@ isruleset(keyword);  // false
 isruleset(url(...)); // false
 ```
 
-### isdefined
+## isdefined
 
 _Released [v4.0.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)_
 

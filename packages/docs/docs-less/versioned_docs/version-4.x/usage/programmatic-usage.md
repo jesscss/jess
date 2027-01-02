@@ -1,9 +1,6 @@
 ---
 title: "Programmatic Usage"
 slug: "/usage/programmatic-usage"
-audiences:
-  - less
-origin: less
 ---
 The main entry point into `less` is the `less.render` function. This takes the following format
 
@@ -49,7 +46,7 @@ less.render(lessInput, {sourceMap: {sourceMapFileInline: true}})
 }
 ```
 
-### Getting Access to the Log
+## Getting Access to the Log
 
 You can add a log listener with the following code
 

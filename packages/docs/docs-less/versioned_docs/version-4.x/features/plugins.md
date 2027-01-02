@@ -1,14 +1,10 @@
 ---
-title: "Plugins"
+title: "@plugin At-Rules"
 slug: "/features/plugins"
-audiences:
-  - less
-origin: less
 ---
 Released [v2.5.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)
 
 > Import JavaScript plugins to add Less.js functions and features
-
 
 ## Writing your first plugin
 
@@ -72,7 +68,7 @@ functions.add('pi', function() {
     return new tree.Dimension(Math.PI);
 });
 ```
-_Note: A dimension is a number with or without a unit, like "10px", which would be `less.Dimension(10, "px")`. For broader API reference, see [Less API](../usage/api)._
+_Note: A dimension is a number with or without a unit, like "10px", which would be `less.Dimension(10, "px")`. For a list of units, see [the list in the Less source](https://github.com/less/less.js/blob/master/packages/less/lib/less/data/unit-conversions.js)._
 
 Now you can use your function in operations.
 ```less
@@ -209,8 +205,8 @@ A Less.js plugin should export an object that has one or more of these propertie
 ```
 The PluginManager instance for the `install()` function provides methods for adding visitors, file managers, and post-processors.
 
-Here are some example repos showing the different plugin types. <!-- TODO: updated examples -->
- - post-processor: https://github.com/less/less-plugin-clean-css
+Here are some example repos showing the different plugin types.
+ - post-processor: https://github.com/less/less-plugin-autoprefix
  - visitor: https://github.com/less/less-plugin-inline-urls
  - file-manager: https://github.com/less/less-plugin-npm-import
 
@@ -218,4 +214,4 @@ Here are some example repos showing the different plugin types. <!-- TODO: updat
 
 While a `@plugin` call works well for most scenarios, there are times when you might want to load a plugin before parsing starts.
 
-See: [Pre-Loaded Plugins](../usage/plugins) in the "Using Less.js" section for how to do that.
+See: [Pre-Loaded Plugins](/docs/usage/plugins) in the "Using Less.js" section for how to do that.

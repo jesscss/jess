@@ -1,9 +1,6 @@
 ---
 title: "Scope"
 slug: "/features/scope"
-audiences:
-  - less
-origin: less
 ---
 > Some additional scoping features of Less
 

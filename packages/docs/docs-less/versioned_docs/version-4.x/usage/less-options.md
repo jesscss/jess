@@ -1,9 +1,6 @@
 ---
 title: "Less.js Options"
 slug: "/usage/less-options"
-audiences:
-  - less
-origin: less
 ---
 ## Cross-Platform Options
 
@@ -38,7 +35,7 @@ By default URLs are kept as-is (`off`), so if you import a file in a sub-directo
 
 ```css
 /* main.less */
-@import "./global/fonts.less";
+@import "global/fonts.less";
 ```
 
 ```css
@@ -181,7 +178,7 @@ Output:
 
 #### Strict Math (Deprecated)
 
-_This has been replaced by the [`math`](#math) option._
+_This has been replaced by the [`math`](/docs/usage/less-options#math) option._
 
 
 
@@ -266,7 +263,7 @@ Generates inline source-mapping. This was the only option before browsers starte
 
 #### Pre-Loaded Plugin
 
-See: [Pre-Loaded Plugins](./plugins)
+See: [Pre-Loaded Plugins](/docs/usage/plugins)
 
 
 #### Lint
@@ -278,13 +275,13 @@ See: [Pre-Loaded Plugins](./plugins)
 Runs the less parser and just reports errors without any output.
 
 
-#### Compress (Deprecated)
+#### Compress {#compress-deprecated}
 
 | | |
 |---|---|
 | `lessc --compress -x` | `{ compress: true }` |
 
-Compress using less built-in compression. This does an okay job but does not utilise all the tricks of dedicated css compression. In general, we recommend looking at third-party tools that clean and compress CSS after your Less has been transformed to CSS.
+Makes the CSS smaller by removing the whitespace it does not need. Less 4.11.0 and earlier print a deprecation warning for it, which you can ignore: `compress` stays, and Less 5 has it too.
 
 
 #### Allow Imports from Insecure HTTPS Hosts

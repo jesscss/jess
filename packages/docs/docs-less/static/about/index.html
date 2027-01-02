@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>About | Less</title>
+<link rel="canonical" href="https://lesscss.org/docs/about/history">
+<noscript><meta http-equiv="refresh" content="0; url=/docs/about/history"></noscript>
+<p>This page has moved to <a href="/docs/about/history">About</a>.</p>
+<script>
+/* Each section of the page that used to be here, and where it is now. */
+const moved = {
+  "history": "/docs/about/history",
+  "team": "/docs/about/community#core-team",
+  "community": "/docs/about/community#community",
+  "learn-more": "/docs/about/learn-more",
+  "learn-more-books": "/docs/about/learn-more#books",
+  "learn-more-videos": "/docs/about/learn-more#videos",
+  "translations": "/docs/about/community#translations",
+  "license-faqs": "/docs/about/community#license-faqs"
+};
+location.replace(moved[decodeURIComponent(location.hash.slice(1))] ?? '/docs/about/history');
+</script>
+</html>

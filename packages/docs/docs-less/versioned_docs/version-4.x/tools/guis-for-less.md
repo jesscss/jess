@@ -1,13 +1,10 @@
 ---
-title: "GUIs for Less.js"
+title: "GUIs for Less"
 slug: "/tools/guis-for-less"
-audiences:
-  - less
-origin: less
 ---
 <span class="warning">**Tip**: try out the different Less tools available for your platform to see which one meets your needs.</span>
 
-_This page focuses on GUI compilers. For command-line usage and tools see [Command Line Usage](../usage/command-line-usage)._
+_This page focuses on GUI compilers. For command line usage and tools see [Command Line Usage](/docs/usage/command-line-usage)._
 
 ## Cross platform
 
@@ -53,13 +50,11 @@ Get more info: [http://winless.org](http://winless.org)
 
 ### OS X
 
-#### [CodeKit](http://incident57.com/codekit)
+#### [CodeKit](https://codekitapp.com/)
 
 > CodeKit is the successor to LESS.app, and supports Less among many other preprocessing languages, such as SASS, Jade, Markdown, and many more.
 
-Get more info: [http://incident57.com/codekit](http://incident57.com/codekit)
-
-![CodeKit screenshot](http://incident57.com/codekit/images/screenshot-images.jpg)
+Get more info: [codekitapp.com](https://codekitapp.com/)
 
 #### [LiveReload](http://livereload.com)
 

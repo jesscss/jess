@@ -1,11 +1,8 @@
 ---
 title: "Logical Functions"
 slug: "/functions/logical-functions"
-audiences:
-  - less
-origin: less
 ---
-### if
+## if
 
 > Returns one of two values depending on a condition.
 
@@ -35,7 +32,7 @@ div {
 }
 ```
 
-Notes: A boolean expression supported as the `conditional` parameter are the same as [Guard Statements](../features/mixins#mixin-guards-feature).
+Notes: A boolean expression supported as the `conditional` parameter are the same as of [Guard Statements](/docs/features/mixin-guards).
 ```less
 if(not (true), foo, bar);
 if((true) and (2 > 1), foo, bar);
@@ -47,7 +44,7 @@ if(2 > 1, blue, green);   // Causes an error in 3.0-3.5.3
 if((2 > 1), blue, green); // Ok 3.6+
 ```
 
-### boolean
+## boolean
 
 > Evaluates to true or false
 

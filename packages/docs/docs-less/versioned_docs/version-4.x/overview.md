@@ -1,23 +1,22 @@
 ---
-title: "Features Overview"
-slug: "/features-overview"
-audiences:
-  - less
-origin: less
+title: "Overview"
+slug: "/"
 ---
-Less (which stands for **L**eaner **S**tyle **S**heets) is a backwards-compatible language extension for CSS. It keeps the CSS mental model, then adds just enough power to scale: variables, mixins, nesting, maps, and functions.
+> Less (which stands for Leaner Style Sheets) is a backwards-compatible language extension for CSS. This is the official documentation for Less, the language and Less.js, the JavaScript tool that converts your Less styles to CSS styles.
 
-Because Less reads like CSS, teams can adopt it fast and still ship predictable output. It works well for design-token systems, component libraries, and multi-theme products.
+Because Less looks just like CSS, you can adopt it incrementally: start with valid CSS, then add variables, mixins, nesting, and functions where they help.
 
-* _For detailed documentation on Less language features, see [Features](./features/variables)_
-* _For a list of Less built-in functions, see [Functions](./functions/math-functions)_
-* _For detailed usage instructions, see [Using Less.js](./usage/using-less)_
-* _For third-party tools for Less, see [Tools](./tools/editors-and-plugins)_
+### Find what you need
 
-What does Less add to CSS in practice? Here is a quick overview.
+* _New to Less? Start with [Using Less.js](/docs/usage/command-line-usage) or try the [online playground](https://lesscss.org/less-preview/)._
+* _Learning or looking up syntax? Open the [Language guide](/docs/features/variables)._
+* _Looking for a built-in? Browse the [Function reference](/docs/functions/logical-functions)._
+* _Choosing an editor or build integration? See [Tools](/docs/tools/editors-and-plugins)._
+
+What does Less add to CSS? Here's a quick overview of features.
 
 
-# Variables
+## Variables
 
 These are pretty self-explanatory:
 
@@ -40,40 +39,40 @@ Outputs:
 }
 ```
 
-**[Learn More About Variables](./features/variables)** 
+**[Learn More About Variables](/docs/features/variables)** 
 
 
-# Mixins
+## Mixins
 
-Mixins are a practical way to compose reusable utility bundles.
-
-If you use Tailwind, this is conceptually similar to `@apply` composition, but mixins also support parameters, guards, and namespaced organization.
-
-Example utility-style mixin:
+Mixins are a way of including ("mixing in") a bunch of properties from one rule-set into another rule-set. So say we have the following class:
 
 ```less
-.u-surface() {
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: 0.75rem;
-}
-
-.card {
-  .u-surface();
-}
-
-.popover {
-  .u-surface();
-  box-shadow: 0 10px 30px rgb(15 23 42 / 0.18);
+.bordered {
+  border-top: dotted 1px black;
+  border-bottom: solid 2px black;
 }
 ```
 
-This keeps repeated patterns consistent without copying long property blocks.
+And we want to use these properties inside other rule-sets. Well, we just have to drop in the name of the class where we want the properties, like so:
 
-**[Learn More About Mixins](./features/mixins)** 
+```less
+#menu a {
+  color: #111;
+  .bordered();
+}
+
+.post a {
+  color: red;
+  .bordered();
+}
+```
+
+The properties of the `.bordered` class will now appear in both `#menu a` and `.post a`. (Note that you can also use `#ids` as mixins.)
+
+**[Learn More About Mixins](/docs/features/mixins)** 
 
 
-# Nesting
+## Nesting
 
 Less gives you the ability to use nesting instead of, or in combination with cascading. Let's say we have the following CSS:
 
@@ -105,32 +104,30 @@ In Less, we can also write it this way:
 
 The resulting code is more concise, and mimics the structure of your HTML.
 
-You can also bundle pseudo-selectors with mixins (`&` references the current selector):
+You can also bundle pseudo-selectors with your mixins using this method. Here's the classic clearfix hack, rewritten as a mixin (`&` represents the current selector parent):
 
 ```less
-.interactive-card() {
-  transition: transform 160ms ease, box-shadow 160ms ease;
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 28px rgb(15 23 42 / 0.16);
-  }
-}
+.clearfix {
+  display: block;
+  zoom: 1;
 
-.pricing-card {
-  .interactive-card();
+  &::after {
+    content: " ";
+    display: block;
+    font-size: 0;
+    height: 0;
+    clear: both;
+    visibility: hidden;
+  }
 }
 ```
 
-**[Learn More About Parent Selectors](./features/parent-selectors)** 
+**[Learn More About Parent Selectors](/docs/features/parent-selectors)** 
 
 
-## Nested At-Rules and Bubbling
+### Nested At-Rules and Bubbling
 
-At-rules such as `@media` or `@supports` can be nested in the same way as selectors.
-
-In the 5.x track, when `collapseNesting: true` is enabled, nested at-rules are lifted outward but their nested structure is preserved. In other words, nested media queries are not automatically merged into a single `and (...)` condition.
-
-Less 4.x often emitted combined media conditions in this pattern, so if you are comparing outputs across versions this is an expected difference.
+At-rules such as `@media` or `@supports` can be nested in the same way as selectors. The at-rule is placed on top and relative order against other elements inside the same ruleset remains unchanged. This is called bubbling.
 
 ```less
 .component {
@@ -147,7 +144,7 @@ Less 4.x often emitted combined media conditions in this pattern, so if you are 
 }
 
 ```
-One 5.x output shape with `collapseNesting: true`:
+outputs:
 
 ```css
 .component {
@@ -157,10 +154,10 @@ One 5.x output shape with `collapseNesting: true`:
   .component {
     width: 600px;
   }
-  @media (min-resolution: 192dpi) {
-    .component {
-      background-image: url(/img/retina2x.png);
-    }
+}
+@media (min-width: 768px) and (min-resolution: 192dpi) {
+  .component {
+    background-image: url(/img/retina2x.png);
   }
 }
 @media (min-width: 1280px) {
@@ -171,7 +168,7 @@ One 5.x output shape with `collapseNesting: true`:
 ```
 
 
-# Operations
+## Operations
 
 Arithmetical operations `+`, `-`, `*`, `/` can operate on any number, color or variable. If it is possible, mathematical operations take units into account and convert numbers before adding, subtracting or comparing them. The result has leftmost explicitly stated unit type. If the conversion is impossible or not meaningful, units are ignored. Example of impossible conversion: px to cm or rad to %.
 
@@ -201,7 +198,7 @@ You can also do arithmetic on colors:
 @color: (#224488 / 2); // result is #112244
 background-color: #112244 + #111; // result is #223355
 ```
-However, you may find Less's [Color Functions](./functions/color-operations) more useful.
+However, you may find Less's [Color Functions](/docs/functions/color-operations) more useful.
 
 From 4.0, No division is performed outside of parens using `/` operator.
 
@@ -209,9 +206,9 @@ From 4.0, No division is performed outside of parens using `/` operator.
 @color: #222 / 2; // results in `#222 / 2`, not #111
 background-color: (#FFFFFF / 16); //results is #101010
 ```
-You can change the [Math](./usage/less-options#math) setting to a more eager mode, but the `parens-division` default is recommended because `/` is often ambiguous in CSS values. With the default, division only happens when you express it explicitly (for example with parentheses), which avoids accidental transforms of valid CSS syntax.
+You can change [Math](/docs/usage/less-options#math) setting, if you want to make it always work, but not recommended.
 
-## calc() exception
+### calc() exception
 
 _Released [v3.0.0](https://github.com/less/less.js/blob/master/CHANGELOG.md)_
 
@@ -224,9 +221,26 @@ width: calc(50% + (@var - 20px));  // result is calc(50% + (25vh - 20px))
 ```
 
 
-# Escaping
+## Interpolation
 
-Escaping allows you to use any arbitrary string as property or variable value. Anything inside `~"anything"` or `~'anything'` is used as is with no changes except [interpolation](./features/variables#variable-interpolation).
+Variables normally resolve directly in declaration values. When a variable supplies syntax in an at-rule prelude or name, use explicit `@{...}` [interpolation](/docs/features/variables#variable-interpolation).
+
+```less
+@breakpoint: (min-width: 768px);
+
+.element {
+  @media @{breakpoint} {
+    font-size: 1.2rem;
+  }
+}
+```
+
+This replaces the deprecated bare form, `@media @breakpoint`, and is the syntax accepted by Less 5.x.
+
+
+## Escaping
+
+Escaping allows you to use any arbitrary string as property or variable value. Anything inside `~"anything"` or `~'anything'` is used as is with no changes except [interpolation](/docs/features/variables#variable-interpolation).
 
 ```less
 @min768: ~"(min-width: 768px)";
@@ -245,11 +259,21 @@ results in:
   }
 }
 ```
+Note, as of Less 3.5, you can simply write:
+```less
+@min768: (min-width: 768px);
+.element {
+  @media @{min768} {
+    font-size: 1.2rem;
+  }
+}
+```
+In 3.5+, many cases previously requiring "quote-escaping" are not needed.
 
 
-# Functions
+## Functions
 
-Less provides a variety of functions which transform colors, manipulate strings and do maths. They are documented fully in the [function reference](./functions/math-functions).
+Less provides a variety of functions which transform colors, manipulate strings and do maths. They are documented fully in the [function reference](/docs/functions/logical-functions).
 
 Using them is pretty straightforward. The following example uses percentage to convert 0.5 to 50%, increases the saturation of a base color by 5% and then sets the background color to one that is lightened by 25% and spun by 8 degrees:
 
@@ -264,10 +288,10 @@ Using them is pretty straightforward. The following example uses percentage to c
 }
 ```
 
-**[See: Function Reference](./functions/math-functions)** 
+**[See: Function Reference](/docs/functions/logical-functions)** 
 
 
-# Namespaces and Accessors
+## Namespaces and Accessors
 
 (Not to be confused with [CSS `@namespace`](http://www.w3.org/TR/css3-namespace/) or [namespace selectors](http://www.w3.org/TR/css3-selectors/#typenmsp)).
 
@@ -298,7 +322,7 @@ Now if we want to mixin the `.button` class in our `#header a`, we can do:
 ```
 Note: append `()` to your namespace (e.g. `#bundle()`) if you don't want it to appear in your CSS output i.e. `#bundle .tab`.
 
-# Maps
+## Maps
 
 As of Less 3.5, you can also use mixins and rulesets as maps of values.
 ```less
@@ -320,9 +344,9 @@ This outputs, as expected:
 }
 ```
 
-**[See also: Maps](./features/maps)**
+**[See also: Maps](/docs/features/maps)**
 
-# Scope
+## Scope
 
 Scope in Less is very similar to that of CSS. Variables and mixins are first looked for locally, and if they aren't found, it's inherited from the "parent" scope.
 
@@ -350,10 +374,10 @@ Like CSS custom properties, mixin and variable definitions do not have to be pla
 }
 ```
 
-**[See also: Lazy Loading](./features/variables)**
+**[See also: Lazy Loading](/docs/features/variables#lazy-evaluation)**
 
 
-# Comments
+## Comments
 
 Both block-style and inline comments may be used:
 
@@ -366,13 +390,13 @@ Both block-style and inline comments may be used:
 @var: white;
 ```
 
-# Importing
+## Importing
 
 Importing works pretty much as expected. You can import a `.less` file, and all the variables in it will be available. The extension is optionally specified for `.less` files.
 
 ```css
-@import "./library"; // ./library.less
-@import "./typo.css";
+@import "library"; // library.less
+@import "typo.css";
 ```
 
-**[Learn More About Imports](./features/imports)**
+**[Learn More About Imports](/docs/features/imports)**

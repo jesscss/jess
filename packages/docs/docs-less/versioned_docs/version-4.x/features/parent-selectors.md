@@ -1,13 +1,10 @@
 ---
 title: "Parent Selectors"
 slug: "/features/parent-selectors"
-audiences:
-  - less
-origin: less
 ---
 > Referencing parent selectors with `&`
 
-The `&` operator represents the parent selectors of a [nested rule](./nested) and is most commonly used when applying a modifying class or pseudo-class to an existing selector:
+The `&` operator represents the parent selectors of a [nested rule](/docs/features/nesting) and is most commonly used when applying a modifying class or pseudo-class to an existing selector:
 
 ```less
 a {
@@ -63,7 +60,7 @@ output:
 }
 ```
 
-### Multiple `&`
+## Multiple `&`
 
 `&` may appear more than once within a selector. This makes it possible to repeatedly refer to a parent selector without repeating its name.
 
@@ -148,7 +145,7 @@ results in:
 ```
 
 
-### Changing Selector Order
+## Changing Selector Order
 
 It can be useful to prepend a selector to the inherited (parent) selectors.  This can be done by putting the `&` after current selector.
 For example, when using Modernizr, you might want to specify different rules based on supported features:
@@ -176,7 +173,7 @@ The selector `.no-borderradius &` will prepend `.no-borderradius` to its parent 
 ```
 
 
-### Combinatorial Explosion
+## Combinatorial Explosion
 
 `&` can also be used to generate every possible permutation of selectors in a comma separated list:
 

@@ -1,15 +1,12 @@
 ---
-title: "Nested"
-slug: "/features/nested"
-audiences:
-  - less
-origin: less
+title: "Nesting"
+slug: "/features/nesting"
 ---
 > Less allows you to use nesting as well as normal cascading CSS.
 
 ...
 
-### Nested media queries
+## Nested media queries
 
 Media queries can be nested in the same way as selectors, and output will create the appropriate rules within media queries.
 
@@ -43,7 +40,7 @@ Will output:
 
 ...
 
-### `&` and mixins
+## `&` and mixins
 
 The `&` combinator can also be used with mixins. In the case of mixins, `&` refers to the selector for the scope that is mixing in the other class.
 
