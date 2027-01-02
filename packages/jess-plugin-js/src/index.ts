@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { HostPlugins, isHostQuestion, type HostAnswer, type HostQuestion } from './host-plugins.js';
+import { HostFileManagers, isHostQuestion, type HostAnswer, type HostQuestion } from './host-file-managers.js';
 import { trustedFnsRealPath } from './trust.js';
 import {
   encodeEngineValue,
@@ -277,6 +277,7 @@ type EngineWireRequest =
     args: unknown;
     host: EngineHostFacts;
     configs: HostConfigs | undefined;
+    flatCss: boolean | undefined;
   }
   | {
     type: 'warm';
@@ -302,6 +303,9 @@ type RpcResult =
     id: number;
     ok: true;
     value?: unknown;
+
+    /** A `render` reply: the CSS and map the host's plugins have yet to change. */
+    css?: unknown;
 
     /** A `render` reply: what the render printed to stderr. */
     stderr?: string;
@@ -970,10 +974,10 @@ export class JsPlugin extends AbstractPlugin {
    * read root starts a new process. What the render printed is written to this
    * process's stderr; a thrown `JessError` is rethrown as one.
    */
-  async renderInEngine(request: EngineRenderRequest): Promise<unknown> {
+  async renderInEngine(request: EngineRenderRequest): Promise<{ value: unknown; css: unknown }> {
     this.engineUsed = true;
     const { code, readSet, release } = await this.useReadSet(request);
-    const hosted = new HostPlugins();
+    const hosted = new HostFileManagers();
     let result: RpcResult;
     try {
       const configs = request.configs && { ...request.configs, above: this.configsAboveReadRoots(request) };
@@ -984,7 +988,8 @@ export class JsPlugin extends AbstractPlugin {
         method: request.method,
         args: encodeEngineValue(request.args, 'render arguments', hosted),
         host: hostFacts(code),
-        configs: encodeHostConfigs(configs, hosted)
+        configs: encodeHostConfigs(configs, hosted),
+        flatCss: request.flatCss
       }, question => hosted.answer(question, readSet, readRootsOf(request.entryDir, this.opts.jsReadRoot ?? request.jsReadRoot)));
     } finally {
       release();
@@ -998,7 +1003,7 @@ export class JsPlugin extends AbstractPlugin {
       throw engineFailure(result);
     }
     noteReadFolders(Object(result.value).errors, roots);
-    return result.value;
+    return { value: result.value, css: result.css };
   }
 
   /**
@@ -1126,7 +1131,7 @@ export class JsPlugin extends AbstractPlugin {
         await this.callWorker({
           type: 'warm',
           compiler: request.compiler,
-          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostPlugins()),
+          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostFileManagers()),
           extension: request.extension,
           host: hostFacts(code)
         });
@@ -1179,6 +1184,9 @@ export type EngineRenderRequest = EngineRequestBase & {
 
   /** The host's config search above a read root (none for a package root); run here, never sent. */
   configsAbove?: (root: string) => unknown;
+
+  /** Whether a plugin that changes the finished CSS, which the compiler runs in this process, needs nested rules flattened. */
+  flatCss?: boolean;
 };
 
 /**

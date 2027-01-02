@@ -222,7 +222,7 @@ context). So each stays with what it needs:
 | adds a function | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
 
 For each import the sandbox asks the host over the pipe it already has
-(`host-plugins.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
+(`host-file-managers.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
 managers. The answer is the file's name and text, or an error.
 
 **What the host hands over.** Owner, 2026-12-26: *"file loaders should be able to load
@@ -251,6 +251,14 @@ link, a URL and the process's folder, and for a script that asks for itself.
 
 A file manager that gives a wrong name for its text can still pass text over, as it can
 in any compile: it is code the project chose to run in Node.
+
+**Plugins that change the finished CSS.** They run after the sandbox has answered, in
+the user's process (`SandboxedCss` in `sandbox-route.ts`). The sandbox leaves its CSS
+and map, and nothing these plugins make goes back in. Asking for it during the render,
+as a file manager is asked, handed a script any file the plugin reads: `clean-css`
+puts the file of an `@import` in the CSS it returns. `post-processors.test.ts` holds
+the proof. What such a plugin reads can still be in the compile's output, as it is when
+the same tool runs on the CSS afterwards.
 
 ## Which plugin answers (2026-12-27, built)
 

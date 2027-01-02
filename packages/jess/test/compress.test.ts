@@ -253,6 +253,20 @@ describe('output.compress — value folds (must fold)', () => {
   });
 
   /* A guard pattern compares the argument as written, as it does uncompressed. */
+  it('reads a url() as it is written until it is printed', async () => {
+    const guards = '.m(@u) when (@u = url(a.png)) { is: bare } .m(@u) when (default()) { is: other } .a { .m(url("a.png")); b: if((url("a.png") = url(a.png)), 1, 2) }';
+    expect(await min(guards)).toBe('.a{is:other;b:2}');
+    expect(await min('.a::after { content: %("%d", url(\'a.png\')); b: url(\'a.png\') }')).toBe('.a::after{content:"url(\'a.png\')";b:url(a.png)}');
+    expect(await min('@if url("a.png") == url(a.png) { .a { f: 1 } } @else { .a { f: 2 } }', '.scss')).toBe('.a{f:2}');
+  });
+
+  it.each(['.less', '.css', '.scss'])('keeps a string that has an escaped quote in an attribute selector (%s)', async (extension) => {
+    for (const selector of ['[title="\\"hi\\"now"]', '[a="\\"b\'c\'] \\""]', '[a=\'\\\'b\'] .c']) {
+      expect(await min(`${selector} { b: 1 }`, extension)).toBe(`${selector}{b:1}`);
+    }
+    expect(await min('.a\\" > .b { b: 1 }', extension)).toBe('.a\\">.b{b:1}');
+  });
+
   it('selects the same mixin as uncompressed output does', async () => {
     const source = '.m(#ffffff) { b: hit } .m(@a) when (default()) { b: miss } @c: #fff; a { .m(@c) }';
     expect(await min(source)).toBe('a{b:miss}');

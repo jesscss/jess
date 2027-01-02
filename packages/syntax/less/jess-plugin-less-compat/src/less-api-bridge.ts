@@ -257,8 +257,8 @@ export class LessApiBridge {
       ? undefined
       : {
           getExternalSourceMap: () => latest!,
-          setExternalSourceMap: (next) => {
-            latest = String(next);
+          setExternalSourceMap: (next: unknown) => {
+            latest = typeof next === 'string' ? next : JSON.stringify(next ?? undefined);
           },
           getOutputFilename: () => {
             const { file }: { file: string } = JSON.parse(map);
@@ -270,7 +270,11 @@ export class LessApiBridge {
         };
     for (const { postProcessor, label = 'a Less plugin' } of this.postProcessors) {
       try {
-        css = await postProcessor.process(css, { sourceMap });
+        const changed: unknown = await postProcessor.process(css, { sourceMap });
+        if (typeof changed !== 'string') {
+          throw new TypeError(`its process() returned ${changed === null ? 'null' : typeof changed}, not CSS text.`);
+        }
+        css = changed;
       } catch (error) {
         throw ERR.pluginFunctionThrew({
           meta: { name: label, reason: error instanceof Error ? error.message : String(error) },

@@ -39,10 +39,15 @@ export class LessCompatPlugin extends AbstractPlugin {
     return this.needsFlatCss ? this.#installed!.postProcess(output) : output;
   }
 
+  prewarm(): void {
+    const { plugins = [] } = this.opts;
+    this.#installed = plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+  }
+
   setContext(context: Context): void {
     let bridge = this.bridges.get(context);
     if (!bridge) {
-      bridge = new LessApiBridge(this.opts.plugins ?? []);
+      bridge = this.#installed ?? new LessApiBridge(this.opts.plugins ?? []);
 
       /* This plugin parses no stylesheet, so no import asks it: a file manager added here would never run. */
       if (bridge.fileManagers.length > 0) {

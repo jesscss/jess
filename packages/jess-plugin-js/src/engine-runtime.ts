@@ -103,39 +103,22 @@ export const answerFromHost = ({ answer, ...reply }) => {
 };
 
 /**
- * The Less plugin that stands here for those of the host (`host-plugins.ts`): each
- * import is asked of their file managers, and the host decides what this sandbox may
- * have; and the finished CSS goes through their post-processors.
+ * The Less plugin that stands here for the file managers of the host's (`host-file-managers.ts`):
+ * each import is asked of them, and the host decides what this sandbox may have.
  */
-const hostPlugins = ({ group, imports, css: changesCss }) => {
-  const ask = async (question) => {
-    const { value, error } = await askHost({ group, ...question });
+const hostFileManagers = (group) => {
+  const ask = async (call, name, directory, { paths }) => {
+    const { value, error } = await askHost({ group, call, name, directory, paths });
     if (error) {
       throw Object.assign(new Error(error.message), error);
     }
     return value;
   };
-  const load = call => (name, directory, { paths }) => ask({ call, name, directory, paths });
-  return {
-    install: (_less, manager) => {
-      if (imports) {
-        manager.addFileManager({ supports: load('supports'), loadFile: load('load') });
-      }
-      if (changesCss) {
-        /* This one runs them all, those of a plugin that is here for its functions too. */
-        manager.postProcessors.length = 0;
-        manager.addPostProcessor({
-          process: async (css, { sourceMap }) => {
-            const changed = await ask({ call: 'process', css, map: sourceMap?.getExternalSourceMap() });
-            if (changed.map !== undefined) {
-              sourceMap.setExternalSourceMap(changed.map);
-            }
-            return changed.css;
-          }
-        });
-      }
-    }
+  const manager = {
+    supports: (...args) => ask('supports', ...args),
+    loadFile: (...args) => ask('load', ...args)
   };
+  return { install: (_less, plugins) => plugins.addFileManager(manager) };
 };
 
 /**
@@ -153,8 +136,8 @@ const decodeEngineValue = async (value, plugins = new Map()) => {
   if (value.__jessFn) {
     return rebuildFunction(value.__jessFn);
   }
-  if (value.__jessHostPlugins !== undefined) {
-    return hostPlugins(value.__jessHostPlugins);
+  if (value.__jessHostFileManagers !== undefined) {
+    return hostFileManagers(value.__jessHostFileManagers);
   }
   if (value.__jessPlugin) {
     /* One value naming the same factory and arguments twice (a config's \`config\` and \`ownConfig\`) makes one plugin. */
@@ -265,6 +248,9 @@ const RENDER_METHODS = new Set(['render', 'renderToResult', 'renderString', 'saf
 /** Where the compiler reads the host's resolved `styles.config` settings during a render (its `HostConfigs`). */
 const HOST_CONFIGS = Symbol.for('@jesscss/compiler/host-configs');
 
+/** Where the compiler leaves the CSS of a render for the host's plugins to change (its `SandboxedCss`). */
+const SANDBOXED_CSS = Symbol.for('@jesscss/compiler/sandboxed-css');
+
 /** The config files a chain merges, else the folder it was searched from: what a chain that cannot load is named by. */
 const configFilesOf = (chain, dir) => (Array.isArray(chain?.configFilePaths) && chain.configFilePaths.length > 0 ? chain.configFilePaths.join(', ') : dir);
 
@@ -316,12 +302,14 @@ export const renderInEngine = async (req) => {
     }
     const compiler = await compilerFor(req);
     globalThis[HOST_CONFIGS] = await decodeHostConfigs(req.configs);
+    const sandboxed = globalThis[SANDBOXED_CSS] = { flat: req.flatCss === true };
     const value = await compiler[req.method](...await decodeEngineValue(req.args));
-    return { ok: true, value, stderr: printed.join('') };
+    return { ok: true, value, css: sandboxed.css, stderr: printed.join('') };
   } catch (err) {
     return { ok: false, stderr: printed.join(''), ...errorToData(err) };
   } finally {
     delete globalThis[HOST_CONFIGS];
+    delete globalThis[SANDBOXED_CSS];
     stderr.write = write;
     console.error = consoleError;
     console.warn = consoleWarn;

@@ -11,7 +11,7 @@
 import { parseHex } from './literal-tag.js';
 import { shortestColorName } from './color-names.js';
 import { colorRgb, HEX, RGB, serializeColor } from './color.js';
-import { quotedName } from './css-syntax.js';
+import { quotedName, stringEnd } from './css-syntax.js';
 import { formatNumber } from './format-number.js';
 import { delimiterClose, delimiterOpen, isValueGroupArray, joinGroup, sepGlue, writtenText, type EvalValue, type ValueGroup } from './value-eval.js';
 import { groupItems, groupSeparator } from './value-list.js';
@@ -86,9 +86,9 @@ function compressCall(name: string, args: ValueGroup, text: string): string {
   return channels.length === 3 || channels.length === 4 ? shortestRgb(channels, text) : text;
 }
 
-/** The content of a `url()`, without its quotes when it is a valid url-token without them (CSS Syntax 3 §4.3.6). */
-export const compressUrl = (address: string, quote: string): string =>
-  /^[^\s"'()\\\p{Cc}]+$/u.test(address) ? address : `${quote}${address}${quote}`;
+/** A `url()` without the quotes around its address, when that is a valid url-token without them (CSS Syntax 3 §4.3.6). */
+const compressUrl = (text: string): string =>
+  text.replace(/^url\((["'])([^\s"'()\\\p{Cc}]+)\1\)$/u, 'url($2)');
 
 /**
  * The shortest spelling of a `#hex` COLOR LITERAL. The hex fold works on the
@@ -176,6 +176,8 @@ export function emitCompressed(v: EvalValue): string {
         : `${delimiterOpen(v.delimiter)}${emitCompressed(v.value)}${delimiterClose(v.delimiter)}`;
     case 'Any':
       return writtenText(v);
+    case 'Url':
+      return compressUrl(v.raw);
     case 'FunctionCall':
       return compressCall(v.name, v.args, v.raw);
     default:
@@ -199,29 +201,20 @@ export function compressSelectorHeader(header: string): string {
     return header;
   }
   let out = '';
-  let quote = '';
   let bracket = 0;
   for (let i = 0; i < header.length; i++) {
     const c = header[i]!;
-    if (quote !== '') {
-      out += c;
-      if (c === quote) {
-        quote = '';
-      }
+    if (c === '"' || c === '\'') {
+      quotedName.lastIndex = i;
+      const name = bracket > 0 ? quotedName.exec(header)?.[2] : undefined;
+      const end = stringEnd(header, i);
+      out += name ?? header.slice(i, end + 1);
+      i = end;
       continue;
     }
-    if (c === '"' || c === '\'') {
-      if (bracket > 0) {
-        quotedName.lastIndex = i;
-        const ident = quotedName.exec(header)?.[2];
-        if (ident !== undefined) {
-          out += ident;
-          i += ident.length + 1;
-          continue;
-        }
-      }
-      quote = c;
-      out += c;
+    if (c === '\\') {
+      out += header.slice(i, i + 2);
+      i++;
       continue;
     }
     if (c === '[') {

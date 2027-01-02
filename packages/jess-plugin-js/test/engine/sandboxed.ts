@@ -14,9 +14,9 @@ type Spec = Record<string, unknown> & { kind: string };
  * JSON: compiler values are plain data, converted by the runtime itself.
  */
 export function sandboxed(plugin: JsPlugin, pluginOptions: Record<string, unknown> = {}) {
-  const run = (spec: Spec, near: string): Promise<unknown> => {
+  const run = async (spec: Spec, near: string): Promise<unknown> => {
     const root = plugin.opts.jsReadRoot ?? path.dirname(near);
-    return plugin.renderInEngine({
+    const { value } = await plugin.renderInEngine({
       compiler: probe,
       compilerOptions: {},
       method: 'render',
@@ -24,6 +24,7 @@ export function sandboxed(plugin: JsPlugin, pluginOptions: Record<string, unknow
       entryDir: root,
       jsReadRoot: root
     });
+    return value;
   };
   return {
     /* Typed as `JsPlugin.import` is, so tests read exports as they did. */

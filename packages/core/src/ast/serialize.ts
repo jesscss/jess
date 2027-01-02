@@ -235,7 +235,7 @@ import { assertValidValueSyntax, checkedAtRuleName, checkedSupportsPrelude, chec
 import { collectNestedProperty, isNestedPropertyValue } from './nested-property.js';
 import { callSiteLocation, laneSiteLocation, unitFix } from './call-site-location.js';
 import { activationDepth, queueTrailing, rejectedAt, runawayMixinError, runTrailing, type RecursiveCall, type Trailing } from './mixin-recursion.js';
-import { compressDimensionBytes, compressSelectorHeader, compressUrl, emitCompressed, shortestColorFromHex } from './compress.js';
+import { compressDimensionBytes, compressSelectorHeader, emitCompressed, shortestColorFromHex } from './compress.js';
 import { asCalc, carryKeptClash, writtenCalcInner, findFinalValue, groupAsWritten, groupText, inParens, insideCalc, isKeptOperation, hasNoCssUnit, isUnexpressible, isUnfitNumber, keepAsWritten, keptInString, keptMathOf, mathText, operandAsWritten, preservedUnitClashes, checkedOperation, quotedBytes, quotedText, quotedFromLead, unitsWritten, validateFinalUnits, withoutCancelledUnit, writtenCalc } from './value-operate.js'; // [calc/unit validation]
 import { makeAny, makeBlock, makeCalc, makeCollection, makeDimension, makeKeyword, makeWrittenMath, makeBool, makeList, makeNull, makeQuoted, makeUrlValue, NULL } from './value-factory.js'; // [calc]
 import { CollectionOverlay, isCollection } from './value-collection.js';
@@ -4796,6 +4796,9 @@ function materializeNode(node: Keyword | Color | Dimension | Quoted | Any | Comm
 const followedLane = (e: Lane): Lane =>
   e.checks === undefined && e.s.exports.runtime !== undefined ? Object.assign(deriveLane(e, 'unchecked'), { checks: UNCHECKED }) : e;
 
+/** A quoted `url()` as evaluated. `compress` drops its quotes only where it is printed, so it stays typed for that; a comparison reads what was written. */
+const writtenUrl = (text: string, e: Lane): EvalValue => e.compress === true ? makeUrlValue(text) : literal(text);
+
 /** The lane that evaluates what `e` writes: an exposed variable is read typed, as its `var()` says what it stands for. */
 const evaluatingLane = (e: Lane): Lane =>
   e.writtenFrom === undefined ? e : Object.assign(deriveLane(e.writtenFrom, 'unchecked'), { checks: e.checks });
@@ -6248,7 +6251,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
             return literal(`url(${content})`);
           }
           const target = e.s.context?.transformUrl(content, true) ?? content;
-          return literal(`url(${e.compress ? compressUrl(target, body.quote) : `${body.quote}${target}${body.quote}`})`);
+          return writtenUrl(`url(${body.quote}${target}${body.quote})`, e);
         };
         return body.interp === null ? address(body.value) : evalInterp(body.interp, frame, e.checks === undefined ? e : deriveLane(e, 'unchecked'), address, TEXT_URL);
       }
@@ -6269,10 +6272,7 @@ function evalValue(node: ValueNode, frame: Frame | null, e: Lane): MaybePromise<
          */
         if (!isValueGroupArray(value) && value.type === 'Quoted' && !value.escaped) {
           const target = e.s.context?.transformUrl(value.value, true) ?? value.value;
-          if (e.compress) {
-            return literal(`url(${compressUrl(target, value.quote)})`);
-          }
-          return literal(target === value.value ? `url(${emitValue(value)})` : `url(${value.quote}${target}${value.quote})`);
+          return writtenUrl(target === value.value ? `url(${emitValue(value)})` : `url(${value.quote}${target}${value.quote})`, e);
         }
         if (!isValueGroupArray(value) && (value.type === 'Quoted' || (value.type === 'Any' && value.escapedQuote !== ''))) {
           const content = emitValue(value);

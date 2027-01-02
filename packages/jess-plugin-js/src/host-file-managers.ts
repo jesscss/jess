@@ -1,21 +1,25 @@
 /**
- * Less 4 file managers and post-processors for a render in the Deno sandbox. They
- * can work only in the process they were made in, as the ones of Vite and
- * `less-loader` do, or Autoprefixer, which reads the browsers a project supports.
- * So they stay there. The sandbox asks for each import, and gets the text of a file
- * only when it may read that file itself; and it sends its finished CSS to be changed.
+ * Less 4 file managers for a render in the Deno sandbox. A file manager like the
+ * ones of Vite and `less-loader` works only in the process it was made in, so it
+ * stays there: the sandbox asks for each import, and gets the text of a file only
+ * when it may read that file itself.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LessApiBridge, type LessLoadedFile, type NativeLessFileManager, type NativeLessPlugin } from '@jesscss/plugin-less-compat';
-import type { FinishedCss } from '@jesscss/core';
 import { mayRead, realpath } from './engine.js';
 
 /** What the sandbox asks while a render runs: `id` is the render's request, `ask` the question's own number. */
-export type HostQuestion = { id: number; ask: number; group: number } & (ImportQuestion | ({ call: 'process' } & FinishedCss));
-
-type ImportQuestion = { call: 'supports' | 'load'; name: string; directory: string; paths: string[] };
+export type HostQuestion = {
+  id: number;
+  ask: number;
+  group: number;
+  call: 'supports' | 'load';
+  name: string;
+  directory: string;
+  paths: string[];
+};
 
 export type HostAnswer = { value?: unknown; error?: Record<string, unknown> };
 
@@ -86,52 +90,39 @@ const withoutDetours = (name: string): string => {
 /** A question as the sandbox may have sent it: a script there can write any message. */
 export const isHostQuestion = (value: object): value is HostQuestion => {
   const paths: unknown = Reflect.get(value, 'paths');
-  const areText = (...fields: string[]): boolean => fields.every(field => typeof Reflect.get(value, field) === 'string');
   return ['id', 'ask', 'group'].every(field => typeof Reflect.get(value, field) === 'number')
-    && (Reflect.get(value, 'call') === 'process'
-      ? areText('css') && (Reflect.get(value, 'map') === undefined || areText('map'))
-      : areText('call', 'name', 'directory') && Array.isArray(paths) && paths.every(item => typeof item === 'string'));
+    && ['call', 'name', 'directory'].every(field => typeof Reflect.get(value, field) === 'string')
+    && Array.isArray(paths) && paths.every(item => typeof item === 'string');
 };
 
-/** What the stand-in for a group's plugins does in the sandbox. */
-export type HostPluginGroup = { group: number; imports: boolean; css: boolean };
-
-/** The Less plugins one render left in this process, a group per `lessPlugin({ plugins })`. */
-export class HostPlugins {
+/** The file managers one render left in this process, a group per `lessPlugin({ plugins })`. */
+export class HostFileManagers {
   readonly #groups: Array<{ plugins: readonly NativeLessPlugin[]; bridge: LessApiBridge }> = [];
 
   /**
    * Installs `plugins` here. Those that add functions are made again in the sandbox,
    * with those that add nothing, whose state a function may read. The rest stay:
-   * `kept` names the file managers and post-processors of all.
+   * `group` names the file managers of all, and the compiler runs the post-processors.
    */
-  keep(plugins: readonly NativeLessPlugin[]): { sent: ReadonlySet<NativeLessPlugin>; kept: HostPluginGroup | undefined } {
+  keep(plugins: readonly NativeLessPlugin[]): { sent: ReadonlySet<NativeLessPlugin>; group: number | undefined } {
     let group = this.#groups.findIndex(known => known.plugins === plugins);
     if (group < 0) {
       group = this.#groups.push({ plugins, bridge: new LessApiBridge(plugins) }) - 1;
     }
     const { bridge } = this.#groups[group]!;
-    const { functionPlugins, fileManagerPlugins, fileManagers, postProcessorPlugins, postProcessors } = bridge;
+    const { functionPlugins, fileManagerPlugins, fileManagers, postProcessorPlugins } = bridge;
     const sent = functionPlugins.size === 0
       ? []
       : plugins.filter(plugin => functionPlugins.has(plugin) || !(fileManagerPlugins.has(plugin) || postProcessorPlugins.has(plugin)));
-    const imports = fileManagers.length > 0;
-    const css = postProcessors.length > 0;
-    return { sent: new Set(sent), kept: imports || css ? { group, imports, css } : undefined };
+    return { sent: new Set(sent), group: fileManagers.length > 0 ? group : undefined };
   }
 
   /**
    * Answers one question, with a file's text only when it is inside `readSet`, the
    * folders the sandbox may read. An error names `roots`, those that are not the compiler's own.
    */
-  async answer(question: HostQuestion, readSet: readonly string[], roots: readonly string[]): Promise<HostAnswer> {
-    const { group } = question;
+  async answer({ group, call, name: asked, directory, paths }: HostQuestion, readSet: readonly string[], roots: readonly string[]): Promise<HostAnswer> {
     try {
-      if (question.call === 'process') {
-        const { css, map } = question;
-        return { value: await this.#groups[group]?.bridge.postProcess({ css, map }) };
-      }
-      const { call, name: asked, directory, paths } = question;
       const name = withoutDetours(asked);
       const options = { paths, ext: '.less' };
       const manager = WEB_ADDRESS.test(name) ? undefined : await this.#managerFor(group, name, directory, options);

@@ -53,6 +53,7 @@ import {
   inScriptSandbox,
   routeRender,
   runInEngine,
+  sandboxedCss,
   withColors,
   type CompilerModuleIdentity,
   type EngineCache,
@@ -152,6 +153,9 @@ function internalUnknownDiagnostic(
   };
 }
 
+/** Whether a plugin that changes the finished CSS needs nested rules flattened. */
+const needFlatCss = (plugins: readonly PluginInterface[]): boolean => plugins.some(plugin => plugin.needsFlatCss);
+
 /** The normalized object form of the `output.sourceMap` option. */
 type SourceMapConfig = Exclude<NonNullable<OutputOptions['sourceMap']>, boolean>;
 
@@ -172,6 +176,11 @@ export interface RenderedStylesheet {
   /** What the browser runtime module is generated from, when the stylesheet exports a variable (ledger A4). */
   runtime?: ExportRuntimeData;
 }
+
+const sourceMapConfig = (option: OutputOptions['sourceMap']): SourceMapConfig => (typeof option === 'object' ? option : {});
+
+/** The files a source map is named after. */
+type RenderFiles = Pick<ResolvedRenderConfig, 'filePath' | 'resolvedOutputFilePath'>;
 
 type SourceMapNames = {
   readonly outputFilename: string;
@@ -212,10 +221,11 @@ function sourceMapNames(option: SourceMapConfig, inputFilePath: string | undefin
 }
 
 /** The CSS with its map; empty CSS has none. */
-async function withSourceMap(css: string, positions: Position[], option: SourceMapConfig, { outputFilename, basepath }: SourceMapNames): Promise<FinishedCss> {
+async function withSourceMap(css: string, positions: Position[], option: SourceMapConfig, files: RenderFiles | undefined): Promise<FinishedCss> {
   if (css.length === 0) {
     return { css };
   }
+  const { outputFilename, basepath } = sourceMapNames(option, files?.filePath, files?.resolvedOutputFilePath);
   const { buildAstSourceMap } = await import('@jesscss/core/sourcemap');
   return {
     css,
@@ -228,8 +238,19 @@ async function withSourceMap(css: string, positions: Position[], option: SourceM
   };
 }
 
-/** The CSS with the comment that names its map, or holds it. */
-async function annotated({ css, map }: Required<FinishedCss>, option: SourceMapConfig, { basepath, url }: SourceMapNames): Promise<RenderedStylesheet> {
+/** The CSS the plugins make of `output`, each in turn, with the comment that names its map, or holds it. */
+async function finishCss(output: FinishedCss, plugins: readonly PluginInterface[], { sourceMap }: OutputOptions, files: RenderFiles | undefined): Promise<RenderedStylesheet> {
+  for (const plugin of plugins) {
+    if (plugin.postProcessCss) {
+      output = await plugin.postProcessCss(output);
+    }
+  }
+  const { css, map } = output;
+  if (map === undefined || css.length === 0) {
+    return { css };
+  }
+  const option = sourceMapConfig(sourceMap);
+  const { basepath, url } = sourceMapNames(option, files?.filePath, files?.resolvedOutputFilePath);
   const { removeSourceMapBasepath } = await import('@jesscss/core/sourcemap');
   const sourceMapURL = url === undefined ? undefined : removeSourceMapBasepath(url, basepath);
   const annotationURL = option.sourceMapFileInline === true
@@ -278,7 +299,7 @@ function appendThrownJessDiagnostic(
 
 /** The session's diagnostics with the one `err` a compile threw added. */
 function thrownDiagnostics(
-  context: Context,
+  context: Pick<Context, 'errors' | 'warnings'>,
   err: unknown,
   filePath: string | undefined,
   fallbackReason: string
@@ -965,6 +986,9 @@ export class Compiler {
           throw new Error('Configured plugin did not resolve to a valid plugin instance');
         }
         const normalized = this.hooks.normalizeConfiguredPlugin?.(plugin, pluginContext) ?? plugin;
+
+        /* One in place of a default keeps the place the config gives it. */
+        pluginMap.delete(normalized.name);
         pluginMap.set(normalized.name, normalized);
       }
     }
@@ -1269,7 +1293,7 @@ export class Compiler {
       Promise.resolve(context.withDocument(document, () => {
         this.activateDocumentPlugins(context);
         return prepareStaticImports(document, {
-          collapseNesting: collapseNestingFor(context.opts.output?.collapseNesting ?? context.plugins.some(plugin => plugin.needsFlatCss)),
+          collapseNesting: collapseNestingFor(context.opts.output?.collapseNesting ?? (sandboxedCss()?.flat ?? needFlatCss(context.plugins))),
           context,
           pluginHost: context.pluginHost,
           io: { readFile: specifier => readOptionalBinary(context, specifier) }
@@ -1282,15 +1306,16 @@ export class Compiler {
     context: Context,
     profile?: RenderProfile,
     preparedImports?: PreparedImports,
-    files?: Pick<ResolvedRenderConfig, 'filePath' | 'resolvedOutputFilePath'>
+    files?: RenderFiles
   ): Promise<RenderedStylesheet> {
+    const sandboxed = sandboxedCss();
     const sourceMapOption = context.opts.output?.sourceMap;
     const trackPositions = Boolean(sourceMapOption);
     const result = await measureProfileAsync(profile, 'renderAstStylesheet', () =>
       Promise.resolve(context.withDocument(document, () => {
         this.activateDocumentPlugins(context);
         return serialize(document, {
-          collapseNesting: collapseNestingFor(context.opts.output?.collapseNesting ?? context.plugins.some(plugin => plugin.needsFlatCss)),
+          collapseNesting: collapseNestingFor(context.opts.output?.collapseNesting ?? (sandboxedCss()?.flat ?? needFlatCss(context.plugins))),
           compress: context.opts.output?.compress ?? false,
           context,
           pluginHost: context.pluginHost,
@@ -1302,18 +1327,14 @@ export class Compiler {
 
     /* Collecting diagnostics (`breakOnError: false`) evaluates on past an error; the compile still fails. */
     context.failOnRecordedError();
-    const option: SourceMapConfig = typeof sourceMapOption === 'object' ? sourceMapOption : {};
-    const names = sourceMapNames(option, files?.filePath, files?.resolvedOutputFilePath);
-    let output: FinishedCss = trackPositions && result.positions !== undefined
-      ? await withSourceMap(result.css, result.positions, option, names)
+    const output: FinishedCss = trackPositions && result.positions !== undefined
+      ? await withSourceMap(result.css, result.positions, sourceMapConfig(sourceMapOption), files)
       : { css: result.css };
-    for (const plugin of context.plugins) {
-      if (plugin.postProcessCss) {
-        output = await plugin.postProcessCss(output);
-      }
+    if (sandboxed) {
+      sandboxed.css = output;
     }
     return {
-      ...output.map === undefined ? { css: output.css } : await annotated({ ...output, map: output.map }, option, names),
+      ...sandboxed ? { css: output.css } : await finishCss(output, context.plugins, context.opts.output ?? {}, files),
       ...result.runtime === undefined ? {} : { runtime: packageRuntime(result.runtime, context.plugins) }
     };
   }
@@ -1409,10 +1430,11 @@ export class Compiler {
       ...call,
       entries: this.sandboxedEntries,
       prewarm,
-      inEngine: () => {
+      inEngine: async () => {
         const [source, request] = this.engineFor(compiler, call);
+        const { resolved, plugins } = await this.finishingPlugins(call);
         const entryDir = call.filePath === undefined ? undefined : path.dirname(path.resolve(call.filePath));
-        return runInEngine(source, {
+        const { value, css } = await runInEngine(source, {
           ...request,
           method,
           args: call.engineArgs,
@@ -1423,10 +1445,25 @@ export class Compiler {
            * each read root when the script plugin knows the roots.
            */
           configs: hostConfigsFor(entryDir),
-          configsAbove: configsAboveReadRoot
+          configsAbove: configsAboveReadRoot,
+          flatCss: needFlatCss(plugins)
         });
+        const result = await call.check(value);
+        return css === undefined || call.finish === undefined
+          ? result
+          : call.finish(result, () => finishCss(css, plugins, resolved.effectiveConfig.output ?? {}, resolved));
       }
     });
+  }
+
+  /** The plugins that change the CSS of a render in the engine, made and installed in this process. */
+  private async finishingPlugins({ filePath, options, finish }: Pick<RoutedCall<unknown>, 'filePath' | 'options'> & { finish?: unknown }) {
+    const resolved = this.resolveEffectiveConfig(filePath, options);
+    const plugins = finish === undefined ? [] : this.buildPlugins(resolved);
+    for (const plugin of plugins) {
+      await plugin.prewarm?.();
+    }
+    return { resolved, plugins };
   }
 
   /** The folders a render's engine may read, computed on this host ({@link engineReadRoots}). */
@@ -1458,6 +1495,7 @@ export class Compiler {
       memoKey: filePath,
       options,
       check: fromEngine.render,
+      finish: async (_css, finished) => (await finished()).css,
       here: route => this.renderHere(route, filePath, options)
     });
   }
@@ -1502,6 +1540,7 @@ export class Compiler {
       filePath: options.filePath,
       options: options.config,
       check: fromEngine.render,
+      finish: async (_css, finished) => (await finished()).css,
       here: route => this.renderStringHere(route, content, options)
     });
   }
@@ -1560,6 +1599,13 @@ export class Compiler {
       memoKey: isSourceContent ? undefined : filePath,
       options,
       check: fromEngine.renderResult,
+      finish: async (result, finished) => {
+        try {
+          return { ...result, ...await finished() };
+        } catch (err) {
+          return this.failedResult(result, err, filePath, result.loadedUrls, options);
+        }
+      },
       here: route => this.renderToResultHere(route, input, options)
     });
   }
@@ -1605,35 +1651,39 @@ export class Compiler {
         ...(runtime === undefined ? {} : { runtime })
       };
     } catch (err: unknown) {
-      const { errors, warnings } = thrownDiagnostics(context, err, filePath ?? undefined, 'An unexpected error occurred during compilation.');
-      const errMsg = thrownMessage(err);
-
-      if (renderOptions?.suppressWarnings !== true) {
-        outputDiagnostics(errors, warnings, {
-          suppressWarnings: renderOptions?.suppressWarnings ?? false,
-          breakOnError: renderOptions?.breakOnError ?? true,
-          verbose: renderOptions?.verbose ?? false,
-          warnings: renderOptions?.warnings,
-          errors: renderOptions?.errors,
-          colors: renderOptions?.colors
-        });
-      }
-
+      const failed = this.failedResult(context, err, filePath, importedFiles(context), renderOptions);
       finalizeRenderProfile(profile, {
         method: 'renderToResult',
         filePath,
-        errors: errors.length,
-        warnings: warnings.length,
+        errors: failed.errors.length,
+        warnings: failed.warnings.length,
         failed: true,
-        errorMessage: errMsg
+        errorMessage: thrownMessage(err)
       });
-      return {
-        css: '',
-        errors,
-        warnings,
-        loadedUrls: importedFiles(context)
-      };
+      return failed;
     }
+  }
+
+  /** What `renderToResult` returns when the render throws, its diagnostics printed. */
+  private failedResult(
+    collected: Pick<Context, 'errors' | 'warnings'>,
+    err: unknown,
+    filePath: string | undefined,
+    loadedUrls: string[],
+    options: Partial<ConfigOptions> | undefined
+  ): RenderResult {
+    const { errors, warnings } = thrownDiagnostics(collected, err, filePath ?? undefined, 'An unexpected error occurred during compilation.');
+    if (options?.suppressWarnings !== true) {
+      outputDiagnostics(errors, warnings, {
+        suppressWarnings: options?.suppressWarnings ?? false,
+        breakOnError: options?.breakOnError ?? true,
+        verbose: options?.verbose ?? false,
+        warnings: options?.warnings,
+        errors: options?.errors,
+        colors: options?.colors
+      });
+    }
+    return { css: '', errors, warnings, loadedUrls };
   }
 
   /** @internal */
@@ -1750,6 +1800,13 @@ export class Compiler {
       memoKey: filePath,
       options,
       check: fromEngine.safeRenderResult,
+      finish: async (result, finished) => {
+        try {
+          return { ...result, css: (await finished()).css };
+        } catch (err) {
+          return { css: null, ...thrownDiagnostics(result, err, filePath, 'An unexpected error occurred during rendering.') };
+        }
+      },
       here: route => this.safeRenderHere(route, filePath, options)
     });
   }
