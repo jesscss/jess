@@ -294,7 +294,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('checks simple property value restrictions while leaving compound values unknown', () => {
+  it('checks a property value against the grammar CSS gives that property', () => {
     const source = [
       '.a {',
       '  width: wide;',
@@ -322,13 +322,12 @@ describe('collectTolerantDiagnostics', () => {
 
     expect(unknownPropertyValues.map(diagnostic => diagnostic.message)).toEqual([
       'Unknown value "wide" for property "width"',
-      'Unknown value "2" for property "opacity"',
       'Unknown value "1px" for property "animation-duration"',
       'Unknown value "linear-gradient(red, blue)" for property "background-color"'
     ]);
   });
 
-  it('checks simple comma-separated property value members independently', () => {
+  it('names the part of a list or a compound value that does not fit', () => {
     const source = [
       '.a {',
       '  animation-duration: 1px, 200ms;',
@@ -348,7 +347,7 @@ describe('collectTolerantDiagnostics', () => {
     ])).toEqual([
       ['Unknown value "1px" for property "animation-duration"', '1px'],
       ['Unknown value "nonsense" for property "display"', 'nonsense'],
-      ['Unknown value "2px" for property "animation-duration"', '2px']
+      ['Unknown value "blue" for property "color"', 'blue']
     ]);
   });
 
@@ -382,16 +381,16 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report deprecated properties in dialect files before CSS property facts exist', () => {
+  it('reports deprecated properties in Less', () => {
     const result = collectTolerantDiagnostics({
       source: '.a { clip: auto; }',
       language: 'less'
     });
 
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.deprecatedProperties)).toBe(false);
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.deprecatedProperties)).toBe(true);
   });
 
-  it('does not report unknown property values in dialect files before value facts exist', () => {
+  it('reports unknown property values in Less, not in SCSS yet', () => {
     const less = collectTolerantDiagnostics({
       source: '.a { display: flxe; }',
       language: 'less'
@@ -401,7 +400,7 @@ describe('collectTolerantDiagnostics', () => {
       language: 'scss'
     });
 
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownPropertyValues)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownPropertyValues)).toBe(true);
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownPropertyValues)).toBe(false);
   });
 
@@ -926,7 +925,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report unknown at-rule descriptor values in dialect files before value facts exist', () => {
+  it('reports unknown at-rule descriptor values in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '@property --gap { syntax: <length>; inherits: yes; initial-value: red; }',
       language: 'scss'
@@ -937,7 +936,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownAtRuleDescriptorValues)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownAtRuleDescriptorValues)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownAtRuleDescriptorValues)).toBe(true);
   });
 
   it('reports @font-face rules missing required CSS descriptors', () => {
@@ -963,7 +962,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report missing @font-face descriptors in dialect files before semantic facts exist', () => {
+  it('reports missing @font-face descriptors in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '@font-face { font-family: Inter; }',
       language: 'scss'
@@ -974,7 +973,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.fontFaceMissingRequiredProperties)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.fontFaceMissingRequiredProperties)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.fontFaceMissingRequiredProperties)).toBe(true);
   });
 
   it('reports CSS properties ignored by display mode', () => {
@@ -1007,7 +1006,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report properties ignored by display in dialect files before value facts exist', () => {
+  it('reports properties ignored by display in Less, not in SCSS yet', () => {
     const source = '.a { display: block; vertical-align: middle; }\n.b { display: inline-block; float: left; }';
     const scss = collectTolerantDiagnostics({
       source,
@@ -1019,7 +1018,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyIgnoredDueToDisplay)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyIgnoredDueToDisplay)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyIgnoredDueToDisplay)).toBe(true);
   });
 
   it('reports definite CSS float layout declarations as an opt-in diagnostic source', () => {
@@ -1051,7 +1050,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report float layout diagnostics in dialect files before value facts exist', () => {
+  it('reports float layout diagnostics in Less, not in SCSS yet', () => {
     const source = '.a { float: left; }';
     const scss = collectTolerantDiagnostics({
       source,
@@ -1063,7 +1062,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.float)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.float)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.float)).toBe(true);
   });
 
   it('reports vendor-prefixed CSS declarations missing their standard property', () => {
@@ -1254,7 +1253,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report vendor-prefix diagnostics in dialect files before property facts exist', () => {
+  it('reports vendor-prefix diagnostics in Less, not in SCSS yet', () => {
     const source = [
       '.a { -webkit-transform: rotate(0); display: -webkit-flex; }',
       '@-webkit-keyframes spin { from { opacity: 0; } }'
@@ -1269,16 +1268,16 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.vendorPrefix)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.vendorPrefix)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.vendorPrefix)).toBe(true);
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyNoVendorPrefix)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyNoVendorPrefix)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.propertyNoVendorPrefix)).toBe(true);
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.atRuleNoVendorPrefix)).toBe(false);
     expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.atRuleNoVendorPrefix)).toBe(false);
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.valueNoVendorPrefix)).toBe(false);
     expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.valueNoVendorPrefix)).toBe(false);
   });
 
-  it('does not report unknown vendor-specific properties in dialect files before property facts exist', () => {
+  it('reports unknown vendor-specific properties in Less, not in SCSS yet', () => {
     const source = '.a { -webkit-made-up: x; }';
     const scss = collectTolerantDiagnostics({
       source,
@@ -1290,10 +1289,10 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownVendorSpecificProperties)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownVendorSpecificProperties)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownVendorSpecificProperties)).toBe(true);
   });
 
-  it('does not report compatible vendor-prefix diagnostics in dialect files before property facts exist', () => {
+  it('reports compatible vendor-prefix diagnostics in Less, not in SCSS yet', () => {
     const source = [
       '.a { -webkit-user-select: none; user-select: none; }',
       '@keyframes spin { from { opacity: 0; } }',
@@ -1309,7 +1308,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.compatibleVendorPrefixes)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.compatibleVendorPrefixes)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.compatibleVendorPrefixes)).toBe(true);
   });
 
   it('reports definite CSS box-model size risks', () => {
@@ -1354,7 +1353,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report box-model risks in dialect files before value facts exist', () => {
+  it('reports box-model risks in Less, not in SCSS yet', () => {
     const source = '.a { width: 100px; padding-left: 1px; }';
     const scss = collectTolerantDiagnostics({
       source,
@@ -1366,7 +1365,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.boxModel)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.boxModel)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.boxModel)).toBe(true);
   });
 
   it('reports duplicate keyframe selectors and important keyframe declarations', () => {
@@ -1461,7 +1460,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report invalid named grid areas in dialect files before value facts exist', () => {
+  it('reports invalid named grid areas in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '.a { grid-template-areas: "a a" "b"; }',
       language: 'scss'
@@ -1472,7 +1471,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidNamedGridAreas)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidNamedGridAreas)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidNamedGridAreas)).toBe(true);
   });
 
   it('reports invalid grid line names on the grid property set', () => {
@@ -1866,7 +1865,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report unmatchable An+B selector pseudos in dialect files before selector facts exist', () => {
+  it('reports unmatchable An+B selector pseudos in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '.a:nth-child(0) { color: red; }',
       language: 'scss'
@@ -1877,7 +1876,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unmatchableAnbSelectors)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unmatchableAnbSelectors)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unmatchableAnbSelectors)).toBe(true);
   });
 
   it('reports unknown CSS type selectors', () => {
@@ -2074,7 +2073,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report unknown declaration functions in dialect files before callable facts exist', () => {
+  it('reports unknown declaration functions in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '.a { color: project-size($x); }',
       language: 'scss'
@@ -2085,7 +2084,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownFunctions)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownFunctions)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownFunctions)).toBe(true);
   });
 
   it('reports opt-in modern color notation facts from static CSS values', () => {
@@ -2119,7 +2118,7 @@ describe('collectTolerantDiagnostics', () => {
   });
 
   it('reports definite invalid CSS color function channels', () => {
-    const source = '.a { color: rgb(1px 0 0); background: hsl(120 50 50%); border-color: rgb(0 0); outline-color: rgb(var(--brand)); }';
+    const source = '.a { color: rgb(1px 0 0); background: hsl(120, 50, 50%); border-color: rgb(0 0); outline-color: rgb(var(--brand)); }';
     const result = collectTolerantDiagnostics({
       source,
       language: 'css'
@@ -2128,12 +2127,12 @@ describe('collectTolerantDiagnostics', () => {
 
     expect(colorChannels.map(diagnostic => [diagnostic.message, diagnostic.start, diagnostic.end])).toEqual([
       ['Invalid rgb() color channel "1px"', source.indexOf('1px'), source.indexOf('1px') + '1px'.length],
-      ['Invalid hsl() color channel "50"', source.indexOf('50 50%'), source.indexOf('50 50%') + '50'.length],
+      ['Invalid hsl() color channel "50"', source.indexOf('50, 50%'), source.indexOf('50, 50%') + '50'.length],
       ['Invalid rgb() color channel count', source.indexOf('rgb(0 0)'), source.indexOf('rgb(0 0)') + 'rgb('.length]
     ]);
   });
 
-  it('does not report invalid color function channels in dialect files before value facts exist', () => {
+  it('reports invalid color function channels in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '.a { color: rgb(1px 0 0); }',
       language: 'scss'
@@ -2144,7 +2143,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidColorFunctionChannels)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidColorFunctionChannels)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidColorFunctionChannels)).toBe(true);
   });
 
   it('reports definite invalid typed custom property initial values', () => {
@@ -2193,7 +2192,7 @@ describe('collectTolerantDiagnostics', () => {
     ]);
   });
 
-  it('does not report invalid typed custom property values in dialect files before value facts exist', () => {
+  it('reports invalid typed custom property values in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '@property --gap { syntax: "<length>"; initial-value: red; inherits: false; }',
       language: 'scss'
@@ -2204,7 +2203,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.invalidTypedCustomPropertyValue)).toBe(true);
   });
 
   it('reports unknown CSS @supports declaration-condition properties and values', () => {
@@ -2305,7 +2304,7 @@ describe('collectTolerantDiagnostics', () => {
     expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownMediaFeatureValues)).toBe(false);
   });
 
-  it('does not report unknown media feature names in dialect files before media facts exist', () => {
+  it('reports unknown media feature names in Less, not in SCSS yet', () => {
     const scss = collectTolerantDiagnostics({
       source: '@media (project-feature: $value) { .a { color: red; } }',
       language: 'scss'
@@ -2316,7 +2315,7 @@ describe('collectTolerantDiagnostics', () => {
     });
 
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownMediaFeatureNames)).toBe(false);
-    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownMediaFeatureNames)).toBe(false);
+    expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.unknownMediaFeatureNames)).toBe(true);
     expect(scss.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.mediaFeatureNameNoVendorPrefix)).toBe(false);
     expect(less.diagnostics.some(diagnostic => diagnostic.code === LINT_CODES.mediaFeatureNameNoVendorPrefix)).toBe(false);
   });

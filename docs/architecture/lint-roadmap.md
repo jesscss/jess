@@ -262,11 +262,19 @@ non-standard syntax, while Jess treats valid CSS attribute selectors such as
 Prioritize rules that are useful before full semantic facts exist and that Jess
 can detect over authored source.
 
+The rules about plain CSS run on `.less` too. There they skip what only
+evaluation decides: a value with a variable, math or a Less function in it, an
+interpolated name, a property a mixin may supply, and an unknown function in a
+file that loads another file. `.scss` and `.jess` still wait for theirs.
+Selector specificity and ordering, animation names and custom-property names
+stay CSS-only, because the rest of what they compare can be in another file or
+in a parent rule.
+
 | Priority | Stylelint rule family | Jess rule name | Notes |
 | --- | --- | --- | --- |
 | P0 | Unknown CSS | existing `property-no-unknown`, `at-rule-no-unknown` | Keep metadata current and dialect-aware. |
 | Landed | Deprecated properties | `property-no-deprecated` | Flags CSS properties marked obsolete or deprecated in VSCode web custom data; nonstandard and vendor-prefixed properties stay out of this rule. |
-| Landed | Property values | `declaration-property-value-no-unknown` | Flags definite unknown simple CSS property values from VSCode web custom data values and restrictions, including simple comma-list members; compound, dynamic, and dialect values stay unknown until richer value facts exist. |
+| Landed | Property values | `declaration-property-value-no-unknown` | Checks a whole value against the grammar CSS gives its property (`css-tree`, with the csstools patches for newer specs) and names the part that does not fit. Values with `var()`, `env()`, `attr()` and the like, vendor-prefixed values and browser hacks are not judged. |
 | Landed | Supports declaration conditions | existing `property-no-unknown`, `declaration-property-value-no-unknown` | Reuses the shared CSS property/value metadata checks for static `@supports (property: value)` declaration conditions, while keeping `@media` feature diagnostics separate in nested query contexts. |
 | Landed | Duplicates | existing `declaration-block-no-duplicate-properties` | `ignore: ["consecutive-duplicates"]` landed through Stylelint-like rule options; shorthand override coverage is tracked by the dedicated shorthand row. |
 | Landed | Empty blocks | `block-no-empty` | Flags empty rulesets by default; empty Less/SCSS/Jess mixin bodies use the same shared diagnostic code with a `mixin-body` qualifier and surface only with `include: ["mixins"]`. Empty mixins can be API placeholders. |
@@ -363,7 +371,7 @@ Stylelint.
 | `jess/no-unused-default-branch` | warn | Less CST now; callable facts later | Initial Less diagnostic flags one contradictory guard-branch subset: a single AND branch containing both bare `default()` and `not(default())`. Full Less default-branch selection still needs callable facts. |
 | `jess/no-duplicate-module-load` | warn | Module refs now; import graph/config later | Initial same-file static SCSS/Jess duplicate directive check landed; same resolved file through multiple specifiers still needs module graph facts. |
 | `jess/no-unbounded-extend` | warn | Static targets now; selector facts later | Initial Less/SCSS/Jess diagnostic flags static extend targets with no top-level class, id, placeholder, or parent selector anchor; selector graph facts can later catch broad resolved targets more precisely. |
-| `jess/no-dead-extend` | warn | Same-file exact targets now; selector graph later | Initial import-free Less/SCSS/Jess diagnostic flags exact static extend targets that match no same-file selector; accessible imported surfaces and partial extend submatching still need selector graph facts. |
+| `jess/no-dead-extend` | warn | Same-file exact targets now; selector graph later | Initial import-free Less/SCSS/Jess diagnostic, for a file linted on its own, flags exact static extend targets that match no same-file selector; accessible imported surfaces and partial extend submatching still need selector graph facts. |
 | `jess/no-suspicious-map-key-access` | warn | Same-file map-like declarations now; value facts later | Initial Less/SCSS/Jess diagnostic flags numeric bracket or `map-get()` access against same-file map-like variables; real collection/list type facts can later catch reassignment and imported values precisely. |
 
 ## Type and value linting

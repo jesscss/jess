@@ -267,7 +267,7 @@ The current stable rule set is intentionally small and migration-friendly:
 | `jess/no-unused-default-branch` | `lint/no-unused-default-branch` | Jess Less default-branch diagnostic |
 | `jess/no-duplicate-module-load` | `lint/no-duplicate-module-load` | Jess same-file module diagnostic |
 | `jess/no-unbounded-extend` | `lint/no-unbounded-extend` | Jess static extend target diagnostic |
-| `jess/no-dead-extend` | `lint/no-dead-extend` | Jess exact same-file extend diagnostic |
+| `jess/no-dead-extend` | `lint/no-dead-extend` | Jess exact same-file extend diagnostic, for a file linted on its own |
 | `jess/no-suspicious-map-key-access` | `lint/no-suspicious-map-key-access` | Jess same-file map/key diagnostic |
 | `jess/unsupported-sass-form` | `unsupported/sass-form` | Jess dialect support diagnostic |
 | `jess/grid-line-names-no-invalid` | `lint/invalid-grid-line-names` | Grid `<line-names>` validity diagnostic |
@@ -309,9 +309,9 @@ source:
   used by Jess tooling.
 - Diagnostics that can be shared with the language service instead of
   reimplemented as CLI-only checks.
-- CSS metadata checks from VSCode web custom data that know about properties,
-  descriptors, simple static values, dialect variables, interpolation, custom
-  properties, vendor prefixes, and Jess support boundaries.
+- CSS checks that know about properties, descriptors, the grammar of each
+  property's value, dialect variables, interpolation, custom properties, vendor
+  prefixes, and Jess support boundaries.
 - Source diagnostics that run before rendering, so they point at the authored
   stylesheet rather than a PostCSS approximation or emitted CSS.
 
