@@ -2,6 +2,7 @@ import { isThenable, mapMaybe, type MaybePromise } from '@jesscss/awaitable-pipe
 import {
   defineFunction,
   ERR,
+  type FinishedCss,
   type Fn,
   type PluginCallCtx,
   type PluginHost,
@@ -33,10 +34,29 @@ export type NativeLessPlugin = {
   install?(less: NativeLessApi, manager: NativeLessPluginManager, functions: NativeLessFunctionRegistry): void;
 };
 
+/** Changes the finished CSS. Less 4's `extra` also has `options` and `imports`, which no published plugin reads. */
+export interface NativeLessPostProcessor {
+  process(css: string, extra: { readonly sourceMap?: NativeLessSourceMap }): MaybePromise<string>;
+}
+
+/** What a post-processor reads and replaces of Less 4's `SourceMapBuilder`. */
+export interface NativeLessSourceMap {
+  getExternalSourceMap(): string;
+
+  /** A generator, such as PostCSS's, is written out as JSON. */
+  setExternalSourceMap(map: string | { toString(): string }): void;
+  getOutputFilename(): string;
+
+  /* The compiler adds the comment that names or holds the map after the last plugin, so here there is none yet. */
+  isInline(): false;
+  getSourceMapURL(): false;
+  getCSSAppendage(): '';
+}
+
 /**
  * The Less 4 `PluginManager` (`less/lib/less/plugin-manager.js`). Installing
- * plugins and adding file managers work as in 4.x. v5 runs no visitors or
- * pre/post-processors, so every member that adds, lists or exposes them is
+ * plugins, adding file managers and adding post-processors work as in 4.x. v5 runs
+ * no visitors or pre-processors, so every member that adds, lists or exposes them is
  * refused with a `plugin/unsupported-feature` diagnostic naming the native
  * replacement, and the plugin cannot install half-working. The refused fields are
  * non-enumerable getters, so spreading or serializing the manager skips them.
@@ -59,9 +79,9 @@ export interface NativeLessPluginManager {
   addPreProcessor(processor: unknown, priority?: number): never;
   getPreProcessors(): never;
   readonly preProcessors?: never;
-  addPostProcessor(processor: unknown, priority?: number): never;
-  getPostProcessors(): never;
-  readonly postProcessors?: never;
+  addPostProcessor(processor: NativeLessPostProcessor, priority?: number): void;
+  getPostProcessors(): NativeLessPostProcessor[];
+  readonly postProcessors: Array<{ readonly postProcessor: NativeLessPostProcessor; readonly priority?: number; readonly label?: string }>;
   readonly Loader?: never;
 }
 
@@ -126,6 +146,12 @@ export class LessApiBridge {
   /** The configured plugins that added a file manager. */
   readonly fileManagerPlugins = new Set<NativeLessPlugin>();
 
+  /** The configured plugins that added a post-processor. */
+  readonly postProcessorPlugins = new Set<NativeLessPlugin>();
+
+  /** The post-processors the plugins added, in the order they run. */
+  readonly postProcessors: NativeLessPluginManager['postProcessors'] = [];
+
   /** The file managers the plugins added, the last added last. */
   readonly fileManagers: NativeLessFileManager[] = [];
   #fns: Fn[] = [];
@@ -149,7 +175,7 @@ export class LessApiBridge {
       get: name => this.#registered.get(name.toLowerCase())
     };
     this.less = { ...lessTreeApi(), logger: lessLogger, FileManager: LessFileManager, functions: { functionRegistry: this.registry } };
-    const { fileManagers } = this;
+    const { fileManagers, postProcessors } = this;
     let previous = {};
     const installedPlugins: NativeLessPlugin[] = [];
     const pluginCache: Record<string, NativeLessPlugin> = {};
@@ -203,11 +229,16 @@ export class LessApiBridge {
         visitor: () => refuse('pluginManager.visitor()'),
         addPreProcessor: () => refuse('pluginManager.addPreProcessor()'),
         getPreProcessors: () => refuse('pluginManager.getPreProcessors()'),
-        addPostProcessor: () => refuse('pluginManager.addPostProcessor()'),
-        getPostProcessors: () => refuse('pluginManager.getPostProcessors()')
+        postProcessors,
+        addPostProcessor: (postProcessor, priority) => {
+          const at = postProcessors.findIndex(added => Number(added.priority) >= Number(priority));
+          postProcessors.splice(at < 0 ? postProcessors.length : at, 0, { postProcessor, priority, label });
+          this.postProcessorPlugins.add(plugin);
+        },
+        getPostProcessors: () => postProcessors.map(({ postProcessor }) => postProcessor)
       };
       previous = manager;
-      Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'postProcessors', 'Loader']));
+      Object.defineProperties(manager, refusedGetters('pluginManager', ['visitors', 'iterator', 'preProcessors', 'Loader']));
       this.#installing = { label, plugin, manager };
       try {
         manager.addPlugin(plugin);
@@ -217,6 +248,38 @@ export class LessApiBridge {
     });
     this.#installing = undefined;
     this.globalFns = this.#fns;
+  }
+
+  /** Runs the post-processors, each on the CSS and map of the one before. */
+  async postProcess({ css, map }: FinishedCss): Promise<FinishedCss> {
+    let latest = map;
+    const sourceMap: NativeLessSourceMap | undefined = map === undefined
+      ? undefined
+      : {
+          getExternalSourceMap: () => latest!,
+          setExternalSourceMap: (next) => {
+            latest = String(next);
+          },
+          getOutputFilename: () => {
+            const { file }: { file: string } = JSON.parse(map);
+            return file;
+          },
+          isInline: () => false,
+          getSourceMapURL: () => false,
+          getCSSAppendage: () => ''
+        };
+    for (const { postProcessor, label = 'a Less plugin' } of this.postProcessors) {
+      try {
+        css = await postProcessor.process(css, { sourceMap });
+      } catch (error) {
+        throw ERR.pluginFunctionThrew({
+          meta: { name: label, reason: error instanceof Error ? error.message : String(error) },
+          reason: `"${label}" failed on the finished CSS: ${error instanceof Error ? error.message : String(error)}`,
+          fix: 'Check that the plugin can read this CSS. One that does not know CSS nesting needs collapseNesting set.'
+        });
+      }
+    }
+    return { css, map: latest };
   }
 
   addFunction(name: string, fn: NativeLessFunction): Fn {

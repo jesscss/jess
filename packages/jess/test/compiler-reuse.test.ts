@@ -121,9 +121,7 @@ describe('Compiler reuse', () => {
         plugins: [
           {
             name: 'postprocess-test',
-            runPostProcessors(css: string) {
-              return `${css}\n/* postprocessed */`;
-            }
+            postProcessCss: ({ css }) => ({ css: `${css}\n/* postprocessed */` })
           }
         ]
       }

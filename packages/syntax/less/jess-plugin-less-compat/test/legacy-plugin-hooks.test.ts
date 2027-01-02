@@ -56,9 +56,6 @@ const hookCases: Array<[string, HookUse, string]> = [
   ['pluginManager.addPreProcessor()', (_less, manager) => manager.addPreProcessor({}), 'before'],
   ['pluginManager.getPreProcessors()', (_less, manager) => manager.getPreProcessors(), 'before'],
   ['pluginManager.preProcessors', (_less, manager) => manager.preProcessors, 'before'],
-  ['pluginManager.addPostProcessor()', (_less, manager) => manager.addPostProcessor({}), 'output.compress'],
-  ['pluginManager.getPostProcessors()', (_less, manager) => manager.getPostProcessors(), 'output.compress'],
-  ['pluginManager.postProcessors', (_less, manager) => manager.postProcessors, 'output.compress'],
   ['pluginManager.Loader', (_less, manager) => manager.Loader, 'pluginManager.addPlugin()'],
 
   /* 4.x plugins reach these before the hook call (`new less.visitors.Visitor(this)`). */
@@ -89,25 +86,45 @@ describe('legacy Less plugin-manager hooks', () => {
   it('names a class-based plugin by its constructor', () => {
     class LessPluginMinify {
       install(_less: NativeLessApi, manager: NativeLessPluginManager) {
-        manager.addPostProcessor({});
+        manager.addPreProcessor({});
       }
     }
     expect(installError(new LessPluginMinify()).message).toContain('LessPluginMinify');
   });
 
-  it('refuses the real less-plugin-clean-css and points at output.compress', () => {
-    const refused = installError(realPlugin('less-plugin-clean-css'));
+  describe('a plugin that changes the finished CSS', () => {
+    const wrapping = (text: string, priority?: number): NativeLessPlugin => ({
+      install: (_less, manager) => manager.addPostProcessor({ process: css => `${text}(${css})` }, priority)
+    });
 
-    /* Its prototype is a plain object literal, so no class name survives. */
-    expect(refused.message).toContain('Plugin "plugins[0]"');
-    expect(refused.message).toContain('pluginManager.addPostProcessor()');
-    expect(refused.fix).toContain('output.compress');
-  });
+    it('runs in the order Less 4 gives them: by priority, a later one first at the same priority', async () => {
+      const ordered = new LessApiBridge([wrapping('b', 2), wrapping('a', 1), wrapping('c', 2)]);
+      expect(await ordered.postProcess({ css: 'x' })).toEqual({ css: 'b(c(a(x)))', map: undefined });
 
-  it('refuses the real less-plugin-autoprefix and points at running the tool on the CSS', () => {
-    const refused = installError(realPlugin('less-plugin-autoprefix'));
-    expect(refused.message).toContain('pluginManager.addPostProcessor()');
-    expect(refused.fix).toContain('PostCSS');
+      const unordered = new LessApiBridge([wrapping('a'), wrapping('b')]);
+      expect(await unordered.postProcess({ css: 'x' })).toEqual({ css: 'b(a(x))', map: undefined });
+    });
+
+    it('may answer later, and is named when it fails', async () => {
+      const later = new LessApiBridge([{ install: (_less, manager) => manager.addPostProcessor({ process: async css => `${css}!` }) }]);
+      expect((await later.postProcess({ css: 'x' })).css).toBe('x!');
+
+      const failing = new LessApiBridge([{
+        name: 'broken',
+        install: (_less, manager) => manager.addPostProcessor({
+          process: () => {
+            throw new Error('unknown word');
+          }
+        })
+      }]);
+      await expect(failing.postProcess({ css: 'x' })).rejects.toMatchObject({ code: 'plugin/function-threw', reason: '"broken" failed on the finished CSS: unknown word' });
+    });
+
+    it('works with the real less-plugin-clean-css and less-plugin-autoprefix', async () => {
+      const css = '.a {\n  user-select: none;\n}\n';
+      expect((await new LessApiBridge([realPlugin('less-plugin-clean-css')]).postProcess({ css })).css).toBe('.a{user-select:none}');
+      expect((await new LessApiBridge([realPlugin('less-plugin-autoprefix')]).postProcess({ css })).css).toContain('user-select: none');
+    });
   });
 
   it('still installs a function-only plugin', () => {

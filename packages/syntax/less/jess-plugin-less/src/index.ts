@@ -4,6 +4,7 @@ import {
   type UrlTransformRequest,
   ERR,
   EXTERNAL_IMPORT_SPECIFIER,
+  type FinishedCss,
   type ISafeParseResult,
   type PluginInterface,
   type SafeParseOptions,
@@ -690,6 +691,15 @@ export class LessPlugin implements PluginInterface {
   prewarm(): void {
     const { plugins = [] } = this.opts;
     this.#installed = plugins.length === 0 ? undefined : new LessApiBridge(plugins);
+  }
+
+  /** Less 4 plugins were written before CSS nesting: `clean-css` drops the rules inside a rule. */
+  get needsFlatCss(): boolean {
+    return this.#installed !== undefined && this.#installed.postProcessors.length > 0;
+  }
+
+  postProcessCss(output: FinishedCss): FinishedCss | Promise<FinishedCss> {
+    return this.needsFlatCss ? this.#installed!.postProcess(output) : output;
   }
 
   setContext(context: Context): void {

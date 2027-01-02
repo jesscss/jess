@@ -669,9 +669,21 @@ describe('legacy Less plugin-manager hooks in the corpus fixtures', () => {
   const hookFixtures: Array<[string, string, string, string]> = [
     ['tests-config/visitorPlugin/visitor.less', 'visitor', 'less.visitors', 'no visitor API'],
     ['tests-config/preProcessorPlugin/preProcessor.less', 'preprocess', 'pluginManager.addPreProcessor()', 'pre-processors'],
-    ['tests-config/postProcessorPlugin/postProcessor.less', 'postprocess', 'pluginManager.addPostProcessor()', 'output.compress'],
     ['tests-config/filemanagerPlugin/filemanager.less', 'filemanager', 'less.environment', '@jesscss/plugin-node-modules']
   ];
+
+  const postprocess = path.join(lessTestPlugins, 'postprocess/index.cjs');
+  it.skipIf(!fs.existsSync(postprocess))('writes what the postProcessorPlugin fixture expects', async () => {
+    const plugin: unknown = createRequire(import.meta.url)(postprocess);
+    if (!isNativeLessPlugin(plugin)) {
+      throw new Error(`${postprocess} does not export a Less plugin`);
+    }
+    for (const plugins of [[lessPlugin({ plugins: [plugin] })], [lessPlugin(), lessCompatPlugin({ plugins: [plugin] })]]) {
+      const result = await new Compiler({ compile: { plugins } })
+        .renderToResult(path.join(testData, 'tests-config/postProcessorPlugin/postProcessor.less'), { suppressWarnings: true });
+      expect(result.css).toBe(fs.readFileSync(path.join(testData, 'tests-config/postProcessorPlugin/postProcessor.css'), 'utf8'));
+    }
+  });
 
   for (const [fixture, pluginDir, feature, replacement] of hookFixtures) {
     const pluginFile = path.join(lessTestPlugins, pluginDir, 'index.cjs');

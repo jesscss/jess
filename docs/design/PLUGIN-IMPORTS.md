@@ -116,8 +116,9 @@ What they share:
 - `less-loader` also reads and reassigns `pluginManager.fileManagers` and
   `installedPlugins`, and both tools read `result.imports`.
 
-Function plugins (`functions.add`) work today and must keep working. Visitors,
-pre-processors and post-processors stay refused (ledger A12).
+Function plugins (`functions.add`) work today and must keep working. Visitors
+and pre-processors stay refused (ledger A12). Post-processors run on the finished CSS:
+core's `postProcessCss`, which the Less plugin answers from its `plugins`.
 
 ## What was built: the Less plugin fulfils its own imports
 
@@ -221,7 +222,7 @@ context). So each stays with what it needs:
 | adds a function | is made again in the sandbox, as before, and refused when it cannot be; its file managers answer from the host too |
 
 For each import the sandbox asks the host over the pipe it already has
-(`host-file-managers.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
+(`host-plugins.ts`; `askHost` in `engine-runtime.ts`), and the host asks its file
 managers. The answer is the file's name and text, or an error.
 
 **What the host hands over.** Owner, 2026-12-26: *"file loaders should be able to load

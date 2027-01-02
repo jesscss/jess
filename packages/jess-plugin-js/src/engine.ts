@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { JessError } from '@jesscss/core';
 import type { NativeLessPlugin } from '@jesscss/plugin-less-compat';
-import type { HostFileManagers } from './host-file-managers.js';
+import type { HostPlugins } from './host-plugins.js';
 import { isPathInside } from './trust.js';
 
 export const realpath = (p: string): string | undefined => {
@@ -340,7 +340,7 @@ const isPluginModule = (value: unknown): value is { module: string; exportName: 
  * `pluginModule`), so the engine makes its own; of the Less plugins it was given,
  * those that only add file managers stay here, in `hosted`. Anything else is refused.
  */
-export const encodeEngineValue = (value: unknown, where: string, hosted: HostFileManagers): unknown => {
+export const encodeEngineValue = (value: unknown, where: string, hosted: HostPlugins): unknown => {
   if (typeof value === 'function') {
     return { __jessFn: { source: Function.prototype.toString.call(value), where, refusal: lessPluginRefusal(where) } };
   }
@@ -380,17 +380,17 @@ const hasLessPlugins = (options: unknown): options is { plugins: readonly Native
     && plugins.some(plugin => typeof Reflect.get(plugin, 'install') === 'function');
 };
 
-/** A plugin factory's arguments, with the file managers of its Less plugins left in this process. */
-const encodePluginArgs = (args: readonly unknown[], where: string, hosted: HostFileManagers): unknown => {
+/** A plugin factory's arguments, with what its Less plugins do outside the evaluation left in this process. */
+const encodePluginArgs = (args: readonly unknown[], where: string, hosted: HostPlugins): unknown => {
   const [options, ...rest] = args;
   if (!hasLessPlugins(options)) {
     return encodeEngineValue(args, where, hosted);
   }
-  const { sent, group } = hosted.keep(options.plugins);
+  const { sent, kept } = hosted.keep(options.plugins);
   const plugins = options.plugins.flatMap((plugin, index) =>
     sent.has(plugin) ? [encodeEngineValue(plugin, `${where}[0].plugins[${index}]`, hosted)] : []);
-  if (group !== undefined) {
-    plugins.push({ __jessHostFileManagers: group });
+  if (kept !== undefined) {
+    plugins.push({ __jessHostPlugins: kept });
   }
 
   /* What is encoded is data, which encodes as itself. */
@@ -415,7 +415,7 @@ const configFilesOf = (chain: unknown, dir: string): string => {
  * come from, so a file that needs them fails, naming them, instead of
  * rendering without them.
  */
-export const encodeHostConfigs = (configs: HostConfigs | undefined, hosted: HostFileManagers): HostConfigs | undefined => {
+export const encodeHostConfigs = (configs: HostConfigs | undefined, hosted: HostPlugins): HostConfigs | undefined => {
   if (configs === undefined) {
     return undefined;
   }

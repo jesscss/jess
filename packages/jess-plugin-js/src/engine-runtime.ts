@@ -103,22 +103,39 @@ export const answerFromHost = ({ answer, ...reply }) => {
 };
 
 /**
- * The Less plugin that stands here for the file managers of the host's (`host-file-managers.ts`):
- * each import is asked of them, and the host decides what this sandbox may have.
+ * The Less plugin that stands here for those of the host (`host-plugins.ts`): each
+ * import is asked of their file managers, and the host decides what this sandbox may
+ * have; and the finished CSS goes through their post-processors.
  */
-const hostFileManagers = (group) => {
-  const ask = async (call, name, directory, { paths }) => {
-    const { value, error } = await askHost({ group, call, name, directory, paths });
+const hostPlugins = ({ group, imports, css: changesCss }) => {
+  const ask = async (question) => {
+    const { value, error } = await askHost({ group, ...question });
     if (error) {
       throw Object.assign(new Error(error.message), error);
     }
     return value;
   };
-  const manager = {
-    supports: (...args) => ask('supports', ...args),
-    loadFile: (...args) => ask('load', ...args)
+  const load = call => (name, directory, { paths }) => ask({ call, name, directory, paths });
+  return {
+    install: (_less, manager) => {
+      if (imports) {
+        manager.addFileManager({ supports: load('supports'), loadFile: load('load') });
+      }
+      if (changesCss) {
+        /* This one runs them all, those of a plugin that is here for its functions too. */
+        manager.postProcessors.length = 0;
+        manager.addPostProcessor({
+          process: async (css, { sourceMap }) => {
+            const changed = await ask({ call: 'process', css, map: sourceMap?.getExternalSourceMap() });
+            if (changed.map !== undefined) {
+              sourceMap.setExternalSourceMap(changed.map);
+            }
+            return changed.css;
+          }
+        });
+      }
+    }
   };
-  return { install: (_less, plugins) => plugins.addFileManager(manager) };
 };
 
 /**
@@ -136,8 +153,8 @@ const decodeEngineValue = async (value, plugins = new Map()) => {
   if (value.__jessFn) {
     return rebuildFunction(value.__jessFn);
   }
-  if (value.__jessHostFileManagers !== undefined) {
-    return hostFileManagers(value.__jessHostFileManagers);
+  if (value.__jessHostPlugins !== undefined) {
+    return hostPlugins(value.__jessHostPlugins);
   }
   if (value.__jessPlugin) {
     /* One value naming the same factory and arguments twice (a config's \`config\` and \`ownConfig\`) makes one plugin. */

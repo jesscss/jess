@@ -219,10 +219,11 @@ A Less.js plugin should export an object that has one or more of these propertie
 ```
 The PluginManager passed to `install()` still installs plugins: `addPlugin()`, `addPlugins()`, `get()`, `installedPlugins` and `pluginCache` work as in Less 4.x. Each `@plugin` script runs in its own sandbox, so there they cover the plugins that script installed, and adding a plugin from inside one of its function bodies is refused, because the functions it registers could never be called. `addFileManager()` works in a plugin you pass in the [`plugins` option](../usage/plugins#file-managers), and is refused in a `@plugin` script, as is `less.FileManager`: the script runs in a sandbox, apart from the code that loads imports.
 
-Its methods for visitors, pre-processors and post-processors do not work, because Less 5 runs none of them: a plugin that adds or lists them (`addVisitor`/`getVisitors`/`visitor`, `addPreProcessor`/`getPreProcessors`, `addPostProcessor`/`getPostProcessors`), reads the manager's `visitors`, `iterator`, `preProcessors`, `postProcessors` or `Loader`, or reads `less.visitors` or `less.environment`, is refused with an error that names the replacement:
+`addPostProcessor()` also works in a plugin you pass in the [`plugins` option](../usage/plugins#plugins-that-change-the-css), and is refused in a `@plugin` script.
 
- - minification (e.g. [less-plugin-clean-css](https://github.com/less/less-plugin-clean-css)): use the `compress` option instead;
- - other post-processors (e.g. autoprefixer): run them on the compiled CSS;
+Its methods for visitors and pre-processors do not work, because Less 5 runs neither: a plugin that adds or lists them (`addVisitor`/`getVisitors`/`visitor`, `addPreProcessor`/`getPreProcessors`), reads the manager's `visitors`, `iterator`, `preProcessors` or `Loader`, or reads `less.visitors` or `less.environment`, is refused with an error that names the replacement:
+
+ - pre-processors: change the source before you pass it to Less;
  - visitors (e.g. [less-plugin-inline-urls](https://github.com/less/less-plugin-inline-urls)): there is no visitor API; port the transform to a function plugin or a step on the compiled CSS.
 
 :::note 5.x

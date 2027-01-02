@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { HostFileManagers, isHostQuestion, type HostAnswer, type HostQuestion } from './host-file-managers.js';
+import { HostPlugins, isHostQuestion, type HostAnswer, type HostQuestion } from './host-plugins.js';
 import { trustedFnsRealPath } from './trust.js';
 import {
   encodeEngineValue,
@@ -973,7 +973,7 @@ export class JsPlugin extends AbstractPlugin {
   async renderInEngine(request: EngineRenderRequest): Promise<unknown> {
     this.engineUsed = true;
     const { code, readSet, release } = await this.useReadSet(request);
-    const hosted = new HostFileManagers();
+    const hosted = new HostPlugins();
     let result: RpcResult;
     try {
       const configs = request.configs && { ...request.configs, above: this.configsAboveReadRoots(request) };
@@ -1126,7 +1126,7 @@ export class JsPlugin extends AbstractPlugin {
         await this.callWorker({
           type: 'warm',
           compiler: request.compiler,
-          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostFileManagers()),
+          compilerOptions: encodeEngineValue(request.compilerOptions, 'options', new HostPlugins()),
           extension: request.extension,
           host: hostFacts(code)
         });

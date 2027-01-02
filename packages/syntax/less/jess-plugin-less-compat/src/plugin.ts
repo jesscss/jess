@@ -1,4 +1,4 @@
-import { AbstractPlugin, type Context, ERR, Fn, recordPluginModule } from '@jesscss/core';
+import { AbstractPlugin, type Context, ERR, type FinishedCss, Fn, recordPluginModule } from '@jesscss/core';
 import { LessApiBridge, type NativeLessPlugin } from './less-api-bridge.js';
 
 /**
@@ -29,6 +29,16 @@ export class LessCompatPlugin extends AbstractPlugin {
     super();
   }
 
+  #installed: LessApiBridge | undefined;
+
+  get needsFlatCss(): boolean {
+    return this.#installed !== undefined && this.#installed.postProcessors.length > 0;
+  }
+
+  postProcessCss(output: FinishedCss): FinishedCss | Promise<FinishedCss> {
+    return this.needsFlatCss ? this.#installed!.postProcess(output) : output;
+  }
+
   setContext(context: Context): void {
     let bridge = this.bridges.get(context);
     if (!bridge) {
@@ -39,6 +49,7 @@ export class LessCompatPlugin extends AbstractPlugin {
         throw ERR.pluginUnsupported({ meta: { plugin: this.name, feature: 'pluginManager.addFileManager()' } });
       }
       this.bridges.set(context, bridge);
+      this.#installed = bridge;
     }
     const bridgeHost = bridge.createPluginHost();
     const functions = this.opts.functions;
